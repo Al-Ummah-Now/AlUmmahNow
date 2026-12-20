@@ -14,6 +14,7 @@ import { HelpCard } from '@/components/help/HelpCard';
 import Link from '@/components/AppLink';
 import { linkClass } from '@/components/ui';
 import { RelatedSettings } from '@/components/settings/RelatedSettings';
+import { CellValue } from '@/components/list/Cell';
 
 /** Features whose jobs have their own Operations page: the row links to it (Short suggestions → Shorts jobs). */
 const JOBS_PAGE: Record<string, string> = { shorts_suggest: '/operations/shorts-jobs' };
@@ -54,10 +55,10 @@ export function AiSpendPanel({ d, t, f, locale }: { d: CostsDashboard; t: Transl
                     </Link>
                   )}
                 </th>
-                <td {...stackTable.cell(t('costs.aiSpend.colToday'))} className={td}>{usd(r.todayUsd)}</td>
-                <td {...stackTable.cell(t('costs.aiSpend.colMonth'))} className={td}>{usd(r.mtdUsd)}</td>
-                <td {...stackTable.cell(t('costs.aiSpend.colCalls'))} className={td}>{whole(r.mtdCalls)}</td>
-                <td {...stackTable.cell(t('costs.aiSpend.colNeurons'))} className={td}>{whole(r.mtdNeurons)}</td>
+                <td {...stackTable.cell(t('costs.aiSpend.colToday'))} className={td}><CellValue value={usd(r.todayUsd)} /></td>
+                <td {...stackTable.cell(t('costs.aiSpend.colMonth'))} className={td}><CellValue value={usd(r.mtdUsd)} /></td>
+                <td {...stackTable.cell(t('costs.aiSpend.colCalls'))} className={td}><CellValue value={whole(r.mtdCalls)} /></td>
+                <td {...stackTable.cell(t('costs.aiSpend.colNeurons'))} className={td}><CellValue value={whole(r.mtdNeurons)} /></td>
               </tr>
             ))}
           </tbody>

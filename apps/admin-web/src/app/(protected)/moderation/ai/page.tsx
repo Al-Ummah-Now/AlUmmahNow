@@ -8,14 +8,16 @@ import { logger } from '@/lib/logger';
 import { MODERATION_SURFACES, formatFixed, formatMoney, formatPercent } from '@al-ummah/shared-types';
 import { Select } from '@/components/select/Select';
 
-import { LocalTime } from '@/components/LocalTime';
+import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { RestoreAction } from './RestoreAction';
 import { SignalCards } from './SignalCards';
 export const dynamic = 'force-dynamic';
 
-const PAGE_SIZE = 25;
 const REVIEW = ['pending', 'agreed', 'disagreed', 'n/a'] as const;
 const DECISIONS = ['would_flag', 'would_hide', 'flag', 'hide', 'skipped', 'none'] as const;
 const LANGUAGES = ['ar', 'en', 'other'] as const;
@@ -33,6 +35,7 @@ function pick<T extends readonly string[]>(value: unknown, allowed: T): T[number
 
 export default async function AiModerationPage({ searchParams }: PageProps) {
   const raw = await searchParams;
+  const pageSize = await tablePageSize('moderation.ai', raw);
   const { t, locale } = await getI18n();
   // Default view: what reviewers need to look at
   const review_status = raw.review_status === 'any' ? undefined : pick(raw.review_status, REVIEW) ?? 'pending';
@@ -47,7 +50,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
   let failed = false;
   try {
     [data, usage, config] = await Promise.all([
-      listAiSignals({ review_status, decision, language, surface, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+      listAiSignals({ review_status, decision, language, surface, limit: pageSize, offset: (page - 1) * pageSize }),
       getAiUsage(1),
       getAiConfig(),
     ]);
@@ -56,16 +59,6 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
     logger.error('[ai-moderation] Failed to load signals', { error: e instanceof Error ? e.message : String(e) });
   }
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 0;
-  const href = (p: number) => {
-    const q = new URLSearchParams();
-    q.set('review_status', review_status ?? 'any');
-    if (decision) q.set('decision', decision);
-    if (language) q.set('language', language);
-    if (surface) q.set('surface', surface);
-    if (p > 1) q.set('page', String(p));
-    return `/moderation/ai?${q.toString()}`;
-  };
 
   const select = (name: string, label: string, value: string | undefined, options: readonly string[], prefix: string, anyValue = '') => (
     <label className="flex flex-col gap-1 text-sm text-fg-muted">
@@ -155,26 +148,27 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
 
       {data && data.signals.length > 0 && (
         <div className="relative hidden sm:block bg-surface border border-border rounded-lg overflow-x-auto">
-          <table className="w-full" data-testid="ai-table">
+          <table className="aun-fit w-full" data-testid="ai-table">
             <caption className="sr-only">{t('ai.tableCaption')}</caption>
             <thead className="bg-surface-2">
               <tr>
                 <th scope="col" className={thClass}>{t('ai.colCategory')}</th>
-                <th scope="col" className={thClass}>{t('ai.colScore')}</th>
+                <th scope="col" className={`${thClass} md:w-20`}>{t('ai.colScore')}</th>
                 <th scope="col" className={thClass}>{t('ai.colDecision')}</th>
-                <th scope="col" className={thClass}>{t('ai.colLanguage')}</th>
-                <th scope="col" className={thClass}>{t('ai.colSurface')}</th>
-                <th scope="col" className={thClass}>{t('ai.colReview')}</th>
-                <th scope="col" className={thClass}>{t('ai.colDate')}</th>
-                <th scope="col" className={thClass}>{t('ai.colActions')}</th>
+                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colLanguage')}</th>
+                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colSurface')}</th>
+                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colReview')}</th>
+                <th scope="col" className={`${thClass} ${col.date}`}>{t('ai.colDate')}</th>
+                <th scope="col" className={`${thClass} md:w-40`}>{t('ai.colActions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {data.signals.map((s) => (
                 <tr key={s.id} className="hover:bg-surface-hover" data-testid="ai-row" data-signal-id={s.id} data-decision={s.decision}>
-                  <td className="px-4 py-3 text-fg">{s.top_category ? translateDynamic(t, 'aiCategory', s.top_category) : '—'}</td>
-                  <td className="px-4 py-3 text-fg-muted" dir="ltr">{s.top_score === null ? '—' : formatFixed(locale, s.top_score, 2)}</td>
+                  <td className="px-4 py-3 text-fg"><CellValue value={s.top_category ? translateDynamic(t, 'aiCategory', s.top_category) : null} /></td>
+                  <td className="px-4 py-3 text-fg-muted"><CellValue value={s.top_score === null ? null : formatFixed(locale, s.top_score, 2)} /></td>
                   <td className="px-4 py-3 text-fg-muted">
+                    <CellCopy value={s.decision === 'hide' ? t('ai.autoHidden') : translateDynamic(t, 'aiDecision', s.decision)}>
                     {s.decision === 'hide' ? (
                       <Tip help="moderation.ai-auto-hidden" className="font-medium text-fg" data-testid="ai-row-auto-hidden">
                         {t('ai.autoHidden')}
@@ -182,13 +176,14 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
                     ) : (
                       translateDynamic(t, 'aiDecision', s.decision)
                     )}
+                    </CellCopy>
                     {s.skip_reason && <span className="block text-xs text-fg-subtle">{translateDynamic(t, 'aiSkip', s.skip_reason)}</span>}
                   </td>
-                  <td className="px-4 py-3 text-fg-muted">{s.language ? translateDynamic(t, 'aiLanguage', s.language) : '—'}</td>
-                  <td className="px-4 py-3 text-fg-muted">{translateDynamic(t, 'aiSurface', s.surface)}</td>
-                  <td className="px-4 py-3 text-fg-muted">{translateDynamic(t, 'aiReview', s.review_status)}</td>
-                  <td className="px-4 py-3 text-fg-muted text-sm whitespace-nowrap">
-                    <LocalTime value={s.created_at} withTime />
+                  <td className="px-4 py-3 text-fg-muted"><CellValue value={s.language ? translateDynamic(t, 'aiLanguage', s.language) : null} /></td>
+                  <td className="px-4 py-3 text-fg-muted"><CellValue value={translateDynamic(t, 'aiSurface', s.surface)} /></td>
+                  <td className="px-4 py-3 text-fg-muted"><CellValue value={translateDynamic(t, 'aiReview', s.review_status)} /></td>
+                  <td className="px-4 py-3 text-fg-muted text-sm">
+                    <CellTime value={s.created_at} />
                   </td>
                   <td className="px-4 py-3">
                     <span className="flex flex-wrap items-center gap-3">
@@ -206,13 +201,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
         </div>
       )}
 
-      {totalPages > 1 && (
-        <nav aria-label={t('moderation.paginationLabel')} className="flex justify-center items-center gap-2 mt-6">
-          {page > 1 && <Link href={href(page - 1)} className={secondaryButtonClass} rel="prev">{t('moderation.previous')}</Link>}
-          <span className="px-4 py-2 text-fg-muted" aria-current="page">{t('moderation.pageOf', { page, total: totalPages })}</span>
-          {page < totalPages && <Link href={href(page + 1)} className={secondaryButtonClass} rel="next">{t('moderation.next')}</Link>}
-        </nav>
-      )}
+      {data && <TablePager table="moderation.ai" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.signals.length} />}
     </div>
   );
 }

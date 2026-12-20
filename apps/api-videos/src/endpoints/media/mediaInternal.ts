@@ -11,7 +11,7 @@
  *   POST /internal/media/hdr-check         { actorId } → starts one (read only); started: false while one runs
  *   GET  /internal/media/mp4-missing       the latest "Make missing MP4s" run with its outcomes (lib/media/mp4-missing.ts), or null
  *   POST /internal/media/mp4-missing       { actorId } → starts one; started: false while one runs (safe to press twice)
- *   GET  /internal/media/jobs?status=&ids=&limit=  recent jobs (media_jobs), or the jobs of these videos
+ *   GET  /internal/media/jobs?status=&ids=&limit=&offset=  recent jobs (media_jobs), or the jobs of these videos
  *   GET  /internal/media/summary?days=     time to playable and cost inputs per source, plus `live`
  *                                          (transcoding now, waiting, max concurrent, oldest wait);
  *                                          ?only=live returns just `live` (the Delivery page polls it)
@@ -313,7 +313,8 @@ export function createMediaInternalRouter() {
 		const parsed = z
 			.object({
 				status: z.enum(['queued', 'transcoding', 'ready', 'failed', 'cancelled']).optional(),
-				limit: IntegerQuery.optional(),
+				limit: IntegerQuery.pipe(z.number().int().min(1).max(100)).optional(),
+				offset: IntegerQuery.pipe(z.number().int().min(0).max(1_000_000)).optional(),
 				// The jobs of these videos (media_jobs is one row per video): admin Media › Processing joins each row's transcode
 				ids: z
 					.string()
@@ -326,13 +327,15 @@ export function createMediaInternalRouter() {
 		const db = c.env.SEARCH_DB;
 		if (!db) return c.json({ success: true, result: { items: [] } });
 		const { status, ids } = parsed.data;
-		const limit = Math.min(Math.max(parsed.data.limit || 50, 1), 200);
+		const limit = parsed.data.limit ?? 50;
+		const offset = parsed.data.offset ?? 0;
 		const where = [...(status ? ['status = ?'] : []), ...(ids ? [`video_id IN (${ids.map(() => '?').join(', ')})`] : [])];
 		const stmt = db
-			.prepare(`SELECT * FROM media_jobs${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT ?`)
-			.bind(...(status ? [status] : []), ...(ids ?? []), limit);
-		const { results } = await stmt.all();
-		return c.json({ success: true, result: { items: results ?? [] } });
+			.prepare(`SELECT * FROM media_jobs${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
+			.bind(...(status ? [status] : []), ...(ids ?? []), limit + 1, offset);
+		const rows = (await stmt.all()).results ?? [];
+		// One extra row says whether another page follows
+		return c.json({ success: true, result: { items: rows.slice(0, limit), more: rows.length > limit } });
 	});
 
 	app.get('/troubleshoot', async (c) => {

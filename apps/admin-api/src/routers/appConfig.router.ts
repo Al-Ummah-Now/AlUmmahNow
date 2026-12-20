@@ -28,6 +28,7 @@ import { logger } from '../lib/logger';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { apiError } from '../lib/api-error';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -195,7 +196,7 @@ app.put('/downloads-visibility', async (c) => {
 app.get('/:key/history', async (c) => {
   const key = c.req.param('key');
   if (!isKey(key)) return c.json({ success: false, code: 'not_found', error: 'Unknown document' }, 404);
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '10', 10) || 10, 1), 50);
+  const limit = pageLimit(c.req.query('limit'), 10);
   const { results } = await c.env.REPORTS_DB
     .prepare('SELECT id, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, id DESC LIMIT ?')
     .bind(appConfigAuditKey(key), limit)

@@ -709,3 +709,155 @@ html.dark .help-pic-light,
 html:not(.dark) .help-pic-dark {
   display: none;
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Admin tables fit their box (owner 2026-12-20: "no horizontal scroll"). From md every table in
+   the admin's main area (and `.stack-table` / `.aun-fit` ones in dialogs) is at most the box's
+   width: text may break anywhere and headers wrap (this rule is unlayered, so a
+   `whitespace-nowrap` utility does not win), so no column's content pushes the table wider.
+   A table built from the shared cells (components/list/Cell.tsx) is `.aun-fit`: fixed columns,
+   a column with a width class (components/list/columns.ts) keeps it and the others share what
+   is left; its cells show the short form of their value with the full one in the tooltip.
+   A chart or calendar grid that keeps its own layout opts out with `.aun-free`.
+   Below md the list tables stack (above).
+   --------------------------------------------------------------------------------------------- */
+@media (min-width: 768px) {
+  #main-content table:not(.aun-free),
+  :is(.stack-table, .aun-fit) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0 !important;
+  }
+  .aun-fit {
+    table-layout: fixed;
+  }
+  #main-content table:not(.aun-free) > thead > tr > th,
+  :is(.stack-table, .aun-fit) > thead > tr > th {
+    white-space: normal;
+    overflow-wrap: normal;
+    hyphens: manual;
+  }
+  #main-content table:not(.aun-free) > :is(tbody, tfoot) > tr > :is(td, th),
+  :is(.stack-table, .aun-fit) > :is(tbody, tfoot) > tr > :is(td, th) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}
+
+/* A cell's value: one line, an ellipsis when narrow. With a mouse the copy button sits over the
+   value's end while it shows (no width kept for it, so short columns keep their room); on a touch
+   screen it is always there, after the value. */
+.aun-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: top;
+}
+td > .aun-cell,
+[role='cell'] > .aun-cell,
+.aun-cell.block {
+  display: flex;
+}
+.aun-cell-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aun-cell-text[dir='ltr'] {
+  unicode-bidi: isolate;
+}
+
+/* The copy button: on row hover and focus; always on a touch screen. 24px target (WCAG 2.5.8). */
+.aun-copy {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  translate: 0 -50%;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.25rem;
+  color: var(--fg-muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.aun-copy:hover {
+  color: var(--fg);
+  background: var(--surface-hover);
+}
+.aun-copy:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+tr:hover .aun-copy,
+[role='row']:hover .aun-copy,
+.aun-cell:hover .aun-copy,
+.aun-cell:focus-within .aun-copy,
+.aun-copy:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .aun-copy {
+    position: static;
+    translate: none;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+  }
+}
+/* A table that is not `.aun-fit` sizes its columns from their content: its cell values wrap
+   instead of being cut, so a long one can never push the table wider than its box */
+#main-content table:not(.aun-fit) .aun-cell-text,
+.stack-table:not(.aun-fit) .aun-cell-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aun-copy {
+    transition: none;
+  }
+}
+
+/* The shared "Copied" toast (lib/list/copy.ts): bottom centre, above dialogs */
+.aun-copied-toast {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 1.5rem;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  z-index: 1000;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 0.875rem;
+  opacity: 0;
+  transform: translateY(0.5rem);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.aun-copied-toast[data-open] {
+  opacity: 1;
+  transform: none;
+}
+.aun-copied-toast[data-tone='error'] {
+  border-color: var(--color-danger-border, var(--border));
+}
+@media (prefers-reduced-motion: reduce) {
+  .aun-copied-toast {
+    transition: none;
+    transform: none;
+  }
+}

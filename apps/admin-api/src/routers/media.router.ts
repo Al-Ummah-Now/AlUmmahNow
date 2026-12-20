@@ -152,7 +152,7 @@ app.get('/jobs', async (c) => {
     const list = [...new Set(ids.split(',').filter(Boolean))];
     if (!list.length || list.length > MEDIA_JOB_IDS_MAX || !list.every((id) => /^[A-Za-z0-9-]{8,64}$/.test(id))) return bad(c, `ids must be 1-${MEDIA_JOB_IDS_MAX} video ids`);
   }
-  const result = await callVideosInternal<{ items?: { video_id: string }[] }>(c.env, '/internal/media/jobs', { query: { status, ids, limit: c.req.query('limit') } });
+  const result = await callVideosInternal<{ items?: { video_id: string }[] }>(c.env, '/internal/media/jobs', { query: { status, ids, limit: c.req.query('limit'), offset: c.req.query('offset') } });
   const items = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, result.items ?? [], (j) => j.video_id);
   return c.json({ success: true, result: { ...result, items } });
 });

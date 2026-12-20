@@ -51,7 +51,7 @@ import { videoThumbnailFolder } from '../lib/admin/purgeCopies';
 import * as admin from '../lib/admin/service';
 import { ChannelDesignAdminError, designPanel, resetDesign } from '../lib/channel-design/admin';
 import { checkImage, checkThumbnailShapeFor, storeImage } from '../lib/admin/images';
-import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, lastWatchdogRun, listJobs, retryJob, sweepStalledJobs } from '../lib/admin/jobs';
+import { canCancel, canRetry, cancelJob, cancellableKind, countJobs, getJob, getJobWithLog, lastWatchdogRun, listJobsPage, retryJob, sweepStalledJobs } from '../lib/admin/jobs';
 import { adminJobFailed } from '../lib/admin/jobFailed';
 import { countRetryableFailed, retryFailedProgress, startRetryFailed } from '../lib/admin/retryFailed';
 import { listProfileEmailJobs, profileEmailsReport, startProfileEmails } from '../lib/admin/profile-emails';
@@ -1344,10 +1344,12 @@ const JobQuery = z.object({
 	targetKind: z.enum(['channel', 'video', 'user']).optional(),
 	targetId: z.string().max(200).optional(),
 	limit: z.coerce.number().int().min(1).max(100).optional(),
+	/** The next page (the previous page's nextCursor) */
+	cursor: z.string().max(200).optional(),
 	/** admins: without the jobs only super admins see (admin-api asks so for anyone else) */
 	shown: z.enum(['all', 'admins']).optional(),
 });
-app.get('/jobs', async (c) => ok(c, { items: await listJobs(c.env, parse(JobQuery, c.req.query())) }));
+app.get('/jobs', async (c) => ok(c, await listJobsPage(c.env, parse(JobQuery, c.req.query()))));
 app.get('/jobs/counts', async (c) => {
 	const shown = c.req.query('shown') === 'admins' ? 'admins' : 'all';
 	return ok(c, { failed: await countJobs(c.env, 'failed', shown), retrying: await countJobs(c.env, 'retrying', shown) });
@@ -1427,7 +1429,8 @@ const LiveCompareQuery = z.object({
 const LiveSessionsQuery = z.object({
 	status: z.enum(['active', 'recent']).optional(),
 	provider: z.enum(LIVE_PROVIDERS).optional(),
-	limit: z.coerce.number().int().min(1).max(200).optional(),
+	limit: z.coerce.number().int().min(1).max(100).optional(),
+	offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
 });
 const liveEnv = (c: Context<Env>) => c.env as unknown as LiveEnv & { videos: R2Bucket };
 
@@ -1490,11 +1493,13 @@ app.get('/live/sessions', async (c) => {
 		.prepare(
 			`SELECT s.*, ch.admin_title AS channel_name FROM live_sessions s
 			   LEFT JOIN content_ownership ch ON ch.kind = 'channel' AND ch.id = s.channel_id
-			  ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY s.created_at DESC LIMIT ?`,
+			  ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`,
 		)
-		.bind(...binds, q.limit ?? 50)
+		.bind(...binds, (q.limit ?? 50) + 1, q.offset ?? 0)
 		.all();
-	return ok(c, { items: results ?? [] });
+	// One extra row says whether another page follows
+	const rows = results ?? [];
+	return ok(c, { items: rows.slice(0, q.limit ?? 50), more: rows.length > (q.limit ?? 50) });
 });
 app.get('/live/compare', async (c) => {
 	const q = parse(LiveCompareQuery, c.req.query());

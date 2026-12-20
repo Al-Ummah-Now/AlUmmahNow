@@ -23,18 +23,24 @@ export interface ImportBatchPage {
   statuses: Record<string, AdminImportItemStatus> | null;
 }
 
-export async function listImportBatches(channelId?: string): Promise<AdminImportBatch[]> {
-  return (await fetchAdmin<{ batches: AdminImportBatch[] }>(`${BASE}/batches${channelId ? `?channelId=${enc(channelId)}` : ''}`)).batches;
+/** A page of batches, newest first; `more` when another page follows. */
+export async function listImportBatches(channelId?: string, page: { limit?: number; offset?: number } = {}): Promise<{ batches: AdminImportBatch[]; more: boolean }> {
+  const query = new URLSearchParams();
+  if (channelId) query.set('channelId', channelId);
+  if (page.limit) query.set('limit', String(page.limit));
+  if (page.offset) query.set('offset', String(page.offset));
+  const res = await fetchAdmin<{ batches: AdminImportBatch[]; more?: boolean }>(`${BASE}/batches${query.size ? `?${query}` : ''}`);
+  return { batches: res.batches, more: res.more === true };
 }
 
-export async function getImportBatchPage(id: string, page: number, state?: ImportItemState): Promise<ImportBatchPage> {
-  return fetchAdmin(`${BASE}/batches/${enc(id)}?page=${page}${state ? `&state=${state}` : ''}`);
+export async function getImportBatchPage(id: string, page: number, state?: ImportItemState, pageSize?: number): Promise<ImportBatchPage> {
+  return fetchAdmin(`${BASE}/batches/${enc(id)}?page=${page}${state ? `&state=${state}` : ''}${pageSize ? `&pageSize=${pageSize}` : ''}`);
 }
 
 /** The file a video was imported from and its page in the batch; null when none was. */
-export async function findImportByVideo(videoId: string): Promise<{ item: AdminImportItem; page: number } | null> {
+export async function findImportByVideo(videoId: string, pageSize?: number): Promise<{ item: AdminImportItem; page: number } | null> {
   try {
-    return await fetchAdmin(`${BASE}/items/by-video/${enc(videoId)}`);
+    return await fetchAdmin(`${BASE}/items/by-video/${enc(videoId)}${pageSize ? `?pageSize=${pageSize}` : ''}`);
   } catch (error) {
     if ((error as { status?: number })?.status === 404) return null;
     throw error;

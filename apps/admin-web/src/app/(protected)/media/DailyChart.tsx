@@ -12,6 +12,7 @@ import { deliveryFormats } from './format';
 import { stackTable } from '@/components/stack-table';
 import { ChartTips, Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 export type ChartUnit = 'seconds' | 'ratio' | 'count' | 'kbps';
 
@@ -188,8 +189,8 @@ export function DailyChart({ title, days, bunny, r2, unit, xKind = 'day', locale
             {days.map((day, i) => (
               <tr {...stackTable.row} key={day} className="border-t border-border">
                 <th {...stackTable.rowheader} scope="row" className="p-1 text-start font-normal">{xText(day)}</th>
-                <td {...stackTable.cell(labels.bunny)} className="p-1 text-end tabular-nums">{valueText(bunny[i] ?? null)}</td>
-                <td {...stackTable.cell(labels.r2)} className="p-1 text-end tabular-nums">{valueText(r2[i] ?? null)}</td>
+                <td {...stackTable.cell(labels.bunny)} className="p-1 text-end tabular-nums"><CellValue value={valueText(bunny[i] ?? null)} /></td>
+                <td {...stackTable.cell(labels.r2)} className="p-1 text-end tabular-nums"><CellValue value={valueText(r2[i] ?? null)} /></td>
               </tr>
             ))}
           </tbody>

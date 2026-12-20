@@ -13,6 +13,7 @@ import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 export function Overview({ overview, environment }: { overview: BackfillOverview; environment: string }) {
   const { t } = useLanguage();
   const f = useFormats();
@@ -49,7 +50,7 @@ export function Overview({ overview, environment }: { overview: BackfillOverview
                 <td {...stackTable.cell(t('mediaBackfill.estEgress'))} className="py-2 pe-4 text-fg">{f.gb(cost.egressBytes / 1e9)}<Sep />{f.usd(cost.egressUsd)}</td>
                 <td {...stackTable.cell(t('mediaBackfill.estOps'))} className="py-2 pe-4 text-fg">{f.integer(cost.classAOps)}<Sep />{f.usd(cost.opsUsd)}</td>
                 <td {...stackTable.cell(t('mediaBackfill.estStorage'))} className="py-2 pe-4 text-fg">{f.gb(cost.storageBytes / 1e9)}<Sep />{f.usd(cost.storageUsdMonth)}</td>
-                <td {...stackTable.cell(t('mediaBackfill.estTotal'))} className="py-2 font-bold text-fg" data-testid={`backfill-overview-${key}-total`}>{f.usd(cost.totalUsd)}</td>
+                <td {...stackTable.cell(t('mediaBackfill.estTotal'))} className="py-2 font-bold text-fg" data-testid={`backfill-overview-${key}-total`}><CellValue value={f.usd(cost.totalUsd)} /></td>
               </tr>
             ))}
           </tbody>

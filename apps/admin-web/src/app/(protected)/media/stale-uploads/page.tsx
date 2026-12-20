@@ -13,9 +13,9 @@ import { StaleUploadsTable } from './StaleUploadsTable';
 import { LiveRefresh } from '@/components/LiveRefresh';
 import { UserName } from '@/components/audit/UserName';
 
-import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -104,14 +104,12 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
                 <tbody {...stackTable.rowgroup}>
                   {data.audit.map((row) => (
                     <tr {...stackTable.row} key={row.key} className="border-b border-border last:border-0">
-                      <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><LocalTime value={row.at} withTime /></td>
+                      <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><CellTime value={row.at} /></td>
                       <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}><Tip text={row.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{row.videoId}</Tip></td>
-                      <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}>{t(TYPE_LABEL[row.target])}</td>
+                      <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}><CellValue value={t(TYPE_LABEL[row.target])} /></td>
                       <td {...stackTable.cell(t('staleUploads.colBy'))} className={tdClass}>{row.actor ? <UserName id={row.actor} showEmail={false} /> : '—'}</td>
-                      <td {...stackTable.cell(t('staleUploads.colMode'))} className={tdClass}>{row.force ? t('staleUploads.deleteNow') : row.mode === 'live' ? t('staleUploads.modeLive') : t('staleUploads.modeDryRun')}</td>
-                      <td {...stackTable.cell(t('staleUploads.colResult'))} className={tdClass}>
-                        {row.state !== 'done' ? t('staleUploads.resultStarted') : row.bunnyDeleted ? t('staleUploads.resultDone') : t('staleUploads.resultMarked')}
-                      </td>
+                      <td {...stackTable.cell(t('staleUploads.colMode'))} className={tdClass}><CellValue value={row.force ? t('staleUploads.deleteNow') : row.mode === 'live' ? t('staleUploads.modeLive') : t('staleUploads.modeDryRun')} /></td>
+                      <td {...stackTable.cell(t('staleUploads.colResult'))} className={tdClass}><CellValue value={row.state !== 'done' ? t('staleUploads.resultStarted') : row.bunnyDeleted ? t('staleUploads.resultDone') : t('staleUploads.resultMarked')} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -141,10 +139,10 @@ export default async function StaleUploadsPage({ searchParams }: PageProps) {
                 <tbody {...stackTable.rowgroup}>
                   {data.deadLetters.map((d) => (
                     <tr {...stackTable.row} key={d.id} className="border-b border-border last:border-0">
-                      <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><LocalTime value={d.receivedAt} withTime /></td>
+                      <td {...stackTable.cell(t('staleUploads.colWhen'))} className={tdClass}><CellTime value={d.receivedAt} /></td>
                       <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>{d.videoId ? <Tip text={d.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{d.videoId}</Tip> : '—'}</td>
-                      <td {...stackTable.cell(t('staleUploads.colReason'))} className={tdClass}>{d.failureReason || '—'}</td>
-                      <td {...stackTable.cell(t('staleUploads.colAttempts'))} className={tdClass}>{formatNumber(d.attempts, locale)}</td>
+                      <td {...stackTable.cell(t('staleUploads.colReason'))} className={tdClass}><CellValue value={d.failureReason || '—'} /></td>
+                      <td {...stackTable.cell(t('staleUploads.colAttempts'))} className={tdClass}><CellValue value={formatNumber(d.attempts, locale)} /></td>
                     </tr>
                   ))}
                 </tbody>

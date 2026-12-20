@@ -74,11 +74,12 @@ export async function openWorkflowRequests(type: WorkflowActionType, targets: st
   }
 }
 
-export async function listWorkflowRequests(params: { view: WorkflowView; status?: WorkflowStatus; type?: WorkflowActionType; cursor?: string }): Promise<{ items: WorkflowListItem[]; next: string | null }> {
+export async function listWorkflowRequests(params: { view: WorkflowView; status?: WorkflowStatus; type?: WorkflowActionType; cursor?: string; limit?: number }): Promise<{ items: WorkflowListItem[]; next: string | null }> {
   const q = new URLSearchParams({ view: params.view });
   if (params.status) q.set('status', params.status);
   if (params.type) q.set('type', params.type);
   if (params.cursor) q.set('cursor', params.cursor);
+  if (params.limit) q.set('limit', String(params.limit));
   const body = await requestAdmin(`/api/workflows/requests?${q}`);
   const page = body.result as Partial<{ items: WorkflowListItem[]; next: string | null }> | undefined;
   return { items: page?.items ?? [], next: page?.next ?? null };

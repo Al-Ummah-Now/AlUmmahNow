@@ -281,7 +281,7 @@ export class ContactStaff extends ContactRoute {
     tags: TAGS,
     summary: 'Admins a contact message can be assigned to',
     description: "Every account that can handle contact messages: active Admins and Super Admins on the videos admin's staff list (admin_staff, recorded from their own tokens), matched by name or email. Shaped as autocomplete suggestions. Needs contact:manage.",
-    request: { query: z.object({ q: z.string().trim().max(200).default(''), limit: z.coerce.number().int().min(1).max(200).default(200) }) },
+    request: { query: z.object({ q: z.string().trim().max(200).default(''), limit: z.coerce.number().int().min(1).max(100).default(100) }) },
     responses: { '200': { description: '{ items: { id, label, secondary }[] }' } },
   });
 

@@ -9,7 +9,7 @@ import { JOB_STATUS_LABEL, isJobActive } from '@/lib/admin-jobs';
 import { logger } from '@/lib/logger';
 import { UserName } from '@/components/audit/UserName';
 
-import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
 export const dynamic = 'force-dynamic';
 
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
@@ -90,10 +90,10 @@ export default async function LegacyProfilesPage() {
                                 </>
                               )}
                             </td>
-                            <td className={tdClass} dir="ltr">{i === 0 ? item.legacyId : ''}</td>
+                            <td className={tdClass} dir="ltr"><CellValue value={i === 0 ? item.legacyId : ''} /></td>
                             <td className={tdClass} dir="ltr"><code>{change.field}</code></td>
-                            <td className={`${tdClass} text-fg-muted break-all`} dir="auto">{show(change.from) || t('legacyProfiles.empty')}</td>
-                            <td className={`${tdClass} text-fg break-all`} dir="auto" data-testid="legacy-plan-to">{show(change.to)}</td>
+                            <td className={`${tdClass} text-fg-muted break-all`} dir="auto"><CellValue value={show(change.from) || t('legacyProfiles.empty')} /></td>
+                            <td className={`${tdClass} text-fg break-all`} dir="auto" data-testid="legacy-plan-to"><CellValue value={show(change.to)} /></td>
                           </tr>
                         )),
                       )}
@@ -130,7 +130,7 @@ export default async function LegacyProfilesPage() {
                   const skipped = result?.skipped ?? [];
                   return (
                     <tr key={job.id} className="border-b border-border last:border-0" data-job-id={job.id} data-status={job.status}>
-                      <td className={tdClass}><LocalTime value={job.createdAt} withTime /></td>
+                      <td className={tdClass}><CellTime value={job.createdAt} /></td>
                       <td className={tdClass}>
                         <div className="flex flex-wrap items-center gap-2">
                           <span data-testid="legacy-job-status">{t(JOB_STATUS_LABEL[job.status])}</span>

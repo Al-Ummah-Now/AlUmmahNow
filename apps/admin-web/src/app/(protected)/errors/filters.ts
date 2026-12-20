@@ -1,9 +1,10 @@
+import { DEFAULT_PAGE_SIZE } from '@/lib/list/page-size';
 import { CLIENT_SURFACES, ERROR_APPS, ERROR_STATUSES, parseErrorRef, type ClientSurface, type ErrorApp, type ErrorStatus } from '@al-ummah/shared-types';
 import type { ErrorSort } from '@/lib/api/error-groups-types';
 
 export const ERROR_SORTS: ErrorSort[] = ['last_seen', 'count', 'users'];
-export const ERRORS_PAGE_SIZE = 25;
-export const DEAD_LETTERS_PAGE_SIZE = 25;
+export const ERRORS_PAGE_SIZE = DEFAULT_PAGE_SIZE;
+export const DEAD_LETTERS_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ENVIRONMENT = /^[a-z0-9-]{1,30}$/;
 const RELEASE = /^[A-Za-z0-9._-]{1,80}$/;
@@ -23,6 +24,9 @@ export interface ErrorListFilters {
   needsAction: boolean;
   page: number;
   deadLetterPage: number;
+  /** Rows per page of the list on screen and of the dead letters (resolved by the page: URL, remembered, 10). */
+  pageSize?: number;
+  deadLetterPageSize?: number;
 }
 
 /** Untrusted query string → filters admin-api accepts (unknown values are dropped). */
@@ -56,7 +60,7 @@ export function parseErrorFilters(params: Record<string, string | string[] | und
 }
 
 /** The admin-api GET /api/errors/groups query string for these filters. */
-export function errorGroupsQuery(f: ErrorListFilters, pageSize = ERRORS_PAGE_SIZE): string {
+export function errorGroupsQuery(f: ErrorListFilters, pageSize = f.pageSize ?? ERRORS_PAGE_SIZE): string {
   const search = new URLSearchParams();
   for (const key of ['app', 'environment', 'release', 'status', 'origin', 'from', 'to', 'q'] as const) {
     const value = f[key];
@@ -112,10 +116,10 @@ export const allErrorsBadgeCount = (counts: BadgeCounts | null | undefined): num
 export const needsActionBadgeCount = (counts: BadgeCounts | null | undefined): number => counts?.openCauses ?? counts?.openActions ?? 0;
 
 /** Causes per page on the Needs action tab. */
-export const CAUSES_PAGE_SIZE = 25;
+export const CAUSES_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 
 /** The admin-api GET /api/errors/causes query string for these filters. */
-export function errorCausesQuery(f: ErrorListFilters, pageSize = CAUSES_PAGE_SIZE): string {
+export function errorCausesQuery(f: ErrorListFilters, pageSize = f.pageSize ?? CAUSES_PAGE_SIZE): string {
   const search = new URLSearchParams();
   for (const key of ['app', 'environment', 'from', 'to', 'q'] as const) {
     const value = f[key];
@@ -127,7 +131,7 @@ export function errorCausesQuery(f: ErrorListFilters, pageSize = CAUSES_PAGE_SIZ
 }
 
 /** Items per page on a group page. */
-export const GROUP_ITEMS_PAGE_SIZE = 25;
+export const GROUP_ITEMS_PAGE_SIZE = DEFAULT_PAGE_SIZE;
 const CAUSE = /^ec_[0-9a-f]{16}$/;
 
 /** A group page's item view: one cause (or "none": items without a cause yet) and the page. */

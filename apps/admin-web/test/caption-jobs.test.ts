@@ -166,7 +166,8 @@ describe('Captions jobs view', () => {
       assert.ok(r.q('caption-job-cancel', r.row(id)), `cancel on ${id}`);
       assert.equal(r.q('caption-job-retry', r.row(id)), null);
     }
-    for (const id of ['r', 'c']) assert.equal(r.row(id).querySelector('button'), null, `no action on ${id}`);
+    // Every cell has its Copy button; no row action on a finished job
+    for (const id of ['r', 'c']) assert.equal(r.row(id).querySelector('button:not(.aun-copy)'), null, `no action on ${id}`);
     assert.ok(r.q('caption-job-retry', r.row('f')));
     await r.click(r.q('caption-job-retry', r.row('f'))!);
     assert.deepEqual(calls.retry, ['f']);
@@ -180,7 +181,7 @@ describe('Captions jobs view', () => {
     await r.unmount();
 
     const reader = await mount(false);
-    assert.equal(reader.container.querySelectorAll('[data-testid="caption-jobs-table"] button').length, 0);
+    assert.equal(reader.container.querySelectorAll('[data-testid="caption-jobs-table"] button:not(.aun-copy)').length, 0);
     assert.equal(reader.q('caption-jobs-cancel-duplicates'), null);
     await reader.unmount();
   });

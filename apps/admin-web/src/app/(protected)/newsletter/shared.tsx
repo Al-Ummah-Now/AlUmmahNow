@@ -1,12 +1,10 @@
-import Link from '@/components/AppLink';
-import { cardClass, linkClass } from '@/components/ui';
+import { cardClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
 import type { HelpId } from '@/lib/help/ids';
 import type { Translator } from '@/i18n/translate';
 import type { SubscriberCounts, SubscriberStatus } from '@/lib/api/newsletter-types';
 import { numberFormat } from '@al-ummah/shared-types';
 
-export const PAGE_SIZE = 25;
 export const STATUSES: SubscriberStatus[] = ['confirmed', 'pending', 'unsubscribed'];
 const COUNT_HELP: Record<SubscriberStatus, HelpId> = { confirmed: 'newsletter.confirmed', pending: 'newsletter.pending', unsubscribed: 'newsletter.unsubscribed' };
 
@@ -28,20 +26,5 @@ export function NewsletterCounts({ counts, t, locale }: { counts: SubscriberCoun
         </HelpCard>
       ))}
     </div>
-  );
-}
-
-/** Previous / page N of M / next, kept on `base` (a path with its filters) */
-export function Pager({ total, page, base, t, locale }: { total: number; page: number; base: string; t: Translator; locale: string }) {
-  const number = (n: number) => numberFormat(locale).format(n);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  if (pages <= 1) return null;
-  const href = (p: number) => `${base}${base.includes('?') ? '&' : '?'}page=${p}`;
-  return (
-    <nav aria-label={t('newsletter.pages')} className="flex items-center gap-4 mt-4 text-sm">
-      {page > 1 ? <Link className={linkClass} href={href(page - 1)} rel="prev">{t('newsletter.prev')}</Link> : null}
-      <span className="text-fg-muted">{t('newsletter.pageOf', { page: number(page), pages: number(pages) })}</span>
-      {page < pages ? <Link className={linkClass} href={href(page + 1)} rel="next">{t('newsletter.next')}</Link> : null}
-    </nav>
   );
 }

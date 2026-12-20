@@ -26,6 +26,7 @@ import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellTime, CellValue } from '@/components/list/Cell';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 const STATE_CLASS: Record<string, string> = { sent: 'text-success-fg', sunk: 'text-success-fg', failed: 'text-danger-fg', queued: 'text-fg-muted', skipped: 'text-fg-muted' };
 
@@ -308,8 +309,8 @@ function History({ items }: { items: Subs['notifications'] }) {
                   <span className="block text-fg" dir="auto">{title}</span>
                   <span className="text-fg-muted">{t(`statusPage.subs.events.${n.event}` as MessageKey)}</span>
                 </th>
-                <td className="p-2 whitespace-nowrap text-fg-muted"><LocalTime value={n.createdAt} withTime /></td>
-                <td className="p-2 text-end tabular-nums text-fg-muted">{n.fannedOutAt ? formatNumber(n.recipients ?? 0, locale) : t('statusPage.subs.sending')}</td>
+                <td className="p-2 whitespace-nowrap text-fg-muted"><CellTime value={n.createdAt} /></td>
+                <td className="p-2 text-end tabular-nums text-fg-muted"><CellValue value={n.fannedOutAt ? formatNumber(n.recipients ?? 0, locale) : t('statusPage.subs.sending')} /></td>
                 <td className="p-2 text-end tabular-nums text-fg">
                   {formatNumber(n.sent, locale)}
                   {n.queued > 0 && <span className="block text-xs text-fg-muted">{t('statusPage.subs.waiting')}: {formatNumber(n.queued, locale)}</span>}

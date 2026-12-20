@@ -288,7 +288,13 @@ export async function requestPermanentDeletion(kind: AdminDeletionKind, id: stri
 // Admin jobs (heavy actions run from a queue; failed ones wait here for Retry)
 
 export async function listJobs(params: ListParams): Promise<AdminJob[]> {
-  return (await fetchAdmin<{ items: AdminJob[] }>(withQuery('/jobs', params))).items;
+  return (await listJobsPage(params)).items;
+}
+
+/** A page of admin jobs, newest first, and the cursor of the next (null on the last). */
+export async function listJobsPage(params: ListParams): Promise<{ items: AdminJob[]; nextCursor: string | null }> {
+  const page = await fetchAdmin<{ items: AdminJob[]; nextCursor?: string | null }>(withQuery('/jobs', params));
+  return { items: page.items, nextCursor: page.nextCursor ?? null };
 }
 
 export async function getJob(id: string): Promise<AdminJob> {

@@ -26,6 +26,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { ReleaseSource } from './ReleaseSource';
 import { fillNodes } from '@/components/audit/fill';
 import { logger } from '@/lib/logger-client';
+import { CellTime } from '@/components/list/Cell';
 
 /** Production App Store bundles the server looks up (api-videos lib/app-updates/releases.ts APP_STORE_BUNDLES). */
 const APP_STORE: Record<string, string> = {
@@ -314,7 +315,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                         </td>
                         <td role="cell" className={`${cell} text-fg-muted`}>
                           {label('colReleased')}
-                          <LocalTime value={e.publishedAt} />
+                          <CellTime value={e.publishedAt} />
                         </td>
                         <td role="cell" className={cell}>
                           {label('colSignature')}

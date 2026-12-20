@@ -32,7 +32,7 @@ export interface SavedView {
 }
 
 /** Keys that are not filters: they never decide the saved view and a filter change does not keep the page. */
-export const NON_FILTER_KEYS = ['sort', 'page', 'cursor'] as const;
+export const NON_FILTER_KEYS = ['sort', 'page', 'cursor', 'pageSize'] as const;
 
 const TEXT_MAX = 200;
 const CURSOR_MAX = 500;
@@ -126,11 +126,11 @@ export function activeView(views: readonly SavedView[], values: ListValues): str
   return null;
 }
 
-/** The values after choosing a view: its filters, the current sort, the first page. */
+/** The values after choosing a view: its filters, the current sort and page size, the first page. */
 export function selectView(spec: ListSpec, views: readonly SavedView[], values: ListValues, id: string): ListValues {
   const view = views.find((v) => v.id === id);
   if (!view) return values;
-  return parseListParams(spec, { ...view.params, ...(values.sort ? { sort: values.sort } : {}) });
+  return parseListParams(spec, { ...view.params, ...(values.sort ? { sort: values.sort } : {}), ...(values.pageSize ? { pageSize: values.pageSize } : {}) });
 }
 
 /** The part of window.history the list writes through (a stand-in in the unit tests). */

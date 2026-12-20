@@ -220,7 +220,7 @@ describe('each tab loads only its own data', () => {
     '/operations/page.tsx': { uses: ['getOpsOverview', 'getCostDatabases'], never: ['getOpsSeries', 'listOpsResources'] },
     '/operations/[kind]/page.tsx': { uses: ['getOpsSeries', 'listOpsResources', 'getCostDatabases'], never: ['getOpsOverview'] },
     '/operations/abuse/page.tsx': { uses: ['getAbuseSummary'], never: ['getOpsOverview', 'getOpsSeries', 'listJobs', 'getIndexStatus'] },
-    '/operations/jobs/page.tsx': { uses: ['listJobs'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'getIndexStatus'] },
+    '/operations/jobs/page.tsx': { uses: ['listJobsPage'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'getIndexStatus'] },
     '/operations/indices/page.tsx': { uses: ['getIndexStatus'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'listJobs'] },
     '/newsletter/page.tsx': { uses: ['listNewsletterIssues'], never: ['listNewsletterSubscribers'] },
     '/newsletter/subscribers/page.tsx': { uses: ['listNewsletterSubscribers'], never: ['listNewsletterIssues', 'getNewsletterIssue'] },

@@ -32,7 +32,7 @@ import {
   downloadEvidence,
   downloadReportEvidence,
   generateWebhookSecret,
-  listCases,
+  listCasesPage,
   mapCase,
   markReported,
   openCases,
@@ -73,7 +73,9 @@ app.onError((error, c) => {
 app.get('/', async (c) => {
   const status = c.req.query('status');
   if (status && !(CSAM_CASE_STATUSES as readonly string[]).includes(status)) throw new CsamError(400, 'invalid_status');
-  return ok(c, { items: await listCases(c.env, { status: status || undefined }) });
+  const offset = c.req.query('offset');
+  if (offset !== undefined && !/^\d{1,7}$/.test(offset)) throw new CsamError(400, 'invalid_request');
+  return ok(c, await listCasesPage(c.env, { status: status || undefined, limit: c.req.query('limit') ? Number(c.req.query('limit')) : undefined, offset: offset ? Number(offset) : 0 }));
 });
 
 app.post('/intake', async (c) => {

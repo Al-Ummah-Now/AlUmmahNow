@@ -42,6 +42,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellTime, CellValue } from '@/components/list/Cell';
 const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 // A checkbox row tall enough to tap (44 px)
 const checkRow = 'flex min-h-11 items-start gap-2 py-1';
@@ -380,9 +381,9 @@ function Timings({ timings }: { timings: ReviewTimingDayView[] | null }) {
             <tbody>
               {timings.map((d) => (
                 <tr key={d.day} className="border-t border-border">
-                  <th scope="row" className="text-start p-2 font-normal"><LocalTime value={d.day} /></th>
-                  <td className="text-end p-2">{d.held}</td>
-                  <td className="text-end p-2">{d.decided}</td>
+                  <th scope="row" className="text-start p-2 font-normal"><CellTime value={d.day} /></th>
+                  <td className="text-end p-2"><CellValue value={d.held} /></td>
+                  <td className="text-end p-2"><CellValue value={d.decided} /></td>
                   {cols.map((c) => (
                     <td key={c.key} className="text-end p-2">{fmt(d[c.key])}</td>
                   ))}
@@ -494,10 +495,10 @@ function StaffDevices() {
             <tbody>
               {devices.map((d) => (
                 <tr key={d.installId} className="border-t border-border" data-install-id={d.installId}>
-                  <td className="p-2">{t(APP_LABEL[d.app] ?? 'reviewAlerts.appViewer')}</td>
+                  <td className="p-2"><CellValue value={t(APP_LABEL[d.app] ?? 'reviewAlerts.appViewer')} /></td>
                   <td className="p-2" dir="ltr">{d.platform}{d.appVersion ? ` • ${d.appVersion}` : ''}</td>
-                  <td className="p-2 font-mono" dir="ltr">{d.tokenHint}</td>
-                  <td className="p-2"><LocalTime value={new Date(d.updatedAt)} withTime /></td>
+                  <td className="p-2 font-mono" dir="ltr"><CellValue value={d.tokenHint} /></td>
+                  <td className="p-2"><CellTime value={new Date(d.updatedAt)} /></td>
                   <td className="p-2">
                     <ConfirmButton
                       label={t('reviewAlerts.signOut')}

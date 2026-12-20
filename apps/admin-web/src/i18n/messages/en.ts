@@ -3411,6 +3411,24 @@ const en = {
     ownerLink: 'Owner',
   },
   list: {
+    pager: {
+      label: 'Pages',
+      range: '{from}–{to} of {total}',
+      rangeOpen: '{from}–{to}',
+      none: 'No rows',
+      shown: '{count} on this page',
+      previous: 'Previous',
+      next: 'Next',
+      first: 'First page',
+      pageOf: 'Page {page} of {pages}',
+      rowsPerPage: 'Rows per page',
+    },
+    cell: {
+      copy: 'Copy',
+      copyValue: 'Copy {value}',
+      copied: 'Copied',
+      copyFailed: 'Could not copy. Select the text and copy it instead.',
+    },
     loading: 'Loading…',
     actions: 'Actions',
     activeFilters: 'Active filters',
@@ -4318,6 +4336,8 @@ const en = {
     deleteDataQueued: 'Queued. Their videos data is being deleted in the background.',
   },
   errorsPage: {
+    firstSeenAt: 'First seen {when}',
+    lastSeenAt: 'Last seen {when}',
     openImport: 'Open the file in Imports',
     diagnosticLog: 'Diagnostic log',
     viewDiagnosticLog: 'View diagnostic log',

@@ -1,11 +1,10 @@
-import Link from '@/components/AppLink';
 import { getLatestVideoFormatRun, listFlaggedVideoFormats } from '@/lib/api/admin';
 import type { FlaggedVideoList, VideoFormatRunView } from '@/lib/api/types';
 import { getI18n } from '@/i18n/server';
 import { requireTab } from '@/lib/area-access';
 import type { MessageKey } from '@/i18n/translate';
 import { formatNumber } from '@/i18n/translate';
-import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { RunBackfill, SetFormatButtons } from './VideoFormatActions';
 
@@ -14,9 +13,11 @@ import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
-const PAGE = 25;
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
 
 const TOTALS: Array<[keyof VideoFormatRunView['totals'], MessageKey]> = [
@@ -33,15 +34,17 @@ const TOTALS: Array<[keyof VideoFormatRunView['totals'], MessageKey]> = [
 ];
 
 /** Media pipeline › Formats, Short vs video: backfill runs and the videos an admin must classify by hand. */
-export default async function VideoFormatsPage({ searchParams }: { searchParams: Promise<{ offset?: string }> }) {
+export default async function VideoFormatsPage({ searchParams }: { searchParams: Promise<{ offset?: string; pageSize?: string }> }) {
   if (!(await requireTab('/media', 'formats'))) return null;
   const { t, locale } = await getI18n();
-  const offset = Math.max(0, Number((await searchParams).offset) || 0);
+  const sp = await searchParams;
+  const offset = Math.max(0, Number(sp.offset) || 0);
+  const pageSize = await tablePageSize('video-formats', sp);
   let run: VideoFormatRunView | null = null;
   let flagged: FlaggedVideoList | null = null;
   let failed = false;
   try {
-    [run, flagged] = await Promise.all([getLatestVideoFormatRun(), listFlaggedVideoFormats(PAGE, offset)]);
+    [run, flagged] = await Promise.all([getLatestVideoFormatRun(), listFlaggedVideoFormats(pageSize, offset)]);
   } catch (e) {
     failed = true;
     logger.error('[video-formats] Failed to load', { error: e instanceof Error ? e.message : String(e) });
@@ -119,17 +122,14 @@ export default async function VideoFormatsPage({ searchParams }: { searchParams:
                       </td>
                       <td {...stackTable.cell(t('videoFormats.colLength'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.duration ? `${formatNumber(Math.round(v.duration), locale)} s` : t('videoFormats.unknown')}</span></td>
                       <td {...stackTable.cell(t('videoFormats.colSize'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.width && v.height ? `${v.width}×${v.height}` : t('videoFormats.unknown')}</span></td>
-                      <td {...stackTable.cell(t('videoFormats.colReason'))} className="px-4 py-3 text-fg-muted text-sm">{v.formatIssue?.reason}</td>
+                      <td {...stackTable.cell(t('videoFormats.colReason'))} className="px-4 py-3 text-fg-muted text-sm"><CellValue value={v.formatIssue?.reason} /></td>
                       <td {...stackTable.cell(t('videoFormats.colAction'))} className="px-4 py-3"><SetFormatButtons id={v.id} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <nav className="flex gap-4 mt-4" aria-label={t('videoFormats.flaggedTitle')}>
-              {offset > 0 && <Link className={linkClass} href={`/media/formats?offset=${Math.max(0, offset - PAGE)}`}>{t('videoFormats.previous')}</Link>}
-              {offset + PAGE < flagged.total && <Link className={linkClass} href={`/media/formats?offset=${offset + PAGE}`}>{t('videoFormats.next')}</Link>}
-            </nav>
+            <TablePager table="video-formats" position={{ kind: 'offset', offset, total: flagged.total }} pageSize={pageSize} shown={flagged.items.length} />
           </>
         )}
       </section>

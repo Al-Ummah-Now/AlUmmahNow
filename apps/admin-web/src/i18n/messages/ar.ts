@@ -3404,6 +3404,24 @@ const ar: Messages = {
     ownerLink: 'المالك',
   },
   list: {
+    pager: {
+      label: 'الصفحات',
+      range: '{from}–{to} من {total}',
+      rangeOpen: '{from}–{to}',
+      none: 'لا صفوف',
+      shown: '{count} في هذه الصفحة',
+      previous: 'السابق',
+      next: 'التالي',
+      first: 'الصفحة الأولى',
+      pageOf: 'الصفحة {page} من {pages}',
+      rowsPerPage: 'الصفوف في الصفحة',
+    },
+    cell: {
+      copy: 'نسخ',
+      copyValue: 'نسخ {value}',
+      copied: 'نُسخ',
+      copyFailed: 'تعذّر النسخ. حدّد النص وانسخه بنفسك.',
+    },
     loading: 'جارٍ التحميل…',
     actions: 'الإجراءات',
     activeFilters: 'عوامل التصفية النشطة',
@@ -4311,6 +4329,8 @@ const ar: Messages = {
     deleteDataQueued: 'أُضيف إلى قائمة الانتظار. تُحذف بياناته على المرئيات في الخلفية.',
   },
   errorsPage: {
+    firstSeenAt: 'أول ظهور {when}',
+    lastSeenAt: 'آخر ظهور {when}',
     openImport: 'فتح الملف في الاستيراد',
     diagnosticLog: 'سجل التشخيص',
     viewDiagnosticLog: 'عرض سجل التشخيص',

@@ -31,6 +31,7 @@ import {
 } from '@al-ummah/shared-types';
 import { updateJson, type CasBucket } from './r2Cas';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { pageLimit } from '../middleware/page-limit';
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -135,7 +136,7 @@ export async function listSuggestions(
     params.push(filters.videoId);
   }
   const clause = where.join(' AND ');
-  const limit = Math.min(Math.max(Number(filters.limit) || 25, 1), 100);
+  const limit = pageLimit(filters.limit, 25);
   const offset = Math.max(Number(filters.offset) || 0, 0);
   // Least confident first: those are the ones most worth a look
   const order = view === 'review' || view === 'needs_category' ? 's.confidence ASC, s.updated_at DESC' : 's.updated_at DESC';
@@ -349,7 +350,7 @@ export async function backfillPage(
   actorId: string,
   now: number = Date.now(),
 ): Promise<BackfillPage> {
-  const limit = Math.min(Math.max(Number(opts.limit) || 100, 1), 200);
+  const limit = pageLimit(opts.limit, 100);
   const listed = await env.videos.list({ cursor: opts.cursor, limit });
   const page: BackfillPage = { dryRun: opts.dryRun, scanned: 0, candidates: 0, queued: 0, alreadyHandled: 0, withCategory: 0, nextCursor: listed.truncated ? listed.cursor ?? null : null, done: !listed.truncated };
   const toQueue: CategorySuggestPayload[] = [];

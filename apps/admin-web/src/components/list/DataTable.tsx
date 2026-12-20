@@ -107,7 +107,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, caption, te
 
   return (
     <div className={`relative @container bg-transparent md:bg-surface md:border md:border-border md:rounded-lg transition-opacity ${stale ? 'opacity-60' : ''}`} aria-busy={stale || undefined}>
-      <table ref={tableRef} role="table" className="block md:table w-full" data-testid={testId}>
+      <table ref={tableRef} role="table" className="aun-fit block md:table w-full" data-testid={testId}>
         <caption className="sr-only">
           {caption}
           {selection && `. ${t('list.keyboardHint')}`}

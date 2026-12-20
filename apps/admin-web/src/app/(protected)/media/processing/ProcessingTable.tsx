@@ -363,9 +363,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                       </p>
                     )}
                   </td>
-                  <td className={cardTable.actions}>
-                    {renderNextStep(row, step)}
-                  </td>
+                  <td className={cardTable.actions}>{renderNextStep(row, step)}</td>
                 </tr>
               );
             })}

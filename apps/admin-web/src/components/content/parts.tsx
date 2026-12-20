@@ -65,7 +65,7 @@ export const tableWrapClass = 'relative bg-surface border border-border rounded-
  */
 export const cardTable = {
   wrap: 'relative md:bg-surface md:border md:border-border md:rounded-lg md:overflow-x-auto',
-  table: 'w-full block md:table',
+  table: 'aun-fit w-full block md:table',
   head: 'sr-only md:not-sr-only md:table-header-group',
   body: 'block md:table-row-group space-y-3 md:space-y-0',
   row: 'flex flex-col bg-surface border border-border rounded-lg md:table-row md:bg-transparent md:border-0 md:border-b md:rounded-none md:last:border-0',
@@ -108,50 +108,6 @@ export function PageHeader({ title, subtitle, total, t, locale, children, delete
       </div>
       {children}
     </div>
-  );
-}
-
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
-
-export function Pager({ page, pageSize, total, href, t }: { page: number; pageSize: number; total: number; href: (page: number) => string; t: Translator }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (pages <= 1) return null;
-  return (
-    <nav aria-label={t('content.pagination')} className="flex justify-center items-center gap-2 mt-6">
-      {page > 1 && (
-        <Link href={href(page - 1)} className={pagerClass} rel="prev">
-          {t('content.previous')}
-        </Link>
-      )}
-      <span className="px-4 py-2 text-fg-muted" aria-current="page" data-testid="page-indicator">
-        {t('content.pageOf', { page, total: pages })}
-      </span>
-      {page < pages && (
-        <Link href={href(page + 1)} className={pagerClass} rel="next">
-          {t('content.next')}
-        </Link>
-      )}
-    </nav>
-  );
-}
-
-/** Cursor lists (playlists, posts) move forward only; "first page" starts over. */
-export function CursorPager({ hasCursor, nextHref, firstHref, labels, t }: { hasCursor: boolean; nextHref: string | null; firstHref: string; labels: { first: string; next: string }; t: Translator }) {
-  if (!hasCursor && !nextHref) return null;
-  return (
-    <nav aria-label={t('content.pagination')} className="flex justify-center items-center gap-2 mt-6">
-      {hasCursor && (
-        <Link href={firstHref} className={pagerClass}>
-          {labels.first}
-        </Link>
-      )}
-      {nextHref && (
-        <Link href={nextHref} className={pagerClass} rel="next">
-          {labels.next}
-        </Link>
-      )}
-    </nav>
   );
 }
 

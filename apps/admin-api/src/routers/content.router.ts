@@ -104,6 +104,7 @@ import { logger } from '../lib/logger';
 import { deeplKeyView, removeDeeplKey, saveDeeplKey, testDeeplKey } from '../lib/deepl-key';
 import { inviteStatusByUser, pendingInvitesByTier, syncInvitesOnRead, type InviteQueueEnv } from '../lib/invites';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -298,7 +299,7 @@ app.get('/permissions', (c) => ok(c, { permissions: contentPermissionsFor(auth(c
 app.get('/audit', async (c) => {
   const kind = c.req.query('kind') as ContentKind | undefined;
   const id = c.req.query('id');
-  const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 20) || 20, 1), 100);
+  const limit = pageLimit(c.req.query('limit'), 20);
   return ok(c, { entries: await readAudit(c.env.REPORTS_DB, { kind, id, limit }) });
 });
 
@@ -1654,7 +1655,8 @@ app.get('/live/sessions', async (c) => {
   if (q.status === 'active' || q.status === 'recent') query.status = q.status;
   if (isLiveProvider(q.provider)) query.provider = q.provider;
   if (q.limit && /^\d{1,3}$/.test(q.limit)) query.limit = q.limit;
-  const page = await videos<{ items?: { stream_id?: string | null }[] }>(c, '/live/sessions', { query });
+  if (q.offset && /^\d{1,7}$/.test(q.offset)) query.offset = q.offset;
+  const page = await videos<{ items?: { stream_id?: string | null }[]; more?: boolean }>(c, '/live/sessions', { query });
   const hidden = await hiddenFrom(c.env.REPORTS_DB as never, auth(c)?.roles, (page.items ?? []).flatMap((s) => (s.stream_id ? [{ type: 'livestream' as const, id: s.stream_id }] : [])));
   return ok(c, hidden.size === 0 ? page : { ...page, items: page.items!.filter((s) => !s.stream_id || !isHiddenItem(hidden, 'livestream', s.stream_id)) });
 });
@@ -1668,7 +1670,7 @@ app.get('/live/compare', async (c) => {
 
 /** The live streaming changes, newest first (the page's History). */
 app.get('/live/audit', async (c) => {
-  const limit = Math.min(200, Math.max(1, Number(c.req.query('limit')) || 50));
+  const limit = pageLimit(c.req.query('limit'), 50);
   return ok(c, { items: await readAudit(c.env.REPORTS_DB, { live: true, limit }) });
 });
 

@@ -10,6 +10,7 @@
 import { labelIndices, niceScale, numberFormat } from '@al-ummah/shared-types';
 import { ChartTips } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 export interface TimeSeriesPoint {
   /** Hour ('2026-11-12T14:00:00Z') or day ('2026-11-12') */
@@ -179,7 +180,7 @@ export function TimeSeriesChart({ help, title, points, locale, format, timeLabel
             {points.map((p) => (
               <tr key={p.t} className="border-t border-border">
                 <th scope="row" className="p-1 text-start font-normal">{timeLabel(p.t)}</th>
-                <td className="p-1 text-end tabular-nums">{valueText(p.value)}</td>
+                <td className="p-1 text-end tabular-nums"><CellValue value={valueText(p.value)} /></td>
               </tr>
             ))}
           </tbody>

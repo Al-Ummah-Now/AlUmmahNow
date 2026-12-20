@@ -23,6 +23,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 export const ENV_KEYS: CostEnvKey[] = ['production', 'stage', 'qa', 'account'];
 export const ENV_COLOR: Record<CostEnvKey, string> = {
@@ -589,9 +590,9 @@ export function ProductsPanel({ d, t, f, locale }: Common & { d: CostsDashboard;
                         <span className="whitespace-nowrap text-xs text-fg-muted tabular-nums">{t('costs.breakdown.share', { percent: f.rate(share) })}</span>
                       </span>
                     </th>
-                    <td className="px-3 py-2.5 text-end font-medium text-fg tabular-nums">{f.usd(p.mtd)}</td>
-                    <td className="px-3 py-2.5 text-end text-fg-muted tabular-nums">{f.usd(p.projected)}</td>
-                    <td className="px-3 py-2.5 text-end text-fg-muted tabular-nums">{f.usd(p.last7)}</td>
+                    <td className="px-3 py-2.5 text-end font-medium text-fg tabular-nums"><CellValue value={f.usd(p.mtd)} /></td>
+                    <td className="px-3 py-2.5 text-end text-fg-muted tabular-nums"><CellValue value={f.usd(p.projected)} /></td>
+                    <td className="px-3 py-2.5 text-end text-fg-muted tabular-nums"><CellValue value={f.usd(p.last7)} /></td>
                     <td className="px-3 py-2.5 text-end"><DeltaText last7={p.last7} prev7={p.prev7} t={t} f={f} signed={signed} /></td>
                   </tr>
                 );
@@ -774,7 +775,7 @@ function MoversTable({ title, rows, empty, testId, t, locale }: { t: Translator;
                     <td className={`hidden px-3 py-2 text-end tabular-nums whitespace-nowrap sm:table-cell ${DIRECTION_TEXT[dir]}`}>
                       <Tip help="costs.change"><span aria-hidden="true">{DIRECTION_MARK[dir]} </span>{signed(m.change)}</Tip>
                     </td>
-                    <td className="hidden px-3 py-2 text-end text-fg-muted tabular-nums whitespace-nowrap sm:table-cell">{signed(m.monthlyImpact)}</td>
+                    <td className="hidden px-3 py-2 text-end text-fg-muted tabular-nums whitespace-nowrap sm:table-cell"><CellValue value={signed(m.monthlyImpact)} /></td>
                   </tr>
                 );
               })}

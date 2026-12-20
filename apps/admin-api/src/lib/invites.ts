@@ -20,6 +20,7 @@ import type { D1Database } from './types';
 import { AuthApiError, AuthModerationClient, audit, cronSyncDue, isPermanentAuthError } from './authModeration';
 import { containsPattern, shortLinkOriginFor, shortLinkUrl, type AdminVideoDetail } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
+import { pageLimit } from '../middleware/page-limit';
 
 export type InviteDelivery = 'sending' | 'sent' | 'failed';
 export type InviteAuthStatus = 'invited' | 'active' | 'expired' | 'revoked';
@@ -226,7 +227,7 @@ export interface ListParams {
 }
 
 export async function listInvites(db: D1Database, params: ListParams, now = Date.now()): Promise<{ items: InviteView[]; nextCursor: string | null }> {
-  const limit = Math.min(Math.max(params.limit ?? 50, 1), 100);
+  const limit = pageLimit(params.limit, 50);
   const where: string[] = [];
   const binds: unknown[] = [];
   const nowIso = new Date(now).toISOString();

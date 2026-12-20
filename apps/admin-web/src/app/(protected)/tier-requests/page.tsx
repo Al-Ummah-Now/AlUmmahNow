@@ -12,7 +12,7 @@ import { pendingFor, type PendingRequest, type PendingRequests } from '@/lib/wor
 import { getAdminSession } from '@/lib/auth';
 import { canManageCreators } from '@/lib/roles';
 import { emailTone, parseTierRequestFilter, requesterName, tierRequestsHref, type EmailTone } from '@/lib/tier-requests';
-import { ErrorAlert, cardClass, linkClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
 import { TierRequestActions } from '@/components/tier-requests/TierRequestActions';
 import { logger } from '@/lib/logger';
 import { tierLabel } from '@/lib/creator-tiers';
@@ -20,6 +20,8 @@ import { tierLabel } from '@/lib/creator-tiers';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Tip } from '@/components/help/Tip';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 /** Status rail colour on each card: waiting, given, refused, taken back. */
@@ -50,11 +52,13 @@ const EMAIL_CHIP: Record<EmailTone, string> = {
  * shows who asked, the tier they hold and want, what they wrote, and (for
  * admins) Approve and Decline.
  */
-export default async function TierRequestsPage({ searchParams }: { searchParams: Promise<{ filter?: string; cursor?: string }> }) {
+export default async function TierRequestsPage({ searchParams }: { searchParams: Promise<{ filter?: string; cursor?: string; pageSize?: string }> }) {
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
   const canDecide = canManageCreators(session?.user.role);
-  const { filter: rawFilter, cursor } = await searchParams;
+  const sp = await searchParams;
+  const { filter: rawFilter, cursor } = sp;
+  const pageSize = await tablePageSize('tier-requests', sp);
   const filter = parseTierRequestFilter(rawFilter);
   let page: AdminTierRequestsPage | null = null;
   let settings: TierRequestSettings | null = null;
@@ -62,7 +66,7 @@ export default async function TierRequestsPage({ searchParams }: { searchParams:
   let pending: PendingRequests = {};
   try {
     [page, settings, features] = await Promise.all([
-      listTierRequests({ filter, cursor, pageSize: 25 }),
+      listTierRequests({ filter, cursor, pageSize }),
       getTierRequestSettings().catch((e) => {
         logger.warn('[tier-requests] Could not load the settings', { error: e instanceof Error ? e.message : String(e) });
         return null;
@@ -117,13 +121,7 @@ export default async function TierRequestsPage({ searchParams }: { searchParams:
           ))}
         </ul>
       )}
-      {page?.next && (
-        <p className="mt-6">
-          <Link href={tierRequestsHref(filter, page.next)} className={secondaryButtonClass} data-testid="tier-requests-more">
-            {t('tierRequests.more')}
-          </Link>
-        </p>
-      )}
+      {page && <TablePager table="tier-requests" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={pageSize} shown={page.items.length} testId="tier-requests-pager" />}
     </div>
   );
 }

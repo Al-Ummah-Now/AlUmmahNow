@@ -1,5 +1,9 @@
 import Link from '@/components/AppLink';
-import { LocalTime } from '@/components/LocalTime';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
+import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { compoundValue } from '@/lib/list/cells';
 import { redirect } from 'next/navigation';
 import { findErrorRef, getErrorCounts, getErrorFacets, listErrorGroups, listNeedsActionCauses } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
@@ -11,7 +15,7 @@ import { SectionLoadError } from '@/components/SectionLoadError';
 import { Tip } from '@/components/help/Tip';
 import { ErrorFilterBar } from './ErrorFilterBar';
 import { FailuresSections, hasFailures, loadFailures } from './FailuresSections';
-import { ERRORS_PAGE_SIZE, allErrorsBadgeCount, errorCausesQuery, errorGroupsQuery, errorsHref, hasErrorFilters, isQuiet, needsActionBadgeCount, parseErrorFilters, searchedRef } from './filters';
+import { allErrorsBadgeCount, errorCausesQuery, errorGroupsQuery, errorsHref, hasErrorFilters, isQuiet, needsActionBadgeCount, parseErrorFilters, searchedRef } from './filters';
 import { NeedsActionCauses } from './NeedsActionCauses';
 import { ErrorStatusChip, Sparkline, TestChip, appName, environmentName, errorTitle } from './ui';
 import { needsActionTitle } from './needs-action-copy';
@@ -29,12 +33,13 @@ interface PageProps {
 }
 
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const tabClass = 'inline-flex items-center gap-2 px-4 py-2 -mb-px border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-t';
 
 export default async function ErrorsPage({ searchParams }: PageProps) {
-  const filters = parseErrorFilters(await searchParams);
+  const sp = await searchParams;
+  const filters = parseErrorFilters(sp);
+  filters.pageSize = await tablePageSize(filters.needsAction ? 'errors.causes' : 'errors', sp);
+  filters.deadLetterPageSize = await tablePageSize('errors.dead-letters', sp, 'deadLetterPageSize');
   const { t, locale } = await getI18nWithRetention();
   const session = await getAdminSession();
 
@@ -46,7 +51,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
 
   // Without errors:read (videos:processing only) the page is just the failed uploads and processing checks
   if (!readErrors) {
-    const failures = await loadFailures(role, filters.deadLetterPage);
+    const failures = await loadFailures(role, filters.deadLetterPage, filters.deadLetterPageSize);
     return (
       <div className="space-y-8">
         <LiveRefresh topics={['uploads']} />
@@ -70,10 +75,9 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
     filters.needsAction ? loadErrorsSection('needs-action causes', () => listNeedsActionCauses(errorCausesQuery(filters))) : Promise.resolve(null),
     loadErrorsSection('error counts', getErrorCounts),
     loadErrorsSection('error filters', getErrorFacets),
-    filters.needsAction ? loadFailures(role, filters.deadLetterPage) : Promise.resolve(null),
+    filters.needsAction ? loadFailures(role, filters.deadLetterPage, filters.deadLetterPageSize) : Promise.resolve(null),
   ]);
   const otherFailures = !!failures && hasFailures(failures);
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / ERRORS_PAGE_SIZE)) : 0;
   // Badges count causes, not items; the All errors badge leaves quiet groups out (#2198)
   const openCauses = needsActionBadgeCount(counts);
   const newRecent = allErrorsBadgeCount(counts);
@@ -165,17 +169,17 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
       {data && data.groups.length > 0 && (
         <>
           <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-            <table className="w-full" data-testid="errors-table">
+            <table className="aun-fit w-full" data-testid="errors-table">
               <caption className="sr-only">{t('errorsPage.tableCaption')}</caption>
               <thead className="bg-surface-2">
                 <tr>
                   <th scope="col" className={thClass}>{t('errorsPage.colError')}</th>
-                  <th scope="col" className={thClass}>{t('errorsPage.colTrend')}</th>
-                  <th scope="col" className={thClass}>{t('errorsPage.colStatus')}</th>
-                  <th scope="col" className={`${thClass} text-end`}>{t('errorsPage.colEvents')}</th>
-                  <th scope="col" className={`${thClass} text-end`}>{t('errorsPage.colUsers')}</th>
-                  <th scope="col" className={thClass}>{t('errorsPage.colSeen')}</th>
-                  <th scope="col" className={thClass}>{t('errorsPage.colRelease')}</th>
+                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colTrend')}</th>
+                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colStatus')}</th>
+                  <th scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
+                  <th scope="col" className={`${thClass} md:w-16 text-end`}>{t('errorsPage.colUsers')}</th>
+                  <th scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
+                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colRelease')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -183,25 +187,21 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   const title = errorTitle(g);
                   const localizedTitle = needsActionTitle(t, locale, title);
                   const total14 = g.daily.reduce((a, b) => a + b, 0);
+                  // "Videos service · Production", the culprit's path in the tooltip and the copy
+                  const meta = compoundValue(locale, [appName(t, g.app), environmentName(t, g.environment), g.culprit]);
                   return (
                     <tr key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>
-                      <td className="px-4 py-4 align-top">
-                        {/* No wider than a phone: the table scrolls sideways, and in Arabic it opens at its right
-                            edge, so a wider cell put the start of an English title out of view */}
-                        <div className="max-w-[calc(100vw-6rem)] md:max-w-md">
-                          <Link href={`/errors/${encodeURIComponent(g.id)}`} className={`${linkClass} font-medium`} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
-                            <span className="block truncate" dir={localizedTitle === title ? 'ltr' : 'auto'}>
-                              {localizedTitle}
-                            </span>
+                      <td className="px-3 py-4 align-top">
+                        <CellValue value={localizedTitle} className="font-medium">
+                          <Link href={`/errors/${encodeURIComponent(g.id)}`} className={linkClass} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
+                            <span dir={localizedTitle === title ? 'ltr' : 'auto'}>{localizedTitle}</span>
                           </Link>
-                          <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-fg-subtle mt-1">
-                            <span>{appName(t, g.app)}</span>
-                            <span>{environmentName(t, g.environment)}</span>
-                            {g.culprit && (
-                              <span className="font-mono truncate max-w-full md:max-w-xs" dir="ltr">
-                                {g.culprit}
-                              </span>
-                            )}
+                        </CellValue>
+                        <span className="mt-1 block text-xs text-fg-subtle">
+                          <CellValue value={meta.full} short={meta.short} testId="errors-row-meta" />
+                        </span>
+                        {(g.open_actions > 0 || !!g.test || isQuiet(g, now)) && (
+                          <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs mt-1">
                             {g.open_actions > 0 && (
                               <span className="text-danger-fg font-medium" data-testid="errors-row-open-actions">
                                 {t('errorsPage.openItems', { count: g.open_actions })}
@@ -214,22 +214,28 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                               </Tip>
                             )}
                           </span>
-                        </div>
+                        )}
                       </td>
-                      <td className="px-4 py-4 align-top">
+                      <td className="px-3 py-4 align-top">
                         <Sparkline values={g.daily} label={t('errorsPage.sparkline', { count: total14 })} rtl={locale === 'ar'} />
                       </td>
-                      <td className="px-4 py-4 align-top">
-                        <ErrorStatusChip status={g.status} label={translateDynamic(t, 'errorStatus', g.status)} help="errors.status" />
+                      <td className="px-3 py-4 align-top">
+                        <CellCopy value={translateDynamic(t, 'errorStatus', g.status)}>
+                          <ErrorStatusChip status={g.status} label={translateDynamic(t, 'errorStatus', g.status)} help="errors.status" />
+                        </CellCopy>
                       </td>
-                      <td className="px-4 py-4 align-top text-end tabular-nums">{formatNumber(g.occurrences, locale)}</td>
-                      <td className="px-4 py-4 align-top text-end tabular-nums">{formatNumber(g.users, locale)}</td>
-                      <td className="px-4 py-4 align-top text-sm text-fg-muted whitespace-nowrap">
-                        <LocalTime value={g.first_seen} withTime className="block" />
-                        <LocalTime value={g.last_seen} withTime className="block text-fg" />
+                      <td className="px-3 py-4 align-top text-end tabular-nums">
+                        <CellValue value={formatNumber(g.occurrences, locale)} className="justify-end" />
                       </td>
-                      <td className="px-4 py-4 align-top text-sm font-mono text-fg-muted" dir="ltr">
-                        {g.last_release ?? '—'}
+                      <td className="px-3 py-4 align-top text-end tabular-nums">
+                        <CellValue value={formatNumber(g.users, locale)} className="justify-end" />
+                      </td>
+                      <td className="px-3 py-4 align-top text-sm text-fg-muted">
+                        <CellTime value={g.first_seen} template={t('errorsPage.firstSeenAt')} short className="block" />
+                        <CellTime value={g.last_seen} template={t('errorsPage.lastSeenAt')} short className="block text-fg" />
+                      </td>
+                      <td className="px-3 py-4 align-top text-sm text-fg-muted">
+                        <CellValue value={g.last_release} mono />
                       </td>
                     </tr>
                   );
@@ -238,23 +244,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <nav aria-label={t('errorsPage.paginationLabel')} className="flex justify-center items-center gap-2 mt-6">
-              {filters.page > 1 && (
-                <Link href={errorsHref({ ...filters, page: filters.page - 1 })} className={pagerClass} rel="prev">
-                  {t('errorsPage.previous')}
-                </Link>
-              )}
-              <span className="px-4 py-2 text-fg-muted" aria-current="page">
-                {t('errorsPage.pageOf', { page: filters.page, total: totalPages })}
-              </span>
-              {filters.page < totalPages && (
-                <Link href={errorsHref({ ...filters, page: filters.page + 1 })} className={pagerClass} rel="next">
-                  {t('errorsPage.next')}
-                </Link>
-              )}
-            </nav>
-          )}
+          <TablePager table="errors" position={{ kind: 'page', page: filters.page, total: data.total }} pageSize={filters.pageSize} shown={data.groups.length} />
         </>
       )}
       {failures && (

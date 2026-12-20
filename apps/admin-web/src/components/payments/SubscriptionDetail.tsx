@@ -11,6 +11,7 @@ import { CancelSubscription, RefundPayment } from './SubscriptionActions';
 
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellTime } from '@/components/list/Cell';
 const EVENT_TONE = { queued: 'info', processed: 'good', ignored: 'neutral', failed: 'bad' } as const;
 
 /**
@@ -115,7 +116,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
               <tbody>
                 {payments.map((p) => (
                   <tr key={p.id} className="border-t border-border align-top" data-testid="payments-payment-row" data-status={p.status}>
-                    <td className="px-3 py-2 whitespace-nowrap"><LocalTime value={p.occurredAt} withTime /></td>
+                    <td className="px-3 py-2 whitespace-nowrap"><CellTime value={p.occurredAt} /></td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {money(p.amount, p.currency)}
                       {p.refundedAmount > 0 && <span className="block text-xs text-fg-muted">{t('payments.detail.refunded', { amount: formatBillingAmount(p.refundedAmount, p.currency, locale) })}</span>}
@@ -180,7 +181,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                     <td className="px-3 py-2">
                       <Chip help="payments.event-status" tone={EVENT_TONE[ev.status]}>{t(`payments.eventStatus.${ev.status}`)}</Chip>
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap"><LocalTime value={ev.receivedAt} withTime /></td>
+                    <td className="px-3 py-2 whitespace-nowrap"><CellTime value={ev.receivedAt} /></td>
                     <td className="px-3 py-2 whitespace-nowrap">{date(ev.processedAt)}</td>
                     <td className="px-3 py-2">
                       {ev.jobId ? (

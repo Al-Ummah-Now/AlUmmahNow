@@ -11,7 +11,9 @@ import { ErrorAlert } from '@/components/ui';
 import { EmptyState, PageHeader } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
-import { CaptionJobsSummary, CaptionJobsTable, CaptionJobsPager } from '@/components/content/caption-jobs';
+import { CaptionJobsSummary, CaptionJobsTable } from '@/components/content/caption-jobs';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,12 +36,13 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
   const params = pickParams(raw, { filter: [...ADMIN_CAPTION_JOB_FILTERS], cursor: 'text' });
   const filter = (params.filter as AdminCaptionJobFilter | undefined) ?? 'active';
   const cursor = params.cursor?.slice(0, 400);
+  const pageSize = await tablePageSize('caption-jobs', raw);
   const { t, locale } = await getI18n();
 
   let view: CaptionJobsView | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [view, permissions] = await Promise.all([listCaptionJobs({ filter, cursor, limit: 50 }), getContentPermissions()]);
+    [view, permissions] = await Promise.all([listCaptionJobs({ filter, cursor, limit: pageSize }), getContentPermissions()]);
   } catch (e) {
     logger.error('[caption-jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -74,7 +77,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
       {!view && <ErrorAlert testId="caption-jobs-error">{t('content.loadFailed')}</ErrorAlert>}
       {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
       {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
-      {view && <CaptionJobsPager filter={filter} cursor={cursor ?? null} nextCursor={view.nextCursor} />}
+      {view && <TablePager table="caption-jobs" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: view.nextCursor }} pageSize={pageSize} shown={view.jobs.length} testId="caption-jobs-pager" />}
     </div>
   );
 }

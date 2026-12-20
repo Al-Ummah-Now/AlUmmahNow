@@ -47,6 +47,7 @@ import {
 import type { D1PreparedStatement } from '../types';
 import { logger } from '../logger';
 import type { WorkflowCtx, WorkflowEvent, WorkflowExecutor, WorkflowStoredRequest } from './types';
+import { pageLimit } from '../../middleware/page-limit';
 
 export class WorkflowError extends Error {
   constructor(
@@ -696,7 +697,7 @@ export interface RequestListItem {
  * full and the cursor is always a row the reader was given.
  */
 export async function listRequests(ctx: WorkflowCtx, userId: string, opts: { view: RequestListView; status?: WorkflowStatus; type?: WorkflowActionType; cursor?: string | null; limit?: number; money?: boolean }): Promise<{ items: RequestListItem[]; next: string | null }> {
-  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
+  const limit = pageLimit(opts.limit, 50);
   const [cAt, cId] = opts.cursor ? opts.cursor.split('|') : [null, null];
   // `proposed_at <= ?` first, so the index seeks to the cursor; the rest breaks ties
   const cursorSql = cAt ? ' AND r.proposed_at <= ? AND (r.proposed_at < ? OR r.id < ?)' : '';

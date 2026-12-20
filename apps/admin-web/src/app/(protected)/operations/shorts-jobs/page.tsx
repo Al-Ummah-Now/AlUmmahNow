@@ -21,9 +21,11 @@ import { getI18n } from '@/i18n/server';
 import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert, linkClass } from '@/components/ui';
-import { CursorPager, EmptyState, Notice, PageHeader } from '@/components/content/parts';
+import { EmptyState, Notice, PageHeader } from '@/components/content/parts';
 import { hrefWith, pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { ShortsJobsMetrics, ShortsJobsTable, ShortsRangePicker, ShortsSwitchNotices } from '@/components/content/shorts-jobs';
 import { RelatedSettings } from '@/components/settings/RelatedSettings';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -63,15 +65,15 @@ export default async function ShortsJobsPage({ searchParams }: { searchParams: P
   const state = (params.state as AdminShortsJobState | undefined) ?? 'all';
   const channel = params.channel && /^[A-Za-z0-9_-]{1,128}$/.test(params.channel) ? params.channel : undefined;
   const cursor = params.cursor?.slice(0, 400);
+  const pageSize = await tablePageSize('shorts-jobs', raw);
   const rangeQuery: Record<string, string> = custom ? { range: 'custom', from: range.from, to: range.to } : { range: preset };
-  const listQuery: Record<string, string | undefined> = { ...rangeQuery, kind, state, channel };
 
   let summary: AdminShortsJobsSummary | null = null;
   let page: AdminShortsJobsPage | null = null;
   let permissions: AdminContentPermission[] = [];
   const [s, p, perms] = await Promise.allSettled([
     getShortsJobsSummary({ from: range.from, to: range.to }),
-    listShortsJobs({ from: range.from, to: range.to, kind, state, channel, cursor, limit: 50 }),
+    listShortsJobs({ from: range.from, to: range.to, kind, state, channel, cursor, limit: pageSize }),
     getContentPermissions(),
   ]);
   if (s.status === 'fulfilled') summary = s.value;
@@ -144,13 +146,7 @@ export default async function ShortsJobsPage({ searchParams }: { searchParams: P
         {page && page.jobs.length === 0 && <EmptyState>{t('shortsJobs.empty')}</EmptyState>}
         {page && page.jobs.length > 0 && <ShortsJobsTable kind={kind} jobs={page.jobs} canManage={canManage} />}
         {page && (
-          <CursorPager
-            hasCursor={!!cursor}
-            nextHref={page.nextCursor ? hrefWith(BASE, { ...listQuery, cursor: page.nextCursor }) : null}
-            firstHref={hrefWith(BASE, listQuery)}
-            labels={{ first: t('shortsJobs.firstPage'), next: t('shortsJobs.nextPage') }}
-            t={t}
-          />
+          <TablePager table="shorts-jobs" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.nextCursor ?? null }} pageSize={pageSize} shown={page.jobs.length} testId="shorts-jobs-pager" />
         )}
       </HelpCard>
       <RelatedSettings settingId="operations-shorts-jobs" className="mt-8" />

@@ -27,6 +27,7 @@ import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 import { isSuperAdmin, PROCESSING_RETRY_DONE, type ProcessingRetryResult } from '@al-ummah/shared-types';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -122,7 +123,7 @@ app.get('/errors', async (c) => {
 
 /** Recent processing actions (audit), newest first. */
 app.get('/audit', async (c) => {
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '50', 10) || 50, 1), 200);
+  const limit = pageLimit(c.req.query('limit'), 50);
   const id = c.req.query('videoId');
   const db = c.env.REPORTS_DB;
   const statement = id

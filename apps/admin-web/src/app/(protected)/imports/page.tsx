@@ -8,12 +8,14 @@ import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { Chip, EmptyState, PageHeader, cardTable, thClass, type ChipTone } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
-import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { listImportBatches, findImportByVideo } from '@/lib/api/imports';
 import { logger } from '@/lib/logger';
 import { BatchName } from './BatchName';
+import { CellTime } from '@/components/list/Cell';
+import { tablePageSize } from '@/lib/list/page-size-server';
+import { TablePager } from '@/components/list/TablePager';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +41,8 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
   if (params.video && ID.test(params.video)) {
     let found: Awaited<ReturnType<typeof findImportByVideo>> = null;
     try {
-      found = await findImportByVideo(params.video);
+      // The page at the admin's rows per page for the batch table, so the redirect lands on the file
+      found = await findImportByVideo(params.video, await tablePageSize('imports.items', {}));
     } catch (e) {
       logger.error('[imports] Could not find the file of a video', { videoId: params.video, error: e instanceof Error ? e.message : String(e) });
     }
@@ -48,9 +51,12 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
   const notImported = !!params.video;
   const channel = params.channel && ID.test(params.channel) ? params.channel : undefined;
 
+  const pageSize = await tablePageSize('imports', raw);
+  const offset = Math.max(0, Number.parseInt(String(raw.offset ?? ''), 10) || 0);
   let batches: AdminImportBatch[] | null = null;
+  let more = false;
   try {
-    batches = await listImportBatches(channel);
+    ({ batches, more } = await listImportBatches(channel, { limit: pageSize, offset }));
   } catch (e) {
     logger.error('[imports] Failed to load the batches', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -120,13 +126,16 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                   </td>
                   <td className={`${cardTable.cell} pt-0 md:pt-3 text-sm text-fg-muted`}>
                     <span className={phoneLabel} aria-hidden="true">{t('imports.colStarted')}</span>
-                    <LocalTime value={b.createdAt} withTime />
+                    <CellTime value={b.createdAt} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {batches && (batches.length > 0 || offset > 0) && (
+        <TablePager table="imports" position={{ kind: 'offset', offset, total: null, more }} pageSize={pageSize} shown={batches.length} testId="imports-pager" />
       )}
     </div>
   );

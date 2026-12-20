@@ -5,24 +5,30 @@ import { getI18n } from '@/i18n/server';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
 import { DeleteRowButton } from '@/components/content/actions';
-import { Chip, EmptyState, MetaLine, PageHeader, cardTable, Pager, tdClass, thClass, wideOnly } from '@/components/content/parts';
-import { PAGE_SIZE, hrefWith, pickParams, type SearchParams } from '@/components/content/query';
+import { Chip, EmptyState, MetaLine, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { pickParams, type SearchParams } from '@/components/content/query';
+import { TablePager } from '@/components/list/TablePager';
+import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { adminUserName } from '@/lib/user-name';
 import { getNames } from '@/lib/api/audit';
 
-import { LocalTime } from '@/components/LocalTime';
 export const dynamic = 'force-dynamic';
 
 export default async function CommentsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = pickParams(await searchParams, { q: 'text', videoId: 'text', userId: 'text', page: 'page' });
+  const sp = await searchParams;
+  const pageSize = await tablePageSize('comments', sp);
+  const params = pickParams(sp, { q: 'text', videoId: 'text', userId: 'text', page: 'page' });
   const { t, locale } = await getI18n();
   const page = Number(params.page ?? 1);
 
   let data: AdminPage<AdminCommentRow> | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [data, permissions] = await Promise.all([listComments({ ...params, page, pageSize: PAGE_SIZE }), getContentPermissions()]);
+    [data, permissions] = await Promise.all([listComments({ ...params, page, pageSize }), getContentPermissions()]);
   } catch (e) {
     logger.error('[comments] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -56,17 +62,17 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
               <thead role="rowgroup" className={`${cardTable.head} border-b border-border`}>
                 <tr role="row">
                   <th role="columnheader" className={thClass} scope="col">{t('comments.colComment')}</th>
-                  <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('comments.colVideo')}</th>
-                  <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('comments.colAuthor')}</th>
-                  <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('comments.colCreated')}</th>
-                  {canDelete && <th role="columnheader" className={thClass} scope="col"><span className="sr-only">{t('content.actions')}</span></th>}
+                  <th role="columnheader" className={`${thClass} ${wideOnly} md:w-[22%]`} scope="col">{t('comments.colVideo')}</th>
+                  <th role="columnheader" className={`${thClass} ${wideOnly} md:w-[16%]`} scope="col">{t('comments.colAuthor')}</th>
+                  <th role="columnheader" className={`${thClass} ${wideOnly} ${col.date}`} scope="col">{t('comments.colCreated')}</th>
+                  {canDelete && <th role="columnheader" className={`${thClass} md:w-28`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>}
                 </tr>
               </thead>
               <tbody role="rowgroup" className={cardTable.body}>
                 {data.items.map((c) => (
                   <tr role="row" key={`${c.videoId}:${c.id}`} className={cardTable.row} data-testid="comment-row" data-comment-id={c.id}>
                     <td role="cell" className={cardTable.cell}>
-                      <p className="text-fg text-sm whitespace-pre-wrap break-words max-w-prose"><bdi>{c.text}</bdi></p>
+                      <p className="text-fg text-sm"><CellValue value={c.text} copyTestId="comment-text-copy"><bdi>{c.text}</bdi></CellValue></p>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {c.parentId && <Chip tone="neutral" help="comments.reply">{t('comments.reply')}</Chip>}
                         {c.isHidden && <Chip tone="bad" help="comments.hidden">{t('comments.hidden')}</Chip>}
@@ -82,13 +88,13 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
                         ]}
                       />
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm md:min-w-[12rem]`}>
-                      <Link href={`/videos/${encodeURIComponent(c.videoId)}`} className={`${linkClass} [overflow-wrap:anywhere]`} dir="auto">{c.videoTitle || t('videos.untitled')}</Link>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}>
+                      <CellValue value={c.videoTitle || t('videos.untitled')}><Link href={`/videos/${encodeURIComponent(c.videoId)}`} className={linkClass} dir="auto">{c.videoTitle || t('videos.untitled')}</Link></CellValue>
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm md:min-w-[9rem]`}>
-                      <Link href={`/users/${encodeURIComponent(c.userId)}`} className={`${linkClass} [overflow-wrap:anywhere]`} dir="auto" data-testid="comment-user-link">{userName(c.userId)}</Link>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}>
+                      <CellValue value={userName(c.userId)}><Link href={`/users/${encodeURIComponent(c.userId)}`} className={linkClass} dir="auto" data-testid="comment-user-link">{userName(c.userId)}</Link></CellValue>
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}><LocalTime value={c.createdAt} withTime /></td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}><CellTime value={c.createdAt} /></td>
                     {canDelete && (
                       <td role="cell" className={cardTable.actions}>
                         <DeleteRowButton title={t('comments.deleteTitle')} body={t('comments.deleteBody')} testId="comment-delete" onDelete={deleteComment.bind(null, c.videoId, c.id)} />
@@ -99,7 +105,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
               </tbody>
             </table>
           </div>
-          <Pager page={page} pageSize={PAGE_SIZE} total={data.total} t={t} href={(p) => hrefWith('/comments', params, { page: p > 1 ? String(p) : undefined })} />
+          <TablePager table="comments" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.items.length} />
         </>
       )}
     </div>

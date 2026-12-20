@@ -10,6 +10,7 @@ import { labelIndices, metaSeparator, niceScale, numberFormat } from '@al-ummah/
 import { ChartTips, Tip } from '@/components/help/Tip';
 import { stackTable } from '@/components/stack-table';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 export interface StackedSeries {
   key: string;
@@ -230,10 +231,10 @@ export function StackedBarChart({ help, title, days, series, locale, format, day
                 <tr {...stackTable.row} key={day} className="border-t border-border">
                   <th {...stackTable.rowheader} scope="row" className="p-1 text-start font-normal">{dayLabel(day)}</th>
                   {series.map((s) => (
-                    <td {...stackTable.cell(s.label)} key={s.key} className="p-1 text-end tabular-nums">{(tableFormat ?? format)(s.values[i] ?? 0)}</td>
+                    <td {...stackTable.cell(s.label)} key={s.key} className="p-1 text-end tabular-nums"><CellValue value={(tableFormat ?? format)(s.values[i] ?? 0)} /></td>
                   ))}
-                  <td {...stackTable.cell(labels.total)} className="p-1 text-end tabular-nums font-medium">{(tableFormat ?? format)(totals[i])}</td>
-                  {dayNote && dayNoteLabel && <td {...stackTable.cell(dayNoteLabel)} className="p-1 text-end">{dayNote(i) ?? ''}</td>}
+                  <td {...stackTable.cell(labels.total)} className="p-1 text-end tabular-nums font-medium"><CellValue value={(tableFormat ?? format)(totals[i])} /></td>
+                  {dayNote && dayNoteLabel && <td {...stackTable.cell(dayNoteLabel)} className="p-1 text-end"><CellValue value={dayNote(i) ?? ''} /></td>}
                 </tr>
               ))}
             </tbody>

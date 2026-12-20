@@ -42,6 +42,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, MetaLine, MonoId, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
+import { CellValue } from '@/components/list/Cell';
 
 /** How often a page with a running job re-reads (Shorts jobs send no live updates). */
 const REFRESH_MS = 15_000;
@@ -286,8 +287,8 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
                     <tr key={a.ownerId} {...stackTable.row} className="border-b border-border last:border-0" data-owner={a.ownerId}>
                       <td {...stackTable.cell(t('shortsJobs.allowances.owner'))} className={`${tdClass} text-sm`}>{owner(a.ownerId)}</td>
                       <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm md:whitespace-nowrap`}>{tier(a.tierId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.manual'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.manualMinutes, a.manualLimitMinutes, a.unlimited, 'minutes')}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.auto'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.autoMinutes, a.autoLimitMinutes, a.unlimited, 'minutes')}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.manual'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}><CellValue value={used(a.manualMinutes, a.manualLimitMinutes, a.unlimited, 'minutes')} /></td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.auto'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}><CellValue value={used(a.autoMinutes, a.autoLimitMinutes, a.unlimited, 'minutes')} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -315,7 +316,7 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
                     <tr key={a.ownerId} {...stackTable.row} className="border-b border-border last:border-0" data-owner={a.ownerId}>
                       <td {...stackTable.cell(t('shortsJobs.allowances.owner'))} className={`${tdClass} text-sm`}>{owner(a.ownerId)}</td>
                       <td {...stackTable.cell(t('shortsJobs.allowances.tier'))} className={`${tdClass} text-sm md:whitespace-nowrap`}>{tier(a.tierId)}</td>
-                      <td {...stackTable.cell(t('shortsJobs.allowances.made'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}>{used(a.made, a.limit, a.unlimited, 'count')}</td>
+                      <td {...stackTable.cell(t('shortsJobs.allowances.made'))} className={`${tdClass} text-sm tabular-nums md:whitespace-nowrap`}><CellValue value={used(a.made, a.limit, a.unlimited, 'count')} /></td>
                     </tr>
                   ))}
                 </tbody>

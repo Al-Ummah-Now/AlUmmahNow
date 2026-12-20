@@ -9,9 +9,9 @@ import Link from '@/components/AppLink';
 import { cardClass, ErrorAlert, linkClass } from '@/components/ui';
 import { Chip, EmptyState, type ChipTone } from '@/components/content/parts';
 import { stackTable } from '@/components/stack-table';
-import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellTime } from '@/components/list/Cell';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -112,7 +112,7 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
                       {p.errorCode && p.status !== 'done' ? <span className="text-fg">{t(ERRORS[p.errorCode] ?? 'agents.pullErrorUnreachable')}</span> : null}
                     </td>
                     <td {...stackTable.cell(t('agents.colUpdated'))} className={`${TD} text-fg-muted whitespace-nowrap`}>
-                      <LocalTime value={p.updatedAt} withTime />
+                      <CellTime value={p.updatedAt} />
                     </td>
                   </tr>
                 );

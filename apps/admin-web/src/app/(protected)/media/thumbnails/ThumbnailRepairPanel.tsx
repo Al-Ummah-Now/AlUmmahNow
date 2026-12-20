@@ -18,6 +18,7 @@ import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-3 py-2 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-2 align-top text-sm';
 
@@ -143,8 +144,8 @@ export function ThumbnailRepairPanel({ runs, locale }: { runs: ThumbnailRun[] | 
                   {items.map((item) => (
                     <tr {...stackTable.row} key={item.videoId} className="border-b border-border last:border-0" data-video-id={item.videoId} data-outcome={item.outcome}>
                       <td {...stackTable.cell(t('processing.thumbsColVideo'))} className={tdClass}><Tip text={item.videoId} dir="ltr" className="inline-block max-w-full truncate align-bottom">{item.videoId}</Tip></td>
-                      <td {...stackTable.cell(t('processing.thumbsColOutcome'))} className={tdClass}>{t(THUMB_OUTCOME_LABEL[item.outcome])}</td>
-                      <td {...stackTable.cell(t('processing.thumbsColReason'))} className={`${tdClass} text-fg-muted`}>{item.reason ?? ''}</td>
+                      <td {...stackTable.cell(t('processing.thumbsColOutcome'))} className={tdClass}><CellValue value={t(THUMB_OUTCOME_LABEL[item.outcome])} /></td>
+                      <td {...stackTable.cell(t('processing.thumbsColReason'))} className={`${tdClass} text-fg-muted`}><CellValue value={item.reason ?? ''} /></td>
                     </tr>
                   ))}
                 </tbody>

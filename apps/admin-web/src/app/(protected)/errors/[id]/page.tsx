@@ -18,7 +18,7 @@ import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, error
 import { countryName, sourceLabel } from '../origin';
 import { groupActionsFor, itemActionsFor, itemHref } from '../permissions';
 import { CauseActions } from '../CauseActions';
-import { GROUP_ITEMS_PAGE_SIZE, groupItemsHref, groupItemsQuery, parseGroupItemsView, reporterLabel } from '../filters';
+import { groupItemsHref, groupItemsQuery, parseGroupItemsView, reporterLabel } from '../filters';
 import { ErrorGroupActions } from './ErrorGroupActions';
 import { needsActionReason, needsActionTitle, retryResultText } from '../needs-action-copy';
 import { RawDetails } from '../RawDetails';
@@ -31,6 +31,8 @@ import { getI18nWithRetention } from '@/lib/retention-params';
 
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -39,8 +41,6 @@ interface PageProps {
 }
 
 const GROUP_ID = /^eg_[0-9a-f]{16}$/;
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const USER_ID = /^usr_[A-Za-z0-9_-]{1,64}$/;
 /** Public videos site, for items that point at a video (same config as the access-denied page). */
 const WEB_ORIGIN = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net';
@@ -51,6 +51,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   const highlight = query.ref;
   // The items: one cause's (?cause=) or all, a page at a time (#2198)
   const view = parseGroupItemsView(query);
+  const itemsPageSize = await tablePageSize('errors.items', query, 'itemsPageSize');
   const { t, locale } = await getI18nWithRetention();
   const session = await getAdminSession();
 
@@ -62,7 +63,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   let data: ErrorGroupDetail | null = null;
   let missing = false;
   try {
-    data = await getErrorGroup(id, groupItemsQuery(view));
+    data = await getErrorGroup(id, groupItemsQuery(view, itemsPageSize));
   } catch (e) {
     if (e instanceof AdminApiError && e.status === 404) missing = true;
     else logger.error('[errors] Failed to load group', { id, error: e instanceof Error ? e.message : String(e) });
@@ -75,9 +76,8 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   const { group, events, releases, activity, hourly, actions, origins } = data;
   const causes = data.causes ?? [];
   const itemsTotal = data.actionsTotal ?? actions.length;
-  const itemsFrom = itemsTotal ? (view.itemsPage - 1) * GROUP_ITEMS_PAGE_SIZE + 1 : 0;
-  const itemsTo = Math.min(itemsTotal, (view.itemsPage - 1) * GROUP_ITEMS_PAGE_SIZE + actions.length);
-  const itemsPages = Math.max(1, Math.ceil(itemsTotal / GROUP_ITEMS_PAGE_SIZE));
+  const itemsFrom = itemsTotal ? (view.itemsPage - 1) * itemsPageSize + 1 : 0;
+  const itemsTo = Math.min(itemsTotal, (view.itemsPage - 1) * itemsPageSize + actions.length);
   const viewerId = session?.user.id;
   const role = session?.user.role;
   const groupActions = groupActionsFor(role, group, viewerId);
@@ -252,23 +252,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
             })}
           </ul>
         )}
-        {itemsPages > 1 && (
-          <nav aria-label={t('errorsPage.itemsPaginationLabel')} className="flex justify-center items-center gap-2 mt-4" data-testid="error-items-pager">
-            {view.itemsPage > 1 && (
-              <Link href={groupItemsHref(group.id, view.cause, view.itemsPage - 1)} className={pagerClass} rel="prev">
-                {t('errorsPage.previous')}
-              </Link>
-            )}
-            <span className="px-4 py-2 text-fg-muted" aria-current="page">
-              {t('errorsPage.pageOf', { page: view.itemsPage, total: itemsPages })}
-            </span>
-            {view.itemsPage < itemsPages && (
-              <Link href={groupItemsHref(group.id, view.cause, view.itemsPage + 1)} className={pagerClass} rel="next">
-                {t('errorsPage.next')}
-              </Link>
-            )}
-          </nav>
-        )}
+        <TablePager table="errors.items" position={{ kind: 'page', page: view.itemsPage, total: itemsTotal, param: 'itemsPage', sizeParam: 'itemsPageSize' }} pageSize={itemsPageSize} shown={actions.length} testId="error-items-pager" />
       </HelpCard>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

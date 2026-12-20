@@ -28,7 +28,7 @@ import { BulkBar } from '@/components/list/BulkBar';
 import { DataTable, type DataColumn } from '@/components/list/DataTable';
 import { FiltersBar, type FilterField } from '@/components/list/FiltersBar';
 import { ListEmpty, ListError, SkeletonRows } from '@/components/list/ListStates';
-import { ListPager } from '@/components/list/ListPager';
+import { TablePager } from '@/components/list/TablePager';
 import { SavedViews, type SavedViewTab } from '@/components/list/SavedViews';
 import { RelativeTime } from '@/components/list/StatusChip';
 import { useListKeyboard } from '@/components/list/useListKeyboard';
@@ -69,7 +69,7 @@ async function deleteVideos(ids: readonly string[], reason?: string): Promise<Bu
 /** A view's count: undefined while loading, null when it could not be read. */
 const countOf = (q: { data?: number; isError: boolean }) => (q.isError ? null : q.data);
 
-export function VideosList() {
+export function VideosList({ pageSize }: { pageSize?: number } = {}) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -79,6 +79,7 @@ export function VideosList() {
     resource: VIDEO_RESOURCE,
     spec: VIDEO_LIST_SPEC,
     values,
+    pageSize,
     refetchInterval: values.status === 'processing' ? PROCESSING_REFRESH_MS : false,
   });
   const permissionsQuery = useAdminPermissions();
@@ -432,7 +433,7 @@ export function VideosList() {
               }
             />
           )}
-          {list.total !== undefined && <ListPager page={list.page} pageSize={list.pageSize} total={list.total} busy={list.isFetching} onPage={(p) => params.update({ page: p > 1 ? String(p) : undefined })} />}
+          {list.total !== undefined && <TablePager table="videos" position={{ kind: 'page', page: list.page, total: list.total }} pageSize={list.pageSize} shown={list.rows.length} busy={list.isFetching} onNavigate={(changes) => params.update(changes)} />}
         </>
       )}
 

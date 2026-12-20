@@ -8,6 +8,7 @@ import { translateDynamic, type Translator } from '@/i18n/translate';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
 import { HourBars } from './HourBars';
+import { CellValue } from '@/components/list/Cell';
 /** Localize Qaf's fixed reports while preserving the stored diagnostics. */
 export function localizedQafError(t: Translator, text: string): string {
   switch (text) {
@@ -202,7 +203,7 @@ export function HourlyChart({
             {hours.map((h) => (
               <tr key={h.hour} className="border-t border-border">
                 <td className="p-1">{hourLabel(h.hour)}</td>
-                <td className="p-1 text-end tabular-nums">{number.format(h.occurrences)}</td>
+                <td className="p-1 text-end tabular-nums"><CellValue value={number.format(h.occurrences)} /></td>
               </tr>
             ))}
           </tbody>

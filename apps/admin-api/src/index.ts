@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import { cors } from 'hono/cors';
 import { authMiddleware, adminMiddleware } from "./middleware/auth";
 import { passkeyMiddleware } from "./middleware/passkeys";
+import { pageLimitMiddleware } from "./middleware/page-limit";
 import { registerStepUpRoutes } from "./middleware/step-up-routes";
 import { loggingMiddleware, markErrorLogged } from "./middleware/logging";
 import { withLogging } from "@al-ummah/logger";
@@ -273,6 +274,8 @@ app.use('/api/*', authMiddleware);
 app.use('/api/*', adminMiddleware);
 // Staff passkeys (wiki AUTH-PASSKEYS): 403 passkey_required after the deadline without a passkey sign-in
 app.use('/api/*', passkeyMiddleware);
+// Every list's page size is 1–100: larger is a 400, never clamped (middleware/page-limit.ts)
+app.use('/api/*', pageLimitMiddleware);
 // High-risk actions need a sign-in under 15 minutes old (401 step_up_required); list in middleware/step-up-routes.ts
 registerStepUpRoutes(app);
 

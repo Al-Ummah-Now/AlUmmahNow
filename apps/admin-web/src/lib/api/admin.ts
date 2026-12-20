@@ -294,7 +294,7 @@ export async function restoreContactMessages(ids: string[]): Promise<ActionResul
 
 /** Everyone a message can be assigned to (active Admins and Super Admins on the staff list), for the assignee picker. */
 export async function searchContactStaff(q: string): Promise<{ items: ContactStaffItem[] }> {
-  return fetchAdmin<{ items: ContactStaffItem[] }>(`/api/contact/staff?q=${encodeURIComponent(q)}&limit=200`);
+  return fetchAdmin<{ items: ContactStaffItem[] }>(`/api/contact/staff?q=${encodeURIComponent(q)}&limit=100`);
 }
 
 export async function addContactNote(id: string, body: string): Promise<ActionResult<{ note: ContactNote }>> {
@@ -400,13 +400,20 @@ export async function getMediaLive(): Promise<ActionResult<MediaLive | null>> {
 }
 
 /** Recent R2 transcodes; `ids`: the jobs of these videos (one per video), as Media › Processing joins them to its rows. */
-export async function listMediaJobs(params: { status?: string; ids?: string[]; limit?: number } = {}): Promise<MediaJob[]> {
+export async function listMediaJobs(params: { status?: string; ids?: string[]; limit?: number; offset?: number } = {}): Promise<MediaJob[]> {
+  return (await listMediaJobsPage(params)).items;
+}
+
+/** A page of transcode jobs, newest change first; `more` when another page follows. */
+export async function listMediaJobsPage(params: { status?: string; ids?: string[]; limit?: number; offset?: number } = {}): Promise<{ items: MediaJob[]; more: boolean }> {
   const query = new URLSearchParams();
   if (params.status) query.set('status', params.status);
   if (params.ids?.length) query.set('ids', params.ids.join(','));
   if (params.limit) query.set('limit', String(params.limit));
+  if (params.offset) query.set('offset', String(params.offset));
   const suffix = query.size ? `?${query}` : '';
-  return (await fetchAdmin<{ items: MediaJob[] }>(`/api/media/jobs${suffix}`)).items;
+  const res = await fetchAdmin<{ items: MediaJob[]; more?: boolean }>(`/api/media/jobs${suffix}`);
+  return { items: res.items, more: res.more === true };
 }
 
 /** Transcode again (audited per video in admin-api): what happened to each. */

@@ -36,6 +36,7 @@ import { sectionNote, sectionTitle } from './sections';
 import { HelpTip } from '@/components/help/HelpTip';
 import { ReadAgain } from './CostJobs';
 import { daySpansText, unreadDays } from './jobs-model';
+import { CellValue } from '@/components/list/Cell';
 
 /**
  * COSTS-ACCURACY (owner 2026-12-06): every vendor and Cloudflare product with its month to date, today and projection,
@@ -401,9 +402,9 @@ function LinesTable({ lines, t, f, locale }: Common & { lines: CostLedgerLine[] 
                   <span className="block text-xs text-fg-muted">{t(`costs.ledger.sources.${l.source}` as MessageKey)}</span>
                   {estimateNote(l)}
                 </td>
-                <td className={`${td} text-end tabular-nums text-fg`}>{f.usd(l.mtd)}</td>
-                <td className={`${td} text-end tabular-nums text-fg`}>{f.usd(l.today)}</td>
-                <td className={`${td} text-end tabular-nums text-fg`}>{f.usd(l.projected)}</td>
+                <td className={`${td} text-end tabular-nums text-fg`}><CellValue value={f.usd(l.mtd)} /></td>
+                <td className={`${td} text-end tabular-nums text-fg`}><CellValue value={f.usd(l.today)} /></td>
+                <td className={`${td} text-end tabular-nums text-fg`}><CellValue value={f.usd(l.projected)} /></td>
                 <td className={td}>
                   <span className="flex flex-wrap gap-1">
                     {badge(l, `costs-line-${l.id}-provenance`)}

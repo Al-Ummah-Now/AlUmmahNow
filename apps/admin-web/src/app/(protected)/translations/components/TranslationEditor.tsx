@@ -8,6 +8,7 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, fieldClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { Select } from '@/components/select/Select';
+import { CellValue } from '@/components/list/Cell';
 
 interface TranslationEditorProps {
   availableLocales: string[];
@@ -235,9 +236,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
           <tbody className="divide-y divide-border">
             {sectionEntries.length === 0 ? (
               <tr>
-                <td colSpan={3} className="px-4 py-8 text-center text-fg-muted">
-                  {searchTerm ? t('translations.noMatches') : t('translations.noKeys')}
-                </td>
+                <td colSpan={3} className="px-4 py-8 text-center text-fg-muted"><CellValue value={searchTerm ? t('translations.noMatches') : t('translations.noKeys')} /></td>
               </tr>
             ) : (
               sectionEntries.map((entry) => (

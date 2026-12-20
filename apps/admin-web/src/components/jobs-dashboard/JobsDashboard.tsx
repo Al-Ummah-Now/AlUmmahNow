@@ -27,19 +27,26 @@ import { Filters, JobRow } from './JobsList';
 import { panelClass } from './parts';
 import { RetryFailed } from './RetryFailed';
 import { PipelinesTable, SummaryTiles } from './Summary';
+import { PageSizeControl } from '@/components/list/TablePager';
+import { DEFAULT_PAGE_SIZE } from '@/lib/list/page-size';
 
 /** A connection that takes longer than this is said to be lost */
 const GRACE_MS = 10_000;
 const TICK_MS = 30_000;
 
-export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
+export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_PAGE_SIZE }: { superAdmin: boolean; pageSize?: number }) {
   const { t, locale } = useLanguage();
   const params = useSearchParams().toString();
   const view = useMemo(() => {
     const q = new URLSearchParams(params);
     return readJobsView((name) => q.get(name));
   }, [params]);
-  const key = listKey(view);
+  // Rows per read (the shared "Rows per page"): part of the list's key, so a new size reads afresh
+  const [pageSize, setPageSize] = useState(initialPageSize);
+  const sizeRef = useRef(pageSize);
+  sizeRef.current = pageSize;
+  const keyOf = (v: JobsView) => `${listKey(v)}|${sizeRef.current}`;
+  const key = keyOf(view);
 
   const [summary, setSummary] = useState<JobsSummary | null>(null);
   const [list, setList] = useState<{ key: string; from: number | undefined; pages: number; shown: ShownJobs; waitingFrom?: number } | null>(null);
@@ -100,7 +107,7 @@ export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
 
   const read = async () => {
     const asked = viewRef.current;
-    const askedKey = listKey(asked);
+    const askedKey = keyOf(asked);
     const held = listRef.current?.key === askedKey && reading();
     const from = held ? listRef.current!.from : jobsFrom(asked, Date.now() + skew.current);
     const ctl = new AbortController();
@@ -108,9 +115,9 @@ export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
     try {
       const [s, page] = await Promise.all([
         jobsRequest<JobsSummary>('GET', 'summary', { query: { zone: browserTimeZone() }, signal: ctl.signal }),
-        jobsRequest<JobsPage>('GET', 'list', { query: jobsApiQuery(asked, from), signal: ctl.signal }),
+        jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(asked, from), limit: sizeRef.current }, signal: ctl.signal }),
       ]);
-      if (ctl.signal.aborted || listKey(viewRef.current) !== askedKey) return;
+      if (ctl.signal.aborted || keyOf(viewRef.current) !== askedKey) return;
       setSummary(s);
       setList((was) => {
         if (was?.key !== askedKey) return { key: askedKey, from, pages: 1, shown: fromPage(page) };
@@ -188,7 +195,7 @@ export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
     if (!at?.shown.nextCursor) return;
     setMore('loading');
     try {
-      const page = await jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(viewRef.current, at.from), cursor: at.shown.nextCursor } });
+      const page = await jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(viewRef.current, at.from), limit: sizeRef.current, cursor: at.shown.nextCursor } });
       setList((was) => (was?.key === at.key && was.shown.nextCursor === at.shown.nextCursor ? { ...was, pages: was.pages + 1, shown: appendJobs(was.shown, page) } : was));
       setMore('idle');
     } catch (e) {
@@ -330,17 +337,22 @@ export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
                       ))}
                     </ul>
                   )}
-                  {shown?.nextCursor && (
-                    <p className="border-t border-border p-3 text-center">
-                      <button type="button" className={smallButtonClass} disabled={more === 'loading' || stale} onClick={() => void loadMore()} data-testid="jobs-more">
-                        {more === 'loading' ? t('jobsDash.list.loadingMore') : t('jobsDash.list.more')}
-                      </button>
-                      {more === 'failed' && (
-                        <span role="alert" className="ms-3 text-danger-fg">
-                          {t('jobsDash.list.moreFailed')}
-                        </span>
-                      )}
-                    </p>
+                  {shown && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3 text-sm">
+                      <span>
+                        {shown.nextCursor && (
+                          <button type="button" className={smallButtonClass} disabled={more === 'loading' || stale} onClick={() => void loadMore()} data-testid="jobs-more">
+                            {more === 'loading' ? t('jobsDash.list.loadingMore') : t('jobsDash.list.more')}
+                          </button>
+                        )}
+                        {more === 'failed' && (
+                          <span role="alert" className="ms-3 text-danger-fg">
+                            {t('jobsDash.list.moreFailed')}
+                          </span>
+                        )}
+                      </span>
+                      <PageSizeControl table="jobs.live" pageSize={pageSize} onChange={setPageSize} testId="jobs-page-size" />
+                    </div>
                   )}
                 </div>
               </HelpCard>

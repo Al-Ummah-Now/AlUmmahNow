@@ -17,7 +17,10 @@ import { numberFormat } from '@al-ummah/shared-types';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { Sep } from '@/components/Sep';
-import { NewsletterCounts, PAGE_SIZE, Pager, one, pageOf } from './shared';
+import { NewsletterCounts, one, pageOf } from './shared';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
+import { CellTime } from '@/components/list/Cell';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,13 +51,14 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
   }
   const issueId = one(params.issue);
   const page = pageOf(one(params.page));
+  const pageSize = await tablePageSize('newsletter.issues', params);
 
   let issues: IssueList | null = null;
   let issue: (NewsletterIssue & { subscribers: SubscriberCounts }) | null = null;
   let loadError = '';
   try {
     if (issueId) issue = await getNewsletterIssue(issueId);
-    else issues = await listNewsletterIssues(page, PAGE_SIZE);
+    else issues = await listNewsletterIssues(page, pageSize);
   } catch (error) {
     logger.error('[newsletter] Failed to load', { tab: 'issues', error: error instanceof Error ? error.message : String(error) });
     loadError = error instanceof AdminApiError && error.status === 404 ? t('newsletter.notFound') : t('newsletter.loadFailed');
@@ -97,14 +101,14 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
                         </th>
                         <td role="cell" className={`p-2 max-md:p-0 font-medium ${ISSUE_TONE[i.status]}`}><Tip help="newsletter.issue-status">{t(`newsletter.issueStatuses.${i.status}` as MessageKey)}</Tip></td>
                         <td role="cell" className={`p-2 max-md:p-0 text-end tabular-nums text-fg-muted ${i.status === 'draft' ? 'max-md:hidden' : ''}`}>{i.status === 'draft' ? '—' : <><span className="md:hidden">{t('newsletter.cols.delivered')} </span>{number(i.counts.sent + i.counts.sunk)}</>}</td>
-                        <td role="cell" className="p-2 max-md:p-0 whitespace-nowrap text-fg-muted max-md:ms-auto"><LocalTime value={i.finished_at ?? i.send_started_at ?? i.updated_at} withTime /></td>
+                        <td role="cell" className="p-2 max-md:p-0 whitespace-nowrap text-fg-muted max-md:ms-auto"><CellTime value={i.finished_at ?? i.send_started_at ?? i.updated_at} /></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-            <Pager total={issues.total} page={page} base="/newsletter" t={t} locale={locale} />
+            <TablePager table="newsletter.issues" position={{ kind: 'page', page, total: issues.total }} pageSize={pageSize} shown={issues.items.length} />
             <RelatedSettings settingId="newsletter-issues" className="mt-6 rounded-lg border border-border bg-surface p-4" />
           </section>
         </>

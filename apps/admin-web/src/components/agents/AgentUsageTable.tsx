@@ -7,10 +7,10 @@ import { formatNumber } from '@/i18n/translate';
 import { cardClass, ErrorAlert } from '@/components/ui';
 import { Chip, EmptyState, dangerButtonClass } from '@/components/content/parts';
 import { stackTable } from '@/components/stack-table';
-import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellTime, CellValue } from '@/components/list/Cell';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -55,11 +55,11 @@ export function AgentUsageTable({ usage, blockedClients, canManage, setBlock }: 
                       {label.detail && <span className="block text-xs font-mono text-fg-muted break-all" dir="ltr">{label.detail}</span>}
                       {blocked && <Chip tone="bad" help="operations.agent-status">{t('agents.blocked')}</Chip>}
                     </th>
-                    <td {...stackTable.cell(t('agents.colRequests'))} className={`${TD} text-end tabular-nums`}>{n(c.requests)}</td>
-                    <td {...stackTable.cell(t('agents.colPeople'))} className={`${TD} text-end tabular-nums`}>{n(c.users)}</td>
+                    <td {...stackTable.cell(t('agents.colRequests'))} className={`${TD} text-end tabular-nums`}><CellValue value={n(c.requests)} /></td>
+                    <td {...stackTable.cell(t('agents.colPeople'))} className={`${TD} text-end tabular-nums`}><CellValue value={n(c.users)} /></td>
                     <td {...stackTable.cell(t('agents.colLastUsed'))} className={`${TD} text-fg-muted whitespace-nowrap`}>
                       {/* Noon UTC of that day, so the date reads the same in every time zone of the admins */}
-                      <LocalTime value={c.lastDay * DAY + DAY / 2} />
+                      <CellTime value={c.lastDay * DAY + DAY / 2} />
                     </td>
                     <td {...stackTable.cell(t('content.actions'))} className={`${TD} empty:hidden`}>
                       {canManage && !blocked && (

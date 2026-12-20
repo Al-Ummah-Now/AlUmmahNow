@@ -2,7 +2,8 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageLive } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { LiveStreamingView } from '@/components/live/LiveStreamingView';
-import { getLiveAudit, getLiveComparison, getLiveSessions, getLiveSettings } from '@/lib/api/live';
+import { getLiveAudit, getLiveComparison, getLiveSessions, getLiveSessionsPage, getLiveSettings } from '@/lib/api/live';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { defaultRange, isDay } from '@/lib/live-streaming';
 import { logger } from '@/lib/logger';
 
@@ -32,10 +33,11 @@ export default async function LiveStreamingPage({ searchParams }: PageProps) {
     logger.error('[live-streaming] Failed to load', { part, error: e instanceof Error ? e.message : String(e) });
     return null;
   };
-  const [settings, active, recent, comparison, audit] = await Promise.all([
+  const recentSize = await tablePageSize('live.recent', {});
+  const [settings, active, recentPage, comparison, audit] = await Promise.all([
     getLiveSettings().catch(fail('settings')),
-    getLiveSessions('active').catch(fail('active sessions')),
-    getLiveSessions('recent').catch(fail('recent sessions')),
+    getLiveSessions('active', 100).catch(fail('active sessions')),
+    getLiveSessionsPage('recent', recentSize).catch(fail('recent sessions')),
     getLiveComparison(from, to, tests).catch(fail('comparison')),
     getLiveAudit().catch(fail('audit')),
   ]);
@@ -44,8 +46,8 @@ export default async function LiveStreamingPage({ searchParams }: PageProps) {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-fg">{t('live.title')}</h1>
       <LiveStreamingView
-        initial={{ view: settings, active: active ?? [], recent: recent ?? [], comparison, audit: audit ?? [] }}
-        loadFailed={!settings || !active || !recent || !comparison || !audit}
+        initial={{ view: settings, active: active ?? [], recent: recentPage?.items ?? [], recentPage: { pageSize: recentSize, more: recentPage?.more ?? false }, comparison, audit: audit ?? [] }}
+        loadFailed={!settings || !active || !recentPage || !comparison || !audit}
         range={{ from, to, tests }}
         canManage={canManageLive(session?.user.role)}
       />

@@ -63,10 +63,15 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager, type PagerChanges } from '@/components/list/TablePager';
+import { DEFAULT_PAGE_SIZE, parsePageSize, type PageSize } from '@/lib/list/page-size';
 interface Initial {
   view: LiveSettingsView | null;
   active: LiveSessionItem[];
   recent: LiveSessionItem[];
+  /** The recent sessions' page: rows per page and whether another page follows */
+  recentPage?: { pageSize: PageSize; more: boolean };
   comparison: LiveComparison | null;
   audit: LiveAuditEntry[];
 }
@@ -88,6 +93,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
   const [view, setView] = useState<LiveSettingsView | null>(initial.view);
   const [active, setActive] = useState(initial.active);
   const [recent, setRecent] = useState(initial.recent);
+  const [recentPage, setRecentPage] = useState({ offset: 0, pageSize: initial.recentPage?.pageSize ?? DEFAULT_PAGE_SIZE, more: initial.recentPage?.more ?? false });
   const [audit, setAudit] = useState(initial.audit);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -117,14 +123,30 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
     setView(await contentRequest<LiveSettingsView>('GET', 'live/settings'));
   }, []);
 
+  const loadRecent = useCallback(async (offset: number, pageSize: PageSize) => {
+    const r = await contentRequest<{ items: LiveSessionItem[]; more?: boolean }>('GET', 'live/sessions', { query: { status: 'recent', limit: pageSize, offset } });
+    setRecent(r.items);
+    setRecentPage({ offset, pageSize, more: r.more === true });
+  }, []);
+
   const refreshSessions = useCallback(async () => {
-    const [a, r] = await Promise.all([
-      contentRequest<{ items: LiveSessionItem[] }>('GET', 'live/sessions', { query: { status: 'active', limit: 50 } }),
-      contentRequest<{ items: LiveSessionItem[] }>('GET', 'live/sessions', { query: { status: 'recent', limit: 50 } }),
+    const [a] = await Promise.all([
+      contentRequest<{ items: LiveSessionItem[] }>('GET', 'live/sessions', { query: { status: 'active', limit: 100 } }),
+      loadRecent(recentPage.offset, recentPage.pageSize),
     ]);
     setActive(a.items);
-    setRecent(r.items);
-  }, []);
+  }, [loadRecent, recentPage.offset, recentPage.pageSize]);
+
+  /** The recent sessions pager moves inside this view (its rows are client state, not the URL). */
+  const pageRecent = useCallback(
+    (changes: PagerChanges) => {
+      const pageSize = parsePageSize(changes.pageSize) ?? recentPage.pageSize;
+      const offset = 'offset' in changes ? Math.max(0, Number(changes.offset ?? 0) || 0) : recentPage.offset;
+      void loadRecent(offset, pageSize).catch(fail);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fail is stable for the view's life
+    [loadRecent, recentPage.offset, recentPage.pageSize],
+  );
 
   /** Runs one change: one at a time, its error shown in the admin's words, the history refreshed after. */
   const run = useCallback(
@@ -275,6 +297,8 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         refreshAudit={refreshAudit}
         setNotice={setNotice}
         onError={fail}
+        recentPage={recentPage}
+        onRecentPage={pageRecent}
       />
 
       <ComparisonSection initial={initial.comparison} range={range} providerName={providerName} />
@@ -681,9 +705,9 @@ function OverridesSection({
                   <td className="p-2">
                     <a href={`/channels/${encodeURIComponent(o.channelId)}`} className={linkClass} dir="auto">{o.channelName || o.channelId}</a>
                   </td>
-                  <td className="p-2">{providerName(o.provider)}</td>
-                  <td className="p-2 text-fg-muted" dir="auto">{o.note ?? '—'}</td>
-                  <td className="p-2 text-fg-muted"><LocalTime value={o.updatedAt} withTime /></td>
+                  <td className="p-2"><CellValue value={providerName(o.provider)} /></td>
+                  <td className="p-2 text-fg-muted" dir="auto"><CellValue value={o.note ?? '—'} /></td>
+                  <td className="p-2 text-fg-muted"><CellTime value={o.updatedAt} /></td>
                   {canManage && (
                     <td className="p-2 text-end">
                       <button type="button" className={smallButton} disabled={locked} onClick={() => remove(o)} data-testid="live-override-remove">{t('live.overrides.remove')}</button>
@@ -713,7 +737,11 @@ function SessionsSection({
   refreshAudit,
   setNotice,
   onError,
+  recentPage,
+  onRecentPage,
 }: {
+  recentPage: { offset: number; pageSize: PageSize; more: boolean };
+  onRecentPage: (changes: PagerChanges) => void;
   active: LiveSessionItem[];
   recent: LiveSessionItem[];
   idleTimeoutSec: number;
@@ -798,7 +826,7 @@ function SessionsSection({
                 const stuck = isStuck(s, now, idleTimeoutSec);
                 return (
                   <tr key={s.id} className="border-t border-border align-top" data-testid="live-session-row" data-session-id={s.id} data-provider={s.provider}>
-                    <td className="p-2">{providerName(s.provider)}</td>
+                    <td className="p-2"><CellValue value={providerName(s.provider)} /></td>
                     <td className="p-2" dir="auto">
                       {s.channel_id ? <a href={`/channels/${encodeURIComponent(s.channel_id)}`} className={linkClass}>{s.channel_name || s.channel_id}</a> : t('live.sessions.unknownChannel')}
                       {s.is_test ? <Tip help="live-streaming.test" className="ms-2 rounded-full border border-border px-2 text-xs text-fg-muted">{t('live.sessions.test')}</Tip> : null}
@@ -830,6 +858,16 @@ function SessionsSection({
             </tbody>
           </table>
         </div>
+      )}
+      {show === 'recent' && (recent.length > 0 || recentPage.offset > 0) && (
+        <TablePager
+          table="live.recent"
+          position={{ kind: 'offset', offset: recentPage.offset, total: null, more: recentPage.more }}
+          pageSize={recentPage.pageSize}
+          shown={recent.length}
+          onNavigate={onRecentPage}
+          testId="live-recent-pager"
+        />
       )}
     </HelpCard>
   );

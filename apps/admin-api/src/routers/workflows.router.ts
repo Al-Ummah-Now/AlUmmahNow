@@ -269,6 +269,7 @@ app.get('/requests', async (c) => {
     status: status && (WORKFLOW_STATUSES as readonly string[]).includes(status) ? (status as WorkflowStatus) : undefined,
     type: type && isWorkflowActionType(type) ? type : undefined,
     cursor: c.req.query('cursor') ?? null,
+    limit: c.req.query('limit') ? Number(c.req.query('limit')) : undefined,
     money: seesMoney(c, actor),
   });
   return ok(c, page);

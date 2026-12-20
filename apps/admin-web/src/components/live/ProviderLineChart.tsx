@@ -13,6 +13,7 @@ import { labelIndices, niceScale, metaSeparator } from '@al-ummah/shared-types';
 import type { ChartSeries } from '@/lib/live-streaming';
 import { ChartTips, Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 const STYLE: Record<ChartSeries['provider'], { stroke: string; dash?: string; dot: string; bg: string }> = {
   bunny: { stroke: 'stroke-chart-1', dot: 'fill-chart-1', bg: 'bg-chart-1' },
@@ -149,9 +150,9 @@ export function ProviderLineChart({ days, series, label, format, dayLabel, provi
             <tbody>
               {days.map((day, i) => (
                 <tr key={day} className="border-t border-border">
-                  <td className="p-1">{dayLabel(day)}</td>
+                  <td className="p-1"><CellValue value={dayLabel(day)} /></td>
                   {series.map((s) => (
-                    <td key={s.provider} className="p-1 text-end tabular-nums">{s.values[i] === null ? '—' : format(s.values[i]!)}</td>
+                    <td key={s.provider} className="p-1 text-end tabular-nums"><CellValue value={s.values[i] === null ? '—' : format(s.values[i]!)} /></td>
                   ))}
                 </tr>
               ))}

@@ -21,6 +21,7 @@ import type { CostCloudflareLine, CostContainerApp, CostDriver, CostsDashboard }
 import type { OpsFormats } from '../operations/model';
 import { KIND_COLOR, sectionNote, sectionTitle, TREND_COLOR } from './sections';
 import { driversFor, groupByEnv, groupByKind, spikesFor, type DriverGroup, type TrendEnv, type TrendView } from './trendViews';
+import { CellValue } from '@/components/list/Cell';
 
 interface Common {
   t: Translator;
@@ -214,7 +215,7 @@ function AccountBillingTable({ d, t, f }: Common & { d: CostsDashboard }) {
             })}
           </tbody>
           <tfoot>
-            <tr><th scope="row" colSpan={3} className="px-3 py-2 text-start">{t('costs.cloudflare.billingTotal')}</th><td className="px-3 py-2 font-semibold tabular-nums">{money(total)}</td></tr>
+            <tr><th scope="row" colSpan={3} className="px-3 py-2 text-start">{t('costs.cloudflare.billingTotal')}</th><td className="px-3 py-2 font-semibold tabular-nums"><CellValue value={money(total)} /></td></tr>
           </tfoot>
         </table>
       </div>
@@ -323,7 +324,7 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
             <tbody key={g.group} data-testid="costs-cf-group" data-group={g.group}>
               <tr className="border-t border-border">
                 <th scope="colgroup" colSpan={5} className="px-3 pt-4 pb-1 text-start text-xs font-semibold tracking-wide text-fg-muted uppercase"><bdi>{groupName(g.group)}</bdi></th>
-                <td className="px-3 pt-4 pb-1 text-end text-xs font-semibold tabular-nums text-fg-muted">{f.usd(g.cost)}</td>
+                <td className="px-3 pt-4 pb-1 text-end text-xs font-semibold tabular-nums text-fg-muted"><CellValue value={f.usd(g.cost)} /></td>
               </tr>
               {g.lines.map((l) => {
                 const note = lineNote(l, t, f);
@@ -333,10 +334,10 @@ export function CloudflarePanel({ d, t, f }: Common & { d: CostsDashboard }) {
                       <span className="block font-medium text-fg"><bdi>{t(`costs.cloudflare.meters.${l.key}`)}</bdi></span>
                       {note && <span className="block max-w-sm text-xs text-balance text-fg-muted">{note}</span>}
                     </th>
-                    <td className="px-3 py-2.5 text-end tabular-nums text-fg whitespace-nowrap">{usage(l, l.used, t, f)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums text-fg whitespace-nowrap"><CellValue value={usage(l, l.used, t, f)} /></td>
                     <td className="px-3 py-2.5 text-end"><AccountCell line={l} t={t} f={f} /></td>
                     <td className="px-3 py-2.5 text-end"><IncludedCell line={l} t={t} f={f} /></td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted">{f.usd(l.listCost)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted"><CellValue value={f.usd(l.listCost)} /></td>
                     <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap">
                       <span className="block font-medium text-fg">{f.usd(l.cost)}</span>
                       <span className="block text-xs text-fg-muted" data-testid="costs-cf-line-projected">{f.usd(l.projectedCost)}</span>
@@ -444,12 +445,12 @@ export function ContainersPanel({ d, t, f }: Common & { d: CostsDashboard }) {
                       </Tip>
                     </th>
                     {/* Numbers only: the unit is in the column's header */}
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.vcpuS)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.memoryGibS)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.countNoun(a.diskGbS)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.gb(a.egressGb.na_eu)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.gb(egressElsewhere(a))}</td>
-                    <td className="px-3 py-2.5 text-end font-medium tabular-nums whitespace-nowrap text-fg">{f.usd(a.listUsd)}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.countNoun(a.vcpuS)} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.countNoun(a.memoryGibS)} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.countNoun(a.diskGbS)} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.gb(a.egressGb.na_eu)} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.gb(egressElsewhere(a))} /></td>
+                    <td className="px-3 py-2.5 text-end font-medium tabular-nums whitespace-nowrap text-fg"><CellValue value={f.usd(a.listUsd)} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -566,8 +567,8 @@ function DriverList({ rows, label, testId, nested = false, t, f }: Common & { ro
                         {t(`costs.envs.${r.env}`)}
                       </Tip>
                     </td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg">{f.usd(r.mtdUsd)}</td>
-                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted">{t('costs.drivers.perMonth', { value: f.usd(r.idleMonthlyUsd) })}</td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg"><CellValue value={f.usd(r.mtdUsd)} /></td>
+                    <td className="px-3 py-2.5 text-end tabular-nums whitespace-nowrap text-fg-muted"><CellValue value={t('costs.drivers.perMonth', { value: f.usd(r.idleMonthlyUsd) })} /></td>
                     <td className="px-3 py-2.5 text-end">
                       <Spark daily={r.daily} color={TREND_COLOR[r.env]} f={f} sep={t('common.sep')} />
                     </td>

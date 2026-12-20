@@ -78,6 +78,7 @@ import { auditKey, dropAudit, writeAudit } from '../lib/content/audit';
 import { callVideos, VideosError, type VideosClientEnv } from '../lib/content/videosClient';
 import { resolveNames } from '../lib/queue/names';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -615,7 +616,7 @@ app.get('/preview', async (c) => {
   const rail = c.req.query('rail') ?? '';
   const scope = c.req.query('scope') ?? '';
   if (!PREVIEW_RAILS.includes(rail) || !PREVIEW_SCOPE.test(scope)) throw new HttpError(400, 'invalid_rail', 'Unknown rail');
-  const limit = Math.min(50, Math.max(1, parseInt(c.req.query('limit') || '24', 10) || 24));
+  const limit = pageLimit(c.req.query('limit'), 24);
   const result = await callVideos<unknown>(c.env, '/preview', { base: '/internal/discovery', query: { rail, scope, limit } });
   return c.json({ success: true, result });
 });
@@ -633,7 +634,7 @@ function featuredVideoOf(row: { old_value: string | null; new_value: string }): 
 }
 
 app.get('/history', async (c) => {
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '20', 10) || 20, 1), 100);
+  const limit = pageLimit(c.req.query('limit'), 20);
   const prefix = auditKey('discovery', '');
   const { results = [] } = await c.env.REPORTS_DB
     .prepare('SELECT id, key, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC, rowid DESC LIMIT ?')

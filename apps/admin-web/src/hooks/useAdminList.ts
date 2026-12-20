@@ -16,7 +16,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { AdminContentPermission } from '@/lib/api/content-types';
 import { contentApi } from '@/lib/list/api-client';
-import { COUNT_STALE_MS, LIST_PAGE_SIZE, LIST_STALE_MS, countKey, countRootKey, listKey, listRootKey, overridesKey, permissionsKey } from '@/lib/list/keys';
+import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list/page-size';
+import { COUNT_STALE_MS, LIST_STALE_MS, countKey, countRootKey, listKey, listRootKey, overridesKey, permissionsKey } from '@/lib/list/keys';
 import { addOverride, applyOverrides, confirmOverride, narrowOverride, pruneOverrides, rollbackOverride, type RowOverride, type RowPatch } from '@/lib/list/optimistic';
 import { serializeListParams, type ListSpec, type ListValues } from '@/lib/list/params';
 import { logger } from '@/lib/logger-client';
@@ -68,16 +69,18 @@ export interface UseAdminListOptions {
   resource: string;
   spec: ListSpec;
   values: ListValues;
+  /** Rows per page when the URL has no `pageSize` (the server page resolves the remembered size). */
   pageSize?: number;
   /** Refetch on an interval (e.g. while a "Processing" view is open). */
   refetchInterval?: number | false;
 }
 
-export function useAdminList<T extends { id: string }>({ resource, spec, values, pageSize = LIST_PAGE_SIZE, refetchInterval = false }: UseAdminListOptions) {
+export function useAdminList<T extends { id: string }>({ resource, spec, values, pageSize: fallbackSize = DEFAULT_PAGE_SIZE, refetchInterval = false }: UseAdminListOptions) {
   const client = useQueryClient();
   const query = listQueryString(spec, values);
+  const pageSize = parsePageSize(values.pageSize) ?? fallbackSize;
   const result = useQuery({
-    queryKey: listKey(resource, query),
+    queryKey: listKey(resource, query, pageSize),
     queryFn: ({ signal }) => contentApi.get<ListPage<T>>(resource, { ...values, page: values.page ?? undefined, pageSize }, signal),
     staleTime: LIST_STALE_MS,
     placeholderData: keepPreviousData,

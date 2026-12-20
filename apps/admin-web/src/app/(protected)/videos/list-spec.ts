@@ -4,6 +4,7 @@
  * link (which keeps the list's filters).
  */
 import { ADMIN_VIDEO_SORTS, ADMIN_VIDEO_STATUSES } from '@al-ummah/shared-types';
+import { PAGE_SIZE_VALUES } from '@/lib/list/page-size';
 import { listHref, parseListParams, type ListSpec, type SavedView } from '@/lib/list/params';
 
 export const VIDEO_RESOURCE = 'videos';
@@ -21,6 +22,7 @@ export const VIDEO_LIST_SPEC: ListSpec = {
   createdTo: 'date',
   sort: ADMIN_VIDEO_SORTS,
   page: 'page',
+  pageSize: PAGE_SIZE_VALUES,
 };
 
 export const VIDEO_VIEWS: readonly SavedView[] = [

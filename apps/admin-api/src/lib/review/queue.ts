@@ -83,7 +83,7 @@ export interface ReviewRow {
   media_purge_after: string | null;
 }
 
-export const PAGE_MAX = 50;
+export const PAGE_MAX = 100;
 const ACTION_STATUSES = ['in_review', 'appealed'];
 const DECIDABLE = [...ACTION_STATUSES, 'post_review', 'checking'];
 

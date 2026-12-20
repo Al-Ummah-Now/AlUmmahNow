@@ -462,7 +462,8 @@ export function ChartTips({
  *   const tip = useControlTip(label);
  *   <button aria-label={label} {...tip.props}>…</button>{tip.bubble}
  */
-export function useControlTip(label: string, on = true) {
+/** `detail`: more lines under the label (a cell's UTC time under its local time). */
+export function useControlTip(label: string, on = true, detail?: readonly string[]) {
   const ctlRef = useRef<HTMLElement | null>(null);
   const anchor = useCallback(() => ctlRef.current, []);
   const { uid, mode, send, wrapRef, popRef, wrapHandlers } = useTip(anchor);
@@ -495,7 +496,7 @@ export function useControlTip(label: string, on = true) {
       if (mode !== 'closed') send('escape');
     },
   };
-  const bubble = <Bubble id={uid} popRef={popRef} text={label} testId="control-tip-pop" handlers={{ onMouseEnter: wrapHandlers.onMouseEnter, onMouseLeave: wrapHandlers.onMouseLeave }} />;
+  const bubble = <Bubble id={uid} popRef={popRef} text={label} detail={detail} testId="control-tip-pop" handlers={{ onMouseEnter: wrapHandlers.onMouseEnter, onMouseLeave: wrapHandlers.onMouseLeave }} />;
   return { props, bubble };
 }
 

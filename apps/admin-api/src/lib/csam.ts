@@ -40,6 +40,7 @@ import { callVideos, fetchVideosRaw, VideosError, type VideosClientEnv } from '.
 import { buildEvidence, getRow, insertSending, type MirrorRow } from './authModeration';
 import { enqueueSend, type QueueEnv } from './authModerationQueue';
 import { logger } from './logger';
+import { pageLimit } from '../middleware/page-limit';
 
 export type CsamEnv = AdminBindings & VideosClientEnv & Omit<QueueEnv, 'REPORTS_DB'>;
 type Db = AdminBindings['REPORTS_DB'];
@@ -243,13 +244,20 @@ function summaryOf(row: CaseRow, days: number): CsamCaseSummary {
   };
 }
 
-export async function listCases(env: CsamEnv, query: { status?: string; limit?: number }): Promise<CsamCaseSummary[]> {
+export async function listCases(env: CsamEnv, query: { status?: string; limit?: number; offset?: number }): Promise<CsamCaseSummary[]> {
+  return (await listCasesPage(env, query)).items;
+}
+
+/** A page of cases, newest first; `more` when another page follows (one extra row is read to know). */
+export async function listCasesPage(env: CsamEnv, query: { status?: string; limit?: number; offset?: number }): Promise<{ items: CsamCaseSummary[]; more: boolean }> {
   const days = await retentionDays(env.REPORTS_DB);
-  const limit = Math.min(Math.max(1, query.limit ?? 100), 200);
+  const limit = pageLimit(query.limit, 100);
+  const offset = Math.max(0, Math.floor(Number(query.offset) || 0));
   const { results } = query.status
-    ? await env.REPORTS_DB.prepare('SELECT * FROM csam_cases WHERE status = ? ORDER BY created_at DESC LIMIT ?').bind(query.status, limit).all<CaseRow>()
-    : await env.REPORTS_DB.prepare('SELECT * FROM csam_cases ORDER BY created_at DESC LIMIT ?').bind(limit).all<CaseRow>();
-  return (results ?? []).map((r) => summaryOf(r, days));
+    ? await env.REPORTS_DB.prepare('SELECT * FROM csam_cases WHERE status = ? ORDER BY created_at DESC LIMIT ? OFFSET ?').bind(query.status, limit + 1, offset).all<CaseRow>()
+    : await env.REPORTS_DB.prepare('SELECT * FROM csam_cases ORDER BY created_at DESC LIMIT ? OFFSET ?').bind(limit + 1, offset).all<CaseRow>();
+  const rows = results ?? [];
+  return { items: rows.slice(0, limit).map((r) => summaryOf(r, days)), more: rows.length > limit };
 }
 
 /**

@@ -79,8 +79,8 @@ export interface ReviewSettingsView {
   allowedHere: boolean;
 }
 
-export async function listReviewQueue(tab: ReviewTab, cursor?: string): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
-  const q = new URLSearchParams({ tab, ...(cursor ? { cursor } : {}) });
+export async function listReviewQueue(tab: ReviewTab, cursor?: string, limit?: number): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
+  const q = new URLSearchParams({ tab, ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}) });
   return fetchAdmin(`/api/review/queue?${q}`);
 }
 

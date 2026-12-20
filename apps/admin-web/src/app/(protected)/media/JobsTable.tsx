@@ -18,6 +18,7 @@ import { JOB_STATUS_LABEL, jobSeconds } from './metrics';
 import { stackTable } from '@/components/stack-table';
 
 import { Tip } from '@/components/help/Tip';
+import { CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
 
@@ -123,9 +124,9 @@ export function JobsTable({ jobs, failures }: { jobs: MediaJob[]; /** Why the fa
                     )}
                     {why && <FailureWhy failure={why} t={t} className="mt-1" />}
                   </td>
-                  <td {...stackTable.cell(t('mediaDelivery.colTime'))} className={`${tdClass} tabular-nums whitespace-nowrap`}>{seconds === null ? '—' : f.duration(seconds)}</td>
-                  <td {...stackTable.cell(t('mediaDelivery.colRungs'))} className={tdClass}>{job.rungs ? resolutionsLabel(job.rungs, t, locale) : '—'}</td>
-                  <td {...stackTable.cell(t('mediaDelivery.colContainer'))} className={`${tdClass} tabular-nums`}>{job.container_seconds == null ? '—' : f.integer(job.container_seconds)}</td>
+                  <td {...stackTable.cell(t('mediaDelivery.colTime'))} className={`${tdClass} tabular-nums whitespace-nowrap`}><CellValue value={seconds === null ? '—' : f.duration(seconds)} /></td>
+                  <td {...stackTable.cell(t('mediaDelivery.colRungs'))} className={tdClass}><CellValue value={job.rungs ? resolutionsLabel(job.rungs, t, locale) : '—'} /></td>
+                  <td {...stackTable.cell(t('mediaDelivery.colContainer'))} className={`${tdClass} tabular-nums`}><CellValue value={job.container_seconds == null ? '—' : f.integer(job.container_seconds)} /></td>
                   <td {...(job.error ? stackTable.cell(t('mediaDelivery.colError')) : { role: 'cell' })} className={`${tdClass} max-w-xs break-words`} data-testid="delivery-job-error">
                     {job.error && <JobReason error={job.error} t={t} />}
                   </td>

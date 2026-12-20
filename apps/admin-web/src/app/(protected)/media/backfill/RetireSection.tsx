@@ -25,6 +25,7 @@ import { stackTable } from '@/components/stack-table';
 import { fillNodes } from '@/components/audit/fill';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellTime } from '@/components/list/Cell';
 const DEFAULT_GRACE_DAYS = 30;
 
 export function RetireSection({ libraries }: { libraries: BunnyLibraryView[] | null }) {
@@ -190,7 +191,7 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
                       )}
                       {r.status === 'failed' && <button type="button" onClick={() => retry(r.videoId)} className={`${smallButtonClass} mt-2`}>{t('mediaBackfill.retry')}</button>}
                     </td>
-                    <td {...stackTable.cell(t('mediaBackfill.colWhen'))} className={`${tdClass} whitespace-nowrap`}><LocalTime value={r.removedAt ?? r.deleteAfter} withTime /></td>
+                    <td {...stackTable.cell(t('mediaBackfill.colWhen'))} className={`${tdClass} whitespace-nowrap`}><CellTime value={r.removedAt ?? r.deleteAfter} /></td>
                   </tr>
                 ))}
               </tbody>

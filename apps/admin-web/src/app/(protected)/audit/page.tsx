@@ -5,16 +5,18 @@ import { canReadAudit } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
 import { ErrorAlert } from '@/components/ui';
-import { CursorPager, EmptyState, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
+import { EmptyState, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
 import { AuditVia, AuditWhat } from '@/components/audit/AuditEntryList';
 import type { AuditTierNames } from '@/components/audit/audit-model';
 import { listCreatorTierDefinitions } from '@/lib/api/creators';
 import { PersonName } from '@/components/audit/Named';
-import { auditHref, itemView, personView } from '@/components/audit/audit-model';
+import { itemView, personView } from '@/components/audit/audit-model';
 import { logger } from '@/lib/logger';
 import { AuditFilters, type AuditFilterValues } from './AuditFilters';
 
-import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -49,10 +51,11 @@ export default async function AuditPage({ searchParams }: PageProps) {
     to: DATE.test(one(sp.to) ?? '') ? one(sp.to) : undefined,
   };
   const cursor = one(sp.cursor);
+  const pageSize = await tablePageSize('audit', sp);
 
   let page: AdminAuditFeedPage | null = null;
   let actions: { action: string; area: AdminAuditArea }[] = [];
-  const [feed, actionList, tierList] = await Promise.allSettled([getAuditFeed({ ...values, cursor }), getAuditActions(), listCreatorTierDefinitions()]);
+  const [feed, actionList, tierList] = await Promise.allSettled([getAuditFeed({ ...values, cursor, limit: pageSize }), getAuditActions(), listCreatorTierDefinitions()]);
   // Prices, comps and tier changes name their tier in the current language.
   const tiers: AuditTierNames = tierList.status === 'fulfilled' ? Object.fromEntries(tierList.value.map((tier) => [tier.id, { name: tier.name, nameAr: tier.nameAr ?? null }])) : {};
   if (feed.status === 'fulfilled') page = feed.value;
@@ -71,7 +74,6 @@ export default async function AuditPage({ searchParams }: PageProps) {
     ? { kind: values.itemKind, id: values.itemId, label: itemView(values.itemKind, values.itemId, names, t).label, secondary: null, imageUrl: null }
     : null;
   const filtered = Object.values(values).some(Boolean);
-  const filters = values as Record<string, string | undefined>;
 
   return (
     <div className="space-y-6">
@@ -108,7 +110,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
                 {page.items.map((e) => (
                   <tr key={e.id} data-testid="audit-row" data-action={e.action} data-area={e.area} className="max-md:flex max-md:flex-col max-md:gap-1 max-md:p-4">
                     <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-4 max-md:p-0 max-md:text-xs`}>
-                      <LocalTime value={e.createdAt} withTime />
+                      <CellTime value={e.createdAt} />
                     </td>
                     <td className={`${tdClass} md:min-w-[10rem] max-md:order-2 max-md:p-0`}>
                       <span className="md:hidden text-fg-subtle text-xs">{t('auditLog.by')} </span>
@@ -119,7 +121,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
                         </span>
                       )}
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-3 max-md:p-0 max-md:text-xs`}>{t(`auditLog.areas.${e.area}` as MessageKey)}</td>
+                    <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-3 max-md:p-0 max-md:text-xs`}><CellValue value={t(`auditLog.areas.${e.area}` as MessageKey)} /></td>
                     <td className={`${tdClass} md:min-w-[16rem] max-md:order-1 max-md:p-0`}>
                       <AuditWhat entry={e} names={names} t={t} showTarget locale={locale} tiers={tiers} />
                     </td>
@@ -128,13 +130,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
               </tbody>
             </table>
           </div>
-          <CursorPager
-            hasCursor={!!cursor}
-            nextHref={page.next ? auditHref({ ...filters, cursor: page.next }) : null}
-            firstHref={auditHref(filters)}
-            labels={{ first: t('auditLog.first'), next: t('auditLog.next') }}
-            t={t}
-          />
+          <TablePager table="audit" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next ?? null }} pageSize={pageSize} shown={page.items.length} />
         </>
       )}
     </div>

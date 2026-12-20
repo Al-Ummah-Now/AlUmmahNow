@@ -4,7 +4,6 @@ export const CONTACT_STATUSES: ContactStatus[] = ['open', 'in_progress', 'replie
 export const CONTACT_READ = ['unread', 'read'] as const;
 export type ContactRead = (typeof CONTACT_READ)[number];
 export const CONTACT_TOPICS: ContactTopic[] = ['general', 'account', 'problem', 'content', 'partnership'];
-export const CONTACT_PAGE_SIZE = 20;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Not a stored status: messages with an email that finally failed to send. */

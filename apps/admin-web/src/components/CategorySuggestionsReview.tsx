@@ -11,6 +11,9 @@ import { useRouter } from 'next/navigation';
 import { acceptCategorySuggestions, retryCategorySuggestions, setVideoCategories } from '@/lib/api/admin';
 import type { ActionResult } from '@/lib/api/errors';
 import type { CategoryBulkResult, CategorySuggestionItem, CategorySuggestionQueue } from '@/lib/api/types';
+import { CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { stackTable } from '@/components/stack-table';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 import { categoryLabel, type CategoryOption } from '@/lib/category-label';
@@ -139,12 +142,12 @@ export function CategorySuggestionsReview({
       {items.length === 0 ? (
         <p className="text-fg-muted" data-testid="category-empty">{t('categorySuggestions.empty')}</p>
       ) : (
-        <div className="relative overflow-x-auto border border-border rounded-lg">
-          <table className="w-full text-sm">
-            <thead className="bg-surface-2">
-              <tr>
+        <div className="relative border border-border rounded-lg">
+          <table {...stackTable.table} className={`${stackTable.className} aun-fit w-full text-sm`}>
+            <thead {...stackTable.rowgroup} className="bg-surface-2">
+              <tr {...stackTable.row}>
                 {canEdit && (
-                  <th className="px-4 py-3 w-10">
+                  <th {...stackTable.columnheader} className={`px-4 py-3 w-10 ${col.check}`}>
                     <input
                       type="checkbox"
                       aria-label={t('categorySuggestions.selectAll')}
@@ -154,21 +157,21 @@ export function CategorySuggestionsReview({
                     />
                   </th>
                 )}
-                <th className="text-start px-4 py-3 text-fg-muted font-medium">{t('categorySuggestions.colVideo')}</th>
-                <th className="text-start px-4 py-3 text-fg-muted font-medium">{t('categorySuggestions.colSuggestion')}</th>
-                <th className="text-start px-4 py-3 text-fg-muted font-medium">{t('categorySuggestions.colCurrent')}</th>
-                <th className="text-start px-4 py-3 text-fg-muted font-medium">{t('categorySuggestions.colStatus')}</th>
+                <th {...stackTable.columnheader} className="text-start px-4 py-3 text-fg-muted font-medium">{t('categorySuggestions.colVideo')}</th>
+                <th {...stackTable.columnheader} className="text-start px-4 py-3 text-fg-muted font-medium md:w-[24%]">{t('categorySuggestions.colSuggestion')}</th>
+                <th {...stackTable.columnheader} className="text-start px-4 py-3 text-fg-muted font-medium md:w-[18%]">{t('categorySuggestions.colCurrent')}</th>
+                <th {...stackTable.columnheader} className="text-start px-4 py-3 text-fg-muted font-medium md:w-[16%]">{t('categorySuggestions.colStatus')}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...stackTable.rowgroup}>
               {items.map((item) => {
                 const title = item.video?.title ?? t('categorySuggestions.untitled');
                 const confidence = pct(item.confidence);
                 const current = categoryLabel(item.video?.category, locale, categories);
                 return (
-                  <tr key={item.videoId} className="border-t border-border align-top" data-testid="category-row" data-video-id={item.videoId}>
+                  <tr {...stackTable.row} key={item.videoId} className="border-t border-border align-top" data-testid="category-row" data-video-id={item.videoId}>
                     {canEdit && (
-                      <td className="px-4 py-3">
+                      <td {...stackTable.cell('')} className="px-4 py-3">
                         <input
                           type="checkbox"
                           aria-label={t('categorySuggestions.selectVideo', { title })}
@@ -178,7 +181,7 @@ export function CategorySuggestionsReview({
                         />
                       </td>
                     )}
-                    <td className="px-4 py-3">
+                    <td {...stackTable.cell(t('categorySuggestions.colVideo'))} className="px-4 py-3">
                       <div className="flex gap-3 items-start">
                         {item.video?.thumbnailUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -187,17 +190,17 @@ export function CategorySuggestionsReview({
                           <div className="w-24 aspect-video rounded bg-surface-2 shrink-0" aria-hidden="true" />
                         )}
                         <div className="min-w-0">
-                          <p className="font-medium text-fg break-words" dir="auto">{title}</p>
-                          {item.video?.channelName && <p className="text-fg-muted" dir="auto">{item.video.channelName}</p>}
+                          <p className="font-medium text-fg" dir="auto"><CellValue value={title} /></p>
+                          {item.video?.channelName && <p className="text-fg-muted" dir="auto"><CellValue value={item.video.channelName} /></p>}
                           {item.video?.isPublic === false && <p className="text-fg-muted text-xs">{t('categorySuggestions.private')}</p>}
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td {...stackTable.cell(t('categorySuggestions.colSuggestion'))} className="px-4 py-3">
                       {item.category ? (
                         <>
                           <p className="font-medium text-fg" data-testid="category-suggested" data-category={item.category}>
-                            {categoryLabel(item.category, locale, categories)}
+                            <CellValue value={categoryLabel(item.category, locale, categories)} />
                           </p>
                           {confidence !== null && (
                             <div className="mt-1">
@@ -221,9 +224,9 @@ export function CategorySuggestionsReview({
                         <span className="text-fg-muted">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td {...stackTable.cell(t('categorySuggestions.colCurrent'))} className="px-4 py-3">
                       <p className="text-fg" data-testid="category-current" data-category={item.video?.category ?? ''}>
-                        {current ?? t('categorySuggestions.noCategory')}
+                        <CellValue value={current ?? t('categorySuggestions.noCategory')} />
                       </p>
                       {current && item.video?.categorySource && (
                         <p className="text-fg-muted text-xs" data-testid="category-source" data-source={item.video.categorySource}>
@@ -231,13 +234,13 @@ export function CategorySuggestionsReview({
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td {...stackTable.cell(t('categorySuggestions.colStatus'))} className="px-4 py-3">
                       <p className="text-fg" data-testid="category-status" data-status={item.status}>
-                        {item.outcome === 'accepted' || item.outcome === 'changed'
+                        <CellValue value={item.outcome === 'accepted' || item.outcome === 'changed'
                           ? t(`categorySuggestions.outcome_${item.outcome}`)
-                          : translateDynamic(t, 'categorySuggestions', `status_${item.status}`)}
+                          : translateDynamic(t, 'categorySuggestions', `status_${item.status}`)} />
                       </p>
-                      {item.lastError && <p className="text-danger-fg text-xs break-words" dir="ltr">{item.lastError}</p>}
+                      {item.lastError && <p className="text-danger-fg text-xs"><CellValue value={item.lastError} mono /></p>}
                       {item.attempts > 1 && <p className="text-fg-muted text-xs">{t('categorySuggestions.attempts', { count: item.attempts })}</p>}
                       {canEdit && flaggedView && (
                         <button type="button" className={`${secondaryButtonClass} mt-2`} disabled={busy} onClick={() => run('retry', retryCategorySuggestions, [item.videoId])} data-testid="category-retry">

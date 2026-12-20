@@ -9,12 +9,14 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
-import { formatMoney, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
+import { formatMoney, type AdminCaptionJob, type CaptionJobStatus } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
+import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { compoundValue, shortOf } from '@/lib/list/cells';
 import { fillNodes } from '@/components/audit/fill';
 import { cancelCaptionJob, cancelDuplicateCaptionJobs, retryCaptionJob, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import { languageName } from '@/app/(protected)/errors/ui';
@@ -159,40 +161,40 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
 
 function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
   const { t, locale } = useLanguage();
-  const id = job.videoId.length > 20 ? `${job.videoId.slice(0, 20)}…` : job.videoId;
+  const jobLine = compoundValue(locale, [t(`captionJobs.kinds.${job.kind}`), languageName(job.language, locale), job.provider, job.model]);
   return (
     <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="caption-job-row" data-job-id={job.id} data-job-status={job.status}>
-      <td {...stackTable.cell(t('captionJobs.colVideo'))} className={`${tdClass} text-sm min-w-0 md:max-w-xs`}>
-        {job.videoTitle && <span className="block font-medium text-fg [overflow-wrap:anywhere] line-clamp-2">{job.videoTitle}</span>}
-        <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={`${linkClass} text-xs`} data-testid="caption-job-video">
-          <span className="font-mono" dir="ltr">{id}</span>
-        </Link>
+      <td {...stackTable.cell(t('captionJobs.colVideo'))} className={`${tdClass} text-sm min-w-0`}>
+        {job.videoTitle && <CellValue value={job.videoTitle} className="block font-medium text-fg" />}
+        <CellValue value={job.videoId} kind="id" className="block text-xs" testId="caption-job-video-id">
+          <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={linkClass} data-testid="caption-job-video">
+            <span className="font-mono" dir="ltr">{shortOf('id', job.videoId)}</span>
+          </Link>
+        </CellValue>
       </td>
       <td {...stackTable.cell(t('captionJobs.colJob'))} className={`${tdClass} text-sm`}>
-        <span className="block font-medium text-fg">
-          {t(`captionJobs.kinds.${job.kind}`)} · {languageName(job.language, locale)}
-        </span>
+        {/* "Transcription · Arabic · workers-ai": the model id is in the tooltip and the copy */}
+        <CellValue value={jobLine.full} short={jobLine.short} className="block font-medium text-fg" testId="caption-job-kind" />
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
-        <span className="block text-xs text-fg-subtle font-mono [overflow-wrap:anywhere]" dir="ltr">
-          {job.provider} · {job.model}
-        </span>
       </td>
       <td {...stackTable.cell(t('captionJobs.colStatus'))} className={`${tdClass} text-sm`}>
-        <StatusCell job={job} resetsAt={resetsAt} />
+        <CellCopy value={t(`captionJobs.statuses.${shownStatus(job.status)}`)}>
+          <StatusCell job={job} resetsAt={resetsAt} />
+        </CellCopy>
         {/* A phone has no times column: when it last changed, under the state */}
         <span className="md:hidden mt-1 block text-xs text-fg-muted" data-testid="caption-job-updated-narrow">
-          {fillNodes(t('captionJobs.updated'), { when: <LocalTime value={job.updatedAt} withTime /> })}
+          <CellTime value={job.updatedAt} template={t('captionJobs.updated')} />
         </span>
       </td>
       <td {...stackTable.cell(t('captionJobs.colAttempts'))} className={`${tdClass} text-sm tabular-nums`}>
-        {formatNumber(job.attempts ?? 1, locale)}
+        <CellValue value={job.attempts ?? 1} />
       </td>
-      <td {...stackTable.cell(t('captionJobs.colCost'))} className={`${tdClass} text-sm tabular-nums whitespace-nowrap`} data-testid="caption-job-cost">
-        {money(locale, job.costUsd ?? 0, 4)}
+      <td {...stackTable.cell(t('captionJobs.colCost'))} className={`${tdClass} text-sm tabular-nums`} data-testid="caption-job-cost">
+        <CellValue value={money(locale, job.costUsd ?? 0, 4)} />
       </td>
-      <td {...stackTable.cell(t('captionJobs.colTimes'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
-        <span className="block">{fillNodes(t('captionJobs.created'), { when: <LocalTime value={job.createdAt} withTime /> })}</span>
-        <span className="block">{fillNodes(t('captionJobs.updated'), { when: <LocalTime value={job.updatedAt} withTime /> })}</span>
+      <td {...stackTable.cell(t('captionJobs.colTimes'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted`}>
+        <CellTime value={job.createdAt} template={t('captionJobs.created')} className="block" />
+        <CellTime value={job.updatedAt} template={t('captionJobs.updated')} className="block" />
       </td>
       <td {...stackTable.cell(t('content.actions'))} className={`${tdClass} text-sm empty:hidden`}>
         {canManage && job.status === 'failed' && (
@@ -226,17 +228,17 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
     <div>
       <ActionFeedback error={action.error} message={action.message} />
       <div className={tableWrapClass}>
-        <table {...stackTable.table} className={`w-full ${stackTable.className}`} data-testid="caption-jobs-table">
+        <table {...stackTable.table} className={`aun-fit w-full ${stackTable.className}`} data-testid="caption-jobs-table">
           <caption className="sr-only">{t('captionJobs.tableCaption')}</caption>
           <thead {...stackTable.rowgroup} className="border-b border-border">
             <tr {...stackTable.row}>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colVideo')}</th>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colJob')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colStatus')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colAttempts')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colCost')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} ${wideOnly}`} scope="col">{t('captionJobs.colTimes')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-36`} scope="col">{t('captionJobs.colStatus')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colAttempts')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colCost')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} md:w-32`} scope="col">{t('captionJobs.colTimes')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
             </tr>
           </thead>
           <tbody {...stackTable.rowgroup}>
@@ -265,24 +267,3 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
   );
 }
 
-/** Keyset paging: the next page, and back to the first. */
-export function CaptionJobsPager({ filter, cursor, nextCursor }: { filter: AdminCaptionJobFilter; cursor: string | null; nextCursor: string | null }) {
-  const { t } = useLanguage();
-  if (!cursor && !nextCursor) return null;
-  return (
-    <nav aria-label={t('captionJobs.pagination')} className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="caption-jobs-pager">
-      {cursor ? (
-        <Link href={`/operations/caption-jobs?filter=${filter}`} className={linkClass} data-testid="caption-jobs-first">
-          {t('captionJobs.firstPage')}
-        </Link>
-      ) : (
-        <span />
-      )}
-      {nextCursor && (
-        <Link href={`/operations/caption-jobs?${new URLSearchParams({ filter, cursor: nextCursor }).toString()}`} className={linkClass} data-testid="caption-jobs-next">
-          {t('captionJobs.nextPage')}
-        </Link>
-      )}
-    </nav>
-  );
-}

@@ -27,11 +27,12 @@ async function mutate<T>(endpoint: string, method: string, body?: unknown): Prom
 
 const enc = encodeURIComponent;
 
-export async function listInvites(params: { status?: InviteListStatus; q?: string; cursor?: string } = {}): Promise<{ items: InviteView[]; nextCursor: string | null }> {
+export async function listInvites(params: { status?: InviteListStatus; q?: string; cursor?: string; limit?: number } = {}): Promise<{ items: InviteView[]; nextCursor: string | null }> {
   const query = new URLSearchParams();
   if (params.status) query.set('status', params.status);
   if (params.q) query.set('q', params.q);
   if (params.cursor) query.set('cursor', params.cursor);
+  if (params.limit) query.set('limit', String(params.limit));
   return fetchAdmin(`/api/invites?${query}`);
 }
 

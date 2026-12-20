@@ -11,6 +11,7 @@ import type { OpsFormats } from './model';
 import { sectionNote, sectionTitle } from '../costs/sections';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellValue } from '@/components/list/Cell';
 
 const th = 'px-3 py-2 font-medium';
 const td = 'px-3 py-2 align-top';
@@ -125,16 +126,16 @@ export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases
                       <BreakableName name={d.name} />
                       {d.alerts.length > 0 && <span className="ms-2 text-xs font-medium text-warning-fg">{t('costs.databases.alertOpen')}</span>}
                     </th>
-                    <td className={`${td} text-fg`}>{envName(t, d.env)}</td>
-                    <td className={`${td} ${num}`}>{d.bytes === null ? '—' : f.bytes(d.bytes)}</td>
+                    <td className={`${td} text-fg`}><CellValue value={envName(t, d.env)} /></td>
+                    <td className={`${td} ${num}`}><CellValue value={d.bytes === null ? '—' : f.bytes(d.bytes)} /></td>
                     <td className={`${td} w-40 whitespace-nowrap text-fg tabular-nums`}>
                       {d.share === null ? '—' : f.percent(d.share)}
                       <ShareBar share={d.share} label={d.share === null ? '—' : f.percent(d.share)} />
                     </td>
-                    <td className={`${td} ${num}`}>{d.growthPerDay === null || d.growthPerDay === 0 ? '—' : f.bytes(d.growthPerDay)}</td>
-                    <td className={`${td} ${num}`}>{daysText(t, f, d)}</td>
-                    <td className={`${td} ${num}`}>{d.rowsWrittenPerDay === null ? '—' : f.count(d.rowsWrittenPerDay)}</td>
-                    <td className={`${td} ${num}`}>{d.peakBusy === null ? '—' : f.percent(d.peakBusy)}</td>
+                    <td className={`${td} ${num}`}><CellValue value={d.growthPerDay === null || d.growthPerDay === 0 ? '—' : f.bytes(d.growthPerDay)} /></td>
+                    <td className={`${td} ${num}`}><CellValue value={daysText(t, f, d)} /></td>
+                    <td className={`${td} ${num}`}><CellValue value={d.rowsWrittenPerDay === null ? '—' : f.count(d.rowsWrittenPerDay)} /></td>
+                    <td className={`${td} ${num}`}><CellValue value={d.peakBusy === null ? '—' : f.percent(d.peakBusy)} /></td>
                   </tr>
                 ))}
               </tbody>
