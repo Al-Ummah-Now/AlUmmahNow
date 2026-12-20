@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-	BULK_TRANSCRIBE_AUTO, BULK_TRANSCRIBE_LIMIT, BULK_TRANSCRIBE_STATES, CAPTION_JOB_ERRORS, CAPTION_LANGUAGE_CODES, can, channelRoleOf,
+	BULK_TRANSCRIBE_AUTO, BULK_TRANSCRIBE_STATES, CAPTION_JOB_ERRORS, CAPTION_LANGUAGE_CODES, can, channelRoleOf,
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
@@ -18,13 +18,14 @@ import { Usage } from '../captions/captionJobs';
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const jobId = z.string().regex(/^[a-f0-9]{64}$/);
 const base = z.object({ channelId: id });
+/** Where a preview page ended: the last video's creation time and id */
+export const bulkTranscribeCursor = z.string().regex(/^\d{1,15}_[A-Za-z0-9_-]{1,128}$/);
 export const bulkTranscribeStart = z.object({
 	operationId: z.string().uuid().describe('Chosen by the client: the same start sent twice is one run'),
 	language: z.enum([BULK_TRANSCRIBE_AUTO, ...CAPTION_LANGUAGE_CODES] as [string, ...string[]]).describe('`auto` detects the language of each video from its own speech'),
-	videoIds: z.array(id).min(1).max(BULK_TRANSCRIBE_LIMIT).describe('The previewed videos in order, with those that did not fit: they are recorded as skipped'),
 });
 const bodySchema = z.discriminatedUnion('action', [
-	base.extend({ action: z.literal('preview'), cursor: z.string().regex(/^\d{1,9}$/).optional() }),
+	base.extend({ action: z.literal('preview'), cursor: bulkTranscribeCursor.optional() }),
 	base.extend({ action: z.literal('start') }).extend(bulkTranscribeStart.shape),
 	base.extend({ action: z.literal('status'), jobId: jobId.optional().describe("Omitted: the channel's run at work, or its last one"), offset: z.number().int().nonnegative().optional() }),
 	base.extend({ action: z.literal('retry'), jobId }),
@@ -43,6 +44,7 @@ const Run = z.object({
 	status: z.enum(['queued', 'running', 'retrying', 'failed', 'succeeded', 'cancelled']),
 	createdAt: z.string(),
 	language: z.string(),
+	checking: z.boolean().describe('The run has not been through the whole channel: `total` is what it found so far'),
 	total: z.number().int(),
 	counts: z.object(Object.fromEntries(BULK_TRANSCRIBE_STATES.map((state) => [state, z.number().int()])) as Record<(typeof BULK_TRANSCRIBE_STATES)[number], z.ZodNumber>),
 	active: z.boolean().describe('Something is still waiting or being transcribed'),
@@ -57,8 +59,8 @@ export class BulkTranscribe extends AuthenticatedRoute {
 		summary: 'Transcribe the videos of a channel that have no captions',
 		description:
 			'`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. ' +
-			'`start` queues one run that starts an ordinary transcription for each video that fits; while a run is at work on the channel it returns that run. ' +
-			'`status` gives every video\'s live state; `retry` starts the failed ones again. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.',
+			'`start` queues one run that goes through the whole channel and starts an ordinary transcription for each such video that fits; while a run is at work on the channel it returns that run. ' +
+			'`status` gives every video\'s live state; `retry` starts the failed ones again, and goes on with the channel when the run ended before it was through. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.',
 		request: { body: { content: { 'application/json': { schema: bodySchema } } } },
 		responses: { 200: { description: 'The preview page, or the run (null when the channel has had none)', content: { 'application/json': {
 			schema: z.object({ success: z.literal(true), result: z.object({ preview: Preview.optional(), run: Run.nullable().optional(), existing: z.boolean().optional() }) }),

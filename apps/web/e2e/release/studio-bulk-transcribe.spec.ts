@@ -101,6 +101,7 @@ test.describe('Studio bulk transcription', () => {
         await expect(item('no_minutes')).toContainText(TITLES.long[locale]);
         await expect(item('failed')).toContainText(TITLES.second[locale]);
         await expect(progress).toContainText(ar ? 'انتهى ٣ من ٣' : '3 of 3 finished');
+        await expect(dialog.getByTestId('studio-transcribe-counts')).toContainText(ar ? 'تُخطّي ١ (الدقائق لا تكفي)' : 'Skipped 1 (not enough minutes)');
         await expect(item('ready').getByRole('link')).toHaveAttribute('href', `/${locale}/studio/${channelId}/content/videos/${ids.first}/edit`);
 
         await dialog.getByTestId('studio-transcribe-retry').click();

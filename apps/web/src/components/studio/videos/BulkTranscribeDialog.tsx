@@ -9,7 +9,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
   BULK_TRANSCRIBE_AUTO,
-  BULK_TRANSCRIBE_LIMIT,
   BULK_TRANSCRIBE_STATES,
   BULK_TRANSCRIBE_STATUS_PAGE,
   CAPTIONS_AR,
@@ -46,8 +45,6 @@ interface Preview {
   items: BulkTranscribeCandidate[];
   notReady: number;
   indexComplete: boolean;
-  /** The run's limit was reached before the channel's last video */
-  more: boolean;
 }
 
 interface Props {
@@ -126,9 +123,8 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
         seen += page.checked;
         indexComplete &&= page.indexComplete;
         setChecked(seen);
-        const full = items.length >= BULK_TRANSCRIBE_LIMIT;
-        if (full || !page.nextCursor) {
-          setPreview({ usage: page.usage, items: items.slice(0, BULK_TRANSCRIBE_LIMIT), notReady, indexComplete, more: items.length > BULK_TRANSCRIBE_LIMIT || (full && !!page.nextCursor) });
+        if (!page.nextCursor) {
+          setPreview({ usage: page.usage, items, notReady, indexComplete });
           return;
         }
         cursor = page.nextCursor;
@@ -218,6 +214,14 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
   const shownRun = view === 'run' ? run : null;
   const pending = shownRun ? PENDING.reduce((n, state) => n + shownRun.counts[state], 0) : 0;
   const finished = shownRun ? shownRun.total - pending : 0;
+  const atWork = !!shownRun && ['queued', 'running', 'retrying'].includes(shownRun.status);
+  // Until the run has been through the channel, its total is only what it found so far
+  const looking = !!shownRun?.checking && atWork;
+  const totals = shownRun ? BULK_TRANSCRIBE_STATES.flatMap((state) => {
+    if (state === 'waiting') return [];
+    const count = shownRun.counts[state] + (state === 'queued' ? shownRun.counts.waiting : 0);
+    return count ? [{ state, count }] : [];
+  }) : [];
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -234,16 +238,17 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
               {existing && <p role="status" className="text-sm">{text.existing}</p>}
               <div className="space-y-2">
                 <p role="status" className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm" data-testid="studio-transcribe-progress">
-                  <span className="font-semibold">{fill(text.progress, { done: finished, total: shownRun.total })}</span>
-                  <span className="text-muted-foreground">{fill(text.started, { date: day(shownRun.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })}</span>
+                  <span className="font-semibold">{looking ? text.startChecking : shownRun.total ? fill(text.progress, { done: finished, total: shownRun.total }) : text.nothingFound}</span>
+                  <span className="text-muted-foreground">{fill(text.started, { date: day(shownRun.createdAt, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) })}</span>
                 </p>
                 <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted-foreground/25">
-                  <div className="h-full rounded-full bg-brand" style={{ width: `${shownRun.total ? (finished / shownRun.total) * 100 : 0}%` }} />
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${shownRun.total && !looking ? (finished / shownRun.total) * 100 : 0}%` }} />
                 </div>
-                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="studio-transcribe-counts">
-                  {BULK_TRANSCRIBE_STATES.filter((state) => state !== 'waiting' && (shownRun.counts[state] || (state === 'queued' && shownRun.counts.waiting))).map((state) => (
-                    <li key={state} data-state={state} className={PROBLEM.has(state) ? 'text-[var(--fanous-color-error-text)]' : 'text-foreground'}>
-                      {text.states[state]}: {fill('{count}', { count: shownRun.counts[state] + (state === 'queued' ? shownRun.counts.waiting : 0) })}
+                <ul className="flex flex-wrap gap-x-2 gap-y-1 text-sm" data-testid="studio-transcribe-counts">
+                  {totals.map(({ state, count }, i) => (
+                    <li key={state} data-state={state} className="flex gap-x-2">
+                      <span className={PROBLEM.has(state) ? 'text-[var(--fanous-color-error-text)]' : 'text-foreground'}>{fill(text.totals[state], { count })}</span>
+                      {i < totals.length - 1 && <span aria-hidden className="text-muted-foreground">·</span>}
                     </li>
                   ))}
                 </ul>
@@ -269,8 +274,8 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               {!shownRun.active && <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void loadPreview(++generation.current)} data-testid="studio-transcribe-again">{text.again}</Button>}
-              {!['queued', 'running', 'retrying'].includes(shownRun.status) && shownRun.retryable > 0 && (
-                <Button className="min-h-11" disabled={busy} onClick={() => void follow({ action: 'retry', channelId, jobId: shownRun.id })} data-testid="studio-transcribe-retry">{fill(text.retry, { count: shownRun.retryable })}</Button>
+              {!atWork && (shownRun.retryable > 0 || shownRun.checking) && (
+                <Button className="min-h-11" disabled={busy} onClick={() => void follow({ action: 'retry', channelId, jobId: shownRun.id })} data-testid="studio-transcribe-retry">{shownRun.retryable ? fill(text.retry, { count: shownRun.retryable }) : text.resume}</Button>
               )}
               <Button variant="outline" className="min-h-11" onClick={onClose}>{text.close}</Button>
             </div>
@@ -286,11 +291,13 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
                     <div data-testid="studio-transcribe-count"><dt>{text.videos}</dt><dd>{fill('{count}', { count: preview.items.length })}</dd></div>
                     <div><dt>{text.length}</dt><dd>{formatDurationWords(locale, preview.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd></div>
                     <div data-testid="studio-transcribe-needed"><dt>{text.needed}</dt><dd>{fill('{count}', { count: plan.totalMinutes })}</dd></div>
-                    <div data-testid="studio-transcribe-left">
-                      <dt>{text.left}</dt>
-                      <dd>{preview.usage.unlimited ? text.unlimited : fill('{count}', { count: Math.max(0, preview.usage.remaining ?? 0) })}</dd>
-                      {!preview.usage.unlimited && <dd className="!text-xs !font-normal text-muted-foreground">{fill(text.resets, { date: day(preview.usage.resetsAt, { day: 'numeric', month: 'short', timeZone: 'UTC' }) })}</dd>}
-                    </div>
+                    {!preview.usage.unlimited && (
+                      <div data-testid="studio-transcribe-left">
+                        <dt>{text.left}</dt>
+                        <dd>{fill('{count}', { count: Math.max(0, preview.usage.remaining ?? 0) })}</dd>
+                        <dd className="!text-xs !font-normal text-muted-foreground">{fill(text.resets, { date: day(preview.usage.resetsAt, { day: 'numeric', month: 'short', timeZone: 'UTC' }) })}</dd>
+                      </div>
+                    )}
                   </dl>
                   {!preview.usage.unlimited && (
                     <p className="text-sm font-medium" data-testid="studio-transcribe-fit">
@@ -323,10 +330,9 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
                   )}
                 </>
               )}
-              {(preview.notReady > 0 || !preview.indexComplete || preview.more) && (
+              {(preview.notReady > 0 || !preview.indexComplete) && (
                 <div className="space-y-1 text-sm text-muted-foreground">
                   {preview.notReady > 0 && <p>{fill(text.notReady, { count: preview.notReady })}</p>}
-                  {preview.more && <p>{fill(text.more, { count: BULK_TRANSCRIBE_LIMIT })}</p>}
                   {!preview.indexComplete && <p>{text.incomplete}</p>}
                 </div>
               )}
@@ -336,7 +342,7 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
               <Button variant="outline" className="min-h-11" onClick={onClose}>{plan.fit.length ? text.cancel : text.close}</Button>
               {plan.fit.length > 0 && (
                 <Button className="min-h-11" disabled={busy} data-testid="studio-transcribe-confirm"
-                  onClick={() => void follow({ action: 'start', channelId, operationId: operation.current, language, videoIds: preview.items.map((item) => item.videoId) })}>
+                  onClick={() => void follow({ action: 'start', channelId, operationId: operation.current, language })}>
                   {busy && <Loader2 className="animate-spin" aria-hidden />}
                   {fill(text.confirm, { count: plan.fit.length })}
                 </Button>

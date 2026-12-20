@@ -29,7 +29,7 @@ export async function previewTranscribe(channelId: string, cursor: string | null
   return toResult(() => fetchAdmin<{ preview: BulkTranscribePreview }>(`${base(channelId)}/preview${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`));
 }
 
-export async function startTranscribe(channelId: string, input: { operationId: string; language: string; videoIds: string[] }): Promise<ActionResult<{ run: BulkTranscribeRun; existing: boolean }>> {
+export async function startTranscribe(channelId: string, input: { operationId: string; language: string }): Promise<ActionResult<{ run: BulkTranscribeRun; existing: boolean }>> {
   return toResult(() => fetchAdmin<{ run: BulkTranscribeRun; existing: boolean }>(base(channelId), { method: 'POST', body: JSON.stringify(input) }));
 }
 

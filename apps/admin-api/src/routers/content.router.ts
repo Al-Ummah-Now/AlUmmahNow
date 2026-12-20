@@ -378,8 +378,7 @@ for (const [rest, keys] of [['', ['jobId', 'offset']], ['/preview', ['cursor']]]
 app.post('/channels/:id/transcribe-missing', async (c) => {
   needSuperAdmin(c);
   const input = await body(c);
-  const details = { language: input.language, videos: Array.isArray(input.videoIds) ? input.videoIds.length : 0 };
-  return ok(c, await audited(c, { kind: 'channel', id: c.req.param('id'), action: 'channel:transcribe-missing', details }, () => videos(c, transcribePath(c), { method: 'POST', json: input })));
+  return ok(c, await audited(c, { kind: 'channel', id: c.req.param('id'), action: 'channel:transcribe-missing', details: { language: input.language } }, () => videos(c, transcribePath(c), { method: 'POST', json: input })));
 });
 app.post('/channels/:id/transcribe-missing/:jobId/retry', async (c) => {
   needSuperAdmin(c);

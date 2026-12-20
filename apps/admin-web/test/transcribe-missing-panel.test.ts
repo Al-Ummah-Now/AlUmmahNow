@@ -19,7 +19,7 @@ import ar from '../src/i18n/messages/ar';
 
 const counts = { ...(Object.fromEntries(BULK_TRANSCRIBE_STATES.map((s) => [s, 0])) as BulkTranscribeRun['counts']), failed: 1, no_minutes: 1, ready: 23 };
 const run = (over: Partial<BulkTranscribeRun> = {}): BulkTranscribeRun => ({
-  id: 'r1', status: 'succeeded', createdAt: '2026-12-20T10:00:00.000Z', language: 'auto', total: 25, counts, active: false, retryable: 1, nextOffset: 20,
+  id: 'r1', status: 'succeeded', createdAt: '2026-12-20T10:00:00.000Z', language: 'auto', checking: false, total: 25, counts, active: false, retryable: 1, nextOffset: 20,
   items: [
     { videoId: 'v_a', title: 'First', titleLocalized: { ar: 'الأول' }, state: 'failed', language: null, error: 'audio_unavailable' },
     { videoId: 'v_b', title: 'Second', titleLocalized: { ar: 'الثاني' }, state: 'ready', language: 'ar', error: null },
@@ -35,11 +35,14 @@ function render(value: BulkTranscribeRun | null | undefined, locale: 'en' | 'ar'
 const text = (html: string) => JSDOM.fragment(html).textContent ?? '';
 
 describe('the transcription card on the admin channel page', () => {
-  for (const [locale, m, title, retry] of [['en', en, 'First', 'Retry 1 failed video'], ['ar', ar, 'الأول', 'إعادة محاولة مرئي واحد']] as const) {
+  for (const [locale, m, title, retry, totals] of [
+    ['en', en, 'First', 'Retry 1 failed video', 'Failed 1·Skipped 1 (not enough minutes)·Drafts ready 23'],
+    ['ar', ar, 'الأول', 'إعادة محاولة مرئي واحد', 'لم ينجح ١·تُخطّي ١ (الدقائق لا تكفي)·مسودة جاهزة ٢٣'],
+  ] as const) {
     it(`shows each video's state, why it failed, the pages and Retry (${locale})`, () => {
       const html = render(run(), locale);
       const shown = text(html);
-      for (const part of [title, m.channels.transcribe.states.failed, m.channels.transcribe.states.no_minutes, m.channels.transcribe.states.ready, m.imports.captionErrors.audio_unavailable, retry, m.channels.transcribe.next]) assert.ok(shown.includes(part), part);
+      for (const part of [title, m.channels.transcribe.states.failed, m.channels.transcribe.states.ready, totals, m.imports.captionErrors.audio_unavailable, retry, m.channels.transcribe.next]) assert.ok(shown.includes(part), part);
       assert.ok(html.includes('href="/videos/v_a"') && html.includes('channel-transcribe-look'));
       if (locale === 'ar') assert.ok(!/[0-9{}]/.test(shown), `Arabic digits: ${shown.match(/.{0,20}[0-9{}].{0,20}/)?.[0]}`);
     });
@@ -48,6 +51,14 @@ describe('the transcription card on the admin channel page', () => {
   it('a run at work has neither Retry nor a new check', () => {
     const html = render(run({ status: 'running', active: true }));
     assert.ok(!html.includes('channel-transcribe-retry') && !html.includes('channel-transcribe-look'));
+  });
+
+  it('a run still going through the channel gives no total; one that ended before the end can go on', () => {
+    const looking = text(render(run({ status: 'running', active: true, checking: true })));
+    assert.ok(looking.includes(en.channels.transcribe.looking) && !looking.includes('finished'));
+    const none = { ...counts, failed: 0, no_minutes: 0, ready: 0 };
+    const stopped = text(render(run({ status: 'cancelled', checking: true, total: 0, counts: none, retryable: 0, items: [] })));
+    assert.ok(stopped.includes(en.channels.transcribe.resume));
   });
 
   it('no run yet, and a failed read, say so', () => {

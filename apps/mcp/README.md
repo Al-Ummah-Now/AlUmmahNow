@@ -39,7 +39,7 @@ Tools come from providers (`src/tools/registry.ts`). The remote provider has:
 | A: channels | `aun_whoami`, `aun_list_channels`, `aun_get_channel`, `aun_create_channel`, `aun_update_channel`, `aun_list_channel_members`, `aun_manage_channel_members`, `aun_manage_channel_invites`, `aun_manage_move_offers`, `aun_manage_brand_kit`, `aun_manage_upload_defaults` |
 | B: uploads | `aun_initiate_upload`, `aun_pull_video_from_url`, `aun_initiate_batch_upload`, `aun_get_upload_status`, `aun_upload_thumbnail` |
 | C: videos | `aun_list_content`, `aun_get_video`, `aun_update_video`, `aun_set_chapters`, `aun_manage_audio_tracks`, `aun_publish_or_schedule`, `aun_bulk_videos`, `aun_delete_video`, `aun_restore_video`, `aun_review_action`, `aun_manage_notes` |
-| D: captions | `aun_list_captions`, `aun_upload_captions`, `aun_start_caption_job`, `aun_transcribe_missing_captions`, `aun_manage_caption_titles`, `aun_manage_quran_settings` |
+| D: captions | `aun_list_captions`, `aun_upload_captions`, `aun_start_caption_job`, `aun_manage_caption_titles`, `aun_manage_quran_settings` |
 | E: playlists, live, comments | `aun_manage_playlists`, `aun_manage_live_streams`, `aun_moderate_live_chat`, `aun_moderate_comments` |
 | E: community, analytics, import, social, sites | `aun_manage_community`, `aun_get_analytics`, `aun_manage_youtube_import`, `aun_manage_social`, `aun_manage_scholar_site` |
 

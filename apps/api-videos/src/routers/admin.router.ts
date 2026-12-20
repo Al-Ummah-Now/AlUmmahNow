@@ -1,4 +1,4 @@
-import { bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
+import { bulkTranscribeCursor, bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
 import { bulkTranscribeRun, findBulkTranscribe, previewBulkTranscribe, retryBulkTranscribe, startBulkTranscribe, type BulkTranscribeEnv } from '../lib/captions/bulk-transcribe';
 import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
 import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
@@ -398,7 +398,7 @@ app.get('/channels/:id/transcribe-missing', async (c) => {
 });
 app.get('/channels/:id/transcribe-missing/preview', async (c) => {
 	const { env, channel, who } = await transcribeChannel(c);
-	const { cursor } = parse(z.object({ cursor: z.string().regex(/^\d{1,9}$/).optional() }), c.req.query());
+	const { cursor } = parse(z.object({ cursor: bulkTranscribeCursor.optional() }), c.req.query());
 	const preview = await previewBulkTranscribe(env, channel, who, cursor);
 	if (!preview) throw new admin.AdminError(503, 'index_rebuilding', 'the video index cannot be read right now');
 	return ok(c, { preview });

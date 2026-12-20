@@ -8,7 +8,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   BULK_TRANSCRIBE_AUTO,
-  BULK_TRANSCRIBE_LIMIT,
   BULK_TRANSCRIBE_STATES,
   BULK_TRANSCRIBE_STATUS_PAGE,
   CAPTION_LANGUAGE_CODES,
@@ -56,7 +55,6 @@ interface Check {
   items: BulkTranscribeCandidate[];
   notReady: number;
   indexComplete: boolean;
-  more: boolean;
 }
 
 export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) {
@@ -123,12 +121,8 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
       seen += page.checked;
       indexComplete &&= page.indexComplete;
       setChecked(seen);
-      const full = items.length >= BULK_TRANSCRIBE_LIMIT;
-      if (full || !page.nextCursor) {
-        setCheck({
-          operationId: crypto.randomUUID(), usage: page.usage, items: items.slice(0, BULK_TRANSCRIBE_LIMIT), notReady, indexComplete,
-          more: items.length > BULK_TRANSCRIBE_LIMIT || (full && !!page.nextCursor),
-        });
+      if (!page.nextCursor) {
+        setCheck({ operationId: crypto.randomUUID(), usage: page.usage, items, notReady, indexComplete });
         return;
       }
       cursor = page.nextCursor;
@@ -145,6 +139,8 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
   );
 
   const plan = check ? planBulkTranscribe(check.items, check.usage) : null;
+  const atWork = !!run && ['queued', 'running', 'retrying'].includes(run.status);
+  const totals = run ? BULK_TRANSCRIBE_STATES.filter((state) => run.counts[state] > 0) : [];
   const pending = run ? run.counts.waiting + run.counts.queued + run.counts.waiting_budget + run.counts.running : 0;
 
   return (
@@ -154,18 +150,19 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
       {run && (
         <div className="mb-4 space-y-3" data-testid="channel-transcribe-run">
           <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-            <span className="font-semibold" data-testid="channel-transcribe-progress">{t('channels.transcribe.progress', { done: run.total - pending, total: run.total })}</span>
+            <span className="font-semibold" data-testid="channel-transcribe-progress">{run.checking && atWork ? t('channels.transcribe.looking') : run.total ? t('channels.transcribe.progress', { done: run.total - pending, total: run.total }) : t('channels.transcribe.nothingFound')}</span>
             <LocalTime value={run.createdAt} withTime />
             <span className="text-fg-muted">{run.language === BULK_TRANSCRIBE_AUTO ? t('channels.transcribe.auto') : languageName(run.language, locale)}</span>
           </p>
-          <ul className="flex flex-wrap gap-2">
-            {BULK_TRANSCRIBE_STATES.filter((state) => run.counts[state] > 0).map((state) => (
-              <li key={state} className="text-sm" data-state={state}>
-                {t(`channels.transcribe.states.${state}`)}: <span className="tabular-nums">{formatNumber(run.counts[state], locale)}</span>
+          <ul className="flex flex-wrap gap-x-2 gap-y-1 text-sm" data-testid="channel-transcribe-totals">
+            {totals.map((state, i) => (
+              <li key={state} className="flex gap-x-2" data-state={state}>
+                <span className="tabular-nums">{t(`channels.transcribe.totals.${state}`, { count: run.counts[state] })}</span>
+                {i < totals.length - 1 && <span aria-hidden className="text-fg-muted">·</span>}
               </li>
             ))}
           </ul>
-          <ul className="divide-y divide-border rounded border border-border" aria-label={t('channels.transcribe.videos')}>
+          {run.items.length > 0 && <ul className="divide-y divide-border rounded border border-border" aria-label={t('channels.transcribe.videos')}>
             {run.items.map((item) => (
               <li key={item.videoId} data-testid="channel-transcribe-item" data-state={item.state} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
                 <div className="min-w-0 flex-1 basis-48">
@@ -178,12 +175,12 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
                 </span>
               </li>
             ))}
-          </ul>
+          </ul>}
           {pager(offset, run.items.length, run.total, (from) => void move(from))}
-          {!['queued', 'running', 'retrying'].includes(run.status) && run.retryable > 0 && (
+          {!atWork && (run.retryable > 0 || run.checking) && (
             <button type="button" className={smallButtonClass} disabled={!!action.busy} data-testid="channel-transcribe-retry"
               onClick={() => void action.run('transcribe-retry', () => api.retry(channelId, run.id), { success: t('channels.transcribe.retried') }).then(follow)}>
-              {t('channels.transcribe.retry', { count: run.retryable })}
+              {run.retryable ? t('channels.transcribe.retry', { count: run.retryable }) : t('channels.transcribe.resume')}
             </button>
           )}
         </div>
@@ -200,10 +197,14 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
                 <dd>{formatDurationWords(locale, check.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd>
                 <dt className="text-fg-muted">{t('channels.transcribe.needed')}</dt>
                 <dd>{formatNumber(plan.totalMinutes, locale)}</dd>
-                <dt className="text-fg-muted">{t('channels.transcribe.left')}</dt>
-                <dd>{check.usage.unlimited ? t('channels.transcribe.unlimited') : formatNumber(Math.max(0, check.usage.remaining ?? 0), locale)}</dd>
-                <dt className="text-fg-muted">{t('channels.transcribe.fit')}</dt>
-                <dd data-testid="channel-transcribe-fit">{formatNumber(plan.fit.length, locale)}</dd>
+                {!check.usage.unlimited && (
+                  <>
+                    <dt className="text-fg-muted">{t('channels.transcribe.left')}</dt>
+                    <dd data-testid="channel-transcribe-left">{formatNumber(Math.max(0, check.usage.remaining ?? 0), locale)}</dd>
+                    <dt className="text-fg-muted">{t('channels.transcribe.fit')}</dt>
+                    <dd data-testid="channel-transcribe-fit">{formatNumber(plan.fit.length, locale)}</dd>
+                  </>
+                )}
               </dl>
               {plan.skipped.length > 0 && (
                 <section data-testid="channel-transcribe-skipped">
@@ -222,7 +223,6 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
             </>
           )}
           {check.notReady > 0 && <p className="text-fg-muted">{t('channels.transcribe.notReady', { count: check.notReady })}</p>}
-          {check.more && <p className="text-fg-muted">{t('channels.transcribe.more', { count: BULK_TRANSCRIBE_LIMIT })}</p>}
           {!check.indexComplete && <p className="text-fg-muted">{t('channels.transcribe.incomplete')}</p>}
           {plan.fit.length > 0 && (
             <div className="flex flex-wrap items-end gap-3">
@@ -236,13 +236,13 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
               <ConfirmButton
                 label={t('channels.transcribe.start', { count: plan.fit.length })}
                 title={t('channels.transcribe.confirmTitle', { count: plan.fit.length })}
-                body={t('channels.transcribe.confirmBody', { count: plan.minutes })}
+                body={check.usage.unlimited ? t('channels.transcribe.confirmBodyUnlimited') : t('channels.transcribe.confirmBody', { count: plan.minutes })}
                 confirmLabel={t('channels.transcribe.confirm')}
                 busy={action.busy === 'transcribe-start'}
                 disabled={!!action.busy}
                 testId="channel-transcribe-start"
                 onConfirm={() => void action.run('transcribe-start', async () => {
-                  const result = await api.start(channelId, { operationId: check.operationId, language, videoIds: check.items.map((item) => item.videoId) });
+                  const result = await api.start(channelId, { operationId: check.operationId, language });
                   if (result.ok) action.setMessage(t(result.data.existing ? 'channels.transcribe.existing' : 'channels.transcribe.started'));
                   return result;
                 }).then(follow)}

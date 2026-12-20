@@ -67739,7 +67739,7 @@
           "Captions"
         ],
         "summary": "Transcribe the videos of a channel that have no captions",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. `start` queues one run that starts an ordinary transcription for each video that fits; while a run is at work on the channel it returns that run. `status` gives every video's live state; `retry` starts the failed ones again. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. `start` queues one run that goes through the whole channel and starts an ordinary transcription for each such video that fits; while a run is at work on the channel it returns that run. `status` gives every video's live state; `retry` starts the failed ones again, and goes on with the channel when the run ended before it was through. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.",
         "operationId": "post_BulkTranscribe",
         "requestBody": {
           "content": {
@@ -67761,7 +67761,7 @@
                       },
                       "cursor": {
                         "type": "string",
-                        "pattern": "^\\d{1,9}$"
+                        "pattern": "^\\d{1,15}_[A-Za-z0-9_-]{1,128}$"
                       }
                     },
                     "required": [
@@ -67803,24 +67803,13 @@
                           "es"
                         ],
                         "description": "`auto` detects the language of each video from its own speech"
-                      },
-                      "videoIds": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
-                        },
-                        "minItems": 1,
-                        "maxItems": 2000,
-                        "description": "The previewed videos in order, with those that did not fit: they are recorded as skipped"
                       }
                     },
                     "required": [
                       "channelId",
                       "action",
                       "operationId",
-                      "language",
-                      "videoIds"
+                      "language"
                     ]
                   },
                   {
@@ -68072,6 +68061,10 @@
                             "language": {
                               "type": "string"
                             },
+                            "checking": {
+                              "type": "boolean",
+                              "description": "The run has not been through the whole channel: `total` is what it found so far"
+                            },
                             "total": {
                               "type": "integer"
                             },
@@ -68218,6 +68211,7 @@
                             "status",
                             "createdAt",
                             "language",
+                            "checking",
                             "total",
                             "counts",
                             "active",

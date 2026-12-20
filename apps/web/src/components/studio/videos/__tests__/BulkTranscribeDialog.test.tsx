@@ -15,7 +15,7 @@ const usage = { unlimited: false, remaining: 30, resetsAt: '2027-01-01T00:00:00.
 const candidate = (videoId: string, minutes: number) => ({ videoId, title: `Video ${videoId}`, titleLocalized: { ar: `مرئي ${videoId}` }, durationSeconds: minutes * 60, minutes, isShort: false });
 const page = (items: unknown[], extra = {}) => ({ preview: { usage, items, notReady: 0, checked: items.length, nextCursor: null, indexComplete: true, ...extra } });
 const run = (extra: Partial<BulkTranscribeRun> = {}, counts = {}): BulkTranscribeRun => ({
-  id: 'run1', status: 'succeeded', createdAt: '2026-12-20T10:00:00.000Z', language: 'auto', total: 2, active: true, retryable: 0, nextOffset: null,
+  id: 'run1', status: 'succeeded', createdAt: '2026-12-20T10:00:00.000Z', language: 'auto', checking: false, total: 2, active: true, retryable: 0, nextOffset: null,
   counts: { ...(Object.fromEntries(BULK_TRANSCRIBE_STATES.map((s) => [s, 0])) as BulkTranscribeRun['counts']), queued: 2, ...counts },
   items: [
     { videoId: 'a', title: 'Video a', state: 'queued', language: null, error: null },
@@ -42,10 +42,10 @@ describe('BulkTranscribeDialog', () => {
   afterEach(() => jest.useRealTimers());
 
   it('reads every page, says what fits and lists what does not, then starts one run with all of them', async () => {
-    answers.preview = [page([candidate('a', 20)], { nextCursor: '50', notReady: 1 }), page([candidate('b', 25), candidate('c', 5)])];
+    answers.preview = [page([candidate('a', 20)], { nextCursor: '50_a', notReady: 1 }), page([candidate('b', 25), candidate('c', 5)])];
     open();
     expect(await screen.findByTestId('studio-transcribe-count')).toHaveTextContent('3');
-    expect(sent('preview').map((input) => input.cursor)).toEqual([undefined, '50']);
+    expect(sent('preview').map((input) => input.cursor)).toEqual([undefined, '50_a']);
     expect(screen.getByTestId('studio-transcribe-needed')).toHaveTextContent('50');
     expect(screen.getByTestId('studio-transcribe-left')).toHaveTextContent('30');
     expect(screen.getByTestId('studio-transcribe-left')).toHaveTextContent('Resets Jan 1');
@@ -57,7 +57,7 @@ describe('BulkTranscribeDialog', () => {
     fireEvent.change(screen.getByTestId('studio-transcribe-language'), { target: { value: 'ur' } });
     fireEvent.click(screen.getByTestId('studio-transcribe-confirm'));
     expect(await screen.findByTestId('studio-transcribe-progress')).toHaveTextContent('0 of 2 finished');
-    expect(sent('start')).toEqual([{ action: 'start', channelId: 'c1', operationId: expect.any(String), language: 'ur', videoIds: ['a', 'b', 'c'] }]);
+    expect(sent('start')).toEqual([{ action: 'start', channelId: 'c1', operationId: expect.any(String), language: 'ur' }]);
   });
 
   it('detects each video’s language unless one is chosen, and a lost answer is sent again as the same run', async () => {
@@ -84,6 +84,43 @@ describe('BulkTranscribeDialog', () => {
     open();
     expect(await screen.findByText(/No videos need a transcription/)).toBeInTheDocument();
     expect(screen.queryByTestId('studio-transcribe-confirm')).toBeNull();
+  });
+
+  it('an Unlimited owner sees no minutes left, no reset and nothing skipped', async () => {
+    answers.preview = [{ preview: { ...page([candidate('a', 20), candidate('b', 600)]).preview, usage: { unlimited: true, remaining: null, resetsAt: usage.resetsAt } } }];
+    const { unmount } = open();
+    expect(await screen.findByTestId('studio-transcribe-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('studio-transcribe-needed')).toHaveTextContent('620');
+    for (const id of ['left', 'fit', 'skipped']) expect(screen.queryByTestId(`studio-transcribe-${id}`)).toBeNull();
+    expect(screen.getByTestId('studio-transcribe-preview')).not.toHaveTextContent(/left|Resets|limit/);
+    expect(screen.getByTestId('studio-transcribe-confirm')).toHaveTextContent('Transcribe 2 videos');
+    unmount();
+    open({ locale: 'ar' });
+    expect(await screen.findByTestId('studio-transcribe-preview')).not.toHaveTextContent(/المتبقية|تتجدد|حد/);
+  });
+
+  it('a run still going through the channel gives no total; one that ended before the end can go on', async () => {
+    answers.status = [{ run: run({ status: 'running', checking: true }) }];
+    const { unmount } = open();
+    expect(await screen.findByTestId('studio-transcribe-progress')).toHaveTextContent('Checking your videos…');
+    expect(screen.getByTestId('studio-transcribe-progress')).not.toHaveTextContent('finished');
+    unmount();
+    answers.status = [{ run: run({ status: 'cancelled', checking: true, active: false, total: 0, items: [] }, { queued: 0 }) }];
+    open();
+    fireEvent.click(await screen.findByTestId('studio-transcribe-last'));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(sent('retry')).toHaveLength(1));
+  });
+
+  it.each([
+    ['en', 'Failed 1·Skipped 1 (not enough minutes)·Drafts ready 1', 'Started Dec 20'],
+    ['ar', 'لم ينجح ١·تُخطّي ١ (الدقائق لا تكفي)·مسودة جاهزة ١', 'بدأت في ٢٠ ديسمبر'],
+  ])('the totals put each count next to its label, and the date names the month (%s)', async (locale, totals, started) => {
+    answers.status = [{ run: run({ active: false, total: 3 }, { queued: 0, failed: 1, no_minutes: 1, ready: 1 }) }];
+    open({ locale });
+    fireEvent.click(await screen.findByTestId('studio-transcribe-last'));
+    expect(screen.getByTestId('studio-transcribe-counts').textContent).toBe(totals);
+    expect(screen.getByTestId('studio-transcribe-progress')).toHaveTextContent(started);
   });
 
   it('opens on the run at work and follows it until it ends', async () => {

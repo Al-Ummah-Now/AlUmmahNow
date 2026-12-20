@@ -1,18 +1,17 @@
 /**
  * "Transcribe videos without captions" (AUN-CAPTIONS §5.1, owner 2026-12-20): one queued admin job
- * per run starts the ordinary caption job of every listed video. Same minutes, refunds and daily
+ * per run goes through the whole channel, page by page, then starts the ordinary caption job of every
+ * video it found. Same minutes, refunds and daily
  * budget waits as a transcription started on one video. Studio: POST /api/videos/bulk/transcribe;
  * videos admin: the channel page (admin-api /api/content/channels/:id/transcribe-missing).
  */
 import type { AdminJobStatus } from './admin-content';
-import type { CaptionJobError, CaptionJobStatus } from './caption-jobs';
+import type { CaptionJobError } from './caption-jobs';
 import type { CaptionMinutesUsage } from './caption-minutes';
 
 export const BULK_TRANSCRIBE_JOB = 'video.transcribe-missing' as const;
-/** Videos one run takes; a longer list continues with another run */
-export const BULK_TRANSCRIBE_LIMIT = 2000;
-/** Videos the preview checks per request */
-export const BULK_TRANSCRIBE_PREVIEW_PAGE = 50;
+/** Videos a preview request, or one step of a run, checks */
+export const BULK_TRANSCRIBE_PAGE = 50;
 /** Rows of a run's status answer */
 export const BULK_TRANSCRIBE_STATUS_PAGE = 20;
 /** Each video's language is detected from its own speech */
@@ -64,32 +63,12 @@ export function planBulkTranscribe<T extends { minutes: number }>(
   return { fit, skipped, minutes, totalMinutes: items.reduce((n, i) => n + i.minutes, 0) };
 }
 
-/** What the run decided about a video (stored in the job's result). */
+/** What the run decided about a video (bulk_transcribe_videos.status). */
 export type BulkTranscribeOutcome = 'started' | 'has_captions' | 'no_minutes' | 'not_ready' | 'unavailable' | 'failed';
-export interface BulkTranscribeResultItem {
-  videoId: string;
-  status: BulkTranscribeOutcome;
-  /** started: the video's own caption job, which its live state is read from */
-  captionJobId?: string;
-}
 
 /** A video's state as Studio and the admin show it, problems first. */
 export const BULK_TRANSCRIBE_STATES = ['failed', 'no_minutes', 'running', 'waiting_budget', 'queued', 'waiting', 'ready', 'cancelled', 'not_ready', 'unavailable', 'has_captions'] as const;
 export type BulkTranscribeState = (typeof BULK_TRANSCRIBE_STATES)[number];
-
-/** A caption job's status as one of the states above. */
-export function bulkTranscribeStateOf(status: CaptionJobStatus): BulkTranscribeState {
-  switch (status) {
-    case 'queued':
-    case 'waiting_budget':
-    case 'ready':
-    case 'failed':
-    case 'cancelled':
-      return status;
-    default:
-      return 'running';
-  }
-}
 
 /** Failures that would only happen again: no Retry for them. */
 export const BULK_TRANSCRIBE_FINAL_ERRORS: readonly CaptionJobError[] = ['no_speech', 'language_unsupported', 'video_gone'];
@@ -111,6 +90,8 @@ export interface BulkTranscribeRun {
   createdAt: string;
   /** `auto`, or the language chosen for every video */
   language: string;
+  /** Still going through the channel (or ended before it was through: Retry goes on from there), so `total` is what it found so far */
+  checking: boolean;
   total: number;
   counts: Record<BulkTranscribeState, number>;
   /** Something is still waiting or being transcribed */
@@ -123,7 +104,7 @@ export interface BulkTranscribeRun {
 
 export type BulkTranscribeRequest =
   | { action: 'preview'; channelId: string; cursor?: string }
-  | { action: 'start'; channelId: string; operationId: string; language: string; videoIds: string[] }
+  | { action: 'start'; channelId: string; operationId: string; language: string }
   | { action: 'status'; channelId: string; jobId?: string; offset?: number }
   | { action: 'retry'; channelId: string; jobId: string };
 

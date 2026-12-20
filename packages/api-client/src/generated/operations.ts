@@ -8155,7 +8155,6 @@ export interface Operations {
 			action: "start";
 			operationId: string;
 			language: "auto" | "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
-			videoIds: string[];
 		}) | ({
 			channelId: string;
 			action: "status";
@@ -8203,6 +8202,7 @@ export interface Operations {
 					status: "queued" | "running" | "retrying" | "failed" | "succeeded" | "cancelled";
 					createdAt: string;
 					language: string;
+					checking: boolean;
 					total: number;
 					counts: {
 						failed: number;

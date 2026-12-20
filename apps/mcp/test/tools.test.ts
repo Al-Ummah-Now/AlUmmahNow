@@ -403,18 +403,6 @@ describe('group D: captions and Quran settings', () => {
 		await route(modernRequest('tools/call', { name: 'aun_manage_caption_titles', arguments: { action: 'bulk_preview', video_ids: ['v1', 'v2'] } }, { token: CAPTIONS }), makeEnv(), b);
 		assert.deepEqual(JSON.parse(b.apiCalls.find((c) => c.url.endsWith('/bulk/caption-titles'))!.body), { channelId: 'ch_a', action: 'preview', ids: ['v1', 'v2'] });
 	});
-
-	test('transcribing a channel’s videos without captions: detects the language unless told, and needs an operation id', async () => {
-		const b = fakeBackends(api(ONE_CHANNEL));
-		const call = (args: Record<string, unknown>) => route(modernRequest('tools/call', { name: 'aun_transcribe_missing_captions', arguments: args }, { token: CAPTIONS }), makeEnv(), b);
-		const refused = (await (await call({ action: 'start', video_ids: ['v1'] })).json()) as any;
-		assert.equal(refused.result.isError, true);
-		const operationId = '6f1c1a52-3b0e-4d7a-9f2c-0a1b2c3d4e5f';
-		await call({ action: 'start', video_ids: ['v1'], operation_id: operationId });
-		const sent = b.apiCalls.filter((c) => c.url.endsWith('/bulk/transcribe'));
-		assert.equal(sent.length, 1);
-		assert.deepEqual(JSON.parse(sent[0].body), { channelId: 'ch_a', action: 'start', operationId, language: 'auto', videoIds: ['v1'] });
-	});
 });
 
 describe('group E: playlists, live, comments', () => {

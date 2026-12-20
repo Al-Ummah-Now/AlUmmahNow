@@ -135,20 +135,20 @@ describe('transcribe videos without captions', () => {
     let start: { status?: number; body: unknown } = { body: { success: true, result: { run: { id: jobId }, existing: false } } };
     const { fetcher, calls } = fakeVideos({ 'POST /channels/ch_1/transcribe-missing': () => start });
     const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
-    const input = { operationId: 'op', language: 'auto', videoIds: ['v_1', 'v_2'] };
-    const all: [string, string, unknown?][] = [['GET', path], ['GET', `${path}/preview?cursor=50`], ['POST', path, input], ['POST', `${path}/${jobId}/retry`]];
+    const input = { operationId: 'op', language: 'auto' };
+    const all: [string, string, unknown?][] = [['GET', path], ['GET', `${path}/preview?cursor=50_v_1`], ['POST', path, input], ['POST', `${path}/${jobId}/retry`]];
     for (const roles of ['admin', 'moderator']) for (const [method, url, json] of all) assert.equal((await call(url, { method, roles, json })).status, 403, `${roles} ${method} ${url}`);
     assert.equal(calls.length, 0);
 
     for (const [method, url, json] of all) assert.equal((await call(url, { method, roles: 'super_admin', json })).status, 200, url);
     assert.deepEqual(calls.map((c) => `${c.method} ${c.path}${c.search}`), [
-      'GET /channels/ch_1/transcribe-missing', 'GET /channels/ch_1/transcribe-missing/preview?cursor=50',
+      'GET /channels/ch_1/transcribe-missing', 'GET /channels/ch_1/transcribe-missing/preview?cursor=50_v_1',
       'POST /channels/ch_1/transcribe-missing', `POST /channels/ch_1/transcribe-missing/${jobId}/retry`,
     ]);
     assert.deepEqual([calls[2].body, calls[2].actor], [input, 'admin-1']);
     const rows = log.map((r) => JSON.parse(r.new_value));
     assert.deepEqual(rows.map((r) => [r.action, r.details]), [
-      ['channel:transcribe-missing', { language: 'auto', videos: 2 }],
+      ['channel:transcribe-missing', { language: 'auto' }],
       ['channel:transcribe-missing-retry', { jobId }],
     ]);
 

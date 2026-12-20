@@ -4,7 +4,6 @@
  * minutes (tier plus grants); the API checks the features and the balance.
  */
 import type { Operations } from '@al-ummah/api-client';
-import { BULK_TRANSCRIBE_LIMIT } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { channelIdArg, idempotencyArg } from './args';
@@ -181,55 +180,6 @@ export const startCaptionJob = defineTool({
 	},
 });
 
-export const transcribeMissingCaptions = defineTool({
-	name: 'aun_transcribe_missing_captions',
-	title: { en: 'Transcribe videos without captions', ar: 'تفريغ المرئيات التي لا ترجمة لها' },
-	description: {
-		en: 'For a whole channel: preview the videos with no captions, drafts or jobs (a page at a time, with the caption minutes each takes and the minutes left), start one run over the videos the person confirmed, follow it, or retry the failed ones. Uses the channel owner’s caption minutes: show the preview and ask before starting.',
-		ar: 'لقناة كاملة: معاينة المرئيات التي لا ترجمة لها ولا مسودة ولا مهمة جارية (صفحة بعد صفحة، مع الدقائق التي يحتاجها كل مرئي والدقائق المتبقية)، أو بدء عملية واحدة للمرئيات التي أكّدها الشخص، أو متابعتها، أو إعادة محاولة ما تعذّر منها. تستهلك دقائق الترجمة لدى مالك القناة: اعرض المعاينة واستأذن قبل البدء.',
-	},
-	scopes: ['captions:write'],
-	annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-	input: z.object({
-		action: z.enum(['preview', 'start', 'status', 'retry']),
-		cursor: z.string().max(9).optional().describe('preview: the next page'),
-		video_ids: z.array(videoId).min(1).max(BULK_TRANSCRIBE_LIMIT).optional().describe('start: the previewed videos, in order'),
-		language: z.enum(['auto', 'ar', 'en', 'ur', 'fr', 'id', 'tr', 'ms', 'bn', 'de', 'es']).optional().describe('start: the spoken language of every video; auto (the default) detects each one'),
-		operation_id: z.string().uuid().optional().describe('start: a new UUID per confirmed start; sending it again returns the same run'),
-		job_id: z.string().max(120).optional().describe('status (omit for the last run), retry'),
-		offset: z.number().int().nonnegative().optional().describe('status: the next page of videos'),
-		channel_id: channelIdArg,
-		idempotency_key: idempotencyArg,
-	}),
-	operations: ['post_BulkTranscribe', 'get_ChannelAccessList'],
-	async run(args, ctx) {
-		const api = await ctx.api();
-		const channelId = (await channelOrThrow(ctx, args.channel_id)).id;
-		const call = (body: Operations['post_BulkTranscribe']['body']) => api.call('post_BulkTranscribe', { body });
-		switch (args.action) {
-			case 'preview':
-				return { structured: { channelId, ...(await call({ channelId, action: 'preview', ...(args.cursor ? { cursor: args.cursor } : {}) })) } };
-			case 'start':
-				return {
-					structured: {
-						channelId,
-						...(await call({
-							channelId,
-							action: 'start',
-							operationId: need(ctx, args.operation_id, 'operation_id', 'start'),
-							language: args.language ?? 'auto',
-							videoIds: need(ctx, args.video_ids, 'video_ids', 'start'),
-						})),
-					},
-				};
-			case 'status':
-				return { structured: { channelId, ...(await call({ channelId, action: 'status', ...(args.job_id ? { jobId: args.job_id } : {}), ...(args.offset ? { offset: args.offset } : {}) })) } };
-			case 'retry':
-				return { structured: { channelId, ...(await call({ channelId, action: 'retry', jobId: need(ctx, args.job_id, 'job_id', 'retry') })) } };
-		}
-	},
-});
-
 export const manageCaptionTitles = defineTool({
 	name: 'aun_manage_caption_titles',
 	title: { en: 'Titles from captions', ar: 'عناوين من الترجمات' },
@@ -363,4 +313,4 @@ export const manageQuranSettings = defineTool({
 	},
 });
 
-export const GROUP_D = [listCaptions, uploadCaptions, startCaptionJob, transcribeMissingCaptions, manageCaptionTitles, manageQuranSettings];
+export const GROUP_D = [listCaptions, uploadCaptions, startCaptionJob, manageCaptionTitles, manageQuranSettings];

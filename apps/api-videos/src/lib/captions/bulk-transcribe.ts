@@ -1,7 +1,8 @@
 /**
  * "Transcribe videos without captions" on one channel (shared-types bulk-transcribe.ts).
  *
- * One admin job per run works through the confirmed videos a few at a time and starts each one's
+ * One admin job per run goes through every video of the channel page by page and keeps those without
+ * captions (bulk_transcribe_videos), then works through them a few at a time and starts each one's
  * ordinary caption job (jobs.ts requestCaptionJob): same minutes, refunds, daily budget wait and
  * Errors page item. Every video is checked again when its turn comes, so one captioned meanwhile is
  * left alone, a repeated step links the job it already started, and one that no longer fits in the
@@ -15,18 +16,19 @@ import {
 	BULK_TRANSCRIBE_AUTO,
 	BULK_TRANSCRIBE_FINAL_ERRORS,
 	BULK_TRANSCRIBE_JOB,
-	BULK_TRANSCRIBE_PREVIEW_PAGE,
+	BULK_TRANSCRIBE_PAGE,
 	BULK_TRANSCRIBE_STATES,
 	BULK_TRANSCRIBE_STATUS_PAGE,
-	bulkTranscribeStateOf,
+	ROLE_IDS,
 	captionMinutesFor,
 	isShortOrFlag,
+	isSuperAdmin,
 	resolveNeedsAction,
 	type AdminJob,
 	type BulkTranscribeCandidate,
 	type BulkTranscribeItem,
 	type BulkTranscribePreview,
-	type BulkTranscribeResultItem,
+	type BulkTranscribeOutcome,
 	type BulkTranscribeRun,
 	type BulkTranscribeState,
 	type CaptionJobError,
@@ -38,11 +40,11 @@ import { canOnVideo, memoChannels, type AccessChannel } from '../channelAccess';
 import { transcriptionOn, type FeaturesEnv } from '../features';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { channelContentIds } from '../search/ownership';
+import { channelVideosAfter, type ChannelVideoPlace } from '../search/ownership';
 import { sha256Hex } from '../translate/inline';
 import { firstGuessLanguage } from './auto';
 import { listClaims } from './claim';
-import { CaptionJobHttpError, readCaptionSettings, requestCaptionJob, toJob, videoDurationSeconds, type CaptionJobsEnv, type CaptionSettings, type JobRow } from './jobs';
+import { CaptionJobHttpError, readCaptionSettings, requestCaptionJob, videoDurationSeconds, type CaptionJobsEnv, type CaptionSettings } from './jobs';
 import { captionSubject, readUsage } from './minutes';
 
 /** Videos one queued step starts */
@@ -54,17 +56,32 @@ const ROUND_DELAY_SECONDS = 60;
 export type BulkTranscribeEnv = Omit<JobEnv & CaptionJobsEnv, 'subtitles'> & { videos: R2Bucket; channels: R2Bucket; subtitles: R2Bucket };
 
 interface Params {
-	videoIds: string[];
 	/** `auto`, or the language chosen for every video */
 	language: string;
 	/** Started from the videos admin: the admin has no role on the channel */
 	admin?: true;
-	/** A retry: what the run before it settled */
-	prior?: BulkTranscribeResultItem[];
+	/** Started by a super admin on their own channel: Unlimited, as the preview said (the queued job has no token to read roles from) */
+	superAdmin?: true;
+	/** Where the run is in the channel: the last video looked at */
+	after?: string;
+	/** Every video of the channel was looked at */
+	checked?: true;
+	/** Times the videos that could not be started were tried again */
 	round?: number;
 }
 const paramsOf = (job: AdminJob) => job.params as unknown as Params;
-const resultOf = (job: AdminJob) => (job.result?.items as BulkTranscribeResultItem[] | undefined) ?? [];
+/** How a request's actor is kept in the run, and read back */
+const actorParams = (who: BulkTranscribeActor) => ({ ...(who.admin ? { admin: true as const } : {}), ...(isSuperAdmin(who.roles) ? { superAdmin: true as const } : {}) });
+const actorOf = (job: AdminJob): BulkTranscribeActor => ({ actorId: job.actorId, admin: paramsOf(job).admin, roles: paramsOf(job).superAdmin ? [ROLE_IDS.superAdmin] : null });
+const ended = (job: Pick<AdminJob, 'status'>) => job.status === 'failed' || job.status === 'cancelled';
+const working = (job: Pick<AdminJob, 'status'>) => !ended(job) && job.status !== 'succeeded';
+
+const placeText = (place: ChannelVideoPlace) => `${place.createdAt}_${place.id}`;
+function placeOf(cursor: string | undefined): ChannelVideoPlace | null {
+	if (!cursor) return null;
+	const cut = cursor.indexOf('_');
+	return { createdAt: Number(cursor.slice(0, cut)), id: cursor.slice(cut + 1) };
+}
 
 /** Who asks, and whether as a videos admin (admin-api checked the super admin role) instead of through a channel role. */
 export interface BulkTranscribeActor {
@@ -107,42 +124,43 @@ async function activeJobs(env: BulkTranscribeEnv, videoIds: string[]): Promise<M
 	return new Map((results ?? []).map((r) => [r.video_id, r.id]));
 }
 
-/** One page of the channel's videos: those without captions, what each takes, and the minutes left. Null: the index can't be read. */
-export async function previewBulkTranscribe(env: BulkTranscribeEnv, channel: AccessChannel & { id: string }, who: BulkTranscribeActor, cursor?: string): Promise<BulkTranscribePreview | null> {
-	const offset = Number(cursor ?? 0);
-	const read = await channelContentIds(env as never, { channelId: channel.id, status: 'all', sort: 'newest', limit: BULK_TRANSCRIBE_PREVIEW_PAGE + 1, offset });
+/** One page of the channel: its videos with no captions and nothing at work. Null: the index can't be read. */
+async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor: string | undefined) {
+	const read = await channelVideosAfter(env as never, channelId, placeOf(cursor), BULK_TRANSCRIBE_PAGE + 1);
 	if (!read) return null;
-	const ids = read.value.slice(0, BULK_TRANSCRIBE_PREVIEW_PAGE);
+	const page = read.value.slice(0, BULK_TRANSCRIBE_PAGE);
 	const repo = videoRepo(env);
-	const [usage, active, rows] = await Promise.all([
-		captionSubject(d1(env), bulkTranscribePayer(channel, who)).then((subject) => readUsage(d1(env), subject)),
-		activeJobs(env, ids),
-		Promise.all(ids.map(async (id) => {
-			const video = await repo.getObject(id);
-			return video && !video.isDeleted && video.channelId === channel.id && !(await hasCaptions(env, video)) ? video : null;
+	const [active, found] = await Promise.all([
+		activeJobs(env, page.map((place) => place.id)),
+		Promise.all(page.map(async (place) => {
+			const video = await repo.getObject(place.id);
+			return video && !video.isDeleted && video.channelId === channelId && !(await hasCaptions(env, video)) ? { video, place, seconds: readySeconds(video) } : null;
 		})),
 	]);
-	const missing = rows.filter((video): video is VideoObject => !!video && !active.has(video.id));
-	const items = missing.flatMap((video): BulkTranscribeCandidate[] => {
-		const seconds = readySeconds(video);
-		if (!seconds) return [];
-		return [{
-			videoId: video.id,
-			title: video.title,
-			...(video.titleLocalized ? { titleLocalized: video.titleLocalized as Record<string, string> } : {}),
-			durationSeconds: seconds,
-			minutes: captionMinutesFor(seconds, 1),
-			isShort: isShortOrFlag(video as never),
-		}];
-	});
 	return {
-		usage,
-		items,
-		notReady: missing.length - items.length,
-		checked: ids.length,
-		nextCursor: read.value.length > ids.length ? String(offset + ids.length) : null,
-		indexComplete: read.complete,
+		missing: found.flatMap((item) => (item && !active.has(item.video.id) ? [item] : [])),
+		checked: page.length,
+		next: read.value.length > page.length ? placeText(page[page.length - 1]) : null,
+		complete: read.complete,
 	};
+}
+
+/** One page of the channel's videos: those without captions, what each takes, and the minutes left. Null: the index can't be read. */
+export async function previewBulkTranscribe(env: BulkTranscribeEnv, channel: AccessChannel & { id: string }, who: BulkTranscribeActor, cursor?: string): Promise<BulkTranscribePreview | null> {
+	const [page, usage] = await Promise.all([
+		missingCaptions(env, channel.id, cursor),
+		captionSubject(d1(env), bulkTranscribePayer(channel, who)).then((subject) => readUsage(d1(env), subject)),
+	]);
+	if (!page) return null;
+	const items = page.missing.flatMap(({ video, seconds }): BulkTranscribeCandidate[] => (seconds ? [{
+		videoId: video.id,
+		title: video.title,
+		...(video.titleLocalized ? { titleLocalized: video.titleLocalized as Record<string, string> } : {}),
+		durationSeconds: seconds,
+		minutes: captionMinutesFor(seconds, 1),
+		isShort: isShortOrFlag(video as never),
+	}] : []));
+	return { usage, items, notReady: page.missing.length - items.length, checked: page.checked, nextCursor: page.next, indexComplete: page.complete };
 }
 
 const target = (channelId: string) => ({ kind: BULK_TRANSCRIBE_JOB, targetKind: 'channel' as const, targetId: channelId });
@@ -154,10 +172,10 @@ async function createRun(env: BulkTranscribeEnv, channelId: string, actorId: str
 	return createExclusiveJob(env, { ...target(channelId), id, actorId, params: { ...params } });
 }
 
-/** Starts a run over the confirmed videos, or returns the one already at work on the channel. */
-export async function startBulkTranscribe(env: BulkTranscribeEnv, channelId: string, who: BulkTranscribeActor, input: { operationId: string; language: string; videoIds: string[] }) {
+/** Starts a run over the whole channel, or returns the one already at work on the channel. */
+export async function startBulkTranscribe(env: BulkTranscribeEnv, channelId: string, who: BulkTranscribeActor, input: { operationId: string; language: string }) {
 	const id = await sha256Hex(JSON.stringify([BULK_TRANSCRIBE_JOB, channelId, who.actorId, input.operationId]));
-	return createRun(env, channelId, who.actorId, id, { videoIds: [...new Set(input.videoIds)], language: input.language, ...(who.admin ? { admin: true } : {}) });
+	return createRun(env, channelId, who.actorId, id, { language: input.language, ...actorParams(who) });
 }
 
 /** The named run of the channel, or its run at work, or its last one. */
@@ -167,118 +185,147 @@ export async function findBulkTranscribe(env: BulkTranscribeEnv, channelId: stri
 	return job?.kind === BULK_TRANSCRIBE_JOB && job.targetId === channelId ? job : null;
 }
 
-interface Row extends BulkTranscribeResultItem {
+/**
+ * Each video of a run with its live state, as a table to count and page over: what the run decided
+ * (`v.status`), or the state of the caption job it started. Binds whether the run ended early (its
+ * state, else null), then the job's id.
+ */
+const ROWS = `WITH run AS (SELECT ? AS ended), rows AS (
+	SELECT v.video_id, v.video_created_at, v.status AS outcome, v.caption_job_id, c.language, c.detect_language, c.progress_total, c.error, c.status AS job_status,
+		CASE
+			-- Not reached, or to be tried again: waiting while the run goes on
+			WHEN v.status IS NULL THEN COALESCE(run.ended, 'waiting')
+			WHEN v.status = 'failed' THEN CASE WHEN run.ended IS NULL THEN 'waiting' ELSE 'failed' END
+			WHEN v.status <> 'started' THEN v.status
+			WHEN c.id IS NULL THEN 'unavailable'
+			WHEN c.status IN ('queued', 'waiting_budget', 'ready', 'failed', 'cancelled') THEN c.status
+			ELSE 'running'
+		END AS state,
+		CASE
+			WHEN v.status IS NULL OR v.status = 'failed' THEN run.ended IS NOT NULL
+			ELSE v.status = 'started' AND COALESCE(c.status, '') = 'failed' AND COALESCE(c.error, '') NOT IN (${BULK_TRANSCRIBE_FINAL_ERRORS.map((error) => `'${error}'`).join(', ')})
+		END AS retryable
+	FROM bulk_transcribe_videos v CROSS JOIN run LEFT JOIN caption_jobs c ON v.status = 'started' AND c.id = v.caption_job_id
+	WHERE v.job_id = ?
+)`;
+const RANK = `CASE state ${BULK_TRANSCRIBE_STATES.map((state, i) => `WHEN '${state}' THEN ${i}`).join(' ')} END`;
+
+interface StateRow {
+	video_id: string;
 	state: BulkTranscribeState;
 	language: string | null;
+	detect_language: number | null;
+	progress_total: number | null;
 	error: CaptionJobError | null;
-	retryable: boolean;
 }
 
-/** Every video of the run with its live state. */
-async function rowsOf(env: BulkTranscribeEnv, job: AdminJob): Promise<Row[]> {
-	const params = paramsOf(job);
-	const settled = new Map(resultOf(job).map((item) => [item.videoId, item]));
-	const items = [...(params.prior ?? []), ...params.videoIds.map((videoId) => settled.get(videoId) ?? { videoId, status: null })];
-	const ids = items.flatMap((item) => ('captionJobId' in item && item.captionJobId ? [item.captionJobId] : []));
-	const live = new Map<string, JobRow>();
-	if (ids.length) {
-		const { results } = await d1(env).prepare('SELECT * FROM caption_jobs WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<JobRow>();
-		for (const row of results ?? []) live.set(row.id, row);
+const endedAs = (job: AdminJob) => (ended(job) ? job.status : null);
+
+/** How many videos of the run are in each state, and how many Retry would start again. */
+async function countStates(env: BulkTranscribeEnv, job: AdminJob) {
+	const { results } = await d1(env).prepare(`${ROWS} SELECT state, COUNT(*) AS total, SUM(retryable) AS retryable FROM rows GROUP BY state`)
+		.bind(endedAs(job), job.id).all<{ state: BulkTranscribeState; total: number; retryable: number }>();
+	const counts = Object.fromEntries(BULK_TRANSCRIBE_STATES.map((state) => [state, 0])) as Record<BulkTranscribeState, number>;
+	let total = 0;
+	let retryable = 0;
+	for (const row of results ?? []) {
+		counts[row.state] = row.total;
+		total += row.total;
+		retryable += row.retryable;
 	}
-	const ended = job.status === 'failed' || job.status === 'cancelled' ? job.status : null;
-	return items.map((item): Row => {
-		const base = { videoId: item.videoId, language: null, error: null, retryable: false };
-		// Not reached before the run ended: Retry goes on with it
-		if (item.status === null) return { ...base, status: 'failed', state: ended ?? 'waiting', retryable: !!ended };
-		const row = 'captionJobId' in item && item.captionJobId ? live.get(item.captionJobId) : undefined;
-		if (item.status !== 'started') {
-			// A video still to be tried again by this run is waiting, not failed
-			if (item.status === 'failed') return { ...base, ...item, state: ended || job.status === 'succeeded' ? 'failed' : 'waiting', retryable: !!ended };
-			return { ...base, ...item, state: item.status };
-		}
-		if (!row) return { ...base, ...item, state: 'unavailable' };
-		const caption = toJob(row);
-		const guessing = caption.detectLanguage && caption.status !== 'ready' && !caption.progress;
-		return {
-			...base,
-			...item,
-			state: bulkTranscribeStateOf(caption.status),
-			language: guessing ? null : caption.language,
-			error: caption.error,
-			retryable: caption.status === 'failed' && !(caption.error && BULK_TRANSCRIBE_FINAL_ERRORS.includes(caption.error)),
-		};
-	});
+	return { counts, total, retryable };
 }
 
 /** The run as Studio and the videos admin show it: counts of every video, and one page of rows, problems first. */
 export async function bulkTranscribeRun(env: BulkTranscribeEnv, job: AdminJob, offset = 0): Promise<BulkTranscribeRun> {
-	const rows = await rowsOf(env, job);
-	const counts = Object.fromEntries(BULK_TRANSCRIBE_STATES.map((state) => [state, 0])) as Record<BulkTranscribeState, number>;
-	for (const row of rows) counts[row.state] += 1;
-	const sorted = rows
-		.map((row, index) => ({ row, index, rank: BULK_TRANSCRIBE_STATES.indexOf(row.state) }))
-		.sort((a, b) => a.rank - b.rank || a.index - b.index)
-		.map(({ row }) => row);
+	const [{ counts, total, retryable }, { results }] = await Promise.all([
+		countStates(env, job),
+		d1(env).prepare(`${ROWS} SELECT * FROM rows ORDER BY ${RANK}, video_created_at DESC, video_id LIMIT ? OFFSET ?`)
+			.bind(endedAs(job), job.id, BULK_TRANSCRIBE_STATUS_PAGE, offset).all<StateRow>(),
+	]);
 	const repo = videoRepo(env);
-	const items = await Promise.all(sorted.slice(offset, offset + BULK_TRANSCRIBE_STATUS_PAGE).map(async ({ videoId, state, language, error }): Promise<BulkTranscribeItem> => {
-		const video = await repo.getObject(videoId).catch(() => null);
+	const items = await Promise.all((results ?? []).map(async (row): Promise<BulkTranscribeItem> => {
+		const video = await repo.getObject(row.video_id).catch(() => null);
 		const shown = video && !video.isDeleted && video.channelId === job.targetId ? video : null;
-		return { videoId, title: shown?.title ?? null, ...(shown?.titleLocalized ? { titleLocalized: shown.titleLocalized as Record<string, string> } : {}), state, language, error };
+		// A first guess until the first chunk is heard
+		const guessing = row.detect_language && row.state !== 'ready' && !row.progress_total;
+		return {
+			videoId: row.video_id,
+			title: shown?.title ?? null,
+			...(shown?.titleLocalized ? { titleLocalized: shown.titleLocalized as Record<string, string> } : {}),
+			state: row.state,
+			language: guessing ? null : row.language,
+			error: row.error,
+		};
 	}));
+	const checking = !paramsOf(job).checked;
 	return {
 		id: job.id,
 		status: job.status,
 		createdAt: job.createdAt,
 		language: paramsOf(job).language,
-		total: rows.length,
+		checking,
+		total,
 		counts,
-		active: counts.waiting + counts.queued + counts.waiting_budget + counts.running > 0,
-		retryable: rows.filter((row) => row.retryable).length,
+		active: (checking && working(job)) || counts.waiting + counts.queued + counts.waiting_budget + counts.running > 0,
+		retryable,
 		items,
-		nextOffset: offset + items.length < rows.length ? offset + items.length : null,
+		nextOffset: offset + items.length < total ? offset + items.length : null,
 	};
 }
 
 /**
- * Starts the failed videos of a run again, as a run that carries over what the first one settled.
- * The minutes of a failed transcription came back, so it is charged like a new one. Pressing it twice
- * (or two members pressing it) is one run; with nothing to retry the run is returned as it is.
+ * Starts the failed videos of a run again, as a run that carries over what the first one settled; one
+ * that ended before it was through the channel goes on from there. The minutes of a failed
+ * transcription came back, so it is charged like a new one. Pressing it twice (or two members pressing
+ * it) is one run; with nothing to retry the run is returned as it is.
  */
 export async function retryBulkTranscribe(env: BulkTranscribeEnv, job: AdminJob, who: BulkTranscribeActor): Promise<{ job: AdminJob; existing: boolean }> {
-	if (['queued', 'running', 'retrying'].includes(job.status)) return { job, existing: true };
-	const rows = await rowsOf(env, job);
-	const again = rows.filter((row) => row.retryable).map((row) => row.videoId);
-	if (!again.length) return { job, existing: true };
-	const prior = rows.filter((row) => !row.retryable).map(({ videoId, status, captionJobId }): BulkTranscribeResultItem => ({ videoId, status, ...(captionJobId ? { captionJobId } : {}) }));
+	if (working(job)) return { job, existing: true };
+	const { language, after, checked } = paramsOf(job);
+	if (checked && !(await countStates(env, job)).retryable) return { job, existing: true };
 	const id = await sha256Hex(JSON.stringify([BULK_TRANSCRIBE_JOB, job.targetId, 'retry', job.id]));
-	const out = await createRun(env, job.targetId, who.actorId, id, { videoIds: again, language: paramsOf(job).language, prior, ...(who.admin ? { admin: true } : {}) }).catch(async (error: unknown) => {
+	const known = await getJob(env, id);
+	if (known) return { job: known, existing: false };
+	// Before the run exists, so it never starts without them
+	await d1(env).prepare(
+		`INSERT OR IGNORE INTO bulk_transcribe_videos (job_id, video_id, video_created_at, status, caption_job_id)
+		 ${ROWS} SELECT ?, video_id, video_created_at, CASE WHEN retryable THEN NULL ELSE outcome END, CASE WHEN retryable THEN NULL ELSE caption_job_id END FROM rows`,
+	).bind(endedAs(job), job.id, id).run();
+	const out = await createRun(env, job.targetId, who.actorId, id, { language, ...(after ? { after } : {}), ...(checked ? { checked } : {}), ...actorParams(who) }).catch(async (error: unknown) => {
 		// Two members at once: the other one's run has this id
 		const winner = await getJob(env, id);
 		if (!winner) throw error;
 		return { job: winner, existing: true };
 	});
+	// Another run is at work on the channel: a later Retry copies these as they are then
+	if (out.job.id !== id) await d1(env).prepare('DELETE FROM bulk_transcribe_videos WHERE job_id = ?').bind(id).run();
 	// The run that took over answers for these videos now
-	resolveNeedsAction(env as ErrorReporterEnv, undefined, adminJobFailedKey(job.id));
+	else resolveNeedsAction(env as ErrorReporterEnv, undefined, adminJobFailedKey(job.id));
 	return out;
 }
 
-async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, settings: CaptionSettings, access: ReturnType<typeof memoChannels>, channel: AccessChannel): Promise<BulkTranscribeResultItem> {
+interface Settled {
+	status: BulkTranscribeOutcome;
+	captionJobId?: string;
+}
+
+async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, settings: CaptionSettings, access: ReturnType<typeof memoChannels>, channel: AccessChannel): Promise<Settled> {
 	const params = paramsOf(job);
-	const who: BulkTranscribeActor = { actorId: job.actorId, admin: params.admin };
 	try {
 		const video = await videoRepo(env).getObject(videoId);
-		if (!video || video.isDeleted || video.channelId !== job.targetId) return { videoId, status: 'unavailable' };
-		if (!params.admin && !(await canOnVideo(access, video as never, job.actorId, 'video.edit'))) return { videoId, status: 'unavailable' };
+		if (!video || video.isDeleted || video.channelId !== job.targetId) return { status: 'unavailable' };
+		if (!params.admin && !(await canOnVideo(access, video as never, job.actorId, 'video.edit'))) return { status: 'unavailable' };
 		// Started meanwhile, or by this step before it was cut off: this run follows that job
 		const active = (await activeJobs(env, [videoId])).get(videoId);
-		if (active) return { videoId, status: 'started', captionJobId: active };
-		if (await hasCaptions(env, video)) return { videoId, status: 'has_captions' };
+		if (active) return { status: 'started', captionJobId: active };
+		if (await hasCaptions(env, video)) return { status: 'has_captions' };
 		const seconds = readySeconds(video);
-		if (!seconds) return { videoId, status: 'not_ready' };
-		const payer = bulkTranscribePayer(channel, who);
+		if (!seconds) return { status: 'not_ready' };
+		const payer = bulkTranscribePayer(channel, actorOf(job));
 		const usage = await readUsage(d1(env), await captionSubject(d1(env), payer));
 		// One video may go past the balance when a person starts it; a bulk run never does
-		if (!usage.unlimited && (usage.remaining ?? 0) < captionMinutesFor(seconds, 1)) return { videoId, status: 'no_minutes' };
+		if (!usage.unlimited && (usage.remaining ?? 0) < captionMinutesFor(seconds, 1)) return { status: 'no_minutes' };
 		const detect = params.language === BULK_TRANSCRIBE_AUTO;
 		const out = await requestCaptionJob(env as unknown as CaptionJobsEnv, {
 			video,
@@ -288,51 +335,79 @@ async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, 
 			detect,
 			replace: false,
 		});
-		return 'refused' in out ? { videoId, status: 'no_minutes' } : { videoId, status: 'started', captionJobId: out.job.id };
+		return 'refused' in out ? { status: 'no_minutes' } : { status: 'started', captionJobId: out.job.id };
 	} catch (error) {
 		const code = error instanceof CaptionJobHttpError ? error.code : null;
-		if (code === 'draft_exists') return { videoId, status: 'has_captions' };
-		if (code === 'video_not_ready') return { videoId, status: 'not_ready' };
+		if (code === 'draft_exists') return { status: 'has_captions' };
+		if (code === 'video_not_ready') return { status: 'not_ready' };
 		logger.warn('[BulkTranscribe] Could not start a video', { videoId, jobId: job.id, error: code ?? error });
-		return { videoId, status: 'failed' };
+		return { status: 'failed' };
 	}
+}
+
+/** Adds the next page of the channel's videos without captions to the run; returns the place to go on from, null at the end. */
+async function findMore(env: BulkTranscribeEnv, job: AdminJob): Promise<string | null> {
+	const page = await missingCaptions(env, job.targetId, paramsOf(job).after);
+	if (!page) throw new Error('The channel’s video index cannot be read right now');
+	// A video still processing has nothing to transcribe yet: the preview says so, and a later run takes it
+	const found = page.missing.filter((item) => item.seconds).map(({ place }) => place);
+	if (found.length) {
+		await d1(env).prepare(
+			`INSERT OR IGNORE INTO bulk_transcribe_videos (job_id, video_id, video_created_at)
+			 SELECT ?, json_extract(value, '$.id'), json_extract(value, '$.createdAt') FROM json_each(?)`,
+		).bind(job.id, JSON.stringify(found)).run();
+	}
+	return page.next;
+}
+
+/** The run's next videos: those not reached yet, then those that could not be started in an earlier round. */
+async function nextVideos(env: BulkTranscribeEnv, jobId: string, round: number): Promise<string[]> {
+	const read = async (which: string, ...binds: unknown[]) => (await d1(env)
+		.prepare(`SELECT video_id FROM bulk_transcribe_videos WHERE job_id = ? AND ${which} ORDER BY video_created_at DESC, video_id LIMIT ${STEP}`)
+		.bind(jobId, ...binds).all<{ video_id: string }>()).results.map((row) => row.video_id);
+	const fresh = await read('status IS NULL');
+	return fresh.length ? fresh : read("status = 'failed' AND tries <= ?", round);
 }
 
 export async function runBulkTranscribe(env: BulkTranscribeEnv, job: AdminJob): Promise<JobOutcome> {
 	const params = paramsOf(job);
 	const round = params.round ?? 0;
-	let items = resultOf(job);
 	/** Ends the run as failed, with its Errors page item; Retry goes on from here */
-	const fail = (reason: string): JobOutcome => {
+	const fail = async (reason: string): Promise<JobOutcome> => {
+		await d1(env).prepare("UPDATE bulk_transcribe_videos SET tries = 0 WHERE job_id = ? AND status = 'failed'").bind(job.id).run();
 		flagAdminJobFailed(env, job, reason);
-		return { dependencyFailed: reason, params: { ...params, round: 0 }, result: { items } };
+		return { dependencyFailed: reason, params: { ...params, round: 0 }, result: {} };
 	};
 	const access = memoChannels(env as never);
 	const object = await access.channels?.get(job.targetId);
 	const channel = object ? ((await object.json()) as AccessChannel & { isDeleted?: boolean }) : null;
 	if (!channel || channel.isDeleted) {
-		const known = new Set(items.map((item) => item.videoId));
-		return { done: true, result: { items: [...items, ...params.videoIds.filter((id) => !known.has(id)).map((videoId) => ({ videoId, status: 'unavailable' }))] } };
+		await d1(env).prepare("UPDATE bulk_transcribe_videos SET status = 'unavailable' WHERE job_id = ? AND (status IS NULL OR status = 'failed')").bind(job.id).run();
+		return { done: true };
 	}
 	if (!(await transcriptionOn(env as unknown as FeaturesEnv))) return fail('Transcription is switched off or not set up; nothing more was started');
 
-	const settled = new Set(items.map((item) => item.videoId));
-	let todo = params.videoIds.filter((id) => !settled.has(id));
-	if (!todo.length) {
-		// Every video had its turn: another one for those that could not be started
-		todo = items.filter((item) => item.status === 'failed').map((item) => item.videoId);
-		items = items.filter((item) => item.status !== 'failed');
+	if (!params.checked) {
+		const next = await findMore(env, job);
+		return { done: false, params: next ? { ...params, after: next } : { ...params, after: undefined, checked: true } };
 	}
+
 	const settings = await readCaptionSettings(env as unknown as CaptionJobsEnv);
+	const todo = await nextVideos(env, job.id, round);
 	// One at a time: each start changes the minutes the next one is checked against
-	for (const videoId of todo.slice(0, STEP)) items = [...items, await startOne(env, job, videoId, settings, access, channel)];
-	if (todo.length > STEP) return { done: false, params: job.params, result: { items } };
-	const failed = items.filter((item) => item.status === 'failed').length;
-	if (!failed) {
-		resolveNeedsAction(env as ErrorReporterEnv, undefined, adminJobFailedKey(job.id));
-		logger.info('[BulkTranscribe] Run finished', { jobId: job.id, channelId: job.targetId, started: items.filter((item) => item.status === 'started').length, videos: items.length });
-		return { done: true, result: { items } };
+	for (const videoId of todo) {
+		const { status, captionJobId } = await startOne(env, job, videoId, settings, access, channel);
+		await d1(env).prepare("UPDATE bulk_transcribe_videos SET status = ?, caption_job_id = ?, tries = tries + (? = 'failed') WHERE job_id = ? AND video_id = ?")
+			.bind(status, captionJobId ?? null, status, job.id, videoId).run();
 	}
-	if (round + 1 < ROUNDS) return { done: false, params: { ...params, round: round + 1 }, result: { items }, delaySeconds: ROUND_DELAY_SECONDS };
-	return fail(`The transcription of ${failed} videos could not be started`);
+	if ((await nextVideos(env, job.id, round)).length) return { done: false, params: job.params };
+	const { results } = await d1(env).prepare('SELECT status, COUNT(*) AS total FROM bulk_transcribe_videos WHERE job_id = ? GROUP BY status').bind(job.id).all<{ status: string; total: number }>();
+	const totals = Object.fromEntries(results.map((row) => [row.status, row.total]));
+	if (!totals.failed) {
+		resolveNeedsAction(env as ErrorReporterEnv, undefined, adminJobFailedKey(job.id));
+		logger.info('[BulkTranscribe] Run finished', { jobId: job.id, channelId: job.targetId, ...totals });
+		return { done: true, result: totals };
+	}
+	if (round + 1 < ROUNDS) return { done: false, params: { ...params, round: round + 1 }, delaySeconds: ROUND_DELAY_SECONDS };
+	return fail(`The transcription of ${totals.failed} videos could not be started`);
 }
