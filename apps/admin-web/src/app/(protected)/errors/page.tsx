@@ -2,6 +2,7 @@ import Link from '@/components/AppLink';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { stackTable } from '@/components/stack-table';
 import { col } from '@/components/list/columns';
 import { compoundValue } from '@/lib/list/cells';
 import { redirect } from 'next/navigation';
@@ -169,20 +170,20 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
       {data && data.groups.length > 0 && (
         <>
           <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-            <table className="aun-fit w-full" data-testid="errors-table">
+            <table {...stackTable.table} className={`${stackTable.className} aun-fit w-full`} data-testid="errors-table">
               <caption className="sr-only">{t('errorsPage.tableCaption')}</caption>
-              <thead className="bg-surface-2">
-                <tr>
-                  <th scope="col" className={thClass}>{t('errorsPage.colError')}</th>
-                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colTrend')}</th>
-                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colStatus')}</th>
-                  <th scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
-                  <th scope="col" className={`${thClass} md:w-16 text-end`}>{t('errorsPage.colUsers')}</th>
-                  <th scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
-                  <th scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colRelease')}</th>
+              <thead {...stackTable.rowgroup} className="bg-surface-2">
+                <tr {...stackTable.row}>
+                  <th {...stackTable.columnheader} scope="col" className={thClass}>{t('errorsPage.colError')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colTrend')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colStatus')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-16 text-end`}>{t('errorsPage.colUsers')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colRelease')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody {...stackTable.rowgroup} className="divide-y divide-border">
                 {data.groups.map((g) => {
                   const title = errorTitle(g);
                   const localizedTitle = needsActionTitle(t, locale, title);
@@ -190,8 +191,8 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   // "Videos service · Production", the culprit's path in the tooltip and the copy
                   const meta = compoundValue(locale, [appName(t, g.app), environmentName(t, g.environment), g.culprit]);
                   return (
-                    <tr key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>
-                      <td className="px-3 py-4 align-top">
+                    <tr {...stackTable.row} key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>
+                      <td {...stackTable.cell(t('errorsPage.colError'))} className="px-3 py-4 align-top">
                         <CellValue value={localizedTitle} className="font-medium">
                           <Link href={`/errors/${encodeURIComponent(g.id)}`} className={linkClass} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
                             <span dir={localizedTitle === title ? 'ltr' : 'auto'}>{localizedTitle}</span>
@@ -216,25 +217,25 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-4 align-top">
+                      <td {...stackTable.cell(t('errorsPage.colTrend'))} className="px-3 py-4 align-top">
                         <Sparkline values={g.daily} label={t('errorsPage.sparkline', { count: total14 })} rtl={locale === 'ar'} />
                       </td>
-                      <td className="px-3 py-4 align-top">
+                      <td {...stackTable.cell(t('errorsPage.colStatus'))} className="px-3 py-4 align-top">
                         <CellCopy value={translateDynamic(t, 'errorStatus', g.status)}>
                           <ErrorStatusChip status={g.status} label={translateDynamic(t, 'errorStatus', g.status)} help="errors.status" />
                         </CellCopy>
                       </td>
-                      <td className="px-3 py-4 align-top text-end tabular-nums">
+                      <td {...stackTable.cell(t('errorsPage.colEvents'))} className="px-3 py-4 align-top text-end tabular-nums">
                         <CellValue value={formatNumber(g.occurrences, locale)} className="justify-end" />
                       </td>
-                      <td className="px-3 py-4 align-top text-end tabular-nums">
+                      <td {...stackTable.cell(t('errorsPage.colUsers'))} className="px-3 py-4 align-top text-end tabular-nums">
                         <CellValue value={formatNumber(g.users, locale)} className="justify-end" />
                       </td>
-                      <td className="px-3 py-4 align-top text-sm text-fg-muted">
+                      <td {...stackTable.cell(t('errorsPage.colSeen'))} className="px-3 py-4 align-top text-sm text-fg-muted">
                         <CellTime value={g.first_seen} template={t('errorsPage.firstSeenAt')} short className="block" />
                         <CellTime value={g.last_seen} template={t('errorsPage.lastSeenAt')} short className="block text-fg" />
                       </td>
-                      <td className="px-3 py-4 align-top text-sm text-fg-muted">
+                      <td {...stackTable.cell(t('errorsPage.colRelease'))} className="px-3 py-4 align-top text-sm text-fg-muted">
                         <CellValue value={g.last_release} mono />
                       </td>
                     </tr>

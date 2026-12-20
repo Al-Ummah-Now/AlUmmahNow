@@ -828,6 +828,13 @@ tr:hover .aun-copy,
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Below md the columns are not fixed: values wrap there too, in a stacked row or a table that still scrolls */
+@media (max-width: 767px) {
+  .aun-fit .aun-cell-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .aun-copy {
     transition: none;
