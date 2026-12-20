@@ -860,7 +860,7 @@ describe('caption translate consumer', () => {
     expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toMatchObject({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
     const reports = (globalThis.fetch as jest.Mock).mock.calls.map((c) => JSON.parse(String(c[1].body))).filter((b) => b.events?.[0]?.action?.key === 'deepl-key');
     expect(reports).toHaveLength(1);
-    expect(reports[0].events[0].action).toMatchObject({ key: 'deepl-key', source: 'ai', title: 'DeepL refused the API key', itemUrl: '/captions-settings#deepl-key', retry: { kind: 'builtin', handler: 'deepl-key-test' } });
+    expect(reports[0].events[0].action).toMatchObject({ key: 'deepl-key', source: 'ai', title: 'DeepL refused the API key', itemUrl: '/captions-settings/deepl-key', retry: { kind: 'builtin', handler: 'deepl-key-test' } });
   });
 
   it('used-up DeepL characters (456) flag the admin; a DeepL outage (503) only falls back', async () => {

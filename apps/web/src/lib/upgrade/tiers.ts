@@ -82,14 +82,14 @@ export interface FormErrors {
 const length = (s: string) => [...s.trim()].length;
 
 /** The form's own checks (the server checks the same limits). */
-export function validateRequestForm(values: { name: string; about: string }, t: UpgradeCopy['form']): FormErrors {
+export function validateRequestForm(values: { name: string; about: string }, t: UpgradeCopy['form'], lang: Lang = 'en'): FormErrors {
   const errors: FormErrors = {};
   const { name, about } = TIER_REQUEST_LIMITS;
   const nameLength = length(values.name.replace(/\s+/g, ' '));
-  if (nameLength < name.min || nameLength > name.max) errors.name = fill(t.nameInvalid, { min: name.min, max: name.max });
+  if (nameLength < name.min || nameLength > name.max) errors.name = fillTemplate(lang, t.nameInvalid, { min: name.min, max: name.max });
   const aboutLength = length(values.about);
-  if (aboutLength < about.min) errors.about = fill(t.aboutTooShort, { min: about.min });
-  else if (aboutLength > about.max) errors.about = fill(t.aboutTooLong, { max: about.max });
+  if (aboutLength < about.min) errors.about = fillTemplate(lang, t.aboutTooShort, { min: about.min });
+  else if (aboutLength > about.max) errors.about = fillTemplate(lang, t.aboutTooLong, { max: about.max });
   return errors;
 }
 

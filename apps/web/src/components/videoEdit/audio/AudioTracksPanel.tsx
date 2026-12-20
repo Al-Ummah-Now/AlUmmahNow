@@ -8,7 +8,7 @@
  * owner's plan, or not set up) there is no Add and no count; with no tracks, no panel at all.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { audioTrackLanguageMeta, type AudioTracksTranslations, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
+import { audioTrackLanguageMeta, type AudioTracksTranslations, fillTemplate, formatNumber, formatCountNoun } from '@al-ummah/shared-types';
 import { AlertTriangle, AudioLines, Loader2, Pencil, Plus, RotateCcw } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -196,7 +196,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
 
   const canAdd = view.ready && !limitText;
   const usage = view.limit.unlimited
-    ? ta.usedUnlimited.replace('{used}', formatNumber(lang, view.limit.used))
+    ? fillTemplate(lang, ta.usedUnlimited, { used: view.limit.used })
     : ta.used.replace('{used}', formatNumber(lang, view.limit.used)).replace('{allowedTracks}', formatCountNoun(lang, view.limit.allowed, 'audioTrack'));
 
   return (

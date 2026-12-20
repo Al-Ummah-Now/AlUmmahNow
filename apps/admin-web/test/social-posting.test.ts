@@ -34,7 +34,7 @@ describe('social posting admin page', () => {
 
   it('fills the spend and history templates', () => {
     const t = createTranslator('en');
-    assert.equal(t('socialPosting.xSpend', { month: '2026-11', cost: '$0.20', posts: '1', cap: '$5.00' }), '2026-11: $0.20 spent on 1 posts (cap $5.00)');
+    assert.equal(t('socialPosting.xSpend', { month: '2026-11', cost: '$0.20', posts: '1', cap: '$5.00' }), '2026-11: $0.20 spent on 1 post (cap $5.00)');
     const tar = createTranslator('ar');
     assert.match(tar('socialPosting.historyCredentials', { date: 'd', network: 'X', action: 'حُفظ', actor: 'a' }), /حُفظ إعداد X/);
   });

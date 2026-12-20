@@ -20,6 +20,7 @@ import type { MessageKey } from '@/i18n/translate';
 import {
   canAccessSetting,
   getRelatedSettings,
+  getRelatedSettingsFor,
   SETTINGS_REGISTRY,
   type ResolvedSettingRelation,
   type SettingId,
@@ -40,6 +41,11 @@ const KIND_LABEL: Record<SettingRelationKind, MessageKey> = {
 export interface RelatedSettingsProps {
   /** Registered setting id whose bidirectional relations should be shown. */
   settingId?: SettingId;
+  /**
+   * Other settings shown in the same card: their relations join `settingId`'s in one list, each
+   * target once, and links between the card's own settings are left out.
+   */
+  alsoFor?: readonly SettingId[];
   /** Explicit relations list (for per-entity cards such as a user's tier or caption minutes). */
   items?: readonly ResolvedSettingRelation[];
   /** Override NavAccess (useful in unit tests); defaults to AdminShell's NavAccessContext. */
@@ -86,6 +92,7 @@ function DirectionArrow({ rtl }: { rtl: boolean }) {
 
 export function RelatedSettings({
   settingId,
+  alsoFor,
   items,
   access: accessProp,
   className,
@@ -98,7 +105,7 @@ export function RelatedSettings({
   const rtl = locale === 'ar';
 
   const resolved: readonly ResolvedSettingRelation[] =
-    items ?? (settingId ? getRelatedSettings(settingId) : []);
+    items ?? (settingId ? (alsoFor?.length ? getRelatedSettingsFor([settingId, ...alsoFor]) : getRelatedSettings(settingId)) : []);
 
   if (resolved.length === 0) return null;
 

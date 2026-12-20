@@ -11,7 +11,8 @@ import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
 import { formatMoney, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatNumber, type MessageKey } from '@/i18n/translate';
+import { formatNumber, formatStat, type MessageKey } from '@/i18n/translate';
+import { CompactCount, Money } from '@/components/ExactNumber';
 import { linkClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
@@ -21,6 +22,7 @@ import { languageName } from '@/app/(protected)/errors/ui';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
 import { HelpCard } from '@/components/help/HelpCard';
+import { SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import type { HelpId } from '@/lib/help/ids';
 
 /** How often the table re-reads while a job runs. */
@@ -61,22 +63,22 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
         const { cancelled, remaining } = result.data;
         action.setMessage(
           remaining > 0
-            ? t('captionJobs.cancelledDuplicatesMore', { count: formatNumber(cancelled, locale), remaining: formatNumber(remaining, locale) })
-            : t('captionJobs.cancelledDuplicates', { count: formatNumber(cancelled, locale) }),
+            ? t('captionJobs.cancelledDuplicatesMore', { count: formatStat(cancelled, locale), remaining: formatStat(remaining, locale) })
+            : t('captionJobs.cancelledDuplicates', { count: formatStat(cancelled, locale) }),
         );
       }
       return result;
     });
   };
   return (
-    <section aria-label={t('captionJobs.summaryLabel')} className="mb-6" data-testid="caption-jobs-summary">
+    <section id={settingAnchorId('operations-caption-jobs')} aria-label={t('captionJobs.summaryLabel')} className={`mb-6 ${SETTING_SECTION_CLASS}`} data-testid="caption-jobs-summary">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile help="operations.caption-spend" label={t('captionJobs.spentToday')} testId="caption-jobs-spent">
           {view.spentTodayUsd === null ? (
             <span className="text-fg-muted">{t('captionJobs.spendUnknown')}</span>
           ) : (
             <span className={over ? 'text-warning-fg' : undefined}>
-              {t('captionJobs.spentOfCap', { spent: money(locale, view.spentTodayUsd), cap: money(locale, view.dailyCapUsd) })}
+              {fillNodes(t('captionJobs.spentOfCap'), { spent: <Money value={view.spentTodayUsd} />, cap: <Money value={view.dailyCapUsd} /> })}
             </span>
           )}
         </Tile>
@@ -86,20 +88,20 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
           note={monthOnly ? t('captionJobs.monthlyCapHelp') : t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(view.dailyShare ?? 30, locale) })}
           testId="caption-jobs-cap"
         >
-          {money(locale, view.dailyCapUsd)}
+          <Money value={view.dailyCapUsd} />
         </Tile>
         <Tile help="operations.caption-reset" label={t('captionJobs.resets')} note={t(monthOnly ? 'captionJobs.resetsMonthHelp' : 'captionJobs.resetsHelp')} testId="caption-jobs-reset">
           <LocalTime value={view.resetsAt} withTime />
         </Tile>
         <Tile help="operations.caption-waiting" label={t('captionJobs.waiting')} testId="caption-jobs-waiting">
-          {formatNumber(view.counts.waiting_budget ?? 0, locale)}
+          <CompactCount value={view.counts.waiting_budget ?? 0} />
         </Tile>
       </div>
       {view.duplicates > 0 && (
         <HelpCard as="div" help="operations.caption-duplicates" className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="caption-jobs-duplicates">
           <p className="text-sm text-fg">
             <span className="font-medium">{t('captionJobs.duplicates')}: </span>
-            <span className="tabular-nums" data-testid="caption-jobs-duplicates-count">{formatNumber(view.duplicates, locale)}</span>
+            <CompactCount value={view.duplicates} className="tabular-nums" testId="caption-jobs-duplicates-count" />
             <span className="block text-xs text-fg-muted">{t('captionJobs.duplicatesHelp')}</span>
           </p>
           {/* On a wide screen the button is at the card's top end: sm:me-6 keeps it clear of the "!" */}
@@ -129,7 +131,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
 }
 
 function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string }) {
-  const { t, locale } = useLanguage();
+  const { t } = useLanguage();
   const shown = shownStatus(job.status);
   return (
     <div className="flex flex-col items-start gap-1">
@@ -145,7 +147,7 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
       {RUNNING.includes(job.status) && (
         <span className="text-xs text-fg-muted" data-testid="caption-job-step">
           {t(`captionJobs.steps.${job.status as 'extracting'}`)}
-          {job.progress && <> · <span className="tabular-nums">{t('captionJobs.progress', { done: formatNumber(job.progress.done, locale), total: formatNumber(job.progress.total, locale) })}</span></>}
+          {job.progress && <> · <span className="tabular-nums">{fillNodes(t('captionJobs.progress'), { done: <CompactCount value={job.progress.done} />, total: <CompactCount value={job.progress.total} /> })}</span></>}
         </span>
       )}
       {job.status === 'failed' && job.error && (
@@ -188,7 +190,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
         {formatNumber(job.attempts ?? 1, locale)}
       </td>
       <td {...stackTable.cell(t('captionJobs.colCost'))} className={`${tdClass} text-sm tabular-nums whitespace-nowrap`} data-testid="caption-job-cost">
-        {money(locale, job.costUsd ?? 0, 4)}
+        <Money value={job.costUsd ?? 0} />
       </td>
       <td {...stackTable.cell(t('captionJobs.colTimes'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
         <span className="block">{fillNodes(t('captionJobs.created'), { when: <LocalTime value={job.createdAt} withTime /> })}</span>

@@ -311,7 +311,7 @@ describe('transfer confirmation', () => {
       }),
     );
     assert.match(html, /Move this channel to Amina Yusuf \(usr_amina\)\?/);
-    assert.match(html, /its 4 videos and 1 playlists/);
+    assert.match(html, /its 4 videos and 1 playlist\b/);
     assert.match(html, /Type <bdi[^>]*>@nasheeds<\/bdi> or usr_amina to confirm/);
     assert.match(html, /<dialog[^>]*aria-labelledby=/);
     assert.match(html, /data-testid="channel-transfer-submit-confirm"[^>]*disabled=""|disabled=""[^>]*data-testid="channel-transfer-submit-confirm"/, 'confirm starts disabled');

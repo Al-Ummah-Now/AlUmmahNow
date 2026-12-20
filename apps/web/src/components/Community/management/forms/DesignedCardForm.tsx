@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { localizeDigits, parseLocaleNumber, type QafPassage } from '@al-ummah/shared-types';
+import { fillTemplate, localizeDigits, parseLocaleNumber, type QafPassage } from '@al-ummah/shared-types';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { Button } from '@/components/ui/button';
 import { QafSourcePicker } from './QafSourcePicker';
@@ -183,7 +183,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
       </div>
     </fieldset>
     {status === 'failure' && <p role="alert" className="text-sm text-destructive">{slideLimit !== null
-      ? pick(`This passage needs more than ${slideLimit} cards. Choose a shorter passage.`, `يحتاج هذا المقطع إلى أكثر من ${localizeDigits(locale, slideLimit)} بطاقة. اختر مقطعًا أقصر.`)
+      ? fillTemplate(locale, pick('This passage needs more than {n, plural, one {# card} other {# cards}}. Choose a shorter passage.', 'يحتاج هذا المقطع إلى أكثر من {n, plural, one {بطاقة واحدة} two {بطاقتين} few {# بطاقات} many {# بطاقة} other {# بطاقة}}. اختر مقطعًا أقصر.'), { n: slideLimit })
       : pick('Could not finish the card. Check the source and try again.', 'تعذّر إكمال البطاقة. تحقّق من المصدر وحاول مجددًا.')}</p>}
     {busy && <p role="status" className="text-sm">{status === 'publishing' ? pick('Publishing card…', 'جارٍ نشر البطاقة…') : pick('Preparing preview…', 'جارٍ إعداد المعاينة…')}</p>}
     <div className="flex flex-wrap gap-2">
