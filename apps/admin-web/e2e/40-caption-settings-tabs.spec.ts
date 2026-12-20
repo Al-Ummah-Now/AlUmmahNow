@@ -22,7 +22,7 @@ type Tab = (typeof TABS)[number];
 const href = (tab: Tab) => (tab === 'budget' ? '/captions-settings' : `/captions-settings/${tab}`);
 
 async function expectTab(page: Page, tab: Tab) {
-  await expect(page).toHaveURL(new RegExp(`${href(tab).replace(/\//g, '\\/')}(\\?|#|$)`));
+  await expect(page).toHaveURL((url) => url.pathname === href(tab));
   await expect(page.getByTestId('caption-settings')).toHaveAttribute('data-tab', tab);
   const strip = page.getByTestId('captions-tabs');
   await expect(strip).not.toHaveAttribute('data-measuring', /.*/);
