@@ -10,7 +10,7 @@ import {
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, CAPTION_AUDIO_WINDOW_CHUNKS, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
@@ -27,6 +27,7 @@ import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
 import { studioClipSource, studioRenderDecision } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
+import { CAPTION_AUDIO_DELIVERY_MS, captionAudioStep } from './caption-audio';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -42,6 +43,8 @@ type FailureParts = Partial<TranscodeFailure>;
 
 /** What a remux-only job did (the queue consumer acks, retries or gives up on it). */
 export type Mp4Outcome = { outcome: 'ready' | 'busy' } | { outcome: 'failed'; error: string; fatal: boolean };
+/** A caption audio delivery: as Mp4Outcome, or `more` (time is up; send the job on from `fromChunk`). */
+export type CaptionAudioOutcome = Mp4Outcome | { outcome: 'more'; fromChunk: number; durationSeconds?: number };
 
 /** Delete every object under a prefix (a failed attempt's leftovers). */
 export async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
@@ -692,27 +695,55 @@ export class Transcoder extends Container<Env> {
 	 * as 16 kHz chunks under captions-work/<jobId>/ (no transcode). The DO is named
 	 * `captions:<videoId>`, so it never holds a video's transcode state. api-videos then queues the
 	 * transcription.
+	 *
+	 * Any length: the container extracts a window of CAPTION_AUDIO_WINDOW_CHUNKS chunks per call, and
+	 * this keeps calling for the next window until the audio ends or the delivery's time is up
+	 * (CAPTION_AUDIO_DELIVERY_MS); then it answers `more` and the queue consumer sends the job on from
+	 * the next chunk. A failure retries only the window that failed.
 	 */
-	async extractCaptionAudio(msg: CaptionAudioJobMessage): Promise<Mp4Outcome> {
-		let result: Mp4Outcome;
+	async extractCaptionAudio(msg: CaptionAudioJobMessage, deliveryMs = CAPTION_AUDIO_DELIVERY_MS): Promise<CaptionAudioOutcome> {
+		let result: CaptionAudioOutcome;
+		const t0 = Date.now();
+		let fromChunk = msg.fromChunk ?? 0;
+		let durationSeconds = msg.durationSeconds;
 		try {
 			await this.setOutboundByHosts({
 				'source.internal': { method: 'source', params: { videoId: msg.videoId } },
 				'review.internal': { method: 'review', params: { prefix: msg.out } },
 			});
 			await this.startAndWaitForPorts();
-			const res = await this.containerFetch('http://container/audio', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ jobId: msg.jobId, videoId: msg.videoId, input: 'http://source.internal/src', prefix: msg.out }),
-			});
-			const body = (await res.json().catch(() => ({}))) as { manifestKey?: unknown; error?: string; fatal?: boolean };
-			if (res.status === 409) return { outcome: 'busy' };
-			if (!res.ok || typeof body.manifestKey !== 'string' || !body.manifestKey.startsWith(msg.out)) throw Object.assign(new Error(body.error || `audio HTTP ${res.status}`), { fatal: !!body.fatal });
-			await reportCaptionAudio(this.env, msg.jobId, { ok: true, manifestKey: body.manifestKey });
-			result = { outcome: 'ready' };
+			for (;;) {
+				const res = await this.containerFetch('http://container/audio', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ jobId: msg.jobId, videoId: msg.videoId, input: 'http://source.internal/src', prefix: msg.out, fromChunk, chunks: CAPTION_AUDIO_WINDOW_CHUNKS, ...(durationSeconds ? { durationSeconds } : {}) }),
+				});
+				const body = (await res.json().catch(() => ({}))) as { manifestKey?: unknown; last?: unknown; nextChunk?: unknown; durationSeconds?: unknown; error?: string; fatal?: boolean };
+				if (res.status === 409) return { outcome: 'busy' };
+				const step = captionAudioStep(body, fromChunk, msg.out);
+				if (!res.ok || !step) throw Object.assign(new Error(body.error || `audio HTTP ${res.status}`), { fatal: !!body.fatal });
+				if (step.last) {
+					await reportCaptionAudio(this.env, msg.jobId, { ok: true, manifestKey: step.manifestKey });
+					result = { outcome: 'ready' };
+					break;
+				}
+				fromChunk = step.nextChunk;
+				durationSeconds = step.durationSeconds ?? durationSeconds;
+				if (Date.now() - t0 >= deliveryMs) {
+					result = { outcome: 'more', fromChunk, ...(durationSeconds ? { durationSeconds } : {}) };
+					break;
+				}
+			}
 		} catch (error) {
-			result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal };
+			const fatal = !!(error as { fatal?: boolean })?.fatal;
+			// Windows done in this delivery are kept: the job goes on from the one that failed, which then
+			// has its own retries. Without progress here it is a plain failure (the queue's retries count).
+			if (!fatal && fromChunk > (msg.fromChunk ?? 0)) {
+				log.warn('[Captions] Caption audio window failed after progress; sending the job on from it', { jobId: msg.jobId, fromChunk, error: errorText(error).slice(0, 300) });
+				result = { outcome: 'more', fromChunk, ...(durationSeconds ? { durationSeconds } : {}) };
+			} else {
+				result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal };
+			}
 			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
 		} finally {
 			await this.stop().catch(() => undefined);
