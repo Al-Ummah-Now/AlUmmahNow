@@ -79872,8 +79872,185 @@
             "description": "Why: manifest_4xx, manifest_5xx, network, cors, decode, unsupported, stall_timeout, other (anything else counts as other)",
             "name": "reason",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599,
+              "description": "HTTP status of the failed manifest request, when the player could read it"
+            },
+            "required": false,
+            "description": "HTTP status of the failed manifest request, when the player could read it",
+            "name": "status",
+            "in": "query"
           }
         ],
+        "responses": {
+          "200": {
+            "description": "The URL to play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "playUrl": {
+                      "type": "string"
+                    },
+                    "thumbnailUrl": {
+                      "type": "string"
+                    },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "bunny",
+                            "r2"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "source"
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "bunny",
+                              "r2"
+                            ]
+                          },
+                          "src": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "application/x-mpegURL"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "src",
+                          "type"
+                        ]
+                      },
+                      "description": "Remaining sources in the order to try"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "delivery",
+                    "sources"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Video not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Report a failed source, with its request and response, and get what to play next",
+        "description": "🔓 **Authentication Optional**: as GET /api/videos/{id}/playback, with the failed manifest request and the CDN's answer in the body. Signatures, cookies and client addresses are never stored.",
+        "operationId": "post_VideoPlaybackReport",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Video id"
+            },
+            "required": true,
+            "description": "Video id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "exclude": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "status": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 100,
+                    "maximum": 599
+                  },
+                  "capture": {
+                    "type": "object",
+                    "properties": {
+                      "at": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "request": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      },
+                      "response": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "exclude"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The URL to play",

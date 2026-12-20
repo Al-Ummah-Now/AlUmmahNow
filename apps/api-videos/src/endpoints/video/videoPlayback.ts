@@ -11,6 +11,25 @@ import { applyPlayback, choosePlayback, countFallback, logDecision, parseExclude
 import { countProviderFailure, reporterKey, reporterNetwork } from "../../lib/media/health";
 import { getSecret } from "../../lib/env-helpers";
 import { videoReadAccess } from '../../lib/videoReadAccess';
+import { playbackReporter, recordPlaybackFailure } from '../../lib/media/playback-failures';
+
+const PLAYBACK_RESPONSES = {
+	"200": {
+		description: "The URL to play",
+		content: {
+			"application/json": {
+				schema: z.object({
+					id: z.string(),
+					playUrl: z.string().optional(),
+					thumbnailUrl: z.string().optional(),
+					delivery: z.object({ source: z.enum(MEDIA_PROVIDER_IDS) }),
+					sources: z.array(z.object({ provider: z.enum(MEDIA_PROVIDER_IDS), src: z.string(), type: z.literal("application/x-mpegURL") })).describe("Remaining sources in the order to try"),
+				}),
+			},
+		},
+	},
+	"404": { description: "Video not found", content: { "application/json": { schema: ResponseError } } },
+};
 
 /**
  * GET /api/videos/:id/playback?exclude=<provider>[,<provider>…]&reason=<code>
@@ -33,32 +52,67 @@ export class VideoPlayback extends OptionalAuthRoute {
 			query: z.object({
 				exclude: z.string().max(64).describe(`Providers that failed, comma separated, the latest last (${MEDIA_PROVIDER_IDS.join(", ")})`),
 				reason: z.string().max(32).optional().describe(`Why: ${PLAYBACK_FALLBACK_REASONS.join(", ")} (anything else counts as other)`),
+				status: z.coerce.number().int().min(100).max(599).optional().describe("HTTP status of the failed manifest request, when the player could read it"),
 			}),
 		},
-		responses: {
-			"200": {
-				description: "The URL to play",
-				content: {
-					"application/json": {
-						schema: z.object({
-							id: z.string(),
-							playUrl: z.string().optional(),
-							thumbnailUrl: z.string().optional(),
-							delivery: z.object({ source: z.enum(MEDIA_PROVIDER_IDS) }),
-							sources: z.array(z.object({ provider: z.enum(MEDIA_PROVIDER_IDS), src: z.string(), type: z.literal("application/x-mpegURL") })).describe("Remaining sources in the order to try"),
-						}),
-					},
-				},
-			},
-			"404": { description: "Video not found", content: { "application/json": { schema: ResponseError } } },
-		},
+		responses: PLAYBACK_RESPONSES,
 	};
 
 	async handle(c: AppContext) {
 		const request = await this.getValidatedData<typeof this.schema>();
-		const { id } = request.params;
-		const reason = parseFallbackReason(request.query.reason);
-		const userId = this.getUserId(c);
+		return playbackFallback(c, this.getUserId(c), { id: request.params.id, exclude: request.query.exclude, reason: request.query.reason, status: request.query.status });
+	}
+}
+
+/**
+ * POST /api/videos/:id/playback: the same answer, with the failed request and the CDN's response
+ * (owner 2026-12-20: "always record the request and response"). The web sends it from its Server
+ * Action with the browser's user agent in X-AUN-Viewer-UA (lib/media/playback-failures.ts).
+ */
+export class VideoPlaybackReport extends OptionalAuthRoute {
+	schema = {
+		tags: ["Videos"],
+		summary: "Report a failed source, with its request and response, and get what to play next",
+		description:
+			"🔓 **Authentication Optional**: as GET /api/videos/{id}/playback, with the failed manifest request and the CDN's answer in the body. " +
+			"Signatures, cookies and client addresses are never stored.",
+		request: {
+			params: z.object({ id: Str({ description: "Video id" }) }),
+			body: {
+				content: {
+					"application/json": {
+						schema: z.object({
+							exclude: z.string().max(64),
+							reason: z.string().max(32).optional(),
+							status: z.number().int().min(100).max(599).nullable().optional(),
+							capture: z
+								.object({
+									at: z.string().max(40).optional(),
+									request: z.record(z.string(), z.unknown()).optional(),
+									response: z.record(z.string(), z.unknown()).optional(),
+								})
+								.optional(),
+						}),
+					},
+				},
+			},
+		},
+		responses: PLAYBACK_RESPONSES,
+	};
+
+	async handle(c: AppContext) {
+		const request = await this.getValidatedData<typeof this.schema>();
+		const body = request.body;
+		// The whole capture is at most a few KB; anything bigger is dropped, the report still counts
+		const capture = body.capture && JSON.stringify(body.capture).length <= 16_384 ? body.capture : undefined;
+		return playbackFallback(c, this.getUserId(c), { id: request.params.id, exclude: body.exclude, reason: body.reason, status: body.status ?? undefined, capture });
+	}
+}
+
+async function playbackFallback(c: AppContext, userId: string | undefined | null, input: { id: string; exclude: string; reason?: string; status?: number; capture?: unknown }) {
+		const { id } = input;
+		const reason = parseFallbackReason(input.reason);
+		const request = { query: { exclude: input.exclude } };
 
 		const notFound = () => c.json({ success: false, error: "Object not found" }, 404);
 		const repository = new R2Repository<z.infer<typeof BusinessVideo>>(c.env.videos);
@@ -85,9 +139,26 @@ export class VideoPlayback extends OptionalAuthRoute {
 				logger.warn("[playback] rate limiter unavailable", { error });
 			}
 		}
+		// A health signal only when the provider really was offered for this video
+		const plausible = choice.decision.ready.includes(failed);
+		// Every report of a source that was really offered is kept with who sent it and, when the
+		// player had it, the request and the CDN's answer; only real viewers flag the admin
+		if (count && plausible) {
+			const record = recordPlaybackFailure(c.env as never, {
+				videoId: id,
+				provider: failed,
+				reason,
+				status: input.status ?? null,
+				capture: input.capture,
+				reporter: playbackReporter(c.req.raw.headers, !!userId, (c.req.raw as { cf?: Record<string, unknown> }).cf as never),
+			});
+			try {
+				c.executionCtx.waitUntil(record);
+			} catch {
+				await record;
+			}
+		}
 		if (count) {
-			// A health signal only when the provider really was offered for this video
-			const plausible = choice.decision.ready.includes(failed);
 			const write = Promise.all([
 				countFallback(c.env as never, { day: new Date().toISOString().slice(0, 10), requested: failed, actual: choice.source, reason, column: "server_fallbacks" }),
 				plausible
@@ -109,5 +180,4 @@ export class VideoPlayback extends OptionalAuthRoute {
 		// Nothing left to try: no playUrl (the player shows its error)
 		if (!choice.sources.length) return { id: view.id, delivery: { source: choice.source }, sources: [] };
 		return { id: view.id, playUrl: view.playUrl, thumbnailUrl: view.thumbnailUrl, delivery: { source: choice.source }, sources: view.sources };
-	}
 }
