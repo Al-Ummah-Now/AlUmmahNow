@@ -515,6 +515,8 @@ export const BULK_EDIT_EN: BulkEditTranslations = {
   reasons: {
     not_found: 'Video not found',
     forbidden: 'You can’t edit this video',
+    changed_since: 'Already has a title or description in this language',
+    text_changed: 'Changed since you opened this',
     scheduled: 'Visibility follows its schedule',
     too_many_tags: 'Too many tags',
     title_empty: 'Title would be empty',
@@ -617,6 +619,8 @@ export const BULK_EDIT_AR: BulkEditTranslations = {
   reasons: {
     not_found: 'المرئي غير موجود',
     forbidden: 'لا يمكنك تعديل هذا المرئي',
+    changed_since: 'له عنوان أو وصف بهذه اللغة بالفعل',
+    text_changed: 'تغيّر بعد أن فتحت هذه النافذة',
     scheduled: 'ظهوره يتبع جدوله',
     too_many_tags: 'الوسوم أكثر من المسموح',
     title_empty: 'سيصبح العنوان فارغًا',

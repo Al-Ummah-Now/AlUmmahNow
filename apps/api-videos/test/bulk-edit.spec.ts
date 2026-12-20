@@ -269,6 +269,52 @@ describe('English and Arabic in one request', () => {
 	});
 });
 
+describe('Swap English and Arabic (typed into the wrong field)', () => {
+	const send = (w: ReturnType<typeof world>, perVideo: Record<string, unknown>, operationId = 'op-swap-001') =>
+		patch(w, 'owner', { ids: Object.keys(perVideo), operationId, perVideo }).then((r) => r.json()) as Promise<any>;
+
+	it('moves both texts, or the only one, and one undo puts them back', async () => {
+		const both = { title: 'درس في الصبر', titleLocalized: { en: 'درس في الصبر', ar: 'On patience' }, description: 'وصف', descriptionLocalized: { en: 'وصف', ar: 'Text' } };
+		const w = world({
+			both: videoFixture({ id: 'both', ...both }),
+			one: videoFixture({ id: 'one', title: 'الصلاة' }),
+			arabic: videoFixture({ id: 'arabic', title: 'Prayer', titleLocalized: { ar: 'Prayer' } }),
+		});
+		const res = await send(w, {
+			both: { title: { en: 'On patience', ar: 'درس في الصبر' }, description: { en: 'Text', ar: 'وصف' }, swap: { title: true, description: true } },
+			one: { title: { en: '', ar: 'الصلاة' }, swap: { title: true } },
+			arabic: { title: { en: 'Prayer', ar: '' }, swap: { title: true } },
+		});
+		assert.deepEqual(res.summary, { total: 3, succeeded: 3, failed: 0 });
+		assert.equal(w.videos.read('both').title, 'On patience');
+		assert.deepEqual(w.videos.read('both').titleLocalized, { en: 'On patience', ar: 'درس في الصبر' });
+		assert.deepEqual(w.videos.read('both').descriptionLocalized, { en: 'Text', ar: 'وصف' });
+		// The other field is left empty; the title every list falls back to is never empty
+		assert.deepEqual(w.videos.read('one').titleLocalized, { ar: 'الصلاة' });
+		assert.equal(w.videos.read('one').title, 'الصلاة');
+		assert.deepEqual(w.videos.read('arabic').titleLocalized, { en: 'Prayer' });
+
+		await undo(w, 'owner', { operationId: 'op-swap-001', ids: ['both', 'one', 'arabic'] });
+		assert.deepEqual(w.videos.read('both').titleLocalized, both.titleLocalized);
+		assert.equal(w.videos.read('both').description, 'وصف');
+		assert.equal(w.videos.read('one').titleLocalized, undefined);
+		assert.deepEqual(w.videos.read('arabic').titleLocalized, { ar: 'Prayer' });
+	});
+
+	it('refuses texts that are not the two the video has now: nothing is lost', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'Fixed meanwhile', titleLocalized: { en: 'Fixed meanwhile', ar: 'الصلاة' } }) });
+		const res = await send(w, { a: { title: { en: '', ar: 'الصلاة' }, swap: { title: true } } });
+		assert.equal(res.results[0].code, 'text_changed');
+		assert.equal(w.videos.read('a').title, 'Fixed meanwhile');
+	});
+
+	it('an empty title is still refused without a swap', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'الصلاة' }) });
+		const res = await send(w, { a: { title: { en: '', ar: 'الصلاة' } } });
+		assert.equal(res.results[0].code, 'title_empty');
+	});
+});
+
 describe('POST /api/videos/bulk/undo', () => {
 	it('restores the previous values, keeps newer edits, and is a no-op when repeated', async () => {
 		const w = world({

@@ -11,7 +11,8 @@
 
 import React, { useRef } from 'react';
 import { useLanguage } from '@/hooks/useLanguage';
-import type { LanguageRule, RenameMode, RenameState } from '@/lib/bulk-edit/form';
+import { withTitleMode, type LanguageRule, type RenameMode, type RenameState } from '@/lib/bulk-edit/form';
+import { bulkTranslateText } from '@/lib/bulk-translate-text';
 import type { TitleLanguage } from '@al-ummah/shared-types';
 import { BilingualPair } from './BilingualPair';
 
@@ -32,18 +33,24 @@ const TOKENS = [
 const radioLabel = 'inline-flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]';
 const radioInput = 'h-4 w-4 accent-[var(--fanous-color-primary)]';
 
+/** A typed pattern to translate: more than tokens and digits */
+const hasWords = (rule: LanguageRule) => rule.mode === 'pattern' && /\p{L}/u.test(rule.pattern.replace(/\{[^{}]*\}/g, ''));
+
 interface RenameFieldsProps {
   value: RenameState;
   onChange: (next: RenameState) => void;
   /** Tokens that mean nothing here (e.g. no file names for old videos) */
   hideTokens?: string[];
   idPrefix?: string;
+  /** Each video's title from its own other language, for existing videos: the translation's controls per column, and the swap */
+  perVideo?: { translate?: Record<TitleLanguage, React.ReactNode>; swapHint: string };
 }
 
-export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'rename' }: RenameFieldsProps) {
+export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'rename', perVideo }: RenameFieldsProps) {
   const { t, lang } = useLanguage();
   const r = t.bulkEdit.rename;
   const b = t.bulkEdit;
+  const tt = bulkTranslateText(lang);
   const patternRefs = useRef<Partial<Record<TitleLanguage, HTMLInputElement | null>>>({});
   const set = <K extends keyof RenameState>(key: K, v: RenameState[K]) => onChange({ ...value, [key]: v });
   const setRule = (language: TitleLanguage, patch: Partial<LanguageRule>) =>
@@ -62,6 +69,8 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
   };
 
   const toggleLanguage = (language: TitleLanguage, on: boolean) => {
+    // A swap is of both: without one of them the other starts over
+    if (!on && value.rules[language].mode === 'swap') return onChange(withTitleMode(value, language === 'en' ? 'ar' : 'en', 'pattern'));
     const languages = on ? Array.from(new Set([...value.languages, language])) : value.languages.filter((l) => l !== language);
     set('languages', (['en', 'ar'] as TitleLanguage[]).filter((l) => languages.includes(l)));
   };
@@ -72,6 +81,8 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
     { mode: 'affix', label: r.modeAffix },
     { mode: 'case', label: r.modeCase },
     { mode: 'remove-extension', label: r.modeRemoveExtension },
+    ...(perVideo?.translate ? [{ mode: 'translate' as const, label: tt.modeTranslate }] : []),
+    ...(perVideo ? [{ mode: 'swap' as const, label: tt.modeSwap.title }] : []),
   ];
   const usesNumbers = value.languages.some((l) => value.rules[l].mode === 'pattern' && value.rules[l].pattern.includes('{n}'));
   const arabicNumbered = value.languages.includes('ar') && value.rules.ar.mode === 'pattern' && value.rules.ar.pattern.includes('{n}');
@@ -87,9 +98,9 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
           <legend className={labelClass}>{r.modeLabel}</legend>
           <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2" role="radiogroup">
             {modes.map((m) => (
-              <label key={m.mode} className={`${radioLabel}${m.mode === 'remove-extension' ? ' sm:col-span-2' : ''}`}>
+              <label key={m.mode} className={`${radioLabel}${m.mode === 'remove-extension' || m.mode === 'translate' || m.mode === 'swap' ? ' sm:col-span-2' : ''}`}>
                 <input type="radio" name={`${idPrefix}-mode-${language}`} value={m.mode} checked={rule.mode === m.mode}
-                  onChange={() => setRule(language, { mode: m.mode })} className={radioInput} data-testid={tid(`mode-${m.mode}`)} />
+                  onChange={() => onChange(withTitleMode(value, language, m.mode))} className={radioInput} data-testid={tid(`mode-${m.mode}`)} />
                 {m.label}
               </label>
             ))}
@@ -168,6 +179,9 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
           </fieldset>
         )}
 
+        {rule.mode === 'translate' && perVideo?.translate?.[language]}
+        {rule.mode === 'swap' && perVideo && <p className={hintClass} data-testid={tid('swap-hint')}>{tt.swapHint} {perVideo.swapHint}</p>}
+
         {rule.mode === 'remove-extension' && (
           <p className={hintClass} data-testid={tid('remove-extension-hint')}>
             {(() => {
@@ -201,13 +215,14 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
         onTick={toggleLanguage}
         tickTestId={(language) => `rename-lang-${language}`}
         textOf={(language) => (value.rules[language].mode === 'pattern' ? value.rules[language].pattern : '')}
+        translates={perVideo ? (language) => value.rules[language].mode === 'pattern' && hasWords(value.rules[language === 'en' ? 'ar' : 'en']) : undefined}
         onTranslated={(language, text) => setRule(language, { mode: 'pattern', pattern: text })}
         idPrefix={`${idPrefix}-pair`}
         testId="rename-pair"
       >
         {(language) => column(language)}
       </BilingualPair>
-      <p className={hintClass}>{r.languagesHint}</p>
+      {!value.languages.some((l) => value.rules[l].mode === 'translate' || value.rules[l].mode === 'swap') && <p className={hintClass}>{r.languagesHint}</p>}
 
       {usesNumbers && (
         <fieldset data-testid="rename-numbering">

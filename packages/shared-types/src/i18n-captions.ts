@@ -251,8 +251,7 @@ export interface CaptionsTranslations {
     replaceBody: string;
     replace: string;
     keep: string;
-    /** {time} */
-    fairUse: string;
+    /** The site's budget is spent: a plain "not now", never the cap */
     budget: string;
     failed: string;
     quranKept: string;
@@ -518,8 +517,7 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     replaceBody: 'The {language} field already has text. Replace it with the translation?',
     replace: 'Replace',
     keep: 'Keep mine',
-    fairUse: "You’ve used today’s translations. More at {time}.",
-    budget: 'Translations are used up for today. Try again tomorrow.',
+    budget: 'Couldn’t translate right now. Try again later.',
     failed: "Couldn’t translate. Try again.",
     quranKept: 'Quran in {…} was kept as written.',
   },
@@ -774,8 +772,7 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     replaceBody: 'في حقل {language} نص بالفعل. هل تستبدله بالترجمة؟',
     replace: 'استبدال',
     keep: 'الإبقاء على نصي',
-    fairUse: 'استنفدت ترجمات اليوم. تتجدد في {time}.',
-    budget: 'نفدت الترجمات لهذا اليوم. حاول غدًا.',
+    budget: 'تعذّرت الترجمة الآن. حاول لاحقًا.',
     failed: 'تعذّرت الترجمة. حاول مرة أخرى.',
     quranKept: 'بقي القرآن بين {…} كما كُتب.',
   },
