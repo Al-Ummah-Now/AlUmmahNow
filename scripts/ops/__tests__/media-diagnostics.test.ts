@@ -134,3 +134,11 @@ test('fallbacks: a record is read for its library hints only (hosts and schemes,
 	assert.match(BUNNY_ONLY_SQL, /^SELECT v\.id, v\.upload_status FROM /);
 	assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i.test(BUNNY_ONLY_SQL));
 });
+
+test('fallbacks: history reads are SELECTs of daily aggregates', async () => {
+	const { FALLBACK_HISTORY_SQL } = await import('../media-diagnostics.ts');
+	for (const sql of Object.values(FALLBACK_HISTORY_SQL)) {
+		assert.match(sql, /^SELECT /);
+		assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i.test(sql));
+	}
+});

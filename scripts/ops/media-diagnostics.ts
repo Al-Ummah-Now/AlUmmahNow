@@ -631,6 +631,12 @@ export function libraryHintFacts(v: any, hosts: { primary: string; legacy: strin
 	};
 }
 
+/** Fallback and QoE history (daily aggregates, no ids): when the Bunny 4xx started, and whether any Bunny session played */
+export const FALLBACK_HISTORY_SQL = {
+	fallbacksDaily: `SELECT day, requested, actual, reason, server_fallbacks, qoe_sessions FROM playback_fallback_daily WHERE day >= date('now', '-60 days') ORDER BY day, requested, reason`,
+	bunnyQoeDaily: `SELECT day, device, country, sessions, started, errors, fallbacks, watch_ms FROM playback_qoe_daily WHERE provider = 'bunny' AND day >= date('now', '-60 days') ORDER BY day`,
+} as const;
+
 const BUNNY_HOSTS = { primary: 'vz-25839d05-80d.b-cdn.net', legacy: 'vz-215a1ffd-a5a.b-cdn.net' };
 
 async function bunnyOnlyHints(env: EnvName, failedIds: Set<string>): Promise<void> {
@@ -737,6 +743,15 @@ async function fallbacksReport(env: EnvName, names: Names, since: Date, until: D
 		p(`- ${new Date(line.timestamp ?? 0).toISOString()} ${videoId} ${String(src.reason ?? '')} ready=${JSON.stringify(src.ready ?? [])} ${JSON.stringify(facts)}`);
 	}
 	await bunnyOnlyHints(env, new Set([...perVideo.keys()]));
+	for (const [name, sql] of Object.entries(FALLBACK_HISTORY_SQL)) {
+		const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql });
+		p(`## ${name}`);
+		if (!r.ok) {
+			p(`- not readable: ${errs(r)}`);
+			continue;
+		}
+		for (const row of r.body?.result?.[0]?.results ?? []) p(`- ${JSON.stringify(row)}`);
+	}
 	// The zone's HTTP analytics of the same requests: user agent (as a family word), country, AS, bot category
 	await fallbackRequestsByClient(since, until);
 	const videos = [...perVideo.values()];
