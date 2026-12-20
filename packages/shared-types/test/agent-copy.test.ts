@@ -7,7 +7,7 @@ test('agent copy is bilingual, with the same placeholders and the Arabic rules',
     const names = (s: string) => [...s.matchAll(/\{([a-zA-Z]+)(?:\}|, plural,)/g)].map((m) => m[1]).sort().join();
     assert.equal(names(entry.ar), names(entry.en), key);
     // The plural select's own keywords are not text people read
-    const ar = entry.ar.replace(/\{[a-zA-Z]+, plural,/g, '').replace(/\b(?:one|two|few|many|other) \{/g, '').replace(/\{[a-zA-Z]+\}/g, '');
+    const ar = entry.ar.split(/\{[a-zA-Z]+(?:\}|, plural,)|\b(?:one|two|few|many|other) \{/).join('');
     assert.ok(!/[A-Za-z0-9,"]/.test(ar), `${key}: Latin letter, ASCII digit, Latin comma or straight quote in Arabic`);
     assert.ok(!/فيديو/.test(ar), `${key}: «فيديو» instead of «مرئي»`);
     assert.ok(!/['"]/.test(entry.en), `${key}: straight quote in English`);
