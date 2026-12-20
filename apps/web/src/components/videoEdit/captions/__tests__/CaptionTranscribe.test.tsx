@@ -211,7 +211,7 @@ describe('CaptionDraftsPanel: Transcribe', () => {
     expect(screen.getByTestId('caption-transcribe-action')).toBeDisabled();
   });
 
-  it('shows the running step, explains waiting for capacity, and polls until the draft is ready', async () => {
+  it('a job waiting for the site budget reads like any queued job (no cap, reason or reset), and polls until the draft is ready', async () => {
     jest.useFakeTimers();
     setup({ jobs: [job({ status: 'waiting_budget', progress: null })] });
     render(<CaptionDraftsPanel videoId="v1" />);
@@ -219,8 +219,9 @@ describe('CaptionDraftsPanel: Transcribe', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByTestId('caption-job')).toHaveTextContent('Arabic: Waiting');
-    expect(screen.getByText(/capacity is used up/)).toBeInTheDocument();
+    expect(screen.getByTestId('caption-job')).toHaveTextContent('Arabic: Waiting to start');
+    // People are never told about the site's caption budget (owner 2026-12-20)
+    expect(document.body.textContent).not.toMatch(/capacity|budget|used up|tomorrow|today|limit/i);
     expect(screen.queryByTestId('caption-transcribe-action')).toBeNull();
     listCaptionJobs.mockResolvedValue({ ok: true, data: { jobs: [job({ status: 'ready', minutesCharged: 17 })] } });
     listCaptionDrafts.mockResolvedValue({ ok: true, data: { drafts: [arDraft], claims: [], transcriptAvailable: false } });

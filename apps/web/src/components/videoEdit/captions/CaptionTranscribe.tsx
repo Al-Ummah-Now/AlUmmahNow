@@ -242,7 +242,6 @@ export default function CaptionTranscribe({ videoId, spokenLanguage, jobs, minut
                     {t.cancel}
                   </button>
                 </div>
-                {job.status === 'waiting_budget' && <p className="text-xs text-muted-foreground">{t.waitingBudgetHint}</p>}
               </li>
             ),
           )}

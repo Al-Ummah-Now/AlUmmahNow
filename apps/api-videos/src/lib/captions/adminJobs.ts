@@ -10,8 +10,12 @@
 import {
 	ADMIN_CAPTION_JOBS_PAGE_MAX,
 	CAPTION_JOB_STATUSES,
+	CAPTION_JOB_ORIGINS,
 	CAPTION_JOB_TERMINAL,
+	captionJobOriginSql,
 	type AdminCaptionJob,
+	type AdminCaptionWaitingGroup,
+	type CaptionJobOrigin,
 	type AdminCaptionJobFilter,
 	type AdminCaptionJobsPage,
 	type CaptionJobStatus,
@@ -94,6 +98,29 @@ async function activeDuplicateGroups(env: CaptionJobsEnv): Promise<Array<{ video
 	return rows.results ?? [];
 }
 
+/**
+ * Jobs waiting for the caption budget by kind and who started them (the summary's split: a person's
+ * transcription next to a bulk backlog of imported translations). Reads only waiting rows (status index).
+ */
+export async function waitingCaptionJobsByKind(env: CaptionJobsEnv): Promise<AdminCaptionWaitingGroup[]> {
+	const rows = await db(env)
+		.prepare(
+			`SELECT kind, ${captionJobOriginSql('caption_jobs')} AS origin, COUNT(*) AS n FROM caption_jobs
+			 WHERE status = 'waiting_budget' GROUP BY 1, 2`,
+		)
+		.all<{ kind: string; origin: string; n: number }>();
+	const rank = (o: CaptionJobOrigin) => CAPTION_JOB_ORIGINS.indexOf(o);
+	return (rows.results ?? [])
+		.map((r) => ({
+			kind: r.kind === 'translate' ? ('translate' as const) : ('transcribe' as const),
+			origin: (CAPTION_JOB_ORIGINS as readonly string[]).includes(r.origin) ? (r.origin as CaptionJobOrigin) : 'person',
+			count: Number(r.n),
+		}))
+		.filter((g) => g.count > 0)
+		// A person's jobs first (they go first in the queue), then transcription before translation
+		.sort((a, b) => rank(a.origin) - rank(b.origin) || (a.kind === b.kind ? 0 : a.kind === 'transcribe' ? -1 : 1));
+}
+
 export async function listAdminCaptionJobs(
 	env: CaptionJobsEnv,
 	query: { filter: AdminCaptionJobFilter; limit?: number; cursor?: string | null },
@@ -102,7 +129,7 @@ export async function listAdminCaptionJobs(
 	const limit = Math.min(ADMIN_CAPTION_JOBS_PAGE_MAX, Math.max(1, Math.floor(query.limit ?? 50)));
 	const statuses = statusesFor(query.filter);
 	const after = decodeCursor(query.cursor);
-	const [page, counts, groups, settings] = await Promise.all([
+	const [page, counts, groups, settings, waitingByKind] = await Promise.all([
 		db(env)
 			.prepare(
 				`SELECT * FROM caption_jobs WHERE status IN (${placeholders(statuses.length)})
@@ -117,6 +144,7 @@ export async function listAdminCaptionJobs(
 			.all<{ status: CaptionJobStatus; n: number }>(),
 		activeDuplicateGroups(env),
 		readCaptionSettings(env),
+		waitingCaptionJobsByKind(env),
 	]);
 	const rows = page.results ?? [];
 	const more = rows.length > limit;
@@ -137,6 +165,7 @@ export async function listAdminCaptionJobs(
 		monthlyBudgetUsd: settings.monthlyBudgetUsd,
 		dailyShare: settings.budgetDailyShare,
 		resetsAt: settings.budgetDailyShare === null ? nextUtcMonth(now) : nextUtcMidnight(now),
+		waitingByKind,
 	};
 }
 
