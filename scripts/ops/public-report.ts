@@ -134,7 +134,7 @@ export interface MediaData {
 
 /** The status mode's lists, by name: nothing else is printed */
 /** Fallback count keys: fixed words only (client class, UA family word, reason code, join, video tallies) */
-const FALLBACK_KEY = /^(?:client:(?:viewer|bot|unknown)|family:[a-z-]{1,20}|reason:[a-z_:0-9]{1,32}|joined:(?:yes|no)|videos(?::(?:viewer-any|bot-only|unknown-any))?)$/;
+const FALLBACK_KEY = /^(?:(?:zone:)?client:(?:viewer|bot|unknown)|(?:zone:)?family:[a-z-]{1,20}|reason:[a-z_:0-9]{1,32}|joined:(?:yes|no)|videos(?::(?:viewer-any|bot-only|unknown-any))?)$/;
 const STATUS_LISTS = ['counts', 'errors', 'r2FailedShownOtherwise', 'jobsStuck', 'noJob', 'uploadFailedShownOtherwise', 'active', 'failed', 'processingDayOld'];
 
 /** The captions mode's lists, by name: row counts only */
