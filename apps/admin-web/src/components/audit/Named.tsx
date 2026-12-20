@@ -14,6 +14,8 @@ import { CellRich } from '@/components/list/Cell';
 import type { ItemView, PersonView } from './audit-model';
 
 const nameLink = 'inline-block min-h-6 text-link hover:underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded';
+/** A link in a sentence's words: it breaks like them (WCAG 2.5.8 exempts a link inline in text) */
+const sentenceLink = nameLink.replace('inline-block min-h-6', 'inline');
 
 export function PersonName({ person, showEmail = true, showId = false, copy = false, testId }: { person: PersonView; showEmail?: boolean; showId?: boolean; copy?: boolean; testId?: string }) {
   // An unknown user's id already has its own Copy (CopyId)
@@ -32,10 +34,12 @@ export function PersonName({ person, showEmail = true, showId = false, copy = fa
       </Tip>
     );
   }
+  // The name alone flows with a sentence's words ("Started by Amina Yusuf in a bulk run")
+  const alone = !person.unknown && !(showEmail && person.email) && !showId;
   return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0" data-testid={testId} data-user-id={person.id}>
+    <span className={alone ? 'min-w-0' : 'inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0'} data-testid={testId} data-user-id={person.id}>
       {person.href ? (
-        <TipLink href={person.href} className={`${nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} tip={person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
+        <TipLink href={person.href} className={`${alone ? sentenceLink : nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} tip={person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
           {person.labelIsEmail ? <EmailText email={person.label} /> : person.label}
         </TipLink>
       ) : person.labelIsEmail ? (

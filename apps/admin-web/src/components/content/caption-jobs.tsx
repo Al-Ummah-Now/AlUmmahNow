@@ -280,12 +280,12 @@ export function CaptionJobsTable({ jobs, names, resetsAt, canManage }: { jobs: A
           <thead {...stackTable.rowgroup} className="border-b border-border">
             <tr {...stackTable.row}>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colVideo')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} md:w-36`} scope="col">{t('captionJobs.colJob')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-44`} scope="col">{t('captionJobs.colJob')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-40`} scope="col">{t('captionJobs.colStatus')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colAttempts')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colCost')}</th>
               <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} md:w-32`} scope="col">{t('captionJobs.colTimes')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-36`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
             </tr>
           </thead>
           <tbody {...stackTable.rowgroup}>
