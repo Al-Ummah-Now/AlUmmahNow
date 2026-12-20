@@ -123,8 +123,8 @@
 --   apps/api-videos/migrations/search/0169_service_credentials.sql
 --   apps/api-videos/migrations/search/0170_service_credentials_play_integrity.sql
 --   apps/api-videos/migrations/search/0171_bulk_transcribe.sql
---   apps/api-videos/migrations/search/0171_caption_jobs_origin.sql
---   apps/api-videos/migrations/search/0172_caption_budget_resumes.sql
+--   apps/api-videos/migrations/search/0172_caption_jobs_origin.sql
+--   apps/api-videos/migrations/search/0173_caption_budget_resumes.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;

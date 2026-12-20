@@ -64,7 +64,7 @@ function setup() {
   SEARCH_DB.raw.exec(
     "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT)",
   );
-  SEARCH_DB.raw.exec(readFileSync(join(__dirname, '../../../api-videos/migrations/search/0172_caption_budget_resumes.sql'), 'utf8'));
+  SEARCH_DB.raw.exec(readFileSync(join(__dirname, '../../../api-videos/migrations/search/0173_caption_budget_resumes.sql'), 'utf8'));
   SEARCH_DB.raw.exec('CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)');
   SEARCH_DB.raw.prepare("INSERT INTO caption_settings (path, value, updated_at) VALUES ('monthlyBudgetUsd', ?, 'now'), ('budgetDailyShare', '30', 'now')").run(String(DAILY_USD * 30));
   const REPORTS_DB = createSqliteD1(REPORTS_MIGRATIONS_DIR);

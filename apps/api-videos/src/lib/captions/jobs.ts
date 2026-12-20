@@ -399,7 +399,7 @@ export interface JobRow {
 	attempts: number;
 	/** USD the job's model calls cost so far (search migration 0146) */
 	cost_usd?: number | null;
-	/** Who started it (search migration 0171); NULL on older rows (captionJobOriginOf) */
+	/** Who started it (search migration 0172); NULL on older rows (captionJobOriginOf) */
 	origin?: string | null;
 	created_at: string;
 	updated_at: string;
