@@ -9,12 +9,14 @@ import {
   formatRenameNumber as formatNumber,
   formatTokenDate,
   previewRename,
+  removeFileExtension,
   renamedTitles,
   tidyEmptyTokens,
   renameSummary,
   replaceText,
   staggeredTimes,
   stripExtension,
+  TITLE_FILE_EXTENSIONS,
   VIDEO_TITLE_MAX,
   type RenameSubject,
 } from '@al-ummah/shared-types';
@@ -262,5 +264,89 @@ describe('empty source values', () => {
     // Plain objects: a Next server action refuses null-prototype ones
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect(Object.getPrototypeOf(out['constructor'])).toBe(Object.prototype);
+  });
+});
+
+describe('remove file extension', () => {
+  it('removes every known video and audio extension, case-insensitively', () => {
+    const expected = [
+      'mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', '3gp',
+      'mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'wma',
+    ];
+    for (const ext of expected) {
+      expect(TITLE_FILE_EXTENSIONS).toContain(ext);
+      expect(removeFileExtension(`Lesson 3.${ext}`)).toBe('Lesson 3');
+      expect(removeFileExtension(`Lesson 3.${ext.toUpperCase()}`)).toBe('Lesson 3');
+      expect(removeFileExtension(`درس ٣.${ext}`)).toBe('درس ٣');
+    }
+    expect(removeFileExtension('Lesson 3.MkV')).toBe('Lesson 3');
+  });
+
+  it('strips optional spaces around the extension and repeated known extensions', () => {
+    expect(removeFileExtension('Lesson 3.mp4   ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4  ')).toBe('Lesson 3');
+    expect(removeFileExtension('درس ٣ .mkv ')).toBe('درس ٣');
+    expect(removeFileExtension('Lesson 3.mp4.mp4')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3.mkv.MP4 ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4 .mkv ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3.final.mp4')).toBe('Lesson 3.final');
+    expect(removeFileExtension('Vol. 2.mp4')).toBe('Vol. 2');
+    expect(removeFileExtension('1.5.mkv')).toBe('1.5');
+    expect(removeFileExtension('ج. ١.MP4')).toBe('ج. ١');
+  });
+
+  it('never touches dots inside text, unknown suffixes, or extension-only strings', () => {
+    const untouched = [
+      'Vol. 2',
+      '1.5',
+      'ج. ١',
+      'Dr. Ahmad',
+      'Lesson 3.',
+      'Lesson 3.xyz',
+      'Lesson 3.txt',
+      'Lesson 3.mp4.xyz',
+      'Lesson 3.mp4 (HD)',
+      'Lesson 3 mp4',
+      'Lesson 3.mp40',
+      '.mp4',
+      '  .mp4  ',
+      '.mp4.mp4',
+      '',
+      'الْفِقْهُ  ',
+    ];
+    for (const title of untouched) {
+      expect(removeFileExtension(title)).toBe(title);
+    }
+  });
+
+  it('runs per language independently in previewRename, counts changes, skips empty titles, and flags duplicates', () => {
+    const subjects: RenameSubject[] = [
+      { id: '1', title: { en: 'Lesson 3.mp4', ar: 'درس ٣.mkv' } },
+      { id: '2', title: { en: 'Vol. 2', ar: 'ج. ١' } },
+      { id: '3', title: { en: 'Lesson 3.MOV', ar: '' } },
+      { id: '4', title: { en: 'Clip.mp4.mp4 ', ar: 'مقطع.xyz' } },
+    ];
+    const rows = previewRename(subjects, {
+      rule: { kind: 'remove-extension' },
+      languages: ['en', 'ar'],
+    });
+    const cell = (id: string, lang: 'en' | 'ar') => rows.find((r) => r.id === id && r.language === lang)!;
+
+    expect(cell('1', 'en')).toMatchObject({ before: 'Lesson 3.mp4', after: 'Lesson 3', changed: true, problems: ['duplicate'] });
+    expect(cell('1', 'ar')).toMatchObject({ before: 'درس ٣.mkv', after: 'درس ٣', changed: true, problems: [] });
+    expect(cell('2', 'en')).toMatchObject({ before: 'Vol. 2', after: 'Vol. 2', changed: false, problems: [] });
+    expect(cell('2', 'ar')).toMatchObject({ before: 'ج. ١', after: 'ج. ١', changed: false, problems: [] });
+    expect(cell('3', 'en')).toMatchObject({ before: 'Lesson 3.MOV', after: 'Lesson 3', changed: true, problems: ['duplicate'] });
+    expect(cell('3', 'ar')).toMatchObject({ before: '', after: '', changed: false, skipped: 'no_title', problems: [] });
+    expect(cell('4', 'en')).toMatchObject({ before: 'Clip.mp4.mp4 ', after: 'Clip', changed: true, problems: [] });
+    expect(cell('4', 'ar')).toMatchObject({ before: 'مقطع.xyz', after: 'مقطع.xyz', changed: false, problems: [] });
+
+    expect(renamedTitles(rows)).toEqual({
+      '1': { en: 'Lesson 3', ar: 'درس ٣' },
+      '3': { en: 'Lesson 3' },
+      '4': { en: 'Clip' },
+    });
+    expect(renameSummary(rows)).toEqual({ applies: 4, blocked: 0, duplicates: 2, unchanged: 3, excluded: 0, skipped: 1 });
   });
 });

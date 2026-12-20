@@ -53,7 +53,11 @@ export interface CaseRule {
   mode: CaseMode;
 }
 
-export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule;
+export interface RemoveExtensionRule {
+  kind: 'remove-extension';
+}
+
+export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule | RemoveExtensionRule;
 
 /** One video, or one queued file, to rename. */
 export interface RenameSubject {
@@ -127,6 +131,38 @@ export function toArabicIndicDigits(text: string): string {
 export function stripExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
   return dot > 0 ? filename.slice(0, dot) : filename;
+}
+
+/** Video and audio file extensions removed by the "Remove file extension" rule. */
+export const TITLE_FILE_EXTENSIONS = [
+  'mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', '3gp',
+  'mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'wma',
+] as const;
+
+const TITLE_FILE_EXTENSION_SET: ReadonlySet<string> = new Set(TITLE_FILE_EXTENSIONS);
+
+/**
+ * Removes trailing known video/audio file extensions (case-insensitive,
+ * including repeated known extensions like ".mp4.mp4") and optional spaces
+ * immediately around them. Leaves dots inside text ("Vol. 2", "1.5", "ج. ١"),
+ * unknown suffixes, and extension-only strings (".mp4") untouched.
+ */
+export function removeFileExtension(title: string): string {
+  let end = title.length;
+  while (end > 0) {
+    let extEnd = end;
+    while (extEnd > 0 && /\s/.test(title[extEnd - 1])) extEnd--;
+    const dot = title.lastIndexOf('.', extEnd - 1);
+    if (dot < 0) break;
+    const ext = title.slice(dot + 1, extEnd).toLowerCase();
+    if (!TITLE_FILE_EXTENSION_SET.has(ext)) break;
+    let beforeDot = dot;
+    while (beforeDot > 0 && /\s/.test(title[beforeDot - 1])) beforeDot--;
+    // Never turn an extension-only string (".mp4", ".mp4.mp4") into an empty title
+    if (beforeDot === 0) return title;
+    end = beforeDot;
+  }
+  return end === title.length ? title : title.slice(0, end);
 }
 
 /** {n} for the row at `index` among the included rows. */
@@ -214,7 +250,7 @@ function tokenValue(token: string, rule: PatternRule, subject: RenameSubject, la
 
 /** Whether a rule needs this language's current title to say anything. */
 export function needsTitle(rule: RenameRule): boolean {
-  return rule.kind === 'pattern' && rule.pattern.includes('{title}');
+  return (rule.kind === 'pattern' && rule.pattern.includes('{title}')) || rule.kind === 'remove-extension';
 }
 
 function escapeRegExp(text: string): string {
@@ -260,6 +296,8 @@ export function renameOne(subject: RenameSubject, language: TitleLanguage, rule:
       return `${rule.prefix ?? ''}${current}${rule.suffix ?? ''}`;
     case 'case':
       return changeCase(current, rule.mode, language);
+    case 'remove-extension':
+      return removeFileExtension(current);
     default:
       return current;
   }

@@ -31,6 +31,7 @@ import {
   highestNumber,
   missingOrderValues,
   orderReducer,
+  removeFileExtension,
   renameSummary,
   sortIds,
   VIDEO_TITLE_MAX,
@@ -59,6 +60,44 @@ interface RenamePreviewProps {
 }
 
 const dirOf = (lang: TitleLanguage) => (lang === 'ar' ? 'rtl' : 'ltr');
+
+/**
+ * Isolates trailing Latin file extensions (e.g. ".mkv", ".mp4.mp4", ".xyz")
+ * inside Arabic RTL lines so the dot stays on the left of the extension
+ * instead of flipping to the right under the Unicode bidi algorithm.
+ */
+function renderPreviewTitle(text: string, language: TitleLanguage): React.ReactNode {
+  if (language !== 'ar') return <bdi>{text}</bdi>;
+  const stripped = removeFileExtension(text);
+  if (stripped !== text) {
+    const tail = text.slice(stripped.length);
+    const extStart = tail.search(/\S/);
+    const extEnd = tail.trimEnd().length;
+    return (
+      <bdi>
+        {stripped}
+        {tail.slice(0, extStart)}
+        <bdi dir="ltr">{tail.slice(extStart, extEnd)}</bdi>
+        {tail.slice(extEnd)}
+      </bdi>
+    );
+  }
+  const trimmedEnd = text.trimEnd();
+  const dot = trimmedEnd.lastIndexOf('.');
+  if (dot > 0) {
+    const ext = trimmedEnd.slice(dot + 1);
+    if (/^[A-Za-z0-9]+$/.test(ext) && /[A-Za-z]/.test(ext)) {
+      return (
+        <bdi>
+          {trimmedEnd.slice(0, dot)}
+          <bdi dir="ltr">{trimmedEnd.slice(dot)}</bdi>
+          {text.slice(trimmedEnd.length)}
+        </bdi>
+      );
+    }
+  }
+  return <bdi>{text}</bdi>;
+}
 
 export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKeys, loadExistingTitles, testId = 'rename-preview' }: RenamePreviewProps) {
   const { t, lang, isRTL } = useLanguage();
@@ -307,14 +346,14 @@ function SortableRow({ id, index, total, rows, title, testId, fmt, Arrow, proble
         data-testid={`${testId}-include`}
       />
       {/* English and Arabic side by side (stacked on phones) */}
-      <div className={`min-w-0 grid gap-2 ${rows.length > 1 ? 'md:grid-cols-2' : ''}`}>
+      <div className={`min-w-0 grid gap-x-4 gap-y-2 ${rows.length > 1 ? 'md:grid-cols-2' : ''}`}>
         {rows.map((row) => {
           const blocked = row.problems.some((p) => p !== 'duplicate');
           return (
             <div key={row.language} className="grid grid-cols-1 gap-x-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" data-testid={`${testId}-cell`} data-language={row.language} data-problems={row.problems.join(' ')} data-skipped={row.skipped ?? ''}>
               <span className="text-xs text-[var(--fanous-color-text-secondary)] lg:col-span-3">{row.language === 'ar' ? r.langAr : r.langEn}</span>
               <span className="break-words text-sm text-[var(--fanous-color-text-secondary)]" dir={dirOf(row.language)} lang={row.language}>
-                <bdi>{row.before || r.emptyValue}</bdi>
+                {row.before ? renderPreviewTitle(row.before, row.language) : <bdi>{r.emptyValue}</bdi>}
               </span>
               <Arrow className="hidden h-4 w-4 self-center text-[var(--fanous-color-text-muted)] lg:block" aria-hidden="true" />
               <span
@@ -324,7 +363,10 @@ function SortableRow({ id, index, total, rows, title, testId, fmt, Arrow, proble
                 data-testid={`${testId}-after`}
                 data-language={row.language}
               >
-                <bdi>{row.excluded ? row.before || r.emptyValue : row.after || r.emptyValue}</bdi>
+                {(() => {
+                  const shownText = row.excluded ? row.before : row.after;
+                  return shownText ? renderPreviewTitle(shownText, row.language) : <bdi>{r.emptyValue}</bdi>;
+                })()}
               </span>
               <span className="flex flex-wrap gap-1 lg:col-span-3">
                 {row.excluded && <Badge>{r.excluded}</Badge>}
