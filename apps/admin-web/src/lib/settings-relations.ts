@@ -1113,6 +1113,25 @@ export function getRelatedSettings(id: SettingId): ResolvedSettingRelation[] {
   return result;
 }
 
+/**
+ * One card that holds several registered settings (Captions › Translation holds caption-translation
+ * and caption-deepl) shows one "Related settings" list, not one per setting: the relations of every
+ * id, each target once (the first id's kind wins), and none pointing at a setting of the same card.
+ */
+export function getRelatedSettingsFor(ids: readonly SettingId[]): ResolvedSettingRelation[] {
+  const own = new Set<SettingId>(ids);
+  const seen = new Set<SettingId>();
+  const result: ResolvedSettingRelation[] = [];
+  for (const id of ids) {
+    for (const relation of getRelatedSettings(id)) {
+      if (own.has(relation.target.id) || seen.has(relation.target.id)) continue;
+      seen.add(relation.target.id);
+      result.push(relation);
+    }
+  }
+  return result;
+}
+
 /** Look up a feature-row setting id by its FeatureKey (e.g. 'youtubeImport' → 'features-youtube-import'). */
 export function featureSettingId(featureKey: string): SettingId | null {
   for (const id of SETTING_IDS) {

@@ -22,6 +22,7 @@ import {
   canAccessSetting,
   featureSettingId,
   getRelatedSettings,
+  getRelatedSettingsFor,
   invertRelationKind,
   type SettingId,
 } from '../src/lib/settings-relations';
@@ -262,5 +263,27 @@ describe('i18n completeness and glossary compliance', () => {
     assert.doesNotMatch(arBlock, /فيديو/, 'relatedSettings Arabic strings must never contain فيديو');
     assert.deepEqual(Object.keys(en.relatedSettings.items).sort(), Object.keys(ar.relatedSettings.items).sort());
     assert.deepEqual(Object.keys(en.relatedSettings.kinds).sort(), Object.keys(ar.relatedSettings.kinds).sort());
+  });
+});
+
+describe('one related list for a card that holds several settings', () => {
+  it('joins the relations of every setting, each target once, never one of the card\'s own', () => {
+    const ids: SettingId[] = ['caption-translation', 'caption-deepl'];
+    const merged = getRelatedSettingsFor(ids);
+    const targets = merged.map((r) => r.target.id);
+    assert.equal(new Set(targets).size, targets.length, 'no target twice');
+    for (const id of ids) assert.ok(!targets.includes(id), `no link to ${id}, which is on the same card`);
+    for (const id of ids) {
+      for (const r of getRelatedSettings(id)) {
+        if (!ids.includes(r.target.id)) assert.ok(targets.includes(r.target.id), `${id} → ${r.target.id} is kept`);
+      }
+    }
+    // The first setting's kind wins for a target both relate to
+    const first = new Map(getRelatedSettings('caption-translation').map((r) => [r.target.id, r.kind]));
+    for (const r of merged) if (first.has(r.target.id)) assert.equal(r.kind, first.get(r.target.id));
+  });
+
+  it('with one id it is that setting\'s own list', () => {
+    assert.deepEqual(getRelatedSettingsFor(['caption-budget']), getRelatedSettings('caption-budget').filter((r) => r.target.id !== 'caption-budget'));
   });
 });

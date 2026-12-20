@@ -18,9 +18,9 @@ import {
   INLINE_DAILY_ITEMS_MAX,
   INLINE_MONTHLY_BUDGET_MAX_USD,
   dailyAllowanceUsd,
-  moneyFormat,
   parseDigits,
   type CaptionSettingPath,
+  type DeeplKeyView,
 } from '@al-ummah/shared-types';
 import { listQuranEditions, resetQuranEdition, saveCaptionSettings, setQuranEdition, type CaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -43,6 +43,7 @@ import { TabMark } from '@/components/TabMark';
 import { CAPTION_FORM_TABS, captionTabHref, changedTabs, errorTabToShow, parseDeeplLanguages, tabsWithProblems, type CaptionTab } from '@/app/(protected)/captions-settings/tabs';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { CompactCount, Money } from '@/components/ExactNumber';
 const checkbox = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const LANG = /^[a-z]{2,3}$/;
 const label = 'block text-sm font-medium text-fg';
@@ -188,8 +189,8 @@ function useSectionKit() {
   const { t, locale } = useLanguage();
   const ctx = useCaptionSettings();
   const ids = useId();
-  // Whole dollars as they are ($60); anything else with its cents ($31.40, not $31.4), up to `digits` places for prices
-  const usd = (value: number, digits = 2) => moneyFormat(locale, 'USD', { minimumFractionDigits: Number.isInteger(value) ? 0 : Math.min(2, digits), maximumFractionDigits: digits }).format(value);
+  // Every amount on these tabs is the shared Money: two decimals ($2.00, $1.27), the exact amount in its tooltip
+  const usd = (value: number) => <Money value={value} />;
   const n = (value: number) => formatNumber(value, locale);
   const src = (path: CaptionSettingPath, defaultValue?: React.ReactNode) => <SettingSource source={ctx.view.sources?.[path]} testId={`source-${path}`} defaultValue={defaultValue} />;
   const fieldError = (path: CaptionSettingPath) =>
@@ -292,7 +293,7 @@ function BudgetSection() {
         <div>
           <label className={label} htmlFor={`${ids}-budget-usd`}>{t('captionSettings.monthlyBudget')}</label>
           <NumberField decimal id={`${ids}-budget-usd`} min={0} max={CAPTION_MONTHLY_BUDGET_MAX_USD} step={1} className={`${fieldClass} mt-1 w-40`} value={form.monthlyBudgetUsd} onChange={(e) => setForm((f) => ({ ...f, monthlyBudgetUsd: Number(parseDigits(e.target.value)) }))} data-testid="caption-budget" />
-          {src('monthlyBudgetUsd', defaults ? t('captionSettings.amountPerMonth', { amount: usd(defaults.monthlyBudgetUsd, 0) }) : undefined)}
+          {src('monthlyBudgetUsd', defaults ? fillNodes(t('captionSettings.amountPerMonth'), { amount: usd(defaults.monthlyBudgetUsd) }) : undefined)}
           {fieldError('monthlyBudgetUsd')}
         </div>
         <div>
@@ -319,12 +320,12 @@ function BudgetSection() {
         </div>
         <div className="rounded border border-border p-3">
           <dt className="text-sm text-fg-muted">{t('captionSettings.spentToday')}</dt>
-          <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="caption-budget-today">{spend ? usd(spend.captions.todayUsd, 4) : '—'}</dd>
+          <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="caption-budget-today">{spend ? usd(spend.captions.todayUsd) : '—'}</dd>
         </div>
         <div className="rounded border border-border p-3">
           <dt className="text-sm text-fg-muted">{t('captionSettings.spentMonth')}</dt>
           <dd className="text-lg font-semibold text-fg tabular-nums" data-testid="caption-budget-month">
-            {spend ? t('captionSettings.ofBudget', { spent: usd(spend.captions.monthUsd, 2), budget: usd(view.settings.monthlyBudgetUsd, 0) }) : '—'}
+            {spend ? fillNodes(t('captionSettings.ofBudget'), { spent: usd(spend.captions.monthUsd), budget: usd(view.settings.monthlyBudgetUsd) }) : '—'}
           </dd>
         </div>
       </dl>
@@ -332,7 +333,10 @@ function BudgetSection() {
       <p className="mt-4 text-sm text-fg" data-testid="caption-budget-waiting" data-count={waiting?.total ?? 0}>
         {waiting && waiting.total > 0 ? (
           <>
-            {fillNodes(t('captionSettings.waitingSome', { count: waiting.total, translate: waiting.translate, transcribe: waiting.total - waiting.translate }), {
+            {fillNodes(t('captionSettings.waitingSome'), {
+              count: <CompactCount value={waiting.total} />,
+              transcribe: <CompactCount value={waiting.total - waiting.translate} beforeNoun />,
+              translate: <CompactCount value={waiting.translate} beforeNoun />,
               since: waiting.oldest ? <LocalTime value={waiting.oldest} withTime /> : '—',
             })}{' '}
             <Link href={waitingHref} className="text-accent underline underline-offset-2 hover:no-underline" data-testid="caption-budget-waiting-link">{t('captionSettings.waitingOpen')}</Link>
@@ -347,7 +351,7 @@ function BudgetSection() {
       <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder')}</p>
       {failed > 0 && (
         <p className="mt-3 text-sm text-fg" data-testid="caption-budget-failed" data-count={failed}>
-          {t('captionSettings.failedSome', { count: failed })}{' '}
+          {fillNodes(t('captionSettings.failedSome'), { count: <CompactCount value={failed} /> })}{' '}
           <Link href={failedHref} className="text-accent underline underline-offset-2 hover:no-underline" data-testid="caption-budget-failed-link">{t('captionSettings.failedOpen')}</Link>
         </p>
       )}
@@ -375,7 +379,7 @@ function TranscriptionSection() {
           </Select>
           <span className={hint} data-testid="transcription-model-price">
             <code dir="ltr" className="text-xs">{form.model}</code>
-            {asr ? ` · ${t('captionSettings.perAudioMinute', { price: usd(asr.usdPerAudioMinute, 6) })}` : ''}
+            {asr ? <>{' · '}{fillNodes(t('captionSettings.perAudioHour'), { price: usd(asr.usdPerAudioMinute * 60) })}</> : null}
           </span>
           {src('model')}
           {fieldError('model')}
@@ -437,6 +441,45 @@ function TranscriptionSection() {
   );
 }
 
+/**
+ * What DeepL costs with the key that is set, so the card never contradicts the key card below it
+ * (frame review 2026-12-20): a Free key (ending in ":fx") has a monthly character allowance and no
+ * per-character price; a Pro key is billed per character; a key bound in the environment has no
+ * known plan, so both are named. With no key the hint above already says so, and there is no line.
+ * The plan links to the key card, which has the key's details.
+ */
+export function deeplPlanOf(bound: boolean, key: DeeplKeyView | null | undefined): 'none' | 'free' | 'pro' | 'unknown' {
+  if (!bound && !key?.set) return 'none';
+  if (key?.set && !key.unreadable && key.plan) return key.plan;
+  return 'unknown';
+}
+
+function DeeplPlanLine({ bound }: { bound: boolean }) {
+  const { t, usd, view } = useSectionKit();
+  const key = view.deeplKey;
+  const plan = deeplPlanOf(bound, key);
+  if (plan === 'none') return null;
+  const link = (
+    <a href={`#${DEEPL_KEY_ANCHOR}`} className={`${linkClass} underline`} data-testid="translation-deepl-key-link">
+      {plan === 'unknown' ? t('captionSettings.deeplKey.title') : t(`captionSettings.deeplKey.plan.${plan}`)}
+    </a>
+  );
+  const allowance = plan === 'free' ? key?.test?.characterLimit ?? null : null;
+  const text =
+    plan === 'free'
+      ? allowance !== null
+        ? fillNodes(t('captionSettings.deeplPlanFree'), { link, allowance: <CompactCount value={allowance} beforeNoun /> })
+        : fillNodes(t('captionSettings.deeplPlanFreeNoLimit'), { link })
+      : plan === 'pro'
+        ? fillNodes(t('captionSettings.deeplPlanPro'), { link, price: usd(DEEPL_USD_PER_M_CHARS) })
+        : fillNodes(t('captionSettings.deeplPlanUnknown'), { link, price: usd(DEEPL_USD_PER_M_CHARS) });
+  return (
+    <p className="mt-2 text-sm text-fg" data-testid="translation-deepl-plan" data-plan={plan}>
+      {text}
+    </p>
+  );
+}
+
 function TranslationSection() {
   const { t, ids, usd, src, fieldError, form, setTranslation, features, canManage, busy, view, deeplLanguages, setDeeplLanguages } = useSectionKit();
   const autoCount = form.translation.languages.filter((l) => l.auto).length;
@@ -473,7 +516,7 @@ function TranslationSection() {
               </Select>
               <span className={hint} data-testid={`translation-${key}-price`}>
                 <code dir="ltr" className="text-xs">{form.translation[key]}</code>
-                {chosen ? ` · ${t('captionSettings.perMTokens', { input: usd(chosen.usdPerMInput), output: usd(chosen.usdPerMOutput) })}` : ''}
+                {chosen ? <>{' · '}{fillNodes(t('captionSettings.perMTokens'), { input: usd(chosen.usdPerMInput), output: usd(chosen.usdPerMOutput) })}</> : null}
               </span>
               {src(`translation.${key}`)}
               {fieldError(`translation.${key}`)}
@@ -486,7 +529,6 @@ function TranslationSection() {
           <input type="checkbox" className={checkbox} checked={form.translation.deepl} onChange={(e) => setTranslation({ deepl: e.target.checked })} aria-describedby={`${ids}-deepl-hint`} data-testid="translation-deepl" />
           <span>
             <span className="block text-fg">{t('captionSettings.deepl')}</span>
-            <span className="block text-sm text-fg" data-testid="translation-deepl-price">{t('captionSettings.deeplPrice', { price: usd(DEEPL_USD_PER_M_CHARS) })}</span>
             <span id={`${ids}-deepl-hint`} className="block text-sm text-fg-muted">
               {deeplBound
                 ? t('captionSettings.deeplHint')
@@ -500,19 +542,16 @@ function TranslationSection() {
             </span>
           </span>
         </label>
+        <DeeplPlanLine bound={deeplBound} />
         {src('translation.deepl')}
-        <p className="mt-2 text-sm text-fg" data-testid="translation-deepl-key" data-bound={String(deeplBound)}>
-          {t(deeplBound ? 'captionSettings.deeplKeyBound' : 'captionSettings.deeplKeyMissing')}
-          {view.deeplKeySource !== 'admin' && <SettingSource source={{ kind: 'environment', name: 'AI_KEY_DEEPL' }} />}
-        </p>
         <label className={`mt-3 ${label}`} htmlFor={`${ids}-deepl-langs`}>{t('captionSettings.deeplLanguages')}</label>
         <input id={`${ids}-deepl-langs`} className={`${fieldClass} mt-1 w-full sm:w-96`} dir="ltr" value={deeplLanguages} onChange={(e) => setDeeplLanguages(e.target.value)} placeholder="en, fr, de" aria-describedby={`${ids}-deepl-langs-hint`} data-testid="translation-deepl-languages" />
         <p id={`${ids}-deepl-langs-hint`} className="text-sm text-fg-muted mt-1">{t('captionSettings.deeplLanguagesHint')}</p>
         {src('translation.deeplLanguages')}
         {fieldError('translation.deeplLanguages')}
-        <RelatedSettings settingId="caption-deepl" compact className="mt-3" />
       </div>
-      <RelatedSettings settingId="caption-translation" className="mt-5 border-t border-border pt-4" />
+      {/* One list for the card: its DeepL part's relations join the translation ones, each once */}
+      <RelatedSettings settingId="caption-translation" alsoFor={['caption-deepl']} className="mt-5 border-t border-border pt-4" />
     </HelpCard>
 
   );
@@ -538,13 +577,13 @@ function TitlesSection() {
           <label className={label} htmlFor={`${ids}-inline-budget`}>{t('captionSettings.inlineBudget')}</label>
           <NumberField decimal id={`${ids}-inline-budget`} min={0} max={INLINE_MONTHLY_BUDGET_MAX_USD} step={1} className={`${fieldClass} mt-1 w-40`} value={form.inline.monthlyBudgetUsd} onChange={(e) => setInline({ monthlyBudgetUsd: Number(parseDigits(e.target.value)) })} data-testid="inline-budget" />
           <span className={hint} data-testid="inline-budget-stats">
-            {t('captionSettings.inlineSpend', {
+            {fillNodes(t('captionSettings.inlineSpend'), {
               allowance: usd(inlineAllowance),
-              today: spend ? usd(spend.inline.todayUsd, 4) : '—',
-              month: spend ? usd(spend.inline.monthUsd, 2) : '—',
+              today: spend ? usd(spend.inline.todayUsd) : '—',
+              month: spend ? usd(spend.inline.monthUsd) : '—',
             })}
           </span>
-          {src('inline.monthlyBudgetUsd', defaults ? t('captionSettings.amountPerMonth', { amount: usd(defaults.inline.monthlyBudgetUsd, 0) }) : undefined)}
+          {src('inline.monthlyBudgetUsd', defaults ? fillNodes(t('captionSettings.amountPerMonth'), { amount: usd(defaults.inline.monthlyBudgetUsd) }) : undefined)}
           {fieldError('inline.monthlyBudgetUsd')}
         </div>
       </div>

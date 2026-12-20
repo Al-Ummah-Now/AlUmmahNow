@@ -110,7 +110,12 @@ test.describe('DeepL key (super admin)', () => {
     await expect(page.getByTestId('deepl-key-plan')).toHaveText('DeepL API Free');
     const result = page.getByTestId('deepl-key-test-result');
     await expect(result).toHaveAttribute('data-ok', 'true');
-    await expect(result).toContainText('DeepL accepts the key. 1,234 of 500,000 characters used this billing period.');
+    await expect(result).toContainText('DeepL accepts the key.');
+    // Character counts are compact from 1,000 on ("1.2K of 500K"), the exact count in each one's tooltip
+    await expect(page.getByTestId('deepl-key-used')).toHaveText('1.2K');
+    await expect(page.getByTestId('deepl-key-used')).toHaveAttribute('data-exact', '1234');
+    await expect(page.getByTestId('deepl-key-limit')).toHaveText('500K');
+    await expect(page.getByTestId('deepl-key-limit')).toHaveAttribute('data-exact', '500000');
     await expect(page.getByTestId('deepl-key-set-by')).toContainText('set it on');
     // With a key the hint is the usual one, and the key is nowhere in what the browser received
     await expect(page.getByTestId('deepl-no-key-link')).toHaveCount(0);
@@ -122,6 +127,11 @@ test.describe('DeepL key (super admin)', () => {
     expect(JSON.stringify((await adminApi('/api/content/captions/settings', { token: superToken() })).body)).not.toContain(FREE_KEY);
 
     await page.reload();
+    // The Translation card's DeepL line follows the key: a Free key has an allowance, never a price
+    const plan = page.getByTestId('translation-deepl-plan');
+    await expect(plan).toHaveAttribute('data-plan', 'free');
+    await expect(plan).toHaveText('Key: DeepL API Free, 500K characters a month at no charge.');
+    await expect(page.getByTestId('translation-deepl-key')).toHaveCount(0);
     await page.getByTestId('deepl-key-test').click();
     await expect(page.getByTestId('deepl-key-feedback-ok')).toHaveText('Tested.');
     await expect(page.getByTestId('deepl-key-test-result')).toHaveAttribute('data-code', 'ok');

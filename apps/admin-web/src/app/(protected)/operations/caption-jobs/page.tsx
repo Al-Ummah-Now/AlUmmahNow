@@ -1,5 +1,5 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
-import { formatNumber } from '@/i18n/translate';
+import { CompactCount } from '@/components/ExactNumber';
 import { ADMIN_CAPTION_JOB_FILTERS, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
@@ -67,7 +67,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
             label: t(`captionJobs.filters.${f}`),
             href: `/operations/caption-jobs?filter=${f}`,
             current: f === filter,
-            extra: count ? <span className="tabular-nums" data-testid={`caption-jobs-count-${f}`}>{formatNumber(count, locale)}</span> : undefined,
+            extra: count ? <CompactCount value={count} inControl className="tabular-nums" testId={`caption-jobs-count-${f}`} /> : undefined,
             extraKey: String(count ?? ''),
           };
         })}
