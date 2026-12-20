@@ -122,6 +122,8 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'POST', '/api/videos/:videoId/captions/translations', 'captionsTranslate'),
   r('api-videos', 'POST', '/api/translate', 'inlineTranslate'),
   r('api-videos', 'GET', '/api/translate/usage', 'inlineTranslate'),
+  // Reading and stopping a run work while it is off; starting one is refused
+  r('api-videos', 'POST', '/api/videos/bulk/translate', 'inlineTranslate', 'handler'),
   r('api-videos', 'PUT', '/api/channels/:channelId/translation-settings', 'viewerTranslatedTitles'),
   r('api-videos', 'GET', '/api/videos/:videoId/translated-metadata', 'viewerTranslatedTitles', 'handler'),
   r('api-videos', 'GET', '/api/quran/translations', 'quranEditions'),
@@ -228,6 +230,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/jobs', key: 'captionsTranscribe' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/translations', key: 'captionsTranslate' },
   { app: 'api-videos', prefix: '/api/translate', key: 'inlineTranslate' },
+  { app: 'api-videos', prefix: '/api/videos/bulk/translate', key: 'inlineTranslate' },
   { app: 'api-videos', prefix: '/api/quran/translations', key: 'quranEditions' },
   { app: 'api-videos', prefix: '/api/channels/:channelId/quran-translations', key: 'quranEditions' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/subtitles/:language/download', key: 'viewerCaptionDownload' },
