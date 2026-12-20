@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { bunnyProbe, untilEncoded } from './encode';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { skipUntilStudioDeployed, studioOwner } from './studio';
+import { skipUntilStudioDeployed, studioAction, studioOwner } from './studio';
 import { apiFetch } from './web-session';
 import { target } from './targets';
 
@@ -78,7 +78,7 @@ test.describe('Release: Studio draft path', () => {
 
       // Schedule it
       await row().getByRole('checkbox').check();
-      await page.getByTestId('studio-bulk-bar').getByRole('button', { name: 'Schedule' }).click();
+      await studioAction(page, 'studio-bulk-schedule');
       const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
       const local = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
       await page.getByLabel('Publish the first video at').fill(local);

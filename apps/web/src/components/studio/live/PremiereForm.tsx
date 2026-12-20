@@ -73,7 +73,7 @@ export function PremiereForm({ locale, channelId, offers }: { locale: string; ch
       {video && (
         <div className="grid gap-1">
           <label htmlFor={`${id}-title`} className="text-sm font-medium text-foreground">{t.studio.live.form.title}</label>
-          <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} dir="auto" data-testid="studio-premiere-title" />
+          <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" data-testid="studio-premiere-title" />
         </div>
       )}
       <StartFields value={start} onChange={setStart} required />

@@ -69,12 +69,12 @@ export function localizeParams(params: Record<string, string | number> | undefin
 /** Free text quoted into a line (a post or comment excerpt): it carries its own punctuation */
 const EXCERPT_KEY = /excerpt|snippet|preview/i;
 
-/** Excerpt params wrapped in First Strong Isolate … Pop Directional Isolate; names, words and numbers stay as they are. */
+/** Excerpt params, and any text shortened with an ellipsis, wrapped in First Strong Isolate … Pop Directional Isolate; names, words and numbers stay as they are. */
 export function isolateParams(params?: Record<string, string | number>): Record<string, string | number> | undefined {
   if (!params) return params;
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(params)) {
-    out[key] = typeof value === 'string' && value !== '' && EXCERPT_KEY.test(key) ? `\u2068${value}\u2069` : value;
+    out[key] = typeof value === 'string' && value !== '' && (EXCERPT_KEY.test(key) || value.endsWith('…')) ? `\u2068${value}\u2069` : value;
   }
   return out;
 }

@@ -81,7 +81,7 @@ export function SpotlightSection({ channelId, trailer, returning }: SpotlightPro
         </HeroThumb>
         <div className="home-hero-b">
           <span className="home-hero-tag">{kind === 'trailer' ? r.trailer : r.forSubscribers}</span>
-          <h2 dir="auto">{glueDashes(title)}</h2>
+          <h2 dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{glueDashes(title)}</h2>
           {description && (
             <p className="spotlight-desc" dir="auto">
               {description}

@@ -4,7 +4,7 @@
  * (Recently deleted: restore, or queue for permanent deletion).
  */
 import { expect, test } from '@playwright/test';
-import { pickStudioStatus, skipUntilStudioDeployed, studioDraftRecord, studioOwner } from './studio';
+import { pickStudioStatus, skipUntilStudioDeployed, studioAction, studioDraftRecord, studioOwner } from './studio';
 import { apiFetch } from './web-session';
 import { target } from './targets';
 import { fetchRetry } from './net';
@@ -61,7 +61,7 @@ test.describe('Release: Studio is the creator home', () => {
     const row = page.getByTestId('studio-video-row').filter({ hasText: title });
     await expect(row).toHaveCount(1, { timeout: 30000 });
     await row.getByTestId('studio-video-select').check();
-    await page.getByTestId('studio-bulk-delete').click();
+    await studioAction(page, 'studio-bulk-delete');
     // The in-app dialog, never a browser prompt; it says the delete can be undone for 30 days
     await expect(page.getByTestId('studio-confirm-delete')).toContainText('30 days');
     await page.getByTestId('studio-confirm-delete-confirm').click();

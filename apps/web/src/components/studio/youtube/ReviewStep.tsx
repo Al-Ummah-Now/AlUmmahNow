@@ -72,7 +72,7 @@ export const ReviewStep = forwardRef<HTMLHeadingElement, Props>(function ReviewS
                     <li key={item.id} className="yt-row yt-review-row" data-testid="yt-review-row" data-item-id={item.id}>
                       <Thumb item={item} className="hidden w-24 sm:block" />
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-sm font-medium text-foreground"><bdi>{item.title}</bdi></p>
+                        <p dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-foreground">{item.title}</p>
                         <label htmlFor={selectId} className="sr-only">{fill(text.chooseFile, { title: item.title })}</label>
                         <select
                           id={selectId}

@@ -13,6 +13,7 @@ import { cardOgImages, channelCardVersion, SITE_CARD_PATH, videoCardUrl } from '
 import { LARGE_CARD, ogLocale, SITE_OTHER_META, TWITTER_SITE } from '@/lib/seo/site-share-image';
 import { watchFallbackDescription } from '@/lib/seo/structured-data';
 import type { siteWatchCanonical } from '@/lib/seo/site-link';
+import { shortVideoTitle } from '@al-ummah/shared-types';
 import { metaDescription } from '@/lib/seo/description';
 
 const PLAYER_WIDTH = 1280;
@@ -84,7 +85,7 @@ function watchCardImage(video: EmbedVideo, origin: string): string {
 export function buildWatchMetadata(video: EmbedVideo | null, locale: string, origin: string, onSite: ReturnType<typeof siteWatchCanonical> = null): Metadata {
   if (!video) return {};
   const lang = locale === 'ar' ? 'ar' : 'en';
-  const title = video.titleLocalized?.[lang] || video.title;
+  const title = shortVideoTitle(video.titleLocalized?.[lang] || video.title);
   const rawDescription = video.descriptionLocalized?.[lang] || video.description || '';
   // A video without a description gets one naming it and its channel, never the site's default text
   const description = metaDescription(rawDescription || watchFallbackDescription(lang, title, video.channelName));
@@ -135,7 +136,7 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
 export function buildXPlayerMetadata(video: EmbedVideo | null, locale: string, origin: string): Metadata {
   if (!video) return {};
   const lang = locale === 'ar' ? 'ar' : 'en';
-  const title = video.titleLocalized?.[lang] || video.title;
+  const title = shortVideoTitle(video.titleLocalized?.[lang] || video.title);
   const rawDescription = video.descriptionLocalized?.[lang] || video.description || '';
   const description = metaDescription(rawDescription || watchFallbackDescription(lang, title, video.channelName));
   // autoplay=1: X loads the iframe when the viewer taps the card, and the video starts at once, muted

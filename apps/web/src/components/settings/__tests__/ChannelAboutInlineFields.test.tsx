@@ -66,6 +66,18 @@ describe('ChannelAboutInlineFields', () => {
     expect(screen.getAllByRole('button', { name: 'Done' }).at(-1)).toBeDisabled();
   });
 
+  it('a link title over the cap says so, and is not cut', () => {
+    render(<Harness initial={base} />);
+    fireEvent.click(screen.getByTestId('channel-add-link'));
+    const title = screen.getByRole('textbox', { name: /Link title 2/ });
+    expect(title).not.toHaveAttribute('maxlength');
+    fireEvent.change(title, { target: { value: 'x'.repeat(61) } });
+    fireEvent.change(screen.getByRole('textbox', { name: /URL .* 2/ }), { target: { value: 'https://noor.example/' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('A link title can have up to 60 characters.');
+    fireEvent.change(title, { target: { value: 'x'.repeat(60) } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('removes a link, and drops an untouched new row when closed', () => {
     const onValue = jest.fn();
     render(<Harness initial={base} onValue={onValue} />);

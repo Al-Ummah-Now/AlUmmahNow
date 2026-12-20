@@ -18,7 +18,7 @@
 
 export const POST_SCHEMA_VERSION = 2 as const;
 /** Bumped when postSummary's output changes shape or content (the CMS re-summarises older refs). */
-export const POST_SCHEMA_REVISION = 2 as const;
+export const POST_SCHEMA_REVISION = 3 as const;
 
 /** Every post kind, everywhere. `gif` is kept and `link` added (SS14, the spec's recommendation). */
 export const POST_KINDS = ['text', 'image', 'poll', 'quiz', 'video', 'gif', 'link', 'article', 'cards'] as const;
@@ -30,7 +30,8 @@ export type SlidePosition = (typeof SLIDE_POSITIONS)[number];
 
 export const POST_LIMITS = {
   text: 5000,
-  title: 200,
+  /** POST_TITLE_MAX (text-limits.ts), written out because this file has no imports; a test keeps them equal. */
+  title: 1000,
   excerpt: 300,
   /** An article's markdown body. */
   articleBody: 100_000,
@@ -41,7 +42,7 @@ export const POST_LIMITS = {
   slideBody: 400,
   alt: 300,
   images: 10,
-  linkTitle: 200,
+  linkTitle: 1000,
   linkDescription: 300,
   linkSiteName: 80,
   url: 2048,
@@ -195,7 +196,8 @@ const fail: Fail = (error, field) => {
 function text(v: unknown, max: number, field: string, required: boolean, multiline = false): string {
   const s = cleanText(v, multiline);
   if (!s && required) fail('required', field);
-  if (s.length > max) fail('too_long', field);
+  // Counted in code points, so an emoji is one character
+  if (s.length > max && [...s].length > max) fail('too_long', field);
   return s;
 }
 
@@ -419,9 +421,14 @@ export function postLocale(p: PostLike): PostLocale {
   return guessLocale([p.title, p.content, p.poll?.question, p.quiz?.question, p.link?.title].filter(Boolean).join(' '));
 }
 
-/** A title for lists and www (never empty when the post has any text; '' otherwise). */
+/**
+ * A title for lists and www (never empty when the post has any text; '' otherwise): the title its
+ * creator gave it, whole, else a short excerpt of its own words.
+ */
 export function postTitle(p: PostLike): string {
-  const candidates = [p.article?.title, p.title, p.poll?.question, p.quiz?.question, p.link?.title, firstLine(p.content), p.images?.[0]?.caption, p.link?.url];
+  const own = [p.article?.title, p.title, p.link?.title].map(plainText).find(Boolean);
+  if (own) return own;
+  const candidates = [p.poll?.question, p.quiz?.question, firstLine(p.content), p.images?.[0]?.caption, p.link?.url];
   for (const c of candidates) {
     const s = plainText(c);
     if (s) return cut(s, 120);

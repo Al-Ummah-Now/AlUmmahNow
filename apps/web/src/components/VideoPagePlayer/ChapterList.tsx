@@ -332,8 +332,8 @@ export function ChapterList({
 
                     {/* Title */}
                     <div className="flex-1 min-w-0">
-                      <p
-                        className={`
+                      <p dir="auto"
+                        className={`own-dir 
                           text-sm
                           md:text-base
                           line-clamp-2

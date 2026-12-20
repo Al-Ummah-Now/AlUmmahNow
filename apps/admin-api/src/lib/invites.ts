@@ -18,7 +18,7 @@ import { logger } from './logger';
 import { resolveEmailCopy } from './email-templates';
 import type { D1Database } from './types';
 import { AuthApiError, AuthModerationClient, audit, cronSyncDue, isPermanentAuthError } from './authModeration';
-import { containsPattern, shortLinkOriginFor, shortLinkUrl, type AdminVideoDetail } from '@al-ummah/shared-types';
+import { containsPattern, shortLinkOriginFor, shortLinkUrl, shortVideoTitle, type AdminVideoDetail } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 
 export type InviteDelivery = 'sending' | 'sent' | 'failed';
@@ -724,7 +724,7 @@ export async function resolveInviteVideo(env: VideosClientEnv & { VIDEOS_WEB_URL
   const short = shortLinkOriginFor(base);
   return {
     id: video.id,
-    title: video.title.trim().slice(0, 200),
+    title: shortVideoTitle(video.title),
     channel: video.channelName?.trim() || null,
     imageUrl: `${base}/og/v/${path}.jpg`,
     // The short link (owner, 2026-11-16: alummahnow.link/v/<id>, ?lang=ar for Arabic invites); hosts without one link the watch page

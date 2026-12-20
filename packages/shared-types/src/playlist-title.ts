@@ -22,20 +22,19 @@ export function localizedPlaylistText(
 }
 
 /**
- * Cleans a per-language map for storage: only 'en' and 'ar', values trimmed
- * and cut to `max` characters, empty values dropped. Undefined when nothing
- * is left (an empty map is not stored).
+ * Cleans a per-language map for storage: only 'en' and 'ar', values trimmed,
+ * empty values dropped. Undefined when nothing is left (an empty map is not
+ * stored). Never cuts: a text over its cap is refused (text-limits.ts).
  */
 export function normalizePlaylistLocalized(
   map: Record<string, unknown> | null | undefined,
-  max: number,
 ): Partial<Record<PlaylistLanguage, string>> | undefined {
   if (!map || typeof map !== 'object') return undefined;
   const out: Partial<Record<PlaylistLanguage, string>> = {};
   for (const lang of PLAYLIST_LANGUAGES) {
     const value = map[lang];
     if (typeof value !== 'string') continue;
-    const text = value.trim().slice(0, max).trim();
+    const text = value.trim();
     if (text) out[lang] = text;
   }
   return Object.keys(out).length ? out : undefined;

@@ -14,7 +14,7 @@ import { hasBoth, hasLanguages, samePair, userTextEdit, userTextErrors, userText
 import type { VideoFailure } from '@al-ummah/shared-types';
 import { VideoActionsSlot } from '../extensions';
 import { ThumbnailCropDialog, loadImageFile } from '@/components/content/ThumbnailCropDialog';
-import { shapesMatch, type ThumbnailCropSize } from '@al-ummah/shared-types';
+import { apiErrorMessage, shapesMatch, VIDEO_TITLE_TOO_LONG, videoTitleTooLong, type ThumbnailCropSize } from '@al-ummah/shared-types';
 import { FileButton } from '@/components/FileButton';
 import { Tip } from '@/components/help/Tip';
 
@@ -44,7 +44,7 @@ type EditDraft = { title?: TextDraft; description?: TextDraft; isPublic?: boolea
 
 /** Edit, thumbnail, move, publishing, reprocess, media repair and delete for one video; each only for roles that may. */
 export function VideoActions({ video, permissions, failure = null }: Props) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const router = useRouter();
   const ids = useId();
   const { run, busy, error, message } = useContentAction();
@@ -131,6 +131,10 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 const missing = userTextErrors(initialTitle, title, true);
                 if (missing.includes('en')) nextErrors.titleEn = t('localized.required', { lang: t('localized.langEnglish') });
                 if (missing.includes('ar')) nextErrors.titleAr = t('localized.required', { lang: t('localized.langArabic') });
+                // Never cut while typing or pasting: said here, and refused by the API with the same words
+                const tooLong = apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, locale === 'ar' ? 'ar' : 'en');
+                if (videoTitleTooLong(title.en)) nextErrors.titleEn = tooLong;
+                if (videoTitleTooLong(title.ar)) nextErrors.titleAr = tooLong;
               }
               if (descChanged) {
                 const missing = userTextErrors(initialDescription, description, false);
@@ -172,7 +176,6 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 setFieldErrors((prev) => ({ ...prev, titleEn: undefined, titleAr: undefined }));
               }}
               errors={{ en: fieldErrors.titleEn, ar: fieldErrors.titleAr }}
-              maxLength={200}
               required={hasBoth(initialTitle)}
               help={hasBoth(initialTitle) ? undefined : t('localized.oneIsEnough')}
               disabled={editBusy}

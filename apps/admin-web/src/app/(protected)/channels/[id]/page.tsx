@@ -1,8 +1,12 @@
 import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
 import { getChannel, getChannelDesign, getChannelLabelHistory, getChannelMoveOffers, getContentPermissions, type ChannelLabelEvent } from '@/lib/api/content';
-import type { ChannelDesignAdminView } from '@al-ummah/shared-types';
+import type { BulkTranscribeRun, ChannelDesignAdminView } from '@al-ummah/shared-types';
 import { ChannelDesignCard } from './ChannelDesignCard';
+import { TranscribeMissingCard } from './TranscribeMissingCard';
+import { getTranscribeRun } from '@/lib/api/transcribe-missing';
+import { getAdminSession } from '@/lib/auth';
+import { isSuperAdmin } from '@/lib/roles';
 import type { AdminChannelMoveOffer } from '@al-ummah/shared-types';
 import type { AdminContentPermission, ChannelDetailView } from '@/lib/api/content-types';
 import { AdminApiError } from '@/lib/api/errors';
@@ -31,6 +35,8 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
   let labelHistory: ChannelLabelEvent[] = [];
   let moveOffers: AdminChannelMoveOffer[] | null = [];
   let design: ChannelDesignAdminView | null = null;
+  /** null: no card (not a super admin, a deleted channel, or transcription is off) */
+  let transcribe: { run: BulkTranscribeRun | null | undefined } | null = null;
   try {
     [channel, permissions] = await Promise.all([getChannel(id), getContentPermissions()]);
     // The label history is extra: a failure leaves it out, never the page
@@ -43,6 +49,12 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
       logger.warn('[channels] Channel design not loaded', { id, error: e instanceof Error ? e.message : String(e) });
       return null;
     });
+    if (!channel.isDeleted && isSuperAdmin((await getAdminSession())?.user.role)) {
+      transcribe = await getTranscribeRun(id).then(({ off, run }) => (off ? null : { run }), (e: unknown) => {
+        logger.warn('[channels] Transcription run not loaded', { id, error: e instanceof Error ? e.message : String(e) });
+        return { run: undefined };
+      });
+    }
     // So is the owner's open offer: its card says so when it can't be read
     if (permissions.includes('channels:transfer') && !channel.isDeleted) {
       moveOffers = await getChannelMoveOffers(id).catch((e: unknown) => {
@@ -184,6 +196,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
             moveOffers={moveOffers}
           />
           {!ch.isDeleted && <ChannelDesignCard channelId={ch.id} view={design} canReset={permissions.includes('channels:manage')} />}
+          {transcribe && <TranscribeMissingCard channelId={ch.id} run={transcribe.run} />}
         </div>
 
         <div className="space-y-6">

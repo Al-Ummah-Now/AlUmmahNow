@@ -27,6 +27,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { videoTitleText } from '../lib/videoTitle';
 import { IMPORT_SOURCE_NETWORKS, IMPORT_SOURCE_SCHEDULES, TAKEOUT_FILE_STATES, TAKEOUT_MAX_FILES_PER_REQUEST, type SourceItemState, type TakeoutFileState } from '@al-ummah/shared-types';
 import { getJob, retryJob } from '../lib/admin/jobs';
 import { loadChannelRecord } from '../lib/channelAccess';
@@ -164,7 +165,7 @@ const TakeoutFiles = z.object({
 				name: z.string().trim().min(1).max(300).refine((n) => !/[\\/\u0000-\u001f\u007f]/.test(n) && n !== '.' && n !== '..', 'a file name, without folders or control characters'),
 				size: z.number().int().positive().max(1024 ** 4),
 				videoId: z.string().max(20).nullable().optional(),
-				title: z.string().max(500).nullable().optional(),
+				title: videoTitleText().nullable().optional(),
 				durationMs: z.number().int().nonnegative().max(1000 * 3600 * 48).nullable().optional(),
 				mimeType: z.string().max(100).regex(/^video\/[\w.+-]+$/).nullable().optional(),
 			}),

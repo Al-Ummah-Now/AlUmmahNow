@@ -1,12 +1,11 @@
 import { logger } from '@/lib/logger-client';
 
-import { formatNumber } from '@al-ummah/shared-types';
 import React, { useState, useEffect } from 'react';
 import { Plus, X, MoveUp, MoveDown, Save, AlertCircle } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { v4 as uuidv4 } from 'uuid';
 import type { Chapter } from '@/lib/api/chapters';
-import { formatClock } from '@al-ummah/shared-types';
+import { apiErrorMessage, CHAPTER_TITLE_MAX, formatClock, longerThan, TITLE_TOO_LONG } from '@al-ummah/shared-types';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 interface ChapterEditorProps {
@@ -73,6 +72,8 @@ export default function ChapterEditor({
 
   const [timestampInputs, setTimestampInputs] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // A title over the cap is refused here as in the API, never cut
+  const [titleErrors, setTitleErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
 
@@ -270,8 +271,16 @@ export default function ChapterEditor({
       }
     });
 
+    const newTitleErrors: Record<string, string> = {};
+    chapters.forEach((chapter) => {
+      if ([chapter.title, chapter.titleLocalized?.en, chapter.titleLocalized?.ar].some((title) => longerThan(title, CHAPTER_TITLE_MAX))) {
+        newTitleErrors[chapter.id] = apiErrorMessage(TITLE_TOO_LONG, 400, lang === 'ar' ? 'ar' : 'en');
+      }
+    });
+
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    setTitleErrors(newTitleErrors);
+    return Object.keys(newErrors).length === 0 && Object.keys(newTitleErrors).length === 0;
   };
 
   const handleSave = async () => {
@@ -372,14 +381,18 @@ export default function ChapterEditor({
                     data-testid="chapter-title"
                     type="text"
                     value={chapter.title}
+                    dir={chapter.title ? 'auto' : undefined}
                     onChange={(e) => updateChapterTitle(chapter.id, e.target.value)}
                     placeholder={t.video.chapterTitle}
-                    maxLength={200}
+                    aria-invalid={Boolean(titleErrors[chapter.id])}
+                    aria-describedby={titleErrors[chapter.id] ? `chapter-title-error-${chapter.id}` : undefined}
                     className="w-full px-3 py-2 text-sm border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
                   />
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    {formatNumber(lang, chapter.title.length)}/{formatNumber(lang, 200)} {t.channel.charactersRemaining}
-                  </p>
+                  {titleErrors[chapter.id] && (
+                    <p id={`chapter-title-error-${chapter.id}`} role="alert" className="text-xs text-red-600 dark:text-red-400 mt-1" data-testid="chapter-title-error">
+                      {titleErrors[chapter.id]}
+                    </p>
+                  )}
                 </div>
 
                 {/* Actions */}

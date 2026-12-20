@@ -19,6 +19,7 @@ import { apiError } from '../../lib/api-error';
 import { uploadIdentity } from '../../lib/channelAccess';
 import { featureOff } from '../../lib/features/off';
 import { logger } from '../../lib/logger';
+import { videoTitleMap, videoTitleText } from '../../lib/videoTitle';
 import { ResponseError } from '../../lib/types';
 import { agentOf } from '../../lib/agents/gate';
 import { resolveAgentCallerAccess } from '../../lib/agents/access';
@@ -31,12 +32,12 @@ import { defaultUploadVisibility } from '../../lib/agents/upload-defaults';
 export const PullBodySchema = z
 	.object({
 		url: z.string().min(9).max(PULL_MAX_URL_LENGTH).describe('A direct HTTPS link to the video file (MP4, MOV, M4V, WebM, MKV, AVI, WMV or FLV)'),
-		title: z.string().min(1).max(100).describe('Video title'),
+		title: z.string().min(1).pipe(videoTitleText()).describe('Video title'),
 		description: z.string().max(5000).optional(),
 		visibility: z.enum(VIDEO_VISIBILITIES).optional().describe('public | unlisted | private; left out, the channel’s upload default'),
 		isDraft: z.boolean().optional(),
 		tags: z.string().max(500).optional().describe('Comma-separated tags'),
-		titleLocalized: z.record(z.string(), z.string()).optional(),
+		titleLocalized: videoTitleMap().optional(),
 		descriptionLocalized: z.record(z.string(), z.string()).optional(),
 		category: z.string().regex(CATEGORY_SLUG_PATTERN).optional(),
 		format: z.enum(['short', 'video', 'auto']).optional(),

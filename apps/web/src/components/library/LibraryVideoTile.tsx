@@ -63,9 +63,9 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video', hr
           </div>
         )}
       </div>
-      <p className="mt-2 line-clamp-2 text-sm font-medium text-gray-900 group-hover:underline dark:text-white">{title}</p>
+      <p dir="auto" className="own-dir mt-2 line-clamp-2 text-sm font-medium text-gray-900 group-hover:underline dark:text-white">{title}</p>
       {channelLabel(video, lang) && (
-        <p className="truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
+        <p dir="auto" className="own-dir truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
       )}
       {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}
     </Link>

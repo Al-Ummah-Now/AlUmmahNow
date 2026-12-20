@@ -2,7 +2,10 @@
 
 import { useState, type ReactNode } from 'react';
 import {
+  apiErrorMessage,
   CHANNEL_SECTION_CONSTRAINTS as LIMITS,
+  longerThan,
+  TITLE_TOO_LONG,
   CONSENT_REQUIRED_TYPES,
   TITLE_REQUIRED_TYPES,
   type ChannelSectionCreateInput,
@@ -121,7 +124,7 @@ export function SectionForm({
     const next: Record<string, string> = {};
     const trimmed = title.trim();
     if (needsTitle && !trimmed) next.title = f.titleRequiredHint;
-    else if (trimmed.length > LIMITS.MAX_TITLE_LENGTH) next.title = legacy.titleTooLong;
+    else if (longerThan(trimmed, LIMITS.MAX_TITLE_LENGTH)) next.title = apiErrorMessage(TITLE_TOO_LONG, 400, lang);
     else if (/[<>]/.test(trimmed)) next.title = legacy.titleInvalidChars;
 
     if (VIDEO_TYPES.includes(sectionType) && videos.length === 0) next.videos = f.pickRequired;
@@ -178,7 +181,6 @@ export function SectionForm({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={needsTitle ? '' : defaultTitle}
-            maxLength={LIMITS.MAX_TITLE_LENGTH}
             dir={title ? 'auto' : undefined}
             aria-invalid={!!errors.title}
             data-testid="section-title-input"
@@ -281,12 +283,12 @@ export function SectionForm({
               </span>
             </span>
           </label>
-          {errors.consent && <p role="alert" className="mt-2 text-xs text-destructive">{errors.consent}</p>}
+          {errors.consent && <p role="alert" className="mt-2 text-xs text-[var(--fanous-color-error-text)]">{errors.consent}</p>}
         </div>
       )}
 
       {serverError && (
-        <p role="alert" className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive" data-testid="section-form-error">
+        <p role="alert" className="rounded-md border border-destructive px-3 py-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="section-form-error">
           {serverError}
         </p>
       )}
@@ -310,11 +312,11 @@ function Field({ id, label, required, hint, error, children }: {
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium text-foreground">
         {label}
-        {required && <span className="ms-0.5 text-destructive" aria-hidden="true">*</span>}
+        {required && <span className="ms-0.5 text-[var(--fanous-color-error-text)]" aria-hidden="true">*</span>}
       </label>
       {children}
       {error ? (
-        <p role="alert" className="text-xs text-destructive">{error}</p>
+        <p role="alert" className="text-xs text-[var(--fanous-color-error-text)]">{error}</p>
       ) : hint ? (
         <p className="text-xs text-muted-foreground">{hint}</p>
       ) : null}
@@ -328,7 +330,7 @@ function Fieldset({ legend, hint, error, children }: { legend: string; hint?: st
       <legend className="text-sm font-medium text-foreground">{legend}</legend>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {children}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-xs text-[var(--fanous-color-error-text)]">{error}</p>}
     </fieldset>
   );
 }

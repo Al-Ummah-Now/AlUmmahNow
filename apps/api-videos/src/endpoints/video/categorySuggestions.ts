@@ -14,6 +14,7 @@ import {
 	type CategorySuggestionRow,
 	type VideoObject,
 } from "@al-ummah/shared-types";
+import { videoTitleText } from "../../lib/videoTitle";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
@@ -74,8 +75,8 @@ export class CategorySuggestionRequest extends AuthenticatedRoute {
 					"application/json": {
 						schema: z.object({
 							draftKey: DRAFT_KEY.describe("Client-generated key of the form (8-80 chars, A-Z a-z 0-9 _ -)"),
-							title: z.string().max(500).optional(),
-							titleLocalized: localized(500).optional(),
+							title: videoTitleText().optional(),
+							titleLocalized: z.object({ ar: videoTitleText().optional(), en: videoTitleText().optional() }).strict().optional(),
 							description: z.string().max(10000).optional(),
 							descriptionLocalized: localized(10000).optional(),
 							tags: z.array(z.string().max(100)).max(50).optional(),
