@@ -162,7 +162,7 @@ describe('Captions & translation page', () => {
     const v = view({ deeplKeyBound: true, environment: { deeplKey: 'bound', environment: 'production' }, deeplKey: deeplKey() });
     const ar = await render(v, 'ar', ['deepl-key']);
     const line = text(ar, 'deepl-key-test-result')!;
-    assert.match(line, /استُخدم ١٨٢٫٣\u00a0ألف من أصل ٥٠٠\u00a0ألف من الأحرف/);
+    assert.match(line, /استُخدم ١٨٢٫٣\u00a0ألف من أصل ٥٠٠\u00a0ألف حرف في/);
     assert.doesNotMatch(line, /١٨٢٣٤٠|٥٠٠٠٠٠|[0-9]/);
     assert.equal(tip(ar, 'deepl-key-used'), null, 'the tooltip sits beside the count, not inside it');
     const doc = new JSDOM(ar).window.document;
