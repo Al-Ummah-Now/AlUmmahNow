@@ -218,7 +218,7 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
       )}
       {transcribeMinutes && channelId && (
         <Link href={`/${lang}/studio/${encodeURIComponent(channelId)}/content/videos?transcribe=1`} data-testid="caption-transcribe-missing" className="inline-flex min-h-11 items-center text-sm font-medium text-brand-ink underline-offset-4 hover:underline">
-          {bulkTranscribeText(lang).action}
+          {bulkTranscribeText(lang).channelLink}
         </Link>
       )}
       {/* Translations whose source draft is gone; the others show in their source draft's row */}

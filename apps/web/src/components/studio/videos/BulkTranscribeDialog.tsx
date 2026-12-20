@@ -17,6 +17,8 @@ import {
   dateTimeFormat,
   fillTemplate,
   formatDurationWords,
+  joinMeta,
+  metaMark,
   planBulkTranscribe,
   type BulkTranscribeCandidate,
   type BulkTranscribeRequest,
@@ -233,8 +235,9 @@ export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open,
   // Until the run has been through the channel, its total is only what it found so far
   const looking = !!shownRun?.checking && atWork;
   const totals = shownRun ? BULK_TRANSCRIBE_STATES.flatMap((state) => {
-    if (state === 'waiting') return [];
-    const count = shownRun.counts[state] + (state === 'queued' ? shownRun.counts.waiting : 0);
+    // All three read "Waiting to start": a creator never sees why the site makes a video wait
+    if (state === 'waiting' || state === 'waiting_budget') return [];
+    const count = shownRun.counts[state] + (state === 'queued' ? shownRun.counts.waiting + shownRun.counts.waiting_budget : 0);
     return count ? [{ state, count }] : [];
   }) : [];
 
@@ -263,11 +266,10 @@ export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open,
                   {totals.map(({ state, count }, i) => (
                     <li key={state} data-state={state} className="flex gap-x-2">
                       <span className={PROBLEM.has(state) ? 'text-[var(--fanous-color-error-text)]' : 'text-foreground'}>{fill(text.totals[state], { count })}</span>
-                      {i < totals.length - 1 && <span aria-hidden className="text-muted-foreground">·</span>}
+                      {i < totals.length - 1 && <span aria-hidden className="text-muted-foreground">{metaMark(locale, '·')}</span>}
                     </li>
                   ))}
                 </ul>
-                {shownRun.counts.waiting_budget > 0 && <p className="text-sm text-muted-foreground">{text.waitingBudget}</p>}
               </div>
               <ul aria-label={text.videosList} className="divide-y divide-border">
                 {shownRun.items.map((item) => (
@@ -303,11 +305,11 @@ export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open,
               ) : (
                 <>
                   <p className="text-sm font-medium" data-testid="studio-transcribe-count">
-                    {plan.fit.length ? [
+                    {plan.fit.length ? joinMeta(locale, [
                       fill(text.will, { count: plan.fit.length }),
-                      preview.captioned && fill(text.captioned, { count: preview.captioned }),
-                      preview.inProgress && fill(text.inProgress, { count: preview.inProgress }),
-                    ].filter(Boolean).join(' · ') : text.noneFit}
+                      preview.captioned > 0 && fill(text.captioned, { count: preview.captioned }),
+                      preview.inProgress > 0 && fill(text.inProgress, { count: preview.inProgress }),
+                    ], '·') : text.noneFit}
                   </p>
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 [&_dd]:text-lg [&_dd]:font-semibold [&_dt]:text-xs [&_dt]:text-muted-foreground">
                     <div><dt>{text.length}</dt><dd>{formatDurationWords(locale, preview.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd></div>

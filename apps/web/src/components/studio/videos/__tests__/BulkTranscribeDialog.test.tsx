@@ -125,7 +125,7 @@ describe('BulkTranscribeDialog', () => {
 
   it.each([
     ['en', 'Failed 1·Skipped 1 (not enough minutes)·Drafts ready 1', 'Started Dec 20'],
-    ['ar', 'لم ينجح ١·تُخطّي ١ (الدقائق لا تكفي)·مسودة جاهزة ١', 'بدأت في ٢٠ ديسمبر'],
+    ['ar', 'لم ينجح ١،تُخطّي ١ (الدقائق لا تكفي)،مسودة جاهزة ١', 'بدأت في ٢٠ ديسمبر'],
   ])('the totals put each count next to its label, and the date names the month (%s)', async (locale, totals, started) => {
     answers.status = [{ run: run({ active: false, total: 3 }, { queued: 0, failed: 1, no_minutes: 1, ready: 1 }) }];
     open({ locale });
@@ -158,6 +158,14 @@ describe('BulkTranscribeDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry 1 failed video' }));
     await waitFor(() => expect(sent('retry')).toEqual([{ action: 'retry', channelId: 'c1', jobId: 'run1' }]));
     expect(await screen.findByTestId('studio-transcribe-progress')).toHaveTextContent('0 of 2 finished');
+  });
+
+  it('a video the site makes wait only reads "Waiting to start", with no reason and counted once', async () => {
+    answers.status = [{ run: run({ items: [{ videoId: 'a', title: 'Video a', state: 'waiting_budget', language: null, error: null }] }, { queued: 1, waiting_budget: 2 }) }];
+    open();
+    expect(await screen.findByTestId('studio-transcribe-item')).toHaveTextContent('Waiting to start');
+    expect(screen.getByTestId('studio-transcribe-counts').textContent).toBe('Waiting to start 3');
+    expect(screen.getByTestId('studio-transcribe-dialog')).not.toHaveTextContent(/capacity|tomorrow|budget/i);
   });
 
   it('a switched-off feature closes it; a missing permission is said, not reported', async () => {

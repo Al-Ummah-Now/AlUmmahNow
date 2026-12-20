@@ -2,6 +2,7 @@ import type { BulkTranscribeState } from '@al-ummah/shared-types';
 
 const EN = {
   action: 'Transcribe',
+  channelLink: 'Transcribe the channel',
   description: 'Each video gets a draft for you to check and publish.',
   will: '{count, plural, one {# video will be transcribed} other {# videos will be transcribed}}',
   captioned: '{count, plural, one {# already has captions} other {# already have captions}}',
@@ -47,12 +48,11 @@ const EN = {
   again: 'Transcribe more videos',
   untitled: 'Unavailable video',
   review: 'Check draft',
-  waitingBudget: 'Today’s transcription capacity is used up. The waiting videos start on their own tomorrow.',
   states: {
     failed: 'Failed',
     no_minutes: 'Skipped: not enough minutes',
     running: 'Transcribing',
-    waiting_budget: 'Waiting for tomorrow',
+    waiting_budget: 'Waiting to start',
     queued: 'Waiting to start',
     waiting: 'Waiting to start',
     ready: 'Draft ready',
@@ -66,7 +66,7 @@ const EN = {
     failed: 'Failed {count}',
     no_minutes: 'Skipped {count} (not enough minutes)',
     running: 'Transcribing {count}',
-    waiting_budget: 'Waiting for tomorrow {count}',
+    waiting_budget: 'Waiting to start {count}',
     queued: 'Waiting to start {count}',
     waiting: 'Waiting to start {count}',
     ready: 'Drafts ready {count}',
@@ -79,6 +79,7 @@ const EN = {
 
 const AR: typeof EN = {
   action: 'تفريغ',
+  channelLink: 'تفريغ مرئيات القناة',
   description: 'تُعدّ لكل مرئي مسودة تراجعها ثم تنشرها.',
   will: '{count, plural, one {سيُفرَّغ مرئي واحد} two {سيُفرَّغ مرئيان} few {ستُفرَّغ # مرئيات} many {سيُفرَّغ # مرئيًا} other {سيُفرَّغ # مرئي}}',
   captioned: '{count, plural, one {لمرئي واحد ترجمة نصية بالفعل} two {لمرئيين ترجمة نصية بالفعل} few {لـ# مرئيات ترجمة نصية بالفعل} many {لـ# مرئيًا ترجمة نصية بالفعل} other {لـ# مرئي ترجمة نصية بالفعل}}',
@@ -124,12 +125,11 @@ const AR: typeof EN = {
   again: 'تفريغ مرئيات أخرى',
   untitled: 'مرئي غير متاح',
   review: 'مراجعة المسودة',
-  waitingBudget: 'استُنفدت طاقة التفريغ لهذا اليوم. ستبدأ المرئيات المنتظرة تلقائيًا غدًا.',
   states: {
     failed: 'لم ينجح',
     no_minutes: 'تُخطّي: الدقائق لا تكفي',
     running: 'جارٍ التفريغ',
-    waiting_budget: 'في انتظار الغد',
+    waiting_budget: 'في انتظار البدء',
     queued: 'في انتظار البدء',
     waiting: 'في انتظار البدء',
     ready: 'المسودة جاهزة',
@@ -142,7 +142,7 @@ const AR: typeof EN = {
     failed: 'لم ينجح {count}',
     no_minutes: 'تُخطّي {count} (الدقائق لا تكفي)',
     running: 'جارٍ التفريغ {count}',
-    waiting_budget: 'في انتظار الغد {count}',
+    waiting_budget: 'في انتظار البدء {count}',
     queued: 'في انتظار البدء {count}',
     waiting: 'في انتظار البدء {count}',
     ready: 'مسودة جاهزة {count}',
