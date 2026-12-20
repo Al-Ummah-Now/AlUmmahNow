@@ -43,6 +43,7 @@ import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
 import { readHealth, runHealthCheck } from '../../lib/media/health';
+import { listPlaybackFailures } from '../../lib/media/playback-failures';
 import { MediaSettingsError, readMediaSettings, saveMediaSettings } from '../../lib/media/settings';
 import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
@@ -339,6 +340,13 @@ export function createMediaInternalRouter() {
 		const parsed = z.object({ video: VideoId.optional() }).safeParse(c.req.query());
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
 		return c.json({ success: true, result: await readTroubleshootJobs(c.env as TroubleshootEnv, Date.now(), parsed.data.video) });
+	});
+
+	// Playback failures of one video with who saw them, newest first (lib/media/playback-failures.ts)
+	app.get('/playback/failures/:videoId', async (c) => {
+		const id = c.req.param('videoId');
+		if (!isMediaVideoId(id) || isInternalVideoKey(id)) return apiError(c, 400, 'invalid_request', { error: 'bad video id' });
+		return c.json({ success: true, result: await listPlaybackFailures(c.env as never, id) });
 	});
 
 	// Why videos failed, for every admin page that shows them (lib/media/failures.ts)

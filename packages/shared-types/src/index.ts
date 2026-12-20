@@ -33,6 +33,7 @@ export * from './analytics';
 export * from './analytics-collection';
 export * from './site-visits';
 export * from './request-origin';
+export * from './playback-failure';
 export * from './short-links';
 export * from './common';
 export * from './watch-history';

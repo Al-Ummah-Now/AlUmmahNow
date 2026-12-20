@@ -2,7 +2,7 @@ import { BulkCaptionTitles } from '../endpoints/video/bulkCaptionTitles';
 import { CaptionTitleApply, CaptionTitleDismiss, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
 import { AudioTrackComplete, AudioTrackCreate, AudioTrackDelete, AudioTrackRetry, AudioTrackUpdate, AudioTracksDetect, AudioTracksList } from '../endpoints/audio/audioTracks';
 import { VideoQoe } from "../endpoints/video/videoQoe";
-import { VideoPlayback } from "../endpoints/video/videoPlayback";
+import { VideoPlayback, VideoPlaybackReport } from "../endpoints/video/videoPlayback";
 import { VideoAudio } from "../endpoints/video/videoAudio";
 import { VideoDownloadCreate } from "../endpoints/downloads/downloads";
 import { VideoPublicPlay } from "../endpoints/video/publicPlay";
@@ -335,6 +335,8 @@ videoRouter.post('/:id/watch-time', VideoWatchTime);
 videoRouter.post('/:id/qoe', VideoQoe);
 // The player's fallback when the source the API chose fails: Bunny's URL, reason logged
 videoRouter.get('/:id/playback', VideoPlayback);
+// The same report with the failed request and the CDN's answer (the web's player; lib/media/playback-failures.ts)
+videoRouter.post('/:id/playback', VideoPlaybackReport);
 // Listen mode audio-first HLS playback (Epic 14, E14-S3b)
 videoRouter.get('/:id/audio', VideoAudio);
 // Offline & Web plain progressive R2 MP4 download URL (Epic 14, E14-S3a)
