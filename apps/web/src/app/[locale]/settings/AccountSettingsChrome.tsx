@@ -12,6 +12,7 @@ const ACCOUNT_SECTIONS = new Set<AccountSettingsSection>([
   'billing',
   'privacy',
   'blocked-channels',
+  'islamic',
 ]);
 
 /**

@@ -616,10 +616,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
   {
     key: 'prayerTimes',
     group: 'islamic',
-    name: { en: 'Prayer times', ar: 'أوقات الصلاة' },
+    name: { en: 'Prayer times', ar: 'مواقيت الصلاة' },
     help: {
-      en: 'Prayer times, reminders, and auto-pause disappear from every app.',
-      ar: 'تختفي أوقات الصلاة والتذكيرات والإيقاف المؤقت التلقائي من كل التطبيقات.',
+      en: 'Prayer times and pausing at prayer time disappear for everyone, including people who turned them on in Settings. Their choices are kept.',
+      ar: 'تختفي مواقيت الصلاة والإيقاف المؤقت عند دخول الوقت لدى الجميع، ومنهم من شغّلها في الإعدادات. وتبقى اختياراتهم محفوظة.',
     },
     default: false,
     toggle: 'admin',
@@ -631,10 +631,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
   {
     key: 'qibla',
     group: 'islamic',
-    name: { en: 'Qibla direction', ar: 'اتجاه القبلة' },
+    name: { en: 'Qibla', ar: 'القبلة' },
     help: {
-      en: 'The Qibla bearing and compass disappear from every app.',
-      ar: 'تختفي زاوية القبلة والبوصلة من كل التطبيقات.',
+      en: 'The Qibla direction disappears for everyone.',
+      ar: 'يختفي اتجاه القبلة لدى الجميع.',
     },
     default: false,
     toggle: 'admin',
@@ -646,10 +646,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
   {
     key: 'hijriCalendar',
     group: 'islamic',
-    name: { en: 'Hijri calendar', ar: 'التقويم الهجري' },
+    name: { en: 'Hijri date', ar: 'التاريخ الهجري' },
     help: {
-      en: 'Optional Hijri dates disappear from every app.',
-      ar: 'تختفي التواريخ الهجرية الاختيارية من كل التطبيقات.',
+      en: 'Hijri dates disappear for everyone, including people who turned them on in Settings.',
+      ar: 'تختفي التواريخ الهجرية لدى الجميع، ومنهم من شغّلها في الإعدادات.',
     },
     default: false,
     toggle: 'admin',
@@ -661,10 +661,10 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
   {
     key: 'ramadanMode',
     group: 'islamic',
-    name: { en: 'Ramadan and Islamic seasons', ar: 'رمضان والمواسم الإسلامية' },
+    name: { en: 'Ramadan mode', ar: 'وضع رمضان' },
     help: {
-      en: 'Ramadan, Dhul-Hijjah, and Jumu’ah seasonal tools disappear.',
-      ar: 'تختفي أدوات رمضان وذي الحجة والجمعة.',
+      en: 'In Ramadan, the suhoor and iftar times and the Ramadan row on Home don’t show.',
+      ar: 'لا يظهر في رمضان وقتا السحور والإفطار ولا صف رمضان في الصفحة الرئيسية.',
     },
     default: false,
     toggle: 'admin',
@@ -758,7 +758,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     name: { en: 'Notification quiet hours', ar: 'ساعات الهدوء للإشعارات' },
     help: {
       en: 'Viewers and creators can’t set daily or prayer-time quiet windows, and push notifications aren’t held during stored quiet hours. Account and safety notices always come through.',
-      ar: 'لا يستطيع المشاهدون وصنّاع المحتوى ضبط فترات الهدوء اليومية أو أوقات الصلاة، ولا تُؤجَّل إشعارات الدفع خلال ساعات الهدوء المحفوظة. تصل إشعارات الحساب والأمان دائمًا.',
+      ar: 'لا يستطيع المشاهدون وصنّاع المحتوى ضبط فترات الهدوء اليومية أو مواقيت الصلاة، ولا تُؤجَّل إشعارات الدفع خلال ساعات الهدوء المحفوظة. تصل إشعارات الحساب والأمان دائمًا.',
     },
     offMessage: { en: 'Quiet hours aren’t available right now.', ar: 'ساعات الهدوء غير متاحة الآن.' },
     default: false,
