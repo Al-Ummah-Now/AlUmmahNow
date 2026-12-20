@@ -103,7 +103,7 @@ describe('cells as rendered', () => {
     const r = await mount('en', React.createElement('div', null,
       React.createElement(CellValue, { value: 3, testId: 'count' }),
       React.createElement(CellValue, { value: '$0.0123', testId: 'cost' }),
-      React.createElement(CellRich, { value: 'Pending', testId: 'status', children: 'Pending' }),
+      React.createElement(CellRich, { value: 'Pending', testId: 'status' } as React.ComponentProps<typeof CellRich>, 'Pending'),
       React.createElement(CellValue, { value: 'amina@example.org', kind: 'email', testId: 'email' }),
       React.createElement(CellValue, { value: 'v2026.12.19.2', kind: 'version', testId: 'version' }),
     ));

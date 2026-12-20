@@ -37,6 +37,7 @@ import { runBulk, useAdminCount, useAdminList, useAdminMutation, useAdminPermiss
 import { useListParams } from '@/hooks/useListParams';
 import { contentApi } from '@/lib/list/api-client';
 import { describeActionError } from '@/lib/list/describe-error';
+import { valueDirection } from '@/lib/list/cells';
 import { listRootKey } from '@/lib/list/keys';
 import { hasFilters } from '@/lib/list/params';
 import { logger } from '@/lib/logger-client';
@@ -257,7 +258,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
               <div className="min-w-0 flex-1">
                 <Link href={detailHref(v.id)} className={`${linkClass} block font-medium`} data-testid="video-link" data-row-primary title={titleOf(v)}>
                   {/* The title's own direction: the fade (globals.css) follows it, so it covers the end of the text in either UI */}
-                  <span dir="auto" className={`clamp-fade-2 text-start ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">{titleOf(v)}</span>
+                  <span dir={valueDirection(titleOf(v))} className={`clamp-fade-2 text-start ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">{titleOf(v)}</span>
                 </Link>
                 {/* The channel and views, while their columns are hidden (phone, or a narrow table beside the sidebar) */}
                 {/* The channel and the views on their own lines while their columns are hidden: no separator
@@ -325,7 +326,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
     {
       id: 'r2',
       from: '4xl',
-      width: 'md:w-28',
+      width: 'md:w-32',
       header: t('mediaDelivery.colR2'),
       cardLabel: t('mediaDelivery.colR2'),
       // Absent from an older api-videos: nothing rather than a wrong "Not transcoded"

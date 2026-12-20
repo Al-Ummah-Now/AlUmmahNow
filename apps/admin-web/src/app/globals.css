@@ -260,7 +260,8 @@ html.dark .aun-menu {
 /*
  * Two lines of a title, the end of the second fading out (lists' title cells). Wraps by words
  * (a long unbroken word may still break, never the min-content of its column); the fade follows
- * the text's own direction (:dir() resolves dir="auto"). A mask over a max-height box, not
+ * the text's own direction, set on the element as `dir` (valueDirection): the build rewrites
+ * `:dir(rtl)` to "the page's language is Arabic", so dir="auto" faded the wrong end. A mask over a max-height box, not
  * -webkit-line-clamp + text-overflow: ellipsis, whose bidi handling breaks WebKit on mixed
  * Arabic/English titles. The full title goes in the element's title attribute.
  */
@@ -281,7 +282,7 @@ html.dark .aun-menu {
   mask-position: 0 0, 0 var(--clamp-line);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
-  &:dir(rtl) {
+  &[dir='rtl'] {
     -webkit-mask-image: linear-gradient(black 0 0), linear-gradient(to left, black calc(100% - 4em), transparent);
     mask-image: linear-gradient(black 0 0), linear-gradient(to left, black calc(100% - 4em), transparent);
   }

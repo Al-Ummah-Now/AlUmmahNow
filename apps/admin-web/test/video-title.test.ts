@@ -48,16 +48,15 @@ describe('DataTable column widths', () => {
     assert.doesNotMatch(src, /MonoId/);
     assert.doesNotMatch(src, /v\.title \|\| v\.id/);
   });
-  it('a title fades at the end of its own text in either UI: the element that fades has dir="auto"', () => {
+  it('a title fades at the end of its own text in either UI: the element that fades has the title's own dir', () => {
     const src = readFileSync(new URL('../src/app/(protected)/videos/VideosList.tsx', import.meta.url), 'utf8');
     const cell = src.match(/<span[^\n]*clamp-fade-2[^\n]*data-testid="video-title">[^\n]*/)?.[0] ?? '';
-    assert.match(cell, /^<span dir="auto" /);
-    // dir="auto" skips text inside <bdi>, so the title sits in the element itself
+    assert.match(cell, /^<span dir=\{valueDirection\(titleOf\(v\)\)\} /);
     assert.match(cell, />\{titleOf\(v\)\}<\/span>/);
     const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
     const util = css.slice(css.indexOf('@utility clamp-fade-2'), css.indexOf('@layer base'));
     assert.match(util, /mask-image: linear-gradient\(black 0 0\), linear-gradient\(to right,/);
-    assert.match(util, /&:dir\(rtl\) \{[^}]*mask-image: linear-gradient\(black 0 0\), linear-gradient\(to left,/);
+    assert.match(util, /&\[dir='rtl'\] \{[^}]*mask-image: linear-gradient\(black 0 0\), linear-gradient\(to left,/);
   });
   it('the shared clamp never uses -webkit-line-clamp with an ellipsis (WebKit bidi crash pattern)', () => {
     const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
