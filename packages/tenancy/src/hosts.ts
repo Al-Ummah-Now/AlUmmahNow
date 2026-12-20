@@ -7,9 +7,9 @@ export function normalizeHost(host: string): string {
   return host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 }
 
-/** Local development, unit tests and the local E2E stack. Cloudflare never routes these. */
+/** Local development, the local E2E stack and unit tests. These names can't exist on the internet (RFC 2606), so no visitor sends one. */
 function isLocalHost(host: string): boolean {
-  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '0.0.0.0' || host.endsWith('.localhost') || host === 'local-stack.test' || host.endsWith('.local-stack.test');
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '0.0.0.0' || /\.(localhost|test|example)$/.test(host);
 }
 
 /** The account's own preview addresses (PR previews, version URLs): only this platform's Workers answer on them. */

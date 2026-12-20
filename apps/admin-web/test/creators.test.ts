@@ -494,7 +494,7 @@ describe('caption minutes on the user page: overdraft and ledger', () => {
     assert.match(html, /text-danger-fg">balance <bdi dir="ltr">\u22127<\/bdi>/);
     assert.match(html, /Job started • <bdi dir="ltr">\+17<\/bdi>/);
     const ar = render(el(CaptionGrantControls, { userId: 'u1', usage, grants: [], ledger, canManage: false, grant: noop, revoke: noop }), 'ar');
-    assert.match(ar, /تجاوز الرصيد بـ ٧ من الدقائق/);
+    assert.match(ar, /تجاوز الرصيد بـ ٧ دقائق/);
     assert.match(ar, /بدأ التفريغ/);
   });
 });

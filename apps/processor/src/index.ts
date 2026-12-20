@@ -5,6 +5,7 @@ import { erasureRetryDelaySeconds } from './contact/erase';
 const ERASURE_TYPES: readonly number[] = [MessageType.UserDataErased, MessageType.ContactDataErase, MessageType.ArchiveTitlesErase];
 import { MessageProcessor } from './messageProcessor';
 import type { createLogger } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
@@ -44,6 +45,7 @@ import { handleReviewAlertsInternal } from './review-alerts/internal';
 import { purgeExpiredReviewAlerts } from './review-alerts/store';
 import { resolvePushProviders } from './push/provider';
 import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
+import { CAPTION_BUDGET_RESUME_PATH, isCaptionBudgetResumeMessage, processCaptionBudgetResumeMessages, requestCaptionBudgetResume, type CaptionResumeEnv, type CaptionResumeQueueMessage } from './captions/budget-resume';
 import { purgeModelSlots } from './captions/model-pace';
 import { purgeCaptionJobSpendRows } from './captions/budget-order';
 
@@ -463,7 +465,7 @@ export async function runScheduled(env: QueueEnvironment, now = Date.now()): Pro
   }
 }
 
-export default {
+export default withTenancy({
   async scheduled(controller: { cron?: string } | undefined, env: QueueEnvironment, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
     if (controller?.cron === ROLLUP_IMPORT_CRON) {
       ctx.waitUntil(runRollupImport(env));
@@ -495,7 +497,7 @@ export default {
   },
 
   fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx)),
-};
+});
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */
 export function jobSourcesOf(batch: { queue?: string; messages: readonly { body: unknown }[] }): JobSourceDb[] {
@@ -558,6 +560,13 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   if (transcripts.length) {
     await processTranscriptIndexMessages(transcripts as unknown as TranscriptIndexQueueMessage[], env as unknown as TranscriptIndexEnv, ctx, logger);
     batch = { ...batch, messages: batch.messages.filter((m) => !isTranscriptIndexMessage(m)) };
+    if (batch.messages.length === 0) return;
+  }
+  // The caption budget grew: wake the jobs sleeping until its reset, a person's first (captions/budget-resume.ts)
+  const resumes = batch.messages.filter(isCaptionBudgetResumeMessage);
+  if (resumes.length) {
+    await processCaptionBudgetResumeMessages(resumes as unknown as CaptionResumeQueueMessage[], env as unknown as CaptionResumeEnv, ctx, logger);
+    batch = { ...batch, messages: batch.messages.filter((m) => !isCaptionBudgetResumeMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // On-demand transcription (AUN-CAPTIONS §5.1): one audio chunk per delivery, then the draft
@@ -743,6 +752,13 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
     if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     return checkCaptionBudget(env as unknown as CaptionBudgetNoticeEnv, ctx, logger);
+  }
+
+  // The "waiting caption jobs could not be woken" item's Retry: queues the wake again
+  if (url.pathname === CAPTION_BUDGET_RESUME_PATH) {
+    if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    return requestCaptionBudgetResume(env as unknown as CaptionResumeEnv);
   }
 
   if (url.pathname === '/internal/search/transcript') {

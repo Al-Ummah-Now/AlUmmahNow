@@ -83,6 +83,8 @@ import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
 import { viewerBlockFilter } from './lib/viewer-block-filter';
 import { withLogging } from "@al-ummah/logger";
+import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
+import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { errorHandler } from "./middleware/error-handler";
 import { pruneRateLimits, rateLimitMiddleware } from "./middleware/rate-limit";
 import { pruneTelemetryDedupe } from "./endpoints/analytics/telemetryBatches";
@@ -145,6 +147,7 @@ import { handlePublishedAtBackfillMessage, isPublishedAtBackfillMessage } from "
 import { handleThumbnailChoicesScan, isThumbnailChoicesScan } from "./lib/media/thumbnail-choices-backfill";
 import { handleMp4BackfillMessage, isMp4BackfillMessage } from "./lib/media/mp4-backfill";
 import { handleMp4MissingMessage, isMp4MissingMessage } from "./lib/media/mp4-missing";
+import { handlePlaybackFailureMessage, isPlaybackFailureMessage } from './lib/media/playback-failures';
 import { handleHdrCheckMessage, isHdrCheckMessage } from "./lib/media/hdr-check";
 import { handleBackfillMessage, restartQuietRuns } from "./lib/media/backfill/run";
 import { isBackfillMessage } from "./lib/media/backfill/types";
@@ -817,7 +820,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, and 10 minutes after a run that left a GitHub repo
 		// unread for a reason that passes (lib/app-updates/run.ts). Here, not in the hourly invocation: the subscription
 		// import there may spend 900 of its 1000 subrequests. One KV read when not due.
-		ctx.waitUntil(
+		// Releases are one for all tenants: indexed once
+		if (tenantIdOf(rawEnv) === DEFAULT_TENANT_ID) ctx.waitUntil(
 			runReleaseIndexIfDue(rawEnv as never, ctx)
 				.then((r) => {
 					if (!r) return;
@@ -1250,7 +1254,8 @@ async function handleFetch(request: Request, env: AppBindings, ctx: ExecutionCon
  *   (kind "test-library-purge") and the channel collection backfill (kind
  *   "bunny-collection-backfill") and the privacy footprint backfill (kind
  *   "privacy-footprint-backfill"), the public MP4 backfill (kind "mp4-backfill"), "Make missing MP4s" (kind "mp4-missing") and the HDR check (kind "hdr-check")
- *   and Studio comments' index rebuilds and removed-comment purge (kind "channel-comments").
+ *   and Studio comments' index rebuilds and removed-comment purge (kind "channel-comments"), and playback
+ *   failures with who saw them (kind "playback-failure").
  * R2 writes go through the search-sync wrapper so changes reach the search
  * index and ownership rows like any API write.
  */
@@ -1313,6 +1318,8 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		for (const msg of batch.messages.filter((m) => isThumbnailChoicesScan(m.body))) await handleThumbnailChoicesScan(env as never, msg);
 		// HDR check (lib/media/hdr-check.ts), one media_jobs page per message, read only
 		for (const msg of batch.messages.filter((m) => isHdrCheckMessage(m.body))) await handleHdrCheckMessage(env as never, msg);
+		// Playback failures with who saw them (lib/media/playback-failures.ts): stored, real viewers flag the admin
+		for (const msg of batch.messages.filter((m) => isPlaybackFailureMessage(m.body))) await handlePlaybackFailureMessage(env as never, ctx, msg);
 		// R2 backfill of existing videos and Bunny removals (lib/media/backfill/, docs/media-delivery/BACKFILL.md)
 		for (const msg of batch.messages.filter((m) => isBackfillMessage(m.body))) {
 			await handleBackfillMessage(synced, ctx, msg, { removal: (e, c, videoId, last) => removeFromBunny(e, c, videoId, last) });
@@ -1322,7 +1329,7 @@ async function handleQueueBatch(batch: MessageBatch<unknown>, env: AppBindings, 
 		// Studio comments: per-channel index rebuilds and the daily removed-comment purge (lib/channelComments/jobs.ts)
 		const channelComments = batch.messages.filter((m) => isChannelCommentsMessage(m.body));
 		if (channelComments.length) await handleChannelCommentsBatch({ messages: channelComments as never }, synced, ctx);
-		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isMp4MissingMessage(m.body) && !isThumbnailChoicesScan(m.body) && !isHdrCheckMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
+		const rest = batch.messages.filter((m) => !isFormat(m) && !isCollectionBackfill(m) && !isFootprintBackfillMessage(m.body) && !isPublishedAtBackfillMessage(m.body) && !isArchivePrivacyMessage(m.body) && !isMp4BackfillMessage(m.body) && !isMp4MissingMessage(m.body) && !isThumbnailChoicesScan(m.body) && !isHdrCheckMessage(m.body) && !isPlaybackFailureMessage(m.body) && !isChannelCommentsMessage(m.body) && !isBackfillMessage(m.body));
 		// New uploads → playlists (lib/playlistUploadAdds.ts)
 		const playlistAdds = rest.filter((m) => isPlaylistAddMessage(m.body));
 		const reaper = rest.filter((m) => isReaperMessage(m.body));
@@ -1367,7 +1374,7 @@ registerLiveStreamHooks();
  * HLS segment ingest and delivery, answered before the API stack so a
  * segment costs one Worker request and no per-request log line.
  */
-export default {
+export default withTenancy({
 	...loggedWorker,
 	async fetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 		// Nothing on the API or live hosts is for search engines (lib/crawlers.ts)
@@ -1375,7 +1382,7 @@ export default {
 		const response = robotsTxtResponse(request) ?? withNoIndex(await routeFetch(request, env, ctx));
 		return withReleaseCheck(request, env, response);
 	},
-};
+});
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	env = withDiscoveryVisibilityWrites(env);

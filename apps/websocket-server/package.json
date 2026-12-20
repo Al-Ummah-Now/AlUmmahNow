@@ -19,6 +19,7 @@
     "@al-ummah-now/openauth": "1.2.4",
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
+    "@al-ummah/tenancy": "workspace:*",
     "hono": "^4.13.26",
     "jose": "6.2.19",
     "ws": "^8.23.2",

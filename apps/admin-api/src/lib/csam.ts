@@ -35,6 +35,8 @@ import {
   type CsamSettings,
   type CsamTakedownJob,
 } from '@al-ummah/shared-types';
+import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { platformStore, tenantIdOf } from '@al-ummah/tenancy/worker';
 import type { AdminBindings } from '../base/types';
 import { callVideos, fetchVideosRaw, VideosError, type VideosClientEnv } from './content/videosClient';
 import { buildEvidence, getRow, insertSending, type MirrorRow } from './authModeration';
@@ -103,8 +105,10 @@ async function setting(db: Db, key: string): Promise<string | null> {
   return (await db.prepare('SELECT value FROM csam_settings WHERE key = ?').bind(key).first<{ value: string }>())?.value ?? null;
 }
 
-async function putSetting(db: Db, key: string, value: string, actorId: string): Promise<void> {
-  await db
+/** One for the whole platform: a brand's admin reads them and can't change them. */
+async function putSetting(env: CsamEnv, key: string, value: string, actorId: string): Promise<void> {
+  if (tenantIdOf(env) !== DEFAULT_TENANT_ID) throw new CsamError(403, 'forbidden', 'These settings are one for the whole platform');
+  await env.REPORTS_DB
     .prepare('INSERT INTO csam_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
     .bind(key, value, actorId, nowIso())
     .run();
@@ -122,13 +126,13 @@ export function webhookUrlFor(env: Pick<AdminBindings, 'ENVIRONMENT'>): string {
 }
 
 export async function readSettings(env: CsamEnv): Promise<CsamSettings> {
-  return { retentionDays: await retentionDays(env.REPORTS_DB), webhookConfigured: !!(await setting(env.REPORTS_DB, 'webhook_secret_sha256')), webhookUrl: webhookUrlFor(env) };
+  return { retentionDays: await retentionDays(platformStore(env, 'REPORTS_DB')), webhookConfigured: !!(await setting(platformStore(env, 'REPORTS_DB'), 'webhook_secret_sha256')), webhookUrl: webhookUrlFor(env) };
 }
 
 export async function setRetentionDays(env: CsamEnv, days: unknown, actorId: string): Promise<CsamSettings> {
   if (!validCsamRetentionDays(days)) throw new CsamError(400, 'invalid_retention', `Retention is a whole number of days from ${CSAM_RETENTION_MIN_DAYS}`);
-  const before = await retentionDays(env.REPORTS_DB);
-  await putSetting(env.REPORTS_DB, 'retention_days', String(days), actorId);
+  const before = await retentionDays(platformStore(env, 'REPORTS_DB'));
+  await putSetting(env, 'retention_days', String(days), actorId);
   await logAccess(env.REPORTS_DB, { caseId: null, actorId, action: 'settings.changed', detail: { retentionDays: { from: before, to: days } } });
   return readSettings(env);
 }
@@ -139,7 +143,7 @@ const sha256Hex = async (text: string) => [...new Uint8Array(await crypto.subtle
 export async function generateWebhookSecret(env: CsamEnv, actorId: string): Promise<{ secret: string; webhookUrl: string }> {
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const secret = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  await putSetting(env.REPORTS_DB, 'webhook_secret_sha256', await sha256Hex(secret), actorId);
+  await putSetting(env, 'webhook_secret_sha256', await sha256Hex(secret), actorId);
   await logAccess(env.REPORTS_DB, { caseId: null, actorId, action: 'webhook.secret.generated' });
   return { secret, webhookUrl: webhookUrlFor(env) };
 }
@@ -244,7 +248,7 @@ function summaryOf(row: CaseRow, days: number): CsamCaseSummary {
 }
 
 export async function listCases(env: CsamEnv, query: { status?: string; limit?: number }): Promise<CsamCaseSummary[]> {
-  const days = await retentionDays(env.REPORTS_DB);
+  const days = await retentionDays(platformStore(env, 'REPORTS_DB'));
   const limit = Math.min(Math.max(1, query.limit ?? 100), 200);
   const { results } = query.status
     ? await env.REPORTS_DB.prepare('SELECT * FROM csam_cases WHERE status = ? ORDER BY created_at DESC LIMIT ?').bind(query.status, limit).all<CaseRow>()
@@ -496,7 +500,7 @@ async function containCase(env: CsamEnv, row: CaseRow, resolution: CsamResolutio
 export async function openCases(env: CsamEnv, input: { text: string; source: 'paste' | 'webhook'; actorId: string }): Promise<{ cases: CsamCaseSummary[]; existing: string[]; refused: CsamRefusedUrl[] }> {
   const scanned = scanCsamUrls(input.text.slice(0, 256 * 1024));
   const urls = scanned.urls.slice(0, MAX_URLS);
-  const days = await retentionDays(env.REPORTS_DB);
+  const days = await retentionDays(platformStore(env, 'REPORTS_DB'));
   const cases: CsamCaseSummary[] = [];
   const existing: string[] = [];
   // Said back to the person: what was left out, and why
@@ -577,7 +581,7 @@ export async function mapCase(env: CsamEnv, id: string, input: unknown, actorId:
     },
   });
   await containCase(env, row, resolution, actorId);
-  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(env.REPORTS_DB));
+  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(platformStore(env, 'REPORTS_DB')));
 }
 
 /** The takedown job's state, brought onto the case. */
@@ -627,7 +631,7 @@ export async function caseDetail(env: CsamEnv, id: string, actorId: string): Pro
   const files = (manifest?.files ?? []).map((f) => ({ name: f.name, bytes: f.bytes, contentType: f.contentType, source: f.source }));
   await logAccess(env.REPORTS_DB, { caseId: id, actorId, action: 'case.viewed', detail: manifest ? { manifest: true } : undefined });
   return {
-    ...summaryOf(row, await retentionDays(env.REPORTS_DB)),
+    ...summaryOf(row, await retentionDays(platformStore(env, 'REPORTS_DB'))),
     resolution: json<CsamResolution>(row.resolution),
     createdBy: row.created_by,
     reportId: row.report_id,
@@ -694,7 +698,7 @@ export async function retryCase(env: CsamEnv, id: string, actorId: string): Prom
   const freeze = json<CsamFreezeState>(fresh.freeze);
   if (freeze?.error && fresh.uploader_id) await freezeUploader(env, fresh, fresh.uploader_id, actorId);
   else if (freeze?.error && freeze.account) await freezeUploader(env, fresh, freeze.account, actorId, true);
-  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(env.REPORTS_DB));
+  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(platformStore(env, 'REPORTS_DB')));
 }
 
 export async function markReported(env: CsamEnv, id: string, input: { reportId?: unknown; reportedAt?: unknown }, actorId: string): Promise<CsamCaseSummary> {
@@ -716,7 +720,7 @@ export async function markReported(env: CsamEnv, id: string, input: { reportId?:
   await updateCase(env.REPORTS_DB, id, { status: 'reported', report_id: reportId, reported_at: at.toISOString(), reported_by: row.reported_by ?? actorId });
   await logAccess(env.REPORTS_DB, { caseId: id, actorId, action: 'case.reported', detail: { reportId, reportedAt: at.toISOString(), ...(row.report_id ? { replaces: row.report_id } : {}) } });
   await resolveFlag(env, reportFlagKey(id));
-  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(env.REPORTS_DB));
+  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(platformStore(env, 'REPORTS_DB')));
 }
 
 export async function setLegalHold(env: CsamEnv, id: string, input: { on?: unknown; reason?: unknown }, actorId: string): Promise<CsamCaseSummary> {
@@ -727,7 +731,7 @@ export async function setLegalHold(env: CsamEnv, id: string, input: { on?: unkno
   if (!reason) throw new CsamError(400, 'reason_required');
   await updateCase(env.REPORTS_DB, id, { legal_hold: on ? 1 : 0, legal_hold_reason: on ? reason : null });
   await logAccess(env.REPORTS_DB, { caseId: id, actorId, action: on ? 'hold.set' : 'hold.lifted', detail: { reason } });
-  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(env.REPORTS_DB));
+  return summaryOf(await getCase(env.REPORTS_DB, id), await retentionDays(platformStore(env, 'REPORTS_DB')));
 }
 
 /**
@@ -735,7 +739,7 @@ export async function setLegalHold(env: CsamEnv, id: string, input: { on?: unkno
  * hold, is deleted in api-videos; the case and its log stay (closed). Failures flag the admin.
  */
 export async function runCsamRetention(env: CsamEnv, now = new Date()): Promise<{ deleted: number; failed: number }> {
-  const days = await retentionDays(env.REPORTS_DB);
+  const days = await retentionDays(platformStore(env, 'REPORTS_DB'));
   const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
   const { results } = await env.REPORTS_DB
     .prepare('SELECT * FROM csam_cases WHERE reported_at IS NOT NULL AND reported_at <= ? AND legal_hold = 0 AND evidence_deleted_at IS NULL ORDER BY reported_at LIMIT 20')

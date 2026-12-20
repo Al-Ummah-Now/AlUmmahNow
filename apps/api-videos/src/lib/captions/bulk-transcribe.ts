@@ -9,6 +9,9 @@
  * minutes left is recorded as skipped. Videos whose job could not be started are tried again twice;
  * then the run fails, which raises its Errors page item with Retry (lib/admin/jobs.ts).
  *
+ * The jobs wait for the caption budget behind those started one at a time and take turns with other
+ * creators' runs (processor budget-order.ts); a run of one chosen video is one of the former.
+ *
  * The payer is the channel owner's tier and grants. Progress after that is each caption job's own,
  * read live from `caption_jobs`.
  */
@@ -339,6 +342,8 @@ async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, 
 			language: detect ? firstGuessLanguage(video, settings) : params.language,
 			detect,
 			replace: false,
+			// One chosen video is an ordinary transcription, however it was started
+			bulkRun: new Set(params.videoIds).size !== 1,
 		});
 		return 'refused' in out ? { status: 'no_minutes' } : { status: 'started', captionJobId: out.job.id };
 	} catch (error) {

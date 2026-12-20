@@ -11,7 +11,7 @@ import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { validateDeeplKey, type DeeplKeyView, type DeeplTestCode, type DeeplUsageResult } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatNumber, type MessageKey } from '@/i18n/translate';
+import type { MessageKey } from '@/i18n/translate';
 import { opsFormats } from '@/app/(protected)/operations/model';
 import { keepTimeTogether } from '@/i18n/time-together';
 import { ConfirmButton } from '@/components/content/actions';
@@ -19,6 +19,7 @@ import { smallButtonClass } from '@/components/content/parts';
 import { cardClass, fieldClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CompactCount } from '@/components/ExactNumber';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { removeDeeplKey, saveDeeplKey, testDeeplKey, type DeeplKeyResult } from '@/lib/api/captions';
@@ -50,8 +51,6 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
   const state: State = !key.set ? 'unset' : key.unreadable ? 'unreadable' : test?.code === 'invalid' ? 'refused' : test?.code === 'quota' ? 'quota' : 'set';
   // The admin's shared time format
   const f = opsFormats(locale);
-  // Exact characters (DeepL bills each one), not the compact 1.2K the ops pages use
-  const n = (v: number) => formatNumber(v, locale);
   const when = (iso: string) => keepTimeTogether(f.time(iso));
 
   function describe(result: Extract<ActionResult<unknown>, { ok: false }>, action: string): string {
@@ -102,11 +101,15 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
   }
 
   const testLine = test ? testText(test) : null;
-  function testText(r: NonNullable<typeof test>): string {
-    const used = r.characterCount !== null ? n(r.characterCount) : null;
-    const limit = r.characterLimit !== null ? n(r.characterLimit) : null;
-    if (r.code === 'ok') return used !== null && limit !== null ? t('captionSettings.deeplKey.tests.ok', { used, limit }) : t('captionSettings.deeplKey.tests.okPlain');
-    if (r.code === 'quota') return used !== null && limit !== null ? t('captionSettings.deeplKey.tests.quota', { used, limit }) : t('captionSettings.deeplKey.tests.quotaPlain');
+  // Character counts are compact and cut («١٨٢٫٣ ألف من أصل ٥٠٠ ألف», "182.3K of 500K"), the exact
+  // count in each one's tooltip (Arabic number rule): DeepL's own page has the exact figures too
+  function testText(r: NonNullable<typeof test>): React.ReactNode {
+    const counted = r.characterCount !== null && r.characterLimit !== null;
+    const counts = counted
+      ? { used: <CompactCount value={r.characterCount!} testId="deepl-key-used" />, limit: <CompactCount value={r.characterLimit!} testId="deepl-key-limit" /> }
+      : null;
+    if (r.code === 'ok') return counts ? fillNodes(t('captionSettings.deeplKey.tests.ok'), counts) : t('captionSettings.deeplKey.tests.okPlain');
+    if (r.code === 'quota') return counts ? fillNodes(t('captionSettings.deeplKey.tests.quota'), counts) : t('captionSettings.deeplKey.tests.quotaPlain');
     return t(`captionSettings.deeplKey.tests.${r.code}` as MessageKey);
   }
 
@@ -187,7 +190,8 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
               </span>
             )}
           </form>
-          <div className="flex flex-wrap gap-2">
+          {/* Save key, Test key and Remove end the tab (owner 2026-12-20: a page ends at its Save) */}
+          <div className="flex flex-wrap gap-2" data-save-bar="">
             <button type="submit" form={`${ids}-form`} className="inline-flex min-h-10 items-center justify-center rounded bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 aun-disabled-primary" disabled={busy !== null || value.trim() === ''} data-testid="deepl-key-save">
               {busy === 'save' ? t('content.working') : t('captionSettings.deeplKey.save')}
             </button>

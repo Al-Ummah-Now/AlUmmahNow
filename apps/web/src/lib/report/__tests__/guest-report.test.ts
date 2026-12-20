@@ -74,7 +74,8 @@ describe('the report page target', () => {
   it('says the same in both languages, with nothing we do not do', () => {
     const keys = (o: object): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v).map((x) => `${k}.${x}`) : [k]));
     expect(keys(GUEST_REPORT_COPY.ar)).toEqual(keys(GUEST_REPORT_COPY.en));
-    const ar = JSON.stringify(GUEST_REPORT_COPY.ar);
+    // A plural select's syntax (`{max, plural, one {…}`) is not text people read
+    const ar = JSON.stringify(GUEST_REPORT_COPY.ar).replace(/\{\w+, plural, /g, '{');
     expect(ar).not.toMatch(/CSAM|فيديو|[0-9],|,\s/);
     expect(JSON.stringify(GUEST_REPORT_COPY.en)).not.toMatch(/preserv|one year|CSAM/i);
   });
