@@ -1,39 +1,30 @@
-import { getCaptionSettings, type CaptionSettingsView as View } from '@/lib/api/captions';
-import { getAdminSession } from '@/lib/auth';
-import { canManageCreators, isSuperAdmin } from '@/lib/roles';
-import { getI18n } from '@/i18n/server';
-import { ErrorAlert } from '@/components/ui';
-import { CaptionSettingsView } from '@/components/captions/CaptionSettingsView';
-import { logger } from '@/lib/logger';
-import { featureStates, type FeatureStates } from '@/lib/features/states';
+import { redirect } from 'next/navigation';
+import { requireTab } from '@/lib/area-access';
+import { CaptionSettingsTab } from '@/components/captions/CaptionSettingsView';
+import { CaptionsAnchorRedirect } from './AnchorRedirect';
+import { anchorRedirect } from './tabs';
 
 export const dynamic = 'force-dynamic';
 
+type SearchParams = Record<string, string | string[] | undefined>;
+
 /**
- * Captions & translation (AUN-CAPTIONS §10): every caption setting with where its value comes
- * from: the budget and its daily share, transcription (model, automatic, language, length),
- * translation (languages, per-video cap, models, DeepL), inline translation, viewer-side titles and
- * the Quran translation editions, with links to the related settings elsewhere.
- * Every admin reads it; creators:manage changes it (audited in admin-api). The DeepL API key is
- * super admins only (DeeplKeyPanel).
+ * Captions & translation › Budget & usage, the area's own page: the caption budget and its daily share, today's
+ * allowance and spend, the jobs waiting for it, and the last 30 days of translations. A link to a section that moved
+ * to another tab (`?focus=caption-deepl`, from before the split) is sent there; the browser keeps its #hash.
  */
-export default async function CaptionSettingsPage() {
-  const { t } = await getI18n();
-  const session = await getAdminSession();
-  let view: View | null = null;
-  let features: FeatureStates = {};
-  try {
-    [view, features] = await Promise.all([getCaptionSettings(), featureStates()]);
-  } catch (e) {
-    logger.error('[caption-settings] Could not load the settings', { error: e instanceof Error ? e.message : String(e) });
-  }
+export default async function CaptionBudgetPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const raw = await searchParams;
+  const focus = typeof raw.focus === 'string' ? raw.focus : null;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(raw)) if (typeof value === 'string') query.set(key, value);
+  const target = anchorRedirect(focus, query.toString());
+  if (target) redirect(target.split('#')[0]!);
+  if (!(await requireTab('/captions-settings', 'budget'))) return null;
   return (
-    <div>
-      <div className="mb-6 max-w-3xl">
-        <h1 className="text-3xl font-bold text-fg">{t('captionSettings.title')}</h1>
-        <p className="text-fg-muted mt-1">{t('captionSettings.subtitle')}</p>
-      </div>
-      {view ? <CaptionSettingsView view={view} canManage={canManageCreators(session?.user.role)} features={features} canManageDeeplKey={isSuperAdmin(session?.user.role)} /> : <ErrorAlert testId="caption-settings-load-error">{t('captionSettings.loadFailed')}</ErrorAlert>}
-    </div>
+    <>
+      <CaptionsAnchorRedirect />
+      <CaptionSettingsTab tab="budget" />
+    </>
   );
 }

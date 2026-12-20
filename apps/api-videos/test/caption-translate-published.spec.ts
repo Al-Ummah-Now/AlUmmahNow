@@ -300,8 +300,9 @@ describe('POST /internal/admin/import/videos/:videoId/translations (Admin Tools,
 		assert.equal(r.source, 'published');
 		assert.equal(r.status, 'queued');
 		assert.ok(r.jobId);
-		const row = await env.SEARCH_DB.prepare('SELECT waived, source_kind FROM caption_jobs WHERE id = ?').bind(r.jobId).first<{ waived: number; source_kind: string }>();
-		assert.deepEqual({ ...row }, { waived: 1, source_kind: 'published' });
+		const row = await env.SEARCH_DB.prepare('SELECT waived, source_kind, origin FROM caption_jobs WHERE id = ?').bind(r.jobId).first<{ waived: number; source_kind: string; origin: string }>();
+		// An import: it waits behind jobs people start (processor budget-order.ts)
+		assert.deepEqual({ ...row }, { waived: 1, source_kind: 'published', origin: 'import' });
 	});
 
 	it('a draft still wins; source_missing only when neither exists', async () => {

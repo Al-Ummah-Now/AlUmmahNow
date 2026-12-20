@@ -1,17 +1,19 @@
 'use client';
 
 /**
- * Operations › Captions jobs: today's caption budget, the jobs table with Retry and Cancel, the bulk
- * "Cancel duplicates" and keyset paging. A job's state in words: queued; waiting for budget until the
+ * Operations › Captions jobs: today's caption budget, the jobs waiting for it by kind and who started
+ * them (a person's jobs go first, processor budget-order.ts), the jobs table with who started each,
+ * Retry and Cancel, the bulk "Cancel duplicates" and keyset paging. A job's state in words: queued; waiting for budget until the
  * next 00:00 UTC; running (getting the audio, transcribing, translating, writing the draft) with its
  * progress; done; failed with why; cancelled.
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
-import { formatMoney, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
+import { AUTO_CAPTIONS_REQUESTER, CAPTION_PERSON_RESERVE_SHARE, formatMoney, formatPercent, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { formatNumber, type MessageKey } from '@/i18n/translate';
+import { formatNumber, formatStat, type MessageKey } from '@/i18n/translate';
+import { CompactCount, Money } from '@/components/ExactNumber';
 import { linkClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
@@ -21,10 +23,14 @@ import { languageName } from '@/app/(protected)/errors/ui';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
 import { HelpCard } from '@/components/help/HelpCard';
+import { SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { settingHref } from '@/components/settings/anchor';
 import type { HelpId } from '@/lib/help/ids';
 
 /** How often the table re-reads while a job runs. */
 const REFRESH_MS = 15_000;
+/** Automatic and imported jobs stop below this share of the cap (processor CAPTION_PERSON_RESERVE_SHARE = 0.2) */
+const BULK_SHARE = 1 - CAPTION_PERSON_RESERVE_SHARE;
 const RUNNING: readonly CaptionJobStatus[] = ['extracting', 'transcribing', 'translating', 'postprocessing'];
 const ACTIVE: readonly CaptionJobStatus[] = ['queued', 'waiting_budget', ...RUNNING];
 
@@ -61,22 +67,22 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
         const { cancelled, remaining } = result.data;
         action.setMessage(
           remaining > 0
-            ? t('captionJobs.cancelledDuplicatesMore', { count: formatNumber(cancelled, locale), remaining: formatNumber(remaining, locale) })
-            : t('captionJobs.cancelledDuplicates', { count: formatNumber(cancelled, locale) }),
+            ? t('captionJobs.cancelledDuplicatesMore', { count: formatStat(cancelled, locale), remaining: formatStat(remaining, locale) })
+            : t('captionJobs.cancelledDuplicates', { count: formatStat(cancelled, locale) }),
         );
       }
       return result;
     });
   };
   return (
-    <section aria-label={t('captionJobs.summaryLabel')} className="mb-6" data-testid="caption-jobs-summary">
+    <section id={settingAnchorId('operations-caption-jobs')} aria-label={t('captionJobs.summaryLabel')} className={`mb-6 ${SETTING_SECTION_CLASS}`} data-testid="caption-jobs-summary">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile help="operations.caption-spend" label={t('captionJobs.spentToday')} testId="caption-jobs-spent">
           {view.spentTodayUsd === null ? (
             <span className="text-fg-muted">{t('captionJobs.spendUnknown')}</span>
           ) : (
             <span className={over ? 'text-warning-fg' : undefined}>
-              {t('captionJobs.spentOfCap', { spent: money(locale, view.spentTodayUsd), cap: money(locale, view.dailyCapUsd) })}
+              {fillNodes(t('captionJobs.spentOfCap'), { spent: <Money value={view.spentTodayUsd} />, cap: <Money value={view.dailyCapUsd} /> })}
             </span>
           )}
         </Tile>
@@ -86,20 +92,21 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
           note={monthOnly ? t('captionJobs.monthlyCapHelp') : t('captionJobs.dailyCapHelp', { monthly: money(locale, view.monthlyBudgetUsd), days: formatNumber(view.dailyShare ?? 30, locale) })}
           testId="caption-jobs-cap"
         >
-          {money(locale, view.dailyCapUsd)}
+          <Money value={view.dailyCapUsd} />
         </Tile>
         <Tile help="operations.caption-reset" label={t('captionJobs.resets')} note={t(monthOnly ? 'captionJobs.resetsMonthHelp' : 'captionJobs.resetsHelp')} testId="caption-jobs-reset">
           <LocalTime value={view.resetsAt} withTime />
         </Tile>
         <Tile help="operations.caption-waiting" label={t('captionJobs.waiting')} testId="caption-jobs-waiting">
-          {formatNumber(view.counts.waiting_budget ?? 0, locale)}
+          <CompactCount value={view.counts.waiting_budget ?? 0} />
         </Tile>
       </div>
+      <WaitingByKind view={view} />
       {view.duplicates > 0 && (
         <HelpCard as="div" help="operations.caption-duplicates" className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="caption-jobs-duplicates">
           <p className="text-sm text-fg">
             <span className="font-medium">{t('captionJobs.duplicates')}: </span>
-            <span className="tabular-nums" data-testid="caption-jobs-duplicates-count">{formatNumber(view.duplicates, locale)}</span>
+            <CompactCount value={view.duplicates} className="tabular-nums" testId="caption-jobs-duplicates-count" />
             <span className="block text-xs text-fg-muted">{t('captionJobs.duplicatesHelp')}</span>
           </p>
           {/* On a wide screen the button is at the card's top end: sm:me-6 keeps it clear of the "!" */}
@@ -128,8 +135,51 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
   );
 }
 
-function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string }) {
+/** The waiting jobs by kind and who started them, why a person's go first, and the budget's settings. */
+function WaitingByKind({ view }: { view: CaptionJobsView }) {
   const { t, locale } = useLanguage();
+  const groups = view.waitingByKind ?? [];
+  return (
+    <HelpCard as="div" help="operations.caption-waiting-split" className="mt-3 rounded-lg border border-border bg-surface p-4" data-testid="caption-jobs-waiting-split">
+      <p className="text-sm font-medium text-fg">{t('captionJobs.waitingSplit')}</p>
+      {groups.length > 0 && (
+        <ul className="mt-2 space-y-1 text-sm text-fg">
+          {groups.map((g) => (
+            <li key={`${g.kind}-${g.origin}`} className="flex min-w-0 items-baseline justify-between gap-3" data-testid="caption-jobs-waiting-group" data-kind={g.kind} data-origin={g.origin}>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t('captionJobs.waitingGroup', { kind: t(`captionJobs.kinds.${g.kind}`), origin: t(`captionJobs.origins.${g.origin}`) })}</span>
+              <CompactCount value={g.count} className="tabular-nums font-semibold" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-fg-muted [text-wrap:pretty]">{t('captionJobs.priorityNote', { share: formatPercent(locale as 'en', BULK_SHARE) })}</p>
+      <Link href={settingHref('caption-budget')} className={`${linkClass} mt-2 inline-block text-sm`} data-testid="caption-jobs-budget-settings">
+        {t('captionJobs.budgetSettings')}
+      </Link>
+    </HelpCard>
+  );
+}
+
+/** Who started a job: the person (a link to their account), the importing admin, or the automatic captions. */
+function StartedBy({ job, names }: { job: AdminCaptionJob; names: Record<string, string> }) {
+  const { t } = useLanguage();
+  if (job.origin === 'auto' || job.requestedBy === AUTO_CAPTIONS_REQUESTER) {
+    return <span className="block text-xs text-fg-muted" data-testid="caption-job-started-by" data-origin="auto">{t('captionJobs.startedAuto')}</span>;
+  }
+  const who = (
+    <Link key="who" href={`/users/${encodeURIComponent(job.requestedBy)}`} className={linkClass} dir="auto" title={job.requestedBy}>
+      {names[job.requestedBy] ?? t('auditLog.unknownUser')}
+    </Link>
+  );
+  return (
+    <span className="block text-xs text-fg-muted [overflow-wrap:anywhere]" data-testid="caption-job-started-by" data-origin={job.origin ?? 'person'}>
+      {fillNodes(t(job.origin === 'import' ? 'captionJobs.importedBy' : 'captionJobs.startedBy'), { who })}
+    </span>
+  );
+}
+
+function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string }) {
+  const { t } = useLanguage();
   const shown = shownStatus(job.status);
   return (
     <div className="flex flex-col items-start gap-1">
@@ -145,7 +195,7 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
       {RUNNING.includes(job.status) && (
         <span className="text-xs text-fg-muted" data-testid="caption-job-step">
           {t(`captionJobs.steps.${job.status as 'extracting'}`)}
-          {job.progress && <> · <span className="tabular-nums">{t('captionJobs.progress', { done: formatNumber(job.progress.done, locale), total: formatNumber(job.progress.total, locale) })}</span></>}
+          {job.progress && <> · <span className="tabular-nums">{fillNodes(t('captionJobs.progress'), { done: <CompactCount value={job.progress.done} />, total: <CompactCount value={job.progress.total} /> })}</span></>}
         </span>
       )}
       {job.status === 'failed' && job.error && (
@@ -157,7 +207,7 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
   );
 }
 
-function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
+function JobRow({ job, names, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; names: Record<string, string>; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
   const { t, locale } = useLanguage();
   const id = job.videoId.length > 20 ? `${job.videoId.slice(0, 20)}…` : job.videoId;
   return (
@@ -173,6 +223,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
           {t(`captionJobs.kinds.${job.kind}`)} · {languageName(job.language, locale)}
         </span>
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
+        <StartedBy job={job} names={names} />
         <span className="block text-xs text-fg-subtle font-mono [overflow-wrap:anywhere]" dir="ltr">
           {job.provider} · {job.model}
         </span>
@@ -188,7 +239,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
         {formatNumber(job.attempts ?? 1, locale)}
       </td>
       <td {...stackTable.cell(t('captionJobs.colCost'))} className={`${tdClass} text-sm tabular-nums whitespace-nowrap`} data-testid="caption-job-cost">
-        {money(locale, job.costUsd ?? 0, 4)}
+        <Money value={job.costUsd ?? 0} />
       </td>
       <td {...stackTable.cell(t('captionJobs.colTimes'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
         <span className="block">{fillNodes(t('captionJobs.created'), { when: <LocalTime value={job.createdAt} withTime /> })}</span>
@@ -210,7 +261,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
   );
 }
 
-export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCaptionJob[]; resetsAt: string; canManage: boolean }) {
+export function CaptionJobsTable({ jobs, names = {}, resetsAt, canManage }: { jobs: AdminCaptionJob[]; names?: Record<string, string>; resetsAt: string; canManage: boolean }) {
   const { t } = useLanguage();
   const action = useContentAction();
   const [target, setTarget] = useState<AdminCaptionJob | null>(null);
@@ -241,7 +292,7 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
           </thead>
           <tbody {...stackTable.rowgroup}>
             {jobs.map((job) => (
-              <JobRow key={job.id} job={job} resetsAt={resetsAt} canManage={canManage} action={action} onCancelAsk={setTarget} />
+              <JobRow key={job.id} job={job} names={names} resetsAt={resetsAt} canManage={canManage} action={action} onCancelAsk={setTarget} />
             ))}
           </tbody>
         </table>

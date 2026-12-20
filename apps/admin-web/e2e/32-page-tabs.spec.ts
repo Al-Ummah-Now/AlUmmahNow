@@ -1,7 +1,7 @@
 /**
  * Long admin pages split into tabs (owner, 2026-11-30: "pages like delivery should be split to tabs if not more
- * pages"; regrouped 2026-12-01 into Media pipeline and Analytics). Media pipeline, Analytics, Operations, Costs and
- * Newsletter each have one tab bar (components/PageTabs.tsx): a nav of
+ * pages"; regrouped 2026-12-01 into Media pipeline and Analytics). Media pipeline, Analytics, Operations, Costs,
+ * Newsletter, Users and Captions & translation each have one tab bar (components/PageTabs.tsx): a nav of
  * links, the current one aria-current="page". Every tab is its own route, so a link, Back/Forward and a reload keep
  * it; the sidebar keeps one entry per area, the breadcrumb names the tab and ⌘K jumps to it. Keyboard, Arabic (right
  * to left) and a phone width (the page never scrolls sideways). Read-only: it opens pages and changes nothing.
@@ -14,12 +14,13 @@ import { clippedTables, expectDirection, horizontalOverflow, setPreferences } fr
 test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
 const AREAS = [
-  { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
+  { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/playback-failures', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
   { area: '/analytics', nav: 'analytics-tabs', tab: 'analytics-tab-', tabs: ['/analytics', '/analytics/web-vitals', '/analytics/playback'] },
   { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/agents', '/operations/indices'] },
   { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
   { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
+  { area: '/captions-settings', nav: 'captions-tabs', tab: 'captions-tab-', tabs: ['/captions-settings', '/captions-settings/transcription', '/captions-settings/translation', '/captions-settings/deepl-key', '/captions-settings/titles', '/captions-settings/quran', '/captions-settings/history'] },
 ] as const;
 
 async function ready(page: Page, nav: string) {
@@ -27,6 +28,15 @@ async function ready(page: Page, nav: string) {
   await expect(strip).toBeVisible({ timeout: 30_000 });
   await expect(strip).not.toHaveAttribute('data-measuring', /.*/);
   return strip;
+}
+
+/** Opens a tab from the row, or from More when it does not fit (which tabs fit depends on the machine's fonts) */
+async function openTab(page: Page, nav: string, prefix: string, id: string) {
+  await ready(page, nav);
+  const inRow = page.getByTestId(`${prefix}${id}`);
+  if (await inRow.isVisible()) return inRow.click();
+  await page.getByTestId(`${nav}-more`).click();
+  await page.getByTestId(`${nav}-menu-${id}`).click();
 }
 
 test.describe('page tabs', () => {
@@ -52,7 +62,7 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('delivery-live')).toHaveCount(0);
     await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
 
-    await page.getByTestId('media-tab-hdr').click();
+    await openTab(page, 'media-tabs', 'media-tab-', 'hdr');
     await page.waitForURL(/\/media\/hdr$/);
     await expect(page.getByTestId('hdr-check')).toBeVisible();
     await expect(page.getByTestId('media-processing')).toHaveCount(0);

@@ -3,21 +3,21 @@
  * `aun` CLI show before a risky action, and the audit label. Errors live in api-error.ts.
  * Numbers are filled in the reader's language (Arabic ٠–٩, no grouping); text values as given.
  */
-import { formatNumber } from './locale-format.ts';
+import { fillTemplate, formatNumber } from './locale-format.ts';
 export type AgentCopyLang = 'en' | 'ar';
 
 export const AGENT_COPY = Object.freeze({
   confirm_bulk_delete: {
-    en: 'Move {count} videos to Trash? They can be restored for 30 days.',
-    ar: 'نقل {count} من المرئيات إلى سلة المهملات؟ يمكنك استعادتها خلال ٣٠ يومًا.',
+    en: 'Move {count, plural, one {# video} other {# videos}} to Trash? They can be restored for 30 days.',
+    ar: 'نقل {count, plural, one {مرئي واحد} two {مرئيين} few {# مرئيات} many {# مرئيًا} other {# مرئي}} إلى سلة المهملات؟ يمكنك الاستعادة خلال ٣٠ يومًا.',
   },
   confirm_publish_now: {
     en: 'Publish “{title}” to your channel right now? Pre-publication review still applies.',
     ar: 'نشر المرئي «{title}» على قناتك الآن؟ ستظل المراجعة قبل النشر سارية.',
   },
   confirm_bulk_publish: {
-    en: 'Make {count} videos public now? Pre-publication review still applies.',
-    ar: 'جعل {count} من المرئيات عامة الآن؟ ستظل المراجعة قبل النشر سارية.',
+    en: 'Make {count, plural, one {# video} other {# videos}} public now? Pre-publication review still applies.',
+    ar: '{count, plural, one {جعل مرئي واحد عامًا} two {جعل مرئيين عامين} few {جعل # مرئيات عامة} many {جعل # مرئيًا عامة} other {جعل # مرئي عامة}} الآن؟ ستظل المراجعة قبل النشر سارية.',
   },
   confirm_notes_delete_all: {
     en: 'Delete all your private notes? This can’t be undone.',
@@ -98,13 +98,10 @@ export const AGENT_COPY = Object.freeze({
 
 export type AgentCopyKey = keyof typeof AGENT_COPY;
 
-/** The copy in a language with its {placeholders} filled. */
+/** The copy in a language with its {placeholders} and plural selects filled. */
 export function agentCopy(key: AgentCopyKey, lang: AgentCopyLang, values: Record<string, string | number> = {}): string {
-  return AGENT_COPY[key][lang].replace(/\{([a-zA-Z]+)\}/g, (whole, name: string) => {
-    const value = values[name];
-    if (value === undefined) return whole;
-    return typeof value === 'number' ? formatNumber(lang, value, { useGrouping: false }) : value;
-  });
+  const shown = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, typeof value === 'number' ? formatNumber(lang, value, { useGrouping: false }) : value]));
+  return fillTemplate(lang, AGENT_COPY[key][lang], shown);
 }
 
 /** The parts of a request origin (request-origin.ts) an audit label reads. */

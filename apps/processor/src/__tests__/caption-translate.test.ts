@@ -529,6 +529,21 @@ describe('caption translate consumer', () => {
     expect(CAPTION_TRANSLATE_STEPS_PER_MINUTE).toBeLessThanOrEqual(30);
   });
 
+  it('an imported translation checks and reserves the budget only up to the cap less the people’s share; a person’s up to the whole cap', async () => {
+    const capsOf = async (over: Partial<CaptionTranslatePayload>) => {
+      const { env } = setup();
+      (isBudgetSpent as jest.Mock).mockClear();
+      (reserveBudget as jest.Mock).mockClear();
+      await processCaptionTranslateMessages([message(payload(over))], env, undefined, logger, { translator: scripted([good]) });
+      return [(isBudgetSpent as jest.Mock).mock.calls[0]![1] as number, (reserveBudget as jest.Mock).mock.calls[0]![1] as number];
+    };
+    const [spentCap, reserveCap] = await capsOf({ origin: 'person' });
+    expect(spentCap).toBe(reserveCap);
+    const imported = await capsOf({ origin: 'import', requestedBy: 'usr_admin' });
+    expect(imported[0]).toBeCloseTo(spentCap * 0.8, 6);
+    expect(imported[1]).toBeCloseTo(reserveCap * 0.8, 6);
+  });
+
   it('skips model pacing writes when budget is already spent or when using DeepL, and takes slot lazily on DeepL Workers AI fallback (saving validated cues)', async () => {
     const { env, sent, calls, media } = setup();
     const db = new MinuteSlots();
@@ -860,7 +875,7 @@ describe('caption translate consumer', () => {
     expect(subtitles.read<CaptionDraft>(captionDraftKey('v1', 'en'))!.machine).toMatchObject({ provider: 'workers-ai', model: '@cf/google/gemma-4-26b-a4b-it' });
     const reports = (globalThis.fetch as jest.Mock).mock.calls.map((c) => JSON.parse(String(c[1].body))).filter((b) => b.events?.[0]?.action?.key === 'deepl-key');
     expect(reports).toHaveLength(1);
-    expect(reports[0].events[0].action).toMatchObject({ key: 'deepl-key', source: 'ai', title: 'DeepL refused the API key', itemUrl: '/captions-settings#deepl-key', retry: { kind: 'builtin', handler: 'deepl-key-test' } });
+    expect(reports[0].events[0].action).toMatchObject({ key: 'deepl-key', source: 'ai', title: 'DeepL refused the API key', itemUrl: '/captions-settings/deepl-key', retry: { kind: 'builtin', handler: 'deepl-key-test' } });
   });
 
   it('used-up DeepL characters (456) flag the admin; a DeepL outage (503) only falls back', async () => {

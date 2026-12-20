@@ -5,7 +5,7 @@
  * lib/creatorDeletions.ts): restore within the restore window (admin Platform settings → Retention, 30 days by default), or queue a video for
  * permanent deletion at the next cleanup. Same bulk bar as the Videos tab.
  */
-import { dateTimeFormat, numberFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
+import { dateTimeFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -92,7 +92,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
 
   const purge = async (ids: string[]) => {
     const ok = await confirm({
-      title: ids.length > 1 ? text.confirmBulkTitle.replace('{count}', formatNumber(locale, ids.length)) : text.confirmTitle,
+      title: ids.length > 1 ? fillTemplate(locale, text.confirmBulkTitle, { count: ids.length }) : text.confirmTitle,
       description: text.confirmBody,
       confirmLabel: text.purge,
       typeToConfirm: text.confirmWord,
@@ -119,7 +119,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
     if (video.status === 'queued') return text.queued;
     if (video.status === 'purging') return text.purging;
     const days = daysLeft(video.purgeAfter);
-    return days === 0 ? text.lastDay : text.daysLeft.replace('{days}', numberFormat(locale).format(days));
+    return days === 0 ? text.lastDay : fillTemplate(locale, text.daysLeft, { days });
   };
 
   return (

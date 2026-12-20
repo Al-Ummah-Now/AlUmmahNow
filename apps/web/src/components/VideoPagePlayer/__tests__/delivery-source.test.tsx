@@ -71,6 +71,7 @@ jest.mock('@/lib/video/qoe', () => {
 });
 
 import VideoPlayer from '../index';
+import { noteManifestResponse, resetManifestWatch } from '@/lib/video/manifest-capture';
 import VideoPlayerRTL from '../rtl/index';
 
 const BUNNY = 'https://vz-215a1ffd-a5a.b-cdn.net/bcdn_token=t&expires=1&token_path=%2Fv%2F/v/playlist.m3u8';
@@ -101,6 +102,7 @@ describe.each([
     errorAtReady = null;
     heldAtReady = undefined;
     clearedAfterHold = false;
+    resetManifestWatch();
   });
 
   it('plays exactly the playUrl and thumbnail it was given (R2 chosen by the API)', () => {
@@ -127,8 +129,24 @@ describe.each([
     player.err = { code: 2, status: 403 };
     await act(async () => { player.emit('error'); player.emit('error'); });
     expect(fetchFallbackPlayback).toHaveBeenCalledTimes(1);
-    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_4xx', false, ['bunny']);
+    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_4xx', false, ['bunny'], null);
     expect(player.srcs).toEqual([]);
+  });
+
+  it('sends what the CDN answered for the failed playlist, redacted, with the report', async () => {
+    fetchFallbackPlayback.mockResolvedValue({ id: ID, delivery: { source: 'bunny' }, sources: [] });
+    render(<Player options={options(BUNNY, undefined, 'bunny')} />);
+    noteManifestResponse({
+      uri: BUNNY, requestType: 'hls-playlist', requestTime: Date.parse('2026-12-20T10:00:00Z'), status: 403, statusText: 'Forbidden',
+      responseType: '', responseText: '<html>403 Forbidden</html>', getAllResponseHeaders: () => 'content-type: text/html\r\nserver: BunnyCDN\r\n',
+    }, Date.parse('2026-12-20T10:00:00.120Z'));
+    player.err = { code: 2, status: 403 };
+    await act(async () => { player.emit('error'); });
+    const capture = fetchFallbackPlayback.mock.calls[0]![4];
+    expect(capture.response).toMatchObject({ status: 403, statusText: 'Forbidden', body: '<html>403 Forbidden</html>', timingMs: 120 });
+    expect(capture.response.headers).toMatchObject({ server: expect.stringContaining('BunnyCDN') });
+    expect(capture.request.url).toContain('[signed, expires');
+    expect(JSON.stringify(capture)).not.toContain('bcdn_token=t');
   });
 
   it('a decode error reloads the same source once, a second on, before it counts as failed', async () => {
@@ -146,7 +164,7 @@ describe.each([
     player.err = { code: 3 };
     act(() => player.emit('error'));
     expect(player.srcs).toEqual([{ src: R2, type: HLS }, { src: BUNNY, type: HLS }]);
-    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'decode', false, ['r2']);
+    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'decode', false, ['r2'], null);
   });
 
   it('an older response (playUrl only): an R2 error asks the API once and plays the Bunny URL it returns', async () => {
@@ -155,7 +173,7 @@ describe.each([
     player.err = { code: 2, status: 403 };
     await act(async () => { player.emit('error'); player.emit('error'); });
     expect(fetchFallbackPlayback).toHaveBeenCalledTimes(1);
-    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_4xx', false, ['r2']);
+    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_4xx', false, ['r2'], null);
     expect(player.srcs).toEqual([{ src: BUNNY, type: HLS }]);
   });
 
@@ -168,13 +186,13 @@ describe.each([
     act(() => player.emit('error'));
     // Bunny plays before the report is answered
     expect(player.srcs).toEqual([{ src: BUNNY, type: HLS }]);
-    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'unsupported', false, ['r2']);
+    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'unsupported', false, ['r2'], null);
     await act(async () => { reply({ playUrl: BUNNY, delivery: { source: 'bunny' }, sources: [{ provider: 'bunny', src: BUNNY, type: HLS }] }); });
     expect(player.srcs).toHaveLength(1);
     // Bunny fails too: both are reported, and the API has nothing new
     player.err = { code: 2, status: 503 };
     act(() => player.emit('error'));
-    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'manifest_5xx', false, ['r2', 'bunny']);
+    expect(fetchFallbackPlayback).toHaveBeenLastCalledWith(ID, 'manifest_5xx', false, ['r2', 'bunny'], null);
     await act(async () => { reply({ id: ID, delivery: { source: 'bunny' }, sources: [] }); });
     expect(player.srcs).toHaveLength(1);
     act(() => player.emit('error'));
@@ -215,7 +233,7 @@ describe.each([
     player.err = { code: 2, status: 0 };
     await act(async () => { player.emit('error'); });
     expect(player.srcs).toEqual([{ src: R2, type: HLS }]);
-    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'cors', false, ['bunny']);
+    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'cors', false, ['bunny'], null);
   });
 
   it('a source from the API that already failed is never played again', async () => {
@@ -236,7 +254,7 @@ describe.each([
     expect(held).toBe(true);
     expect(player.srcs).toEqual([{ src: BUNNY, type: HLS }]);
     expect(fetchFallbackPlayback).toHaveBeenCalledTimes(1);
-    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_5xx', false, ['r2']);
+    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_5xx', false, ['r2'], null);
   });
 
   it('an error before the hook is attached is held when another source exists, then handled', async () => {
@@ -255,7 +273,7 @@ describe.each([
     expect(heldAtReady).toBe(true);
     // Straight to Bunny with the 503's reason, not a stall timeout 15 s later
     expect(player.srcs).toEqual([{ src: BUNNY, type: HLS }]);
-    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_5xx', false, ['r2']);
+    expect(fetchFallbackPlayback).toHaveBeenCalledWith(ID, 'manifest_5xx', false, ['r2'], null);
   });
 
   it('a lone source holds the error screen while the API is asked; with nothing new the screen shows', async () => {
@@ -281,7 +299,7 @@ describe.each([
       render(<Player options={options(R2, R2_THUMB, 'r2')} />);
       act(() => player.emit('waiting'));
       await act(async () => { jest.advanceTimersByTime(15_000); });
-      expect(fetchFallbackPlayback).toHaveBeenCalledWith(expect.any(String), 'stall_timeout', false, ['r2']);
+      expect(fetchFallbackPlayback).toHaveBeenCalledWith(expect.any(String), 'stall_timeout', false, ['r2'], null);
     } finally {
       jest.useRealTimers();
     }

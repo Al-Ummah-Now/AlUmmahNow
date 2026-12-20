@@ -51,11 +51,12 @@ export function TargetLanguages({ value, onChange, disabled }: { value: CaptionT
                 <span className="min-w-0 flex-1 text-fg sm:min-w-28">
                   <bdi>{name}</bdi> <span className="font-mono text-xs text-fg-muted" dir="ltr">{l.code}</span>
                 </span>
-                <span className="flex w-full items-center gap-2 sm:w-auto">
+                {/* On a phone the control takes a line of its own (its label never cut, "On request only" at 390 px); the buttons stay beside the name */}
+                <span className="order-last w-full sm:order-none sm:w-44">
                 <label className="sr-only" htmlFor={`${ids}-${l.code}-mode`}>{t('captionSettings.languageMode', { language: name })}</label>
                 <Select
                   id={`${ids}-${l.code}-mode`}
-                  className={`${fieldClass} min-w-0 flex-1 sm:w-44 sm:flex-none`}
+                  className={`${fieldClass} w-full`}
                   value={l.auto ? 'auto' : 'demand'}
                   disabled={disabled}
                   onChange={(e) => onChange(value.map((x) => (x.code === l.code ? { ...x, auto: e.target.value === 'auto' } : x)))}
@@ -64,6 +65,7 @@ export function TargetLanguages({ value, onChange, disabled }: { value: CaptionT
                   <option value="demand">{t('captionSettings.languageOnDemand')}</option>
                   <option value="auto">{t('captionSettings.languageAuto')}</option>
                 </Select>
+                </span>
                 <span className="flex gap-1">
                   <button type="button" className={iconButton} disabled={disabled || i === 0} onClick={() => move(i, -1)} aria-label={t('captionSettings.languageUp', { language: name })} data-testid={`target-language-${l.code}-up`}>
                     <span aria-hidden="true">↑</span>
@@ -74,7 +76,6 @@ export function TargetLanguages({ value, onChange, disabled }: { value: CaptionT
                   <button type="button" className={iconButton} disabled={disabled} onClick={() => onChange(value.filter((x) => x.code !== l.code))} aria-label={t('captionSettings.languageRemove', { language: name })} data-testid={`target-language-${l.code}-remove`}>
                     <span aria-hidden="true">×</span>
                   </button>
-                </span>
                 </span>
               </li>
             );

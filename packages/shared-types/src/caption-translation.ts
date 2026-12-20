@@ -67,6 +67,10 @@ export interface CaptionTranslatePayload {
   rateLimitWaits?: number;
   /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
   budgetTurnWait?: boolean;
+  /** Who started the job (absent from older messages: the processor reads the row's) */
+  origin?: import('./caption-jobs').CaptionJobOrigin;
+  /** Set on the delayed message of a job sleeping until the budget's reset (processor budget-resume.ts): it runs only if still the job's sleeper */
+  sleep?: string;
 }
 
 /** The private-media key of a translate job's partial output, so a retry resumes at the failed batch. */

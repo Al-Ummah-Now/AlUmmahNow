@@ -14,7 +14,7 @@
 
 'use client';
 
-import { numberFormat, pluralCategory } from '@al-ummah/shared-types';
+import { formatCountNoun } from '@al-ummah/shared-types';
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
@@ -131,28 +131,11 @@ function PageHeader({ t }: { t: ReturnType<typeof useLanguage>['t'] }) {
 }
 
 /**
- * Format stream count in Arabic with proper pluralization
- * Arabic has complex pluralization rules:
- * - 0: No streams
- * - 1: Singular
- * - 2: Dual
- * - 3-10: Plural with masculine plural noun
- * - 11+: Plural with accusative singular
- *
- * Note: Arabic pluralization is hardcoded here because it requires
- * grammatical case changes that can't be handled by simple interpolation.
+ * The stream count in Arabic («بث مباشر واحد», «بثان مباشران», «٣ بثوث مباشرة», «١١ بثًا مباشرًا»,
+ * «١٠٠ بث مباشر»), from the shared count-nouns table.
  */
 export function formatStreamCount(count: number): string {
-  const formattedCount = numberFormat('ar').format(count);
-
-  if (count === 0) return 'لا توجد بثوث';
-  if (count === 1) return 'بث مباشر واحد';
-  if (count === 2) return 'بثان مباشران';
-  // CLDR: 3–10 plural, 11–99 accusative singular, 100+ genitive singular (#1666)
-  const form = pluralCategory('ar', count);
-  if (form === 'few') return `${formattedCount} بثوث مباشرة`;
-  if (form === 'many') return `${formattedCount} بثًا مباشرًا`;
-  return `${formattedCount} بث مباشر`;
+  return formatCountNoun('ar', count, 'liveStream');
 }
 
 /**
