@@ -123,6 +123,7 @@ export const HELP_REGISTRY = {
     'caption-reset': card,
     'caption-waiting': card,
     'caption-duplicates': card,
+    'caption-waiting-split': card,
     'caption-status': badge,
     'jobs-throughput': card,
     'jobs-failure-rate': card,

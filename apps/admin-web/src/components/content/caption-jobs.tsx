@@ -140,7 +140,7 @@ function WaitingByKind({ view }: { view: CaptionJobsView }) {
   const { t, locale } = useLanguage();
   const groups = view.waitingByKind ?? [];
   return (
-    <div className="mt-3 rounded-lg border border-border bg-surface p-4" data-testid="caption-jobs-waiting-split">
+    <HelpCard as="div" help="operations.caption-waiting-split" className="mt-3 rounded-lg border border-border bg-surface p-4" data-testid="caption-jobs-waiting-split">
       <p className="text-sm font-medium text-fg">{t('captionJobs.waitingSplit')}</p>
       {groups.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm text-fg">
@@ -156,7 +156,7 @@ function WaitingByKind({ view }: { view: CaptionJobsView }) {
       <Link href={settingHref('caption-budget')} className={`${linkClass} mt-2 inline-block text-sm`} data-testid="caption-jobs-budget-settings">
         {t('captionJobs.budgetSettings')}
       </Link>
-    </div>
+    </HelpCard>
   );
 }
 
