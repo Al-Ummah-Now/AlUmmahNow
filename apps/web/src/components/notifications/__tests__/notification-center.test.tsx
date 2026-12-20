@@ -62,6 +62,7 @@ describe('notification rendering', () => {
     const row = (compact: boolean) => render(<ul><NotificationRow item={item({ params: { channelName: 'Noor', videoTitle } })} compact={compact} /></ul>);
     const bell = row(true);
     expect(bell.container.textContent).toMatch(/\u2068Commentary on the Forty Hadith of Imam an-Nawawi[^\u2069]*…\u2069/);
+    expect(bell.container.querySelector('.clamp-2')).toBeNull();
     bell.unmount();
     expect(row(false).container.textContent).toContain(videoTitle);
     mockLang = 'en';

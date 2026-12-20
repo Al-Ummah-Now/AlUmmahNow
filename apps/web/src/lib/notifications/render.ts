@@ -66,9 +66,12 @@ export function renderNotification(item: Pick<NotificationItem, 'notificationKey
 
 const TITLE_PARAM = /title(_[a-z]{2})?$/i;
 
+/** Whether the line quotes a title: the bell shortens the title itself, so the line needs no clamp. */
+export const quotesTitle = (item: Pick<NotificationItem, 'params'>): boolean => Object.keys(item.params ?? {}).some((key) => TITLE_PARAM.test(key));
+
 /**
- * The item with long titles shortened, for a line that clamps: the line reads in the page's language, so
- * its own ellipsis would cut an English title in an Arabic line at the wrong end. The title ends with its
+ * The item with long titles shortened, for the bell's narrow list: the line reads in the page's language,
+ * so clamping it would cut an English title in an Arabic line at the wrong end. The title ends with its
  * ellipsis itself, isolated in its own direction.
  */
 export function withShortTitles<T extends Pick<NotificationItem, 'params'>>(item: T): T {

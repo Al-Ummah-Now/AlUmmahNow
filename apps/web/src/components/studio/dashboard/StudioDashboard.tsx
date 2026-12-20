@@ -394,7 +394,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                 {latest.thumbnailUrl?.trim() ? <Image src={latest.thumbnailUrl} alt="" fill sizes="112px" className="object-cover" unoptimized /> : <Film aria-hidden="true" className="h-6 w-6" />}
               </div>
               <div className="min-w-0 text-sm">
-                <Link href={editHref(latest)} dir="auto" className="line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline rtl:text-right">{studioVideoTitle(latest, locale)}</Link>
+                <Link href={editHref(latest)} dir="auto" className="line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(latest, locale)}</Link>
                 <p className="mt-1 text-muted-foreground">
                   {fillTemplate(locale, text.counts, { views: formatCountNoun(locale, latest.views, 'view', CARD_COUNT), likes: formatCountNoun(locale, latest.likesCount, 'like', CARD_COUNT), comments: formatCountNoun(locale, latest.commentsCount, 'comment', CARD_COUNT) })}
                 </p>

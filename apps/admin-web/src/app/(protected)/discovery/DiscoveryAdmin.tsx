@@ -793,7 +793,7 @@ function Preview({ categories }: { categories: DiscoveryAdminState['categories']
                     <Tip help="discovery.position" data-help="discovery.preview.position" className="absolute top-2 start-2 rounded border border-border bg-surface/90 px-2 py-0.5 text-xs font-semibold text-fg tabular-nums">{formatNumber(item.position, locale)}</Tip>
                   </div>
                   <div className="p-3">
-                    <p dir="auto" className="font-medium text-fg line-clamp-2 [text-align:-webkit-match-parent] [text-align:match-parent]">{localized(item.title, item.titleLocalized)}</p>
+                    <p dir="auto" className="font-medium text-fg line-clamp-2 text-start">{localized(item.title, item.titleLocalized)}</p>
                     <p className="text-xs text-fg-muted mt-1">{localized(item.channelName, item.channelNameLocalized)}</p>
                     <Tip help="discovery.reason" data-help="discovery.preview.reason" className={`${chip} mt-2 ${item.reason === 'pinned' ? 'bg-accent text-on-accent' : 'bg-surface-hover text-fg-muted'}`}>
                       {t(`discovery.preview.reasons.${item.reason}` as MessageKey)}

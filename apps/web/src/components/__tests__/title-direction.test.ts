@@ -56,8 +56,10 @@ it('every clamped title takes its own direction', () => {
   expect(titles.filter((title) => title.dir === undefined)).toEqual([]);
 });
 
-it('such a title stays aligned with its parent, and a card’s meta line clamps the title, not the line', () => {
+it('a one-line title stays aligned with its parent, and a card’s meta line clamps the title, not the line', () => {
   const css = (name: string) => readFileSync(join(SRC, 'theme', name), 'utf8');
   expect(css('system.css')).toContain('.own-dir[dir=auto]{text-align:-webkit-match-parent;text-align:match-parent}');
+  // Several lines: the title's own side, where Chrome keeps the ellipsis of an English line in the box
+  expect(css('system.css')).toContain('.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title){text-align:start}');
   expect(css('playlist-card.css')).toMatch(/\.plc-meta-title\{[^}]*-webkit-line-clamp:2/);
 });
