@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { createContext, Suspense, useContext, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -20,6 +20,20 @@ export const PAGE_TAB_CLASSES = {
   currentClassName: 'border-accent text-fg',
   idleClassName: 'border-transparent text-fg-muted hover:text-fg hover:border-border',
 } as const;
+
+/**
+ * Marks on an area's tabs from the page below them (a client provider around the area's layout): a tab with unsaved
+ * edits or a value to fix, when the area's tabs share one draft (Captions & translation). `moreExtra` marks More for
+ * the tabs in its menu. Absent in every other area.
+ */
+export interface PageTabMarks {
+  extra: (id: string) => ReactNode;
+  /** Changes when a tab's mark changes, so the row is measured again */
+  extraKey: (id: string) => string;
+  moreExtra?: (menuIds: readonly string[]) => ReactNode;
+}
+
+export const PageTabMarksContext = createContext<PageTabMarks | null>(null);
 
 interface PageTabsProps {
   /** The area's sidebar link (a key of SUB_PAGES), e.g. "/media" */
@@ -59,6 +73,7 @@ function Tabs({ area, label, keep, testId, tabTestIdPrefix }: PageTabsProps) {
   }
   const query = kept.toString();
   const access = useNavAccess();
+  const marks = useContext(PageTabMarksContext);
   const pages = access ? visibleSubPages(area, access) : (SUB_PAGES[area] ?? []);
   const current = currentSubPage(area, pathname);
   const name = testId ?? `${area.replace(/^\//, '')}-tabs`;
@@ -69,7 +84,14 @@ function Tabs({ area, label, keep, testId, tabTestIdPrefix }: PageTabsProps) {
       testId={name}
       tabTestIdPrefix={tabTestIdPrefix ?? `${name.replace(/s$/, '')}-`}
       {...PAGE_TAB_CLASSES}
-      tabs={pages.map((p) => ({ id: p.id, label: t(p.label), href: query ? `${p.href}?${query}` : p.href, current: p.id === current?.id }))}
+      moreExtra={marks?.moreExtra}
+      tabs={pages.map((p) => ({
+        id: p.id,
+        label: t(p.label),
+        href: query ? `${p.href}?${query}` : p.href,
+        current: p.id === current?.id,
+        ...(marks ? { extra: marks.extra(p.id), extraKey: marks.extraKey(p.id) } : {}),
+      }))}
     />
   );
 }

@@ -1,7 +1,7 @@
 /**
  * Long admin pages split into tabs (owner, 2026-11-30: "pages like delivery should be split to tabs if not more
- * pages"; regrouped 2026-12-01 into Media pipeline and Analytics). Media pipeline, Analytics, Operations, Costs and
- * Newsletter each have one tab bar (components/PageTabs.tsx): a nav of
+ * pages"; regrouped 2026-12-01 into Media pipeline and Analytics). Media pipeline, Analytics, Operations, Costs,
+ * Newsletter, Users and Captions & translation each have one tab bar (components/PageTabs.tsx): a nav of
  * links, the current one aria-current="page". Every tab is its own route, so a link, Back/Forward and a reload keep
  * it; the sidebar keeps one entry per area, the breadcrumb names the tab and ⌘K jumps to it. Keyboard, Arabic (right
  * to left) and a phone width (the page never scrolls sideways). Read-only: it opens pages and changes nothing.
@@ -20,6 +20,7 @@ const AREAS = [
   { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
   { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
+  { area: '/captions-settings', nav: 'captions-tabs', tab: 'captions-tab-', tabs: ['/captions-settings', '/captions-settings/transcription', '/captions-settings/translation', '/captions-settings/deepl-key', '/captions-settings/titles', '/captions-settings/quran', '/captions-settings/history'] },
 ] as const;
 
 async function ready(page: Page, nav: string) {

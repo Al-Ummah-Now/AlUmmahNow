@@ -1,5 +1,5 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
-import { formatNumber } from '@/i18n/translate';
+import { CompactCount } from '@/components/ExactNumber';
 import { ADMIN_CAPTION_JOB_FILTERS, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
@@ -8,6 +8,7 @@ import { getI18n } from '@/i18n/server';
 import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
+import { RelatedSettings } from '@/components/settings';
 import { EmptyState, PageHeader } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
@@ -66,7 +67,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
             label: t(`captionJobs.filters.${f}`),
             href: `/operations/caption-jobs?filter=${f}`,
             current: f === filter,
-            extra: count ? <span className="tabular-nums" data-testid={`caption-jobs-count-${f}`}>{formatNumber(count, locale)}</span> : undefined,
+            extra: count ? <CompactCount value={count} inControl className="tabular-nums" testId={`caption-jobs-count-${f}`} /> : undefined,
             extraKey: String(count ?? ''),
           };
         })}
@@ -75,6 +76,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
       {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
       {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
       {view && <CaptionJobsPager filter={filter} cursor={cursor ?? null} nextCursor={view.nextCursor} />}
+      <RelatedSettings settingId="operations-caption-jobs" className="mt-8" />
     </div>
   );
 }
