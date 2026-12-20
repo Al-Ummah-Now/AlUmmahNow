@@ -102,12 +102,12 @@ const ROW_ICONS: Record<'quality' | 'speed' | 'captions' | 'audio' | 'shortcuts'
 };
 
 /**
- * A value as text, with any Latin run in brackets ("Auto (720p)") isolated left to right: in an
+ * A value as text, with any Latin run in brackets ("Auto (720p)", «تلقائي (٧٢٠p)») isolated left to right: in an
  * Arabic row the brackets otherwise resolve right to left and some fonts mirror only one of them,
  * which drew "(720p( تلقائي".
  */
 function valueText(value: string) {
-  const m = value.match(/^(.*?)(\s*)(\([\x20-\x7E]*\))$/);
+  const m = value.match(/^(.*?)(\s*)(\([\x20-\x7E\u0660-\u0669]*\))$/);
   if (!m) return value;
   return <>{m[1]}{m[2]}<bdi dir="ltr">{m[3]}</bdi></>;
 }
@@ -302,7 +302,7 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
   if (!open || !host) return null;
 
   const levels = p.qualityLevels?.();
-  const qualities = qualityOptions(levels, t.quality.auto);
+  const qualities = qualityOptions(levels, t.quality.auto, lang);
   const qualityId = currentQualityId(levels);
   const playing = levels && levels.selectedIndex >= 0 ? levels[levels.selectedIndex]?.height : undefined;
   const live = isLivePlayback(p);
@@ -345,7 +345,7 @@ export function SettingsMenu({ player, lang, onShowShortcuts, audioTracks, capti
 
   const rows = rootRows({
     labels: { quality: t.controls.quality, speed: t.controls.speed, captions: t.controls.captions, audio: t.chrome.audioTrack, shortcuts: t.chrome.shortcuts },
-    quality: qualities.length ? qualityValue(qualityId, playing, t.quality.auto) : undefined,
+    quality: qualities.length ? qualityValue(qualityId, playing, t.quality.auto, lang) : undefined,
     speed: live ? undefined : speedLabel(p.playbackRate(), t.speed.normal, lang),
     captions: captions.length ? captions.find((o) => o.id === captionId)?.label : undefined,
     audio: audio.length ? audio.find((o) => o.id === audioId)?.label : undefined,
