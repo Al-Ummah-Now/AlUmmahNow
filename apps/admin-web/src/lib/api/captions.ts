@@ -4,7 +4,7 @@
  * Captions & translation settings (admin-api /api/content/captions/*, AUN-CAPTIONS §10, O2, O4–O7).
  * Videos-side settings: admin-api checks creators:manage and audits every change.
  */
-import type { AdminAuditEntry, CaptionSettings, CaptionSettingPath, CaptionSettingSource, DeeplKeyView, DeeplUsageResult } from '@al-ummah/shared-types';
+import type { AdminAuditEntry, CaptionBudgetResumeRun, CaptionSettings, CaptionSettingPath, CaptionSettingSource, DeeplKeyView, DeeplUsageResult } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { requestAdmin, navigateForPasskey } from './request';
 
@@ -62,7 +62,18 @@ export async function getCaptionSettings(): Promise<CaptionSettingsView> {
   return fetchAdmin<CaptionSettingsView>('/api/content/captions/settings');
 }
 
-export async function saveCaptionSettings(patch: Partial<CaptionSettings>): Promise<MutateResult<{ settings: CaptionSettings }> & { fields?: Record<string, string> }> {
+/**
+ * What the save did about jobs waiting for the caption budget (api-videos saveCaptionSettingsAndResume):
+ * the wake's id, whose counts getCaptionResumeRun reads once its first round ran.
+ */
+export interface CaptionResumeResult { id: string | null; waiting: number; queued: boolean }
+
+/** A save's wake of the waiting caption jobs: how many it started and how many still wait. */
+export async function getCaptionResumeRun(id: string): Promise<ActionResult<CaptionBudgetResumeRun>> {
+  return mutate(`/api/content/captions/settings/resume/${encodeURIComponent(id)}`, 'GET');
+}
+
+export async function saveCaptionSettings(patch: Partial<CaptionSettings>): Promise<MutateResult<{ settings: CaptionSettings; resume?: CaptionResumeResult }> & { fields?: Record<string, string> }> {
   return mutate('/api/content/captions/settings', 'PUT', patch);
 }
 

@@ -37,8 +37,9 @@ import {
   type ReviewTranscriptFile,
 } from '@al-ummah/shared-types';
 import { isBudgetSpent, reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
-import { captionTurnWaitSeconds, hasCaptionBudgetTurn, recordCaptionJobSpend } from './budget-order';
+import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, recordCaptionJobSpend } from './budget-order';
 import { liveBudget } from './budget-settings';
+import { claimCaptionSleep, recordCaptionSleep } from './budget-resume';
 import { neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
@@ -356,6 +357,7 @@ async function readJson<T>(bucket: MediaBucket, key: string): Promise<{ value: T
 const withoutTurnWait = (p: CaptionJobPayload): CaptionJobPayload => {
   const rest = { ...p };
   delete rest.budgetTurnWait;
+  delete rest.sleep;
   return rest;
 };
 
@@ -386,12 +388,15 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const estimate = neuronsFor(p.model, seconds, 0);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
-    // Oldest videos first, while the budget lasts (budget-order.ts)
-    if (!(await hasCaptionBudgetTurn(env, p.jobId, budget.capNeurons, now, budget.period, logger)) && !(await isBudgetSpent(env.REPORTS_DB, budget.capNeurons, now, CAPTIONS_FEATURE, budget.period))) {
+    // Single jobs, then bulk runs, then the rest, while the budget lasts; automatic and imported jobs
+    // stop below the share kept for people (budget-order.ts)
+    const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
+    const cap = captionBudgetCap(budget.capNeurons, order.limited);
+    if (!order.turn && !(await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period))) {
       if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
       return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
     }
-    const reserved = await reserveBudget(env.REPORTS_DB, budget.capNeurons, estimate, now, CAPTIONS_FEATURE, budget.period);
+    const reserved = await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE, budget.period);
     if (reserved) await recordCaptionJobSpend(env.REPORTS_DB, p.jobId, estimate, now, logger);
     if (!reserved) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
@@ -503,13 +508,24 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
     const attempts = message.attempts ?? 1;
     const startedAt = Date.now();
     try {
+      // A delayed message of a job that slept until the reset runs only if it is still the job's sleeper
+      // (budget-resume.ts): a wake sent the job on, or it finished. Checked before any budget is reserved.
+      if (p.sleep) {
+        if (!env.REVIEW_MEDIA || !(await claimCaptionSleep(env.REVIEW_MEDIA, p.jobId, p.sleep))) {
+          logger.info('[Captions] A woken or finished job\'s old delayed message; nothing to do', { jobId: p.jobId });
+          message.ack();
+          continue;
+        }
+      }
       const outcome = await runCaptionJobStep(env, p, deps, logger);
       if (outcome.status === 'next') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
         await env.MESSAGE_QUEUE.send(captionJobMessage({ ...withoutTurnWait(p), nextChunk: p.nextChunk + 1, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
       } else if (outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage(outcome.turn ? { ...p, budgetTurnWait: true } : withoutTurnWait(p)), { delaySeconds: outcome.delaySeconds });
+        // Asleep until the reset: recorded, so an admin's larger budget can wake it sooner (budget-resume.ts)
+        const delayed = outcome.turn ? { ...p, budgetTurnWait: true } : env.REVIEW_MEDIA ? await recordCaptionSleep(env.REVIEW_MEDIA, MessageType.CaptionJob, withoutTurnWait(p)) : withoutTurnWait(p);
+        await env.MESSAGE_QUEUE.send(captionJobMessage(delayed), { delaySeconds: outcome.delaySeconds });
         if (outcome.turn) logger.info('[Captions] Older videos spend the caption budget first; the job waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         else logger.info('[Captions] Caption budget spent; the job waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
       } else if (outcome.status === 'ready') {
