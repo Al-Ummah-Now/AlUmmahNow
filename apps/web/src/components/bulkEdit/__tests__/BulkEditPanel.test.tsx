@@ -407,5 +407,70 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       act(() => registerTranslator(null));
     });
   });
+
+  describe('Remove file extension', () => {
+    const extVideos: BulkPanelVideo[] = [
+      { id: 'v1', title: 'Lesson 3.mp4', titleLocalized: { en: 'Lesson 3.mp4', ar: 'درس ٣.mkv' }, channelId: 'ch' },
+      { id: 'v2', title: 'Vol. 2', titleLocalized: { en: 'Vol. 2', ar: 'ج. ١' }, channelId: 'ch' },
+      { id: 'v3', title: 'Recitation.MP4.mp4 ', titleLocalized: { en: 'Recitation.MP4.mp4 ', ar: 'تلاوة.xyz' }, channelId: 'ch' },
+    ];
+
+    it('previews removed extensions, sends only changed titles, and supports undo', async () => {
+      mockBulkEdit.mockResolvedValue(results(['v1', 'v3']));
+      mockUndo.mockResolvedValue(results(['v1', 'v3']));
+      render(<BulkEditPanel open onOpenChange={jest.fn()} videos={extVideos} />);
+
+      fireEvent.click(screen.getByTestId('bulk-edit-tick-title'));
+      fireEvent.click(screen.getByTestId('rename-lang-ar'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-en'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-ar'));
+
+      expect(screen.getByTestId('rename-remove-extension-hint-en')).toHaveTextContent('.mp4');
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-applies', '3');
+
+      const cells = (lang: 'en' | 'ar') =>
+        screen.getAllByTestId('bulk-edit-preview-after').filter((el) => el.getAttribute('data-language') === lang).map((el) => el.textContent);
+      expect(cells('en')).toEqual(['Lesson 3', 'Vol. 2', 'Recitation']);
+      expect(cells('ar')).toEqual(['درس ٣', 'ج. ١', 'تلاوة.xyz']);
+
+      // Latin extensions inside Arabic lines are isolated with <bdi dir="ltr">
+      const arCells = screen.getAllByTestId('bulk-edit-preview-cell').filter((el) => el.getAttribute('data-language') === 'ar');
+      const mkvBdi = arCells[0].querySelector('bdi[dir="ltr"]');
+      expect(mkvBdi?.textContent).toBe('.mkv');
+      const xyzBdi = arCells[2].querySelector('bdi[dir="ltr"]');
+      expect(xyzBdi?.textContent).toBe('.xyz');
+
+      fireEvent.click(screen.getByTestId('bulk-edit-review'));
+      expect(screen.getByTestId('bulk-edit-confirm')).toHaveTextContent('Apply to 2 videos?');
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('bulk-edit-apply'));
+      });
+      await screen.findByTestId('bulk-edit-result');
+      const [req] = mockBulkEdit.mock.calls[0];
+      expect(req.ids).toEqual(['v1', 'v3']);
+      expect(req.perVideo).toEqual({
+        v1: { title: { en: 'Lesson 3', ar: 'درس ٣' } },
+        v3: { title: { en: 'Recitation' } },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('bulk-edit-undo'));
+      });
+      expect(await screen.findByTestId('bulk-edit-undone')).toHaveAttribute('data-restored', '2');
+    });
+
+    it('renders Arabic wording and isolates Latin extension examples in Arabic mode', () => {
+      mockLang = 'ar';
+      render(<BulkEditPanel open onOpenChange={jest.fn()} videos={extVideos} />);
+      fireEvent.click(screen.getByTestId('bulk-edit-tick-title'));
+      const radio = screen.getByTestId('rename-mode-remove-extension-ar');
+      expect(radio.closest('label')).toHaveTextContent('إزالة امتداد الملف');
+      fireEvent.click(radio);
+      const hint = screen.getByTestId('rename-remove-extension-hint-ar');
+      const isolated = Array.from(hint.querySelectorAll('bdi[dir="ltr"]')).map((el) => el.textContent);
+      expect(isolated).toEqual(['.mp4', '.mkv', '.mp3']);
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-applies', '1');
+    });
+  });
 });
 

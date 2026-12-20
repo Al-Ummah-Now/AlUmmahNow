@@ -12,6 +12,8 @@ export interface BulkRenameTranslations {
   modeReplace: string;
   modeAffix: string;
   modeCase: string;
+  modeRemoveExtension: string;
+  removeExtensionHint: string;
   pattern: string;
   patternHint: string;
   insertToken: string;
@@ -221,6 +223,8 @@ const RENAME_EN: BulkRenameTranslations = {
   modeReplace: 'Find and replace',
   modeAffix: 'Add prefix or suffix',
   modeCase: 'Change case',
+  modeRemoveExtension: 'Remove file extension',
+  removeExtensionHint: 'Removes a trailing video or audio extension such as {examples}. Other dots stay as they are.',
   pattern: 'Pattern',
   patternHint: 'Use the buttons to insert a token. Anything else is kept as you type it.',
   insertToken: 'Insert {token}',
@@ -293,6 +297,8 @@ const RENAME_AR: BulkRenameTranslations = {
   modeReplace: 'بحث واستبدال',
   modeAffix: 'إضافة بادئة أو لاحقة',
   modeCase: 'تغيير حالة الأحرف',
+  modeRemoveExtension: 'إزالة امتداد الملف',
+  removeExtensionHint: 'يزيل امتداد ملف مرئي أو صوتي في نهاية العنوان (مثل {examples})، وتبقى النقاط الأخرى كما هي.',
   pattern: 'النمط',
   patternHint: 'استخدم الأزرار لإدراج رمز. يبقى أي نص آخر كما تكتبه.',
   insertToken: 'إدراج {token}',
