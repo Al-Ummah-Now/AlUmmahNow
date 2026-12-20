@@ -10,6 +10,7 @@
  */
 import { compareAppVersions, type AppConfigApp, type AppConfigPlatform, type AppReleaseArtifactKind, type AppReleaseNotes, type AppReleaseRepo, type AppUpdateChannel, type AppUpdateSource } from '@al-ummah/shared-types';
 import { appStoreBundleFor, entryKey, type ReleaseEntry, type ReleasesDocument } from './releases';
+import { type BrandApps } from '@al-ummah/tenancy';
 
 export type UpdateStatus = 'ok' | 'recommended' | 'required';
 export type UpdateAction = 'store' | 'install' | 'download' | 'notice' | 'none';
@@ -75,6 +76,8 @@ export interface UpdateContext {
 	checkHours?: unknown;
 	/** The videos admin's staff-only Apps page (admin builds' Download) */
 	adminAppsUrl?: string;
+	/** The brand's app IDs; left out: none of its apps is in the App Store */
+	apps?: BrandApps;
 	/** Repos with no root key (releases.ts noKeyRepos); left out: none, so nothing unsigned is announced */
 	noKeys?: ReadonlySet<AppReleaseRepo>;
 	/** The index hasn't read this build's repo in full for hours */
@@ -115,7 +118,7 @@ function offer(input: UpdateInput, ctx: UpdateContext): { version: string | null
 	const verified = entry && entry.signed && keysSetUp ? entry : null;
 	const policyStore = ctx.policy.storeUrl ?? null;
 	if (source === 'appstore') {
-		const bundle = appStoreBundleFor(input.app, input.platform);
+		const bundle = appStoreBundleFor(ctx.apps ?? {}, input.app, input.platform);
 		const live = bundle ? ctx.releases.appStore[bundle] : undefined;
 		if (!live) return { version: null, entry: null, available: false, storeUrl: policyStore };
 		return { version: live.version, entry: entry && sameVersion(entry.version, live.version) ? entry : null, available: true, storeUrl: live.url };

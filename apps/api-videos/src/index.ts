@@ -164,6 +164,8 @@ import { apiError } from './lib/api-error';
 import { refuseInternalVideoKeys } from './middleware/internal-video-keys';
 import { featuredCachePolicy } from './endpoints/discovery/featured';
 import { validateRequestPath } from './middleware/request-path';
+import { brandOfEnv, brandText, ownHostsOfEnv, rebrandDocument, brandName } from '@al-ummah/tenancy';
+import { brandSlug } from './lib/brand';
 
 // ==========================================
 // APP SETUP
@@ -176,7 +178,7 @@ app.onError(errorHandler);
 // Error answers carry the shared envelope (outermost, so onError's answers are wrapped too)
 app.use('*', async (c, next) => {
   const env = c.env as { APP_CONFIG?: import('./lib/write-freeze').FreezeConfig };
-  return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
+  return await writeFreezeResponse(c.req.raw, brandOfEnv(env), env.APP_CONFIG) ?? await next();
 });
 app.use('*', errorEnvelope);
 // Platform settings → Retention (#1432): the restore window read synchronously by trash, deletions
@@ -228,11 +230,18 @@ app.use('/internal/*', videoCategoriesMiddleware);
 // A delete, edit or hide drops the cached anonymous first page of the list (#1131)
 app.use('*', videoListInvalidation);
 
+// The API's own docs, written once at module level for Al Ummah Now, say the request's brand
+app.use('/openapi.json', async (c, next) => {
+	await next();
+	if (c.res.ok) c.res = new Response(JSON.stringify(rebrandDocument(await c.res.json(), brandOfEnv(c.env))), c.res);
+});
+
 // Public API contract (Epic 9.3), served as /api/v1/openapi.json. Registered
 // before the /api/* auth and URL-signing middleware: it is static and public.
 app.get('/api/openapi.json', async (c) => {
 	c.header('Cache-Control', 'public, max-age=300');
-	return c.json(await getContractDocument());
+	// The committed contract is Al Ummah Now's (its apps are generated from it); another brand's says its own name
+	return c.json(rebrandDocument(await getContractDocument(), brandOfEnv(c.env)));
 });
 
 // ==========================================
@@ -730,8 +739,8 @@ app.get("/", async (c) => {
 			if (window.ui) {
 				window.ui.initOAuth({
 					clientId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
-					realm: "al-ummah-now",
-					appName: "Al-Ummah Now Videos API",
+					realm: "${brandSlug(c.env)}",
+					appName: "${brandName(brandOfEnv(c.env), 'en')} Videos API",
 					scopeSeparator: " ",
 					scopes: "openid profile email",
 					additionalQueryStringParams: {},
@@ -1225,7 +1234,7 @@ export async function getContractDocument(): Promise<any> {
  */
 async function handleFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	const resolved = resolveApiVersion(request);
-	if (resolved.kind === 'unsupported') return envelopeResponse(unsupportedVersionResponse(resolved.version), request);
+	if (resolved.kind === 'unsupported') return envelopeResponse(unsupportedVersionResponse(resolved.version), request, (text, lang) => brandText(text, brandOfEnv(env), lang));
 	// Content buckets are wrapped so every R2 write also updates the search index (lib/search/sync.ts).
 	// Bindings are timed for the slow request line (shared-types request-steps)
 	const response = await app.fetch(resolved.request, withSearchSync(timedBindings(env), ctx), ctx);
@@ -1355,7 +1364,7 @@ function reportJobFailure(env: AppBindings, ctx: ExecutionContext, job: string, 
 
 // Uncaught exceptions and 5xx answers are reported to the admin Errors page (docs/features/error-reporting.md)
 const loggedWorker = withLogging({
-	fetch: withErrorReporting<AppBindings & ErrorReporterEnv, ExecutionContext>('api-videos', ((request: Request, env: AppBindings, ctx: ExecutionContext) => runWithSteps(() => handleFetch(request, env, ctx))) as never),
+	fetch: withErrorReporting<AppBindings & ErrorReporterEnv, ExecutionContext>('api-videos', ((request: Request, env: AppBindings, ctx: ExecutionContext) => runWithSteps(() => handleFetch(request, env, ctx))) as never, ownHostsOfEnv),
 	scheduled,
 	queue,
 });

@@ -32,6 +32,7 @@ import { cfToken, DEFAULT_ACCOUNT_ID } from './cf-api.ts';
 import { parseJsonc } from './jsonc.ts';
 import { checkTranslationsServed, computeChecksum, KEYS, LOCALES, r2Client, type Locale } from './seed-translations.ts';
 import * as overridesModule from '../../packages/shared-types/src/i18n-overrides.ts';
+import { brandCopy, brandOf } from '../../packages/tenancy/src/index.ts';
 
 // tsx loads shared-types (no "type": "module") as CommonJS, plain node as ESM
 const { applyTranslationOverrides, differingTranslationPaths, flattenTranslations, storedOverrides } =
@@ -200,7 +201,7 @@ async function main(): Promise<void> {
 		import('../../packages/shared-types/src/i18n-static/en.ts'),
 		import('../../packages/shared-types/src/i18n-static/ar.ts'),
 	]);
-	const defaults: Record<Locale, unknown> = { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS };
+	const defaults: Record<Locale, unknown> = { en: brandCopy(EN_TRANSLATIONS, brandOf(), 'en'), ar: brandCopy(AR_TRANSLATIONS, brandOf(), 'ar') };
 	const raw = { en: await r2.get(KEYS.en), ar: await r2.get(KEYS.ar), metadata: await r2.get(KEYS.metadata) };
 	if (!raw.en || !raw.ar) throw new Error(`${bucket}: a locale file is missing; run seed-translations.ts instead`);
 	const stored = { en: JSON.parse(raw.en), ar: JSON.parse(raw.ar) } as Record<Locale, Record<string, unknown>>;

@@ -235,6 +235,7 @@ export function isMediaRenditionMessage(body: unknown): body is MediaMoveMessage
 }
 
 export { SETTINGS_KEY } from './settings';
+import { brandOfEnv } from '@al-ummah/tenancy';
 const ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 
 // ---------------------------------------------------------------------------
@@ -1413,7 +1414,7 @@ export async function sweepPublicRenditionRevocations(env: MediaEnv): Promise<vo
 export async function purgeVideoCdn(env: MediaEnv, videoId: string, opts: { strict?: boolean } = {}): Promise<void> {
 	let status: number | null = null;
 	const purged = await purgeCdnPrefix(env, `${videoId}/`, (s) => (status = s));
-	if (opts.strict && purged === 'failed') throw new CdnPurgeFailed(status);
+	if (opts.strict && purged === 'failed') throw new CdnPurgeFailed(status, brandOfEnv(env).site);
 }
 
 /** What D1 holds of a video's R2 media: its original's row is closed, its backfill rows go (docs/media-delivery/BACKFILL.md). */
@@ -1472,8 +1473,8 @@ export type PurgeFailed = (status: number | null) => void;
  * (purges by prefix have a small budget that refills by the second): the purge was not refused, only put off.
  */
 export class CdnPurgeFailed extends Error {
-	constructor(readonly status: number | null) {
-		super(cdnPurgeProblem(status));
+	constructor(readonly status: number | null, zone: string) {
+		super(cdnPurgeProblem(status, zone));
 		this.name = 'CdnPurgeFailed';
 	}
 	get rateLimited(): boolean {
@@ -1482,16 +1483,16 @@ export class CdnPurgeFailed extends Error {
 }
 
 /** What to say, and do, about a purge that failed. A refusal is the token's: trying again does not help. */
-export function cdnPurgeProblem(status: number | null): string {
+export function cdnPurgeProblem(status: number | null, zone: string): string {
 	if (status === 401 || status === 403) {
-		return `Cloudflare refused the cache purge (${status}): the token in the Secrets Store secret media-cdn-api-token may not purge the alummahnow.net zone. Give it the Cache Purge permission on that zone, or store one that has it, then Retry.`;
+		return `Cloudflare refused the cache purge (${status}): the token in the Secrets Store secret media-cdn-api-token may not purge the ${zone} zone. Give it the Cache Purge permission on that zone, or store one that has it, then Retry.`;
 	}
 	return `Cloudflare cache purge failed${status === null ? '' : ` (${status})`}`;
 }
 
 async function purgeRenditionCdn(env: MediaEnv, videoId: string, rev: string): Promise<void> {
 	let status: number | null = null;
-	if (await purgeCdnPrefix(env, `${videoId}/${rev}/`, (s) => (status = s)) === 'failed') throw new CdnPurgeFailed(status);
+	if (await purgeCdnPrefix(env, `${videoId}/${rev}/`, (s) => (status = s)) === 'failed') throw new CdnPurgeFailed(status, brandOfEnv(env).site);
 }
 
 /** Drops cached copies of pub/<rest> from the CDN when a zone token with Cache Purge is set. */
@@ -1536,7 +1537,7 @@ export async function purgeCdn(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN'> & Cred
 export async function purgeCdnOrThrow(env: Pick<MediaEnv, 'MEDIA_CDN_API_TOKEN'>, body: { files: string[] } | { prefixes: string[] }): Promise<Exclude<CdnPurge, 'failed'>> {
 	let status: number | null = null;
 	const purged = await purgeCdn(env, body, (s) => (status = s));
-	if (purged === 'failed') throw new CdnPurgeFailed(status);
+	if (purged === 'failed') throw new CdnPurgeFailed(status, brandOfEnv(env).site);
 	return purged;
 }
 

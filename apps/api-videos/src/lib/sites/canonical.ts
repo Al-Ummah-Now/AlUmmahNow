@@ -12,7 +12,7 @@
  */
 import { primarySiteHost, type PublicSiteLink, type SiteLocale, type SiteSettings } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { CHANNEL_ID, siteEnvironment, type SitesEnv } from './store';
+import { CHANNEL_ID, siteEnvironment, siteZone, type SitesEnv } from './store';
 
 export const SITE_CANONICALS_KEY = 'site-canonicals.json';
 const MEMO_MS = 60_000;
@@ -45,7 +45,7 @@ export function resetSiteCanonicalMemo(): void {
 /** What a site's settings put in the index: an entry for a live site, nothing otherwise. */
 export function canonicalEntryFor(settings: SiteSettings, env: Pick<SitesEnv, 'SITES_ENV'>): SiteCanonicalEntry | null {
 	if (settings.status !== 'live') return null;
-	const primary = primarySiteHost(settings, siteEnvironment(env));
+	const primary = primarySiteHost(settings, siteZone(env));
 	return { host: primary.host, kind: primary.kind, locales: [...settings.locales] };
 }
 

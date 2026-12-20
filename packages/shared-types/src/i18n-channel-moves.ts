@@ -137,7 +137,7 @@ export const CHANNEL_MOVES_EN: ChannelMovesTranslations = {
     declined: { to: 'You declined this offer.', from: 'The offer was declined.' },
     cancelled: { to: 'This offer was withdrawn.', from: 'The offer was withdrawn.' },
     expired: { to: 'This offer has expired.', from: 'The offer expired without an answer.' },
-    stopped: { to: 'The Al Ummah Now team stopped this offer.', from: 'The Al Ummah Now team stopped this offer.' },
+    stopped: { to: 'The {brand} team stopped this offer.', from: 'The {brand} team stopped this offer.' },
     refused: { to: 'This offer can no longer be accepted.', from: 'This offer could no longer be accepted.' },
   },
 };
@@ -222,7 +222,7 @@ export const CHANNEL_MOVES_AR: ChannelMovesTranslations = {
     declined: { to: 'رفضت هذا العرض.', from: 'رُفض العرض.' },
     cancelled: { to: 'سُحب هذا العرض.', from: 'سُحب العرض.' },
     expired: { to: 'انتهت مدة هذا العرض.', from: 'انتهت مدة العرض دون رد.' },
-    stopped: { to: 'أوقف فريق الأمة الآن هذا العرض.', from: 'أوقف فريق الأمة الآن هذا العرض.' },
+    stopped: { to: 'أوقف فريق {brand} هذا العرض.', from: 'أوقف فريق {brand} هذا العرض.' },
     refused: { to: 'لم يعد قبول هذا العرض ممكنًا.', from: 'لم يعد قبول هذا العرض ممكنًا.' },
   },
 };

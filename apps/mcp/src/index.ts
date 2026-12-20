@@ -19,6 +19,7 @@ import { protectedResourceMetadata } from './auth/challenge';
 import { CALLBACK_PATH, NOTICE_PATH, handleConnect } from './connect';
 import { SERVER_VERSION, type Env } from './env';
 import { handleMcp, type HandlerDeps } from './protocol/handler';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 const WELL_KNOWN = '/.well-known/oauth-protected-resource';
 
@@ -48,6 +49,6 @@ export async function route(request: Request, env: Env, deps: HandlerDeps = {}):
 	return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
 }
 
-const fetchHandler = withErrorReporting<Env, ExecutionContext>('mcp', (request, env) => route(request, env));
+const fetchHandler = withErrorReporting<Env, ExecutionContext>('mcp', (request, env) => route(request, env), ownHostsOfEnv);
 
 export default withLogging({ fetch: fetchHandler });

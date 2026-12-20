@@ -45,6 +45,8 @@ import { endSession } from '../live/service';
 import { deleteVideoSideRecords } from '../videoSideRecords';
 import { finalizeDuplicatePurge } from '../duplicates/removal-job';
 import { closeTargets, endParts, endStaleParts, forgetAccounts, lastErased, otherDelivery, takePart, uploadersUnderTakedown, writeTarget, type EraseTarget } from './erase-targets';
+import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
+import { imagesOrigin } from '../brand';
 
 export const ERASE_MEDIA_JOB = 'user.erase-media' as const;
 
@@ -121,7 +123,7 @@ const RATE_LIMITED_SPREAD = 60;
 /** The last look, for what an encode or upload under way wrote after the first. */
 export const SWEEP_DELAY = 6 * 3600;
 
-const imageUrl = (path: string) => `https://images.alummahnow.net${path.split('/').map(encodeURIComponent).join('/')}`;
+const imageUrl = (env: object, path: string) => `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const dbOf = (env: Env) => env.SEARCH_DB as unknown as D1Database | undefined;
 
@@ -161,9 +163,9 @@ function videoItem(id: string, record: Json | undefined): MediaItem {
 }
 
 /** Image URLs a profile or channel record shows or waits to show. */
-function namedImages(record: Json | null | undefined): string[] {
+function namedImages(record: Json | null | undefined, brand: Brand): string[] {
 	const urls: unknown[] = [record?.avatarUrl, record?.coverUrl, record?.pendingImages?.avatarUrl?.url, record?.pendingImages?.coverUrl?.url];
-	return [...new Set(urls.map((url) => imagePathOf(typeof url === 'string' ? url : null)).filter((p): p is string => !!p))];
+	return [...new Set(urls.map((url) => imagePathOf(typeof url === 'string' ? url : null, brand)).filter((p): p is string => !!p))];
 }
 
 interface OwnerRow { path: string; kind: string; owner_id: string | null; channel_id: string | null; created_at: string }
@@ -177,7 +179,7 @@ const unproven = (path: string): MediaItem => ({ t: 'kept', why: `image ${path}$
 /** Its avatars and covers are found by their rows when the job runs (idx_image_owners_channel); what only its record names cannot be proven. */
 async function channelItems(env: Env, channelId: string, channel: Json | null): Promise<MediaItem[]> {
 	const items: MediaItem[] = [{ t: 'channel', id: channelId }];
-	for (const path of namedImages(channel)) {
+	for (const path of namedImages(channel, brandOfEnv(env))) {
 		const row = await dbOf(env)!.prepare('SELECT path, kind, owner_id, channel_id, created_at FROM image_owners WHERE path = ?').bind(path).first<OwnerRow>();
 		if (!row || row.channel_id !== channelId) items.push(unproven(path));
 	}
@@ -205,7 +207,7 @@ async function* profileItems(env: Env, userId: string, profile: Json | null, spe
 			at = rows[rows.length - 1].path;
 		}
 	};
-	const named = new Set(namedImages(profile));
+	const named = new Set(namedImages(profile, brandOfEnv(env)));
 	const written = (items: MediaItem[]) => {
 		// Each write may start a job (its row and its message)
 		spend(2 * Math.ceil(items.length / ADD_AT_ONCE));
@@ -306,9 +308,9 @@ const videoMedia = (id: string, record: Json | undefined): Json => {
 	};
 };
 /** A profile's or channel's: the images it shows. */
-const shownMedia = (id: string, record: Json | null | undefined): Json => ({
+const shownMedia = (env: object, id: string, record: Json | null | undefined): Json => ({
 	id,
-	...Object.fromEntries((['avatarUrl', 'coverUrl'] as const).map((field) => [field, imagePathOf(record?.[field] ?? record?.pendingImages?.[field]?.url)] as const).filter(([, path]) => path).map(([field, path]) => [field, imageUrl(path!)])),
+	...Object.fromEntries((['avatarUrl', 'coverUrl'] as const).map((field) => [field, imagePathOf(record?.[field] ?? record?.pendingImages?.[field]?.url, brandOfEnv(env))] as const).filter(([, path]) => path).map(([field, path]) => [field, imageUrl(env, path!)])),
 });
 
 export interface MediaHooks {
@@ -342,7 +344,7 @@ export function eraseMediaHooks(rawEnv: unknown, budget?: { spend(n: number): vo
 		onChannelDeleted: async (id, channel) => {
 			bound();
 			budget?.spend(9);
-			await outbox.add(await channelItems(env, id, channel as Json), { kind: 'channel', id, media: shownMedia(id, channel as Json) });
+			await outbox.add(await channelItems(env, id, channel as Json), { kind: 'channel', id, media: shownMedia(env, id, channel as Json) });
 		},
 		onProfileDeleted: async (userId, profile) => {
 			bound();
@@ -352,17 +354,17 @@ export function eraseMediaHooks(rawEnv: unknown, budget?: { spend(n: number): vo
 				await outbox.add(items);
 			}
 			// Its images, shown or not any more, are found by it while they are there
-			const media = shownMedia(userId, profile as Json);
+			const media = shownMedia(env, userId, profile as Json);
 			if (!listed && Object.keys(media).length === 1) return;
 			budget?.spend(3);
 			await outbox.add([], { kind: 'user', id: userId, media });
 		},
 		onPostDeleted: async (channelId, postId, post) => {
-			const paths = ownedPostImagePaths(post as Json, channelId);
+			const paths = ownedPostImagePaths(post as Json, channelId, brandOfEnv(env));
 			if (!paths.length) return;
 			bound();
 			budget?.spend(3);
-			await outbox.add([], { kind: 'post', id: `${channelId}/${postId}`, media: { id: postId, channelId, images: paths.map((path) => ({ url: imageUrl(path) })) } });
+			await outbox.add([], { kind: 'post', id: `${channelId}/${postId}`, media: { id: postId, channelId, images: paths.map((path) => ({ url: imageUrl(env, path) })) } });
 		},
 	};
 }
@@ -492,7 +494,7 @@ async function deleteImages(s: Step, target: { kind: 'video' | 'channel' | 'user
 				counts.files++;
 			}
 		}
-		await purgeImages(env, paths.map(imageUrl), counts, calls);
+		await purgeImages(env, paths.map((path) => imageUrl(env, path)), counts, calls);
 		calls.spend();
 		await db.prepare('DELETE FROM image_owners WHERE path IN (SELECT value FROM json_each(?))').bind(JSON.stringify(paths)).run();
 	});
@@ -544,7 +546,7 @@ class Shown {
 		for (const object of objects as Array<{ json(): Promise<Json> } | null>) {
 			const record = object ? await object.json().catch(() => undefined) : null;
 			if (record === undefined) all = false;
-			for (const path of namedImages(record)) paths.add(path);
+			for (const path of namedImages(record, brandOfEnv(env))) paths.add(path);
 		}
 		return { paths, all };
 	}

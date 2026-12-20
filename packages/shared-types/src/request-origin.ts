@@ -185,8 +185,12 @@ export function deviceClassOf(input: { surface: ClientSurface; chMobile?: string
   return 'unknown';
 }
 
-const OURS = /(^|\.)alummahnow\.(net|org|app|com)$/;
-const SHORT_LINK = /(^|\.)alummahnow\.link$/;
+/** Tells the brand's own hosts from the rest of the web (packages/tenancy own-hosts.ts). */
+export interface OwnHosts {
+  site(host: string): boolean;
+  shortLink(host: string): boolean;
+}
+
 const EMAIL_HOSTS = /(^|\.)(mail\.google\.com|outlook\.(live|office)\.com|mail\.yahoo\.com|mail\.proton\.me|mail\.yandex\.[a-z]+|icloud\.com)$/;
 
 function hostOf(value: string | null | undefined): string | undefined {
@@ -215,7 +219,7 @@ export function campaignOf(value: string | null | undefined): string | undefined
  * Where the visit came from. `ownHost` is the host serving the request: a referrer on it is an
  * in-site navigation (null source: the caller keeps the session's first source).
  */
-export function sourceOf(input: { referrer?: string | null; url?: URL; embed?: boolean; embedHost?: string }): { source: string; referrerHost?: string; campaign?: string } {
+export function sourceOf(input: { ours: OwnHosts; referrer?: string | null; url?: URL; embed?: boolean; embedHost?: string }): { source: string; referrerHost?: string; campaign?: string } {
   const params = input.url?.searchParams;
   const medium = params?.get('utm_medium')?.toLowerCase();
   const campaign = campaignOf(params?.get('utm_source'));
@@ -224,9 +228,9 @@ export function sourceOf(input: { referrer?: string | null; url?: URL; embed?: b
   if (medium === 'push' || params?.get('src') === 'push') return { source: 'push', ...(campaign ? { campaign } : {}) };
   if (medium === 'email' || (refHost && EMAIL_HOSTS.test(refHost))) return { source: 'email', ...(campaign ? { campaign } : {}) };
   if (campaign) return { source: 'campaign', campaign, ...(refHost ? { referrerHost: refHost } : {}) };
-  if (refHost && SHORT_LINK.test(refHost)) return { source: 'short_link' };
-  if (refHost && OURS.test(refHost)) return { source: 'platform', referrerHost: refHost };
-  const source = visitSourceOf(refHost ?? null);
+  if (refHost && input.ours.shortLink(refHost)) return { source: 'short_link' };
+  if (refHost && input.ours.site(refHost)) return { source: 'platform', referrerHost: refHost };
+  const source = visitSourceOf(refHost ?? null, input.ours.site);
   return { source, ...(refHost && source !== 'direct' ? { referrerHost: refHost } : {}) };
 }
 
@@ -238,6 +242,8 @@ export function countryOf(value: unknown): string | undefined {
 export interface OriginOptions {
   /** Which of our apps is classifying */
   app: 'web' | 'admin' | 'api' | 'auth' | 'www' | 'cms' | 'other';
+  /** The hosts of the brand this request is for */
+  ours: OwnHosts;
   release?: string;
   /** Route template of the page (callers normalise; ids never) */
   entry?: string;
@@ -260,7 +266,7 @@ export function originOf(request: Request, options: OriginOptions): RequestOrigi
   } catch {
     url = undefined;
   }
-  const src = sourceOf({ referrer: h.get('referer'), url, embed: options.embed || surface === 'embed', embedHost: options.embedHost });
+  const src = sourceOf({ ours: options.ours, referrer: h.get('referer'), url, embed: options.embed || surface === 'embed', embedHost: options.embedHost });
   const cf = (request as { cf?: { country?: unknown } }).cf;
   const country = countryOf(cf?.country) ?? countryOf(h.get('cf-ipcountry'));
   return compact({

@@ -56,28 +56,6 @@ const HANDLE_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{1,28})[A-Za-z0-9]$/;
 export const SHORT_LINK_KEPT_PARAMS = ['t', 'list', 'index'] as const;
 const UTM_PARAM = /^utm_(source|medium|campaign|term|content|id)$/;
 
-/** The short link host of an environment, from the host of any of its sites (null: no short links there, e.g. localhost). */
-export function shortLinkOriginFor(siteHostOrOrigin: string | null | undefined): string | null {
-  if (!siteHostOrOrigin) return null;
-  let host = siteHostOrOrigin;
-  try {
-    if (host.includes('://')) host = new URL(host).hostname;
-  } catch {
-    return null;
-  }
-  host = host.toLowerCase().split(':')[0] ?? '';
-  if (host.endsWith('.alummahnow.link') || host === 'alummahnow.link') {
-    return `https://${host}`;
-  }
-  if (host !== 'alummahnow.net' && !host.endsWith('.alummahnow.net')) return null;
-  const labels = host.split('.');
-  if (labels.includes('qa')) return 'https://qa.alummahnow.link';
-  if (labels.includes('stage')) return 'https://stage.alummahnow.link';
-  // PR previews and other one-off hosts have no short links
-  if (labels.some((l) => /^pr-?\d+$/.test(l) || l === 'preview' || l === 'dev')) return null;
-  return 'https://alummahnow.link';
-}
-
 export interface ShortLinkOptions {
   /** Start position in seconds (videos) */
   t?: number | null;

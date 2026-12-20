@@ -172,7 +172,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   support_decision_open: { action: 'none', en: 'Payouts can’t be set up yet.', ar: 'لا يمكن إعداد استلام الدفعات بعد.' },
   support_country_blocked: { action: 'none', en: 'Payouts aren’t available in this country.', ar: 'استلام الدفعات غير متاح في هذه الدولة.' },
   support_country_waitlist: { action: 'none', en: 'Payouts aren’t available in this country yet. We’ll let you know when they are.', ar: 'استلام الدفعات غير متاح في هذه الدولة بعد. سنخبرك عندما يتاح.' },
-  support_country_external_link_only: { action: 'none', en: 'Payouts through Al Ummah Now aren’t available in this country.', ar: 'استلام الدفعات عبر الأمة الآن غير متاح في هذه الدولة.' },
+  support_country_external_link_only: { action: 'none', en: 'Payouts through {brand} aren’t available in this country.', ar: 'استلام الدفعات عبر {brand} غير متاح في هذه الدولة.' },
   support_no_rail_for_country: { action: 'none', en: 'No payout service we use reaches this country yet.', ar: 'لا تصل أيٌّ من خدمات الدفع التي نستخدمها إلى هذه الدولة بعد.' },
   support_rail_unavailable: { action: 'retry', en: 'The payout service didn’t answer. Please try again in a moment.', ar: 'لم تستجب خدمة الدفع. يُرجى المحاولة بعد قليل.' },
   support_no_payee: { action: 'none', en: 'Set up payouts first.', ar: 'أعدّ استلام الدفعات أولًا.' },
@@ -275,7 +275,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // Agent access (wiki AUN-AGENTS §7.2). {limit} is filled from the body's `limit`, in the answer's language
   agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit} agent writes. Try again tomorrow.', ar: 'وصلت إلى الحد اليومي لعمليات الوكلاء وهو {limit} عملية. حاول مرة أخرى غدًا.' },
   agent_access_denied: { action: 'none', en: 'Your plan doesn’t include agent access. Use Studio instead.', ar: 'لا تشمل خطتك وصول الوكلاء. استخدم الاستوديو بدلًا من ذلك.' },
-  agent_client_blocked: { action: 'none', en: 'This app has been blocked by Al Ummah Now.', ar: 'حظرت الأمة الآن هذا التطبيق.' },
+  agent_client_blocked: { action: 'none', en: 'This app has been blocked by {brand}.', ar: 'حظرت {brand} هذا التطبيق.' },
   insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },
   captions_too_large: { action: 'none', en: 'Subtitle files must be 1 MB or smaller.', ar: 'يجب ألا يتجاوز حجم ملف الترجمة ١ ميغابايت.' },
   subtitle_track_required: { action: 'update_app', en: 'This language has two subtitle tracks: your own and an automatic one. Choose which one to delete.', ar: 'لهذه اللغة ملفّا ترجمة: ملفك وملف آلي. اختر أيهما تريد حذفه.' },
@@ -378,6 +378,8 @@ export function apiErrorMessage(code: string, status: number, lang: ApiErrorLang
 export interface EnvelopeContext {
   status: number;
   lang: ApiErrorLang;
+  /** Puts the request's brand into the message (packages/tenancy `brandText`) */
+  fillBrand?: (text: string, lang: ApiErrorLang) => string;
   /** The Retry-After header already on the answer, if any */
   retryAfterHeader?: string | null;
   /** The X-Error-Ref header already on the answer, if any */
@@ -412,7 +414,7 @@ export function isErrorBody(status: number, body: unknown): body is Record<strin
  * Arabic interface never gets English text.
  */
 export function buildErrorEnvelope(body: Record<string, unknown>, ctx: EnvelopeContext): ApiErrorBody {
-  const { status, lang } = ctx;
+  const { status, lang, fillBrand = (text) => text } = ctx;
   const legacyError = body.error;
   const explicitCode = typeof body.code === 'string' && CODE_SHAPE.test(body.code) ? body.code : null;
   const errorCode = typeof legacyError === 'string' && CODE_SHAPE.test(legacyError) ? legacyError : null;
@@ -425,7 +427,7 @@ export function buildErrorEnvelope(body: Record<string, unknown>, ctx: EnvelopeC
   const alreadyLocalized = body.lang === 'en' || body.lang === 'ar';
   let message: string;
   if (alreadyLocalized && endpointMessage) message = endpointMessage;
-  else if (known) message = fillMessage(apiErrorMessage(code, status, lang, feature, body.problem), body, lang);
+  else if (known) message = fillMessage(fillBrand(apiErrorMessage(code, status, lang, feature, body.problem), lang), body, lang);
   else if (lang === 'en' && endpointMessage && status < 500) message = endpointMessage;
   else message = apiErrorMessage(code, status, lang);
 
@@ -504,7 +506,8 @@ const MAX_ENVELOPE_BODY = 64 * 1024;
  * Wraps a finished error answer in the envelope (any worker, plain Fetch API). Leaves alone:
  * successes, non-JSON bodies, bodies over 64 KiB and JSON that isn't an error object.
  */
-export async function envelopeResponse(res: Response, req: Request): Promise<Response> {
+/** `fillBrand` puts the request's brand into a message that names it (packages/tenancy `brandText`). */
+export async function envelopeResponse(res: Response, req: Request, fillBrand: (text: string, lang: ApiErrorLang) => string): Promise<Response> {
   if (res.status < 400 || !res.body) return res;
   const type = res.headers.get('content-type') ?? '';
   if (!type.includes('application/json')) return res;
@@ -528,6 +531,7 @@ export async function envelopeResponse(res: Response, req: Request): Promise<Res
   const envelope = buildErrorEnvelope(body, {
     status: res.status,
     lang,
+    fillBrand,
     retryAfterHeader: res.headers.get('retry-after'),
     referenceHeader: res.headers.get('x-error-ref'),
   });

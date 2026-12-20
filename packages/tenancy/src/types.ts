@@ -85,6 +85,8 @@ export interface Brand {
   domains: Record<TenantEnvironment, TenantHosts>;
   /** Domain of the channels' own sites (`<slug>.alummahnow.org`), when the brand offers them. */
   channelSites?: Record<TenantEnvironment, string>;
+  /** Domains the brand also owns and only redirects from. */
+  otherDomains?: string[];
   /** Accounts on other networks. */
   social?: { x?: string };
   logo: BrandLogo;

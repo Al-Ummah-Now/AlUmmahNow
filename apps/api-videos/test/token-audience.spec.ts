@@ -21,20 +21,22 @@ import { authMiddleware } from '../src/middleware/auth';
 import { __resetClientForTests } from '../src/lib/openauth-client';
 import { logger } from '../src/lib/logger';
 import { privacyRouter } from '../src/routers/privacy.router';
+import { authHostsOf, brandOf } from '@al-ummah/tenancy';
 
 const QA_ISSUER = 'https://auth.qa.alummahnow.net';
+const HOSTS = authHostsOf(brandOf());
 const PROD_ISSUER = 'https://auth.alummahnow.net';
 const QA = FIRST_PARTY_CLIENT_IDS.qa;
 const PROD = FIRST_PARTY_CLIENT_IDS.production;
 
 describe('the first-party registry', () => {
 	it('maps each Auth host to its registry; anything else is unknown', () => {
-		assert.equal(authEnvironmentOf('https://auth.alummahnow.net'), 'production');
-		assert.equal(authEnvironmentOf('https://auth.stage.alummahnow.net'), 'production');
-		assert.equal(authEnvironmentOf(QA_ISSUER), 'qa');
-		assert.equal(authEnvironmentOf('http://localhost:3301'), 'production');
-		assert.equal(authEnvironmentOf('https://auth.alummahnow.net.evil.example'), null);
-		assert.equal(authEnvironmentOf(undefined), null);
+		assert.equal(authEnvironmentOf('https://auth.alummahnow.net', HOSTS), 'production');
+		assert.equal(authEnvironmentOf('https://auth.stage.alummahnow.net', HOSTS), 'production');
+		assert.equal(authEnvironmentOf(QA_ISSUER, HOSTS), 'qa');
+		assert.equal(authEnvironmentOf('http://localhost:3301', HOSTS), 'production');
+		assert.equal(authEnvironmentOf('https://auth.alummahnow.net.evil.example', HOSTS), null);
+		assert.equal(authEnvironmentOf(undefined, HOSTS), null);
 	});
 
 	it('has no duplicate ids within an environment, and QA never reuses a production id (except authProfile)', () => {
@@ -54,14 +56,14 @@ describe('the first-party registry', () => {
 	});
 
 	it('each service takes the clients that call it, and never the CMS or Auth\'s own apps', () => {
-		assert.ok(allowedClientIds('api-videos', QA_ISSUER).includes(QA.www), 'www reads /api/profile at sign-in');
-		assert.ok(allowedClientIds('admin-api', QA_ISSUER).includes(QA.web), 'web forwards Studio site-domain calls');
+		assert.ok(allowedClientIds('api-videos', QA_ISSUER, HOSTS).includes(QA.www), 'www reads /api/profile at sign-in');
+		assert.ok(allowedClientIds('admin-api', QA_ISSUER, HOSTS).includes(QA.web), 'web forwards Studio site-domain calls');
 		for (const svc of Object.keys(SERVICE_AUDIENCES) as Array<keyof typeof SERVICE_AUDIENCES>) {
-			for (const id of [QA.cms, QA.authProfile, QA.authAdmin]) assert.ok(!allowedClientIds(svc, QA_ISSUER).includes(id), `${svc} ${id}`);
+			for (const id of [QA.cms, QA.authProfile, QA.authAdmin]) assert.ok(!allowedClientIds(svc, QA_ISSUER, HOSTS).includes(id), `${svc} ${id}`);
 		}
-		assert.deepEqual(allowedClientIds('web', 'https://auth.alummahnow.net'), [PROD.web]);
-		assert.deepEqual(allowedClientIds('admin-web', 'https://auth.alummahnow.net'), [PROD.adminWeb]);
-		assert.deepEqual(allowedClientIds('api-videos', 'https://unknown.example'), []);
+		assert.deepEqual(allowedClientIds('web', 'https://auth.alummahnow.net', HOSTS), [PROD.web]);
+		assert.deepEqual(allowedClientIds('admin-web', 'https://auth.alummahnow.net', HOSTS), [PROD.adminWeb]);
+		assert.deepEqual(allowedClientIds('api-videos', 'https://unknown.example', HOSTS), []);
 	});
 
 	it('AUD_MODE is log unless it says enforce or off', () => {
@@ -72,12 +74,12 @@ describe('the first-party registry', () => {
 	});
 
 	it('a production token is a mismatch on QA (and the log names it)', () => {
-		const v = checkAudience({ service: 'api-videos', aud: PROD.web, issuer: QA_ISSUER, mode: 'enforce', route: 'GET /x' });
+		const v = checkAudience({ service: 'api-videos', aud: PROD.web, issuer: QA_ISSUER, authHosts: HOSTS, mode: 'enforce', route: 'GET /x' });
 		assert.equal(v.ok, false);
 		assert.equal(v.log?.client, 'web@production');
-		assert.equal(checkAudience({ service: 'api-videos', aud: [PROD.web, QA.web], issuer: QA_ISSUER, mode: 'enforce' }).ok, true);
-		assert.equal(checkAudience({ service: 'api-videos', aud: undefined, issuer: QA_ISSUER, mode: 'enforce' }).ok, false);
-		assert.equal(checkAudience({ service: 'api-videos', aud: 'x', issuer: QA_ISSUER, mode: 'off' }).mismatch, false);
+		assert.equal(checkAudience({ service: 'api-videos', aud: [PROD.web, QA.web], issuer: QA_ISSUER, authHosts: HOSTS, mode: 'enforce' }).ok, true);
+		assert.equal(checkAudience({ service: 'api-videos', aud: undefined, issuer: QA_ISSUER, authHosts: HOSTS, mode: 'enforce' }).ok, false);
+		assert.equal(checkAudience({ service: 'api-videos', aud: 'x', issuer: QA_ISSUER, authHosts: HOSTS, mode: 'off' }).mismatch, false);
 	});
 });
 
@@ -87,13 +89,15 @@ describe('URL audiences (AUN-AGENTS)', () => {
 		assert.equal(isUrlAudience(QA.web), false);
 		assert.equal(isMcpAudience('https://mcp.stage.alummahnow.net/mcp'), true);
 		assert.equal(isMcpAudience('https://mcp.alummahnow.net/mcp/'), true);
-		assert.equal(isMcpAudience('https://mcp.alummahnow.net.evil.com/mcp'), false);
+		// Any brand's gateway: such an audience is never taken, so a wider match only refuses more
+		assert.equal(isMcpAudience('https://mcp.brand.example/mcp'), true);
+		assert.equal(isMcpAudience('https://mcp.alummahnow.net/other'), false);
 		assert.equal(isMcpAudience('https://videos.api.alummahnow.net'), false);
 	});
 
 	it('checkAudience refuses URL audiences even in off mode, and in an aud list', () => {
 		for (const mode of ['off', 'log', 'enforce'] as const) {
-			const v = checkAudience({ service: 'api-videos', aud: [QA.web, 'https://mcp.qa.alummahnow.net/mcp'], issuer: QA_ISSUER, mode });
+			const v = checkAudience({ service: 'api-videos', aud: [QA.web, 'https://mcp.qa.alummahnow.net/mcp'], issuer: QA_ISSUER, authHosts: HOSTS, mode });
 			assert.equal(v.ok, false, mode);
 			assert.equal(v.log?.client, 'mcp-gateway');
 		}

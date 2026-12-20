@@ -12,7 +12,6 @@ import {
 	isShort,
 	isVideoPubliclyVisible,
 	localizedChannelNames,
-	shortLinkOriginFor,
 	shortLinkUrl,
 	type CommunityPost,
 	type SocialEvent,
@@ -26,6 +25,8 @@ import { isUpcoming } from '../scheduled-posts';
 import { readStream, type StreamsEnv } from '../live/streams';
 import { loadPublicPlay, type PublicPlayEnv } from '../media/public-play';
 import { logger } from '../logger';
+import { videosWebOrigin } from '../brand';
+import { shortLinkOriginFor } from '@al-ummah/tenancy';
 
 export interface SocialContentEnv {
 	videos: R2Bucket;
@@ -125,7 +126,7 @@ export function channelCardUrls(origin: string, channelId: string): Record<Socia
 }
 
 export function webOrigin(env: Pick<SocialContentEnv, 'VIDEOS_WEB_URL'>): string {
-	return (env.VIDEOS_WEB_URL || 'https://videos.alummahnow.net').replace(/\/+$/, '');
+	return (env.VIDEOS_WEB_URL || videosWebOrigin(env)).replace(/\/+$/, '');
 }
 
 const both = (en: string, ar?: string | null): Record<SocialLanguage, string> => ({ en, ar: ar || en });

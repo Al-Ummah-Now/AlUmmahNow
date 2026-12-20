@@ -46,6 +46,7 @@ const AL_UMMAH_NOW: Tenant = {
       qa: alUmmahNowHosts('qa'),
     },
     channelSites: { production: 'alummahnow.org', stage: 'stage.alummahnow.org', qa: 'qa.alummahnow.org' },
+    otherDomains: ['alummahnow.com', 'alummahnow.app'],
     social: { x: '@alummahnow' },
     logo: {
       mark: '/brand/logo-64.webp',

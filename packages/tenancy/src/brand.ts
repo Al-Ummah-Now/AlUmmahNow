@@ -31,7 +31,3 @@ export function brandLinks(brand: Brand, env: TenantEnvironment = 'production'):
     ...(www ? { privacy: `${www}/{lang}/privacy/`, terms: `${www}/{lang}/terms/` } : {}),
   };
 }
-
-/** The brand's hosts for these apps in every environment: what its own jobs may fetch from. */
-export const brandHostSet = (brand: Brand, ...apps: TenantApp[]): Set<string> =>
-  new Set(Object.values(brand.domains).flatMap((hosts) => apps.flatMap((app) => hosts[app] ?? [])));

@@ -29,6 +29,7 @@ import { UploadResumeEndpoint } from '../src/endpoints/video/uploadResume';
 import { MessageType } from '../src/lib/queue';
 import { markUploadComplete } from '../src/lib/uploads/lifecycle';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 const CHUNK = 1024;
 const SIZE = 4 * CHUNK;
@@ -315,7 +316,7 @@ describe('TUS proxy resilience', () => {
 					},
 				},
 			};
-			const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => h.app.fetch(req, bindings));
+			const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => h.app.fetch(req, bindings), ownHostsOfEnv);
 			const path = '/api/videos/tus/direct.vid';
 			const pending: Promise<unknown>[] = [];
 			const res = await handle(new Request(`https://videos.example.test${path}`, {

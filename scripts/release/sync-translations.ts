@@ -28,6 +28,7 @@ import { cfToken, DEFAULT_ACCOUNT_ID } from './cf-api.ts';
 import { checkTranslationsServed, KEYS, LOCALES, planTranslationSeed, r2Client, type Locale, type R2 } from './seed-translations.ts';
 import { API_URLS, planLocaleRepair, repairBucket, repairedMetadata, topVersion, type RepairEnv } from './repair-translation-store.ts';
 import * as overridesModule from '../../packages/shared-types/src/i18n-overrides.ts';
+import { brandCopy, brandOf } from '../../packages/tenancy/src/index.ts';
 
 // tsx loads shared-types (no "type": "module") as CommonJS, plain node as ESM
 const { flattenTranslations, storedOverrides } = ((overridesModule as { default?: typeof overridesModule }).default ??
@@ -152,7 +153,7 @@ async function main(): Promise<void> {
 		import('../../packages/shared-types/src/i18n-static/en.ts'),
 		import('../../packages/shared-types/src/i18n-static/ar.ts'),
 	]);
-	const defaults: Record<Locale, unknown> = { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS };
+	const defaults: Record<Locale, unknown> = { en: brandCopy(EN_TRANSLATIONS, brandOf(), 'en'), ar: brandCopy(AR_TRANSLATIONS, brandOf(), 'ar') };
 
 	if (check) {
 		const problems = storeDrift(await readStore(r2), defaults);

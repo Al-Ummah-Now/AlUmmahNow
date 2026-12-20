@@ -29,6 +29,8 @@ import { allProviders, bunnyRef } from './providers';
 import { publicMp4Url } from './r2-delivery';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
 import { channelNameFields } from '../channelName';
+import { brandHostSet, brandOfEnv } from '@al-ummah/tenancy';
+import { videosWebOrigin } from '../brand';
 
 /** One playable video, as both endpoints return it. */
 export interface PublicPlayItem {
@@ -128,12 +130,13 @@ export function isPubliclyPlayable(video: PlayVideo | null | undefined): video i
 }
 
 /**
- * The web app's origin for watch links: the `videos.` origin of CORS_ORIGINS
- * (every environment lists it), else the production one.
+ * The web app's origin for watch links: the brand's own origin in CORS_ORIGINS
+ * (every environment lists it), else its production one.
  */
-export function webOrigin(corsOrigins: string | undefined): string {
-	const listed = (corsOrigins ?? '').split(',').map((o) => o.trim());
-	return listed.find((o) => /^https:\/\/videos\.([a-z0-9-]+\.)*alummahnow\.net$/.test(o)) ?? 'https://videos.alummahnow.net';
+export function webOrigin(env: { CORS_ORIGINS?: string }): string {
+	const own = brandHostSet(brandOfEnv(env), 'web');
+	const listed = (env.CORS_ORIGINS ?? '').split(',').map((o) => o.trim());
+	return listed.find((o) => o.startsWith('https://') && own.has(o.slice('https://'.length))) ?? videosWebOrigin({ ...env, ENVIRONMENT: undefined });
 }
 
 /** Signs Bunny URLs of one video in its own library (no-op when that library has no token key). */
@@ -224,7 +227,7 @@ export async function buildPublicPlay(
 		hls,
 		expiresAt: new Date(expires * 1000).toISOString(),
 		// A Short's page is /shorts/{id} (D-SEO-10)
-		watchUrl: `${webOrigin(env.CORS_ORIGINS)}/en/${format === 'short' ? 'shorts' : 'video'}/${encodeURIComponent(id)}`,
+		watchUrl: `${webOrigin(env)}/en/${format === 'short' ? 'shorts' : 'video'}/${encodeURIComponent(id)}`,
 	};
 }
 

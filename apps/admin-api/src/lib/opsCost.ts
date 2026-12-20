@@ -16,6 +16,7 @@ import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, COST_RATE_BASELINE,
 import { logger } from './logger';
 import { steadyMean } from './steady';
 import type { D1Database } from './types';
+import { brandName, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 /** The idle target the projected idle cost is shown against. */
 export const IDLE_TARGET_USD = 50;
@@ -590,7 +591,7 @@ export interface AllowanceUse {
  * ALLOWANCE_ALERT_SHARE of its included amount, or is projected to bill. One alert per meter and
  * month (key ops-cost:allowance:<month>:<meter>); it resolves when the month turns.
  */
-export function allowanceAlerts(lines: AllowanceUse[], month: string): CostAlert[] {
+export function allowanceAlerts(lines: AllowanceUse[], month: string, brand: Brand): CostAlert[] {
   const out: CostAlert[] = [];
   for (const l of lines) {
     if (!l.billed || l.included <= 0) continue;
@@ -600,7 +601,7 @@ export function allowanceAlerts(lines: AllowanceUse[], month: string): CostAlert
     out.push({
       key: `ops-cost:allowance:${month}:${l.key}`,
       title: `Free allowance ${pct}% used: ${l.key}`,
-      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.analytics ? ' (whole-account Analytics estimate)' : l.account ? ' (whole account)' : ' (Al Ummah Now only)'}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
+      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.analytics ? ' (whole-account Analytics estimate)' : l.account ? ' (whole account)' : ` (${brandName(brand, 'en')} only)`}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
       value: round2(share),
       kind: 'budget',
       data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account, ...(l.analytics ? { analytics: true } : {}) },
@@ -850,7 +851,7 @@ export async function syncCostAlerts(
     const account = await loadAccountUsage(db, now.toISOString().slice(0, 7), now, settings.billingCycleStartDay);
     if (account.bill) {
       billingAvailable = true;
-      wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill, loaded.meters), account.bill.start.slice(0, 10)));
+      wanted.push(...allowanceAlerts(accountAllowanceLines(account.bill, loaded.meters), account.bill.start.slice(0, 10), brandOfEnv(env)));
     }
   }
   const openKeys = new Set(((await db.prepare('SELECT key FROM ops_cost_alerts').all<{ key: string }>()).results ?? []).map((o) => o.key));

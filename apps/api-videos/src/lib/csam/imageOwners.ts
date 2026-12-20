@@ -6,7 +6,7 @@
  */
 import type { JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
-import { IMAGE_HOST } from '../thumbnail/shape';
+import { brandHostSet, brandOfEnv, isBrandImageHost, type Brand } from '@al-ummah/tenancy';
 
 export const IMAGE_OWNER_KINDS = ['profile_avatar', 'profile_cover', 'channel_avatar', 'channel_cover', 'post_image', 'video_thumbnail'] as const;
 export type ImageOwnerKind = (typeof IMAGE_OWNER_KINDS)[number];
@@ -22,11 +22,11 @@ export interface ImageOwner {
 type Db = D1Database;
 
 /** The path of one of our image URLs (`/…`), or null for anything else. */
-export function imagePathOf(url: string | null | undefined): string | null {
+export function imagePathOf(url: string | null | undefined, brand: Brand): string | null {
 	if (!url) return null;
 	try {
 		const u = new URL(url.startsWith('http') ? url : `https://${url.replace(/^\/+/, '')}`);
-		if (!/^images\.alummahnow\.(?:net|org)$/i.test(u.hostname)) return null;
+		if (!isBrandImageHost(brand, u.hostname)) return null;
 		return decodeURIComponent(u.pathname) || null;
 	} catch {
 		return null;
@@ -37,7 +37,7 @@ export function imagePathOf(url: string | null | undefined): string | null {
  * Canonical path for a newly submitted upload URL. These paths are generated
  * by our upload endpoints. Bunny thumbnail variants carry width and quality.
  */
-export function imageUploadPath(value: string, mediaHost?: string): string | null {
+export function imageUploadPath(value: string, brand: Brand, mediaHost?: string): string | null {
 	const match = /^https:\/\/([a-z0-9.-]+)(\/(?:[a-z0-9_.-]+\/)*[a-z0-9_-]+\.[a-z0-9]+)(\?width=\d{1,4}&quality=\d{1,3})?$/i.exec(value);
 	if (!match || match[0] !== value) return null;
 	try {
@@ -46,7 +46,7 @@ export function imageUploadPath(value: string, mediaHost?: string): string | nul
 		if (/^\/pub\/thumbs\/[a-z0-9_-]+\/[a-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(url.pathname)) {
 			return mediaHost && url.hostname === mediaHost && !url.search ? url.pathname : null;
 		}
-		return url.hostname === IMAGE_HOST ? url.pathname : null;
+		return brandHostSet(brand, 'images').has(url.hostname) ? url.pathname : null;
 	} catch {
 		return null;
 	}
@@ -62,8 +62,10 @@ const uploadedAt = (now: Date) => now.toISOString().replace(/Z$/, '+00:00');
 export const isUploadRow = (createdAt: string): boolean => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$/.test(createdAt);
 
 /** Records who uploaded an image. Never fails the upload: a lost row is logged (the backfill finds it). */
-export async function recordImageOwner(db: Db | undefined, url: string, owner: { kind: ImageOwnerKind; ownerId: string | null; channelId?: string | null; mediaHost?: string }, now = new Date()): Promise<void> {
-	const path = owner.kind === 'video_thumbnail' ? imageUploadPath(url, owner.mediaHost) : imagePathOf(url);
+export async function recordImageOwner(env: { SEARCH_DB?: Db }, url: string, owner: { kind: ImageOwnerKind; ownerId: string | null; channelId?: string | null; mediaHost?: string }, now = new Date()): Promise<void> {
+	const db = env.SEARCH_DB;
+	const brand = brandOfEnv(env);
+	const path = owner.kind === 'video_thumbnail' ? imageUploadPath(url, brand, owner.mediaHost) : imagePathOf(url, brand);
 	if (!db || !path) return;
 	try {
 		await db
@@ -115,7 +117,7 @@ const PHASES: Phase[] = ['profiles', 'channels', 'posts'];
 const PAGE = 50;
 
 /** The images one stored record shows (current and waiting for review). */
-export function imagesOfRecord(phase: Phase, key: string, record: Record<string, any>): Array<{ url: string; kind: ImageOwnerKind; ownerId: string | null; channelId: string | null }> {
+export function imagesOfRecord(phase: Phase, key: string, record: Record<string, any>, brand: Brand): Array<{ url: string; kind: ImageOwnerKind; ownerId: string | null; channelId: string | null }> {
 	const out: Array<{ url: string; kind: ImageOwnerKind; ownerId: string | null; channelId: string | null }> = [];
 	const pending = (field: string) => record?.pendingImages?.[field]?.url as string | undefined;
 	if (phase === 'profiles') {
@@ -132,7 +134,7 @@ export function imagesOfRecord(phase: Phase, key: string, record: Record<string,
 			if (typeof image?.url === 'string') out.push({ url: image.url, kind: 'post_image', ownerId: record?.userId ?? null, channelId });
 		}
 	}
-	return out.filter((i) => imagePathOf(i.url));
+	return out.filter((i) => imagePathOf(i.url, brand));
 }
 
 /** One page of the backfill; returns the next step until every bucket is read. Idempotent (INSERT OR IGNORE: an upload's own row wins). */
@@ -156,10 +158,10 @@ export async function backfillImageOwnersStep(env: BackfillEnv, params: { phase?
 				continue;
 			}
 			const id = phase === 'posts' ? key.replace(/\.json$/, '') : key;
-			for (const image of imagesOfRecord(phase, id, record)) {
+			for (const image of imagesOfRecord(phase, id, record, brandOfEnv(env))) {
 				statements.push(
 					env.SEARCH_DB.prepare('INSERT OR IGNORE INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(
-						imagePathOf(image.url),
+						imagePathOf(image.url, brandOfEnv(env)),
 						image.kind,
 						image.ownerId,
 						image.channelId,

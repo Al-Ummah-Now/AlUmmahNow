@@ -16,6 +16,7 @@ import { defaultMobileAppsSettings, openServiceCredential, type ServiceCredentia
 import siteSettingsRouter from '../src/routers/siteSettings.router';
 import { registerStepUpRoutes } from '../src/middleware/step-up-routes';
 import { sqliteD1 } from './d1-sqlite';
+import { brandOf } from '@al-ummah/tenancy';
 
 const INTERNAL = 'qa-internal-api-key-0123456789';
 const EMAIL = 'integrity@project-1.iam.gserviceaccount.com';
@@ -105,7 +106,7 @@ function setup(opts: { bound?: boolean; videosDown?: boolean; stepUp?: boolean }
 }
 
 const settingsWith = (enabled: boolean) => {
-  const s = defaultMobileAppsSettings('qa');
+  const s = defaultMobileAppsSettings('qa', brandOf().apps);
   s.android.playIntegrity = { enabled, cloudProjectNumber: '123456789012' };
   return s;
 };

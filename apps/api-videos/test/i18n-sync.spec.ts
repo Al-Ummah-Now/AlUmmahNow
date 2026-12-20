@@ -7,6 +7,7 @@ import { SyncTranslationsEndpoint } from '../src/endpoints/i18n/translationsSync
 import { EN_TRANSLATIONS as WEB_EN } from '../../web/src/lib/i18n/translations/en';
 import { AR_TRANSLATIONS as WEB_AR } from '../../web/src/lib/i18n/translations/ar';
 import { MemoryBucket, buildApp } from './helpers';
+import { brandCopy, brandOf } from '@al-ummah/tenancy';
 
 function leafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
 	return Object.entries(obj).flatMap(([k, v]) =>
@@ -29,8 +30,8 @@ describe('POST /api/i18n/sync', () => {
 		const bucket = new MemoryBucket();
 		const { status } = await sync(bucket);
 		assert.equal(status, 200);
-		assert.deepEqual(bucket.read('translations/en.json').translations, WEB_EN);
-		assert.deepEqual(bucket.read('translations/ar.json').translations, WEB_AR);
+		assert.deepEqual(bucket.read('translations/en.json').translations, brandCopy(WEB_EN, brandOf(), 'en'));
+		assert.deepEqual(bucket.read('translations/ar.json').translations, brandCopy(WEB_AR, brandOf(), 'ar'));
 		assert.deepEqual(bucket.read('translations/metadata.json').sections, Object.keys(WEB_EN));
 	});
 

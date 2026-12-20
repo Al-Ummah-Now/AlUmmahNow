@@ -46,7 +46,7 @@ import { SITE_LOCALES, SITE_STATUSES, SITE_THEME_CHOICES, SITE_TIERS, can, prima
 import { logger } from '../lib/logger';
 import { rethrowBusy } from '../lib/r2Repo';
 import { roleOnChannel } from '../lib/channelAccess';
-import { CHANNEL_ID, SiteError, readSettings, siteEnvironment, writePreview, type SitesEnv } from '../lib/sites/store';
+import { CHANNEL_ID, SiteError, readSettings, siteEnvironment, siteZone, writePreview, type SitesEnv } from '../lib/sites/store';
 import { optionalJson } from '../validation/legacy-request';
 import { DomainBody, DomainUpdateBody, SitePageBody, SiteSettingsBody } from '../validation/site-requests';
 import { publicSiteLink } from '../lib/sites/canonical';
@@ -289,11 +289,10 @@ sitesRouter.get('/channel/:channelId', async (c) => {
 		const current = await readSettings(c.env, channelId);
 		if (!current || current.settings.status === 'revoked') return c.json({ error: 'site_not_found' }, 404);
 		c.header('Cache-Control', 'private, no-store');
-		const env = siteEnvironment(c.env);
 		return c.json({
 			site: current.settings,
 			etag: current.etag,
-			primaryHost: primarySiteHost(current.settings, env).host,
+			primaryHost: primarySiteHost(current.settings, siteZone(c.env)).host,
 			themes: SITE_THEME_CHOICES.map((t) => ({ ...t, ref: `${t.id}@${t.version}` })),
 			// The channel's published design prevails on the site (wiki AUN-CHANNEL-DESIGN §11)
 			usesChannelDesign: await siteUsesChannelDesign(c.env, channelId),
@@ -330,7 +329,7 @@ sitesRouter.post('/channel/:channelId/preview', async (c) => {
 		const problem = validateSiteSettingsUpdate(body, current.settings.limits);
 		if (problem) return c.json({ error: problem }, 400);
 		const { token, expiresAt } = await writePreview(c.env, channelId, body);
-		const host = primarySiteHost(current.settings, siteEnvironment(c.env)).host;
+		const host = primarySiteHost(current.settings, siteZone(c.env)).host;
 		const scheme = siteEnvironment(c.env) === 'local' ? 'http' : 'https';
 		return c.json({ token, expiresAt, url: `${scheme}://${host}/?preview=${token}` });
 	} catch (error) {

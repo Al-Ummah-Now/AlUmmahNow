@@ -23,6 +23,7 @@ import {
 import { loggingMiddleware } from '../src/middleware/logging';
 import { logger } from '../src/lib/logger';
 import { MemoryBucket, videoFixture } from './helpers';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 const INGEST_URL = 'https://errors.example.test/internal/errors';
 const BUNNY_UPLOAD_URL = 'https://video.bunnycdn.com/tusupload/bunny-u1';
@@ -165,7 +166,7 @@ describe('TUS proxy designed-retry error reporting (#868)', () => {
 
 		const app = createApp();
 		const env = makeEnv();
-		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings));
+		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings), ownHostsOfEnv);
 
 		const patch = async (uploadId: string) => {
 			const pending: Promise<unknown>[] = [];
@@ -231,7 +232,7 @@ describe('TUS proxy designed-retry error reporting (#868)', () => {
 
 		const app = createApp();
 		const env = makeEnv();
-		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings));
+		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings), ownHostsOfEnv);
 
 		for (let i = 1; i <= TUS_UPLOAD_RETRY_ESCALATE_THRESHOLD; i++) {
 			const pending: Promise<unknown>[] = [];
@@ -293,7 +294,7 @@ describe('TUS proxy designed-retry error reporting (#868)', () => {
 
 			const app = createApp();
 			const env = makeEnv();
-			const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings));
+			const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings), ownHostsOfEnv);
 
 			// PATCH
 			const patchPending: Promise<unknown>[] = [];
@@ -368,7 +369,7 @@ describe('TUS proxy designed-retry error reporting (#868)', () => {
 		};
 
 		const app = createApp();
-		const handle = withErrorReporting('api-videos', (req, bindings: typeof gatedEnv) => app.fetch(req, bindings));
+		const handle = withErrorReporting('api-videos', (req, bindings: typeof gatedEnv) => app.fetch(req, bindings), ownHostsOfEnv);
 
 		let escalatedRes: Response | null = null;
 		for (let i = 1; i <= TUS_UPLOAD_RETRY_ESCALATE_THRESHOLD; i++) {
@@ -424,7 +425,7 @@ describe('TUS proxy designed-retry error reporting (#868)', () => {
 
 		const app = createApp();
 		const env = makeEnv();
-		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings));
+		const handle = withErrorReporting('api-videos', (req, bindings: typeof env) => app.fetch(req, bindings), ownHostsOfEnv);
 
 		const pending: Promise<unknown>[] = [];
 		const res = await handle(new Request('https://videos.example.test/api/videos/tus', {

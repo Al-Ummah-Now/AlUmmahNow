@@ -5,10 +5,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { updateAnswer, type UpdateContext, type UpdateInput } from '../src/lib/app-updates/answer';
-import { minimumProblems } from '../src/lib/app-updates/minimum';
+import { minimumProblems as problemsOf } from '../src/lib/app-updates/minimum';
 import { emptyReleases, entryKey, type ReleaseEntry, type ReleasesDocument } from '../src/lib/app-updates/releases';
 import { buildApp } from './helpers';
 import { AppUpdateFailurePost } from '../src/endpoints/app-config/appConfigGet';
+import { brandOf } from '@al-ummah/tenancy';
 
 const notes = (v: string) => ({ en: `What's new in ${v}.`, ar: `الجديد في ${v}.` });
 
@@ -37,6 +38,9 @@ function releases(entries: ReleaseEntry[], keys: string[] = ['AlUmmahNowTools', 
 	return doc;
 }
 
+const { apps } = brandOf();
+const minimumProblems = (doc: Parameters<typeof problemsOf>[0], all: ReleasesDocument, marks: Parameters<typeof problemsOf>[2], noKeys?: Parameters<typeof problemsOf>[4]) => problemsOf(doc, all, marks, apps, noKeys);
+
 const tools = entry({
 	app: 'tools',
 	platform: 'windows',
@@ -46,7 +50,7 @@ const tools = entry({
 });
 
 function ctx(over: Partial<UpdateContext> = {}): UpdateContext {
-	return { enabled: true, policy: { minimumVersion: '0.0.0' }, releases: releases([tools]), availability: {}, ...over };
+	return { enabled: true, policy: { minimumVersion: '0.0.0' }, releases: releases([tools]), availability: {}, apps, ...over };
 }
 const input = (over: Partial<UpdateInput>): UpdateInput => ({ app: 'tools', platform: 'windows', version: '2026.11.22', channel: 'stable', source: 'direct', arch: 'x64', ...over });
 

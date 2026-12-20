@@ -29,6 +29,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { cancelJob, clearJobWork, CaptionJobHttpError, type CaptionJobsEnv } from '../captions/jobs';
 import { deleteImageFiles, fileUnder, imagePathOfUrl, imageStorageConfigured, listImageFolder, type ImageFilesEnv } from '../media/imageFiles';
+import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 type Row = Record<string, any>;
 
@@ -43,13 +44,13 @@ export const postImageFolder = (channelId: string) => `/community-posts/${channe
  * outside the folder is never the purge's to delete. Admin uploads go to the folder too
  * (lib/admin/images.ts); ones from before that stay where they are.
  */
-export function ownedVideoImagePaths(videoId: string, record: Row | null | undefined): string[] {
+export function ownedVideoImagePaths(videoId: string, record: Row | null | undefined, brand: Brand): string[] {
 	if (!record) return [];
 	const urls: unknown[] = [record.thumbnailUrl, record.previousThumbnailUrl, record.customThumbnailUrl];
 	if (record.thumbnailSizes && typeof record.thumbnailSizes === 'object') urls.push(...Object.values(record.thumbnailSizes as object));
 	const paths = new Set<string>();
 	for (const url of urls) {
-		const path = imagePathOfUrl(url);
+		const path = imagePathOfUrl(url, brand);
 		if (path && fileUnder(path, videoThumbnailFolder(videoId))) paths.add(path);
 	}
 	return [...paths];
@@ -62,18 +63,18 @@ export function ownedVideoImagePaths(videoId: string, record: Row | null | undef
  */
 export async function eraseVideoImages(env: ImageFilesEnv, videoId: string, record: Row | null | undefined): Promise<number> {
 	if (!imageStorageConfigured(env)) return 0;
-	const paths = [...(await listImageFolder(env, videoThumbnailFolder(videoId))), ...ownedVideoImagePaths(videoId, record)];
+	const paths = [...(await listImageFolder(env, videoThumbnailFolder(videoId))), ...ownedVideoImagePaths(videoId, record, brandOfEnv(env))];
 	return deleteImageFiles(env, paths);
 }
 
 /** Every image URL anywhere in a post that is a file in its channel's own upload folder. */
-export function ownedPostImagePaths(post: Row | null | undefined, channelId: string): string[] {
+export function ownedPostImagePaths(post: Row | null | undefined, channelId: string, brand: Brand): string[] {
 	const paths = new Set<string>();
 	const folder = postImageFolder(channelId);
 	const walk = (node: unknown, depth: number): void => {
 		if (depth > 6 || node == null) return;
 		if (typeof node === 'string') {
-			const path = imagePathOfUrl(node);
+			const path = imagePathOfUrl(node, brand);
 			if (path && fileUnder(path, folder)) paths.add(path);
 		} else if (Array.isArray(node)) {
 			for (const item of node) walk(item, depth + 1);
@@ -88,7 +89,7 @@ export function ownedPostImagePaths(post: Row | null | undefined, channelId: str
 /** A deleted post's images (uploads, GIFs, link preview images). Returns how many were deleted. */
 export async function erasePostImages(env: ImageFilesEnv, post: Row | null | undefined, channelId: string): Promise<number> {
 	if (!imageStorageConfigured(env)) return 0;
-	const paths = ownedPostImagePaths(post, channelId);
+	const paths = ownedPostImagePaths(post, channelId, brandOfEnv(env));
 	return paths.length ? deleteImageFiles(env, paths) : 0;
 }
 

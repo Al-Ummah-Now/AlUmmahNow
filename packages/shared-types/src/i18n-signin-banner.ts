@@ -32,7 +32,7 @@ export interface SignInBannerTranslations {
 }
 
 export const SIGN_IN_BANNER_EN: SignInBannerTranslations = {
-  regionLabel: 'Join Al Ummah Now',
+  regionLabel: 'Join {brand}',
   eyebrow: 'Join the community',
   title: 'Sign in to take part',
   body: 'Comment, like, subscribe to channels and save videos for later.',
@@ -48,7 +48,7 @@ export const SIGN_IN_BANNER_EN: SignInBannerTranslations = {
 };
 
 export const SIGN_IN_BANNER_AR: SignInBannerTranslations = {
-  regionLabel: 'انضم إلى الأمة الآن',
+  regionLabel: 'انضم إلى {brand}',
   eyebrow: 'انضم إلى المجتمع',
   title: 'سجل حسابك لتشارك',
   body: 'علّق وأعجب واشترك في القنوات واحفظ المرئيات لوقت لاحق.',

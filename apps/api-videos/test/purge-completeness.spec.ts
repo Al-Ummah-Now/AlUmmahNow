@@ -16,6 +16,7 @@ import { runOwnershipPass } from '../src/lib/search/ownership';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
+import { brandOf } from '@al-ummah/tenancy';
 
 const IMG = 'https://images.alummahnow.net';
 
@@ -78,9 +79,9 @@ function notification(env: any, id: string, entityId: string, user = 'viewer', a
 
 describe('image files (lib/media/imageFiles.ts)', () => {
 	it('maps our image URLs to paths and keeps only plain files under a folder', () => {
-		assert.equal(imagePathOfUrl(`${IMG}/thumbnails/v1/a.jpg?width=640`), '/thumbnails/v1/a.jpg');
-		assert.equal(imagePathOfUrl('images.alummahnow.net/%D8%A8.jpg'), '/ب.jpg');
-		assert.equal(imagePathOfUrl('https://cdn.example.com/thumbnails/v1/a.jpg'), null);
+		assert.equal(imagePathOfUrl(`${IMG}/thumbnails/v1/a.jpg?width=640`, brandOf()), '/thumbnails/v1/a.jpg');
+		assert.equal(imagePathOfUrl('images.alummahnow.net/%D8%A8.jpg', brandOf()), '/ب.jpg');
+		assert.equal(imagePathOfUrl('https://cdn.example.com/thumbnails/v1/a.jpg', brandOf()), null);
 		assert.equal(fileUnder('/thumbnails/v1/a.jpg', '/thumbnails/v1/'), true);
 		assert.equal(fileUnder('/thumbnails/v1/sub/a.jpg', '/thumbnails/v1/'), false);
 		assert.equal(fileUnder('/thumbnails/v10/a.jpg', '/thumbnails/v1/'), false);
@@ -105,11 +106,11 @@ describe('which images belong to an item', () => {
 			thumbnailSizes: { hd: `${IMG}/thumbnails/v1/new.jpg?width=1280`, sd: `${IMG}/thumbnails/v1/new.jpg?width=640` },
 			previousThumbnailUrl: `${IMG}/${UUID}_thumbnail.png`,
 			customThumbnailUrl: `${IMG}/thumbnails/v2/theirs.jpg`,
-		});
+		}, brandOf());
 		// A root admin upload from before uploads went to the folder may be named by any record: kept
 		assert.deepEqual(paths, ['/thumbnails/v1/new.jpg']);
 		// A legacy imported thumbnail (named after a title, may be shared) is not the purge's to delete
-		assert.deepEqual(ownedVideoImagePaths('v1', { thumbnailUrl: 'images.alummahnow.net/Old lesson title.jpg' }), []);
+		assert.deepEqual(ownedVideoImagePaths('v1', { thumbnailUrl: 'images.alummahnow.net/Old lesson title.jpg' }, brandOf()), []);
 	});
 
 	it('a post owns the files in its channel folder, wherever the post names them', () => {
@@ -119,7 +120,7 @@ describe('which images belong to an item', () => {
 			gif: `${IMG}/community-posts/ch1/g.gif`,
 			content: 'see https://example.com/a.jpg',
 		};
-		assert.deepEqual(ownedPostImagePaths(post, 'ch1').sort(), ['/community-posts/ch1/a.webp', '/community-posts/ch1/g.gif', '/community-posts/ch1/link-1.jpg']);
+		assert.deepEqual(ownedPostImagePaths(post, 'ch1', brandOf()).sort(), ['/community-posts/ch1/a.webp', '/community-posts/ch1/g.gif', '/community-posts/ch1/link-1.jpg']);
 	});
 });
 

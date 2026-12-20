@@ -208,7 +208,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
     }
 
     try {
-      const access = await communityPostAccess(c.env.channels, channelId, userId);
+      const access = await communityPostAccess(c.env, channelId, userId);
       if (access.ok === false) return postAccessError(c, access);
       const { channel } = access;
       const ownerId = channel.userId;

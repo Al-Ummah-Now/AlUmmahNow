@@ -931,7 +931,7 @@ describe('containers, Workers AI and the whole account on Costs', () => {
       { key: 'workers_cpu_ms' as const, used: 100e6, included: 30e6, projectedCost: 1.42, account: true, billed: true },
       { key: 'analytics_engine_writes' as const, used: 9e6, included: 10e6, projectedCost: 0, account: true, billed: false },
     ];
-    const alerts = allowanceAlerts(lines, '2026-11');
+    const alerts = allowanceAlerts(lines, '2026-11', brandOf());
     assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11:containers_egress_na_eu_gb', 'ops-cost:allowance:2026-11:do_requests']);
     assert.equal(alerts[0]!.kind, 'budget');
     assert.equal(alerts[0]!.data.type, 'allowance');

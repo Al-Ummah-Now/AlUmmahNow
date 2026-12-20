@@ -15,6 +15,7 @@ import { agentClaimsOf, agentResourceFor } from '../src/lib/agents/token';
 import { AGENT_SCOPE_ROUTES, agentScopeFor, isAgentWrite } from '../src/lib/agents/scopes';
 import { forgetFeatureCaches } from '../src/lib/features';
 import { checkAudience, denyClientKey, denyDomainKey, forgetFeatureSwitches, isAgentClientDenied, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { authHostsOf, brandOf } from '@al-ummah/tenancy';
 
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 30);
 const CIMD = 'https://claude.ai/oauth/mcp-client.json';
@@ -103,7 +104,7 @@ describe('agent tokens', () => {
 
 	it('accepts only a token for exactly this resource as an agent token', () => {
 		const resource = 'https://videos.api.qa.alummahnow.net';
-		const base = { service: 'api-videos' as const, issuer: 'https://auth.qa.alummahnow.net', mode: 'enforce' as const, resource };
+		const base = { service: 'api-videos' as const, issuer: 'https://auth.qa.alummahnow.net', authHosts: authHostsOf(brandOf()), mode: 'enforce' as const, resource };
 		assert.deepEqual(checkAudience({ ...base, aud: resource }), { ok: true, mismatch: false, resource: true });
 		// Another resource, an MCP audience or several audiences stay refused
 		assert.equal(checkAudience({ ...base, aud: 'https://videos.api.alummahnow.net' }).ok, false);

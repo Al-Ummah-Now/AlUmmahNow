@@ -12,6 +12,7 @@ import { apiError } from '../../lib/api-error';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { gifInfo } from '../../lib/media/gif-info';
 import { communityUploadLimitsNow } from '../../lib/platform/limits';
+import { imagesOrigin } from '../../lib/brand';
 
 const Str = (opts: { description: string }) => z.string().openapi(opts);
 
@@ -200,11 +201,11 @@ export class UploadCommunityPostGif extends AuthenticatedRoute {
       const { width, height, duration } = info;
 
       // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-      await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });
+      await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
       return c.json({
         success: true,
         gif: {
-          url: `https://images.alummahnow.net${path}`,
+          url: `${imagesOrigin(c.env)}${path}`,
           width,
           height,
           duration,

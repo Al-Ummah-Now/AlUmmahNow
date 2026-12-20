@@ -14,6 +14,7 @@ import { withLogging } from '@al-ummah/logger';
 
 // Export the Durable Object class for Cloudflare Workers runtime
 export { SchedulerLock } from './durable-objects/SchedulerLock';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 export default withLogging({
   /**
@@ -77,7 +78,7 @@ export default withLogging({
   },
 
   /** Internal API (service binding from admin-api): POST /failed/retry */
-  fetch: withErrorReporting<Env, ExecutionContext>('scheduler', (request, env, ctx) => handleSchedulerRequest(request, env, ctx)),
+  fetch: withErrorReporting<Env, ExecutionContext>('scheduler', (request, env, ctx) => handleSchedulerRequest(request, env, ctx), ownHostsOfEnv),
 });
 
 /**

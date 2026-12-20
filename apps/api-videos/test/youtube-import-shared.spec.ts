@@ -180,7 +180,7 @@ describe('mapping', () => {
 
 	it('builds the link-back CSV', () => {
 		assert.equal(
-			linkBackCsv([{ ytVideoId: 'AAAAAAAAAAA', url: 'https://alummahnow.link/v/x', title: 'A, "quoted" title' }]),
+			linkBackCsv([{ ytVideoId: 'AAAAAAAAAAA', url: 'https://alummahnow.link/v/x', title: 'A, "quoted" title' }], 'Al Ummah Now'),
 			'youtube_video_id,youtube_url,al_ummah_now_url,title\r\nAAAAAAAAAAA,https://www.youtube.com/watch?v=AAAAAAAAAAA,https://alummahnow.link/v/x,"A, ""quoted"" title"\r\n',
 		);
 	});

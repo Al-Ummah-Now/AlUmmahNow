@@ -10,10 +10,9 @@ import {
   isShortLinkClickEvent,
   keptShortLinkParams,
   parseShortLinkPath,
-  shortLinkOriginFor,
   shortLinkUrl,
 } from '@al-ummah/shared-types';
-import { brandOf } from '@al-ummah/tenancy';
+import { brandOf, shortLinkOriginFor } from '@al-ummah/tenancy';
 import { handle, type Env } from '../src/index';
 import { robotsTxt } from '../src/pages';
 import { resetShortLinksWellKnownCache, shortLinksWellKnownResponse } from '../src/well-known';

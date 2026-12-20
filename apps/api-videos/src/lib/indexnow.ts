@@ -100,7 +100,7 @@ export async function flushIndexNow(env: IndexNowEnv, fetcher: typeof fetch = fe
 		.all<PendingVideo>();
 	const rows = results ?? [];
 	if (rows.length === 0) return { sent: 0, videos: 0 };
-	const origin = webOrigin(env.CORS_ORIGINS);
+	const origin = webOrigin(env);
 	const urlList = indexNowUrls(origin, rows);
 	let status: number | undefined;
 	if (urlList.length > 0) {

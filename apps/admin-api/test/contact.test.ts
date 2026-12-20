@@ -35,7 +35,7 @@ const valid = { name: 'Amina', email: 'Amina@Example.org', topic: 'general', mes
 
 describe('validateContactInput', () => {
   it('drops direction controls from the name and the address', () => {
-    const r = validateContactInput({ ...valid, name: 'Amina\u2069\u202e Y\u2067', email: 'a\u202eb@example.com' }) as { ok: true; value: { name: string; email: string } };
+    const r = validateContactInput({ ...valid, name: 'Amina\u2069\u202e Y\u2067', email: 'a\u202eb@example.com' }, brandOf()) as { ok: true; value: { name: string; email: string } };
     assert.ok(r.ok);
     assert.equal(r.value.name, 'Amina Y');
     assert.equal(r.value.email, 'ab@example.com');
@@ -43,22 +43,22 @@ describe('validateContactInput', () => {
 
   it('refuses an address with unseen characters, and keeps the marks and joiners a name may have', () => {
     for (const ch of ['\u061c', '\u200b', '\u200e', '\u200f', '\u2060', '\ufeff', '\u0085']) {
-      const r = validateContactInput({ ...valid, email: `a${ch}b@example.com` });
+      const r = validateContactInput({ ...valid, email: `a${ch}b@example.com` }, brandOf());
       assert.equal(r.ok, false, escape(ch));
       assert.deepEqual((r as { errors: unknown }).errors, { email: 'invalid' });
     }
     // ZWNJ, ZWJ (an emoji), the marks
     for (const name of ['می\u200cرا', 'Amina 👩\u200d🏫', 'Amina\u200e (عائشة)\u200f', 'x\u061cy']) {
-      const named = validateContactInput({ ...valid, name }) as { ok: true; value: { name: string } };
+      const named = validateContactInput({ ...valid, name }, brandOf()) as { ok: true; value: { name: string } };
       assert.equal(named.value.name, name);
     }
     for (const email of ['user+tag@example.com', 'user@münchen.example', 'مريم@مثال.example']) {
-      assert.equal((validateContactInput({ ...valid, email }) as { ok: true; value: { email: string } }).value.email, email);
+      assert.equal((validateContactInput({ ...valid, email }, brandOf()) as { ok: true; value: { email: string } }).value.email, email);
     }
   });
 
   it('accepts a good message and normalises it', () => {
-    const r = validateContactInput({ ...valid, name: '  Amina \n Y ', message: 'line one\r\nline two is here' });
+    const r = validateContactInput({ ...valid, name: '  Amina \n Y ', message: 'line one\r\nline two is here' }, brandOf());
     assert.equal(r.ok, true);
     if (!r.ok) return;
     assert.equal(r.value.name, 'Amina Y');
@@ -69,23 +69,23 @@ describe('validateContactInput', () => {
   });
 
   it('reports every bad field', () => {
-    const r = validateContactInput({ name: '', email: 'not-an-email', topic: 'sales', message: 'short' });
+    const r = validateContactInput({ name: '', email: 'not-an-email', topic: 'sales', message: 'short' }, brandOf());
     assert.deepEqual(r, { ok: false, errors: { name: 'required', email: 'invalid', topic: 'invalid', message: 'tooShort' } });
   });
 
   it('enforces the length limits', () => {
-    const r = validateContactInput({ ...valid, name: 'n'.repeat(CONTACT_LIMITS.nameMax + 1), message: 'm'.repeat(CONTACT_LIMITS.messageMax + 1) });
+    const r = validateContactInput({ ...valid, name: 'n'.repeat(CONTACT_LIMITS.nameMax + 1), message: 'm'.repeat(CONTACT_LIMITS.messageMax + 1) }, brandOf());
     assert.deepEqual(r, { ok: false, errors: { name: 'tooLong', message: 'tooLong' } });
-    assert.equal(validateContactInput({ ...valid, message: 'm'.repeat(CONTACT_LIMITS.messageMax) }).ok, true);
+    assert.equal(validateContactInput({ ...valid, message: 'm'.repeat(CONTACT_LIMITS.messageMax) }, brandOf()).ok, true);
   });
 
   it('uses the signed-in account email instead of the form email', () => {
-    const r = validateContactInput({ ...valid, email: 'someone-else@example.org' }, 'Me@Account.org');
+    const r = validateContactInput({ ...valid, email: 'someone-else@example.org' }, brandOf(), 'Me@Account.org');
     assert.equal(r.ok && r.value.email, 'me@account.org');
   });
 
   it('falls back to English for an unknown locale and drops foreign page URLs', () => {
-    const r = validateContactInput({ ...valid, locale: 'fr', pageUrl: 'https://evil.example/x' });
+    const r = validateContactInput({ ...valid, locale: 'fr', pageUrl: 'https://evil.example/x' }, brandOf());
     assert.equal(r.ok && r.value.locale, 'en');
     assert.equal(r.ok && r.value.pageUrl, null);
   });
@@ -93,12 +93,12 @@ describe('validateContactInput', () => {
 
 describe('cleanPageUrl', () => {
   it('keeps only http(s) URLs on our hosts', () => {
-    assert.equal(cleanPageUrl('https://videos.qa.alummahnow.net/en/video/1'), 'https://videos.qa.alummahnow.net/en/video/1');
-    assert.equal(cleanPageUrl('http://localhost:3001/en'), 'http://localhost:3001/en');
-    assert.equal(cleanPageUrl('javascript:alert(1)'), null);
-    assert.equal(cleanPageUrl('https://alummahnow.net.evil.example/'), null);
-    assert.equal(cleanPageUrl(`https://videos.alummahnow.net/${'a'.repeat(3000)}`), null);
-    assert.equal(cleanPageUrl(42), null);
+    assert.equal(cleanPageUrl('https://videos.qa.alummahnow.net/en/video/1', brandOf()), 'https://videos.qa.alummahnow.net/en/video/1');
+    assert.equal(cleanPageUrl('http://localhost:3001/en', brandOf()), 'http://localhost:3001/en');
+    assert.equal(cleanPageUrl('javascript:alert(1)', brandOf()), null);
+    assert.equal(cleanPageUrl('https://alummahnow.net.evil.example/', brandOf()), null);
+    assert.equal(cleanPageUrl(`https://videos.alummahnow.net/${'a'.repeat(3000)}`, brandOf()), null);
+    assert.equal(cleanPageUrl(42, brandOf()), null);
   });
 });
 

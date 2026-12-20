@@ -132,32 +132,48 @@ export function mobileAppsSaveSchema(context: MobileAppsSaveContext) {
 
 export type MobileAppsEnvironment = 'production' | 'stage' | 'qa' | 'local';
 
+/** The ids of the apps built for one brand (packages/tenancy `brand.apps`). A brand leaves out what it doesn't ship. */
+export interface BrandAppIds {
+  apple?: { viewer?: string; viewerClip?: string; viewerMac?: string; studio?: string; studioMac?: string };
+  android?: { viewer?: string; studio?: string };
+}
+
+/** The one admin app serves every brand. */
+const ADMIN_APPS = { apple: 'net.alummahnow.admin', appleMac: 'net.alummahnow.admin.mac', android: 'net.alummahnow.admin' };
+
+const listed = (apps: { role: MobileAppRole; id: string | undefined }[]) => apps.filter((a): a is { role: MobileAppRole; id: string } => !!a.id);
+
 /**
  * The ids the native repos build (AlUmmahNowApple project.yml, AlUmmahNowAndroid docs/RELEASE.md),
  * so the owner only pastes the Team ID and the fingerprints. QA (and local) builds carry `.qa`;
  * stage serves the production apps. tvOS / Android TV have no web links and are not listed.
  */
-export function defaultMobileAppsSettings(environment: MobileAppsEnvironment): MobileAppsSettings {
+export function defaultMobileAppsSettings(environment: MobileAppsEnvironment, brandApps: BrandAppIds): MobileAppsSettings {
+  const { apple = {}, android = {} } = brandApps;
   const suffix = environment === 'qa' || environment === 'local' ? '.qa' : '';
   return {
     apple: {
       teamId: '',
-      appClipBundleId: `net.alummahnow.viewer.clip${suffix}`,
+      appClipBundleId: apple.viewerClip ? `${apple.viewerClip}${suffix}` : '',
       apps: [
-        { role: 'viewer', bundleId: `net.alummahnow.viewer${suffix}` },
-        { role: 'viewer', bundleId: `net.alummahnow.viewer.mac${suffix}` },
-        { role: 'studio', bundleId: `net.alummahnow.studio${suffix}` },
-        { role: 'studio', bundleId: `net.alummahnow.studio.mac${suffix}` },
-        { role: 'admin', bundleId: `net.alummahnow.admin${suffix}` },
-        { role: 'admin', bundleId: `net.alummahnow.admin.mac${suffix}` },
+        ...listed([
+          { role: 'viewer', id: apple.viewer },
+          { role: 'viewer', id: apple.viewerMac },
+          { role: 'studio', id: apple.studio },
+          { role: 'studio', id: apple.studioMac },
+          { role: 'admin', id: ADMIN_APPS.apple },
+          { role: 'admin', id: ADMIN_APPS.appleMac },
+        ]).map(({ role, id }) => ({ role, bundleId: `${id}${suffix}` })),
       ],
       appAttest: { enabled: false, environment: 'production' },
     },
     android: {
       apps: [
-        { role: 'viewer', packageName: `net.alummahnow.app${suffix}`, sha256Fingerprints: [] },
-        { role: 'studio', packageName: `net.alummahnow.studio${suffix}`, sha256Fingerprints: [] },
-        { role: 'admin', packageName: `net.alummahnow.admin${suffix}`, sha256Fingerprints: [] },
+        ...listed([
+          { role: 'viewer', id: android.viewer },
+          { role: 'studio', id: android.studio },
+          { role: 'admin', id: ADMIN_APPS.android },
+        ]).map(({ role, id }) => ({ role, packageName: `${id}${suffix}`, sha256Fingerprints: [] })),
       ],
       playIntegrity: { enabled: false, cloudProjectNumber: '' },
     },
@@ -166,17 +182,17 @@ export function defaultMobileAppsSettings(environment: MobileAppsEnvironment): M
 }
 
 /** A stored value that no longer parses (or none) falls back to the defaults, so a bad row never breaks a page. */
-export function parseMobileAppsSettings(raw: unknown, environment: MobileAppsEnvironment): MobileAppsSettings {
+export function parseMobileAppsSettings(raw: unknown, environment: MobileAppsEnvironment, brandApps: BrandAppIds): MobileAppsSettings {
   let value = raw;
   if (typeof raw === 'string') {
     try {
       value = JSON.parse(raw);
     } catch {
-      return defaultMobileAppsSettings(environment);
+      return defaultMobileAppsSettings(environment, brandApps);
     }
   }
   const parsed = MobileAppsSettingsSchema.safeParse(value);
-  if (!parsed.success) return defaultMobileAppsSettings(environment);
+  if (!parsed.success) return defaultMobileAppsSettings(environment, brandApps);
   return canonicalMobileAppsSettings(parsed.data);
 }
 

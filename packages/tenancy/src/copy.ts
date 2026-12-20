@@ -15,7 +15,7 @@
  * Other placeholders (`{count}`, ICU plurals) are left for the code that fills them.
  */
 import { brandName, brandOf } from './brand.ts';
-import type { Brand } from './types.ts';
+import type { Brand, TenantApp } from './types.ts';
 
 const ARABIC = /^[\u0600-\u06ff]/;
 
@@ -77,5 +77,23 @@ export function rebrandSeedText(text: string, brand: Brand, locale: string): str
   const ours = brandOf();
   if (brand === ours) return text;
   const forms = ['{ABrand}', '{aBrand}', '{bBrand}', '{lBrand}', '{brand}'].filter((form) => (locale === 'ar' ? !/^\{a/i.test(form) : !/^\{[bl]B/.test(form)));
-  return forms.reduce((out, form) => out.replaceAll(brandText(form, ours, locale), brandText(form, brand, locale)), text);
+  return forms.reduce((out, form) => out.replaceAll(brandText(form, ours, locale), brandText(form, brand, locale)), rebrandDomains(text, ours, brand));
+}
+
+/** Each host and domain of one brand named as the other's; one the other has no host for becomes its site. */
+function rebrandDomains(text: string, from: Brand, to: Brand): string {
+  const pairs = (['production', 'stage', 'qa'] as const).flatMap((env) =>
+    (Object.keys(from.domains[env]) as TenantApp[]).map((app): [string | undefined, string] => [from.domains[env][app], to.domains[env][app] ?? to.site]),
+  );
+  pairs.push([from.channelSites?.production, to.channelSites?.production ?? to.site], [from.site, to.site]);
+  return pairs
+    .filter((pair): pair is [string, string] => !!pair[0])
+    .sort((a, b) => b[0].length - a[0].length)
+    .reduce((out, [ours, theirs]) => out.replaceAll(ours, theirs), text);
+}
+
+/** A JSON document written once in Al Ummah Now's words (an API's own docs), said as this brand. */
+export function rebrandDocument<T>(doc: T, brand: Brand): T {
+  if (brand === brandOf()) return doc;
+  return JSON.parse(rebrandSeedText(JSON.stringify(doc).replaceAll('Al-Ummah Now', 'Al Ummah Now'), brand, 'en')) as T;
 }

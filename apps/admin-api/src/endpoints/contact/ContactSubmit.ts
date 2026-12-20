@@ -64,7 +64,7 @@ export async function contactSubmit(c: Context<{ Bindings: AdminBindings }>): Pr
     user = { id: payload.sub, email: payload.email || '' };
   }
 
-  const validation = validateContactInput(raw, user?.email || null);
+  const validation = validateContactInput(raw, brandOfEnv(c.env), user?.email || null);
   if ('errors' in validation) return c.json({ success: false, error: 'validation', errors: validation.errors }, 400);
 
   const id = crypto.randomUUID();

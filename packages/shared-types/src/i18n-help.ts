@@ -137,7 +137,7 @@ export interface HelpTranslations {
 export const HELP_EN: HelpTranslations = {
   navLabel: 'Help',
   title: 'Help',
-  lead: 'How to watch, take part and share on Al Ummah Now, as yourself or as a channel.',
+  lead: 'How to watch, take part and share on {brand}, as yourself or as a channel.',
   searchLabel: 'Search Help',
   searchPlaceholder: 'Search Help, e.g. “switch channel”',
   searchEmpty: 'Type to search every Help page',
@@ -159,7 +159,7 @@ export const HELP_EN: HelpTranslations = {
           id: 'sign-in',
           heading: 'Sign in',
           blocks: [
-            { type: 'p', text: 'Select **Sign in** at the end of the header. One Al Ummah Now account works on all our sites — videos, the main site and your profile — so you sign in once.' },
+            { type: 'p', text: 'Select **Sign in** at the end of the header. One {brand} account works on all our sites — videos, the main site and your profile — so you sign in once.' },
             { type: 'figure', picture: 'start-signin', alt: 'The header with the Sign in button at its end', markers: ['Sign in'] },
             { type: 'tip', text: 'Add a **passkey** in your account to sign in without a password, using a passkey saved on this device, in your password manager, on your phone or on a security key.' },
           ],
@@ -487,13 +487,13 @@ export const HELP_EN: HelpTranslations = {
     },
     parents: {
       title: 'A guide for parents',
-      summary: 'Who Al Ummah Now is for, and how to limit it with your device’s own controls.',
+      summary: 'Who {brand} is for, and how to limit it with your device’s own controls.',
       sections: [
         {
           id: 'who-it-is-for',
           heading: 'Who it is for',
           blocks: [
-            { type: 'p', text: 'Al Ummah Now is for people of **13 and over**. It is not made for children: creators publish the videos themselves, and talks and news can be about subjects for older people.' },
+            { type: 'p', text: '{brand} is for people of **13 and over**. It is not made for children: creators publish the videos themselves, and talks and news can be about subjects for older people.' },
             { type: 'p', text: 'The app stores show the app’s rating for your country. Your device’s parental controls use that rating to hide the app or to ask you first.' },
             { type: 'tip', text: 'The controls below belong to the device, so they also work when your child is not signed in here. We can’t see or change them.' },
           ],
@@ -539,8 +539,8 @@ export const HELP_EN: HelpTranslations = {
           blocks: [
             { type: 'p', text: 'To limit the site itself, add these addresses to the website limits of your device or your home network:' },
             { type: 'list', items: [
-              '**alummahnow.net** and every address that ends in it: all our sites.',
-              '**alummahnow.link:** our short links.',
+              '**{brandSite}** and every address that ends in it: all our sites.',
+              '**{brandShortSite}:** our short links.',
             ] },
           ],
         },
@@ -578,7 +578,7 @@ export const HELP_EN: HelpTranslations = {
   },
   tour: {
     label: 'Tour',
-    welcomeTitle: 'Welcome to Al Ummah Now',
+    welcomeTitle: 'Welcome to {brand}',
     welcomeBody: 'A five-step tour of who you appear as on the site. You can skip it and open it again from Help.',
     start: 'Start the tour',
     notNow: 'Not now',
@@ -601,7 +601,7 @@ export const HELP_EN: HelpTranslations = {
 export const HELP_AR: HelpTranslations = {
   navLabel: 'المساعدة',
   title: 'المساعدة',
-  lead: 'كيف تشاهد وتشارك وتنشر في الأمة الآن، باسمك أو باسم قناة.',
+  lead: 'كيف تشاهد وتشارك وتنشر في {brand}، باسمك أو باسم قناة.',
   searchLabel: 'ابحث في المساعدة',
   searchPlaceholder: 'ابحث في المساعدة، مثل «تبديل القناة»',
   searchEmpty: 'اكتب للبحث في كل صفحات المساعدة',
@@ -623,7 +623,7 @@ export const HELP_AR: HelpTranslations = {
           id: 'sign-in',
           heading: 'تسجيل الدخول',
           blocks: [
-            { type: 'p', text: 'اختر **تسجيل الدخول** في طرف الشريط العلوي. حساب واحد في الأمة الآن يكفيك في كل مواقعنا: موقع المرئيات والموقع الرئيسي وملفك الشخصي، فتسجّل الدخول مرة واحدة.' },
+            { type: 'p', text: 'اختر **تسجيل الدخول** في طرف الشريط العلوي. حساب واحد في {brand} يكفيك في كل مواقعنا: موقع المرئيات والموقع الرئيسي وملفك الشخصي، فتسجّل الدخول مرة واحدة.' },
             { type: 'figure', picture: 'start-signin', alt: 'الشريط العلوي وفي طرفه زر تسجيل الدخول', markers: ['تسجيل الدخول'] },
             { type: 'tip', text: 'أضف **مفتاح مرور** في حسابك لتسجّل الدخول دون كلمة مرور، بمفتاح مرور محفوظ على هذا الجهاز أو في مدير كلمات المرور أو على هاتفك أو على مفتاح أمان.' },
           ],
@@ -957,7 +957,7 @@ export const HELP_AR: HelpTranslations = {
           id: 'who-it-is-for',
           heading: 'لمن هذا الموقع',
           blocks: [
-            { type: 'p', text: 'الأمة الآن لمن بلغ **١٣ عامًا فأكثر**. والموقع وتطبيقاته ليست موجّهة للأطفال: ينشر صنّاع المحتوى مرئياتهم بأنفسهم، وقد تتناول الكلمات والأخبار مواضيع تناسب من هم أكبر سنًّا.' },
+            { type: 'p', text: '{brand} لمن بلغ **١٣ عامًا فأكثر**. والموقع وتطبيقاته ليست موجّهة للأطفال: ينشر صنّاع المحتوى مرئياتهم بأنفسهم، وقد تتناول الكلمات والأخبار مواضيع تناسب من هم أكبر سنًّا.' },
             { type: 'p', text: 'تعرض متاجر التطبيقات تصنيف التطبيق العمري في بلدك. وبه تخفي أدوات الرقابة الأبوية في جهازك التطبيق أو تطلب موافقتك أولًا.' },
             { type: 'tip', text: 'الأدوات التالية تابعة للجهاز، فهي تعمل أيضًا حين لا يكون طفلك مسجّل الدخول هنا. ولا يمكننا رؤيتها ولا تغييرها.' },
           ],
@@ -1003,8 +1003,8 @@ export const HELP_AR: HelpTranslations = {
           blocks: [
             { type: 'p', text: 'لوضع حدود للموقع نفسه، أضف هذه العناوين إلى قيود المواقع في جهازك أو في شبكة منزلك:' },
             { type: 'list', items: [
-              '**alummahnow.net** وكل عنوان ينتهي به: جميع مواقعنا.',
-              '**alummahnow.link:** روابطنا القصيرة.',
+              '**{brandSite}** وكل عنوان ينتهي به: جميع مواقعنا.',
+              '**{brandShortSite}:** روابطنا القصيرة.',
             ] },
           ],
         },
@@ -1042,7 +1042,7 @@ export const HELP_AR: HelpTranslations = {
   },
   tour: {
     label: 'الجولة',
-    welcomeTitle: 'أهلًا بك في الأمة الآن',
+    welcomeTitle: 'أهلًا بك في {brand}',
     welcomeBody: 'جولة من خمس خطوات تعرّفك بالهوية التي تظهر بها في الموقع. يمكنك تخطّيها وفتحها لاحقًا من المساعدة.',
     start: 'ابدأ الجولة',
     notNow: 'ليس الآن',

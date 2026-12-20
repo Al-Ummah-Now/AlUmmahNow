@@ -26,7 +26,7 @@ import {
   SUPER_ADMIN_ACTION_JOB_KINDS,
   type ErrorEventInput,
 } from '@al-ummah/shared-types';
-import { brandOf } from '@al-ummah/tenancy';
+import { brandOf, ownHostsOfEnv } from '@al-ummah/tenancy';
 import { hasPermission, permissionsFor } from '../src/lib/roles';
 import {
   ERROR_RATE_LIMITS,
@@ -841,19 +841,19 @@ describe('reporters', () => {
       const env = { ERRORS_INGEST_URL: 'https://admin.api/internal/errors', INTERNAL_API_KEY: 'k' };
       const crash = withErrorReporting('websocket', async () => {
         throw new Error('secret token=abc in stack');
-      });
+      }, ownHostsOfEnv);
       const res = await crash(new Request('https://realtime/ws'), env, c);
       assert.equal(res.status, 500);
       const text = await res.text();
       assert.doesNotMatch(text, /secret|stack/);
       assert.match(res.headers.get('X-Error-Ref') ?? '', /^ERR-/);
-      const five = withErrorReporting('websocket', async () => new Response('x', { status: 502 }));
+      const five = withErrorReporting('websocket', async () => new Response('x', { status: 502 }), ownHostsOfEnv);
       const r2 = await five(new Request('https://realtime/health'), env, c);
       assert.match(r2.headers.get('X-Error-Ref') ?? '', /^ERR-/);
       // An expected busy answer is not an error group; the mark does not hide a real 500
-      const busy = withErrorReporting('api-videos', async () => new Response('x', { status: 503, headers: { 'X-Error-Expected': 'busy' } }));
+      const busy = withErrorReporting('api-videos', async () => new Response('x', { status: 503, headers: { 'X-Error-Expected': 'busy' } }), ownHostsOfEnv);
       assert.equal((await busy(new Request('https://api/x'), env, c)).headers.has('X-Error-Ref'), false);
-      const hidden = withErrorReporting('api-videos', async () => new Response('x', { status: 500, headers: { 'X-Error-Expected': 'busy' } }));
+      const hidden = withErrorReporting('api-videos', async () => new Response('x', { status: 500, headers: { 'X-Error-Expected': 'busy' } }), ownHostsOfEnv);
       assert.equal((await hidden(new Request('https://api/x'), env, c)).headers.has('X-Error-Ref'), true);
       await Promise.all(waits);
       assert.equal(bodies.length, 3);

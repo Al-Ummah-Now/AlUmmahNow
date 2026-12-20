@@ -22,6 +22,7 @@ import {
   effectiveOverrides,
   nextTranslationOverrides,
 } from '@al-ummah/shared-types';
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 const SUPPORTED_LOCALES: SupportedLanguage[] = ['en', 'ar'];
 
@@ -65,6 +66,7 @@ export async function saveTranslations(
   newTranslations: unknown,
   merge: boolean,
   now: string,
+  brand: Brand,
 ): Promise<{ newVersion: string; translationJson: string }> {
   let finalTranslations!: AppTranslations;
   let newVersion = '1.0.1';
@@ -81,7 +83,8 @@ export async function saveTranslations(
         : (newTranslations as AppTranslations);
       // #982: record which keys an admin set, so only those win over the
       // repo's static text; a key saved back to the repo value leaves the list.
-      const defaults = locale === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS;
+      // The admin edits the text as the brand's site says it, so that is the default to compare with
+      const defaults = brandCopy(locale === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS, brand, locale);
       const previous = existingData ? effectiveOverrides(defaults, existingData) : [];
       const translationData: TranslationData = {
         version: newVersion,
@@ -251,6 +254,7 @@ export class UpdateTranslationsEndpoint extends AdminRoute {
         newTranslations,
         merge,
         now,
+        brandOfEnv(c.env),
       );
 
       logger.info(`Updated ${locale} translations`, {

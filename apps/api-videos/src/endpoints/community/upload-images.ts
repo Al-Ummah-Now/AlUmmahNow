@@ -11,6 +11,7 @@ import { logger } from '../../lib/logger';
 import { getChannelObject } from './post-comment-helpers';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { communityUploadLimitsNow } from '../../lib/platform/limits';
+import { imagesOrigin } from '../../lib/brand';
 
 const MAX_IMAGES = 10;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -236,9 +237,9 @@ export class UploadCommunityPostImages extends AuthenticatedRoute {
         }
 
         // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-        await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });
+        await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
         uploadedImages.push({
-          url: `https://images.alummahnow.net${path}`,
+          url: `${imagesOrigin(c.env)}${path}`,
           width,
           height,
           size: file.size,

@@ -14,12 +14,12 @@
  * auth client, which holds the invites:provision scope). Nothing talks to auth
  * inside an admin's request.
  */
-import { brandOfEnv } from '@al-ummah/tenancy';
+import { brandOfEnv, shortLinkOriginFor } from '@al-ummah/tenancy';
 import { logger } from './logger';
 import { resolveEmailCopy } from './email-templates';
 import type { D1Database } from './types';
 import { AuthApiError, AuthModerationClient, audit, cronSyncDue, isPermanentAuthError } from './authModeration';
-import { containsPattern, shortLinkOriginFor, shortLinkUrl, shortVideoTitle, type AdminVideoDetail } from '@al-ummah/shared-types';
+import { containsPattern, shortLinkUrl, shortVideoTitle, type AdminVideoDetail } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 
 export type InviteDelivery = 'sending' | 'sent' | 'failed';

@@ -271,7 +271,7 @@ export function notesMarkdown(
 	notes: VideoNote[],
 	videos: Map<string, ExportVideo | null>,
 	siteUrl: string,
-	heading = 'Al Ummah Now notes',
+	heading = 'Notes',
 	unavailable = 'Unavailable video',
 	language: 'en' | 'ar' = 'en',
 ): string {

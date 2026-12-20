@@ -19,7 +19,7 @@ import {
   type ShortLinkClickEvent,
   type ShortLinkTarget,
 } from '@al-ummah/shared-types';
-import { brandOfEnv } from '@al-ummah/tenancy';
+import { brandOfEnv, isBrandSiteHost, ownHostsOfEnv } from '@al-ummah/tenancy';
 import { logger } from './logger';
 import { notFoundPage, robotsTxt } from './pages';
 import { lookupDuplicateAlias, lookupTarget, redirectUrl, trim, type FetchLike, type Lookup, type ResolveEnv } from './resolve';
@@ -89,7 +89,7 @@ function countClick(request: Request, type: Lookup['type'], env: Env, ctx: Ctx, 
   } catch {
     host = null;
   }
-  const event: ShortLinkClickEvent = { type, source: visitSourceOf(host) };
+  const event: ShortLinkClickEvent = { type, source: visitSourceOf(host, (h) => isBrandSiteHost(brandOfEnv(env), h)) };
   ctx.waitUntil(
     deps
       .fetch(`${trim(env.API_ORIGIN)}/api/analytics/events`, {
@@ -181,6 +181,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
 
 const fetchHandler = withErrorReporting<Env, ExecutionContext>('short-links', (request, env, ctx) =>
   handle(request, env, ctx, { fetch: (input, init) => fetch(input, init), cache: typeof caches === 'undefined' ? null : caches.default }),
+  ownHostsOfEnv,
 );
 
 export default withLogging({ fetch: fetchHandler });

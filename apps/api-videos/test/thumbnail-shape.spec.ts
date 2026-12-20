@@ -34,6 +34,7 @@ import { UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
 import { createProcessingInternalRouter } from '../src/endpoints/video/processingInternal';
 import adminRouter from '../src/routers/admin.router';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
+import { brandOf } from '@al-ummah/tenancy';
 
 const HOST = 'vz-215a1ffd-a5a.b-cdn.net';
 const ID = 'ae7a1f33-da52-40ce-b74c-4b970cc5635c';
@@ -315,7 +316,7 @@ describe('every path that sets a thumbnail refuses another shape', () => {
 		assert.equal(isOnHost(`https://${HOST}.evil.example/a.jpg`, HOST), false);
 		assert.equal(isOnHost(`https://evil.example/?${HOST}`, HOST), false);
 		assert.equal(isOnHost(`http://${HOST}/a.jpg`, HOST), false);
-		assert.equal(isOwnImageHost('https://IMAGES.alummahnow.net./a.jpg', []), true);
+		assert.equal(isOwnImageHost('https://IMAGES.alummahnow.net./a.jpg', [], brandOf()), true);
 	});
 
 	it('admin upload: 422 thumbnail_shape, nothing stored', async () => {

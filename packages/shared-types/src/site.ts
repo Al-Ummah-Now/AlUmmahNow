@@ -75,17 +75,24 @@ export const SITE_LIMIT_KEYS: Readonly<Record<keyof SiteLimits, string>> = {
 
 export type SiteEnvironment = 'production' | 'stage' | 'qa' | 'local';
 
-/** The zone every platform subdomain lives under, per environment. */
-export const SITE_HOST_SUFFIX: Readonly<Record<SiteEnvironment, string>> = {
-  production: 'alummahnow.org',
-  stage: 'stage.alummahnow.org',
-  qa: 'qa.alummahnow.org',
-  // Local stack: `<slug>.sites.localhost` (browsers resolve *.localhost to 127.0.0.1)
-  local: 'sites.localhost',
-};
+/**
+ * Where a brand's channel sites live (packages/tenancy `brand.channelSites`). The app passes the one of
+ * its request: this package names no brand.
+ */
+export interface SiteZone {
+  /** What follows the slug in this environment: `qa.alummahnow.org` */
+  suffix: string;
+  /** The Cloudflare zone of every environment, production's suffix: `alummahnow.org` */
+  zone: string;
+  /** Whether a host is one of the brand's own, so never a channel's */
+  isOurs(host: string): boolean;
+}
+
+/** Local stack: `<slug>.sites.localhost` (browsers resolve *.localhost to 127.0.0.1) */
+export const LOCAL_SITE_SUFFIX = 'sites.localhost';
 
 /** The Cloudflare for SaaS fallback origin own domains CNAME to. */
-export const SITE_SAAS_TARGET = 'sites.alummahnow.org';
+export const siteSaasTarget = (zone: Pick<SiteZone, 'zone'>): string => `sites.${zone.zone}`;
 
 export const SITE_SLUG_MIN = 3;
 export const SITE_SLUG_MAX = 40;
@@ -135,8 +142,8 @@ export function suggestSiteSlug(input: string): string {
   return slug;
 }
 
-export function siteSubdomainHost(slug: string, env: SiteEnvironment): string {
-  return `${slug}.${SITE_HOST_SUFFIX[env]}`;
+export function siteSubdomainHost(slug: string, zone: Pick<SiteZone, 'suffix'>): string {
+  return `${slug}.${zone.suffix}`;
 }
 
 /** Lowercase, no port, no trailing dot; null when it is not a plausible hostname. */
@@ -145,11 +152,6 @@ export function normalizeSiteHost(input: string): string | null {
   if (host.length < 4 || host.length > 253) return null;
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return null;
   return host;
-}
-
-/** Platform hosts (alummahnow.net and friends) can never be attached to a site. */
-export function isPlatformHost(host: string): boolean {
-  return /(^|\.)alummahnow\.(net|com|app|link)$/.test(host);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -428,8 +430,8 @@ export function siteAlternates(link: Pick<PublicSiteLink, 'primaryHost' | 'local
 }
 
 /** The site's primary host (the subdomain until an own domain is made primary). */
-export function primarySiteHost(settings: Pick<SiteSettings, 'hosts' | 'slug'>, env: SiteEnvironment): SiteHost {
-  return settings.hosts.find((h) => h.primary) ?? { host: siteSubdomainHost(settings.slug, env), kind: 'subdomain', primary: true };
+export function primarySiteHost(settings: Pick<SiteSettings, 'hosts' | 'slug'>, zone: Pick<SiteZone, 'suffix'>): SiteHost {
+  return settings.hosts.find((h) => h.primary) ?? { host: siteSubdomainHost(settings.slug, zone), kind: 'subdomain', primary: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -490,7 +492,7 @@ export const SITE_TEST_DOMAIN_SUFFIX: Readonly<Record<SiteEnvironment, string | 
 };
 
 /** Whether `host` may be added as an own domain of this site; the host index still refuses a host another site holds. */
-export function checkNewSiteDomain(rawHost: string, settings: Pick<SiteSettings, 'domains' | 'hosts' | 'limits'>, env: SiteEnvironment = 'production'): { host: string } | { problem: SiteDomainProblem } {
+export function checkNewSiteDomain(rawHost: string, settings: Pick<SiteSettings, 'domains' | 'hosts' | 'limits'>, zone: Pick<SiteZone, 'isOurs'>, env: SiteEnvironment = 'production'): { host: string } | { problem: SiteDomainProblem } {
   // People paste addresses: drop a scheme, a path and a trailing dot
   let typed = String(rawHost ?? '').trim().toLowerCase();
   const scheme = typed.indexOf('://');
@@ -503,7 +505,7 @@ export function checkNewSiteDomain(rawHost: string, settings: Pick<SiteSettings,
   const testSuffix = SITE_TEST_DOMAIN_SUFFIX[env];
   const isTestDomain = !!testSuffix && host.endsWith(`.${testSuffix}`);
   if (testSuffix && !isTestDomain) return { problem: 'domain_test_only' };
-  if (!isTestDomain && (isPlatformHost(host) || host === 'alummahnow.org' || host.endsWith('.alummahnow.org'))) return { problem: 'domain_platform' };
+  if (!isTestDomain && zone.isOurs(host)) return { problem: 'domain_platform' };
   const domains = settings.domains ?? [];
   if (domains.some((d) => d.host === host) || settings.hosts.some((h) => h.host === host)) return { problem: 'domain_exists' };
   if (domains.length >= settings.limits.customDomainsMax) return { problem: 'domain_limit' };
@@ -511,7 +513,7 @@ export function checkNewSiteDomain(rawHost: string, settings: Pick<SiteSettings,
 }
 
 /** The traffic record shown before Cloudflare answers (the CNAME every own domain needs). */
-export const siteTrafficRecord = (host: string): SiteDnsRecord => ({ type: 'CNAME', name: host, value: SITE_SAAS_TARGET, purpose: 'traffic' });
+export const siteTrafficRecord = (host: string, zone: Pick<SiteZone, 'zone'>): SiteDnsRecord => ({ type: 'CNAME', name: host, value: siteSaasTarget(zone), purpose: 'traffic' });
 
 // ---------------------------------------------------------------------------------------------
 // Pages, home, SEO and redirects (§7.1, SS16: Studio self-service from day one)

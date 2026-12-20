@@ -29,6 +29,7 @@ import { sourceCandidates, type MediaEnv } from '../media/r2-delivery';
 import { imagePathOf } from './imageOwners';
 import { erasedRecord, erasedTargets, type EraseTarget } from '../privacy/erase-targets';
 import { CHUNK_BYTES, IV_BYTES, SEALED_CHUNK_BYTES, TAG_BYTES, evidenceKeys, openChunk, openJson, sealChunk, sealJson, sha256Hex, type EvidenceKeys } from './crypto';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 export interface EvidenceEnv {
 	CSAM_EVIDENCE?: R2Bucket;
@@ -195,7 +196,7 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		const rev = video?.r2?.rev;
 		const access = video?.r2?.access === 'priv' ? 'priv' : 'pub';
 		if (rev && !media) files.push({ name: '03-thumbnail.jpg', source: { type: 'r2', bucket: access === 'priv' ? 'MEDIA_PRIVATE' : 'MEDIA', key: `${access}/${r.videoId}/${rev}/${MEDIA_THUMBNAIL}` }, contentType: 'image/jpeg' });
-		const custom = imagePathOf(video?.thumbnailUrl);
+		const custom = imagePathOf(video?.thumbnailUrl, brandOfEnv(env));
 		if (custom?.startsWith(`/thumbnails/${r.videoId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(custom, 'jpg')}`, source: { type: 'image', path: custom }, contentType: typeOf(extOf(custom, 'jpg')) });
 	}
 	if (r.postId && r.channelId) {
@@ -203,7 +204,7 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		await snapshot('record-post.json', `community_posts/posts/${r.channelId}/${r.postId}`, stored);
 		const post = stored ?? ((await erased({ kind: 'post', id: `${r.channelId}/${r.postId}` })) as typeof stored);
 		(post?.images ?? []).forEach((image, i) => {
-			const path = imagePathOf(image.url);
+			const path = imagePathOf(image.url, brandOfEnv(env));
 			if (path && path !== r.imagePath && path.startsWith(`/community-posts/${r.channelId}/`)) files.push({ name: `05-post-image-${i + 1}.${extOf(path, 'jpg')}`, source: { type: 'image', path }, contentType: typeOf(extOf(path, 'jpg')) });
 		});
 	}
