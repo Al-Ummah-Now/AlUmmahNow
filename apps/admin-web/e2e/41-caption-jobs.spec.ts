@@ -64,6 +64,24 @@ test.describe('captions jobs list', () => {
       await expect(started.getByRole('link')).toHaveText(name);
       await expect(started.getByRole('link')).toHaveAttribute('href', `/users/${owner}`);
       await expect(started.locator('.aun-copy')).toHaveCount(1);
+      // In the sentence, Copy takes no room until the name is hovered or focused (no gap before "in a bulk run");
+      // a touch screen always shows it
+      const copyWidth = () => started.locator('.aun-copy').evaluate((el) => el.getBoundingClientRect().width);
+      if (await page.evaluate(() => matchMedia('(hover: none)').matches)) {
+        expect(await copyWidth()).toBe(24);
+      } else {
+        expect(await copyWidth()).toBe(0);
+        await started.scrollIntoViewIfNeeded();
+        // On the name's first line: a name over two lines has a box wider than its text
+        const line = await started.getByRole('link').evaluate((el) => { const r = el.getClientRects()[0]!; return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+        await page.mouse.move(line.x, line.y);
+        await expect.poll(copyWidth).toBe(24);
+        await page.mouse.move(0, 0);
+        await expect.poll(copyWidth).toBe(0);
+        await started.locator('.aun-copy').focus();
+        await expect.poll(copyWidth).toBe(24);
+        await started.locator('.aun-copy').blur();
+      }
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
       await page.getByTestId('caption-jobs-pager-next').click();
