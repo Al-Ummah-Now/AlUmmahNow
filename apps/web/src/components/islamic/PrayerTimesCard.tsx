@@ -21,9 +21,11 @@ import { MetaSep } from '@/components/ui/MetaSep';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cityName } from '@/lib/islamic/cities';
+import { askForCompass } from '@/lib/islamic/compass';
 import { qiblaBearing } from '@/lib/islamic/qibla';
 import { SHOWN_TIMES, useHijriFor, useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
 import { prayerTime, untilText } from './format';
+import { QiblaCompass } from './QiblaCompass';
 import '@/theme/islamic.css';
 
 const ALADHAN_URL = 'https://aladhan.com';
@@ -114,29 +116,20 @@ export function PrayerTimesPage() {
             )}
           </section>
         )}
-        {islamic.qibla && city && <QiblaCard bearing={qiblaBearing(city.lat, city.lon)} />}
+        {islamic.qibla && city && <QiblaCard bearing={qiblaBearing(city.lat, city.lon)} city={cityName(city, lang)} />}
       </div>
     </div>
   );
 }
 
-function QiblaCard({ bearing }: { bearing: number }) {
+function QiblaCard({ bearing, city }: { bearing: number; city: string }) {
   const { lang } = useLanguage();
   const t = islamicTranslations(lang);
   // A phone or tablet has a motion sensor and a coarse pointer; desktop and TV show the number only
   const handheld = useMediaQuery('(pointer: coarse)');
-  const [compass, setCompass] = useState<'off' | 'asking' | 'unavailable'>('off');
-
-  const showCompass = async () => {
-    setCompass('asking');
-    const Orientation = (window as unknown as { DeviceOrientationEvent?: { requestPermission?: () => Promise<string> } }).DeviceOrientationEvent;
-    try {
-      const answer = Orientation?.requestPermission ? await Orientation.requestPermission() : 'granted';
-      setCompass(answer === 'granted' ? 'off' : 'unavailable');
-    } catch {
-      setCompass('unavailable');
-    }
-  };
+  const [compass, setCompass] = useState<'closed' | 'open' | 'blocked'>('closed');
+  // Motion access can only be asked for from the tap itself (iOS)
+  const showCompass = async () => setCompass((await askForCompass()) ? 'open' : 'blocked');
 
   return (
     <section className="c isl-qibla" aria-labelledby="isl-qibla" data-testid="qibla-card">
@@ -149,12 +142,12 @@ function QiblaCard({ bearing }: { bearing: number }) {
           <p className="isl-bearing" data-testid="qibla-bearing">{formatQiblaBearing(lang, bearing)}</p>
           <p className="isl-qibla-how">{t.card.qiblaHow}</p>
           {handheld && (
-            <button type="button" className="b b-secondary b-sm mt-3" onClick={showCompass} disabled={compass === 'asking'} data-testid="qibla-compass">
+            <button type="button" className="b b-secondary b-sm mt-3" onClick={showCompass} data-testid="qibla-compass">
               <Compass aria-hidden="true" />
               {t.card.showCompass}
             </button>
           )}
-          {compass === 'unavailable' && <p className="isl-error mt-2" role="status">{t.card.compassUnavailable}</p>}
+          {compass !== 'closed' && <QiblaCompass bearing={bearing} city={city} blocked={compass === 'blocked'} onClose={() => setCompass('closed')} />}
         </div>
       </div>
     </section>

@@ -2,7 +2,7 @@
 
 /**
  * Home's Ramadan rail (wiki E21 §4 21.2): admin-curated videos for the active season, with the day's
- * iftar (Maghrib) and suhoor (Fajr) times under the heading. Only with Ramadan mode on and only
+ * iftar (Maghrib) and suhoor (Fajr) times under the heading, and "Iftar in 25 min" in the last hour. Only with Ramadan mode on and only
  * during the season (provider Hijri month 9 or an admin override); an empty rail is not shown.
  */
 import { useEffect, useState } from 'react';
@@ -14,7 +14,10 @@ import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider
 import { getApiUrl } from '@/lib/runtime-config';
 import { dayKey } from '@/lib/islamic/prayer-api';
 import { useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
-import { prayerTime } from './format';
+import { iftarText, prayerTime } from './format';
+
+/** The live line shows in the last hour before Maghrib */
+const IFTAR_SOON_MS = 60 * 60_000;
 
 interface Season {
   kind: 'ramadan' | 'dhul-hijjah' | 'jumuah';
@@ -58,6 +61,9 @@ export function RamadanRail() {
     suhoor: fillTemplate(lang, t.ramadan.suhoor, { time: prayerTime(lang, today.fajr, islamic.city.timeZone) }),
   }) : null;
 
+  const untilIftar = today && now !== null ? Date.parse(today.maghrib) - now : 0;
+  const soon = markers !== null && untilIftar > 0 && untilIftar <= IFTAR_SOON_MS;
+
   return (
     <div className="hr-stack">
       <HomeRailRow
@@ -66,7 +72,7 @@ export function RamadanRail() {
       index={0}
       icon={MoonStar}
       href={null}
-      subtitle={markers}
+      subtitle={soon ? <><strong className="isl-iftar-live" data-testid="iftar-live">{iftarText(lang, untilIftar)}</strong>{markers}</> : markers}
         testId="ramadan-rail"
       />
     </div>

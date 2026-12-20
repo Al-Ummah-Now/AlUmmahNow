@@ -137,7 +137,7 @@
   .isl-settings-link { width: 44px; min-height: 44px; padding: 0; }
   .isl-settings-label { display: none; }
   .isl-strip { padding: 10px 12px; gap: 10px; }
-  .isl-strip-main { font-size: 15px; }
+  .isl-strip-main { font-size: 15px; column-gap: 5px; }
 }
 
 /* ---- Player: Time for salah -------------------------------------------------------------- */
@@ -176,3 +176,100 @@
 @media (hover: hover) { .isl-seg > button[aria-checked=false]:hover { color: var(--fanous-color-text-primary); } }
 .isl-seg > button[aria-checked=true] { background: var(--m-primary, var(--fanous-color-primary)); box-shadow: var(--m-primary-edge, none); color: var(--fanous-color-on-primary); }
 .isl-seg > button:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }
+
+/* ---- Qibla compass (full screen, phone and tablet) --------------------------------------- */
+.isl-compass {
+  z-index: 60; display: grid; grid-template-rows: auto minmax(0, 1fr); justify-items: center; gap: 16px; overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+  background: var(--m-page, var(--fanous-color-background)); background-color: var(--fanous-color-background); color: var(--fanous-color-text-primary);
+}
+.isl-compass:focus { outline: none; }
+.isl-compass > * { width: 100%; max-width: 440px; }
+.isl-compass p { margin: 0; }
+.isl-compass-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.isl-compass-title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.5; }
+.isl-compass-city { display: flex; align-items: center; gap: 6px; font-size: 15px; line-height: 1.6; color: var(--fanous-color-text-secondary); }
+.isl-compass-city svg { width: 16px; height: 16px; flex: none; }
+.isl-compass-close {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--fanous-color-outline, var(--fanous-color-divider)); background: transparent; color: var(--fanous-color-text-primary); cursor: pointer;
+}
+.isl-compass-close svg { width: 20px; height: 20px; }
+.isl-compass-close:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }
+
+.isl-compass-card { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 12px; max-height: 720px; padding: 16px; }
+.isl-compass-stage { display: grid; place-items: center; min-height: 240px; }
+.isl-dial { display: block; width: 100%; height: 100%; max-width: 350px; max-height: 350px; direction: ltr; overflow: visible; }
+.isl-dial-turn { transform-origin: 176px 176px; transition: transform 120ms linear; }
+.isl-dial-face { fill: var(--fanous-color-surface); stroke: color-mix(in srgb, var(--fanous-color-text-primary) 30%, transparent); stroke-width: 2; }
+.isl-dial-arc { fill: none; stroke: var(--fanous-color-primary); stroke-width: 8; stroke-linecap: round; }
+.isl-dial-tick { stroke: var(--fanous-color-text-muted); stroke-width: 1.5; stroke-linecap: round; }
+.isl-dial-tick[data-major] { stroke: var(--fanous-color-text-primary); stroke-width: 2.5; }
+.isl-dial-letter { font-size: 18px; font-weight: 600; fill: var(--fanous-color-text-secondary); }
+.isl-dial-letter[data-north] { font-size: 24px; font-weight: 700; fill: var(--fanous-color-text-primary); }
+.isl-dial-line { stroke: var(--fanous-color-primary); stroke-width: 2; stroke-dasharray: 3 7; stroke-linecap: round; }
+.isl-kaaba-disc { fill: var(--fanous-color-primary); stroke: var(--fanous-color-background); stroke-width: 4; }
+.isl-kaaba-cube { fill: var(--fanous-color-on-primary); }
+.isl-kaaba-band { fill: none; stroke: var(--fanous-color-primary); stroke-width: 1; }
+.isl-kaaba-gold { fill: var(--fanous-color-primary); }
+.isl-dial-pointer { fill: var(--fanous-color-text-primary); }
+.isl-dial-phone rect { fill: var(--fanous-color-surface); stroke: var(--fanous-color-text-primary); stroke-width: 2.5; }
+.isl-dial-phone path { fill: none; stroke: var(--fanous-color-text-primary); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.isl-dial-hub { fill: var(--fanous-color-text-primary); }
+.isl-dial[data-facing] .isl-dial-face { stroke: var(--fanous-color-success-text); stroke-width: 8; }
+.isl-dial[data-facing] .isl-dial-line { stroke: var(--fanous-color-success-text); stroke-width: 4; stroke-dasharray: none; }
+.isl-dial[data-facing] .isl-dial-pointer { fill: var(--fanous-color-success-text); }
+.isl-dial-check circle { fill: var(--fanous-color-success-text); }
+.isl-dial-check path { fill: none; stroke: var(--fanous-color-background); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+
+.isl-compass-say { display: grid; gap: 4px; min-height: 108px; align-content: start; text-align: center; }
+.isl-compass-do { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 24px; font-weight: 700; line-height: 1.4; text-wrap: balance; }
+.isl-compass-do svg { flex: none; width: 28px; height: 28px; color: var(--fanous-color-primary); }
+.isl-compass-card[data-state-name=facing] .isl-compass-do svg { color: var(--fanous-color-success-text); }
+.isl-compass-note { font-size: 16px; line-height: 1.7; color: var(--fanous-color-text-secondary); text-wrap: balance; }
+.isl-compass-foot { display: grid; gap: 2px; padding-block-start: 14px; border-block-start: 1px solid var(--fanous-color-divider); text-align: center; }
+.isl-compass-bearing { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 600; line-height: 1.6; }
+.isl-compass-bearing svg { width: 18px; height: 18px; color: var(--fanous-color-primary); }
+/* No compass: the number and what to do with it carry the screen */
+.isl-compass-card[data-state-name=none] .isl-compass-do { font-size: 20px; }
+.isl-compass-card[data-state-name=none] .isl-compass-bearing { font-size: 24px; font-weight: 700; }
+.isl-compass-card[data-state-name=none] .isl-compass-bearing svg { width: 24px; height: 24px; }
+.isl-compass-hint { font-size: 14px; text-wrap: balance; line-height: 1.7; color: var(--fanous-color-text-secondary); }
+
+.isl-eight { width: 100%; max-width: 320px; direction: ltr; }
+.isl-eight svg { display: block; width: 100%; overflow: visible; }
+.isl-eight-path { fill: none; stroke: var(--fanous-color-primary); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1 12; }
+.isl-eight-arrow { fill: none; stroke: var(--fanous-color-primary); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.isl-eight-phone rect { fill: var(--fanous-color-surface-raised); stroke: var(--fanous-color-text-primary); stroke-width: 3; }
+.isl-eight-phone path { stroke: var(--fanous-color-text-primary); stroke-width: 3; stroke-linecap: round; }
+.isl-eight-phone { offset-path: path('M150 80 C120 20 40 20 40 80 S120 140 150 80 S260 20 260 80 S180 140 150 80 Z'); offset-rotate: 0deg; animation: isl-eight 3.6s linear infinite; }
+@keyframes isl-eight { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .isl-dial-turn { transition: none; }
+  .isl-eight-phone { animation: none; offset-distance: 25%; }
+}
+
+/* ---- Prayer reminder --------------------------------------------------------------------- */
+.toast.isl-reminder {
+  position: fixed; z-index: 48; inset-inline: 16px; inset-block-end: calc(68px + env(safe-area-inset-bottom));
+  max-width: none; padding: 12px; gap: 12px; border: 1px solid color-mix(in srgb, var(--fanous-color-primary) 60%, transparent);
+  animation: isl-reminder-in 180ms cubic-bezier(.2, 0, 0, 1);
+}
+.isl-reminder .isl-strip-icon { width: 40px; height: 40px; }
+.isl-reminder-text { flex: 1 1 auto; min-width: 0; }
+.isl-reminder-text p { margin: 0; }
+.isl-reminder-title { font-size: 16px; font-weight: 700; line-height: 1.5; color: var(--fanous-c-toast-text); }
+.isl-reminder-body { font-size: 14px; line-height: 1.6; color: var(--fanous-color-text-secondary); }
+.isl-reminder-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -4px; border: 0; border-radius: 50%; background: transparent; color: var(--fanous-color-text-secondary); cursor: pointer; }
+.isl-reminder-close:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: -2px; }
+@media (hover: hover) { .isl-reminder-close:hover { background: var(--m-hover); } }
+@media (min-width: 1024px) { .toast.isl-reminder { inset-inline: auto 24px; inset-block-end: 24px; width: 360px; } }
+/* Inside a fullscreen player: the top corner, clear of the controls */
+:fullscreen .toast.isl-reminder { inset-inline: auto 24px; inset-block: 24px auto; width: min(360px, calc(100% - 48px)); }
+/* Other toasts stack above it */
+body:has(.isl-reminder) .rt-toasts { margin-block-end: 84px; }
+@keyframes isl-reminder-in { from { transform: translateY(8px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast.isl-reminder { animation: none; } }
+
+/* ---- Ramadan: the last hour before iftar ------------------------------------------------- */
+.isl-iftar-live { display: block; font-size: 17px; font-weight: 700; line-height: 1.6; color: var(--fanous-color-primary); }

@@ -9,7 +9,15 @@ export function prayerTime(lang: string, iso: string | number, timeZone: string)
 export function untilText(lang: string, ms: number): string {
   const t = islamicTranslations(lang).strip;
   if (ms < 60_000) return t.now;
-  const seconds = Math.ceil(ms / 60_000) * 60;
-  const duration = formatDurationWords(lang, seconds, { unitDisplay: lang === 'ar' ? 'long' : 'short', units: 2 });
-  return fillTemplate(lang, t.inDuration, { duration });
+  return fillTemplate(lang, t.inDuration, { duration: minutesText(lang, ms) });
+}
+
+/** "47 min", «٤٧ دقيقة»: whole minutes, rounded up */
+function minutesText(lang: string, ms: number): string {
+  return formatDurationWords(lang, Math.ceil(ms / 60_000) * 60, { unitDisplay: lang === 'ar' ? 'long' : 'short', units: 2 });
+}
+
+/** "Iftar in 25 min", «الإفطار بعد ٢٥ دقيقة» */
+export function iftarText(lang: string, ms: number): string {
+  return fillTemplate(lang, islamicTranslations(lang).ramadan.iftarIn, { duration: minutesText(lang, ms) });
 }

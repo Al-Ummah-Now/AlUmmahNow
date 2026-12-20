@@ -10,7 +10,7 @@
  * never «فيديو», uses «،» and has no Latin letters or ASCII digits outside placeholders. Every
  * number, time and date goes through locale-format (٠–٩ in Arabic, never grouped).
  */
-import { fillTemplate, formatNumber, isArabicLocale, type FormatLocale } from './locale-format';
+import { fillTemplate, formatDurationWords, formatNumber, formatTime, isArabicLocale, pluralCategory, type FormatLocale } from './locale-format';
 
 export const PRAYER_NAMES = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
 export type PrayerName = (typeof PRAYER_NAMES)[number];
@@ -112,8 +112,38 @@ export interface IslamicTranslations {
     qiblaBearing: string;
     qiblaHow: string;
     showCompass: string;
-    compassUnavailable: string;
     settingsLink: string;
+  };
+  compass: {
+    close: string;
+    /** The letters on the dial, clockwise from north */
+    letters: readonly [string, string, string, string];
+    /** "Turn right {degrees}"; {degrees} is a counted phrase ("40 degrees") */
+    turnRight: string;
+    turnLeft: string;
+    facing: string;
+    facingNote: string;
+    /** "Your phone points to {degrees}" */
+    heading: string;
+    hint: string;
+    starting: string;
+    /** Low accuracy: describes the movement. Never «٨»: the Arabic-Indic eight is a caret, not two loops */
+    calibrate: string;
+    calibrateNote: string;
+    /** No sensor answered */
+    none: string;
+    /** The viewer or the browser refused motion access */
+    blocked: string;
+    /** By hand: "Face north, then turn right {degrees}." */
+    manual: string;
+    manualNorth: string;
+  };
+  reminder: {
+    /** "{prayer} in {duration}" */
+    title: string;
+    /** "{time}, {city}" */
+    body: string;
+    dismiss: string;
   };
   salah: {
     /** "Time for {prayer}" */
@@ -131,6 +161,8 @@ export interface IslamicTranslations {
     markers: string;
     iftar: string;
     suhoor: string;
+    /** The live line in the last hour before Maghrib: "Iftar in 25 min" */
+    iftarIn: string;
   };
 }
 
@@ -205,8 +237,29 @@ const EN: IslamicTranslations = {
     qiblaBearing: '{degrees}° from true north',
     qiblaHow: 'Turn clockwise from north by this angle to face the Kaaba from your city.',
     showCompass: 'Show compass',
-    compassUnavailable: 'This device has no compass we can use.',
     settingsLink: 'Settings',
+  },
+  compass: {
+    close: 'Close compass',
+    letters: ['N', 'E', 'S', 'W'],
+    turnRight: 'Turn right {degrees}',
+    turnLeft: 'Turn left {degrees}',
+    facing: 'You’re facing the Qibla',
+    facingNote: 'The Kaaba is straight ahead.',
+    heading: 'Your phone points to {degrees}',
+    hint: 'Hold your phone flat, away from metal and magnets.',
+    starting: 'Starting the compass…',
+    calibrate: 'Move your phone in a figure eight',
+    calibrateNote: 'The compass isn’t accurate yet. Keep going until it comes back.',
+    none: 'This phone has no compass',
+    blocked: 'The browser didn’t allow the compass',
+    manual: 'Face north, then turn right {degrees}.',
+    manualNorth: 'A map app can show you where north is.',
+  },
+  reminder: {
+    title: '{prayer} in {duration}',
+    body: '{time}, {city}',
+    dismiss: 'Dismiss reminder',
   },
   salah: {
     title: 'Time for {prayer}',
@@ -219,6 +272,7 @@ const EN: IslamicTranslations = {
     markers: '{iftar} · {suhoor}',
     iftar: 'Iftar {time}',
     suhoor: 'Suhoor ends {time}',
+    iftarIn: 'Iftar in {duration}',
   },
 };
 
@@ -226,7 +280,7 @@ const AR: IslamicTranslations = {
   settings: {
     title: 'الميزات الإسلامية',
     description: 'مواقيت الصلاة والقبلة والتاريخ الهجري',
-    offNote: 'متوقفة: لا يظهر شيء من أوقات الصلاة أو القبلة أو التاريخ الهجري.',
+    offNote: 'متوقفة: لا يظهر شيء من مواقيت الصلاة أو القبلة أو التاريخ الهجري.',
     city: 'المدينة',
     cityNone: 'لم تُختر مدينة',
     change: 'تغيير',
@@ -277,24 +331,45 @@ const AR: IslamicTranslations = {
     line: '{next}، {until}، {city}',
     inDuration: 'بعد {duration}',
     now: 'الآن',
-    open: 'أوقات الصلاة',
-    label: 'الصلاة القادمة',
+    open: 'مواقيت الصلاة',
+    label: 'الصلاة التالية',
   },
   card: {
-    title: 'أوقات الصلاة',
+    title: 'مواقيت الصلاة',
     today: 'اليوم',
-    next: 'القادمة',
+    next: 'التالية',
     credit: 'المواقيت من {provider}',
     provider: 'موقع الأذان',
     methodLine: '{method}',
     calculatedNote: 'أوقات محسوبة، وليست إعلانًا من مسجد.',
-    unavailable: 'تعذّر تحميل أوقات الصلاة الآن. حاول لاحقًا.',
+    unavailable: 'تعذّر تحميل مواقيت الصلاة الآن. حاول لاحقًا.',
     qiblaTitle: 'القبلة',
     qiblaBearing: '{degrees} درجة من الشمال الحقيقي',
     qiblaHow: 'استدر من الشمال باتجاه عقارب الساعة بهذه الزاوية لتستقبل الكعبة من مدينتك.',
     showCompass: 'إظهار البوصلة',
-    compassUnavailable: 'لا توجد في هذا الجهاز بوصلة يمكن استخدامها.',
     settingsLink: 'الإعدادات',
+  },
+  compass: {
+    close: 'إغلاق البوصلة',
+    letters: ['ش', 'ق', 'ج', 'غ'],
+    turnRight: 'استدر يمينًا {degrees}',
+    turnLeft: 'استدر يسارًا {degrees}',
+    facing: 'أنت الآن باتجاه القبلة',
+    facingNote: 'الكعبة أمامك مباشرة.',
+    heading: 'هاتفك يتجه إلى {degrees}',
+    hint: 'أمسك هاتفك مستويًا، بعيدًا عن المعادن والمغناطيس.',
+    starting: 'يجري تشغيل البوصلة…',
+    calibrate: 'حرّك هاتفك في حلقتين متصلتين كما في الرسم',
+    calibrateNote: 'البوصلة غير دقيقة بعد. واصل الحركة حتى تعود.',
+    none: 'لا توجد بوصلة في هذا الهاتف',
+    blocked: 'لم يسمح المتصفح باستخدام البوصلة',
+    manual: 'قف باتجاه الشمال، ثم استدر يمينًا {degrees}.',
+    manualNorth: 'يمكن لتطبيق خرائط أن يريك اتجاه الشمال.',
+  },
+  reminder: {
+    title: '{prayer} بعد {duration}',
+    body: '{time}، {city}',
+    dismiss: 'إغلاق التذكير',
   },
   salah: {
     title: 'حان وقت {prayer}',
@@ -307,6 +382,7 @@ const AR: IslamicTranslations = {
     markers: '{iftar}، {suhoor}',
     iftar: 'الإفطار {time}',
     suhoor: 'ينتهي السحور {time}',
+    iftarIn: 'الإفطار بعد {duration}',
   },
 };
 
@@ -332,6 +408,42 @@ export function formatHijriDate(locale: FormatLocale, parts: HijriParts): string
 /** The Qibla bearing, whole degrees: "136° from true north", «١٣٦ درجة من الشمال الحقيقي» (a degree sign beside Arabic digits reads as «٥») */
 export function formatQiblaBearing(locale: FormatLocale, degrees: number): string {
   return fillTemplate(locale, islamicTranslations(locale).card.qiblaBearing, { degrees: plain(locale, Math.round(degrees) % 360) });
+}
+
+const AR_DEGREES: Partial<Record<Intl.LDMLPluralRule, string>> = { few: 'درجات', many: 'درجة' };
+
+/** Counted degrees in words: "40 degrees", «٤٠ درجة», «٥ درجات», «درجتين» (never a degree sign in Arabic) */
+export function formatDegrees(locale: FormatLocale, degrees: number): string {
+  const n = Math.round(degrees);
+  if (isArabicLocale(locale)) {
+    if (n === 1) return 'درجة واحدة';
+    if (n === 2) return 'درجتين';
+    return `${plain(locale, n)} ${AR_DEGREES[pluralCategory(locale, n)] ?? 'درجة'}`;
+  }
+  return `${plain(locale, n)} ${n === 1 ? 'degree' : 'degrees'}`;
+}
+
+export interface PrayerReminderInput {
+  prayer: FivePrayer;
+  /** The prayer's time, epoch ms */
+  at: number;
+  now: number;
+  timeZone: string;
+  /** The city's name in the viewer's language */
+  city: string;
+}
+
+/**
+ * The prayer reminder a person receives, the same words in the app's banner and in the system
+ * notification: "Maghrib in 10 minutes" / "5:01 PM, Cairo"; «المغرب بعد ١٠ دقائق» / «٥:٠١ م، القاهرة».
+ */
+export function formatPrayerReminder(locale: FormatLocale, { prayer, at, now, timeZone, city }: PrayerReminderInput): { title: string; body: string } {
+  const t = islamicTranslations(locale);
+  const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
+  return {
+    title: fillTemplate(locale, t.reminder.title, { prayer: t.prayers[prayer], duration: formatDurationWords(locale, minutes * 60, { unitDisplay: 'long' }) }),
+    body: fillTemplate(locale, t.reminder.body, { time: formatTime(locale, at, { hour: 'numeric', minute: '2-digit', timeZone }), city }),
+  };
 }
 
 /** A Hijri shift choice: "No change", "+1 day", "−2 days" / «بلا تعديل»، «زائد يوم»، «ناقص يومين» */

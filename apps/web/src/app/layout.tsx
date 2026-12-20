@@ -27,6 +27,7 @@ import AuthProvider from "@/components/AuthProvider";
 import InlineTranslatorRegistrar from "@/components/translate/InlineTranslatorRegistrar";
 import { WebSocketProvider } from "@/lib/websocket/WebSocketProvider";
 import { NotificationCenter } from "@/components/notifications/NotificationCenter";
+import { PrayerReminder } from '@/components/islamic/PrayerReminder';
 import { TranslationSyncProvider } from "@/components/TranslationSyncProvider";
 import { MultiAccountProvider } from "@/hooks/useMultiAccount";
 import { CookieSizeMonitor } from "@/components/CookieSizeMonitor";
@@ -340,6 +341,9 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
 
                           {/* Real-time notification center */}
                           <NotificationCenter />
+
+                          {/* Prayer reminder, 10 minutes before (wiki E21): only for the prayers the viewer chose */}
+                          <PrayerReminder />
 
                           {/* Cookie / tracking consent (GDPR, Story 1.3) */}
                           <ConsentBanner initialVisible={consentPending} />
