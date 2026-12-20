@@ -159,6 +159,7 @@ export const MESSAGE_PIPELINES: Readonly<Record<keyof typeof MessageType, JobPip
   CaptionClaimTranscript: 'captions',
   CaptionJob: 'captions',
   CaptionTranslate: 'captions',
+  CaptionBudgetResume: 'captions',
   MetadataTranslate: 'captions',
   TranscriptIndexSync: 'captions',
   SocialEvent: 'social',

@@ -202,7 +202,8 @@ it('uploads rendition files above the threshold in parts, single-file layout, an
 		assert.equal(m.failedPart, 2);
 		assert.equal(m.partsDone, 1);
 		assert.equal(m.partBytes, 8192);
-		assert.match(m.file, /^(audio|360p)\/stream\.mp4$|video\.mp4$/);
+		// The files go up side by side: any one of more than one part may be the first to fail
+		assert.match(m.file, /^(audio|360p)\/stream\.mp4$|video\.mp4$|preview\.webp$/);
 		assert.ok(done.multipart.aborted >= 1);
 		// Files of one upload group go up side by side: another may still be on its way to its own abort
 		// when the failure is reported. The Worker aborts whatever is still open when the attempt ends.

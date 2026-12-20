@@ -1,6 +1,6 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { CompactCount } from '@/components/ExactNumber';
-import { ADMIN_CAPTION_JOB_FILTERS, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
+import { ADMIN_CAPTION_JOB_FILTERS, AUTO_CAPTIONS_REQUESTER, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import type { AdminContentPermission } from '@/lib/api/content-types';
@@ -12,6 +12,8 @@ import { RelatedSettings } from '@/components/settings';
 import { EmptyState, PageHeader } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
+import { getNames } from '@/lib/api/audit';
+import { adminUserName } from '@/lib/user-name';
 import { CaptionJobsSummary, CaptionJobsTable, CaptionJobsPager } from '@/components/content/caption-jobs';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +47,10 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
     logger.error('[caption-jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
   const canManage = permissions.includes('creators:manage');
+  // Who started each job: a person's or the importing admin's name (the automatic captions have none)
+  const starters = view ? [...new Set(view.jobs.map((j) => j.requestedBy).filter((id) => id && id !== AUTO_CAPTIONS_REQUESTER))] : [];
+  const found = starters.length ? await getNames({ users: starters, items: [] }) : { users: {} as Record<string, { name?: string | null; email?: string | null }> };
+  const names = Object.fromEntries(starters.map((id) => [id, adminUserName({ displayName: found.users[id]?.name, email: found.users[id]?.email }, id)]));
 
   return (
     <div>
@@ -74,7 +80,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
       />
       {!view && <ErrorAlert testId="caption-jobs-error">{t('content.loadFailed')}</ErrorAlert>}
       {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
-      {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
+      {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} names={names} resetsAt={view.resetsAt} canManage={canManage} />}
       {view && <CaptionJobsPager filter={filter} cursor={cursor ?? null} nextCursor={view.nextCursor} />}
       <RelatedSettings settingId="operations-caption-jobs" className="mt-8" />
     </div>
