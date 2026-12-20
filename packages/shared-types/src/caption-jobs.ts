@@ -42,6 +42,9 @@ export type CaptionJobKind = (typeof CAPTION_JOB_KINDS)[number];
 /** Who requests an automatic transcription or translation (no person; the platform pays). */
 export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
 
+/** The share of the caption budget only people's jobs may use (processor budget-order.ts, admin copy). */
+export const CAPTION_PERSON_RESERVE_SHARE = 0.2;
+
 /**
  * Who started a job, for the caption budget's queue (processor budget-order.ts) and the admin's view:
  * - `person`: someone asked for it in Studio (or an admin's Retry of such a job);
@@ -50,9 +53,6 @@ export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
  * A person's job goes before automatic and imported ones and may use the share of the budget they
  * cannot (CAPTION_PERSON_RESERVE_SHARE), so a backlog of bulk translations never starves it.
  */
-/** The share of the caption budget only people's jobs may use (processor budget-order.ts, admin copy). */
-export const CAPTION_PERSON_RESERVE_SHARE = 0.2;
-
 export const CAPTION_JOB_ORIGINS = ['person', 'auto', 'import'] as const;
 export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
 

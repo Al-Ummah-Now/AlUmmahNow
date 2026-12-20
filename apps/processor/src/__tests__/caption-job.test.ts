@@ -116,9 +116,10 @@ const speech = (byChunk: (startMs: number) => Array<{ offset: number; text: stri
   };
 };
 const deps = (asr: CaptionAsr) => ({ asr, quranIndex: async () => index });
-/** SEARCH_DB stand-in for a wake: one person's waiting job; the live budget rows are unreadable (the payload's apply) */
+/** SEARCH_DB stand-in for a wake: one person's waiting job and its count; the live budget rows are unreadable (the payload's apply) */
 const woken = (jobId: string) => ({
   prepare: (sql: string) => ({
+    first: async () => (sql.includes("COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'") ? { n: 1 } : null),
     bind: () => ({
       all: async () => (sql.includes('FROM caption_jobs') ? { results: [{ id: jobId, origin: 'person' }] } : { results: [] }),
       first: async () => null,
@@ -246,7 +247,8 @@ describe('caption job consumer', () => {
 
     // An admin raised the budget: the wake claims the sleep and sends the job on (budget-resume.ts)
     (reserveBudget as jest.Mock).mockResolvedValue(true);
-    await resumeWaitingCaptionJobs({ ...env, SEARCH_DB: woken(JOB) as never, MESSAGE_QUEUE: env.MESSAGE_QUEUE } as never, logger, Date.UTC(2026, 11, 20, 15));
+    const outcome = await resumeWaitingCaptionJobs({ ...env, SEARCH_DB: woken(JOB) as never, MESSAGE_QUEUE: env.MESSAGE_QUEUE } as never, logger, Date.UTC(2026, 11, 20, 15));
+    expect(outcome).toEqual({ woken: 1, waiting: 1, more: false });
     expect(sent.at(-1)!.message.payload).toMatchObject({ jobId: JOB, nextChunk: 0 });
     expect(sent.at(-1)!.message.payload.sleep).toBeUndefined();
 
