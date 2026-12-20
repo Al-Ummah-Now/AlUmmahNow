@@ -92,7 +92,9 @@ describe('Captions & translation page', () => {
     assert.match(html, /data-testid="caption-budget-waiting-link"[^>]*href="\/operations\/caption-jobs\?filter=waiting_budget"|href="\/operations\/caption-jobs\?filter=waiting_budget"[^>]*data-testid="caption-budget-waiting-link"/);
     assert.match(html, /href="\/operations\/caption-jobs\?filter=failed"[^>]*data-testid="caption-budget-failed-link"|data-testid="caption-budget-failed-link"[^>]*href="\/operations\/caption-jobs\?filter=failed"/);
     assert.equal(text(html, 'caption-budget-failed')!.split(en.captionSettings.failedOpen)[0].trim(), en.captionSettings.failedSome.replace('{count}', '63'));
-    assert.ok(html.includes(en.captionSettings.budgetOrder.replace(/’/g, '&#x27;')) || html.includes(en.captionSettings.budgetOrder));
+    // The order: people first, bulk capped at 80% (shared-types CAPTION_PERSON_RESERVE_SHARE), then oldest first
+    const order = en.captionSettings.budgetOrder.replace('{share}', '80%');
+    assert.ok(html.includes(order.replace(/’/g, '&#x27;')) || html.includes(order));
     // No failed jobs: no line
     assert.doesNotMatch(await render(view({ failedJobs: { total: 0 } })), /caption-budget-failed/);
   });
@@ -194,6 +196,7 @@ describe('Captions & translation page', () => {
     assert.match(text(html, 'source-monthlyBudgetUsd')!, /^افتراضي \(.+\)، لم يُحدَّد$/);
     assert.ok(html.includes('٦٣'));
     assert.ok(!ar.captionSettings.budgetOrder.includes('فيديو'));
+    assert.ok(html.includes('٨٠٪'), 'the 80% share in Arabic digits');
   });
 
   describe('a tab ends at its Save (owner 2026-12-20)', () => {

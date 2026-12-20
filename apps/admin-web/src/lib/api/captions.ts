@@ -62,7 +62,10 @@ export async function getCaptionSettings(): Promise<CaptionSettingsView> {
   return fetchAdmin<CaptionSettingsView>('/api/content/captions/settings');
 }
 
-export async function saveCaptionSettings(patch: Partial<CaptionSettings>): Promise<MutateResult<{ settings: CaptionSettings }> & { fields?: Record<string, string> }> {
+/** What the save did about jobs waiting for the caption budget (api-videos saveCaptionSettingsAndResume). */
+export interface CaptionResumeResult { waiting: number; queued: boolean }
+
+export async function saveCaptionSettings(patch: Partial<CaptionSettings>): Promise<MutateResult<{ settings: CaptionSettings; resume?: CaptionResumeResult }> & { fields?: Record<string, string> }> {
   return mutate('/api/content/captions/settings', 'PUT', patch);
 }
 

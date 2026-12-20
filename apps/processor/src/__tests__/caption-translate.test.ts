@@ -529,6 +529,21 @@ describe('caption translate consumer', () => {
     expect(CAPTION_TRANSLATE_STEPS_PER_MINUTE).toBeLessThanOrEqual(30);
   });
 
+  it('an imported translation checks and reserves the budget only up to the cap less the people’s share; a person’s up to the whole cap', async () => {
+    const capsOf = async (over: Partial<CaptionTranslatePayload>) => {
+      const { env } = setup();
+      (isBudgetSpent as jest.Mock).mockClear();
+      (reserveBudget as jest.Mock).mockClear();
+      await processCaptionTranslateMessages([message(payload(over))], env, undefined, logger, { translator: scripted([good]) });
+      return [(isBudgetSpent as jest.Mock).mock.calls[0]![1] as number, (reserveBudget as jest.Mock).mock.calls[0]![1] as number];
+    };
+    const [spentCap, reserveCap] = await capsOf({ origin: 'person' });
+    expect(spentCap).toBe(reserveCap);
+    const imported = await capsOf({ origin: 'import', requestedBy: 'usr_admin' });
+    expect(imported[0]).toBeCloseTo(spentCap * 0.8, 6);
+    expect(imported[1]).toBeCloseTo(reserveCap * 0.8, 6);
+  });
+
   it('skips model pacing writes when budget is already spent or when using DeepL, and takes slot lazily on DeepL Workers AI fallback (saving validated cues)', async () => {
     const { env, sent, calls, media } = setup();
     const db = new MinuteSlots();

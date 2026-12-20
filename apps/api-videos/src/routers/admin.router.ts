@@ -77,7 +77,7 @@ import { readStream, streamEnd, type LiveStreamRecord } from '../lib/live/stream
 import { bulkAssignTier, limitHitsSince, listCreators, tierCounts, withCreatorInfo } from '../lib/admin/creators';
 import { createChannelFor, lookupAccount, provisionProfile } from '../lib/admin/invites';
 import { invalidateQuranCreditsCache } from '../endpoints/quran/quranCredits';
-import { deeplKeySource, readCaptionSettings, readCaptionSettingsWithSources, writeCaptionSettings } from '../lib/captions/jobs';
+import { deeplKeySource, readCaptionSettings, readCaptionSettingsWithSources, saveCaptionSettingsAndResume } from '../lib/captions/jobs';
 import { listTranslationEditions } from '../lib/quran/translations';
 import { readQuranIndex } from '../lib/quran/copy';
 import { platformEditions } from '../endpoints/quran/quranTranslations';
@@ -100,7 +100,7 @@ import { OnDeviceSegmentSchema, submitOnDeviceTranscript } from '../endpoints/ca
 import { CaptionJobHttpError, requestTranslationJob } from '../lib/captions/jobs';
 import { adminCancelCaptionJob, adminRetryCaptionJob, cancelDuplicateCaptionJobs, listAdminCaptionJobs } from '../lib/captions/adminJobs';
 import { SubtitleService } from '../lib/subtitles';
-import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
+import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, type ExecutionContextLike, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
 import { featureSwitchState, forgetFeatureSettings, transcriptionOn } from '../lib/features';
@@ -113,6 +113,15 @@ const waitUntilOf = (c: { executionCtx: { waitUntil(p: Promise<unknown>): void }
 	try {
 		const ctx = c.executionCtx;
 		return (p) => ctx.waitUntil(p);
+	} catch {
+		return undefined;
+	}
+};
+
+/** The request's execution context for the error reporter; none outside a Worker request. */
+const executionCtxOf = (c: { executionCtx: ExecutionContextLike }): ExecutionContextLike | undefined => {
+	try {
+		return c.executionCtx;
 	} catch {
 		return undefined;
 	}
@@ -806,7 +815,7 @@ app.post('/import/videos/:videoId/translations', async (c) => {
 	for (const language of [...asked, ...automatic]) {
 		try {
 			captionLanguage(language);
-			const out = await requestTranslationJob(c.env as never, { video, userId: adminId, roles: null, sourceLanguage, language, replace: !!input.replace, waive: true });
+			const out = await requestTranslationJob(c.env as never, { video, userId: adminId, roles: null, sourceLanguage, language, replace: !!input.replace, waive: true, origin: 'import' });
 			// Waived jobs never meet the minutes check, so a refusal cannot come back here
 			const auto = automatic.includes(language) ? { automatic: true } : {};
 			if ('job' in out) results.push({ language, jobId: out.job.id, status: out.job.status, existing: out.existing, source: out.job.source, ...auto });
@@ -1270,9 +1279,10 @@ app.get('/captions/settings', async (c) => {
 	});
 });
 app.put('/captions/settings', async (c) => {
-	let settings;
+	let saved;
 	try {
-		settings = await writeCaptionSettings(c.env as never, await body(c), actor(c));
+		// A larger budget wakes the jobs waiting for it (processor captions/budget-resume.ts)
+		saved = await saveCaptionSettingsAndResume(c.env as never, await body(c), actor(c), executionCtxOf(c));
 	} catch (error) {
 		// The page shows why next to the field
 		if (error instanceof CaptionJobHttpError && error.status === 400) {
@@ -1281,7 +1291,7 @@ app.put('/captions/settings', async (c) => {
 		throw error;
 	}
 	forgetFeatureSettings();
-	return ok(c, { settings, ...(await deeplState(c)) });
+	return ok(c, { settings: saved.settings, ...(saved.resume ? { resume: saved.resume } : {}), ...(await deeplState(c)) });
 });
 // Captions jobs view (videos admin): transcription and translation jobs by state; admin-api checks
 // creators:manage for the actions and audits each one

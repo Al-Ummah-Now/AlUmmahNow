@@ -13,11 +13,13 @@ import {
   CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS,
   CAPTION_MAX_VIDEO_HOURS,
   CAPTION_MONTHLY_BUDGET_MAX_USD,
+  CAPTION_PERSON_RESERVE_SHARE,
   CAPTION_TRANSLATE_MODEL_CHOICES,
   DEEPL_USD_PER_M_CHARS,
   INLINE_DAILY_ITEMS_MAX,
   INLINE_MONTHLY_BUDGET_MAX_USD,
   dailyAllowanceUsd,
+  formatPercent,
   parseDigits,
   type CaptionSettingPath,
   type DeeplKeyView,
@@ -276,7 +278,7 @@ function SaveBar({ tab }: { tab: CaptionTab }) {
 }
 
 function BudgetSection() {
-  const { t, ids, usd, src, fieldError, form, setForm, view, defaults } = useSectionKit();
+  const { t, locale, ids, usd, src, fieldError, form, setForm, view, defaults } = useSectionKit();
   const share = form.budgetDailyShare;
   const shareLabel = (s: number | null) => (s === null ? t('captionSettings.shareNone') : s === 30 ? t('captionSettings.shareDefault', { n: s }) : t('captionSettings.shareN', { n: s }));
   const budgetHeadline = share === null ? t('captionSettings.budgetHeadlineMonthly') : t('captionSettings.budgetHeadlineShare', { n: share });
@@ -350,7 +352,7 @@ function BudgetSection() {
           </>
         )}
       </p>
-      <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder')}</p>
+      <p className="mt-1 text-sm text-fg-muted">{t('captionSettings.budgetOrder', { share: formatPercent(locale, 1 - CAPTION_PERSON_RESERVE_SHARE) })}</p>
       {failed > 0 && (
         <p className="mt-3 text-sm text-fg" data-testid="caption-budget-failed" data-count={failed}>
           {fillNodes(t('captionSettings.failedSome'), { count: <CompactCount value={failed} /> })}{' '}

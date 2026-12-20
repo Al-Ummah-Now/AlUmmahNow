@@ -1,18 +1,22 @@
 /**
- * Oldest first (captions/budget-order.ts): only the jobs of the oldest videos in the queue spend the
- * caption budget, a few at a time, and a job past its fair share goes to the back of the line.
- * Real SQL (node:sqlite); no AI.
+ * A person's jobs first, then oldest first (captions/budget-order.ts): a job someone started goes
+ * before automatic and imported ones, which stop below the share of the cap kept for people; among
+ * the rest only the jobs of the oldest videos in the queue spend the caption budget, a few at a time,
+ * and a job past its fair share goes to the back of the line. Real SQL (node:sqlite); no AI.
  */
 import { createLogger } from '@al-ummah/logger';
-import { reserveBudget } from '../moderation/budget';
+import { AUTO_CAPTIONS_REQUESTER } from '@al-ummah/shared-types';
+import { isBudgetSpent, reserveBudget } from '../moderation/budget';
 import {
   CAPTION_BUDGET_LANES,
   CAPTION_JOB_FAIR_SHARE,
+  CAPTION_PERSON_RESERVE_SHARE,
+  captionBudgetCap,
+  captionBudgetTurn,
   CAPTION_TURN_WAIT_SECONDS,
   CAPTION_TURN_WAIT_SPREAD_SECONDS,
   captionJobBudgetFeature,
   captionTurnWaitSeconds,
-  hasCaptionBudgetTurn,
   CAPTION_JOB_SPEND_RETENTION_DAYS,
   purgeCaptionJobSpendRows,
   recordCaptionJobSpend,
@@ -28,18 +32,27 @@ const CAP = 1_000;
 /** SEARCH_DB with only the columns of caption_jobs the order reads. */
 function searchDb() {
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
-  db.raw.exec('CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)');
+  db.raw.exec(
+    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'usr_creator', kind TEXT NOT NULL DEFAULT 'transcribe', waived INTEGER NOT NULL DEFAULT 0, origin TEXT)",
+  );
   return db;
 }
-function job(db: ReturnType<typeof createSqliteD1>, id: string, video: string, status: string, minute: number) {
-  db.raw.prepare('INSERT INTO caption_jobs (id, video_id, status, created_at) VALUES (?, ?, ?, ?)').run(id, video, status, new Date(Date.parse('2026-11-30T00:00:00Z') + minute * 60_000).toISOString());
+type Who = { origin?: string | null; requestedBy?: string; kind?: 'transcribe' | 'translate'; waived?: 0 | 1 };
+function job(db: ReturnType<typeof createSqliteD1>, id: string, video: string, status: string, minute: number, who: Who = {}) {
+  db.raw
+    .prepare('INSERT INTO caption_jobs (id, video_id, status, created_at, requested_by, kind, waived, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, video, status, new Date(Date.parse('2026-11-30T00:00:00Z') + minute * 60_000).toISOString(), who.requestedBy ?? 'usr_creator', who.kind ?? 'transcribe', who.waived ?? 0, who.origin ?? null);
 }
+/** An imported translation queued before the origin column, so origin NULL, waived, by an admin */
+const IMPORTED: Who = { origin: null, requestedBy: 'usr_admin', kind: 'translate', waived: 1 };
 function setup() {
   const SEARCH_DB = searchDb();
   const REPORTS_DB = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   return { SEARCH_DB, REPORTS_DB, env: { SEARCH_DB, REPORTS_DB } };
 }
-const turn = (env: ReturnType<typeof setup>['env'], id: string, period: 'day' | 'month' = 'day', cap: number | null = CAP) => hasCaptionBudgetTurn(env, id, cap, NOW, period, logger);
+const turnOf = (env: Parameters<typeof captionBudgetTurn>[0], id: string, cap: number | null = CAP, now = NOW, period: 'day' | 'month' = 'day') =>
+  captionBudgetTurn(env, { jobId: id, requestedBy: 'usr_creator' }, cap, now, period, logger);
+const turn = async (env: ReturnType<typeof setup>['env'], id: string, period: 'day' | 'month' = 'day', cap: number | null = CAP) => (await turnOf(env, id, cap, NOW, period)).turn;
 
 describe('caption budget order', () => {
   it('gives the budget to the oldest videos first, whole videos (their translations came later) before newer ones', async () => {
@@ -73,7 +86,7 @@ describe('caption budget order', () => {
     expect(await turn(env, 'j1')).toBe(false);
     expect(await turn(env, 'j5')).toBe(true);
     // Tomorrow is a new period: j1 is first again
-    expect(await hasCaptionBudgetTurn(env, 'j1', CAP, NOW + 86_400_000, 'day', logger)).toBe(true);
+    expect((await turnOf(env, 'j1', CAP, NOW + 86_400_000)).turn).toBe(true);
     // With no daily limit the share counts over the month
     expect(await turn(env, 'j1', 'month')).toBe(false);
     // Alone in the queue, a job past its share still spends (the budget is not left unused)
@@ -95,12 +108,63 @@ describe('caption budget order', () => {
     const { SEARCH_DB, env } = setup();
     for (let i = 1; i <= 5; i++) job(SEARCH_DB, `j${i}`, `v${i}`, 'waiting_budget', i);
     expect(await turn(env, 'j5', 'day', null)).toBe(true);
-    expect(await hasCaptionBudgetTurn({ REPORTS_DB: env.REPORTS_DB }, 'j5', CAP, NOW, 'day', logger)).toBe(true);
+    expect((await turnOf({ REPORTS_DB: env.REPORTS_DB }, 'j5')).turn).toBe(true);
     const broken = { ...env, SEARCH_DB: createSqliteD1(REPORTS_MIGRATIONS_DIR) }; // no caption_jobs table
-    expect(await hasCaptionBudgetTurn(broken, 'j5', CAP, NOW, 'day', logger)).toBe(true);
+    expect((await turnOf(broken, 'j5')).turn).toBe(true);
     job(SEARCH_DB, 'x', 'vx', 'extracting', 99);
     expect(await turn(env, 'x')).toBe(true);
     expect(await turn(env, 'unknown')).toBe(true);
+  });
+
+  it('a person’s transcription goes first, ahead of a backlog of 730 imported translations of older videos', async () => {
+    const { SEARCH_DB, env } = setup();
+    for (let i = 0; i < 730; i++) job(SEARCH_DB, `imp${i}`, `old${i % 300}`, 'waiting_budget', i, IMPORTED);
+    // The owner starts a transcription in Studio today, on a new video
+    job(SEARCH_DB, 'mine', 'new', 'waiting_budget', 20_000, { origin: 'person', requestedBy: 'usr_owner' });
+    const mine = await turnOf(env, 'mine');
+    expect(mine).toEqual({ turn: true, origin: 'person', bulk: false });
+    // The imported ones keep their order behind it (whole videos, oldest first): three lanes are left,
+    // all for the oldest video's three translations
+    const ids = ['imp0', 'imp300', 'imp600', 'imp1', 'imp2', 'imp729'];
+    const imported = await Promise.all(ids.map((id) => turnOf(env, id)));
+    expect(imported.map((t) => t.turn)).toEqual([true, true, true, false, false, false]);
+    expect(imported.every((t) => t.origin === 'import' && t.bulk)).toBe(true);
+  });
+
+  it('origin comes from the row (older messages carry none); older rows are classified: automatic, imported, a person', async () => {
+    const { SEARCH_DB, env } = setup();
+    job(SEARCH_DB, 'auto', 'v1', 'queued', 1, { requestedBy: AUTO_CAPTIONS_REQUESTER, waived: 1 });
+    job(SEARCH_DB, 'imp', 'v2', 'queued', 2, IMPORTED);
+    job(SEARCH_DB, 'creator-tr', 'v3', 'queued', 3, { kind: 'translate' });
+    job(SEARCH_DB, 'retried', 'v4', 'queued', 4, { waived: 1 }); // an admin's Retry of a person's transcription
+    job(SEARCH_DB, 'new-import', 'v5', 'queued', 5, { origin: 'import', requestedBy: 'usr_admin', kind: 'translate', waived: 1 });
+    const origins = await Promise.all(['auto', 'imp', 'creator-tr', 'retried', 'new-import'].map(async (id) => (await turnOf(env, id)).origin));
+    expect(origins).toEqual(['auto', 'import', 'person', 'person', 'import']);
+    // A person's jobs go first: the creator's translation and the retried transcription before the older automatic job
+    expect([await turn(env, 'creator-tr'), await turn(env, 'retried')]).toEqual([true, true]);
+    // Unreadable queue: the message's own origin (an automatic requester is bulk)
+    const broken = { ...env, SEARCH_DB: createSqliteD1(REPORTS_MIGRATIONS_DIR) };
+    expect(await captionBudgetTurn(broken, { jobId: 'auto', requestedBy: AUTO_CAPTIONS_REQUESTER }, CAP, NOW, 'day', logger)).toEqual({ turn: true, origin: 'auto', bulk: true });
+    expect(await captionBudgetTurn(broken, { jobId: 'x', requestedBy: 'usr_admin', origin: 'import' }, CAP, NOW, 'day', logger)).toMatchObject({ bulk: true });
+  });
+
+  it('automatic and imported jobs stop below the share kept for people; a person’s job still runs later that day', async () => {
+    const { REPORTS_DB } = setup();
+    expect(CAPTION_PERSON_RESERVE_SHARE).toBe(0.2);
+    expect(captionBudgetCap(CAP, false)).toBe(CAP);
+    expect(captionBudgetCap(CAP, true)).toBe(800);
+    expect(captionBudgetCap(null, true)).toBeNull();
+    // The bulk backlog spends from the reset until it reaches 80% of the day's cap
+    let bulkSteps = 0;
+    while (await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, true), 100, NOW, 'captions')) bulkSteps++;
+    expect(bulkSteps).toBe(8);
+    expect(await isBudgetSpent(REPORTS_DB, captionBudgetCap(CAP, true), NOW, 'captions')).toBe(true);
+    // A person's transcription in the afternoon still finds the reserved share
+    expect(await isBudgetSpent(REPORTS_DB, captionBudgetCap(CAP, false), NOW, 'captions')).toBe(false);
+    expect(await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, false), 100, NOW, 'captions')).toBe(true);
+    expect(await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, false), 100, NOW, 'captions')).toBe(true);
+    // The cap itself never moves: nobody goes past it
+    expect(await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, false), 100, NOW, 'captions')).toBe(false);
   });
 
   it('a job waiting its turn asks again in ten to twenty minutes', () => {

@@ -4,7 +4,7 @@
  * written as references, and api-videos told of progress, the end and a cancel. Fake speech
  * only: no AI, no QF.
  */
-jest.mock('../moderation/budget', () => ({ reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
+jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
 import { MessageType, QuranIndex, captionDraftKey, type CaptionDraft, type CaptionJobPayload } from '@al-ummah/shared-types';
@@ -22,6 +22,7 @@ import {
   processCaptionJobMessages,
   type CaptionAsr,
 } from '../captions/job';
+import { resumeWaitingCaptionJobs } from '../captions/budget-resume';
 import { miniQuranRows } from './fixtures/quran-mini';
 
 const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() } as never;
@@ -115,6 +116,15 @@ const speech = (byChunk: (startMs: number) => Array<{ offset: number; text: stri
   };
 };
 const deps = (asr: CaptionAsr) => ({ asr, quranIndex: async () => index });
+/** SEARCH_DB stand-in for a wake: one person's waiting job; the live budget rows are unreadable (the payload's apply) */
+const woken = (jobId: string) => ({
+  prepare: (sql: string) => ({
+    bind: () => ({
+      all: async () => (sql.includes('FROM caption_jobs') ? { results: [{ id: jobId, origin: 'person' }] } : { results: [] }),
+      first: async () => null,
+    }),
+  }),
+});
 
 beforeEach(() => {
   (reserveBudget as jest.Mock).mockResolvedValue(true);
@@ -170,6 +180,20 @@ describe('caption job consumer', () => {
     expect(failing.sent.map((s) => s.message.payload.nextChunk)).toEqual([1]);
   });
 
+  it('an automatic or imported job reserves only up to the cap less the people’s share; a person’s job up to the whole cap', async () => {
+    const asr = speech(() => [{ offset: 0, text: 'كلام' }]);
+    const capOf = async (over: Partial<CaptionJobPayload>) => {
+      (reserveBudget as jest.Mock).mockClear();
+      await processCaptionJobMessages([message(payload(over))], setup(1).env, undefined, logger, deps(asr));
+      return (reserveBudget as jest.Mock).mock.calls[0]![1] as number;
+    };
+    const person = await capOf({ origin: 'person' });
+    expect(await capOf({ origin: 'import', requestedBy: 'usr_admin' })).toBeCloseTo(person * 0.8, 6);
+    // An older message without an origin: the automatic requester is bulk, anyone else a person
+    expect(await capOf({ requestedBy: 'system:auto-captions' })).toBeCloseTo(person * 0.8, 6);
+    expect(await capOf({})).toBe(person);
+  });
+
   it('a duplicate delivery never forks the job', async () => {
     const { env, sent } = setup(2);
     const asr = speech(() => [{ offset: 0, text: 'كلام' }]);
@@ -207,6 +231,35 @@ describe('caption job consumer', () => {
     expect(finish.ack).toHaveBeenCalled();
     expect(calls.at(-1)?.body).toMatchObject({ outcome: 'ready' });
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('a job asleep until the reset records its next message; once a larger budget woke it, the old delayed message is a no-op (no budget, no progress)', async () => {
+    const { env, sent, calls, REVIEW_MEDIA } = setup(1);
+    (reserveBudget as jest.Mock).mockResolvedValue(false);
+    const asr = speech(() => [{ offset: 0, text: 'كلام' }]);
+    await processCaptionJobMessages([message()], env, undefined, logger, deps(asr));
+    const delayed = sent[0]!.message.payload;
+    expect(delayed.sleep).toEqual(expect.any(String));
+    const waiting = REVIEW_MEDIA.read<{ sleep: string; payload: CaptionJobPayload }>(`captions-work/${JOB}/waiting.json`)!;
+    expect(waiting.sleep).toBe(delayed.sleep);
+    expect(waiting.payload.sleep).toBeUndefined();
+
+    // An admin raised the budget: the wake claims the sleep and sends the job on (budget-resume.ts)
+    (reserveBudget as jest.Mock).mockResolvedValue(true);
+    await resumeWaitingCaptionJobs({ ...env, SEARCH_DB: woken(JOB) as never, MESSAGE_QUEUE: env.MESSAGE_QUEUE } as never, logger, Date.UTC(2026, 11, 20, 15));
+    expect(sent.at(-1)!.message.payload).toMatchObject({ jobId: JOB, nextChunk: 0 });
+    expect(sent.at(-1)!.message.payload.sleep).toBeUndefined();
+
+    // The old delayed message comes back at the reset: it does nothing at all
+    (reserveBudget as jest.Mock).mockClear();
+    const before = { calls: calls.length, sent: sent.length };
+    const old = message(delayed);
+    await processCaptionJobMessages([old], env, undefined, logger, deps(asr));
+    expect(old.ack).toHaveBeenCalled();
+    expect(reserveBudget).not.toHaveBeenCalled();
+    expect(calls.length).toBe(before.calls);
+    expect(sent.length).toBe(before.sent);
+    expect(asr.prompts).toHaveLength(0);
   });
 
   it('a budget wait lasts until the UTC reset, spread over the hour after it, and at most the queue\'s 12 h', () => {

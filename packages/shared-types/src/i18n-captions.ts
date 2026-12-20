@@ -86,6 +86,7 @@ export interface CaptionsTranslations {
     replaceTitle: string;
     /** {language} */
     replaceBody: string;
+    /** waiting_budget reads exactly like queued: people are never told about the site's caption budget */
     step: {
       queued: string;
       waiting_budget: string;
@@ -100,7 +101,6 @@ export interface CaptionsTranslations {
     };
     /** {language}: {step} */
     chip: string;
-    waitingBudgetHint: string;
     cancel: string;
     cancelTitle: string;
     cancelBody: string;
@@ -387,7 +387,7 @@ export const CAPTIONS_EN: CaptionsTranslations = {
     replaceBody: 'You already have a {language} draft. The new transcript replaces it and your edits.',
     step: {
       queued: 'Waiting to start',
-      waiting_budget: 'Waiting',
+      waiting_budget: 'Waiting to start',
       extracting: 'Preparing audio',
       transcribing: 'Transcribing {done}/{total}',
       transcribingStart: 'Transcribing',
@@ -396,7 +396,6 @@ export const CAPTIONS_EN: CaptionsTranslations = {
       postprocessing: 'Checking Quran',
     },
     chip: '{language}: {step}',
-    waitingBudgetHint: "Today’s transcription capacity is used up. It will start on its own tomorrow.",
     cancel: 'Cancel',
     cancelTitle: 'Cancel the transcription?',
     cancelBody: 'The caption minutes it holds come back to you.',
@@ -643,7 +642,7 @@ export const CAPTIONS_AR: CaptionsTranslations = {
     replaceBody: 'لديك مسودة {language} بالفعل. التفريغ الجديد يستبدلها مع تعديلاتك.',
     step: {
       queued: 'في انتظار البدء',
-      waiting_budget: 'في الانتظار',
+      waiting_budget: 'في انتظار البدء',
       extracting: 'جارٍ تجهيز الصوت',
       transcribing: 'جارٍ التفريغ {done}/{total}',
       transcribingStart: 'جارٍ التفريغ',
@@ -652,7 +651,6 @@ export const CAPTIONS_AR: CaptionsTranslations = {
       postprocessing: 'جارٍ التحقق من القرآن',
     },
     chip: '{language}: {step}',
-    waitingBudgetHint: 'استُنفدت طاقة التفريغ لهذا اليوم. سيبدأ تلقائيًا غدًا.',
     cancel: 'إلغاء',
     cancelTitle: 'إلغاء التفريغ؟',
     cancelBody: 'تعود إليك دقائق التفريغ المحجوزة له.',

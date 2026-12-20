@@ -49,23 +49,26 @@ function setup() {
 }
 
 let n = 0;
-function insert(db: SqliteD1, over: Partial<{ id: string; video: string; kind: string; language: string; status: string; provider: string; created: string; error: string | null; cost: number }> = {}) {
+function insert(db: SqliteD1, over: Partial<{ id: string; video: string; kind: string; language: string; status: string; provider: string; created: string; error: string | null; cost: number; requestedBy: string; waived: number; origin: string | null }> = {}) {
 	const id = over.id ?? `job-${++n}`;
 	db.db
 		.prepare(
-			`INSERT INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, source_language, source_version, replace_draft, provider, model, status, minutes_reserved, waived, error, attempts, cost_usd, created_at, updated_at)
-			 VALUES (?, ?, ?, 'c1', 'alice', 'alice', ?, ?, ?, ?, 0, ?, '@cf/openai/whisper-large-v3-turbo', ?, 0, 1, ?, 1, ?, ?, ?)`,
+			`INSERT INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, source_language, source_version, replace_draft, provider, model, status, minutes_reserved, waived, origin, error, attempts, cost_usd, created_at, updated_at)
+			 VALUES (?, ?, ?, 'c1', 'alice', ?, ?, ?, ?, ?, 0, ?, '@cf/openai/whisper-large-v3-turbo', ?, 0, ?, ?, ?, 1, ?, ?, ?)`,
 		)
 		.run(
 			id,
 			`${id}-key`,
 			over.video ?? 'v1',
+			over.requestedBy ?? 'alice',
 			over.kind ?? 'translate',
 			over.language ?? 'en',
 			(over.kind ?? 'translate') === 'translate' ? 'ar' : null,
 			(over.kind ?? 'translate') === 'translate' ? 1 : null,
 			over.provider ?? 'workers-ai',
 			over.status ?? 'waiting_budget',
+			over.waived ?? 1,
+			over.origin ?? null,
 			over.error ?? null,
 			over.cost ?? 0,
 			over.created ?? '2026-12-01T00:00:00.000Z',
@@ -107,6 +110,29 @@ describe('admin captions jobs view', () => {
 		assert.equal(ready.jobs[0]!.attempts, 1);
 		assert.equal((await listAdminCaptionJobs(asEnv, { filter: 'all' }, NOW)).jobs.length, 8);
 		assert.equal((await listAdminCaptionJobs(asEnv, { filter: 'all', limit: 1000 }, NOW)).jobs.length, 8, 'a page is at most 100');
+	});
+
+	it('splits the jobs waiting for the budget by kind and who started them, a person’s first; each job says who started it', async () => {
+		const { db, asEnv } = setup();
+		// Imported translations from before the origin column (waived, by an admin)
+		for (let i = 0; i < 3; i++) insert(db, { id: `imp${i}`, video: `old${i}`, requestedBy: 'usr_admin', waived: 1 });
+		insert(db, { id: 'imp-new', video: 'old9', requestedBy: 'usr_admin', waived: 1, origin: 'import' });
+		insert(db, { id: 'auto1', video: 'a1', kind: 'transcribe', requestedBy: 'system:auto-captions', waived: 1 });
+		insert(db, { id: 'mine', video: 'new', kind: 'transcribe', requestedBy: 'usr_owner', waived: 0, origin: 'person' });
+		insert(db, { id: 'done', video: 'd', kind: 'transcribe', requestedBy: 'usr_owner', waived: 0, origin: 'person', status: 'ready' });
+		const page = await listAdminCaptionJobs(asEnv, { filter: 'waiting_budget' }, NOW);
+		assert.deepEqual(page.waitingByKind, [
+			{ kind: 'transcribe', origin: 'person', count: 1 },
+			{ kind: 'transcribe', origin: 'auto', count: 1 },
+			{ kind: 'translate', origin: 'import', count: 4 },
+		]);
+		const byId = Object.fromEntries(page.jobs.map((j) => [j.id, j]));
+		assert.equal(byId.mine!.origin, 'person');
+		assert.equal(byId.mine!.requestedBy, 'usr_owner');
+		assert.equal(byId.imp0!.origin, 'import');
+		assert.equal(byId.auto1!.origin, 'auto');
+		// Nothing waits: no groups
+		assert.deepEqual((await listAdminCaptionJobs(setup().asEnv, { filter: 'active' }, NOW)).waitingByKind, []);
 	});
 
 	it('with no daily limit (Captions & translation › Budget), the cap is the month and waiting jobs resume on the 1st', async () => {

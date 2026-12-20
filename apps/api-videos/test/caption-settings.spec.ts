@@ -17,6 +17,8 @@ import {
 	readCaptionSettingsWithSources,
 	requestTranslationJob,
 	writeCaptionSettings,
+	captionBudgetGrew,
+	saveCaptionSettingsAndResume,
 	type CaptionJobsEnv,
 } from '../src/lib/captions/jobs';
 import { autoTranscribe, autoTranslate } from '../src/lib/captions/auto';
@@ -163,6 +165,67 @@ describe('translation languages and the per-video cap', () => {
 	});
 });
 
+describe('a larger caption budget wakes the jobs waiting for it', () => {
+	const waitingJob = async (d1: D1Database, id: string) =>
+		d1
+			.prepare(
+				`INSERT INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
+				 VALUES (?, ?, 'v1', 'c1', 'alice', 'usr_admin', 'translate', 'en', 0, 'workers-ai', 'm', 'waiting_budget', 0, 1, 1, 'now', 'now')`,
+			)
+			.bind(id, `${id}-key`)
+			.run();
+	const resumes = (env: Awaited<ReturnType<typeof setup>>['env']) => env.queue.sent.filter((m) => m.type === MessageType.CaptionBudgetResume);
+
+	it('raising the budget queues one wake and says how many wait; lowering or leaving it does nothing', async () => {
+		const { env, asEnv, d1 } = await setup();
+		await waitingJob(d1, 'w1');
+		await waitingJob(d1, 'w2');
+		// $100 a month → $150: a larger daily allowance
+		const raised = await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 150 }, 'usr_admin1', undefined, NOV);
+		assert.deepEqual(raised.resume, { waiting: 2, queued: true });
+		assert.equal(resumes(env).length, 1);
+		assert.deepEqual(resumes(env)[0]!.payload, { reason: 'settings', round: 0, requestedAt: NOV.toISOString() });
+		// Lower, or the same again: nothing
+		assert.equal((await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 120 }, 'usr_admin1', undefined, NOV)).resume, null);
+		assert.equal((await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 120 }, 'usr_admin1', undefined, NOV)).resume, null);
+		// A change that is not the budget: nothing
+		assert.equal((await saveCaptionSettingsAndResume(asEnv, { translation: { maxLanguagesPerVideo: 3 } }, 'usr_admin1', undefined, NOV)).resume, null);
+		assert.equal(resumes(env).length, 1);
+	});
+
+	it('nothing waiting: nothing is queued', async () => {
+		const { env, asEnv } = await setup();
+		assert.equal((await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 500 }, 'usr_admin1', undefined, NOV)).resume, null);
+		assert.equal(resumes(env).length, 0);
+	});
+
+	it('a wake that cannot be queued flags the admin with a Retry; the settings are saved', async () => {
+		const { env, asEnv, d1 } = await setup();
+		await waitingJob(d1, 'w1');
+		env.queue.send = async () => {
+			throw new Error('queue down');
+		};
+		const out = await saveCaptionSettingsAndResume(asEnv, { monthlyBudgetUsd: 150 }, 'usr_admin1', undefined, NOV);
+		assert.equal(out.settings.monthlyBudgetUsd, 150);
+		assert.deepEqual(out.resume, { waiting: 1, queued: false });
+		await new Promise((r) => setTimeout(r, 0));
+		const event = reports.flatMap((r) => r.events ?? []).find((e) => e.action?.key === 'caption-budget-resume') as { action: { retry?: { path?: string } } } | undefined;
+		assert.equal(event?.action.retry?.path, '/internal/captions/budget/resume');
+	});
+
+	it('what counts as more budget', () => {
+		const at = (monthlyBudgetUsd: number, budgetDailyShare: number | null) => ({ monthlyBudgetUsd, budgetDailyShare });
+		assert.equal(captionBudgetGrew(at(100, 30), at(150, 30)), true, 'a larger month');
+		assert.equal(captionBudgetGrew(at(100, 30), at(100, 20)), true, 'a larger daily share');
+		assert.equal(captionBudgetGrew(at(100, 30), at(100, null)), true, 'no daily limit');
+		assert.equal(captionBudgetGrew(at(100, null), at(100, 30)), true, 'back to a daily limit (another period)');
+		assert.equal(captionBudgetGrew(at(100, null), at(150, null)), true);
+		assert.equal(captionBudgetGrew(at(100, 30), at(100, 30)), false);
+		assert.equal(captionBudgetGrew(at(100, 30), at(90, 30)), false);
+		assert.equal(captionBudgetGrew(at(100, 30), at(100, 60)), false);
+	});
+});
+
 describe('automatic captions', () => {
 	it('off by default: nothing starts when a video is ready', async () => {
 		const { env, asEnv } = await setup();
@@ -176,8 +239,9 @@ describe('automatic captions', () => {
 		assert.equal(await autoTranscribe(asEnv, video({ duration: 11 * 60 }), undefined), 'skipped', 'longer than the limit');
 		assert.equal(await autoTranscribe(asEnv, video({ id: 'v2', hasSubtitles: true }), undefined), 'skipped', 'has captions');
 		assert.equal(await autoTranscribe(asEnv, video({ language: 'en' }), undefined), 'started');
-		const row = await d1.prepare('SELECT id, requested_by, waived, language FROM caption_jobs').first<{ id: string; requested_by: string; waived: number; language: string }>();
+		const row = await d1.prepare('SELECT id, requested_by, waived, language, origin FROM caption_jobs').first<{ id: string; requested_by: string; waived: number; language: string; origin: string }>();
 		assert.equal(row?.requested_by, AUTO_CAPTIONS_REQUESTER);
+		assert.equal(row?.origin, 'auto', 'behind the jobs people start');
 		assert.equal(row?.waived, 1, 'no caption minutes');
 		assert.equal(row?.language, 'en', 'starts from the creator’s language');
 		// The audio is extracted, then the job runs with detection on its first chunk
@@ -211,8 +275,8 @@ describe('automatic captions', () => {
 		);
 		const started = await autoTranslate(asEnv, video(), 'ar', undefined);
 		assert.deepEqual(started, ['en', 'ur']);
-		const rows = await d1.prepare("SELECT language, waived, requested_by FROM caption_jobs WHERE kind = 'translate' ORDER BY language").all<{ language: string; waived: number; requested_by: string }>();
-		assert.deepEqual(rows.results.map((r) => [r.language, r.waived, r.requested_by]), [['en', 1, AUTO_CAPTIONS_REQUESTER], ['ur', 1, AUTO_CAPTIONS_REQUESTER]]);
+		const rows = await d1.prepare("SELECT language, waived, requested_by, origin FROM caption_jobs WHERE kind = 'translate' ORDER BY language").all<{ language: string; waived: number; requested_by: string; origin: string }>();
+		assert.deepEqual(rows.results.map((r) => [r.language, r.waived, r.requested_by, r.origin]), [['en', 1, AUTO_CAPTIONS_REQUESTER, 'auto'], ['ur', 1, AUTO_CAPTIONS_REQUESTER, 'auto']]);
 		assert.equal(env.queue.sent.filter((m) => m.type === MessageType.CaptionTranslate).length, 2);
 		// Nothing more fits: no failure is flagged
 		assert.deepEqual(await autoTranslate(asEnv, video(), 'ar', undefined), []);
