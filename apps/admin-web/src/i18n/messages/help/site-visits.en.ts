@@ -33,7 +33,7 @@ const siteVisits = {
     sources: {
       label: 'Where visits came from',
       tip: 'Visits by where they came from: search, social networks, AI assistants, other websites, or direct.',
-      body: 'The groups are search engines, social networks, AI assistants, Al Ummah Now’s own sites, other websites, and direct visits with no referring website. Search engines and AI assistants are split by name under their group.',
+      body: 'The groups are search engines, social networks, AI assistants, {brand}’s own sites, other websites, and direct visits with no referring website. Search engines and AI assistants are split by name under their group.',
     },
     landing: {
       label: 'Pages visits started on',

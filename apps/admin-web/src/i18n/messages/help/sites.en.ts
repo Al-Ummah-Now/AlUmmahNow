@@ -28,7 +28,7 @@ const sites = {
     primary: {
       label: 'Main address',
       tip: 'The domain set as the site’s main address.',
-      body: 'Removing the main domain makes the alummahnow.org address the main address again.',
+      body: 'Removing the main domain makes the {brandChannelSites} address the main address again.',
     },
   },
 };

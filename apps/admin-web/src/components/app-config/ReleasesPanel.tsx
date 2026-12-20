@@ -26,15 +26,20 @@ import { LocalTime } from '@/components/LocalTime';
 import { ReleaseSource } from './ReleaseSource';
 import { fillNodes } from '@/components/audit/fill';
 import { logger } from '@/lib/logger-client';
+import { pageBrand } from '@/lib/brand';
 
-/** Production App Store bundles the server looks up (api-videos lib/app-updates/releases.ts APP_STORE_BUNDLES). */
-const APP_STORE: Record<string, string> = {
-  'viewer/ios': 'net.alummahnow.viewer',
-  'viewer/ipados': 'net.alummahnow.viewer',
-  'viewer/macos': 'net.alummahnow.viewer.mac',
-  'studio/ios': 'net.alummahnow.studio',
-  'studio/ipados': 'net.alummahnow.studio',
-};
+/** Production App Store bundles the server looks up (api-videos lib/app-updates/releases.ts appStoreBundles): the brand's. */
+function appStoreBundles(): Record<string, string> {
+  const apple = pageBrand().apps.apple ?? {};
+  const bundles: Record<string, string | undefined> = {
+    'viewer/ios': apple.viewer,
+    'viewer/ipados': apple.viewer,
+    'viewer/macos': apple.viewerMac,
+    'studio/ios': apple.studio,
+    'studio/ipados': apple.studio,
+  };
+  return Object.fromEntries(Object.entries(bundles).filter((entry): entry is [string, string] => !!entry[1]));
+}
 
 const STORE_NAMES: Record<string, string> = { appstore: 'App Store', testflight: 'TestFlight', play: 'Google Play', amazon: 'Amazon Appstore', msstore: 'Microsoft Store' };
 
@@ -203,7 +208,7 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
     const items: React.ReactNode[] = [];
     // Files people download themselves; a store-only release (iPhone, Play) has none
     if (e.signed && !e.private && e.artifacts.length > 0 && Object.keys(view?.keys ?? {}).includes(e.repo)) items.push(<li key="direct">{t('appConfig.releases.direct')}</li>);
-    const bundle = APP_STORE[`${e.app}/${e.platform}`];
+    const bundle = appStoreBundles()[`${e.app}/${e.platform}`];
     if (bundle) {
       const live = view?.appStore?.[bundle];
       items.push(

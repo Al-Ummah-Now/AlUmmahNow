@@ -2,7 +2,7 @@
 const users = {
   area: {
     title: 'Users',
-    intro: 'The people on Al Ummah Now videos: their profile, what they have made, their channels, and what they may do.',
+    intro: 'The people on {brand} videos: their profile, what they have made, their channels, and what they may do.',
   },
   items: {
     profile: {

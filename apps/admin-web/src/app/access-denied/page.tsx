@@ -2,6 +2,7 @@ import { getAdminSession } from '@/lib/auth';
 import { getI18n } from '@/i18n/server';
 import { PublicShell } from '@/components/PublicShell';
 import { primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { pageBrand } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,7 @@ export default async function AccessDeniedPage() {
             </form>
 
             <a
-              href={process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net'}
+              href={process.env.NEXT_PUBLIC_MAIN_SITE_URL || `https://${pageBrand().site}`}
               className={`${secondaryButtonClass} py-2`}
             >
               {t('accessDenied.goToMainSite')}

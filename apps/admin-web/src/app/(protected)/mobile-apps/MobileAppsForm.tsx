@@ -33,6 +33,7 @@ import { PAGE_TAB_CLASSES } from '@/components/PageTabs';
 import { TabMark, type TabMarkKind } from '@/components/TabMark';
 import { PLAY_INTEGRITY_KEY_ANCHOR, PlayIntegrityKeyPanel } from './PlayIntegrityKeyPanel';
 import { MOBILE_APPS_TABS, changedTabs, errorTabToShow, tabFromLocation, tabHref, tabsWithProblems, type MobileAppsTab } from './tabs';
+import { pageBrand } from '@/lib/brand';
 
 const TAB_LABEL: Record<MobileAppsTab, MessageKey> = {
   apple: 'mobileApps.tabApple',
@@ -396,7 +397,7 @@ export function MobileAppsForm({
                           onChange={(e) => set({ apple: draft.apple.map((a, j) => (j === i ? { ...a, bundleId: e.target.value } : a)) })}
                           data-testid={`mobile-apps-bundle-${i}`}
                         />
-                        {problem(`apple.apps.${i}.bundleId`) && <span className={errorText}>{t('mobileApps.bundleIdInvalid')}</span>}
+                        {problem(`apple.apps.${i}.bundleId`) && <span className={errorText}>{t('mobileApps.bundleIdInvalid', { example: pageBrand().apps.apple?.viewer ?? 'com.example.viewer' })}</span>}
                       </div>
                       <button type="button" className={smallButton} onClick={() => set({ apple: draft.apple.filter((_, j) => j !== i) })} aria-label={t('mobileApps.removeRow', { n: i + 1 })}>
                         {t('mobileApps.remove')}
@@ -424,7 +425,7 @@ export function MobileAppsForm({
                   autoComplete="off"
                   spellCheck={false}
                   dir="ltr"
-                  placeholder="net.alummahnow.viewer.clip"
+                  placeholder={pageBrand().apps.apple?.viewerClip}
                   aria-describedby={`${ids}-app-clip-hint ${ids}-app-clip-error`}
                   aria-invalid={!!problem('apple.appClipBundleId')}
                   data-testid="mobile-apps-app-clip-bundle"
@@ -434,7 +435,7 @@ export function MobileAppsForm({
                   <span id={`${ids}-app-clip-error`} className={errorText}>
                     {draft.apple.some((a) => a.bundleId.trim() && a.bundleId.trim() === draft.appClipBundleId.trim())
                       ? t('mobileApps.duplicate')
-                      : t('mobileApps.bundleIdInvalid')}
+                      : t('mobileApps.bundleIdInvalid', { example: pageBrand().apps.apple?.viewer ?? 'com.example.viewer' })}
                   </span>
                 )}
               </div>

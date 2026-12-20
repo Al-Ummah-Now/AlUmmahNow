@@ -13,6 +13,7 @@ const joseWebCrypto = path.join(
 );
 
 import type { NextConfig } from 'next';
+import { brandHostSet, listTenants } from '@al-ummah/tenancy';
 
 /** The build's release: first 12 characters of the commit (error reports, source maps). */
 const RELEASE = (process.env.GITHUB_SHA || process.env.RELEASE_SHA || 'dev').slice(0, 12);
@@ -49,20 +50,13 @@ const nextConfig: NextConfig = {
   },
 
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "images.alummahnow.net",
-        port: "",
-        pathname: "**",
-      },
-      {
-        protocol: "https",
-        hostname: "auth.alummahnow.net",
-        port: "",
-        pathname: "**",
-      },
-    ],
+    // Each brand's image and sign-in hosts, from the tenant registry (one build serves every brand)
+    remotePatterns: listTenants().flatMap((tenant) => [...brandHostSet(tenant.brand, "images", "auth")]).map((hostname) => ({
+      protocol: "https" as const,
+      hostname,
+      port: "",
+      pathname: "**",
+    })),
   },
 };
 

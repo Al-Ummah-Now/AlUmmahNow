@@ -19,3 +19,18 @@ export const errorScreenStrings = (locale: string | undefined): ErrorScreenStrin
 export const errorPageTitle = (locale: string | undefined, title: string): string => pageText(sharedErrorPageTitle(locale, title), lang(locale));
 
 export const apiErrorMessage = (...args: Parameters<typeof sharedApiErrorMessage>): string => pageText(sharedApiErrorMessage(...args), args[2]);
+
+/**
+ * A copy table by language whose `en` and `ar` are read filled with the page's brand. Callers keep reading
+ * `TABLE[locale]`; the table itself says `{brand}`.
+ */
+export function brandedCopy<T extends { en: object; ar: object }>(table: T): T {
+  return {
+    get en() {
+      return pageCopy(table.en, 'en');
+    },
+    get ar() {
+      return pageCopy(table.ar, 'ar');
+    },
+  } as T;
+}
