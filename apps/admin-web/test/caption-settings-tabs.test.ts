@@ -158,6 +158,22 @@ describe('links to a section of the old one-page address', () => {
     assert.match(await renderTab('translation'), /href="#deepl-key"[^>]*data-testid="deepl-no-key-link"/);
   });
 
+  it('no choice on any tab is too long to show in its closed control at 390 px, in English or Arabic', async () => {
+    for (const locale of ['en', 'ar'] as const) {
+      let seen = 0;
+      for (const tab of CAPTION_TABS) {
+        const doc = new JSDOM(await renderTab(tab, locale)).window.document;
+        for (const option of doc.querySelectorAll('[role="option"]')) {
+          const label = option.textContent ?? '';
+          // About 300 px of text fits beside the chevron at 390 px: at most 26 characters at the field's size
+          assert.ok(label.length <= 26, `${locale} ${tab}: "${label}" is ${label.length} characters`);
+          seen += 1;
+        }
+      }
+      assert.ok(seen > 40, `${locale}: the choices of every control were read (${seen})`);
+    }
+  });
+
   it('Transcription and Translation link to Operations › Captions jobs, and Captions jobs links back', async () => {
     for (const id of ['caption-transcription', 'caption-translation', 'caption-budget'] as const) {
       assert.ok(getRelatedSettings(id).some((r) => r.target.id === 'operations-caption-jobs'), id);
