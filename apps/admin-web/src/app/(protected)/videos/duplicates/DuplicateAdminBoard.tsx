@@ -169,7 +169,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           <div className="min-h-6 text-sm text-fg-muted" dir="auto">
             {(ar ? video.channelNameAr : video.channelNameEn) ?? video.channelName}
           </div>
-          <h2 className="py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
+          <h2 className="break-words py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
           {(ar ? video.titleEn : video.titleAr) && <p className="text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
           <div className="min-h-6">{keeper === video.id && <p className="text-sm">{t.keeper}</p>}</div>
           <dl className="space-y-2">
@@ -241,7 +241,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           setGroup(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id))); setChecked([]);
         })}>{t.compare}</button>
       </article>) : trash?.items.map((item) => <article key={item.video.id} className={card}>
-        <h2 className="text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>
+        <h2 className="break-words text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>
         <p className="text-sm text-fg-muted">{t.restoreBy} {formatDateTime(language, item.restorableUntil)}</p>
         {canDelete && item.canRestore && <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
           setJob(await call<DuplicateJob>('/trash/' + encodeURIComponent(item.video.id) + '/restore', {}));

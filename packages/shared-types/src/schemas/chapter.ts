@@ -3,16 +3,22 @@
  * Zod schemas for validating chapter data
  */
 
+import { CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG } from '../text-limits.ts';
 import { z } from '../zod.ts';
+
+/** One chapter title. Over the cap it is refused with `title_too_long`, never cut. */
+const chapterTitle = z.string()
+  .refine((value) => !longerThan(value, CHAPTER_TITLE_MAX), { error: TITLE_TOO_LONG })
+  .meta({ maxLength: CHAPTER_TITLE_MAX });
 
 export const VideoChapterSchema = z.object({
   id: z.guid(),
   startTime: z.number().min(0),
   endTime: z.number().min(10), // Minimum 10 seconds
-  title: z.string().min(1).max(100),
+  title: chapterTitle.min(1),
   titleLocalized: z.object({
-    en: z.string().optional(),
-    ar: z.string().optional(),
+    en: chapterTitle.optional(),
+    ar: chapterTitle.optional(),
   }).optional(),
 });
 

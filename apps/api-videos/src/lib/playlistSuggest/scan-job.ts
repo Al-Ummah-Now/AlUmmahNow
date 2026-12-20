@@ -138,7 +138,7 @@ async function playlistsStep(env: SuggestScanEnv, channelId: string, params: Rec
       const chunk = videoIds.slice(i, i + 20);
       statements.push(db.prepare(
         `INSERT OR REPLACE INTO playlist_suggest_memberships (channel_id, video_id, playlist_id, title) VALUES ${chunk.map(() => '(?, ?, ?, ?)').join(', ')}`,
-      ).bind(...chunk.flatMap((v) => [channelId, v, id, (playlist.title ?? '').slice(0, 200)])));
+      ).bind(...chunk.flatMap((v) => [channelId, v, id, playlist.title ?? ''])));
     }
   }
   if (statements.length) await db.batch(statements);
@@ -187,8 +187,8 @@ export async function groupChannel(
       ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, revision = excluded.revision, title = excluded.title,
         title_en = excluded.title_en, title_ar = excluded.title_ar, member_ids = excluded.member_ids, numbers = excluded.numbers,
         member_count = excluded.member_count, updated_at = excluded.updated_at
-    `).bind(id, channelId, group.key, group.kind, revision, titles.title.slice(0, 150), titles.titleEn?.slice(0, 150) ?? null,
-      titles.titleAr?.slice(0, 150) ?? null, members, JSON.stringify(numbers), ids.length, now, channelId, members, ids.length));
+    `).bind(id, channelId, group.key, group.kind, revision, titles.title, titles.titleEn,
+      titles.titleAr, members, JSON.stringify(numbers), ids.length, now, channelId, members, ids.length));
   }
   statements.push(db.prepare('DELETE FROM playlist_suggest_groups WHERE channel_id = ? AND id NOT IN (SELECT value FROM json_each(?))')
     .bind(channelId, JSON.stringify(keep)));

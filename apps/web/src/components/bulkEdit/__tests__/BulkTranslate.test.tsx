@@ -253,8 +253,8 @@ describe('Bulk edit: translate from the other language', () => {
   it('keeps a title that is too long out of Apply', async () => {
     await openTranslate();
     await click(`${AR}-start`);
-    fireEvent.change(input('v1'), { target: { value: 'ا'.repeat(101) } });
-    expect(rowOf('v1').getByText('Over 100 characters')).toBeInTheDocument();
+    fireEvent.change(input('v1'), { target: { value: 'ا'.repeat(1001) } });
+    expect(rowOf('v1').getByText('Over 1,000 characters')).toBeInTheDocument();
     await apply();
     expect(sent()[0].ids).toEqual(['v3']);
   });

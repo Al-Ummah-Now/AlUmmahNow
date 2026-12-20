@@ -348,7 +348,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
               return (
                 <li key={video.id} className="pl-pill inline-flex max-w-full items-center gap-1.5 ps-2.5" data-testid="picker-tray-item">
                   <span className={`text-xs font-semibold ${MUTED}`}>{formatPosition(i + 1, lang)}</span>
-                  <span className={`max-w-[14rem] truncate text-sm ${TEXT}`}>{title}</span>
+                  <span dir="auto" className={`own-dir max-w-[14rem] truncate text-sm ${TEXT}`}>{title}</span>
                   <button type="button" className="pl-pill-x" onClick={() => onChange(selected.filter((v) => v.id !== video.id))} aria-label={fill(p.unselect, { title }, lang)}>
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>

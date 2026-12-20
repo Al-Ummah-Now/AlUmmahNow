@@ -118,7 +118,7 @@ export function PlaylistPane(props: PlaylistPaneProps) {
         <div className="flex items-start gap-2">
           <ListVideo className="mt-1 h-5 w-5 shrink-0 text-[var(--fanous-color-accent)]" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <h2 id={headingId} className="truncate text-base font-bold text-[var(--fanous-color-text-primary)]">
+            <h2 dir="auto" id={headingId} className="own-dir truncate text-base font-bold text-[var(--fanous-color-text-primary)]">
               {titleHref ? <Link href={titleHref} className="hover:underline">{title}</Link> : title}
             </h2>
             <p className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--fanous-color-text-secondary)]">
@@ -225,9 +225,9 @@ export function PlaylistPane(props: PlaylistPaneProps) {
                         )}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className={`line-clamp-2 text-sm ${current ? 'font-semibold' : 'font-medium'} text-[var(--fanous-color-text-primary)]`}>{itemTitle}</span>
+                        <span dir="auto" className={`own-dir line-clamp-2 text-sm ${current ? 'font-semibold' : 'font-medium'} text-[var(--fanous-color-text-primary)]`}>{itemTitle}</span>
                         {item.channelName && summary?.kind !== 'playlist' && (
-                          <span className="block truncate text-xs text-[var(--fanous-color-text-secondary)]">{channelLabel(item, lang)}</span>
+                          <span dir="auto" className="own-dir block truncate text-xs text-[var(--fanous-color-text-secondary)]">{channelLabel(item, lang)}</span>
                         )}
                       </span>
                     </a>

@@ -16,7 +16,7 @@ import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { VideoObject } from '@/interfaces';
-import { fillTemplate, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
+import { fillTemplate, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, apiErrorMessage, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
@@ -358,7 +358,8 @@ export default function VideoEdit({
       } else {
         logger.error('[VideoEdit] Update failed', { videoId: video.id, error: result?.error });
         setError(
-          (result?.code === 'title_changed' ? suggestionText.changed
+          (result?.code === VIDEO_TITLE_TOO_LONG ? apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, lang)
+            : result?.code === 'title_changed' ? suggestionText.changed
             : result?.code === 'thumbnail_shape' ? t.video.thumbnailWrongShape
             : result?.code === 'thumbnail_unreadable' || result?.code === 'thumbnail_host' ? t.video.thumbnailUnreadable
             : t.video.updateFailed) ?? null
@@ -821,6 +822,10 @@ export default function VideoEdit({
                 videoId={video.id}
                 videoDuration={video.duration || 0}
                 onChaptersParsed={async (parsedChapters) => {
+                  if (parsedChapters.some((chapter) => longerThan(chapter.title, CHAPTER_TITLE_MAX))) {
+                    setError(apiErrorMessage(TITLE_TOO_LONG, 400, lang));
+                    return;
+                  }
                   try {
                     const result = await updateChapters(video.id, parsedChapters, 'imported');
                     if (result?.success) {

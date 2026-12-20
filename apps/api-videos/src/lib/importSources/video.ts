@@ -143,7 +143,8 @@ export async function initiateImportVideo(env: ImportVideoEnv, ctx: ExecutionCon
 			headers: { 'Content-Type': 'application/json', 'X-Admin-Actor': input.actorId },
 			body: JSON.stringify({
 				channelId: input.channelId,
-				title: input.title.slice(0, 100) || 'Video',
+				// Whole, however long: a title over the cap is flagged for review (lib/videoTitle.ts)
+				title: input.title || 'Video',
 				description: input.description.slice(0, 5000),
 				fileSize: input.bytes,
 				mimeType: input.mimeType.startsWith('video/') ? input.mimeType : 'video/mp4',

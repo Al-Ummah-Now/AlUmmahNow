@@ -7,7 +7,7 @@
  * them 4 to a post with their alt text (app.bsky.embed.images, each image at most 1,000,000 bytes); more continue as
  * replies in a thread, in order.
  */
-import { SOCIAL_NETWORK_RULES, planSocialImages } from '@al-ummah/shared-types';
+import { SOCIAL_NETWORK_RULES, planSocialImages, shortVideoTitle } from '@al-ummah/shared-types';
 import { checkUrl } from '../../link-preview';
 import { base64url, pkceChallenge, randomToken } from '../crypto';
 import { altText, call, download, downloadImage, failure, NetworkError, publishParts, type Adapter, type AdapterContext, type PostRequest, type PostResult, type PublishedPart, type TokenSet } from './types';
@@ -344,7 +344,7 @@ export const blueskyAdapter: Adapter = {
 					thumb = undefined;
 				}
 			}
-			record.embed = { $type: 'app.bsky.embed.external', external: { uri: post.link, title: post.card.title.slice(0, 300), description: (post.card.description ?? '').slice(0, 1000), ...(thumb ? { thumb } : {}) } };
+			record.embed = { $type: 'app.bsky.embed.external', external: { uri: post.link, title: shortVideoTitle(post.card.title, 300), description: (post.card.description ?? '').slice(0, 1000), ...(thumb ? { thumb } : {}) } };
 		}
 		const { id, url } = await createPost(ctx, nonces, record);
 		return { remoteId: id, ...(url ? { url } : {}) };

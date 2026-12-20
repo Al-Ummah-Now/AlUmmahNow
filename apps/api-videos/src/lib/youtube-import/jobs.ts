@@ -40,6 +40,7 @@ import R2Repository from '../r2Repo';
 import Queue from '../queue';
 import { logger } from '../logger';
 import { patchVideo } from '../videoWrites';
+import { flagOverlongPlaylistTitle } from '../videoTitle';
 import { createEntityDefaults } from '../transformations';
 import { playlistVisibilityFlags } from '../playlists';
 import { bulkAddVideos, type PlaylistEnv } from '../playlistBulk';
@@ -165,9 +166,9 @@ export async function runYtJob(env: YtJobsEnv, job: YtImportJob, ctx: Ctx, now =
 			case 'yt-finalize':
 				return await finalizeStep(env, row, job.itemId, ctx, now);
 			case 'yt-playlists':
-				return await playlistsStep(env, row);
+				return await playlistsStep(env, row, ctx);
 			case 'yt-close':
-				return await closeStep(env, row, now);
+				return await closeStep(env, row, ctx, now);
 		}
 	} catch (error) {
 		if (error instanceof YtAuthError) return lostConnection(env, row, job, now);
@@ -272,7 +273,7 @@ export function itemFieldsOf(v: YtVideoResource): Omit<ItemRow, 'id' | 'import_i
 	const language = (v.snippet?.defaultLanguage ?? v.snippet?.defaultAudioLanguage ?? '').toLowerCase().split(/[-_]/)[0] || null;
 	return {
 		yt_video_id: v.id,
-		title: (v.snippet?.title ?? '').slice(0, 500),
+		title: v.snippet?.title ?? '',
 		description: (v.snippet?.description ?? '').slice(0, 10_000),
 		title_localized: Object.keys(titleLocalized).length ? JSON.stringify(titleLocalized) : null,
 		description_localized: Object.keys(descriptionLocalized).length ? JSON.stringify(descriptionLocalized) : null,
@@ -366,7 +367,7 @@ async function listStep(env: YtJobsEnv, row: ImportRow, job: Extract<YtImportJob
 					 VALUES (?, ?, ?, ?, ?, ?)
 					 ON CONFLICT (import_id, yt_playlist_id) DO UPDATE SET title = excluded.title, description = excluded.description, yt_visibility = excluded.yt_visibility`,
 				)
-				.bind(row.id, p.id, offset + i, (p.snippet?.title ?? '').slice(0, 200), (p.snippet?.description ?? '').slice(0, 5000), ytPrivacyToVisibility(p.status?.privacyStatus)),
+				.bind(row.id, p.id, offset + i, p.snippet?.title ?? '', p.snippet?.description ?? '', ytPrivacyToVisibility(p.status?.privacyStatus)),
 		);
 		if (statements.length) await db.batch(statements);
 		if (page.next) return enqueue(env, { kind: 'yt-list', importId: row.id, phase: 'playlists', pageToken: page.next });
@@ -586,7 +587,7 @@ async function importThumbnail(env: YtJobsEnv, item: ItemRow, video: VideoObject
 // yt-playlists
 // ---------------------------------------------------------------------------
 
-async function playlistsStep(env: YtJobsEnv, row: ImportRow): Promise<void> {
+async function playlistsStep(env: YtJobsEnv, row: ImportRow, ctx: Ctx): Promise<void> {
 	if (row.status !== 'importing' && row.status !== 'finished') return;
 	if (!env.playlists || !env.videos) throw new Error('The playlists bucket is not configured');
 	const db = ytDb(env);
@@ -622,8 +623,8 @@ async function playlistsStep(env: YtJobsEnv, row: ImportRow): Promise<void> {
 			playlist = {
 				...defaults,
 				id: playlistId,
-				title: p.title.slice(0, 200) || 'YouTube playlist',
-				description: p.description.slice(0, 5000),
+				title: p.title || 'YouTube playlist',
+				description: p.description,
 				userId: row.owner_id,
 				...(row.user_id !== row.owner_id ? { createdBy: row.user_id } : {}),
 				channelId: row.channel_id,
@@ -634,6 +635,7 @@ async function playlistsStep(env: YtJobsEnv, row: ImportRow): Promise<void> {
 				importedFrom: { platform: 'youtube', playlistId: p.yt_playlist_id, importId: row.id },
 			};
 			const created = await repo.createObject(playlistId, playlist);
+			if (created) flagOverlongPlaylistTitle(env, ctx, { id: playlistId, title: p.title, channelId: row.channel_id });
 			if (created && env.queue) {
 				await new Queue(env.queue as never).send(MessageType.PlaylistCreate, { playlistId, userId: row.user_id, channelId: row.channel_id, timestamp: new Date().toISOString() });
 			}
@@ -649,7 +651,7 @@ async function playlistsStep(env: YtJobsEnv, row: ImportRow): Promise<void> {
 // yt-close
 // ---------------------------------------------------------------------------
 
-async function closeStep(env: YtJobsEnv, row: ImportRow, now: Date): Promise<void> {
+async function closeStep(env: YtJobsEnv, row: ImportRow, ctx: Ctx, now: Date): Promise<void> {
 	if (row.status !== 'importing') return;
 	const db = ytDb(env);
 	const items = await refreshItemStates(env, await readItemRows(db, row.id), now);
@@ -666,7 +668,7 @@ async function closeStep(env: YtJobsEnv, row: ImportRow, now: Date): Promise<voi
 		await enqueueMany(env, jobs);
 		return;
 	}
-	await playlistsStep(env, row);
+	await playlistsStep(env, row, ctx);
 	await finishImport(env, row);
 }
 

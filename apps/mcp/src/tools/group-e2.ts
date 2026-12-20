@@ -7,7 +7,7 @@
  * - Webhook signing secrets come back masked; `reveal_secret: true` shows one and is logged (AGT-D11).
  * - Site settings and pages change only at the version read (`etag`, sent as If-Match).
  */
-import { agentCopy, COMMUNITY_UPLOAD_MB_RANGE, communityUploadLimitsOf, communityUploadSizesProblem, SOCIAL_NETWORKS, SOCIAL_WEBHOOK_EVENTS, type SocialAccountView, type SocialWebhookView } from '@al-ummah/shared-types';
+import { agentCopy, COMMUNITY_UPLOAD_MB_RANGE, communityUploadLimitsOf, communityUploadSizesProblem, POST_TITLE_MAX, SOCIAL_NETWORKS, SOCIAL_WEBHOOK_EVENTS, type SocialAccountView, type SocialWebhookView } from '@al-ummah/shared-types';
 import { isApiClientError, type ApiClient } from '@al-ummah/api-client';
 import { z } from 'zod';
 import { copy } from '../copy';
@@ -73,7 +73,7 @@ export const manageCommunity = defineTool({
 		type: z.enum(POST_TYPES).optional().describe('create: the kind of post; list: only this kind'),
 		status: z.enum(['published', 'scheduled', 'draft', 'deleted']).optional().describe('list'),
 		content: z.string().max(10_000).optional(),
-		title: z.string().max(300).optional(),
+		title: z.string().max(POST_TITLE_MAX).optional(),
 		slug: z.string().max(200).optional(),
 		locale: lang.optional().describe('the language the post is written in'),
 		translation_key: z.string().max(200).optional().describe('the same key on the en and ar versions of one post'),

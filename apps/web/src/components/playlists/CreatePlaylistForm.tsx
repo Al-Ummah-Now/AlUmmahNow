@@ -27,7 +27,7 @@ import type { PlaylistBulkAddResult } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { createManagedPlaylist, type PlaylistWithVideos } from '@/lib/api/playlists';
 import { reportError } from '@/lib/errors/reporter';
-import PlaylistDetailsFields, { EMPTY_PLAYLIST_DETAILS, detailsVisibility, type PlaylistDetailsValue } from './PlaylistDetailsFields';
+import PlaylistDetailsFields, { EMPTY_PLAYLIST_DETAILS, detailsTooLong, detailsVisibility, type PlaylistDetailsValue } from './PlaylistDetailsFields';
 import VideoPicker, { type PickedVideo } from './VideoPicker';
 import { counted, fill } from './text';
 import { LABEL, MUTED, NOTICE, TEXT } from './styles';
@@ -79,6 +79,11 @@ export default function CreatePlaylistForm({ channelId, initialVideos, fixedVide
     const title = name.base;
     if (!title) {
       setError({ message: p.nameOneLanguage });
+      return;
+    }
+    const tooLong = detailsTooLong(details, lang);
+    if (tooLong) {
+      setError({ message: tooLong });
       return;
     }
     if (fixedVideos && videos.length === 0) {

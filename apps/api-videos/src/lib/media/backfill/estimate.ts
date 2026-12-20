@@ -130,7 +130,7 @@ export async function planItem(env: BackfillEnv, row: ScopeRow, scope: BackfillS
 		videoId: row.id,
 		state: 'skipped',
 		skipReason: null,
-		title: typeof video?.title === 'string' ? video.title.slice(0, 200) : null,
+		title: typeof video?.title === 'string' ? video.title : null,
 		channelId: (video?.channelId as string | undefined) ?? row.channel_id ?? null,
 		libraryId: null,
 		durationSeconds: video?.duration || row.duration || null,

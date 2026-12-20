@@ -20,6 +20,7 @@ import { postScheduleProblem } from '../../lib/post-schedule';
 import { checkPostScheduleAllowed } from '../../lib/studioLimits';
 import { parsePostFields } from '@al-ummah/shared-types';
 import { platformMediaHost, postFieldsMessage } from '../../lib/post-v2';
+import { postTitleText } from '../../lib/videoTitle';
 
 // Every PostV2 kind (packages/shared-types/src/post-schema.ts). Article, cards and link content is
 // checked by parsePostFields, the one validator shared with the CMS and www.
@@ -81,9 +82,9 @@ const createPostSchema = z.object({
   locale: z.enum(['en', 'ar']).optional(),
   translationKey: z.string().max(64).optional(),
   slug: z.string().max(120).optional(),
-  title: z.string().max(200).optional(),
+  title: postTitleText().optional(),
   article: z.object({
-    title: z.string().max(200),
+    title: postTitleText(),
     excerpt: z.string().max(300).nullable().optional(),
     body: z.string().max(100_000),
     cover: mediaSchema.nullable().optional(),
@@ -97,7 +98,7 @@ const createPostSchema = z.object({
   })).max(40).optional(),
   link: z.object({
     url: z.string().max(2048),
-    title: z.string().max(200).nullable().optional(),
+    title: postTitleText().nullable().optional(),
     siteName: z.string().max(80).nullable().optional(),
     description: z.string().max(300).nullable().optional(),
     image: mediaSchema.nullable().optional(),

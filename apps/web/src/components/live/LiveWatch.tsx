@@ -197,7 +197,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
         {mode === 'soon' && !premiere && <Badge variant="secondary">{text.startingSoon}</Badge>}
         {mode === 'recording' && !premiere && <Badge variant="secondary">{text.recording}</Badge>}
         <LiveKindBadges kind={state?.kind} eventType={state?.eventType} lang={lang === 'ar' ? 'ar' : 'en'} />
-        <h1 className="text-xl font-semibold text-foreground" dir="auto" data-testid="live-watch-title">{stream?.title}</h1>
+        <h1 className="break-words text-xl font-semibold text-foreground" dir="auto" data-testid="live-watch-title">{stream?.title}</h1>
       </div>
       {mode === 'live' && viewers !== null && (
         <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground" data-testid="live-watch-viewers" data-count={viewers}>
