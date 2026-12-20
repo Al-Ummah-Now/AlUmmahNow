@@ -236,7 +236,7 @@ const ar: Messages = {
     operations: { label: 'أقسام العمليات', overview: 'نظرة عامة', abuse: 'الحماية من الروبوتات', jobs: 'المهام', captionJobs: 'مهام الترجمة النصية', shortsJobs: 'مهام المقاطع القصيرة', agents: 'الوكلاء', indices: 'الفهارس' },
     costs: { label: 'أقسام التكاليف', overview: 'نظرة عامة', cloudflare: 'Cloudflare', trend: 'الاتجاه ومصادر التكلفة', fixed: 'التكاليف الثابتة', alerts: 'التنبيهات', connections: 'الاتصالات' },
     newsletter: { label: 'أقسام النشرة البريدية' },
-    captions: { label: 'أقسام الترجمة النصية والترجمة', budget: 'الميزانية والاستخدام', transcription: 'التفريغ', translation: 'الترجمة', titles: 'العناوين والأوصاف', quran: 'ترجمات القرآن', history: 'السجل' },
+    captions: { label: 'أقسام الترجمة النصية والترجمة', budget: 'الميزانية والاستخدام', transcription: 'التفريغ', translation: 'الترجمة', deeplKey: 'مفتاح DeepL', titles: 'العناوين والأوصاف', quran: 'ترجمات القرآن', history: 'السجل' },
     users: { label: 'أقسام المستخدمين', invites: 'الدعوات' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */

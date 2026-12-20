@@ -37,7 +37,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingSource } from './SettingSource';
 import { TargetLanguages, languageName } from './TargetLanguages';
-import { DEEPL_KEY_ANCHOR, DeeplKeyPanel } from './DeeplKeyPanel';
+import { DeeplKeyPanel } from './DeeplKeyPanel';
 import { PageTabMarksContext, type PageTabMarks } from '@/components/PageTabs';
 import { TabMark } from '@/components/TabMark';
 import { CAPTION_FORM_TABS, captionTabHref, changedTabs, errorTabToShow, parseDeeplLanguages, tabsWithProblems, type CaptionTab } from '@/app/(protected)/captions-settings/tabs';
@@ -207,7 +207,8 @@ function useSectionKit() {
 
 /**
  * One tab of Captions & translation (its own route, under the area's layout and its CaptionSettingsProvider). The form
- * tabs share the draft and its Save; Quran editions and the DeepL key save on their own, as before.
+ * tabs share the draft and its Save, which ends the tab: nothing renders below it (owner 2026-12-20, checked by
+ * test/support/save-ends-page.ts). Quran editions and the DeepL key (its own tab) save on their own, as before.
  */
 export function CaptionSettingsTab({ tab }: { tab: CaptionTab }) {
   const ctx = useCaptionSettings();
@@ -228,12 +229,15 @@ export function CaptionSettingsTab({ tab }: { tab: CaptionTab }) {
     budget: <BudgetSection />,
     transcription: <TranscriptionSection />,
     translation: <TranslationSection />,
+    'deepl-key': <DeeplKeyPanel view={ctx.view.deeplKey} canManage={ctx.canManageDeeplKey} />,
     titles: <TitlesSection />,
     quran: <QuranEditions editions={ctx.view.editions} canManage={ctx.canManage} />,
     history: <HistorySection />,
   };
   return (
     <div ref={panelRef} className="space-y-6" data-testid="caption-settings" data-tab={tab} data-unsaved-changes={ctx.unsaved.length > 0}>
+      {/* A page ends at its Save (owner 2026-12-20): the read-only usage table goes above the budget form */}
+      {tab === 'budget' && <UsageSection />}
       {CAPTION_FORM_TABS.includes(tab) ? (
         <form onSubmit={(event) => ctx.save(event, tab)} className="space-y-6" noValidate>
           <fieldset disabled={!ctx.canManage || ctx.busy} className="min-w-0 space-y-6">
@@ -244,8 +248,6 @@ export function CaptionSettingsTab({ tab }: { tab: CaptionTab }) {
       ) : (
         sections[tab]
       )}
-      {tab === 'budget' && <UsageSection />}
-      {tab === 'translation' && <DeeplKeyPanel view={ctx.view.deeplKey} canManage={ctx.canManageDeeplKey} />}
     </div>
   );
 }
@@ -256,7 +258,7 @@ function SaveBar({ tab }: { tab: CaptionTab }) {
   const { canManage, busy, error, notice, unsaved } = useCaptionSettings();
   const elsewhere = unsaved.some((u) => u !== tab);
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-save-bar="">
       {canManage ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="caption-settings-save">
@@ -460,9 +462,9 @@ function DeeplPlanLine({ bound }: { bound: boolean }) {
   const plan = deeplPlanOf(bound, key);
   if (plan === 'none') return null;
   const link = (
-    <a href={`#${DEEPL_KEY_ANCHOR}`} className={`${linkClass} underline`} data-testid="translation-deepl-key-link">
+    <Link href={captionTabHref('deepl-key')} className={`${linkClass} underline`} data-testid="translation-deepl-key-link">
       {plan === 'unknown' ? t('captionSettings.deeplKey.title') : t(`captionSettings.deeplKey.plan.${plan}`)}
-    </a>
+    </Link>
   );
   const allowance = plan === 'free' ? key?.test?.characterLimit ?? null : null;
   const text =
@@ -534,9 +536,9 @@ function TranslationSection() {
                 ? t('captionSettings.deeplHint')
                 : fillNodes(t('captionSettings.deeplNoKey'), {
                     link: (
-                      <a href={`#${DEEPL_KEY_ANCHOR}`} className={`${linkClass} underline`} data-testid="deepl-no-key-link">
+                      <Link href={captionTabHref('deepl-key')} className={`${linkClass} underline`} data-testid="deepl-no-key-link">
                         {t('captionSettings.deeplKey.title')}
-                      </a>
+                      </Link>
                     ),
                   })}
             </span>
@@ -734,7 +736,7 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
         ))}
       </ul>
       {canManage && (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3" data-save-bar="">
           <div>
             <label className="block text-sm font-medium text-fg" htmlFor={`${ids}-lang`}>{t('captionSettings.quranLanguage')}</label>
             <input id={`${ids}-lang`} className={`${fieldClass} mt-1 w-28`} dir="ltr" value={language} onChange={(e) => setLanguage(e.target.value.trim().toLowerCase())} placeholder="en" data-testid="quran-language" />

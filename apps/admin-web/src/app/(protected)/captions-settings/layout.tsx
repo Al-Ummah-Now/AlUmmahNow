@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Captions & translation (AUN-CAPTIONS §10), split into tabs (owner 2026-12-20: "why is this page not split into
- * tabs?"): Budget & usage, Transcription, Translation (models, languages, DeepL and its key), Titles & descriptions,
+ * tabs?"): Budget & usage, Transcription, Translation (models, languages, DeepL), DeepL key, Titles & descriptions,
  * Quran editions and History, each its own route (nav-model SUB_PAGES). The settings are read once here and the
  * form's draft lives in CaptionSettingsProvider, which this layout keeps while the tabs change, so moving between
  * tabs keeps every edit; router.refresh() after a save reads them again. Every admin reads it; creators:manage

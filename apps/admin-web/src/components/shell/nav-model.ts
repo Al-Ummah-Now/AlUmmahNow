@@ -248,6 +248,7 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'budget', href: '/captions-settings', label: 'subPages.captions.budget' },
     { id: 'transcription', href: '/captions-settings/transcription', label: 'subPages.captions.transcription' },
     { id: 'translation', href: '/captions-settings/translation', label: 'subPages.captions.translation' },
+    { id: 'deepl-key', href: '/captions-settings/deepl-key', label: 'subPages.captions.deeplKey' },
     { id: 'titles', href: '/captions-settings/titles', label: 'subPages.captions.titles' },
     { id: 'quran', href: '/captions-settings/quran', label: 'subPages.captions.quran' },
     { id: 'history', href: '/captions-settings/history', label: 'subPages.captions.history' },

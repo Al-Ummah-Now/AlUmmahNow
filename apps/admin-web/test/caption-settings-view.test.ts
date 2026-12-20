@@ -17,6 +17,7 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import type { CaptionSettingsView as View } from '../src/lib/api/captions';
 import { CAPTION_TABS, type CaptionTab } from '../src/app/(protected)/captions-settings/tabs';
+import { saveEndsPageProblems } from './support/save-ends-page';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -46,11 +47,11 @@ const view = (over: Partial<View> = {}): View => ({
 });
 
 /** Renders tabs of the page in one CaptionSettingsProvider (the area's layout keeps it): every tab by default */
-async function render(v: View, locale: 'en' | 'ar' = 'en', tabs: readonly CaptionTab[] = CAPTION_TABS, canManage = true): Promise<string> {
+async function render(v: View, locale: 'en' | 'ar' = 'en', tabs: readonly CaptionTab[] = CAPTION_TABS, canManage = true, canManageDeeplKey = false): Promise<string> {
   const { I18nProvider } = await import('../src/i18n/I18nProvider');
   const { CaptionSettingsProvider, CaptionSettingsTab } = await import('../src/components/captions/CaptionSettingsView');
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-  const page = React.createElement(CaptionSettingsProvider, { view: v, canManage }, ...tabs.map((tab) => React.createElement(CaptionSettingsTab, { key: tab, tab })));
+  const page = React.createElement(CaptionSettingsProvider, { view: v, canManage, canManageDeeplKey }, ...tabs.map((tab) => React.createElement(CaptionSettingsTab, { key: tab, tab })));
   return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, page) as never);
 }
 /** The page as a DOM, without the tooltip bubbles (their text is not on the page until one opens) */
@@ -134,7 +135,7 @@ describe('Captions & translation page', () => {
     assert.equal(plan(free)!.getAttribute('data-plan'), 'free');
     assert.equal(plan(free)!.textContent, 'Key: DeepL API Free, 500K characters a month at no charge.');
     assert.doesNotMatch(plan(free)!.textContent!, /\$/);
-    assert.equal(plan(free)!.querySelector('a')!.getAttribute('href'), '#deepl-key', 'the plan opens the key card');
+    assert.equal(plan(free)!.querySelector('a')!.getAttribute('href'), '/captions-settings/deepl-key', 'the plan opens the DeepL key tab');
     // Pro: the price per million characters
     const pro = await render(view({ deeplKeyBound: true, environment: { deeplKey: 'bound', environment: 'production' }, deeplKey: deeplKey({ plan: 'pro', last4: 'b2c3' }) }), 'en', tabs);
     assert.equal(plan(pro)!.getAttribute('data-plan'), 'pro');
@@ -159,7 +160,7 @@ describe('Captions & translation page', () => {
 
   it('DeepL character counts are compact and cut («١٨٢٫٣ ألف من أصل ٥٠٠ ألف»), the exact count in the tooltip', async () => {
     const v = view({ deeplKeyBound: true, environment: { deeplKey: 'bound', environment: 'production' }, deeplKey: deeplKey() });
-    const ar = await render(v, 'ar', ['translation']);
+    const ar = await render(v, 'ar', ['deepl-key']);
     const line = text(ar, 'deepl-key-test-result')!;
     assert.match(line, /استُخدم ١٨٢٫٣\u00a0ألف من أصل ٥٠٠\u00a0ألف من الأحرف/);
     assert.doesNotMatch(line, /١٨٢٣٤٠|٥٠٠٠٠٠|[0-9]/);
@@ -168,7 +169,7 @@ describe('Captions & translation page', () => {
     const pops = [...doc.querySelectorAll('[data-testid="deepl-key-test-result"] [data-testid="tip-pop"]')].map((p) => p.textContent);
     assert.ok(pops.some((p) => p?.includes('١٨٢٣٤٠')), `exact used count in a tooltip: ${pops.join(' | ')}`);
     assert.ok(pops.some((p) => p?.includes('٥٠٠٠٠٠')), 'exact limit in a tooltip');
-    const en = await render(v, 'en', ['translation']);
+    const en = await render(v, 'en', ['deepl-key']);
     assert.match(text(en, 'deepl-key-test-result')!, /182\.3K of 500K characters/);
   });
 
@@ -193,5 +194,38 @@ describe('Captions & translation page', () => {
     assert.match(text(html, 'source-monthlyBudgetUsd')!, /^افتراضي \(.+\)، لم يُحدَّد$/);
     assert.ok(html.includes('٦٣'));
     assert.ok(!ar.captionSettings.budgetOrder.includes('فيديو'));
+  });
+
+  describe('a tab ends at its Save (owner 2026-12-20)', () => {
+    const fullView = () => view({ deeplKey: deeplKey(), translations30d: [{ kind: 'caption', requests: 386, items: 386, cached: 41 }], editions: [{ language: 'en', id: 20, name: 'Saheeh International', source: 'platform' }] } as Partial<View>);
+    for (const tab of CAPTION_TABS) {
+      for (const locale of ['en', 'ar'] as const) {
+        it(`${tab} (${locale}): nothing renders below its Save`, async () => {
+          const doc = dom(await render(fullView(), locale, [tab], true, true));
+          assert.deepEqual(saveEndsPageProblems(doc.body), []);
+        });
+      }
+    }
+    it('every form tab and the DeepL key tab have exactly one Save row; the 30-day usage sits above the budget form', async () => {
+      for (const tab of ['budget', 'transcription', 'translation', 'titles', 'deepl-key', 'quran'] as const) {
+        const doc = dom(await render(fullView(), 'en', [tab], true, true));
+        assert.equal(doc.querySelectorAll('[data-save-bar]').length, 1, tab);
+      }
+      const budget = dom(await render(fullView(), 'en', ['budget'], true, true));
+      const usage = budget.querySelector('[data-testid="translation-usage"]')!;
+      const save = budget.querySelector('[data-testid="caption-settings-save"]')!;
+      assert.ok(usage.compareDocumentPosition(save) & 4, 'the usage table comes before Save');
+      const translation = dom(await render(fullView(), 'en', ['translation'], true, true));
+      assert.equal(translation.querySelector('[data-testid="deepl-key"]'), null, 'the key card is its own tab');
+      assert.ok(dom(await render(fullView(), 'en', ['deepl-key'], true, true)).querySelector('[data-testid="deepl-key-save"]'));
+    });
+    it('the check flags a card or a control below Save', () => {
+      const doc = new JSDOM('<main><form><input><div data-save-bar><button>Save</button></div><p role="status">Saved.</p></form><section><h2>Key</h2><button>Save key</button></section></main>').window.document;
+      const problems = saveEndsPageProblems(doc.body);
+      assert.ok(problems.some((p) => p.includes('"Key"')), problems.join('\n'));
+      assert.ok(problems.some((p) => p.startsWith('control after Save: <button')), problems.join('\n'));
+      const ok = new JSDOM('<main><form><input><div data-save-bar><button>Save</button></div><p role="status">Saved.</p></form></main>').window.document;
+      assert.deepEqual(saveEndsPageProblems(ok.body), []);
+    });
   });
 });

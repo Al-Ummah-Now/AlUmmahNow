@@ -190,7 +190,8 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
               </span>
             )}
           </form>
-          <div className="flex flex-wrap gap-2">
+          {/* Save key, Test key and Remove end the tab (owner 2026-12-20: a page ends at its Save) */}
+          <div className="flex flex-wrap gap-2" data-save-bar="">
             <button type="submit" form={`${ids}-form`} className="inline-flex min-h-10 items-center justify-center rounded bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 aun-disabled-primary" disabled={busy !== null || value.trim() === ''} data-testid="deepl-key-save">
               {busy === 'save' ? t('content.working') : t('captionSettings.deeplKey.save')}
             </button>

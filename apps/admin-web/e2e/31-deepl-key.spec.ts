@@ -67,13 +67,13 @@ test.describe('DeepL key (super admin)', () => {
 
   test('DEEPL-02 with no key the DeepL option links to the field; a malformed key never leaves the browser', async ({ page }) => {
     skipUnlessReady();
-    // The DeepL option and the key field share the Translation tab (one route per tab since 2026-12-20)
+    // The DeepL option is on the Translation tab; its link opens the DeepL key tab (its own since 2026-12-20)
     await page.goto('/captions-settings/translation');
     await expect(page.getByRole('heading', { level: 1, name: 'Captions & translation' })).toBeVisible();
     const link = page.getByTestId('deepl-no-key-link');
     await expect(link).toHaveText('DeepL API key');
     await link.click();
-    await expect(page).toHaveURL(/#deepl-key$/);
+    await expect(page).toHaveURL(/\/captions-settings\/deepl-key$/);
     await expect(page.getByTestId('deepl-key')).toHaveAttribute('data-state', 'unset');
     await expect(page.getByTestId('deepl-key-status')).toHaveText('Not set');
     await expect(page.getByTestId('deepl-key-test')).toBeDisabled();
@@ -126,12 +126,14 @@ test.describe('DeepL key (super admin)', () => {
     expect(view).toMatchObject({ set: true, last4: FREE_LAST4, plan: 'free', source: 'admin', test: { ok: true, code: 'ok' } });
     expect(JSON.stringify((await adminApi('/api/content/captions/settings', { token: superToken() })).body)).not.toContain(FREE_KEY);
 
-    await page.reload();
     // The Translation card's DeepL line follows the key: a Free key has an allowance, never a price
+    await page.goto('/captions-settings/translation');
     const plan = page.getByTestId('translation-deepl-plan');
     await expect(plan).toHaveAttribute('data-plan', 'free');
     await expect(plan).toHaveText('Key: DeepL API Free, 500K characters a month at no charge.');
     await expect(page.getByTestId('translation-deepl-key')).toHaveCount(0);
+    await page.getByTestId('translation-deepl-key-link').click();
+    await expect(page).toHaveURL(/\/captions-settings\/deepl-key$/);
     await page.getByTestId('deepl-key-test').click();
     await expect(page.getByTestId('deepl-key-feedback-ok')).toHaveText('Tested.');
     await expect(page.getByTestId('deepl-key-test-result')).toHaveAttribute('data-code', 'ok');

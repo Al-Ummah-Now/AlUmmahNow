@@ -239,7 +239,7 @@ const en = {
     operations: { label: 'Operations sections', overview: 'Overview', abuse: 'Bot protection', jobs: 'Jobs', captionJobs: 'Captions jobs', shortsJobs: 'Shorts jobs', agents: 'Agents', indices: 'Indices' },
     costs: { label: 'Costs sections', overview: 'Overview', cloudflare: 'Cloudflare', trend: 'Trend and drivers', fixed: 'Fixed costs', alerts: 'Alerts', connections: 'Connections' },
     newsletter: { label: 'Newsletter sections' },
-    captions: { label: 'Captions & translation sections', budget: 'Budget & usage', transcription: 'Transcription', translation: 'Translation', titles: 'Titles & descriptions', quran: 'Quran editions', history: 'History' },
+    captions: { label: 'Captions & translation sections', budget: 'Budget & usage', transcription: 'Transcription', translation: 'Translation', deeplKey: 'DeepL key', titles: 'Titles & descriptions', quran: 'Quran editions', history: 'History' },
     users: { label: 'Users sections', invites: 'Invites' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */

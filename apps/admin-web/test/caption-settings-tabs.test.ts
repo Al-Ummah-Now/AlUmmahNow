@@ -94,13 +94,13 @@ describe('the Captions & translation area', () => {
     assert.deepEqual(breadcrumbs('/captions-settings/translation', visibleItems(admin)).map((c) => c.label), ['nav.groupContent', 'nav.captionSettings', 'subPages.captions.translation']);
   });
 
-  it('every tab has a short label in English and Arabic, and Arabic never says «فيديو»', () => {
+  it('every tab has a short label in English and Arabic, and Arabic never says «فيديو» (the brand DeepL is the only Latin)', () => {
     const te = createTranslator('en');
     const ta = createTranslator('ar');
     for (const p of SUB_PAGES[CAPTIONS_AREA]!) {
       assert.notEqual(te(p.label), p.label);
       assert.notEqual(ta(p.label), p.label);
-      assert.doesNotMatch(ta(p.label), /فيديو|[A-Za-z]/);
+      assert.doesNotMatch(ta(p.label).replace('DeepL', ''), /فيديو|[A-Za-z]/);
       // PriorityTabs moves what does not fit under More: a label is never cut, but a short one keeps the row useful
       assert.ok(te(p.label).length <= 22 && ta(p.label).length <= 22, p.id);
     }
@@ -114,7 +114,7 @@ describe('the Captions & translation area', () => {
 describe('links to a section of the old one-page address', () => {
   it('open the tab that holds the section: by ?focus= (server) and by #hash (browser), other parameters kept', () => {
     assert.equal(anchorRedirect('caption-deepl'), '/captions-settings/translation?focus=caption-deepl#caption-deepl');
-    assert.equal(anchorRedirect(readFocusAnchor('', '#deepl-key')), '/captions-settings/translation?focus=deepl-key#deepl-key');
+    assert.equal(anchorRedirect(readFocusAnchor('', '#deepl-key')), '/captions-settings/deepl-key?focus=deepl-key#deepl-key');
     assert.equal(anchorRedirect('caption-transcription', 'env=qa&focus=x'), '/captions-settings/transcription?env=qa&focus=caption-transcription#caption-transcription');
     assert.equal(anchorRedirect('inline'), '/captions-settings/titles?focus=inline#inline');
     assert.equal(anchorRedirect('quran'), '/captions-settings/quran?focus=quran#quran');
@@ -155,7 +155,7 @@ describe('links to a section of the old one-page address', () => {
       const tab = tabForAnchor(anchor);
       assert.ok(tab && route === captionTabHref(tab) && rendered.get(tab)!.has(anchor!), `${def.key}: ${def.setupHref}`);
     }
-    assert.match(await renderTab('translation'), /href="#deepl-key"[^>]*data-testid="deepl-no-key-link"/);
+    assert.match(await renderTab('translation'), /href="\/captions-settings\/deepl-key"[^>]*data-testid="deepl-no-key-link"/);
   });
 
   it('no choice on any tab is too long to show in its closed control at 390 px, in English or Arabic', async () => {
@@ -253,7 +253,7 @@ describe('the draft the tabs share', () => {
       const ui = await mount();
       const auto = ui.q<HTMLInputElement>('transcription-auto')!;
       const before = auto.checked;
-      assert.equal(ui.marks(), 'budget: transcription: translation: titles: quran: history:');
+      assert.equal(ui.marks(), 'budget: transcription: translation: deepl-key: titles: quran: history:');
       await ui.click(auto);
       assert.equal(ui.q<HTMLInputElement>('transcription-auto')!.checked, !before);
       assert.match(ui.marks()!, /transcription:unsaved/);
@@ -265,7 +265,7 @@ describe('the draft the tabs share', () => {
       assert.equal(ui.q<HTMLInputElement>('transcription-auto')!.checked, !before, 'the edit is still there');
       assert.equal(ui.q('caption-settings-saves-other-tabs'), null, 'nothing unsaved elsewhere');
       await ui.click(ui.q('transcription-auto')!);
-      assert.equal(ui.marks(), 'budget: transcription: translation: titles: quran: history:', 'back to the saved value: no mark');
+      assert.equal(ui.marks(), 'budget: transcription: translation: deepl-key: titles: quran: history:', 'back to the saved value: no mark');
       await ui.unmount();
     });
 

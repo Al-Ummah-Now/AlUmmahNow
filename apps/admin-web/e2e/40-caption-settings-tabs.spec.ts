@@ -17,7 +17,7 @@ import { expectDirection, setPreferences } from './support/ui';
 
 test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
-const TABS = ['budget', 'transcription', 'translation', 'titles', 'quran', 'history'] as const;
+const TABS = ['budget', 'transcription', 'translation', 'deepl-key', 'titles', 'quran', 'history'] as const;
 type Tab = (typeof TABS)[number];
 const href = (tab: Tab) => (tab === 'budget' ? '/captions-settings' : `/captions-settings/${tab}`);
 
@@ -65,15 +65,48 @@ for (const locale of ['en', 'ar'] as const) {
       await page.goto('/captions-settings/translation');
       await page.reload();
       await expectTab(page, 'translation');
-      await expect(page.getByTestId('deepl-key')).toBeVisible();
+      await expect(page.getByTestId('translation-language-cap')).toBeVisible();
       await expect(page.getByTestId('transcription-auto')).toHaveCount(0);
+      // The DeepL key has its own tab (its own Save key, Test key and Remove): a page ends at its Save
+      await expect(page.getByTestId('deepl-key')).toHaveCount(0);
+      await pressTab(page, 'deepl-key');
+      await expect(page.getByTestId('deepl-key')).toBeVisible();
+    });
+
+    test(`CAPTABS-04 every tab ends at its Save: nothing renders below it (${locale})`, async ({ page }) => {
+      for (const tab of TABS) {
+        await page.goto(tab === 'budget' ? '/captions-settings' : `/captions-settings/${tab}`);
+        await expectTab(page, tab);
+        const after = await page.getByTestId('caption-settings').evaluate((root) => {
+          const bars = root.querySelectorAll('[data-save-bar]');
+          if (bars.length === 0) return [];
+          if (bars.length > 1) return [`${bars.length} Save rows`];
+          const bar = bars[0]!;
+          const allowed = '[role="status"], [role="alert"], [aria-live], [popover], [hidden], [aria-hidden="true"]';
+          const out: string[] = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!(bar.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) || bar.contains(node)) continue;
+            const el = node instanceof Element ? node : node.parentElement!;
+            if (el.closest(allowed)) continue;
+            if (node.nodeType === Node.TEXT_NODE ? node.textContent!.trim() : el.matches('a[href], button, input, select, textarea')) out.push(el.outerHTML.slice(0, 80));
+          }
+          return out;
+        });
+        expect(after, `${tab}: below Save`).toEqual([]);
+      }
+      // The 30-day usage is above the budget form
+      await page.goto('/captions-settings');
+      const usage = await page.getByTestId('translation-usage').boundingBox();
+      const save = await page.getByTestId('caption-settings-save').boundingBox();
+      expect(usage!.y).toBeLessThan(save!.y);
     });
 
     test(`CAPTABS-02 links to a section of the old one-page address open its tab and focus it (${locale})`, async ({ page }) => {
       // An Errors page item the processor raised before the split
       await page.goto('/captions-settings#deepl-key');
-      await expectTab(page, 'translation');
-      await expect(page).toHaveURL(/\/captions-settings\/translation\?focus=deepl-key#deepl-key$/);
+      await expectTab(page, 'deepl-key');
+      await expect(page).toHaveURL(/\/captions-settings\/deepl-key\?focus=deepl-key#deepl-key$/);
       await expect(page.locator('#deepl-key')).toBeFocused();
       // A Related settings link from before the split (?focus= survives sign-in): sent on by the server
       await page.goto('/captions-settings?focus=caption-deepl');

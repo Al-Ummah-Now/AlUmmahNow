@@ -12,7 +12,7 @@ import type { CaptionSettingPath, CaptionSettings } from '@al-ummah/shared-types
 
 export const CAPTIONS_AREA = '/captions-settings';
 
-export const CAPTION_TABS = ['budget', 'transcription', 'translation', 'titles', 'quran', 'history'] as const;
+export const CAPTION_TABS = ['budget', 'transcription', 'translation', 'deepl-key', 'titles', 'quran', 'history'] as const;
 export type CaptionTab = (typeof CAPTION_TABS)[number];
 
 /** The tabs with fields of the settings form (one Save saves the whole draft) */
@@ -24,7 +24,8 @@ export function captionTabHref(tab: CaptionTab): string {
 
 /**
  * The tab that holds each section anchor. Besides the settings registry's anchors: the DeepL key panel (`deepl-key`,
- * in Errors page items the processor raises), `inline` (the feature registry's older name for the titles section) and
+ * in Errors page items the processor raises; its own tab since the owner's 2026-12-20 rule that a page ends at its
+ * Save, because the key card has its own Save key, Test key and Remove), `inline` (the feature registry's older name for the titles section) and
  * the cards that had no anchor before the split.
  */
 export const CAPTION_ANCHOR_TABS: Readonly<Record<string, CaptionTab>> = {
@@ -33,7 +34,7 @@ export const CAPTION_ANCHOR_TABS: Readonly<Record<string, CaptionTab>> = {
   'caption-transcription': 'transcription',
   'caption-translation': 'translation',
   'caption-deepl': 'translation',
-  'deepl-key': 'translation',
+  'deepl-key': 'deepl-key',
   'caption-inline': 'titles',
   inline: 'titles',
   quran: 'quran',
