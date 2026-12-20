@@ -100,6 +100,33 @@ describe('/internal/admin/import/initiate', () => {
 		assert.equal(created.length <= 1, true);
 	});
 
+	it('keeps a title over the cap whole and flags it for review; an ordinary long one is not flagged', async () => {
+		const stub = globalThis.fetch;
+		const flagged: any[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			if (String(input).startsWith('https://errors.test')) {
+				flagged.push(JSON.parse(String(init?.body)));
+				return new Response('{}', { status: 200 });
+			}
+			return stub(input, init);
+		}) as typeof fetch;
+		const h = harness();
+		Object.assign(h.env, { ERRORS_INGEST_URL: 'https://errors.test/api/errors/ingest', INTERNAL_API_KEY: 'test-errors-key' });
+		await h.env.channels.put('ch1', JSON.stringify({ id: 'ch1', userId: OWNER }));
+		const stored = async (title: string, hash: string) => {
+			const res = await h.initiate({ title, fingerprint: { ...FP, hash: hash.repeat(64) } });
+			assert.equal(res.status, 200, JSON.stringify(res.body));
+			return JSON.parse(h.env.videos.store.get(res.body.result.videoId)!);
+		};
+		assert.equal((await stored('س'.repeat(150), 'd')).title.length, 150);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.equal(JSON.stringify(flagged).includes('video-title-too-long'), false);
+		const long = await stored('س'.repeat(1001), 'e');
+		assert.equal(long.title, 'س'.repeat(1001));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.ok(JSON.stringify(flagged).includes(`video-title-too-long:${long.id}`));
+	});
+
 	it('keeps the importer\'s SHA-256 on the server only', async () => {
 		const { publicVideoFields } = await import('../src/lib/transformations');
 		const h = harness();

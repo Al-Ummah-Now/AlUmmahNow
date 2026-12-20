@@ -2,7 +2,7 @@ import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from
 import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
 import { DuplicateVideoBusy } from '../lib/duplicates/leases';
 import { bodyLimit } from 'hono/body-limit';
-import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { readVideoTitleSuggestion, saveVideoTitleSuggestion, suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
 import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/inline';
 /**
@@ -227,8 +227,8 @@ const ChannelEdit = z
 
 const VideoEdit = z
 	.object({
-		title: z.string().trim().min(1).max(200).optional(),
-		titleLocalized: editedPair(200).optional(),
+		title: z.string().trim().min(1).max(VIDEO_TITLE_MAX).optional(),
+		titleLocalized: editedPair(VIDEO_TITLE_MAX).optional(),
 		description: z.string().max(10000).optional(),
 		descriptionLocalized: editedPair(10000).optional(),
 		isPublic: z.boolean().optional(),
@@ -520,6 +520,9 @@ app.post('/users/:id/channels', async (c) => {
 // captions and categories are the same as any upload. The TUS session belongs to the admin, whose
 // Admin Tools token then uploads to /api/videos/tus.
 const AdminImportInitiate = InitiateBodySchema.omit({ youtubeImport: true }).extend({
+	// No cap: an imported title is kept whole and flagged for review when it is over it (lib/videoTitle.ts)
+	title: z.string(),
+	titleLocalized: z.record(z.string(), z.string()).optional(),
 	channelId: z.string().min(1).max(200),
 	/** The whole file's SHA-256 as the importer read it: the transcode refuses other bytes (media container) */
 	sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
@@ -575,7 +578,7 @@ app.get('/import/videos/:videoId/placeholder-title', async (c) => {
 app.post('/import/videos/:videoId/placeholder-title', async (c) => {
 	importingAdmin(c);
 	const { expected, snapshot, channelId, ar, en } = parse(z.object({
-		expected: z.string().min(1).max(500), snapshot: z.string().min(1).max(5000), channelId: z.string().min(1).max(200),
+		expected: z.string().min(1).max(5000), snapshot: z.string().min(1).max(5000), channelId: z.string().min(1).max(200),
 		ar: z.string().max(TITLE_SUGGESTION_MAX), en: z.string().max(TITLE_SUGGESTION_MAX),
 	}).strict(), await body(c));
 	const pair = parseTitleSuggestion({ ar, en });

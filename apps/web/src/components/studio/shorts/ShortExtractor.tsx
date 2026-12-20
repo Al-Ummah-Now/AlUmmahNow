@@ -16,7 +16,8 @@ import {
   formatInteger,
   isShortExtractionFinished,
   SHORT_EXTRACT_DESCRIPTION_MAX,
-  SHORT_EXTRACT_TITLE_MAX,
+  VIDEO_TITLE_TOO_LONG,
+  apiErrorMessage,
   SHORT_EXTRACT_VISIBILITIES,
   type ShortExtractVisibility,
   type ShortExtractionView,
@@ -77,7 +78,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
 
   const [range, setRange] = useState<ShortRange>(query.range);
   const [framing, setFraming] = useState<ShortFraming>(query.framing ?? defaultFraming(video.width, video.height));
-  const [title, setTitle] = useState(query.title ?? video.title.slice(0, SHORT_EXTRACT_TITLE_MAX));
+  const [title, setTitle] = useState(query.title ?? video.title);
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<ShortExtractVisibility>('draft');
   const [includeSourceLink, setIncludeSourceLink] = useState(true);
@@ -94,10 +95,11 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
 
   const errorText = useCallback((err: unknown) => {
     const code = err instanceof ShortsRequestError ? err.code : '';
+    if (code === VIDEO_TITLE_TOO_LONG) return apiErrorMessage(code, 400, lang);
     if (Object.hasOwn(text.errors, code)) return text.errors[code as ErrorKey];
     reportError(err, { shown: true, status: err instanceof ShortsRequestError ? err.status : undefined, extra: { area: 'studio-shorts', videoId: video.id } });
     return text.errors.generic;
-  }, [text.errors, video.id]);
+  }, [text.errors, video.id, lang]);
 
   const upsert = useCallback((next: ShortExtractionView) => {
     setItems((current) => {
@@ -247,7 +249,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
             <span data-testid="short-suggested-badge" className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">{text.suggested}</span>
           )}
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">{video.title}</p>
+        <p className="mt-1 break-words text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -278,7 +280,6 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
           <input
             data-testid="short-title"
             value={title}
-            maxLength={SHORT_EXTRACT_TITLE_MAX}
             required
             onChange={(event) => setTitle(event.target.value)}
             className="h-11 rounded-md border border-input bg-background px-3 text-sm font-normal"

@@ -272,7 +272,7 @@ export function itemFieldsOf(v: YtVideoResource): Omit<ItemRow, 'id' | 'import_i
 	const language = (v.snippet?.defaultLanguage ?? v.snippet?.defaultAudioLanguage ?? '').toLowerCase().split(/[-_]/)[0] || null;
 	return {
 		yt_video_id: v.id,
-		title: (v.snippet?.title ?? '').slice(0, 500),
+		title: v.snippet?.title ?? '',
 		description: (v.snippet?.description ?? '').slice(0, 10_000),
 		title_localized: Object.keys(titleLocalized).length ? JSON.stringify(titleLocalized) : null,
 		description_localized: Object.keys(descriptionLocalized).length ? JSON.stringify(descriptionLocalized) : null,

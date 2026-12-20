@@ -9,7 +9,7 @@
  * needs the private, uploaded video).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { UploadQueueItem, TitleLanguage } from '@al-ummah/shared-types';
+import { VIDEO_TITLE_TOO_LONG, type UploadQueueItem, type TitleLanguage } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { scheduleUploadedVideo } from '@/lib/api/upload-client';
 import { logger } from '@/lib/logger-client';
@@ -32,7 +32,7 @@ export const ROW_SAVE_RETRY_MS = 5000;
 const MAX_SAVE_ATTEMPTS = 4;
 
 /** `terms`: the server waits for the creator to accept the Terms; saved once they are. */
-export type RowSave = 'saving' | 'saved' | 'failed' | 'terms';
+export type RowSave = 'saving' | 'saved' | 'failed' | 'terms' | 'title_too_long';
 
 /** Rows whose video can take values (not cancelled, not a video uploaded on an earlier visit). */
 export function editableRow(file: UploadQueueItem): boolean {
@@ -83,10 +83,12 @@ export function useBatchRowValues(files: UploadQueueItem[], channelId: string, s
     setSave((s) => ({ ...s, [rowId]: 'saving' }));
     let ok = false;
     let refused = false;
+    let tooLong = false;
     try {
       const result = await updateVideo(file.videoId, update as Parameters<typeof updateVideo>[1], { channelId });
       ok = !!result?.success;
       refused = result?.code === 'terms_required';
+      tooLong = result?.code === VIDEO_TITLE_TOO_LONG;
     } catch (error) {
       logger.warn('[BatchRowValues] Save failed', { videoId: file.videoId, error: error instanceof Error ? error.message : String(error) });
     }
@@ -107,6 +109,11 @@ export function useBatchRowValues(files: UploadQueueItem[], channelId: string, s
       logger.info('[BatchRowValues] Row values wait for the creator Terms', { videoId: file.videoId, attempts });
       setSave((s) => ({ ...s, [rowId]: 'terms' }));
       markCreatorTermsRequired();
+      return;
+    }
+    if (tooLong) {
+      // Sending the same title again cannot work: the row says why until the title is edited
+      setSave((s) => ({ ...s, [rowId]: 'title_too_long' }));
       return;
     }
     setSave((s) => ({ ...s, [rowId]: 'failed' }));

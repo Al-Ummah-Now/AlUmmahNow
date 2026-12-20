@@ -11,12 +11,11 @@
  * no trimming, no diacritic stripping, no digit conversion unless asked.
  */
 import { formatDate, parseDigits } from './locale-format';
+import { VIDEO_TITLE_MAX } from './video-title';
 
 export type TitleLanguage = 'en' | 'ar';
 export const TITLE_LANGUAGES: readonly TitleLanguage[] = ['en', 'ar'];
 
-/** Longest video title, in characters (code points). */
-export const VIDEO_TITLE_MAX = 100;
 /** Longest video description, in characters (code points). */
 export const VIDEO_DESCRIPTION_MAX = 5000;
 

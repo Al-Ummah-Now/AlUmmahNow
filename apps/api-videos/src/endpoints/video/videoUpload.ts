@@ -18,7 +18,8 @@ import { requireSecret } from "../../lib/env-helpers";
 import { validateVideoMagicBytes, readFileHeader } from "../../lib/security/magic-bytes";
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
-import { CREATOR_ERROR_CODES, tierUploadLimits } from '@al-ummah/shared-types';
+import { videoTitleText } from '../../lib/videoTitle';
+import { CREATOR_ERROR_CODES, tierUploadLimits, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import type { ResolvedCreator } from '../../lib/creatorTiers';
 
 /** This route takes the whole file in one request body: 100 MB at most, whatever the plan allows. */
@@ -26,7 +27,7 @@ export const DIRECT_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
 const DirectUploadForm = z.object({
 	file: z.custom<File>((value) => value instanceof File),
-	title: z.string().trim().min(1).max(1000),
+	title: z.string().trim().min(1).pipe(videoTitleText()),
 	description: z.string().max(5000).nullish(),
 	tags: z.string().max(2000).nullish(),
 	isPublic: z.enum(['true', 'false']).nullish(),
@@ -44,7 +45,7 @@ export class VideoUpload extends AuthenticatedRoute {
                     "multipart/form-data": {
                         schema: z.object({
                             file: z.any().describe("Video file to upload"),
-                            title: Str({ description: "Video title" }),
+                            title: videoTitleText("Video title"),
                             description: Str({ description: "Video description" }).optional(),
                             isPublic: z.boolean().optional().default(true),
                             isLive: z.boolean().optional().default(false),
@@ -122,6 +123,7 @@ export class VideoUpload extends AuthenticatedRoute {
                 ? Object.fromEntries(fields.map((field) => [field, formData.get(field)]))
                 : null;
             const parsed = DirectUploadForm.safeParse(input);
+            if (!parsed.success && parsed.error.issues.some((i) => i.message === VIDEO_TITLE_TOO_LONG)) return apiError(c, 400, VIDEO_TITLE_TOO_LONG);
             if (!parsed.success) return c.json({ success: false, code: 'invalid_request', error: 'Invalid upload form' }, 400);
             const { file, title } = parsed.data;
             const description = parsed.data.description ?? '';

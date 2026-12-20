@@ -191,7 +191,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
             <div className="mt-2 min-h-9">
               {video.id === keeperId && <span className="rounded-full border border-border px-2 py-1 text-sm text-primary">{t.keeper}</span>}
             </div>
-            <h2 className="py-1 text-xl font-semibold" dir="auto">{titleFor(video, locale)}</h2>
+            <h2 className="break-words py-1 text-xl font-semibold" dir="auto">{titleFor(video, locale)}</h2>
             {(locale === 'ar' ? video.titleEn : video.titleAr) && <p dir="auto" lang={locale === 'ar' ? 'en' : 'ar'} className="text-muted-foreground">
               {locale === 'ar' ? video.titleEn : video.titleAr}
             </p>}
@@ -248,7 +248,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
       {tab === 'groups' ? groups?.items.map((group) => <article className={`${card} grid grid-cols-[5rem_1fr] items-center gap-3 sm:grid-cols-[7rem_1fr_auto]`} key={group.id}>
         <Poster src={group.keeper.thumbnailUrl} /><div>
           <span data-testid="duplicate-confidence" className={`rounded-full border border-current px-2 py-1 text-sm ${chipClass[group.confidence]}`}>{t[group.confidence]}</span>
-          <h2 className="mt-2 text-lg font-semibold" dir="auto">{titleFor(group.keeper, locale)}</h2>
+          <h2 className="mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(group.keeper, locale)}</h2>
           <p className="text-sm text-muted-foreground">{t.keeper}</p>
           <p className="text-sm text-muted-foreground">{videoCount(group.memberCount, locale)}</p>
           {!channel && group.channels.map(({ id, name, nameAr, nameEn }) => (
@@ -257,7 +257,7 @@ export function StudioDuplicates({ locale, channelId }: { locale: DuplicateLocal
         </div><Button variant="outline" className="col-start-2 min-h-11 sm:col-start-auto" disabled={busy} onClick={() => void compare(group.id)}>{t.compare}</Button>
       </article>) : trash?.items.map(({ video, restorableUntil, canRestore }) => <article className={`${card} grid grid-cols-[5rem_1fr] items-center gap-3 sm:grid-cols-[7rem_1fr_auto]`} key={video.id}>
         <Poster src={video.thumbnailUrl} /><div>
-          <h2 className="text-lg font-semibold" dir="auto">{titleFor(video, locale)}</h2>
+          <h2 className="break-words text-lg font-semibold" dir="auto">{titleFor(video, locale)}</h2>
           <p className="text-sm text-muted-foreground">{t.restoreBy} {formatDateTime(locale, restorableUntil)}</p></div>
         {canRestore && <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
           onJob(await duplicateRequest<DuplicateJob>(locale, '/trash/' + encodeURIComponent(video.id) + '/restore', {}));

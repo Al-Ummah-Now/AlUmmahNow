@@ -1,3 +1,4 @@
+import { VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import { ApiException, OpenAPIRoute, type ValidatedData } from 'chanfana';
 
 /**
@@ -49,7 +50,10 @@ function isValidationError(e: unknown): e is ApiException {
 
 /** chanfana's error body (`result: {}` as chanfana 2 sent it). */
 export function chanfanaErrorResponse(error: ApiException): Response {
-  return new Response(JSON.stringify({ success: false, errors: error.buildResponse(), result: {} }), {
+  const errors = error.buildResponse();
+  // A title over the cap has its own code on every route, so each app shows the same clear message
+  const code = errors.some((issue) => issue.message === VIDEO_TITLE_TOO_LONG) ? { code: VIDEO_TITLE_TOO_LONG } : {};
+  return new Response(JSON.stringify({ success: false, ...code, errors, result: {} }), {
     status: error.status,
     headers: { 'content-type': 'application/json' },
   });

@@ -617,6 +617,12 @@ describe('YouTube import: uploads, captions, thumbnails, playlists and the close
 		assert.equal(scheduled.metadata.visibility, 'private');
 		assert.equal(Date.parse(scheduled.scheduleAt!), Date.parse(FUTURE));
 
+		// The whole YouTube title, however long
+		const long = 'محاضرة '.repeat(200).trim();
+		await env.SEARCH_DB.prepare('UPDATE yt_import_items SET title = ? WHERE id = ?').bind(long, byYt.ytPUB.id).run();
+		const longTitle = await prepareImportUpload(env as never, caller, CHANNEL, { importId, itemId: byYt.ytPUB.id }, NOW);
+		assert.equal(longTitle.metadata.title, long);
+
 		// Another channel, another user: not found
 		await assert.rejects(prepareImportUpload(env as never, caller, 'other-channel', { importId, itemId: byYt.ytPUB.id }, NOW), (e: YtHttpError) => e.status === 404);
 		await assert.rejects(prepareImportUpload(env as never, { userId: 'other' }, CHANNEL, { importId, itemId: byYt.ytPUB.id }, NOW), (e: YtHttpError) => e.status === 404);

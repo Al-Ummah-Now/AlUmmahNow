@@ -35618,6 +35618,7 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Live stream title"
                   },
                   "description": {
@@ -36239,6 +36240,7 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Live stream title"
                   },
                   "description": {
@@ -59043,7 +59045,7 @@
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 100
+                    "maxLength": 1000
                   },
                   "description": {
                     "type": "string",
@@ -63350,16 +63352,18 @@
                     "properties": {
                       "title": {
                         "type": "string",
-                        "maxLength": 500
+                        "maxLength": 1000
                       },
                       "titleLocalized": {
                         "type": "object",
                         "properties": {
                           "en": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 1000
                           },
                           "ar": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 1000
                           }
                         },
                         "required": [
@@ -63800,16 +63804,18 @@
                     "properties": {
                       "title": {
                         "type": "string",
-                        "maxLength": 500
+                        "maxLength": 1000
                       },
                       "titleLocalized": {
                         "type": "object",
                         "properties": {
                           "en": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 1000
                           },
                           "ar": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 1000
                           }
                         },
                         "required": [
@@ -65374,12 +65380,14 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Video title"
                   },
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     "description": "Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"
                   },
@@ -66271,11 +66279,11 @@
                           "properties": {
                             "en": {
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 10000
                             },
                             "ar": {
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 10000
                             }
                           }
                         }
@@ -67234,11 +67242,11 @@
                           "properties": {
                             "en": {
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 10000
                             },
                             "ar": {
                               "type": "string",
-                              "maxLength": 1000
+                              "maxLength": 10000
                             }
                           }
                         }
@@ -68107,18 +68115,18 @@
                   },
                   "title": {
                     "type": "string",
-                    "maxLength": 500
+                    "maxLength": 1000
                   },
                   "titleLocalized": {
                     "type": "object",
                     "properties": {
                       "ar": {
                         "type": "string",
-                        "maxLength": 500
+                        "maxLength": 1000
                       },
                       "en": {
                         "type": "string",
-                        "maxLength": 500
+                        "maxLength": 1000
                       }
                     },
                     "additionalProperties": false
@@ -71174,6 +71182,7 @@
                   },
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Video title"
                   },
                   "description": {
@@ -71381,6 +71390,7 @@
                       "properties": {
                         "title": {
                           "type": "string",
+                          "maxLength": 1000,
                           "description": "Video title"
                         },
                         "description": {
@@ -72194,6 +72204,7 @@
                 "properties": {
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Video title"
                   },
                   "description": {
@@ -72237,7 +72248,8 @@
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     "description": "Multi-language titles, e.g. {en, ar}"
                   },
@@ -72642,7 +72654,6 @@
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 100,
                     "description": "Video title"
                   },
                   "description": {
@@ -72669,7 +72680,8 @@
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     }
                   },
                   "descriptionLocalized": {
@@ -73933,12 +73945,14 @@
                   },
                   "title": {
                     "type": "string",
+                    "maxLength": 1000,
                     "description": "Video title"
                   },
                   "titleLocalized": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
+                      "type": "string",
+                      "maxLength": 1000
                     },
                     "description": "Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"
                   },
@@ -78856,8 +78870,7 @@
                   },
                   "title": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                    "minLength": 1
                   },
                   "description": {
                     "type": "string",

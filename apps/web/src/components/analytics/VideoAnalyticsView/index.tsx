@@ -73,7 +73,7 @@ export function VideoAnalyticsView({ videoId }: { videoId: string }) {
         <>
           <header className="mt-4 mb-8">
             <p className="text-sm text-gray-500 dark:text-gray-400">{d.videoAnalytics}</p>
-            <h1 className="text-3xl font-bold text-gray-800 dark:text-white">{state.data.title}</h1>
+            <h1 className="text-3xl font-bold break-words text-gray-800 dark:text-white">{state.data.title}</h1>
             {state.data.dateCreated && (
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 {d.published.replace('{date}', formatDate(locale, new Date(state.data.dateCreated), {}))}

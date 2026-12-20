@@ -3,7 +3,7 @@
  * kit and upload defaults. Permanent channel deletion is never a tool (AGT-D10) and an agent never
  * makes anyone an owner: ownership only moves through a move offer the person confirms.
  */
-import { agentCopy, CHANNEL_ROLES_AR, CHANNEL_ROLES_EN } from '@al-ummah/shared-types';
+import { agentCopy, CHANNEL_ROLES_AR, CHANNEL_ROLES_EN, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { RESOURCE_SCOPES } from '../auth/token';
 import { copy } from '../copy';
@@ -437,8 +437,8 @@ export const manageBrandKit = defineTool({
 
 const uploadTemplate = z
 	.object({
-		title: z.string().max(100).optional(),
-		titleLocalized: z.object({ en: z.string().max(100), ar: z.string().max(100) }).optional(),
+		title: z.string().max(VIDEO_TITLE_MAX).optional(),
+		titleLocalized: z.object({ en: z.string().max(VIDEO_TITLE_MAX), ar: z.string().max(VIDEO_TITLE_MAX) }).optional(),
 		description: z.string().max(5000).optional(),
 		descriptionLocalized: z.object({ en: z.string().max(5000), ar: z.string().max(5000) }).optional(),
 		tags: z.array(z.string().max(100)).max(50).optional(),

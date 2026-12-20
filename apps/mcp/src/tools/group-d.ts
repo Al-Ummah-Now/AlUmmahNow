@@ -192,9 +192,9 @@ export const manageCaptionTitles = defineTool({
 	input: z.object({
 		action: z.enum(['status', 'suggest', 'apply', 'dismiss', 'bulk_preview', 'bulk_apply', 'bulk_status', 'bulk_retry', 'bulk_undo']),
 		video_id: videoId.optional().describe('status, suggest, apply, dismiss, bulk_undo'),
-		title_ar: z.string().min(1).max(100).optional().describe('apply'),
-		title_en: z.string().min(1).max(100).optional().describe('apply'),
-		expected: z.string().max(100).optional().describe('apply: the current title, so a title someone changed meanwhile is not overwritten'),
+		title_ar: z.string().min(1).max(160).optional().describe('apply'),
+		title_en: z.string().min(1).max(160).optional().describe('apply'),
+		expected: z.string().optional().describe('apply: the current title, so a title someone changed meanwhile is not overwritten'),
 		video_ids: z.array(videoId).min(1).max(50).optional().describe('bulk_preview'),
 		items: z
 			.array(z.object({ video_id: videoId, review: z.string().max(100).optional(), overwrite: z.literal(true).optional() }))

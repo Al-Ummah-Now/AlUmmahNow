@@ -1,6 +1,7 @@
 import { PLAYLIST_SORT_DIRECTIONS, PLAYLIST_SORT_FIELDS, PLAYLIST_SORT_MODES, CATEGORY_SLUG_PATTERN, LIVE_CHAT_AI_HOLDS, LIVE_EVENT_TYPES, isLiveChatSlowMode } from "@al-ummah/shared-types";
 import { Bool, DateTime, Str } from "../chanfana-params";
 import { z } from "zod";
+import { videoTitleMap, videoTitleText } from "../videoTitle";
 import { VideoCategory, VIDEO_VISIBILITIES } from "@al-ummah/shared-types";
 
 // Input validation schemas - only fields that users can submit
@@ -14,8 +15,8 @@ export const CommentInput = z.object({
 });
 
 export const VideoInput = z.object({
-    title: Str({ description: "Video title" }),
-    titleLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
+    title: videoTitleText("Video title"),
+    titleLocalized: videoTitleMap().optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
     description: Str({ required: false, description: "Video description" }),
     descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language descriptions"),
     thumbnailUrl: Str({ required: false, description: "Thumbnail URL" }),
@@ -78,8 +79,8 @@ export const ChannelInput = z.object({
 // Update operations (for PATCH endpoints) - defined explicitly to preserve OpenAPI metadata
 export const VideoUpdateInput = z.object({
     expectedPlaceholderTitle: z.string().max(5000).optional().describe("Save a reviewed caption suggestion only while the original placeholder titles still match"),
-    title: Str({ required: false, description: "Video title" }),
-    titleLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
+    title: videoTitleText("Video title").optional(),
+    titleLocalized: videoTitleMap().optional().describe("Multi-language titles (e.g., {'en': 'Title', 'ar': 'العنوان'})"),
     description: Str({ required: false, description: "Video description" }),
     descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language descriptions"),
     thumbnailUrl: Str({ required: false, description: "Thumbnail URL" }),
@@ -175,7 +176,7 @@ const LiveStreamAppFields = {
 };
 
 export const LiveStreamInput = z.object({
-    title: Str({ description: "Live stream title" }),
+    title: videoTitleText("Live stream title"),
     description: Str({ required: false, description: "Live stream description" }),
     scheduledStartTime: z.string().optional().describe("ISO 8601 scheduled start time"),
     isPrivate: z.boolean().optional(),
@@ -186,7 +187,7 @@ export const LiveStreamInput = z.object({
 });
 
 export const LiveStreamUpdateInput = z.object({
-    title: Str({ required: false, description: "Live stream title" }),
+    title: videoTitleText("Live stream title").optional(),
     description: Str({ required: false, description: "Live stream description" }),
     scheduledStartTime: z.string().optional().describe("ISO 8601 scheduled start time"),
     isPrivate: z.boolean().optional(),

@@ -98,6 +98,7 @@ export * from './i18n-bulk-edit';
 export * from './i18n-studio';
 export * from './i18n-live';
 export * from './bulk-rename';
+export * from './video-title';
 export * from './bulk-order';
 export * from './natural-title';
 export * from './i18n-community-guidelines';

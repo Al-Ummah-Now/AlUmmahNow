@@ -428,7 +428,7 @@ function isPayload(p: unknown): p is MetadataTranslatePayload {
     typeof x.sourceHash === 'string' &&
     /^[a-f0-9]{64}$/.test(x.sourceHash) &&
     typeof x.title === 'string' &&
-    x.title.length <= 1000 &&
+    x.title.length <= INLINE_TRANSLATE_LIMITS.textChars &&
     (x.description === undefined || (typeof x.description === 'string' && x.description.length <= INLINE_TRANSLATE_LIMITS.textChars)) &&
     typeof x.dailyBudgetUsd === 'number'
   );
