@@ -1,6 +1,6 @@
 /**
- * "Transcribe videos without captions" (wiki AUN-CAPTIONS §5.1) in Studio: the preview counts only the
- * videos without captions, lists the one that doesn't fit in the owner's minutes, and confirming starts
+ * Studio's Transcribe action (wiki AUN-CAPTIONS §5.1) with nothing selected: the preview says how many
+ * videos will be transcribed and how many already have captions, lists the one that doesn't fit in the owner's minutes, and confirming starts
  * one run whose per-video states and Retry show in the same dialog. Own data: a creator, a 30-minute
  * grant and four uploads. The stack has no audio extraction container, so the caption jobs stop before
  * speech to text: the spec settles them in D1 the way the processor would.
@@ -8,7 +8,7 @@
 import { expect } from '@playwright/test';
 import { test } from './builders';
 import { CONTROL } from './media-providers';
-import { skipUntilStudioDeployed } from './studio';
+import { skipUntilStudioDeployed, studioAction } from './studio';
 import { target } from './targets';
 import { apiFetch } from './web-session';
 
@@ -74,9 +74,9 @@ test.describe('Studio bulk transcription', () => {
         await context.addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
         const page = await context.newPage();
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos`);
-        await page.getByTestId('studio-transcribe-missing').click();
+        await studioAction(page, 'studio-transcribe');
         const dialog = page.getByTestId('studio-transcribe-dialog');
-        await expect(dialog.getByTestId('studio-transcribe-count')).toContainText(ar ? '٣' : '3');
+        await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئيان · لمرئي واحد ترجمة نصية بالفعل' : '2 videos will be transcribed · 1 already has captions');
         await expect(dialog.getByTestId('studio-transcribe-left')).toContainText(ar ? '٣٠' : '30');
         const skipped = dialog.getByTestId('studio-transcribe-skipped').getByRole('listitem');
         await expect(skipped).toHaveCount(1);
@@ -110,6 +110,18 @@ test.describe('Studio bulk transcription', () => {
         // Closing and coming back (the link a video's Subtitles section has) opens the run at work
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos?transcribe=1`);
         await expect(progress).toContainText(ar ? 'انتهى ٢ من ٣' : '2 of 3 finished');
+        // A selection, or one row's menu, covers only those videos
+        await sql(`UPDATE caption_jobs SET status = 'cancelled' WHERE video_id = '${ids.second}'`);
+        await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos`);
+        const row = (title: string) => page.getByTestId('studio-video-row').filter({ has: page.getByTestId('studio-video-title').filter({ hasText: title }) });
+        for (const title of [TITLES.second[locale], TITLES.captioned[locale]]) await row(title).getByRole('checkbox').check();
+        await studioAction(page, 'studio-transcribe');
+        await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئي واحد · لمرئي واحد ترجمة نصية بالفعل' : '1 video will be transcribed · 1 already has captions');
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await row(TITLES.second[locale]).getByTestId('studio-video-actions').click();
+        await page.getByTestId('studio-video-action-transcribe').click();
+        await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئي واحد' : '1 video will be transcribed');
       } finally {
         await context.close();
       }

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * "Transcribe videos without captions" (AUN-CAPTIONS §5.1): what a run would take from the channel
+ * The Transcribe action (AUN-CAPTIONS §5.1): what a run would take from the channel
  * owner's caption minutes and which videos don't fit, then one queued run and its progress, with
  * Retry for what failed. Opens on the run at work, when there is one.
  */
@@ -44,12 +44,16 @@ interface Preview {
   usage: CaptionMinutesUsage;
   items: BulkTranscribeCandidate[];
   notReady: number;
+  captioned: number;
+  inProgress: number;
   indexComplete: boolean;
 }
 
 interface Props {
   locale: string;
   channelId: string;
+  /** Only these videos; null: the whole channel */
+  videoIds?: string[] | null;
   open: boolean;
   onClose: () => void;
   /** 404 feature_off: switched off meanwhile */
@@ -68,7 +72,7 @@ function Pager({ from, count, total, onMove, busy, locale }: { from: number; cou
   );
 }
 
-export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatureOff }: Props) {
+export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open, onClose, onFeatureOff }: Props) {
   const text = bulkTranscribeText(locale);
   const fill = (template: string, values: TemplateParams) => fillTemplate(locale, template, values);
   const failures = (locale === 'ar' ? CAPTIONS_AR : CAPTIONS_EN).jobs.failed;
@@ -85,6 +89,8 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
   const [error, setError] = useState('');
   /** One id per preview, so confirming twice (or again after a lost answer) is one run */
   const operation = useRef('');
+  const chosen = useRef(videoIds);
+  chosen.current = videoIds;
   /** The load in progress: a newer one, or closing, makes an older one's answer moot */
   const generation = useRef(0);
   const onFeatureOffRef = useRef(onFeatureOff);
@@ -111,20 +117,25 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
     operation.current = crypto.randomUUID();
     const items: BulkTranscribeCandidate[] = [];
     let seen = 0;
+    const only = chosen.current ? { videoIds: chosen.current } : {};
     let notReady = 0;
+    let captioned = 0;
+    let inProgress = 0;
     let indexComplete = true;
     let cursor: string | undefined;
     try {
       for (;;) {
-        const { preview: page } = await bulkTranscribe({ action: 'preview', channelId, ...(cursor ? { cursor } : {}) });
+        const { preview: page } = await bulkTranscribe({ action: 'preview', channelId, ...only, ...(cursor ? { cursor } : {}) });
         if (mine !== generation.current || !page) return;
         items.push(...page.items);
         notReady += page.notReady;
+        captioned += page.captioned;
+        inProgress += page.inProgress;
         seen += page.checked;
         indexComplete &&= page.indexComplete;
         setChecked(seen);
         if (!page.nextCursor) {
-          setPreview({ usage: page.usage, items, notReady, indexComplete });
+          setPreview({ usage: page.usage, items, notReady, captioned, inProgress, indexComplete });
           return;
         }
         cursor = page.nextCursor;
@@ -143,7 +154,11 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
       const { run: latest } = await bulkTranscribe({ action: 'status', channelId });
       if (mine !== generation.current) return;
       setRun(latest ?? null);
-      if (latest?.active) setView('run');
+      if (latest?.active) {
+        // Videos were chosen, and what shows is a run already at work
+        setExisting(!!chosen.current);
+        setView('run');
+      }
       else await loadPreview(mine);
     } catch (cause) {
       if (mine === generation.current) refused(cause, text.loadFailed, 'status');
@@ -287,8 +302,14 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
                 <p className="text-sm">{preview.notReady ? text.noneReady : text.none}</p>
               ) : (
                 <>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 [&_dd]:text-lg [&_dd]:font-semibold [&_dt]:text-xs [&_dt]:text-muted-foreground">
-                    <div data-testid="studio-transcribe-count"><dt>{text.videos}</dt><dd>{fill('{count}', { count: preview.items.length })}</dd></div>
+                  <p className="text-sm font-medium" data-testid="studio-transcribe-count">
+                    {plan.fit.length ? [
+                      fill(text.will, { count: plan.fit.length }),
+                      preview.captioned && fill(text.captioned, { count: preview.captioned }),
+                      preview.inProgress && fill(text.inProgress, { count: preview.inProgress }),
+                    ].filter(Boolean).join(' · ') : text.noneFit}
+                  </p>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 [&_dd]:text-lg [&_dd]:font-semibold [&_dt]:text-xs [&_dt]:text-muted-foreground">
                     <div><dt>{text.length}</dt><dd>{formatDurationWords(locale, preview.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd></div>
                     <div data-testid="studio-transcribe-needed"><dt>{text.needed}</dt><dd>{fill('{count}', { count: plan.totalMinutes })}</dd></div>
                     {!preview.usage.unlimited && (
@@ -299,11 +320,6 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
                       </div>
                     )}
                   </dl>
-                  {!preview.usage.unlimited && (
-                    <p className="text-sm font-medium" data-testid="studio-transcribe-fit">
-                      {!plan.fit.length ? text.noneFit : plan.skipped.length ? fill(text.someFit, { count: plan.fit.length, minutes: plan.minutes }) : fill(text.allFit, { count: plan.fit.length })}
-                    </p>
-                  )}
                   {plan.skipped.length > 0 && (
                     <section className="space-y-2" data-testid="studio-transcribe-skipped">
                       <h3 className="text-sm font-semibold">{fill(text.skippedTitle, { count: plan.skipped.length })}</h3>
@@ -342,7 +358,7 @@ export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatu
               <Button variant="outline" className="min-h-11" onClick={onClose}>{plan.fit.length ? text.cancel : text.close}</Button>
               {plan.fit.length > 0 && (
                 <Button className="min-h-11" disabled={busy} data-testid="studio-transcribe-confirm"
-                  onClick={() => void follow({ action: 'start', channelId, operationId: operation.current, language })}>
+                  onClick={() => void follow({ action: 'start', channelId, operationId: operation.current, language, ...(videoIds ? { videoIds } : {}) })}>
                   {busy && <Loader2 className="animate-spin" aria-hidden />}
                   {fill(text.confirm, { count: plan.fit.length })}
                 </Button>

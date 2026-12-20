@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Videos admin › Channels › a channel › Transcribe videos without captions (AUN-CAPTIONS §5.1): the
+ * Videos admin › Channels › a channel › Transcribe (AUN-CAPTIONS §5.1): the
  * last run with each video's state, Retry for what failed, and a new run after a check of what it
  * would take from the owner's caption minutes. Super admins only (the page shows it to no one else).
  */
@@ -54,6 +54,7 @@ interface Check {
   usage: CaptionMinutesUsage;
   items: BulkTranscribeCandidate[];
   notReady: number;
+  captioned: number;
   indexComplete: boolean;
 }
 
@@ -108,6 +109,7 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
     setSkippedFrom(0);
     const items: BulkTranscribeCandidate[] = [];
     let notReady = 0;
+    let captioned = 0;
     let seen = 0;
     let indexComplete = true;
     let cursor: string | null = null;
@@ -118,11 +120,12 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
       const page: BulkTranscribePreview = data.preview;
       items.push(...page.items);
       notReady += page.notReady;
+      captioned += page.captioned;
       seen += page.checked;
       indexComplete &&= page.indexComplete;
       setChecked(seen);
       if (!page.nextCursor) {
-        setCheck({ operationId: crypto.randomUUID(), usage: page.usage, items, notReady, indexComplete });
+        setCheck({ operationId: crypto.randomUUID(), usage: page.usage, items, notReady, captioned, indexComplete });
         return;
       }
       cursor = page.nextCursor;
@@ -192,7 +195,9 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
             <>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
                 <dt className="text-fg-muted">{t('channels.transcribe.count')}</dt>
-                <dd data-testid="channel-transcribe-count">{formatNumber(check.items.length, locale)}</dd>
+                <dd data-testid="channel-transcribe-count">{formatNumber(plan.fit.length, locale)}</dd>
+                <dt className="text-fg-muted">{t('channels.transcribe.captioned')}</dt>
+                <dd>{formatNumber(check.captioned, locale)}</dd>
                 <dt className="text-fg-muted">{t('channels.transcribe.length')}</dt>
                 <dd>{formatDurationWords(locale, check.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd>
                 <dt className="text-fg-muted">{t('channels.transcribe.needed')}</dt>
@@ -201,8 +206,6 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
                   <>
                     <dt className="text-fg-muted">{t('channels.transcribe.left')}</dt>
                     <dd data-testid="channel-transcribe-left">{formatNumber(Math.max(0, check.usage.remaining ?? 0), locale)}</dd>
-                    <dt className="text-fg-muted">{t('channels.transcribe.fit')}</dt>
-                    <dd data-testid="channel-transcribe-fit">{formatNumber(plan.fit.length, locale)}</dd>
                   </>
                 )}
               </dl>

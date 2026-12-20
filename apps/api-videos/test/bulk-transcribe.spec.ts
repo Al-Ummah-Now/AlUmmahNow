@@ -73,8 +73,8 @@ async function harness(minutes = 100) {
 		assert.equal(response.status, 200, await response.clone().text());
 		return ((await response.json()) as { result: BulkTranscribeResponse }).result;
 	};
-	const start = async (over: { operationId?: string; language?: string; userId?: string } = {}) =>
-		call({ action: 'start', channelId: CHANNEL, operationId: over.operationId ?? crypto.randomUUID(), language: over.language ?? 'auto' }, over.userId);
+	const start = async (over: { operationId?: string; language?: string; userId?: string; videoIds?: string[] } = {}) =>
+		call({ action: 'start', channelId: CHANNEL, operationId: over.operationId ?? crypto.randomUUID(), language: over.language ?? 'auto', ...(over.videoIds ? { videoIds: over.videoIds } : {}) }, over.userId);
 	const status = async (jobId?: string) => (await call({ action: 'status', channelId: CHANNEL, ...(jobId ? { jobId } : {}) })).run!;
 	const captionJobs = async () => (await db.prepare('SELECT * FROM caption_jobs ORDER BY video_id, created_at').all<Record<string, any>>()).results;
 	const remaining = async () => (await readUsage(db, await captionSubject(db, { userId: OWNER }))).remaining;
@@ -111,7 +111,7 @@ describe('bulk transcribe', () => {
 		await requestCaptionJob(h.env, { video: h.env.videos.read('busy'), userId: OWNER, language: 'ar', replace: false });
 		const { preview } = await h.call({ action: 'preview', channelId: CHANNEL });
 		assert.deepEqual(preview!.items.map((i) => [i.videoId, i.minutes]), [['plain', 3], ['short', 1]]);
-		assert.equal(preview!.notReady, 1);
+		assert.deepEqual([preview!.notReady, preview!.captioned, preview!.inProgress], [1, 4, 1]);
 		assert.equal(preview!.nextCursor, null);
 		assert.equal(preview!.usage.remaining, 97, 'the job at work already holds its minutes');
 		assert.equal((await h.captionJobs()).length, 1, 'a preview starts nothing');
@@ -287,6 +287,27 @@ describe('bulk transcribe', () => {
 		await drainJobs(h.env);
 		const run = await h.status();
 		assert.deepEqual([run.checking, run.total, run.counts.running], [false, total, total]);
+	});
+
+	it('a selection: the preview and the run take only the chosen videos, over more than one page, and Retry keeps to them', async () => {
+		const h = await harness(1000);
+		const ids = Array.from({ length: BULK_TRANSCRIBE_PAGE + 10 }, (_, i) => `v${i}`);
+		for (const id of ids) await h.put(id, id === 'v1' ? { hasSubtitles: true } : {});
+		await h.put('elsewhere', { channelId: 'another' });
+		await h.put('other');
+		const videoIds = [...ids, 'elsewhere'];
+		const first = (await h.call({ action: 'preview', channelId: CHANNEL, videoIds })).preview!;
+		const second = (await h.call({ action: 'preview', channelId: CHANNEL, videoIds, cursor: first.nextCursor! })).preview!;
+		assert.deepEqual([first.items.length + second.items.length, first.captioned, first.checked, second.checked, second.nextCursor], [ids.length - 1, 1, BULK_TRANSCRIBE_PAGE, 10, null]);
+		const started = (await h.start({ videoIds })).run!;
+		await drainJobs(h.env, 1);
+		await cancelAdminJob(h.env, started.id);
+		await h.call({ action: 'retry', channelId: CHANNEL, jobId: started.id });
+		await drainJobs(h.env);
+		const run = await h.status();
+		assert.deepEqual([run.status, run.total, run.counts.running], ['succeeded', ids.length - 1, ids.length - 1]);
+		assert.ok(!(await h.captionJobs()).some((job) => ['other', 'elsewhere', 'v1'].includes(job.video_id)));
+		assert.equal((await h.as(OWNER)({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), language: 'auto', videoIds: [] })).status, 400);
 	});
 
 	it('a run that finds nothing ends with no videos', async () => {

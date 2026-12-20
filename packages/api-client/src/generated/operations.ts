@@ -8150,11 +8150,13 @@ export interface Operations {
 			channelId: string;
 			action: "preview";
 			cursor?: string;
+			videoIds?: string[];
 		}) | ({
 			channelId: string;
 			action: "start";
 			operationId: string;
 			language: "auto" | "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+			videoIds?: string[];
 		}) | ({
 			channelId: string;
 			action: "status";
@@ -8193,6 +8195,8 @@ export interface Operations {
 						isShort: boolean;
 					})[];
 					notReady: number;
+					captioned: number;
+					inProgress: number;
 					checked: number;
 					nextCursor: string | null;
 					indexComplete: boolean;

@@ -667,7 +667,7 @@ export const ADMIN_JOB_KINDS = [
    * Idempotent: a video already in the playlist is skipped.
    */
   'video.replace-caption-titles',
-  // "Transcribe videos without captions" on one channel (api-videos lib/captions/bulk-transcribe.ts)
+  // Bulk transcription on one channel (api-videos lib/captions/bulk-transcribe.ts)
   'video.transcribe-missing',
   'playlist.add-videos',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video

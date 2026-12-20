@@ -1,7 +1,7 @@
 /**
- * "Transcribe videos without captions" on one channel (shared-types bulk-transcribe.ts).
+ * Bulk transcription of one channel, or of the videos chosen on it (shared-types bulk-transcribe.ts).
  *
- * One admin job per run goes through every video of the channel page by page and keeps those without
+ * One admin job per run goes through those videos page by page and keeps those without
  * captions (bulk_transcribe_videos), then works through them a few at a time and starts each one's
  * ordinary caption job (jobs.ts requestCaptionJob): same minutes, refunds, daily budget wait and
  * Errors page item. Every video is checked again when its turn comes, so one captioned meanwhile is
@@ -56,6 +56,8 @@ const ROUND_DELAY_SECONDS = 60;
 export type BulkTranscribeEnv = Omit<JobEnv & CaptionJobsEnv, 'subtitles'> & { videos: R2Bucket; channels: R2Bucket; subtitles: R2Bucket };
 
 interface Params {
+	/** Only these videos; without it the whole channel */
+	videoIds?: string[];
 	/** `auto`, or the language chosen for every video */
 	language: string;
 	/** Started from the videos admin: the admin has no role on the channel */
@@ -125,8 +127,8 @@ async function activeJobs(env: BulkTranscribeEnv, videoIds: string[]): Promise<M
 }
 
 /** One page of the channel: its videos with no captions and nothing at work. Null: the index can't be read. */
-async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor: string | undefined) {
-	const read = await channelVideosAfter(env as never, channelId, placeOf(cursor), BULK_TRANSCRIBE_PAGE + 1);
+async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor: string | undefined, only: readonly string[] | undefined) {
+	const read = await channelVideosAfter(env as never, channelId, placeOf(cursor), BULK_TRANSCRIBE_PAGE + 1, only);
 	if (!read) return null;
 	const page = read.value.slice(0, BULK_TRANSCRIBE_PAGE);
 	const repo = videoRepo(env);
@@ -134,11 +136,14 @@ async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor
 		activeJobs(env, page.map((place) => place.id)),
 		Promise.all(page.map(async (place) => {
 			const video = await repo.getObject(place.id);
-			return video && !video.isDeleted && video.channelId === channelId && !(await hasCaptions(env, video)) ? { video, place, seconds: readySeconds(video) } : null;
+			return video && !video.isDeleted && video.channelId === channelId ? { video, place, seconds: readySeconds(video), captioned: await hasCaptions(env, video) } : null;
 		})),
 	]);
+	const videos = found.filter((item) => item !== null);
 	return {
-		missing: found.flatMap((item) => (item && !active.has(item.video.id) ? [item] : [])),
+		missing: videos.filter((item) => !item.captioned && !active.has(item.video.id)),
+		captioned: videos.filter((item) => item.captioned).length,
+		inProgress: videos.filter((item) => !item.captioned && active.has(item.video.id)).length,
 		checked: page.length,
 		next: read.value.length > page.length ? placeText(page[page.length - 1]) : null,
 		complete: read.complete,
@@ -146,9 +151,9 @@ async function missingCaptions(env: BulkTranscribeEnv, channelId: string, cursor
 }
 
 /** One page of the channel's videos: those without captions, what each takes, and the minutes left. Null: the index can't be read. */
-export async function previewBulkTranscribe(env: BulkTranscribeEnv, channel: AccessChannel & { id: string }, who: BulkTranscribeActor, cursor?: string): Promise<BulkTranscribePreview | null> {
+export async function previewBulkTranscribe(env: BulkTranscribeEnv, channel: AccessChannel & { id: string }, who: BulkTranscribeActor, cursor?: string, videoIds?: readonly string[]): Promise<BulkTranscribePreview | null> {
 	const [page, usage] = await Promise.all([
-		missingCaptions(env, channel.id, cursor),
+		missingCaptions(env, channel.id, cursor, videoIds),
 		captionSubject(d1(env), bulkTranscribePayer(channel, who)).then((subject) => readUsage(d1(env), subject)),
 	]);
 	if (!page) return null;
@@ -160,7 +165,7 @@ export async function previewBulkTranscribe(env: BulkTranscribeEnv, channel: Acc
 		minutes: captionMinutesFor(seconds, 1),
 		isShort: isShortOrFlag(video as never),
 	}] : []));
-	return { usage, items, notReady: page.missing.length - items.length, checked: page.checked, nextCursor: page.next, indexComplete: page.complete };
+	return { usage, items, notReady: page.missing.length - items.length, captioned: page.captioned, inProgress: page.inProgress, checked: page.checked, nextCursor: page.next, indexComplete: page.complete };
 }
 
 const target = (channelId: string) => ({ kind: BULK_TRANSCRIBE_JOB, targetKind: 'channel' as const, targetId: channelId });
@@ -172,10 +177,10 @@ async function createRun(env: BulkTranscribeEnv, channelId: string, actorId: str
 	return createExclusiveJob(env, { ...target(channelId), id, actorId, params: { ...params } });
 }
 
-/** Starts a run over the whole channel, or returns the one already at work on the channel. */
-export async function startBulkTranscribe(env: BulkTranscribeEnv, channelId: string, who: BulkTranscribeActor, input: { operationId: string; language: string }) {
+/** Starts a run over the whole channel or the chosen videos, or returns the one already at work on the channel. */
+export async function startBulkTranscribe(env: BulkTranscribeEnv, channelId: string, who: BulkTranscribeActor, input: { operationId: string; language: string; videoIds?: string[] }) {
 	const id = await sha256Hex(JSON.stringify([BULK_TRANSCRIBE_JOB, channelId, who.actorId, input.operationId]));
-	return createRun(env, channelId, who.actorId, id, { language: input.language, ...actorParams(who) });
+	return createRun(env, channelId, who.actorId, id, { language: input.language, ...(input.videoIds ? { videoIds: input.videoIds } : {}), ...actorParams(who) });
 }
 
 /** The named run of the channel, or its run at work, or its last one. */
@@ -282,7 +287,7 @@ export async function bulkTranscribeRun(env: BulkTranscribeEnv, job: AdminJob, o
  */
 export async function retryBulkTranscribe(env: BulkTranscribeEnv, job: AdminJob, who: BulkTranscribeActor): Promise<{ job: AdminJob; existing: boolean }> {
 	if (working(job)) return { job, existing: true };
-	const { language, after, checked } = paramsOf(job);
+	const { language, after, checked, videoIds } = paramsOf(job);
 	if (checked && !(await countStates(env, job)).retryable) return { job, existing: true };
 	const id = await sha256Hex(JSON.stringify([BULK_TRANSCRIBE_JOB, job.targetId, 'retry', job.id]));
 	const known = await getJob(env, id);
@@ -292,7 +297,7 @@ export async function retryBulkTranscribe(env: BulkTranscribeEnv, job: AdminJob,
 		`INSERT OR IGNORE INTO bulk_transcribe_videos (job_id, video_id, video_created_at, status, caption_job_id)
 		 ${ROWS} SELECT ?, video_id, video_created_at, CASE WHEN retryable THEN NULL ELSE outcome END, CASE WHEN retryable THEN NULL ELSE caption_job_id END FROM rows`,
 	).bind(endedAs(job), job.id, id).run();
-	const out = await createRun(env, job.targetId, who.actorId, id, { language, ...(after ? { after } : {}), ...(checked ? { checked } : {}), ...actorParams(who) }).catch(async (error: unknown) => {
+	const out = await createRun(env, job.targetId, who.actorId, id, { language, ...(videoIds ? { videoIds } : {}), ...(after ? { after } : {}), ...(checked ? { checked } : {}), ...actorParams(who) }).catch(async (error: unknown) => {
 		// Two members at once: the other one's run has this id
 		const winner = await getJob(env, id);
 		if (!winner) throw error;
@@ -347,7 +352,7 @@ async function startOne(env: BulkTranscribeEnv, job: AdminJob, videoId: string, 
 
 /** Adds the next page of the channel's videos without captions to the run; returns the place to go on from, null at the end. */
 async function findMore(env: BulkTranscribeEnv, job: AdminJob): Promise<string | null> {
-	const page = await missingCaptions(env, job.targetId, paramsOf(job).after);
+	const page = await missingCaptions(env, job.targetId, paramsOf(job).after, paramsOf(job).videoIds);
 	if (!page) throw new Error('The channel’s video index cannot be read right now');
 	// A video still processing has nothing to transcribe yet: the preview says so, and a later run takes it
 	const found = page.missing.filter((item) => item.seconds).map(({ place }) => place);

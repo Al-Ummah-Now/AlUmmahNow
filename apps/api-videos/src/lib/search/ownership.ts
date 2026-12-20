@@ -1483,14 +1483,14 @@ export function channelContentIds(env: OwnershipEnv, query: ChannelContentQuery)
 /** A video's place in its channel's newest-first list. */
 export interface ChannelVideoPlace { id: string; createdAt: number }
 
-/** The channel's next videos after `after`, newest first, deleted ones left out. Reading on from a place (not an offset) skips and repeats nothing when videos come or go between pages. */
-export function channelVideosAfter(env: OwnershipEnv, channelId: string, after: ChannelVideoPlace | null, limit: number): Promise<IndexRead<ChannelVideoPlace[]> | null> {
+/** The channel's next videos after `after`, newest first, deleted ones left out. Reading on from a place (not an offset) skips and repeats nothing when videos come or go between pages. `only`: of these videos. */
+export function channelVideosAfter(env: OwnershipEnv, channelId: string, after: ChannelVideoPlace | null, limit: number, only?: readonly string[]): Promise<IndexRead<ChannelVideoPlace[]> | null> {
   return fromIndex(env, 'video', async db => {
     const { results } = await db.prepare(
       `SELECT id, COALESCE(created_at, 0) AS createdAt FROM ${OWNERSHIP_TABLE}
-       WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0${after ? ' AND (COALESCE(created_at, 0) < ? OR (COALESCE(created_at, 0) = ? AND id > ?))' : ''}
+       WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0${after ? ' AND (COALESCE(created_at, 0) < ? OR (COALESCE(created_at, 0) = ? AND id > ?))' : ''}${only ? ' AND id IN (SELECT value FROM json_each(?))' : ''}
        ORDER BY ${CONTENT_ORDER.newest} LIMIT ?`,
-    ).bind(channelId, ...(after ? [after.createdAt, after.createdAt, after.id] : []), limit).all<ChannelVideoPlace>();
+    ).bind(channelId, ...(after ? [after.createdAt, after.createdAt, after.id] : []), ...(only ? [JSON.stringify(only)] : []), limit).all<ChannelVideoPlace>();
     return results ?? [];
   });
 }

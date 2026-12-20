@@ -67739,7 +67739,7 @@
           "Captions"
         ],
         "summary": "Transcribe the videos of a channel that have no captions",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. `start` queues one run that goes through the whole channel and starts an ordinary transcription for each such video that fits; while a run is at work on the channel it returns that run. `status` gives every video's live state; `retry` starts the failed ones again, and goes on with the channel when the run ended before it was through. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. `start` queues one run that goes through the whole channel (or `videoIds`) and starts an ordinary transcription for each such video that fits; while a run is at work on the channel it returns that run. `status` gives every video's live state; `retry` starts the failed ones again, and goes on with the channel when the run ended before it was through. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.",
         "operationId": "post_BulkTranscribe",
         "requestBody": {
           "content": {
@@ -67762,6 +67762,16 @@
                       "cursor": {
                         "type": "string",
                         "pattern": "^\\d{1,15}_[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "videoIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "description": "Only these videos; omitted: every video of the channel"
                       }
                     },
                     "required": [
@@ -67803,6 +67813,16 @@
                           "es"
                         ],
                         "description": "`auto` detects the language of each video from its own speech"
+                      },
+                      "videoIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "description": "Only these videos; omitted: every video of the channel"
                       }
                     },
                     "required": [
@@ -68012,6 +68032,14 @@
                               "type": "integer",
                               "description": "Videos of this page without captions that cannot be transcribed yet"
                             },
+                            "captioned": {
+                              "type": "integer",
+                              "description": "Videos of this page left out: they have captions or a draft"
+                            },
+                            "inProgress": {
+                              "type": "integer",
+                              "description": "Videos of this page left out: a transcription is at work on them"
+                            },
                             "checked": {
                               "type": "integer"
                             },
@@ -68029,6 +68057,8 @@
                             "usage",
                             "items",
                             "notReady",
+                            "captioned",
+                            "inProgress",
                             "checked",
                             "nextCursor",
                             "indexComplete"

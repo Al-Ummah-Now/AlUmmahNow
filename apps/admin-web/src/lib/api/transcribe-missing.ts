@@ -1,7 +1,7 @@
 'use server';
 
 /**
- * Channel page › Transcribe videos without captions (admin-api /api/content/channels/:id/transcribe-missing):
+ * Channel page › Transcribe (admin-api /api/content/channels/:id/transcribe-missing):
  * super admins only, checked there; a start and a retry are audited.
  */
 import type { BulkTranscribePreview, BulkTranscribeRun } from '@al-ummah/shared-types';

@@ -13,7 +13,7 @@ jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn() }));
 
 const usage = { unlimited: false, remaining: 30, resetsAt: '2027-01-01T00:00:00.000Z' };
 const candidate = (videoId: string, minutes: number) => ({ videoId, title: `Video ${videoId}`, titleLocalized: { ar: `مرئي ${videoId}` }, durationSeconds: minutes * 60, minutes, isShort: false });
-const page = (items: unknown[], extra = {}) => ({ preview: { usage, items, notReady: 0, checked: items.length, nextCursor: null, indexComplete: true, ...extra } });
+const page = (items: unknown[], extra = {}) => ({ preview: { usage, items, notReady: 0, captioned: 0, inProgress: 0, checked: items.length, nextCursor: null, indexComplete: true, ...extra } });
 const run = (extra: Partial<BulkTranscribeRun> = {}, counts = {}): BulkTranscribeRun => ({
   id: 'run1', status: 'succeeded', createdAt: '2026-12-20T10:00:00.000Z', language: 'auto', checking: false, total: 2, active: true, retryable: 0, nextOffset: null,
   counts: { ...(Object.fromEntries(BULK_TRANSCRIBE_STATES.map((s) => [s, 0])) as BulkTranscribeRun['counts']), queued: 2, ...counts },
@@ -42,14 +42,14 @@ describe('BulkTranscribeDialog', () => {
   afterEach(() => jest.useRealTimers());
 
   it('reads every page, says what fits and lists what does not, then starts one run with all of them', async () => {
-    answers.preview = [page([candidate('a', 20)], { nextCursor: '50_a', notReady: 1 }), page([candidate('b', 25), candidate('c', 5)])];
+    answers.preview = [page([candidate('a', 20)], { nextCursor: '50_a', notReady: 1, captioned: 4 }), page([candidate('b', 25), candidate('c', 5)], { captioned: 1, inProgress: 1 })];
     open();
-    expect(await screen.findByTestId('studio-transcribe-count')).toHaveTextContent('3');
+    expect((await screen.findByTestId('studio-transcribe-count')).textContent).toBe('2 videos will be transcribed · 5 already have captions · 1 is being transcribed now');
+    expect(screen.getByRole('heading', { name: 'Transcribe' })).toBeInTheDocument();
     expect(sent('preview').map((input) => input.cursor)).toEqual([undefined, '50_a']);
     expect(screen.getByTestId('studio-transcribe-needed')).toHaveTextContent('50');
     expect(screen.getByTestId('studio-transcribe-left')).toHaveTextContent('30');
     expect(screen.getByTestId('studio-transcribe-left')).toHaveTextContent('Resets Jan 1');
-    expect(screen.getByTestId('studio-transcribe-fit')).toHaveTextContent('2 videos fit in your caption minutes, using 25 minutes.');
     const skipped = screen.getByTestId('studio-transcribe-skipped');
     expect(within(skipped).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Video b25 minutes']);
     expect(screen.getByText(/1 more video can’t be transcribed yet/)).toBeInTheDocument();
@@ -58,6 +58,17 @@ describe('BulkTranscribeDialog', () => {
     fireEvent.click(screen.getByTestId('studio-transcribe-confirm'));
     expect(await screen.findByTestId('studio-transcribe-progress')).toHaveTextContent('0 of 2 finished');
     expect(sent('start')).toEqual([{ action: 'start', channelId: 'c1', operationId: expect.any(String), language: 'ur' }]);
+  });
+
+  it('chosen videos: the preview and the run name only them; a run already at work shows instead, and says so', async () => {
+    const { unmount } = open({ videoIds: ['a', 'b'] });
+    fireEvent.click(await screen.findByTestId('studio-transcribe-confirm'));
+    await screen.findByTestId('studio-transcribe-progress');
+    expect([sent('preview')[0].videoIds, sent('start')[0].videoIds]).toEqual([['a', 'b'], ['a', 'b']]);
+    unmount();
+    answers.status = [{ run: run() }];
+    open({ videoIds: ['a'] });
+    expect(await screen.findByText(/already running/)).toBeInTheDocument();
   });
 
   it('detects each video’s language unless one is chosen, and a lost answer is sent again as the same run', async () => {
@@ -76,7 +87,7 @@ describe('BulkTranscribeDialog', () => {
   it('offers no start when nothing fits or there is nothing to transcribe', async () => {
     answers.preview = [page([candidate('a', 31)])];
     const { unmount } = open();
-    expect(await screen.findByTestId('studio-transcribe-fit')).toHaveTextContent('No video fits');
+    expect(await screen.findByTestId('studio-transcribe-count')).toHaveTextContent('No video fits');
     expect(screen.getByTestId('studio-transcribe-skipped')).toHaveTextContent('Video a');
     expect(screen.queryByTestId('studio-transcribe-confirm')).toBeNull();
     unmount();
@@ -91,7 +102,7 @@ describe('BulkTranscribeDialog', () => {
     const { unmount } = open();
     expect(await screen.findByTestId('studio-transcribe-count')).toHaveTextContent('2');
     expect(screen.getByTestId('studio-transcribe-needed')).toHaveTextContent('620');
-    for (const id of ['left', 'fit', 'skipped']) expect(screen.queryByTestId(`studio-transcribe-${id}`)).toBeNull();
+    for (const id of ['left', 'skipped']) expect(screen.queryByTestId(`studio-transcribe-${id}`)).toBeNull();
     expect(screen.getByTestId('studio-transcribe-preview')).not.toHaveTextContent(/left|Resets|limit/);
     expect(screen.getByTestId('studio-transcribe-confirm')).toHaveTextContent('Transcribe 2 videos');
     unmount();
@@ -166,7 +177,7 @@ describe('BulkTranscribeDialog', () => {
     const dialog = await screen.findByTestId('studio-transcribe-dialog');
     await screen.findByTestId('studio-transcribe-preview');
     expect(dialog).toHaveAttribute('dir', 'rtl');
-    expect(screen.getByTestId('studio-transcribe-fit')).toHaveTextContent('تكفي دقائقك لتفريغ مرئيين، ويستهلك ذلك ٢٥ دقيقة.');
+    expect(screen.getByTestId('studio-transcribe-count')).toHaveTextContent('سيُفرَّغ مرئيان');
     expect(screen.getByTestId('studio-transcribe-skipped')).toHaveTextContent('مرئي b');
     expect(dialog.textContent).not.toMatch(/[0-9{}#]/);
   });

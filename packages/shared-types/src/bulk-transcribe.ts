@@ -1,6 +1,6 @@
 /**
- * "Transcribe videos without captions" (AUN-CAPTIONS §5.1, owner 2026-12-20): one queued admin job
- * per run goes through the whole channel, page by page, then starts the ordinary caption job of every
+ * Bulk transcription: every video without captions, of the channel or of a selection (AUN-CAPTIONS §5.1, owner 2026-12-20): one queued admin job
+ * per run goes through them page by page, then starts the ordinary caption job of every
  * video it found. Same minutes, refunds and daily
  * budget waits as a transcription started on one video. Studio: POST /api/videos/bulk/transcribe;
  * videos admin: the channel page (admin-api /api/content/channels/:id/transcribe-missing).
@@ -12,6 +12,8 @@ import type { CaptionMinutesUsage } from './caption-minutes';
 export const BULK_TRANSCRIBE_JOB = 'video.transcribe-missing' as const;
 /** Videos a preview request, or one step of a run, checks */
 export const BULK_TRANSCRIBE_PAGE = 50;
+/** Videos one request can name; the whole channel has no limit */
+export const BULK_TRANSCRIBE_SELECTION = 500;
 /** Rows of a run's status answer */
 export const BULK_TRANSCRIBE_STATUS_PAGE = 20;
 /** Each video's language is detected from its own speech */
@@ -34,6 +36,10 @@ export interface BulkTranscribePreview {
   items: BulkTranscribeCandidate[];
   /** Videos of this page without captions that can't be transcribed yet (still processing, failed, or no known length) */
   notReady: number;
+  /** Videos of this page left out: they have captions or a draft */
+  captioned: number;
+  /** Videos of this page left out: a transcription is at work on them */
+  inProgress: number;
   /** Videos of this page looked at */
   checked: number;
   nextCursor: string | null;
@@ -103,8 +109,8 @@ export interface BulkTranscribeRun {
 }
 
 export type BulkTranscribeRequest =
-  | { action: 'preview'; channelId: string; cursor?: string }
-  | { action: 'start'; channelId: string; operationId: string; language: string }
+  | { action: 'preview'; channelId: string; cursor?: string; videoIds?: string[] }
+  | { action: 'start'; channelId: string; operationId: string; language: string; /** Only these videos; omitted: the whole channel */ videoIds?: string[] }
   | { action: 'status'; channelId: string; jobId?: string; offset?: number }
   | { action: 'retry'; channelId: string; jobId: string };
 
