@@ -9,7 +9,6 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { publicProfileTranslations } from '@al-ummah/shared-types';
 import type { Profile } from '@/interfaces';
 import Link from '@/components/common/AppLink';
 import { fetchProfile } from '@/lib/api/profiles-client';
@@ -22,6 +21,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { SettingsTabNav, type SettingsTabItem } from '@/components/settings/SettingsTabNav';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import { avatarInitial } from '@/lib/avatar-initial';
+import { publicProfileTranslations } from '@/lib/brand';
 
 export type AccountSettingsSection =
   | 'account'

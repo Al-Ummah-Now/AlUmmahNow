@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { errorRefFromDigest, errorScreenStrings, friendlyErrorKind, isNetworkError, type FriendlyErrorKind } from '@al-ummah/shared-types';
+import { errorRefFromDigest, friendlyErrorKind, isNetworkError, type FriendlyErrorKind } from '@al-ummah/shared-types';
 import { isLeavingPage } from '@/lib/errors/leaving';
 import { reportError } from '@/lib/errors/reporter';
 import { recoverFromVersionSkew } from '@/lib/version-skew/recovery';
 import { ErrorScreen, type ErrorAction } from './ErrorScreen';
+import { errorScreenStrings } from '@/lib/brand';
 
 /**
  * The screen users see instead of a raw error (error boundaries). It reports

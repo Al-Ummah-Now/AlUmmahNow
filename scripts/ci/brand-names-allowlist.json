@@ -154,7 +154,6 @@
     "apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx": 1,
     "apps/admin-web/src/app/(protected)/site-theme/builder/preview-document.ts": 2,
     "apps/admin-web/src/app/(protected)/site-theme/page.tsx": 1,
-    "apps/admin-web/src/app/(protected)/status/model.ts": 1,
     "apps/admin-web/src/app/access-denied/page.tsx": 1,
     "apps/admin-web/src/components/app-config/ReleasesPanel.tsx": 5,
     "apps/admin-web/src/i18n/messages/ar.ts": 43,

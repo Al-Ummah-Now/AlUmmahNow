@@ -10,7 +10,6 @@
 'use client';
 
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicProfileTranslations } from '@al-ummah/shared-types';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useFeatures } from '@/hooks/useFeatures';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
@@ -33,6 +32,7 @@ import {
   ArrowRightLeft,
   Ban,
 } from 'lucide-react';
+import { publicProfileTranslations } from '@/lib/brand';
 
 export default function SettingsPage() {
   const { t, lang } = useLanguage();

@@ -11,12 +11,13 @@ import {
   type MobileAppsSettings,
 } from '@al-ummah/shared-types';
 import { AASA_PATH, ASSET_LINKS_PATH, appAssociationResponse, resetAppAssociationCache } from '../app-association';
+import { brandOf } from '@al-ummah/tenancy';
 
 const FP_HEX = 'ab'.repeat(32);
 const FP = 'AB:'.repeat(31) + 'AB';
 
 function filled(env: 'production' | 'qa' = 'production'): MobileAppsSettings {
-  const s = defaultMobileAppsSettings(env);
+  const s = defaultMobileAppsSettings(env, brandOf().apps);
   s.apple.teamId = 'ABCDE12345';
   for (const app of s.android.apps) app.sha256Fingerprints = [FP_HEX];
   return s;
@@ -71,7 +72,7 @@ describe('domain association files from the Mobile apps settings', () => {
   });
 
   it('empty means not served: no Team ID → no AASA; a package without a fingerprint is left out', () => {
-    const s = defaultMobileAppsSettings('production');
+    const s = defaultMobileAppsSettings('production', brandOf().apps);
     expect(appleAppSiteAssociation(s)).toBeNull();
     expect(assetLinks(s)).toBeNull();
     s.android.apps[1].sha256Fingerprints = [FP];
@@ -131,7 +132,7 @@ describe('the videos Worker serves them (worker.ts → appAssociationResponse)',
   });
 
   it('answers 404 while the settings are empty, and with no admin API configured', async () => {
-    const { fetcher } = adminApi(() => defaultMobileAppsSettings('production'));
+    const { fetcher } = adminApi(() => defaultMobileAppsSettings('production', brandOf().apps));
     expect((await appAssociationResponse(req(AASA_PATH), env, fetcher))!.status).toBe(404);
     expect((await appAssociationResponse(req(ASSET_LINKS_PATH), env, fetcher))!.status).toBe(404);
     resetAppAssociationCache();
@@ -139,7 +140,7 @@ describe('the videos Worker serves them (worker.ts → appAssociationResponse)',
   });
 
   it('follows a change in the settings after the one-minute isolate cache', async () => {
-    let settings = defaultMobileAppsSettings('production');
+    let settings = defaultMobileAppsSettings('production', brandOf().apps);
     const { fetcher } = adminApi(() => settings);
     const t0 = 1_000_000;
     expect((await appAssociationResponse(req(AASA_PATH), env, fetcher, t0))!.status).toBe(404);

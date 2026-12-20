@@ -31,6 +31,7 @@ import { socialClient } from '@/lib/studio/social-client';
 import { previewShape, previewTargets, previewText, previewValues, type PreviewShape, type PreviewTarget } from '@/lib/studio/social-preview';
 import { cn } from '@/lib/utils';
 import { Notice, Section, fill } from './shared';
+import { pageCopy } from '@/lib/brand';
 
 const LANGS: SocialLanguage[] = ['en', 'ar'];
 
@@ -144,7 +145,7 @@ export function SocialTemplates({ channelId, locale, templates, accounts, previe
                     {problems.length ? <p id={`${id}-err`} className="text-xs text-[var(--fanous-color-error-text)]">{problemText(problems)}</p> : null}
                     {problems.length ? null : (
                       // The sample is in the template's language, whatever the page's language
-                      <PostPreview event={event} lang={lang} locale={locale} template={value} accounts={accounts} preview={preview} sampleTitle={(lang === 'ar' ? STUDIO_AR : STUDIO_EN).social.templates.sample[event]} />
+                      <PostPreview event={event} lang={lang} locale={locale} template={value} accounts={accounts} preview={preview} sampleTitle={pageCopy(lang === 'ar' ? STUDIO_AR : STUDIO_EN, lang).social.templates.sample[event]} />
                     )}
                   </div>
                 );

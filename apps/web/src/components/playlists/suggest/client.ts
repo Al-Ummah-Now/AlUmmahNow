@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { apiErrorMessage, parseApiError, type PlaylistSuggestJob } from '@al-ummah/shared-types';
+import { parseApiError, type PlaylistSuggestJob } from '@al-ummah/shared-types';
 import { refreshFeatures } from '@/hooks/useFeatures';
 import { fetchClientAuthToken } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
 import type { SuggestLocale } from './strings';
+import { apiErrorMessage } from '@/lib/brand';
 
 export class SuggestApiError extends Error {
   constructor(readonly code: string, message: string) {

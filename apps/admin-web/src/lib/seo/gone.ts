@@ -12,6 +12,7 @@
  * guides/error-pages.md). The card has one heading block, so the page keeps one h1.
  */
 import { ERROR_PAGE_ICONS, errorBodyHtml, errorCodeLabel, errorPageTitle, errorScreenStrings } from '@al-ummah/shared-types';
+import { brandCopy, brandOfEnv, brandText, type Brand } from '@al-ummah/tenancy';
 import { ERROR_ROBOTS } from './error-robots';
 
 const GONE_PATH = /^\/[a-z]{2}\/(video|shorts|playlist|channels)\/([A-Za-z0-9_-]{1,128})\/?$/;
@@ -43,7 +44,7 @@ export async function asGoneIfPurged(request: Request, response: Response, env: 
   const headers = new Headers(response.headers);
   headers.set('X-Robots-Tag', ERROR_ROBOTS);
   const gone = new Response(response.body, { status: 410, statusText: 'Gone', headers });
-  return asGonePage(gone, new URL(request.url).pathname.startsWith('/ar/') ? 'ar' : 'en');
+  return asGonePage(gone, new URL(request.url).pathname.startsWith('/ar/') ? 'ar' : 'en', brandOfEnv(env));
 }
 
 interface RewriterElement {
@@ -66,10 +67,11 @@ export const HTTP_STATUS_GLOBAL = '__aunHttpStatus';
  * swaps, so the page also gets the status as a global, set by a script carrying the page's CSP
  * nonce (from the response's own Content-Security-Policy), and the card reads it.
  */
-export function asGonePage(response: Response, locale: 'en' | 'ar'): Response {
+/** `brand`: the request's (this runs after the page, outside its context). */
+export function asGonePage(response: Response, locale: 'en' | 'ar', brand: Brand): Response {
   const Ctor = (globalThis as { HTMLRewriter?: new () => Rewriter }).HTMLRewriter;
   if (!Ctor || !(response.headers.get('content-type') ?? '').includes('text/html')) return response;
-  const gone = errorScreenStrings(locale).kinds.gone;
+  const gone = brandCopy(errorScreenStrings(locale), brand, locale).kinds.gone;
   const nonce = /'nonce-([A-Za-z0-9+/_=-]+)'/.exec(response.headers.get('content-security-policy') ?? '')?.[1];
   let rewriter = new Ctor()
     .on('[data-error-status="404"]', { element: (el) => el.setAttribute('data-error-status', '410') })
@@ -83,7 +85,7 @@ export function asGonePage(response: Response, locale: 'en' | 'ar'): Response {
     .on('.ep-head .ep-code', { element: (el) => el.setInnerContent(errorCodeLabel(locale, 410)) })
     .on('.ep-head .ep-title', { element: (el) => el.setInnerContent(gone.title) })
     .on('.ep-head .ep-body', { element: (el) => el.setInnerContent(errorBodyHtml(gone.body), { html: true }) })
-    .on('title', { element: (el) => el.setInnerContent(errorPageTitle(locale, gone.title)) });
+    .on('title', { element: (el) => el.setInnerContent(brandText(errorPageTitle(locale, gone.title), brand, locale)) });
   if (nonce) {
     rewriter = rewriter.on('head', { element: (el) => el.prepend(`<script nonce="${nonce}">window.${HTTP_STATUS_GLOBAL}=410</script>`, { html: true }) });
   }

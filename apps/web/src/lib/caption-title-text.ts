@@ -1,4 +1,4 @@
-import { apiErrorMessage } from '@al-ummah/shared-types';
+import { apiErrorMessage } from '@/lib/brand';
 
 export function captionTitleText(locale: string) {
   return locale === 'ar' ? {

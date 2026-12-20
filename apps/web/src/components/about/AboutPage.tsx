@@ -13,7 +13,7 @@ import { Info } from 'lucide-react';
 import type { CmsPage, PageSource } from '@/lib/about/cms-page';
 import { parseMarkdown, type Inline, type MdBlock } from '@/lib/about/markdown';
 import { isBuiltPage, renderAboutBlocks } from '@/lib/about/blocks';
-import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/i18n';
+import { getTranslations } from '@/lib/i18n';
 
 const MAIN_CONTENT_ID = 'main-content'; // components/SkipLinks (a client module)
 
@@ -66,7 +66,7 @@ function block(b: MdBlock, i: number): ReactNode {
 
 export function AboutPage({ page, locale, source, wwwUrl }: { page: CmsPage; locale: 'en' | 'ar'; source: PageSource; wwwUrl: string }) {
   const dir = (l: string) => (l === 'ar' ? 'rtl' : 'ltr');
-  const strings = (page.locale === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).aboutPage;
+  const strings = getTranslations(page.locale === 'ar' ? 'ar' : 'en').aboutPage;
   const built = isBuiltPage(page.blocks)
     ? renderAboutBlocks(page.blocks, { locale: page.locale, slug: page.slug, title: page.title, wwwUrl, cardsLink: strings.cardsLink })
     : null;

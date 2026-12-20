@@ -6,11 +6,11 @@
  */
 
 import type { Metadata } from 'next';
-import { publicProfileTranslations } from '@al-ummah/shared-types';
 import { metaDescription } from '@/lib/seo/description';
 import { ogImages, twitterImages } from '@/lib/seo/site-share-image';
 import { siteName } from '@/lib/seo/structured-data';
 import type { PublicUserProfile } from '@/lib/api/public-profile';
+import { publicProfileTranslations } from '@/lib/brand';
 
 type ProfileFields = Pick<PublicUserProfile, 'handle' | 'resolvedDisplayName' | 'displayNameLocalized' | 'bio' | 'bioLocalized' | 'avatarUrl'>;
 

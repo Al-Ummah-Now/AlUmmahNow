@@ -1,7 +1,8 @@
 'use client';
 
-import { apiErrorMessage, longerThan, POST_TITLE_MAX, TITLE_TOO_LONG } from '@al-ummah/shared-types';
+import { longerThan, POST_TITLE_MAX, TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { apiErrorMessage } from '@/lib/brand';
 
 /** Under a post's title field, as it is typed: the title is over the cap. Nothing while it fits. */
 export function PostTitleError({ id, title }: { id: string; title: string }) {

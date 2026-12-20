@@ -6,10 +6,11 @@
 
 import type { AppTranslations, SupportedLanguage } from '../types';
 import { EN_TRANSLATIONS, AR_TRANSLATIONS } from '../translations';
+import { pageCopy } from '@al-ummah/tenancy';
 
 
 /**
- * Get translations for the specified language
+ * Get translations for the specified language, with the page's brand in them (packages/tenancy page.ts)
  *
  * @param lang - Language code ('en' or 'ar')
  * @returns Translation object for the language
@@ -23,10 +24,10 @@ import { EN_TRANSLATIONS, AR_TRANSLATIONS } from '../translations';
 export function getTranslations(lang: SupportedLanguage): AppTranslations {
   switch (lang) {
     case 'ar':
-      return AR_TRANSLATIONS;
+      return pageCopy(AR_TRANSLATIONS, 'ar');
     case 'en':
     default:
-      return EN_TRANSLATIONS;
+      return pageCopy(EN_TRANSLATIONS, 'en');
   }
 }
 

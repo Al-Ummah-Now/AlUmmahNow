@@ -7,12 +7,13 @@
  */
 import { useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { apiErrorMessage, suggestSiteSlug, TITLE_TOO_LONG, type SitePageSummary, formatNumber } from '@al-ummah/shared-types';
+import { suggestSiteSlug, TITLE_TOO_LONG, type SitePageSummary, formatNumber } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useLanguage } from '@/hooks/useLanguage';
 import { createSitePage, listSitePages } from '@/lib/studio/site-client';
+import { apiErrorMessage } from '@/lib/brand';
 
 export function SitePages({ channelId, locale }: { channelId: string; locale: string }) {
   const { t } = useLanguage();

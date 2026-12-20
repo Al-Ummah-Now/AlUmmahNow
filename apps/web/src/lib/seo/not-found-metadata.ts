@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { errorPageTitle, errorScreenStrings } from '@al-ummah/shared-types';
 import { LOCALE_REQUEST_HEADER } from '@/lib/i18n/locales';
+import { errorPageTitle, errorScreenStrings } from '@/lib/brand';
 
 /**
  * The 404 page's title and robots (app/not-found.tsx, app/[locale]/not-found.tsx): the family's tab

@@ -2,7 +2,7 @@
 
 /** "Retry all failed", one pipeline at a time (owner decision, 13 December 2026): it counts first, then asks with the count and the pipeline. */
 import { useEffect, useState } from 'react';
-import { apiErrorMessage, type JobActionSettings, type JobBulkPreview, type JobBulkRun, type JobPipeline } from '@al-ummah/shared-types';
+import { type JobActionSettings, type JobBulkPreview, type JobBulkRun, type JobPipeline } from '@al-ummah/shared-types';
 import { ConfirmDialog } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -12,6 +12,7 @@ import { count } from '@/lib/jobs/numbers';
 import { jobsFrom } from '@/lib/jobs/query';
 import { pipelineText } from '@/lib/jobs/words';
 import { AdminClientError, jobsRequest } from '@/lib/list/api-client';
+import { apiErrorMessage } from '@/lib/brand';
 
 const CHECK_MS = 3000;
 

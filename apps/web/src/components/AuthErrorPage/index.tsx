@@ -2,8 +2,8 @@
 
 import { useLanguage } from '@/hooks/useLanguage';
 import { login } from '@/lib/actions';
-import { errorScreenStrings } from '@al-ummah/shared-types';
 import { ErrorScreen } from '@/components/errors/ErrorScreen';
+import { errorScreenStrings } from '@/lib/brand';
 
 /**
  * Shown when the sign-in flow returns without a session (the auth server

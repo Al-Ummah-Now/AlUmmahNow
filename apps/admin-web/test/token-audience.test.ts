@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FIRST_PARTY_CLIENT_IDS, withAudienceCheck, type AudienceMode } from '@al-ummah/shared-types';
+import { authHostsOf, brandOf } from '@al-ummah/tenancy';
 
 const PROD = FIRST_PARTY_CLIENT_IDS.production;
 const subject = { type: 'user', properties: { id: 'usr_a' } };
@@ -13,7 +14,7 @@ const subject = { type: 'user', properties: { id: 'usr_a' } };
 function client(result: unknown, mode: AudienceMode) {
   const warns: Array<Record<string, unknown>> = [];
   const base = { verify: async (..._args: unknown[]) => result, refresh: async () => 'refreshed' };
-  const wrapped = withAudienceCheck(base, { service: 'admin-web', issuer: 'https://auth.stage.alummahnow.net', mode: () => mode }, (_m, f) => warns.push(f));
+  const wrapped = withAudienceCheck(base, { service: 'admin-web', issuer: 'https://auth.stage.alummahnow.net', authHosts: authHostsOf(brandOf()), mode: () => mode }, (_m, f) => warns.push(f));
   return { wrapped, warns };
 }
 

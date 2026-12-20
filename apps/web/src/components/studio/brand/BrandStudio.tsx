@@ -15,6 +15,7 @@ import {
   StudioBrandError, uploadStudioAsset, type BrandKit, type StudioAsset, type StudioAssets,
 } from '@/lib/studio/brand-client';
 import { cn } from '@/lib/utils';
+import { pageCopy } from '@/lib/brand';
 
 type Copy = StudioTranslations['brand'];
 type Notice = { text: string; error?: boolean; reference?: string };
@@ -79,7 +80,7 @@ function BrandPreview({ channelId, kit, copy }: { channelId: string; kit: BrandK
 
   const { colors, lowerThird } = kit;
   const { style, position } = lowerThird;
-  const text = studioTitleLines(kit.name).length ? kit.name : { ar: STUDIO_AR.brand.sample, en: STUDIO_EN.brand.sample };
+  const text = studioTitleLines(kit.name).length ? kit.name : { ar: pageCopy(STUDIO_AR, 'ar').brand.sample, en: pageCopy(STUDIO_EN, 'en').brand.sample };
   const background = style === 'box' ? colors.primary : style === 'bar' ? colors.secondary : undefined;
   return (
     <figure className="min-w-0 space-y-2">

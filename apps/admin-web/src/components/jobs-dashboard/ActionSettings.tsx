@@ -2,7 +2,7 @@
 
 /** Super admins: which pipelines have Retry and Cancel. One pipeline at a time is how they are rolled out (docs/admin/JOBS-DASHBOARD.md, Actions). */
 import { useState } from 'react';
-import { apiErrorMessage, JOB_PIPELINES, type JobActionSettings } from '@al-ummah/shared-types';
+import { JOB_PIPELINES, type JobActionSettings } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { HelpCard } from '@/components/help/HelpCard';
 import { smallButtonClass } from '@/components/content/parts';
@@ -12,6 +12,7 @@ import { reportError } from '@/lib/errors/reporter';
 import { pipelineText } from '@/lib/jobs/words';
 import { AdminClientError, jobsRequest } from '@/lib/list/api-client';
 import { panelClass } from './parts';
+import { apiErrorMessage } from '@/lib/brand';
 
 export function ActionSettings({ settings, onSaved }: { settings: JobActionSettings; onSaved: (s: JobActionSettings) => void }) {
   const { t, locale } = useLanguage();

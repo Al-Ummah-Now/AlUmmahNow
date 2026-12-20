@@ -2,7 +2,7 @@
 
 /** One premiere in Studio (wiki E17 §5.4): when it is, its video, starting, ending and cancelling it, its settings. */
 import { useCallback, useEffect, useId, useState } from 'react';
-import { apiErrorMessage, dateTimeFormat, fillTemplate } from '@al-ummah/shared-types';
+import { dateTimeFormat, fillTemplate } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import type { LiveOffers } from '@/lib/studio/nav';
 import { HeldReview } from './HeldReview';
 import { LiveSettings } from './LiveSettings';
 import { PremiereVideoPicker } from './PremiereVideoPicker';
+import { apiErrorMessage } from '@/lib/brand';
 
 const POLL_MS = 10_000;
 

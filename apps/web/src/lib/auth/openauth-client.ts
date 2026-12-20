@@ -1,5 +1,6 @@
 import { clearClientCache, createClient } from "@al-ummah-now/openauth/client"
 import { audienceMode, withAudienceCheck, withCrossRequestRetry } from "@al-ummah/shared-types"
+import { authHostsOf, pageBrand } from "@al-ummah/tenancy"
 import { logger } from "../logger-server"
 
 type OpenAuthClient = ReturnType<typeof createClient>
@@ -24,7 +25,7 @@ export function getOpenAuthClient(now: () => number = Date.now): OpenAuthClient 
   const t = now()
   if (!cached || cached.key !== key || t - cached.createdAt >= CLIENT_TTL_MS || t < cached.createdAt) {
     // verify() also checks aud: only this site's own client's tokens (AUD_MODE log|enforce|off)
-    const client = withAudienceCheck(withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache), { service: "web", issuer, mode: () => audienceMode(process.env.AUD_MODE), route: "web session" }, (message, fields) => logger.warn(message, fields))
+    const client = withAudienceCheck(withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache), { service: "web", issuer, authHosts: authHostsOf(pageBrand()), mode: () => audienceMode(process.env.AUD_MODE), route: "web session" }, (message, fields) => logger.warn(message, fields))
     cached = { key, client, createdAt: t }
   }
   return cached.client

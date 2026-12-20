@@ -2,7 +2,7 @@
 
 /** One job: why it is where it is, the current attempt's log, the attempts before it, and what may be done. */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { apiErrorMessage, isOpenJobState, type JobActionName, type JobAttempt, type JobAttemptLog, type JobAttemptsPage, type JobCommand, type JobDetail, type JobExport, type JobLine } from '@al-ummah/shared-types';
+import { isOpenJobState, type JobActionName, type JobAttempt, type JobAttemptLog, type JobAttemptsPage, type JobCommand, type JobDetail, type JobExport, type JobLine } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { ConfirmButton } from '@/components/content/actions';
 import { Chip } from '@/components/content/parts';
@@ -17,6 +17,7 @@ import { useRefresher } from '@/lib/jobs/useRefresher';
 import { attemptText, eventText, pipelineText, reasonText, stateText, stateTone } from '@/lib/jobs/words';
 import { AdminClientError, jobsRequest } from '@/lib/list/api-client';
 import { panelClass, useJobNames, whyText } from './parts';
+import { apiErrorMessage } from '@/lib/brand';
 
 const pathOf = (id: string, rest = '') => `job/${encodeURIComponent(id)}${rest}`;
 const problem = (e: unknown) => (e instanceof AdminClientError ? { status: e.status, code: e.code } : { status: 0, code: undefined });

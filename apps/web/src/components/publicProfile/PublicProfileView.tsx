@@ -10,13 +10,14 @@
 
 import React, { useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { formatDate, formatInteger, publicProfileTranslations, type Channel, type Playlist } from '@al-ummah/shared-types';
+import { formatDate, formatInteger, type Channel, type Playlist } from '@al-ummah/shared-types';
 import { PlaylistCard } from '@/components/PlaylistCard';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { channelPath, formatHandle } from '@/lib/channel-url';
 import { getPublicUserSubscriptions, type PublicProfileChannel, type PublicUserProfile } from '@/lib/api/public-profile';
 import { profileBio, profileName } from '@/lib/user-profile-metadata';
 import { logger } from '@/lib/logger-client';
+import { publicProfileTranslations } from '@/lib/brand';
 
 export interface PublicProfileInitial {
   subscriptions: { items: Channel[]; page: number; hasMore: boolean } | null;

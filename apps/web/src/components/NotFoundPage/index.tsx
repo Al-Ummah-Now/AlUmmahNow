@@ -2,8 +2,8 @@
 
 import { usePathname } from 'next/navigation';
 import { parseLocaleFromPath } from '@/lib/i18n/utils';
-import { errorScreenStrings } from '@al-ummah/shared-types';
 import { ErrorScreen } from '@/components/errors/ErrorScreen';
+import { errorScreenStrings } from '@/lib/brand';
 
 /**
  * The 404 page, rendered by app/not-found.tsx (unmatched URLs) and app/[locale]/not-found.tsx

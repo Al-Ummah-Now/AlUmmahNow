@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger-client';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiErrorMessage, longerThan, POST_TITLE_MAX, PostStatus, PostType, PostVisibility, TITLE_TOO_LONG, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
+import { longerThan, POST_TITLE_MAX, PostStatus, PostType, PostVisibility, TITLE_TOO_LONG, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { StudioBackLink } from '@/components/studio/StudioBackLink';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -29,6 +29,7 @@ import { tooLargeMessage } from '@/lib/community/upload-limits';
 import { PostSchedulePicker, preferredZone, scheduleProblem, scheduleStateFrom, scheduledIso, type ScheduleProblem, type ScheduleState } from '@/components/Community/management/PostSchedulePicker';
 import { createCommunityPost, updateCommunityPost } from '@/lib/api/community-posts';
 import { Loader2 } from 'lucide-react';
+import { apiErrorMessage } from '@/lib/brand';
 
 interface PostFormProps {
   locale: string;
