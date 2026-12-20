@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation';
 import { getI18n } from '@/i18n/server';
-import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
 import { BackLink } from '@/components/content/parts';
@@ -34,7 +33,7 @@ export default async function PlaybackFailuresPage({ params }: { params: Promise
           <span className="shrink-0">{t('playbackFailures.video')}:</span>
           <span className="min-w-0 flex-1 font-mono text-xs"><TruncatedName name={videoId} /></span>
         </div>
-        <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.intro', { max: formatNumber(PLAYBACK_FAILURES_PER_VIDEO_MAX, locale), days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}</p>
+        <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.intro', { max: PLAYBACK_FAILURES_PER_VIDEO_MAX, days: PLAYBACK_FAILURE_DAYS })}</p>
         <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.quiet')}</p>
         {!view ? (
           <ErrorAlert testId="playback-failures-error">{t('playbackFailures.loadFailed')}</ErrorAlert>
@@ -42,7 +41,7 @@ export default async function PlaybackFailuresPage({ params }: { params: Promise
           <div className="mt-3 space-y-4">
             <PlaybackSplit split={view.split} t={t} locale={locale} />
             {view.items.length === 0 ? (
-              <p className="text-sm text-fg-muted" data-testid="playback-failures-empty">{t('playbackFailures.empty', { days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}</p>
+              <p className="text-sm text-fg-muted" data-testid="playback-failures-empty">{t('playbackFailures.empty', { days: PLAYBACK_FAILURE_DAYS })}</p>
             ) : (
               <ol className="divide-y divide-border">
                 {view.items.map((item) => (

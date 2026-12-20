@@ -6732,7 +6732,7 @@ const en = {
     listIntro: 'Every video a player gave up on in the last {days} days, videos real viewers hit first. Only those raise an Errors item; videos only bots and crawlers hit are listed here and stay quiet.',
     who: { all: 'All videos', viewer: 'Real viewers', 'bot-only': 'Bots only' },
     whoLabel: 'Show',
-    counts: '{videos} videos: {viewerAny} hit by real viewers, {botOnly} by bots only',
+    counts: '{videos, plural, one {# video} other {# videos}}: {viewerAny} hit by real viewers, {botOnly} by bots only',
     colVideo: 'Video',
     colViewers: 'Real viewers',
     colBots: 'Bots and crawlers',
