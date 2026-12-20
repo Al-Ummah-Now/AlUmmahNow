@@ -11,6 +11,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { PostImageField } from './PostImageField';
+import { PostTitleError } from './PostTitleError';
 
 export interface CardFormData {
   id: string;
@@ -58,7 +59,8 @@ export function CardsPostForm({ channelId, data, onChange, postLocale }: CardsPo
     <div className="space-y-4" data-testid="cards-post-form">
       <div className="space-y-2">
         <Label htmlFor="cards-title" className="text-sm md:text-base">{t.community.title} *</Label>
-        <Input id="cards-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
+        <Input id="cards-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} aria-describedby="cards-title-error" />
+        <PostTitleError id="cards-title-error" title={data.title} />
       </div>
       <p className="text-xs md:text-sm text-muted-foreground">{fill(t.community.cardsLimit, { max: POST_LIMITS.slides }, lang)}</p>
       <ol className="space-y-4">

@@ -23,10 +23,14 @@ it.each([
   const title = document.getElementById(id) as HTMLInputElement;
   expect(title).not.toHaveAttribute('maxlength');
   fireEvent.change(title, { target: { value: 'x'.repeat(1001) } });
+  // Under the field, as it is typed, and only there inside the form
+  expect(title.parentElement).toContainElement(screen.getByTestId('post-title-error'));
   await save();
+  expect(screen.queryByTestId('new-post-error')).toBeNull();
   expect(screen.getByTestId('post-save-error')).toHaveTextContent('A title can have up to 1,000 characters');
   expect(update).not.toHaveBeenCalled();
   fireEvent.change(title, { target: { value: 'x'.repeat(1000) } });
+  expect(screen.queryByTestId('post-title-error')).toBeNull();
   await save();
   expect(update).toHaveBeenCalledWith('c1', 'p1', expect.objectContaining(sent('x'.repeat(1000))), expect.anything());
 });

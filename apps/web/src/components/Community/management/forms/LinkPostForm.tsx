@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '@/hooks/useLanguage';
 import { fetchLinkPreview } from '@/lib/api/community-posts';
 import { PostImageField } from './PostImageField';
+import { PostTitleError } from './PostTitleError';
 
 export interface LinkFormData {
   url: string;
@@ -101,7 +102,8 @@ export function LinkPostForm({ channelId, data, onChange, postLocale }: LinkPost
       </div>
       <div className="space-y-2">
         <Label htmlFor="link-title" className="text-sm md:text-base">{t.community.linkTitle}</Label>
-        <Input id="link-title" dir="auto" value={data.title} onChange={(e) => onChange({ ...data, title: e.target.value })} />
+        <Input id="link-title" dir="auto" value={data.title} onChange={(e) => onChange({ ...data, title: e.target.value })} aria-describedby="link-title-error" />
+        <PostTitleError id="link-title-error" title={data.title} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="link-site-name" className="text-sm md:text-base">{t.community.linkSiteName}</Label>

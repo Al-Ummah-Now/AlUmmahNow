@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '@/hooks/useLanguage';
 import { PostImageField } from './PostImageField';
+import { PostTitleError } from './PostTitleError';
 
 export interface ArticleFormData {
   title: string;
@@ -38,7 +39,8 @@ export function ArticlePostForm({ channelId, data, onChange, postLocale, error }
     <div className="space-y-4" data-testid="article-post-form">
       <div className="space-y-2">
         <Label htmlFor="article-title" className="text-sm md:text-base">{t.community.title} *</Label>
-        <Input id="article-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} />
+        <Input id="article-title" dir={dir} lang={postLocale} value={data.title} required aria-required onChange={(e) => onChange({ ...data, title: e.target.value })} aria-describedby="article-title-error" />
+        <PostTitleError id="article-title-error" title={data.title} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="article-excerpt" className="text-sm md:text-base">{t.community.excerpt}</Label>

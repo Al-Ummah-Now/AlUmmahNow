@@ -539,7 +539,8 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
                   <LinkPostForm channelId={id} data={link} onChange={setLink} postLocale={postLocale} />
                 )}
 
-                {error && [PostType.ARTICLE, PostType.CARDS, PostType.LINK].includes(selectedType) && (
+                {/* A title over the cap says so under the title itself (PostTitleError) */}
+                {error && error !== apiErrorMessage(TITLE_TOO_LONG, 400, lang) && [PostType.ARTICLE, PostType.CARDS, PostType.LINK].includes(selectedType) && (
                   <p role="alert" className="mt-4 text-sm text-[var(--fanous-color-error-text)]" data-testid="new-post-error">{error}</p>
                 )}
               </section>
