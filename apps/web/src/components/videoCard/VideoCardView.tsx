@@ -66,7 +66,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                     <h3 dir="auto" className="text-lg truncate font-[Tahoma]">
                         {cleanTitle}
                     </h3>
-                    <p className="text-sm truncate">{channelLabel(video, locale)}</p>
+                    <p dir="auto" className="own-dir text-sm truncate">{channelLabel(video, locale)}</p>
                     <p className="text-sm">
                         <ViewCount count={video.views} lang={locale} />{metaSeparator(locale)}<VideoDate video={video} lang={locale} />
                     </p>

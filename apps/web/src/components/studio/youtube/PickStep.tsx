@@ -109,7 +109,7 @@ export const PickStep = forwardRef<HTMLHeadingElement, Props>(function PickStep(
                       <input type="checkbox" className="yt-check" checked={checked} disabled={disabled} onChange={() => toggle(item.id)} aria-describedby={`${ids}-${item.id}-meta`} data-testid="yt-video-check" />
                       <Thumb item={item} className="w-28 sm:w-36" />
                       <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 text-sm font-medium text-foreground"><bdi>{item.title}</bdi></span>
+                        <span dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-foreground">{item.title}</span>
                         <span id={`${ids}-${item.id}-meta`} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                           <VisibilityBadge visibility={item.ytVisibility} scheduled={scheduled} />
                           {item.publishedAt && <span><span className="sr-only">{text.published} </span>{formatDate(item.publishedAt, locale)}</span>}
@@ -141,7 +141,7 @@ export const PickStep = forwardRef<HTMLHeadingElement, Props>(function PickStep(
                   <div className="flex items-start gap-3">
                     <span className="yt-pl-icon" aria-hidden="true"><ListVideo className="h-5 w-5" /></span>
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 font-medium text-foreground"><bdi>{pl.title}</bdi></p>
+                      <p dir="auto" className="own-dir line-clamp-2 font-medium text-foreground">{pl.title}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <VisibilityBadge visibility={pl.ytVisibility} />
                         {fill(text.playlistVideos, { count: pl.ytVideoIds.length })}

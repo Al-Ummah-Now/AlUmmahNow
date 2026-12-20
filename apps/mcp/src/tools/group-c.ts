@@ -8,7 +8,7 @@
  *   deletes are never tools (AGT-D10).
  * - Deleting all notes is confirmed.
  */
-import { agentCopy } from '@al-ummah/shared-types';
+import { agentCopy, CHAPTER_TITLE_MAX, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { channelIdArg, confirmTokenArg, idempotencyArg, localizedText } from './args';
@@ -161,7 +161,7 @@ export const updateVideo = defineTool({
 	annotations: WRITE,
 	input: z.object({
 		video_id: videoId,
-		title: z.string().min(1).max(100).optional(),
+		title: z.string().min(1).max(VIDEO_TITLE_MAX).optional(),
 		title_localized: localizedText,
 		description: z.string().max(5000).optional(),
 		description_localized: localizedText,
@@ -235,7 +235,7 @@ export const setChapters = defineTool({
 	input: z.object({
 		video_id: videoId,
 		chapters: z
-			.array(z.object({ start: z.number().min(0), title: z.string().min(1).max(100), title_localized: localizedText }))
+			.array(z.object({ start: z.number().min(0), title: z.string().min(1).max(CHAPTER_TITLE_MAX), title_localized: localizedText }))
 			.min(1)
 			.max(100),
 		end: z.number().positive().optional().describe('Where the last chapter ends (seconds). Default: the video’s length'),
@@ -351,7 +351,7 @@ export const publishOrSchedule = defineTool({
 		at: z.iso.datetime({ offset: true }).optional().describe('schedule, reschedule, premiere: when'),
 		timezone: z.string().max(64).optional().describe('IANA zone, e.g. Asia/Riyadh (schedule, reschedule)'),
 		notify_subscribers: z.boolean().optional(),
-		title: z.string().max(100).optional().describe('premiere'),
+		title: z.string().max(VIDEO_TITLE_MAX).optional().describe('premiere'),
 		description: z.string().max(5000).optional().describe('premiere'),
 		event_type: z.enum(['jumuah', 'taraweeh', 'conference', 'halqa']).optional().describe('premiere'),
 		allow_chat: z.boolean().optional().describe('premiere'),

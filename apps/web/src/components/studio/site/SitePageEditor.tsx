@@ -11,7 +11,11 @@
 import { useMemo, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import {
+  apiErrorMessage,
   SITE_BLOCK_TYPES,
+  longerThan,
+  SITE_PAGE_TITLE_MAX,
+  TITLE_TOO_LONG,
   validateSitePageUpdate,
   type SiteBlock,
   type SiteBlockType,
@@ -91,7 +95,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(page));
   const blocks = draft.blocks[tab] ?? [];
   const backHref = `/${lang}/studio/${encodeURIComponent(channelId)}/site`;
-  const err = (code: string | null) => (code && (p.errors as Record<string, string>)[code]) || p.errors.generic;
+  const err = (code: string | null) => code === TITLE_TOO_LONG ? apiErrorMessage(code, 400, lang) : (code && (p.errors as Record<string, string>)[code]) || p.errors.generic;
 
   const setBlocks = (list: SiteBlock[]) => setDraft((d) => ({ ...d, blocks: { ...d.blocks, [tab]: list } }));
   const patchBlock = (i: number, patch: Partial<SiteBlock>) => setBlocks(blocks.map((b, j) => (j === i ? ({ ...b, ...patch } as SiteBlock) : b)));
@@ -244,7 +248,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         <Link className="underline" href={backHref}>{p.back}</Link>
       </p>
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold">{page.title[lang] || page.title.en || page.title.ar}</h1>
+        <h1 className="text-2xl font-semibold break-words" dir="auto">{page.title[lang] || page.title.en || page.title.ar}</h1>
         <p className="text-sm">
           <bdi dir="ltr" className="font-mono">/{page.slug}/</bdi>{metaSeparator(lang, '·')}<span data-testid="studio-site-page-status">{page.status === 'published' ? p.published : p.draft}</span>
         </p>
@@ -252,12 +256,16 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
 
       <section className="space-y-3" aria-label={p.titleLabel}>
         <div className="grid gap-3 sm:grid-cols-2">
-          {siteLocales.map((l) => (
+          {siteLocales.map((l) => {
+            const tooLong = longerThan(draft.title[l]?.trim(), SITE_PAGE_TITLE_MAX);
+            return (
             <div key={l} className="space-y-1">
               <Label htmlFor={`page-title-${l}`}>{l === 'en' ? p.titleEn : p.titleAr}</Label>
-              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} maxLength={120} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} />
+              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `page-title-${l}-error` : undefined} />
+              {tooLong && <p id={`page-title-${l}-error`} role="alert" className="text-sm text-[var(--fanous-color-error-text)]" data-testid={`page-title-${l}-error`}>{err(TITLE_TOO_LONG)}</p>}
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="space-y-1">
           <Label htmlFor="page-slug">{p.slug}</Label>
@@ -328,8 +336,8 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
       )}
       {dialog}
       <PageSave bar>
-        <p role="status" aria-live="polite" className={`me-auto text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
-          {problem ? (p.errors as Record<string, string>)[problem] : status?.text}
+        <p role="status" aria-live="polite" className={`me-auto text-sm ${problem || status?.tone === 'error' ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
+          {problem === TITLE_TOO_LONG ? null : problem ? err(problem) : status?.text}
         </p>
         <Button type="button" variant="outline" disabled={!!problem || busy !== null} onClick={() => save({ status: page.status === 'published' ? 'draft' : 'published' })} data-testid="studio-site-page-publish">
           {page.status === 'published' ? p.unpublish : p.publish}

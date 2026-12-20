@@ -135,7 +135,7 @@ function mp4IsPublic(env: Pick<Env, 'MEDIA_PUBLIC_HOST'>, video: Video): boolean
 export function classifyForMp4(env: Pick<Env, 'MEDIA_PUBLIC_HOST'>, id: string, video: Video | null): Mp4BackfillItem {
 	const r2 = video?.r2;
 	const rungs = r2?.result?.rungs?.map((r) => r.name) ?? [];
-	const base = { id, title: typeof video?.title === 'string' ? video.title.slice(0, 120) : null, access: r2?.access ?? null, rev: r2?.rev ?? null, rungs, mp4Rung: mp4RungOf(rungs) };
+	const base = { id, title: typeof video?.title === 'string' ? video.title : null, access: r2?.access ?? null, rev: r2?.rev ?? null, rungs, mp4Rung: mp4RungOf(rungs) };
 	if (!video) return { ...base, state: 'missing', public: false, action: 'skip' };
 	if (video.isDeleted) return { ...base, state: 'deleted', public: false, action: 'skip' };
 	if (!r2 || r2.status !== 'ready' || !r2.result || !rungs.length) return { ...base, state: 'not-ready', public: false, action: 'skip' };

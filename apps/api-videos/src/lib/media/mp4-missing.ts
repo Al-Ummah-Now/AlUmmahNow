@@ -27,6 +27,7 @@ import {
 	type Mp4MissingCounts,
 	type Mp4MissingFailure,
 	type Mp4MissingRun,
+	shortVideoTitle,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
@@ -153,7 +154,7 @@ export async function recordMp4Outcome(
 	const other = outcome === 'done' ? 'failed' : 'done';
 	await env.global_settings.put(outcomeKey(claim.runId, outcome, ev.videoId), JSON.stringify({ at: now.toISOString() }), {
 		...json,
-		customMetadata: { at: now.toISOString(), ...(title ? { title: title.slice(0, 120) } : {}) },
+		customMetadata: { at: now.toISOString(), ...(title ? { title: shortVideoTitle(title, 120) } : {}) },
 	});
 	await env.global_settings.delete(outcomeKey(claim.runId, other, ev.videoId));
 	return true;

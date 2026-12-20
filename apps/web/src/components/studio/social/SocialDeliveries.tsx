@@ -39,13 +39,15 @@ export function SocialDeliveries({ channelId, locale, deliveries, onDeliveries }
         <ul className="divide-y divide-border">
           {deliveries.map((item) => {
             const failed = item.status === 'failed' || item.status === 'blocked';
+            // Only reasons a creator can act on have words; a site cap never does (api-videos shows those posts as waiting)
+            const reason = failed && item.error ? (d.reasons as Record<string, string | undefined>)[reasonKey(item.error)] : undefined;
             return (
               <li key={item.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-3" data-testid="social-delivery" data-status={item.status}>
                 {/* Phone: the title, details and status take the full row; the actions go underneath, so nothing is squeezed */}
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <NetworkMark network={item.network} className="h-8 w-8 shrink-0 text-xs" />
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 break-words text-start text-sm font-medium"><bdi>{item.entityTitle || item.entityId}</bdi></p>
+                    <p dir="auto" className="own-dir line-clamp-2 break-words text-start text-sm font-medium">{item.entityTitle || item.entityId}</p>
                     <p className="text-xs text-[var(--fanous-color-text-secondary)]">
                       <span>{s.networks[item.network]}</span>
                       <MetaSep lang={locale} en="·" spaced />
@@ -53,7 +55,7 @@ export function SocialDeliveries({ channelId, locale, deliveries, onDeliveries }
                       <MetaSep lang={locale} en="·" spaced />
                       <RelativeDate value={item.updatedAt} lang={locale} />
                     </p>
-                    {failed && item.error ? <p className="mt-1 text-xs text-[var(--fanous-color-error-text)]" data-testid="social-delivery-reason">{(d.reasons as Record<string, string>)[reasonKey(item.error)]}</p> : null}
+                    {reason ? <p className="mt-1 text-xs text-[var(--fanous-color-error-text)]" data-testid="social-delivery-reason">{reason}</p> : null}
                     {(() => {
                       const part = failed ? socialPartialProgress(item.error) : null;
                       return part ? <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" data-testid="social-delivery-partial">{fill(d.partial, part, locale)}</p> : null;

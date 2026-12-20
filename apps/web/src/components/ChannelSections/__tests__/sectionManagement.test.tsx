@@ -336,3 +336,16 @@ describe('helpers', () => {
     walk(EN_TRANSLATIONS.channelSections, AR_TRANSLATIONS.channelSections as never, 'channelSections');
   });
 });
+
+it('a long section title is saved whole; one over the cap is refused with a clear message, never cut', () => {
+  const onSubmit = renderForm();
+  const title = screen.getByTestId('section-title-input');
+  expect(title).not.toHaveAttribute('maxlength');
+  fireEvent.change(title, { target: { value: 'x'.repeat(1001) } });
+  submit();
+  expect(screen.getByText(/A title can have up to 1,000 characters/)).toBeInTheDocument();
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.change(title, { target: { value: 'x'.repeat(1000) } });
+  submit();
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ title: 'x'.repeat(1000) }));
+});

@@ -62,8 +62,8 @@ describe('parseShortQuery (the AUN-SHORTS-SUGGEST deep link)', () => {
     expect(parseShortQuery(q('framing=blur_fit&aspect=1:1'), 100).framing).toEqual({ mode: 'blur_fit', aspect: '1:1' });
   });
 
-  it('trims the title to the limit', () => {
-    expect(parseShortQuery(q(`title=${'a'.repeat(150)}`), 100).title).toHaveLength(100);
+  it('keeps a long title whole (the API refuses one over the cap, nothing is cut)', () => {
+    expect(parseShortQuery(q(`title=${'a'.repeat(1500)}`), 100).title).toHaveLength(1500);
   });
 });
 

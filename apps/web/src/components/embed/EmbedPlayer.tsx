@@ -395,17 +395,17 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
               data-has-playlist={playlist && videos.length > 1 ? '1' : undefined}
             >
               <div className="min-w-0 flex-1">
-                <a
+                <a dir="auto"
                   href={watchHref(0)}
                   target="_blank"
                   rel="noopener"
-                  className="pointer-events-auto block truncate text-base font-semibold hover:underline"
+                  className="own-dir pointer-events-auto block truncate text-base font-semibold hover:underline"
                   data-testid="embed-title"
                 >
                   {title}
                 </a>
                 {channelLabel(video, lang) && (
-                  <p className="truncate text-xs text-gray-300">{removeUnwantedChars(channelLabel(video, lang))}</p>
+                  <p dir="auto" className="own-dir truncate text-xs text-gray-300">{removeUnwantedChars(channelLabel(video, lang))}</p>
                 )}
               </div>
             </div>
@@ -465,7 +465,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
             >
               <div className="flex items-center justify-between gap-2 px-1 pb-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{removeUnwantedChars(playlist.title) || s.playlist}</p>
+                  <p dir="auto" className="own-dir truncate text-sm font-semibold">{removeUnwantedChars(playlist.title) || s.playlist}</p>
                   <p className="text-xs text-gray-400">{fill(s.playlistCount, { count: videos.length }, lang)}</p>
                 </div>
                 <button type="button" onClick={() => setListOpen(false)} className="rounded p-1 hover:bg-white/10" aria-label={s.close}>
@@ -492,7 +492,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={item.poster} alt="" className="h-9 w-16 shrink-0 rounded object-contain" loading="lazy" />
                       )}
-                      <span className="line-clamp-2 text-xs">{titleOf(item, lang)}</span>
+                      <span dir="auto" className="own-dir line-clamp-2 text-xs">{titleOf(item, lang)}</span>
                     </button>
                   </li>
                 ))}

@@ -7,6 +7,7 @@
  * - aun_upload_thumbnail takes a public HTTPS image link (2 MB at most) and uploads it.
  * Leaving visibility out follows the channel's upload defaults, with no prompt (AGT-D7).
  */
+import { VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { channelIdArg, idempotencyArg, localizedText } from './args';
@@ -23,7 +24,7 @@ async function actingChannelId(ctx: ToolContext, requested: string | undefined):
 }
 
 const metadata = {
-	title: z.string().min(1).max(100),
+	title: z.string().min(1).max(VIDEO_TITLE_MAX),
 	description: z.string().max(5000).optional(),
 	title_localized: localizedText,
 	description_localized: localizedText,
@@ -140,7 +141,7 @@ export const initiateBatchUpload = defineTool({
 		videos: z
 			.array(
 				z.object({
-					title: z.string().min(1).max(100),
+					title: z.string().min(1).max(VIDEO_TITLE_MAX),
 					description: z.string().max(5000).optional(),
 					file_size: z.number().int().positive(),
 					mime_type: z.string().min(3).max(100),

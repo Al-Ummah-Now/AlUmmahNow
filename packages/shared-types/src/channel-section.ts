@@ -6,6 +6,7 @@
  */
 
 import { SoftDelete, Moderation } from './common';
+import { CHANNEL_SECTION_TITLE_MAX } from './text-limits';
 
 // ============================================================================
 // Business Model - stored in R2
@@ -251,7 +252,7 @@ export function sectionLimitKey(section: { type: string; sort?: string; liveFilt
 // Validation constraints
 export const CHANNEL_SECTION_CONSTRAINTS = {
   MAX_SECTIONS_PER_CHANNEL: 12,
-  MAX_TITLE_LENGTH: 100,
+  MAX_TITLE_LENGTH: CHANNEL_SECTION_TITLE_MAX,
   MAX_VIDEO_IDS: 20,
   MAX_PLAYLIST_IDS: 10,
   MAX_CHANNEL_IDS: 20,

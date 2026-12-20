@@ -86,7 +86,7 @@ describe('applyBulkChanges: titles, descriptions, fields', () => {
 
 	it('refuses empty and too-long titles', () => {
 		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: '  ' } }), { ok: false, error: 'title_empty' });
-		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: 'x'.repeat(101) } }), { ok: false, error: 'title_too_long' });
+		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: 'x'.repeat(1001) } }), { ok: false, error: 'title_too_long' });
 	});
 
 	it('appends, prepends and replaces descriptions per language', () => {
@@ -158,12 +158,21 @@ describe('PATCH /api/videos/bulk', () => {
 			a: videoFixture({ id: 'a', title: 'a' }),
 			b: videoFixture({ id: 'b', title: 'b' }),
 		});
-		const body = (await (await patch(w, 'owner', { ids: ['a', 'b'], perVideo: { a: { title: { en: 'Lesson 1', ar: 'درس ١' } }, b: { title: { en: 'x'.repeat(101) } } } })).json()) as any;
+		const body = (await (await patch(w, 'owner', { ids: ['a', 'b'], perVideo: { a: { title: { en: 'Lesson 1', ar: 'درس ١' } }, b: { title: { en: 'x'.repeat(1001) } } } })).json()) as any;
 		const r = byId(body);
 		assert.equal(r.a.success, true);
 		assert.equal(r.b.code, 'title_too_long');
 		assert.deepEqual(w.videos.read('a').titleLocalized, { en: 'Lesson 1', ar: 'درس ١' });
 		assert.equal(w.videos.read('b').title, 'b');
+	});
+
+	it('takes a 150-character title in English and Arabic, whole', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'a' }) });
+		const title = { en: 'Lesson '.repeat(22).slice(0, 149) + '.', ar: 'الدرس '.repeat(25).slice(0, 149) + '.' };
+		assert.deepEqual([title.en.length, title.ar.length], [150, 150]);
+		const body = (await (await patch(w, 'owner', { ids: ['a'], perVideo: { a: { title } } })).json()) as any;
+		assert.equal(byId(body).a.success, true);
+		assert.deepEqual(w.videos.read('a').titleLocalized, title);
 	});
 
 	it('is safe to retry with the same operation id (an append happens once)', async () => {
@@ -257,6 +266,52 @@ describe('English and Arabic in one request', () => {
 		const res = (await (await patch(w, 'owner', { ids: ['a'], perVideo: { a: { title: { en: 'Fine', ar: '   ' } } } })).json()) as any;
 		assert.equal(res.results[0].code, 'title_empty');
 		assert.deepEqual(w.videos.read('a').titleLocalized, { en: 'Old', ar: 'قديم' });
+	});
+});
+
+describe('Swap English and Arabic (typed into the wrong field)', () => {
+	const send = (w: ReturnType<typeof world>, perVideo: Record<string, unknown>, operationId = 'op-swap-001') =>
+		patch(w, 'owner', { ids: Object.keys(perVideo), operationId, perVideo }).then((r) => r.json()) as Promise<any>;
+
+	it('moves both texts, or the only one, and one undo puts them back', async () => {
+		const both = { title: 'درس في الصبر', titleLocalized: { en: 'درس في الصبر', ar: 'On patience' }, description: 'وصف', descriptionLocalized: { en: 'وصف', ar: 'Text' } };
+		const w = world({
+			both: videoFixture({ id: 'both', ...both }),
+			one: videoFixture({ id: 'one', title: 'الصلاة' }),
+			arabic: videoFixture({ id: 'arabic', title: 'Prayer', titleLocalized: { ar: 'Prayer' } }),
+		});
+		const res = await send(w, {
+			both: { title: { en: 'On patience', ar: 'درس في الصبر' }, description: { en: 'Text', ar: 'وصف' }, swap: { title: true, description: true } },
+			one: { title: { en: '', ar: 'الصلاة' }, swap: { title: true } },
+			arabic: { title: { en: 'Prayer', ar: '' }, swap: { title: true } },
+		});
+		assert.deepEqual(res.summary, { total: 3, succeeded: 3, failed: 0 });
+		assert.equal(w.videos.read('both').title, 'On patience');
+		assert.deepEqual(w.videos.read('both').titleLocalized, { en: 'On patience', ar: 'درس في الصبر' });
+		assert.deepEqual(w.videos.read('both').descriptionLocalized, { en: 'Text', ar: 'وصف' });
+		// The other field is left empty; the title every list falls back to is never empty
+		assert.deepEqual(w.videos.read('one').titleLocalized, { ar: 'الصلاة' });
+		assert.equal(w.videos.read('one').title, 'الصلاة');
+		assert.deepEqual(w.videos.read('arabic').titleLocalized, { en: 'Prayer' });
+
+		await undo(w, 'owner', { operationId: 'op-swap-001', ids: ['both', 'one', 'arabic'] });
+		assert.deepEqual(w.videos.read('both').titleLocalized, both.titleLocalized);
+		assert.equal(w.videos.read('both').description, 'وصف');
+		assert.equal(w.videos.read('one').titleLocalized, undefined);
+		assert.deepEqual(w.videos.read('arabic').titleLocalized, { ar: 'Prayer' });
+	});
+
+	it('refuses texts that are not the two the video has now: nothing is lost', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'Fixed meanwhile', titleLocalized: { en: 'Fixed meanwhile', ar: 'الصلاة' } }) });
+		const res = await send(w, { a: { title: { en: '', ar: 'الصلاة' }, swap: { title: true } } });
+		assert.equal(res.results[0].code, 'text_changed');
+		assert.equal(w.videos.read('a').title, 'Fixed meanwhile');
+	});
+
+	it('an empty title is still refused without a swap', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'الصلاة' }) });
+		const res = await send(w, { a: { title: { en: '', ar: 'الصلاة' } } });
+		assert.equal(res.results[0].code, 'title_empty');
 	});
 });
 

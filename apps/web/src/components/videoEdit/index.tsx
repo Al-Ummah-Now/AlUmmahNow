@@ -17,7 +17,7 @@ import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { VideoObject } from '@/interfaces';
-import { fillTemplate, hasOnlyPlaceholderTitles, placeholderTitleSnapshot, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
+import { fillTemplate, hasOnlyPlaceholderTitles, languageFields, placeholderTitleSnapshot, apiErrorMessage, CHAPTER_TITLE_MAX, longerThan, TITLE_TOO_LONG, VIDEO_TITLE_TOO_LONG, type CaptionTitleStatus, type VideoCommentSettings as CommentSettings, type VideoCategory } from '@al-ummah/shared-types';
 import { updateVideo } from '@/lib/api/videos';
 import { getChannelForOwner } from '@/lib/api/channels';
 import { getChapters, updateChapters, type Chapter } from '@/lib/api/chapters';
@@ -129,9 +129,9 @@ export default function VideoEdit({
       : (loadedChannelDefaultDownloads ?? channelDefaultAllowDownloads ?? true);
 
   const [formData, setFormData] = useState<EditFormData>({
-    titleEn: video.titleLocalized?.en || video.title || '',
+    titleEn: languageFields(video.title, video.titleLocalized).en,
     titleAr: video.titleLocalized?.ar || '',
-    descriptionEn: video.descriptionLocalized?.en || video.description || '',
+    descriptionEn: languageFields(video.description, video.descriptionLocalized).en,
     descriptionAr: video.descriptionLocalized?.ar || '',
     tags: initialMetadata.tags,
     category: initialMetadata.category,
@@ -223,7 +223,7 @@ export default function VideoEdit({
     return () => { cancelled = true; };
   }, [video.id, aiCategoryOn]);
   const initialText = useMemo(
-    () => JSON.stringify(formText({ titleEn: video.titleLocalized?.en || video.title || '', titleAr: video.titleLocalized?.ar || '', descriptionEn: video.descriptionLocalized?.en || video.description || '', descriptionAr: video.descriptionLocalized?.ar || '', tags: initialMetadata.tags })),
+    () => JSON.stringify(formText({ titleEn: languageFields(video.title, video.titleLocalized).en, titleAr: video.titleLocalized?.ar || '', descriptionEn: languageFields(video.description, video.descriptionLocalized).en, descriptionAr: video.descriptionLocalized?.ar || '', tags: initialMetadata.tags })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [video.id],
   );
@@ -255,9 +255,9 @@ export default function VideoEdit({
   useEffect(() => {
     const original = getInitialEditMetadata(video);
     const hasChanges =
-      formData.titleEn !== (video.titleLocalized?.en || video.title || '') ||
+      formData.titleEn !== languageFields(video.title, video.titleLocalized).en ||
       formData.titleAr !== (video.titleLocalized?.ar || '') ||
-      formData.descriptionEn !== (video.descriptionLocalized?.en || video.description || '') ||
+      formData.descriptionEn !== languageFields(video.description, video.descriptionLocalized).en ||
       formData.descriptionAr !== (video.descriptionLocalized?.ar || '') ||
       formData.thumbnailUrl !== video.thumbnailUrl ||
       formData.isPublic !== (video.isPublic !== false) ||
@@ -386,7 +386,8 @@ export default function VideoEdit({
       } else {
         logger.error('[VideoEdit] Update failed', { videoId: video.id, error: result?.error });
         setError(
-          (result?.code === 'title_changed' ? suggestionText.changed
+          (result?.code === VIDEO_TITLE_TOO_LONG ? apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, lang)
+            : result?.code === 'title_changed' ? suggestionText.changed
             : result?.code === 'thumbnail_shape' ? t.video.thumbnailWrongShape
             : result?.code === 'thumbnail_unreadable' || result?.code === 'thumbnail_host' ? t.video.thumbnailUnreadable
             : t.video.updateFailed) ?? null
@@ -825,6 +826,10 @@ export default function VideoEdit({
                 videoId={video.id}
                 videoDuration={video.duration || 0}
                 onChaptersParsed={async (parsedChapters) => {
+                  if (parsedChapters.some((chapter) => longerThan(chapter.title, CHAPTER_TITLE_MAX))) {
+                    setError(apiErrorMessage(TITLE_TOO_LONG, 400, lang));
+                    return;
+                  }
                   try {
                     const result = await updateChapters(video.id, parsedChapters, 'imported');
                     if (result?.success) {

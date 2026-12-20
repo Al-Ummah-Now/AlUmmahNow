@@ -21,7 +21,7 @@ export type Translator = (text: string, from: TitleLanguage, to: TitleLanguage, 
 /** `feature_off`: the Translate button was switched off meanwhile; it disappears, with no message */
 export type TranslateFailureCode = 'fair_use_limit' | 'feature_off' | 'budget_spent' | 'failed';
 
-/** A refusal the pair explains to the creator (the daily limit with its reset time, budget spent). */
+/** Why a translation was not made. People only hear that it can't be done right now, never the site's limit or budget. */
 export class TranslateFailure extends Error {
   constructor(
     readonly code: TranslateFailureCode,

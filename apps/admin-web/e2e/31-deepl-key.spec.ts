@@ -128,11 +128,11 @@ test.describe('DeepL key (super admin)', () => {
 
     // The Translation card's DeepL line follows the key: a Free key has an allowance, never a price
     await page.goto('/captions-settings/translation');
-    // The pointer is still where Save was; resting on the count it would open its tooltip
+    // The count's closed tooltip (the exact number) is in the line too: read only what is shown
     await page.mouse.move(0, 0);
     const plan = page.getByTestId('translation-deepl-plan');
     await expect(plan).toHaveAttribute('data-plan', 'free');
-    await expect(plan).toHaveText('Key: DeepL API Free, 500K characters a month at no charge.');
+    await expect(plan).toHaveText('Key: DeepL API Free, 500K characters a month at no charge.', { useInnerText: true });
     await expect(page.getByTestId('translation-deepl-key')).toHaveCount(0);
     await page.getByTestId('translation-deepl-key-link').click();
     await expect(page).toHaveURL(/\/captions-settings\/deepl-key$/);
@@ -183,8 +183,10 @@ test.describe('DeepL key (super admin)', () => {
     await page.getByTestId('deepl-key-remove-confirm').click();
     await expect(page.getByTestId('deepl-key-feedback-ok')).toHaveText('Key removed.');
     await expect(page.getByTestId('deepl-key')).toHaveAttribute('data-state', 'unset');
-    await expect(page.getByTestId('deepl-no-key-link')).toBeVisible();
     expect((await keyState()).view?.set).toBe(false);
+    // The option is on the Translation tab
+    await page.goto('/captions-settings/translation');
+    await expect(page.getByTestId('deepl-no-key-link')).toBeVisible();
   });
 });
 

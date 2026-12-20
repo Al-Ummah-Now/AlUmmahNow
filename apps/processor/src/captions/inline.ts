@@ -44,14 +44,15 @@ import {
   isCaptionBudgetDailyShare,
   type CaptionBudgetSpec,
 } from '@al-ummah/shared-types';
-import { reserveBudget, settleBudget } from '../moderation/budget';
+import { reserveBudget, settleBudget, utcNextMonthStart } from '../moderation/budget';
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { loadQuranIndex } from '../quran/review-matcher';
 import { assertRealAiAllowed, chatText, tokenUsage, ProviderError, type Usage } from '../review/provider';
 import { DeeplError, flagDeeplFailure, translatorFor, withoutDeepl, type Translator, type TranslatorEnv } from './translator';
-import { translateAdminFieldsWithBudget } from './admin-fields';
-import { budgetSpentText, liveBudget } from './budget-settings';
+import { quranInText, translateAdminFieldsWithBudget } from './admin-fields';
+import { budgetSpentText, liveBudget, type LiveBudget } from './budget-settings';
+import { describeReset } from './budget-notice';
 import { checkGeneratedTitle, readTitleAnswer } from './title-answer';
 
 export const INLINE_FEATURE = 'inline_translate';
@@ -85,20 +86,35 @@ export function quotationReference(index: QuranIndex | null, inner: string): { r
   return { range: formatQuranRange(matches[0]!.range), label: quranAyahLabel(matches[0]!.range) };
 }
 
+const withoutBraces = (text: string) => braceSpans(text).reduceRight((rest, span) => `${rest.slice(0, span.start)} ${rest.slice(span.end)}`, text);
+
+/** When a spent budget comes back, in UTC and US Eastern (admin text only). */
+export const budgetResetText = (budget: Pick<LiveBudget, 'period'>, now: number): string =>
+  `Resets at ${describeReset(budget.period === 'month' ? Date.parse(`${utcNextMonthStart(now)}T00:00:00.000Z`) : (Math.floor(now / 86_400_000) + 1) * 86_400_000, true)}.`;
+
 /**
  * Translates items with Quran quotations masked. Returns the texts with each quotation put back as
  * written, followed by its reference when it is unique.
  */
 export async function translateItems(
   env: InlineTranslateEnv,
-  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context'>,
+  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context' | 'mode'>,
   usage: Usage[],
   logger: Logger,
   deps: { translator?: Translator; index?: QuranIndex | null; now?: number } = {},
 ): Promise<{ items: InternalTranslateResponse['items']; provider: string; model: string }> {
   const index = deps.index !== undefined ? deps.index : await loadQuranIndex(env.REVIEW_MEDIA, deps.now ?? Date.now()).catch(() => null);
+  // Bulk: nobody read these first, so Quran the creator did not put in {…} is refused, never translated
+  // Without the Quran index it cannot be told apart, so Arabic texts wait for a retry
+  if (req.mode === 'bulk' && !index && req.items.some((item) => /\p{Script=Arabic}/u.test(withoutBraces(item.text)))) throw new ProviderError('Quran index not available', true);
+  const refused = new Map(
+    (req.mode === 'bulk' ? req.items : []).flatMap((item) => {
+      const quran = quranInText(index, withoutBraces(item.text));
+      return quran ? [[item.id, quran.refs] as const] : [];
+    }),
+  );
   let n = 0;
-  const masked: Array<MaskedCue & { originals: Map<string, { inner: string; ref: { range: string; label: string } | null }> }> = req.items.map((item) => {
+  const masked: Array<MaskedCue & { originals: Map<string, { inner: string; ref: { range: string; label: string } | null }> }> = req.items.filter((item) => !refused.has(item.id)).map((item) => {
     const originals = new Map<string, { inner: string; ref: { range: string; label: string } | null }>();
     const quran: MaskedCue['quran'] = [];
     let text = '';
@@ -154,7 +170,7 @@ export async function translateItems(
   return {
     provider,
     model,
-    items: masked.map((m) => {
+    items: [...masked.map((m) => {
       let text = texts.get(m.id) ?? m.text;
       const quran: Array<{ range: string; label: string }> = [];
       for (const [token, o] of m.originals) {
@@ -163,14 +179,14 @@ export async function translateItems(
         if (o.ref) quran.push(o.ref);
       }
       return { id: m.id, text: text.trim(), ...(quran.length ? { quran } : {}) };
-    }),
+    }), ...[...refused].map(([id, quran]) => ({ id, text: '', refused: 'quran' as const, ...(quran.length ? { quran } : {}) }))],
   };
 }
 
 /** Reserves, runs and records one translation against the inline budget. */
 export async function translateWithBudget(
   env: InlineTranslateEnv,
-  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context' | 'dailyBudgetUsd' | 'budget'>,
+  req: Pick<InternalTranslateRequest, 'items' | 'from' | 'to' | 'provider' | 'context' | 'dailyBudgetUsd' | 'budget' | 'mode'>,
   logger: Logger,
   ctx: ExecutionContextLike | undefined,
   deps: { translator?: Translator; index?: QuranIndex | null; now?: number } = {},
@@ -186,7 +202,7 @@ export async function translateWithBudget(
       key: `inline-translate-budget:${day}`,
       source: 'queue',
       title: budget.period === 'month' ? "This month's translation budget is spent" : "Today's translation budget is spent",
-      message: `Title and description translation is refused: ${budgetSpentText(budget)}. Raise the monthly translation budget to allow more.`,
+      message: `Title and description translation is refused: ${budgetSpentText(budget)}. ${budgetResetText(budget, now)} Bulk translations wait and continue by themselves. Raise the monthly translation budget to allow more.`,
       extra: { dailyBudgetUsd: budget.dailyUsd, monthlyBudgetUsd: budget.monthlyUsd, dailyShare: budget.dailyShare },
     });
     throw new BudgetSpent('inline translation budget spent');
@@ -227,7 +243,7 @@ export function parseInternalTranslate(body: unknown): InternalTranslateRequest 
   if (b.provider !== 'workers-ai' && b.provider !== 'deepl') return null;
   if (typeof b.dailyBudgetUsd !== 'number' || b.dailyBudgetUsd < 0) return null;
   const budget = validBudget(b.budget);
-  if (b.mode !== undefined && b.mode !== 'admin_field' && b.mode !== 'title_suggestion') return null;
+  if (b.mode !== undefined && b.mode !== 'admin_field' && b.mode !== 'title_suggestion' && b.mode !== 'bulk') return null;
   if (b.mode === 'title_suggestion' && (b.items.length !== 2 || b.items[0]?.id !== 'ar' ||
     b.items[1]?.id !== 'en' || b.items[1].text !== '')) return null;
   // Staff-set fields: English ↔ Arabic on Workers AI only
@@ -428,7 +444,7 @@ function isPayload(p: unknown): p is MetadataTranslatePayload {
     typeof x.sourceHash === 'string' &&
     /^[a-f0-9]{64}$/.test(x.sourceHash) &&
     typeof x.title === 'string' &&
-    x.title.length <= 1000 &&
+    x.title.length <= INLINE_TRANSLATE_LIMITS.textChars &&
     (x.description === undefined || (typeof x.description === 'string' && x.description.length <= INLINE_TRANSLATE_LIMITS.textChars)) &&
     typeof x.dailyBudgetUsd === 'number'
   );

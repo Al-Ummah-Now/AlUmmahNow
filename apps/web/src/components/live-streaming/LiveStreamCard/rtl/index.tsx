@@ -246,8 +246,8 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
         {/* Content Section - RTL Layout */}
         <div className="p-3 md:p-4 space-y-2">
           {/* Stream Title - Right-aligned for RTL */}
-          <h3
-            className="text-sm md:text-base lg:text-lg font-semibold text-gray-900 dark:text-white line-clamp-2 leading-tight text-right"
+          <h3 dir="auto"
+            className="own-dir text-sm md:text-base lg:text-lg font-semibold text-gray-900 dark:text-white line-clamp-2 leading-tight text-right"
             title={stream.title}
           >
             {stream.title}

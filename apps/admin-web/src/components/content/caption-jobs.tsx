@@ -165,7 +165,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
   return (
     <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="caption-job-row" data-job-id={job.id} data-job-status={job.status}>
       <td {...stackTable.cell(t('captionJobs.colVideo'))} className={`${tdClass} text-sm min-w-0 md:max-w-xs`}>
-        {job.videoTitle && <span className="block font-medium text-fg [overflow-wrap:anywhere] line-clamp-2">{job.videoTitle}</span>}
+        {job.videoTitle && <span dir="auto" className="block font-medium text-fg [overflow-wrap:anywhere] line-clamp-2 text-start">{job.videoTitle}</span>}
         <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={`${linkClass} text-xs`} data-testid="caption-job-video">
           <span className="font-mono" dir="ltr">{id}</span>
         </Link>

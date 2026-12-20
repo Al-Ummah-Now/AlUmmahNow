@@ -7,6 +7,9 @@
  * - MessageType.SocialDelivery: one attempt at one post or webhook call. A network's "try later" is retried with
  *   backoff (or the delay the network asked for); the last attempt, or a failure that retrying can't fix, gives up:
  *   the creator sees the failure in Studio and the admin gets an Errors page item with Retry.
+ * - An X post that does not fit the month's cap waits, queued: the creator sees "Waiting" and never the cap
+ *   (owner rule 2026-12-20). The admin gets one Errors item a month; the hourly runXCapWake sends the waiting
+ *   posts on once the cap has room (a new month, or a raised cap).
  */
 import type { Logger } from '@al-ummah/logger';
 import {
@@ -70,6 +73,33 @@ async function api<T>(env: SocialQueueEnv, path: string, body: unknown): Promise
   });
   if (!res.ok) throw new ApiError(`api-videos ${path} answered ${res.status}`);
   return (await res.json()) as T;
+}
+
+export const X_CAP_WAKE_PATH = '/internal/social/x-cap/wake';
+const X_CAP_WAKE_NEEDS_ACTION_KEY = 'social-x-cap-wake';
+
+/**
+ * The hourly cron: X posts waiting for the month's cap are sent on once it has room (api-videos
+ * wakeXCapDeliveries, a page at a time; the next hour takes the rest). A failure flags the admin with a Retry;
+ * the next hour tries again anyway.
+ */
+export async function runXCapWake(env: SocialQueueEnv, ctx: ExecutionContextLike | undefined, logger: Pick<Logger, 'info' | 'error'>): Promise<void> {
+  try {
+    const out = await api<{ woken: number; waiting: number }>(env, '/x-cap/wake', {});
+    if (out.woken) logger.info('[Social] X posts waiting for the cap sent on', out);
+    resolveNeedsAction(env, ctx, X_CAP_WAKE_NEEDS_ACTION_KEY);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error('[Social] Waking X posts waiting for the cap failed', { reason });
+    reportNeedsAction('processor', env, ctx, {
+      key: X_CAP_WAKE_NEEDS_ACTION_KEY,
+      source: 'queue',
+      title: 'X posts waiting for the cap could not be sent on',
+      message: `The hourly check of X posts waiting for the monthly cap failed (${reason.slice(0, 200)}). It runs again next hour; Retry runs it now.`,
+      retry: { kind: 'service', service: 'api-videos', path: X_CAP_WAKE_PATH, body: {} },
+      retryLabel: 'Retry',
+    });
+  }
 }
 
 /** The message that announces an event to social (built by the fan-out and the community post handler). */
@@ -156,18 +186,19 @@ export async function processSocialMessages(messages: SocialQueueMessage[], env:
       message.ack();
       continue;
     }
-    if (result.outcome === 'blocked') {
-      // Paused by the admin, or the month's X budget is spent: the creator sees it; the cap is the admin's to raise
+    if (result.outcome === 'waiting' || result.outcome === 'blocked') {
+      // The month's X cap is spent: the post waits, queued (the creator sees "Waiting"); the cap is the admin's to raise
       if (result.flagAdmin && result.error === 'x_budget_reached') {
         reportNeedsAction('processor', env, ctx, {
           key: `social-x-cap:${spendMonth()}`,
           source: 'queue',
           title: "This month's X budget is spent",
-          message: 'Posts to X are paused until next month. Raise the monthly X cap on the Social page to post sooner.',
+          message: 'Posts to X wait, queued, until next month. Creators see only "Waiting". Raise the monthly X cap on the Social page to post sooner: the waiting posts go out within the hour (at once on save).',
           itemType: 'settings',
           itemUrl: '/social',
         });
       }
+      // Paused by the admin: the creator sees it in Studio and can try again
       message.ack();
       continue;
     }

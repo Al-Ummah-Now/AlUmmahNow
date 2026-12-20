@@ -6,6 +6,7 @@ import { parseLimitRefusal, type LimitRefusal } from '@/lib/studio/limits';
 import { loadRelated, readLastGoodShelf, RELATED_LIMIT, saveLastGoodShelf, toVideoInfo } from "@/lib/video/related";
 import { PlayerOptions } from "@/components/VideoPagePlayer/interface";
 import { playbackSourcesOf } from "@/lib/video/delivery";
+import type { BulkEditRequest } from "@/lib/bulk-edit/form";
 import {
   ApiResponse,
   PaginationResponse,
@@ -252,7 +253,7 @@ export async function bulkEditVideos(
     ids: string[];
     operationId?: string;
     changes: Record<string, unknown>;
-    perVideo?: Record<string, { title?: { en?: string; ar?: string } }>;
+    perVideo?: Record<string, { title?: { en?: string; ar?: string }; description?: { en?: string; ar?: string }; translation?: BulkEditRequest['translation']; swap?: BulkEditRequest['swap'] }>;
   },
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<BulkEditResponse | null> {

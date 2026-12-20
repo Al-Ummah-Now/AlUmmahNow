@@ -181,8 +181,8 @@ export function ListenMiniBar() {
                     }}
                     className="min-w-0 flex-1 text-start"
                   >
-                    <div className="text-sm font-medium text-[var(--fanous-color-text-primary)] truncate">{item.title}</div>
-                    <div className="text-xs text-[var(--fanous-color-text-secondary)] truncate">{item.channelName}</div>
+                    <div dir="auto" className="own-dir text-sm font-medium text-[var(--fanous-color-text-primary)] truncate">{item.title}</div>
+                    <div dir="auto" className="own-dir text-xs text-[var(--fanous-color-text-secondary)] truncate">{item.channelName}</div>
                   </button>
                   <button
                     type="button"
@@ -248,7 +248,7 @@ export function ListenMiniBar() {
             </div>
           )}
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-semibold text-[var(--fanous-color-text-primary)] truncate" data-testid="listen-track-title">
+            <div dir="auto" className="own-dir text-xs sm:text-sm font-semibold text-[var(--fanous-color-text-primary)] truncate" data-testid="listen-track-title">
               {current.title}
             </div>
             <div className="text-[11px] sm:text-xs text-[var(--fanous-color-text-secondary)] truncate">

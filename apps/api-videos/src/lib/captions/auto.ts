@@ -15,7 +15,7 @@
  */
 import { autoTranslateLanguages, captionDraftsPrefix, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type ExecutionContextLike, type VideoObject } from '@al-ummah/shared-types';
 import { logger } from '../logger';
-import { AUTO_CAPTIONS_REQUESTER, CaptionJobHttpError, readCaptionSettings, requestCaptionJob, requestTranslationJob, translatedLanguages, type CaptionJobsEnv } from './jobs';
+import { AUTO_CAPTIONS_REQUESTER, CaptionJobHttpError, readCaptionSettings, requestCaptionJob, requestTranslationJob, translatedLanguages, type CaptionJobsEnv, type CaptionSettings } from './jobs';
 
 type Ctx = ExecutionContextLike | undefined;
 type ListBucket = { list(options: { prefix: string; limit?: number }): Promise<{ objects: Array<{ key: string }> }> };
@@ -39,6 +39,10 @@ function flag(env: CaptionJobsEnv, ctx: Ctx, videoId: string, step: 'transcribe'
 	});
 }
 
+/** Auto-detect starts from the creator's language (or Arabic) and Whisper corrects it on the first chunk. */
+export const firstGuessLanguage = (video: Pick<VideoObject, 'language'>, settings: CaptionSettings): string =>
+	video.language && settings.translation.languages.some((l) => l.code === video.language) ? video.language : 'ar';
+
 const codeOf = (error: unknown) => (error instanceof CaptionJobHttpError ? error.code : error instanceof Error ? error.message : String(error));
 
 /**
@@ -58,9 +62,7 @@ export async function autoTranscribe(env: CaptionJobsEnv & { subtitles?: unknown
 		if (video.hasSubtitles || video.subtitles?.length) return 'skipped';
 		const drafts = await (env.subtitles as ListBucket | undefined)?.list({ prefix: captionDraftsPrefix(video.id), limit: 1 });
 		if (drafts?.objects.length) return 'skipped';
-		// Auto-detect starts from the creator's language (or Arabic) and Whisper corrects it on the first chunk
-		const offered = settings.translation.languages.map((l) => l.code);
-		const language = t.sourceLanguage !== 'auto' ? t.sourceLanguage : video.language && offered.includes(video.language) ? video.language : 'ar';
+		const language = t.sourceLanguage !== 'auto' ? t.sourceLanguage : firstGuessLanguage(video, settings);
 		const out = await requestCaptionJob(env, { video, userId: AUTO_CAPTIONS_REQUESTER, roles: null, language, replace: false, waive: true });
 		if ('job' in out) {
 			logger.info('[AutoCaptions] Transcription started', { videoId: video.id, jobId: out.job.id, language, detect: t.sourceLanguage === 'auto' });

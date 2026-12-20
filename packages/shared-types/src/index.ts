@@ -98,6 +98,8 @@ export * from './i18n-bulk-edit';
 export * from './i18n-studio';
 export * from './i18n-live';
 export * from './bulk-rename';
+export * from './video-title';
+export * from './text-limits';
 export * from './bulk-order';
 export * from './natural-title';
 export * from './i18n-community-guidelines';
@@ -242,6 +244,8 @@ export * from './qaf';
 export * from './title-suggestion';
 export * from './studio-attention';
 export * from './bulk-caption-titles';
+export * from './bulk-transcribe';
+export * from './bulk-translate';
 // Admin-replaceable platform credentials (Platform settings → Credentials): sealed in global-settings, read before the Secrets Store binding
 export * from './platform-credentials';
 // Analytics lake file format (wiki AUN-ANALYTICS-LAKE)

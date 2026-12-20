@@ -1,7 +1,8 @@
 import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
-import { hasOnlyPlaceholderTitles, loadRetention, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_STUCK_MS, RETENTION_PURGE_JOB_TARGET, retentionPurgeJobId, type RetentionBucket } from '@al-ummah/shared-types';
+import { BULK_TRANSLATE_JOB, runBulkTranslate, type BulkTranslateEnv } from '../translate/bulk-translate';
+import { hasOnlyPlaceholderTitles, VIDEO_TITLE_MAX, loadRetention, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_STUCK_MS, RETENTION_PURGE_JOB_TARGET, retentionPurgeJobId, type RetentionBucket } from '@al-ummah/shared-types';
 import { isAdminIndexComplete } from './adminListIndexes';
 /**
  * Admin actions on platform content, called by admin-api through
@@ -114,6 +115,7 @@ import {
 	type AdminEnv,
 	adminR2Detail,
 } from './directory';
+import { settleTitleReview } from '../videoTitle';
 import { resolveDisplayName, tierAllowsChannels, type NameFields } from '@al-ummah/shared-types';
 import { markPublished, type PublishableState } from '../published';
 import { runContainStep, type ContainEnv } from '../csam/contain';
@@ -326,7 +328,7 @@ export async function channelDetail(env: AdminServiceEnv, id: string): Promise<A
 
 const CHANNEL_NAME: UserTextField = { plain: 'name', map: 'nameLocalized', max: 100, required: true };
 const CHANNEL_DESCRIPTION: UserTextField = { plain: 'description', map: 'descriptionLocalized', max: 5000, required: false };
-const VIDEO_TITLE: UserTextField = { plain: 'title', map: 'titleLocalized', max: 200, required: true };
+const VIDEO_TITLE: UserTextField = { plain: 'title', map: 'titleLocalized', max: VIDEO_TITLE_MAX, required: true };
 const VIDEO_DESCRIPTION: UserTextField = { plain: 'description', map: 'descriptionLocalized', max: 10000, required: false };
 
 export interface ChannelEdit {
@@ -1896,7 +1898,9 @@ export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoE
 	await lease?.assert();
 	checkUserText(VIDEO_TITLE, { plain: edit.title, map: edit.titleLocalized });
 	checkUserText(VIDEO_DESCRIPTION, { plain: edit.description, map: edit.descriptionLocalized });
+	let before: Row | undefined;
 	const saved = await repo(env.videos).updateObject(id, (fresh) => {
+		before = { title: fresh.title, titleLocalized: fresh.titleLocalized };
 		if (placeholder) {
 			if (fresh.isDeleted || (fresh.channelId ?? null) !== placeholder.channelId) throw new AdminError(404, 'video_not_found');
 			const changed = placeholder.snapshot === undefined
@@ -1923,6 +1927,7 @@ export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoE
 		fresh.dateModified = now();
 	});
 	if (!saved) throw new AdminError(404, 'video_not_found');
+	settleTitleReview(env, undefined, id, before, saved);
 	await send(env, MessageType.VideoEdit, { videoId: id, userId: saved.userId, channelId: saved.channelId });
 	return saved;
 }
@@ -2993,6 +2998,8 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'channel.transfer': (env, job) => runTransfer(env as AdminServiceEnv, job),
 	'video.move': (env, job) => runMove(env as AdminServiceEnv, job),
 	[CAPTION_TITLE_JOB]: (env, job) => runBulkCaptionTitles(env as BulkCaptionTitleEnv, job),
+	'video.transcribe-missing': async (env, job) => (await import('../captions/bulk-transcribe')).runBulkTranscribe(env as never, job),
+	[BULK_TRANSLATE_JOB]: (env, job) => runBulkTranslate(env as BulkTranslateEnv, job),
 	'user.erase-media': (env, job) => runEraseMedia(env, job),
 	'video.purge': (env, job) => runVideoPurge(env as AdminServiceEnv, job),
 	'user.sync-holds': (env, job) => syncUserHolds(env as AdminServiceEnv, job),

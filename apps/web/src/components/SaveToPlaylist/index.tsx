@@ -11,6 +11,7 @@
  * on the server (hooks/usePlaylistPages.ts).
  */
 
+import { apiErrorMessage, playlistTextTooLong } from '@al-ummah/shared-types';
 import { playlistName } from '@/lib/playlists/playlist-names';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListPlus, Lock, Plus, Search, X } from 'lucide-react';
@@ -172,6 +173,11 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
       setMessage({ type: 'error', text: t.playlist.nameRequired });
       return;
     }
+    const tooLong = playlistTextTooLong({ titles: [title] });
+    if (tooLong) {
+      setMessage({ type: 'error', text: apiErrorMessage(tooLong, 400, isRTL ? 'ar' : 'en') });
+      return;
+    }
 
     setCreating(true);
     setMessage(null);
@@ -283,7 +289,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
                           disabled={pendingId !== null}
                           onChange={() => toggle(playlist)}
                         />
-                        <span className="flex-1 min-w-0 truncate text-sm text-gray-900 dark:text-white">
+                        <span dir="auto" className="own-dir flex-1 min-w-0 truncate text-sm text-gray-900 dark:text-white">
                           {playlistName(playlist, isRTL ? 'ar' : 'en')}
                         </span>
                         {playlist.isPublic === false && (
@@ -315,9 +321,9 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
                   id={`new-playlist-${videoId}`}
                   type="text"
                   value={newTitle}
+                  dir={newTitle ? 'auto' : undefined}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder={t.playlist.namePlaceholder}
-                  maxLength={150}
                   className="w-full px-3 py-2 text-sm border dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
                 />
                 <div className="flex items-center justify-between gap-2">

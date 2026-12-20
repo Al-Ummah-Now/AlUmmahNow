@@ -30,6 +30,8 @@ import {
 import { OPERATION_ID, readUndo, writeUndo, type BulkUndoRecord, type UndoKv } from "../../lib/bulkEditUndo";
 import { enforceCreatorTerms } from "../../middleware/upload-limits";
 import { AuthenticatedRoute, AppContext } from '../../base';
+import { settleTitleReview } from "../../lib/videoTitle";
+import { executionCtxOf } from "../../lib/channelComments";
 import { markPublished } from "../../lib/published";
 import { agentScopeRefusal, asksForPublic, isListedPublic } from "../../lib/agents/gate";
 
@@ -48,6 +50,7 @@ const MESSAGES = {
 	playlist_other_channel: "The playlist belongs to another channel",
 	playlist_full: "The playlist is full",
 	changed_since: "Changed since the edit; newer values kept",
+	text_changed: "The text changed since it was read",
 	nothing_to_undo: "Nothing to undo (expired or not edited)",
 	failed: "Update failed",
 } as const;
@@ -55,7 +58,11 @@ type FailureCode = keyof typeof MESSAGES;
 
 const tag = z.string().trim().min(1).max(MAX_TAG_LENGTH);
 const textEdit = z.object({ mode: z.enum(['append', 'prepend', 'replace']), text: z.string().max(5000) });
+const translated = z.object({ onlyEmpty: z.boolean() });
 const languageText = <T extends z.ZodTypeAny>(value: T) => z.object({ en: value.optional(), ar: value.optional() });
+
+/** The cap is judged per video (code `title_too_long` in its result), so one long title never refuses the others. */
+const videoTitleInput = z.string().max(10_000);
 
 const Changes = z.object({
 	isPublic: z.boolean().optional(),
@@ -171,7 +178,12 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 							videoIds: z.array(Str()).min(1).max(MAX_BULK_VIDEOS).optional(),
 							operationId: z.string().regex(OPERATION_ID).optional(),
 							changes: Changes.default({}),
-							perVideo: z.record(z.string(), z.object({ title: languageText(z.string().max(1000)).optional() })).optional(),
+							perVideo: z.record(z.string(), z.object({
+								title: languageText(videoTitleInput).optional(),
+								description: languageText(z.string().max(5000)).optional(),
+								translation: z.object({ title: languageText(translated).optional(), description: languageText(translated).optional() }).optional().describe("Which of the texts are reviewed translations from the other language: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"),
+								swap: z.object({ title: z.literal(true).optional(), description: z.literal(true).optional() }).optional().describe("The two texts change places (typed into the wrong language's field). Send both languages as they should be; one may be empty. Refused (text_changed) when they are no longer the video's own two texts"),
+							})).optional(),
 						}),
 					},
 				},
@@ -290,6 +302,7 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 				});
 				if (!video) return void results.set(videoId, fail(videoId, 'not_found'));
 				if (rejected || error) return void results.set(videoId, fail(videoId, (rejected ?? error) as FailureCode));
+				settleTitleReview(c.env, executionCtxOf(c), videoId, previous, video);
 				done.push({ videoId, video, record: record!, previous });
 				results.set(videoId, { videoId, success: true, changed: previous !== null });
 			} catch (err) {

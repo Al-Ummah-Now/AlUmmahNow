@@ -255,10 +255,8 @@ export function VideosList() {
               </div>
               <div className="min-w-0 flex-1">
                 <Link href={detailHref(v.id)} className={`${linkClass} block font-medium`} data-testid="video-link" data-row-primary title={titleOf(v)}>
-                  <span className={`clamp-fade-2 ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">
-                    {/* The block keeps the page's direction (a title in the other script lines up with the lines below); <bdi> isolates the title */}
-                    <bdi>{titleOf(v)}</bdi>
-                  </span>
+                  {/* The title's own direction: the fade (globals.css) follows it, so it covers the end of the text in either UI */}
+                  <span dir="auto" className={`clamp-fade-2 text-start ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">{titleOf(v)}</span>
                 </Link>
                 {/* The channel and views, while their columns are hidden (phone, or a narrow table beside the sidebar) */}
                 {/* The channel and the views on their own lines while their columns are hidden: no separator

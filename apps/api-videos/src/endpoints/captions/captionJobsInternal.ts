@@ -42,7 +42,7 @@ const Retry = z.object({ jobId: RecordId });
 const AutoRetry = z.object({ videoId: RecordId, step: z.enum(['transcribe', 'translate']), sourceLanguage: SubtitleLanguage.optional() });
 const Metadata = z.object({
 	videoId: RecordId, lang: SubtitleLanguage, sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
-	title: z.string().min(1).max(4000), description: z.string().max(20_000).nullish(),
+	title: z.string().min(1).max(20_000), description: z.string().max(20_000).nullish(),
 	provider: z.string().min(1).max(128).optional(), model: z.string().min(1).max(256).optional(),
 });
 const Audio = z.discriminatedUnion('ok', [

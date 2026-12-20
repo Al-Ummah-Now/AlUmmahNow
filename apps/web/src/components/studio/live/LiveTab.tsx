@@ -7,7 +7,7 @@ import { filterToggle } from '@/lib/studio/filter-state';
  * "New live stream" form. Creating a stream assigns its provider (Bunny or
  * self-hosted, D3) on the server; nothing here depends on which one.
  */
-import { dateTimeFormat } from '@al-ummah/shared-types';
+import { VIDEO_TITLE_TOO_LONG, apiErrorMessage, dateTimeFormat } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { useRouter } from 'next/navigation';
@@ -19,7 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/common/Switch';
 import { useLanguage } from '@/hooks/useLanguage';
-import { createStream, deleteStream, isLiveOff, listChannelStreams, liveErrorCode, type LiveStreamRow } from '@/lib/live/api';
+import { LiveApiError, createStream, deleteStream, isLiveOff, listChannelStreams, liveErrorCode, type LiveStreamRow } from '@/lib/live/api';
 import { useCreatorAccess } from '@/hooks/useCreatorAccess';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { logger } from '@/lib/logger-client';
@@ -117,6 +117,11 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
       // Live was switched off meanwhile: the page re-renders without it (not found)
       if (isLiveOff(error)) {
         router.refresh();
+        return;
+      }
+      if (error instanceof LiveApiError && error.code === VIDEO_TITLE_TOO_LONG) {
+        setFormError(apiErrorMessage(error.code, error.status, lang));
+        setCreating(false);
         return;
       }
       const code = liveErrorCode(error);
@@ -222,7 +227,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
           <h2 className="text-base font-semibold text-foreground">{text.newStream}</h2>
           <div className="grid gap-1">
             <label htmlFor={`${ids}-title`} className="text-sm font-medium text-foreground">{text.form.title}</label>
-            <Input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} dir="auto" required aria-invalid={!!formError && !title.trim()} data-testid="studio-live-title" />
+            <Input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" required aria-invalid={!!formError && !title.trim()} data-testid="studio-live-title" />
           </div>
           <div className="grid gap-1">
             <label htmlFor={`${ids}-description`} className="text-sm font-medium text-foreground">{text.form.description}</label>

@@ -10,13 +10,14 @@
 import { z } from './zod.ts';
 import type { CaptionCue } from './captions';
 import { SHORT_MAX_SECONDS } from './video-format.ts';
+import { VIDEO_TITLE_MAX } from './video-title.ts';
 
 /** Shortest Short a creator can cut, in seconds (inclusive). */
 export const SHORT_EXTRACT_MIN_SECONDS = 5;
 /** Longest Short a creator can cut, in seconds (inclusive): the Short rule's limit. */
 export const SHORT_EXTRACT_MAX_SECONDS = SHORT_MAX_SECONDS;
-/** Same as VIDEO_TITLE_MAX and VIDEO_DESCRIPTION_MAX (bulk-rename.ts): a Short is a normal video. */
-export const SHORT_EXTRACT_TITLE_MAX = 100;
+/** A Short is a normal video: the same title cap (video-title.ts) and description limit (bulk-rename.ts). */
+export const SHORT_EXTRACT_TITLE_MAX = VIDEO_TITLE_MAX;
 export const SHORT_EXTRACT_DESCRIPTION_MAX = 5000;
 /** Caption cues shorter than this after the cut are dropped (SE9): a flash of text nobody can read. */
 export const SHORT_CAPTION_MIN_CUE_MS = 200;

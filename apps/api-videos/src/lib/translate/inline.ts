@@ -13,6 +13,8 @@ import {
 	TRANSLATION_PROVIDERS,
 	MessageType,
 	guessTitleLanguage,
+	reportNeedsAction,
+	type ErrorReporterEnv,
 	type InlineTranslateField,
 	type InlineTranslateItem,
 	type InlineTranslateResultItem,
@@ -148,6 +150,18 @@ export async function giveBackFairUse(env: CaptionJobsEnv, userId: string, n: nu
 	await db(env).prepare('UPDATE inline_translation_usage SET items = MAX(0, items - ?) WHERE user_id = ? AND day = ?').bind(n, userId, utcDay(now)).run();
 }
 
+/** People only read "try again later": the limit and its reset go to the admin, one Errors page item for all. */
+function reportFairUseReached(env: CaptionJobsEnv, fairUse: FairUse): void {
+	reportNeedsAction('api-videos', env as ErrorReporterEnv, undefined, {
+		key: 'inline-translate-fair-use',
+		source: 'other',
+		title: 'Title translations: daily limit per person reached',
+		message: `Someone used all ${fairUse.limit} translations of the day; more from ${fairUse.resetsAt.slice(0, 16).replace('T', ' ')} UTC. A bulk translation waits and continues by itself. Raise the daily number in Captions & translation if it is too low.`,
+		itemUrl: '/captions-settings#caption-inline',
+		extra: { limit: fairUse.limit, resetsAt: fairUse.resetsAt },
+	});
+}
+
 // ---------------------------------------------------------------------------
 // Audit
 // ---------------------------------------------------------------------------
@@ -189,7 +203,7 @@ const TranslateAnswer = z.object({
 
 export async function callProcessor(
 	env: InlineTranslateEnv,
-	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; budget?: CaptionBudgetSpec; context?: { title?: string; channel?: string }; mode?: 'admin_field' | 'title_suggestion' },
+	body: { items: InlineTranslateItem[]; from: string; to: string; field: InlineTranslateField; provider: 'workers-ai' | 'deepl'; dailyBudgetUsd: number; budget?: CaptionBudgetSpec; context?: { title?: string; channel?: string }; mode?: 'admin_field' | 'title_suggestion' | 'bulk' },
 ): Promise<InternalTranslateResponse> {
 	if (!env.PROCESSOR) throw new TranslateHttpError(503, 'unavailable');
 	const res = await env.PROCESSOR.fetch('https://processor.internal/internal/translate', {
@@ -230,6 +244,8 @@ export interface InlineTranslateInput {
 	field: InlineTranslateField;
 	videoId?: string | null;
 	context?: { title?: string; channel?: string };
+	/** Many videos at once, read by nobody first: a text with Quran outside {…} comes back refused */
+	mode?: 'bulk';
 }
 
 export interface InlineTranslateResult {
@@ -262,7 +278,7 @@ export async function translateInline(env: InlineTranslateEnv, input: InlineTran
 	// Empty texts come back empty; the rest from the cache, then the model
 	const texts = input.items.filter((i) => i.text.trim());
 	const contextKey = JSON.stringify([input.context?.title ?? '', input.context?.channel ?? '']);
-	const keys = await Promise.all(texts.map((i) => cacheKey(input.from, input.to, provider, input.field, contextKey, i.text)));
+	const keys = await Promise.all(texts.map((i) => cacheKey(input.from, input.to, provider, input.mode ? `${input.mode}-${input.field}` : input.field, contextKey, i.text)));
 	const hits = await cached(keys);
 	const misses = texts.filter((_, n) => !hits[n]);
 	const results = new Map<string, InlineTranslateResultItem>();
@@ -276,6 +292,7 @@ export async function translateInline(env: InlineTranslateEnv, input: InlineTran
 	if (misses.length) {
 		if (!(await takeFairUse(env, input.userId, misses.length, settings.inline.dailyItems, now))) {
 			const fairUse = await readFairUse(env, input.userId, settings, now);
+			reportFairUseReached(env, fairUse);
 			throw new TranslateHttpError(429, 'fair_use_limit', { limit: fairUse.limit, used: fairUse.used, resetsAt: fairUse.resetsAt });
 		}
 		let answer: InternalTranslateResponse;
@@ -288,6 +305,7 @@ export async function translateInline(env: InlineTranslateEnv, input: InlineTran
 				provider,
 				...inlineBudgetOf(settings),
 				...(input.context ? { context: input.context } : {}),
+				...(input.mode ? { mode: input.mode } : {}),
 			});
 		} catch (error) {
 			await giveBackFairUse(env, input.userId, misses.length, now);
@@ -300,6 +318,7 @@ export async function translateInline(env: InlineTranslateEnv, input: InlineTran
 			misses.map(async (m) => {
 				const a = byId.get(m.id);
 				if (!a) return;
+				if (a.refused) return void results.set(m.id, { id: m.id, text: '', refused: a.refused, cached: false });
 				results.set(m.id, { id: m.id, text: a.text, ...(a.quran ? { quran: a.quran } : {}), cached: false });
 				await remember(keys[texts.indexOf(m)]!, { text: a.text, ...(a.quran ? { quran: a.quran } : {}) });
 			}),
@@ -398,12 +417,14 @@ export async function viewerTranslation(env: ViewerTranslationEnv, video: VideoO
 	const cache = edgeCache();
 	if (cache && (await cache.match(marker).catch(() => undefined))) return { translation: null, pending: true };
 	if (!env.queue) return none;
+	// Translated whole or not at all (only an import not yet reviewed is this long)
+	if (video.title.length > INLINE_TRANSLATE_LIMITS.textChars) return none;
 	const payload: MetadataTranslatePayload = {
 		videoId: video.id,
 		lang,
 		from,
 		sourceHash: hash,
-		title: video.title.slice(0, 1000),
+		title: video.title,
 		...(video.description?.trim() ? { description: video.description.slice(0, INLINE_TRANSLATE_LIMITS.textChars) } : {}),
 		...inlineBudgetOf(settings),
 		requestedAt: now.toISOString(),
@@ -427,7 +448,7 @@ export async function saveViewerTranslation(
 			`INSERT INTO metadata_translations (video_id, lang, source_hash, title, description, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (video_id, lang) DO UPDATE SET source_hash = excluded.source_hash, title = excluded.title, description = excluded.description, provider = excluded.provider, model = excluded.model, created_at = excluded.created_at`,
 		)
-		.bind(video.id, body.lang, body.sourceHash, body.title.slice(0, 1000), body.description?.slice(0, INLINE_TRANSLATE_LIMITS.textChars) ?? null, body.provider.slice(0, 40), body.model.slice(0, 120), now.toISOString())
+		.bind(video.id, body.lang, body.sourceHash, body.title, body.description?.slice(0, INLINE_TRANSLATE_LIMITS.textChars) ?? null, body.provider.slice(0, 40), body.model.slice(0, 120), now.toISOString())
 		.run();
 	await auditTranslation(
 		env,
