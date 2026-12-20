@@ -19,6 +19,9 @@ const ids = Array.from({ length: 12 }, (_, i) => `${E2E_ENTITY_PREFIX}cj-${hex}-
 const list = (values: string[]) => values.map((v) => `'${v}'`).join(', ');
 
 test.describe('captions jobs list', () => {
+  // One worker: beforeAll runs once per worker, and two sets of twelve would share the pages
+  test.describe.configure({ mode: 'serial' });
+
   test.beforeAll(async () => {
     test.skip(!LOCAL_STACK, 'Seeds the search database through the local stack');
     const ms = Date.now();
@@ -28,7 +31,8 @@ test.describe('captions jobs list', () => {
        VALUES ('profile', '${owner}', '${owner}', '${name}', 1, ${OWNERSHIP_ADMIN_COLS}, ${ms}, ${ms}, ${ms})`,
     );
     const rows = ids.map((id, i) => {
-      const at = new Date(ms - i * 1000).toISOString();
+      // A day ahead: newest first, so the twelve stay together on top whatever other specs add meanwhile
+      const at = new Date(ms + 86_400_000 - i * 1000).toISOString();
       return `('${id}', '${id}', '${id}-video', '${owner}', '${owner}', 'transcribe', 'ar', 'e2e', 'e2e', 'cancelled', '${at}', '${at}', '${at}', 'person', ${i % 2})`;
     });
     await stackSql(
