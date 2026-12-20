@@ -8,7 +8,7 @@
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { LOCAL_STACK, RUN_TAG } from './support/env';
-import { pickOption } from './support/ui';
+import { openTab, pickOption } from './support/ui';
 
 const STATUS_URL = process.env.STATUS_URL || 'http://localhost:3095';
 /** Unique per worker: the specs run fully parallel, so two workers never share a title */
@@ -50,12 +50,12 @@ test.describe('status page', () => {
     await page.goto('/status');
     await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible();
     await expect(page.getByTestId('status-public-link')).toHaveAttribute('href', 'http://localhost:3095');
-    await page.getByTestId('status-tab-checks').click();
+    await openTab(page, 'status', 'checks');
     // The admin lists every component; internal ones (staff tools, back ends) only here
     await expect(page.getByTestId('status-checks-internal').locator('[data-component="cms"]')).toHaveAttribute('data-public', 'false');
     await expect(page.getByTestId('status-checks-public').locator('[data-component="playback"]')).toHaveAttribute('data-public', 'true');
 
-    await page.getByTestId('status-tab-new').click();
+    await openTab(page, 'status', 'new');
     const form = page.getByTestId('status-new-form');
     await form.getByTestId('status-title-en').fill(TITLE_EN);
     await form.getByTestId('status-title-ar').fill(TITLE_AR);
@@ -65,7 +65,7 @@ test.describe('status page', () => {
     await form.getByTestId('status-component-playback').check();
     await form.getByTestId('status-new-submit').click();
     await expect(page.getByTestId('status-new-feedback')).toContainText('Incident posted');
-    await page.getByTestId('status-tab-incidents').click();
+    await openTab(page, 'status', 'incidents');
     const card = page.getByTestId('status-incident').filter({ hasText: TITLE_EN });
     await expect(card).toHaveAttribute('data-status', 'investigating');
 

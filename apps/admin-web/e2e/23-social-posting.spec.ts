@@ -7,7 +7,7 @@
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { LOCAL_STACK, VIDEOS_API_URL, storageStatePath } from './support/env';
-import { expectDirection, expectNoAxeViolations, setPreferences } from './support/ui';
+import { openTab, expectDirection, expectNoAxeViolations, setPreferences } from './support/ui';
 
 const BOT_TOKEN = '7000001:LocalStackFakeBotTokenForE2EOnly_abcdefgh';
 
@@ -49,7 +49,7 @@ test.describe('social posting', () => {
     await page.goto('/social');
     await expect(page.getByRole('heading', { level: 1, name: 'Social posting' })).toBeVisible();
     // Each part is a tab, and each tab has one Save, at its end
-    await page.getByTestId('social-tab-credentials').click();
+    await openTab(page, 'social', 'credentials');
     await page.waitForURL(/\/social\/credentials$/);
     await expect(page.getByTestId('social-x-callback')).toContainText('/api/social/oauth/x/callback');
 
@@ -61,7 +61,7 @@ test.describe('social posting', () => {
     // The token is never shown back
     await expect(bot.getByTestId('social-telegram-token')).toHaveValue('');
 
-    await page.getByTestId('social-tab-settings').click();
+    await openTab(page, 'social', 'settings');
     await page.waitForURL(/\/social$/);
     await page.getByTestId('social-network-x').check();
     await page.getByTestId('social-x-cap').fill('5');

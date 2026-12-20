@@ -14,6 +14,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { adminApi } from './support/api';
 import { LOCAL_STACK, RUN_TAG, STACK_CONTROL_URL } from './support/env';
+import { openTab } from './support/ui';
 
 const STATUS_URL = process.env.STATUS_URL || 'http://localhost:3095';
 const STAMP = `${RUN_TAG}-${Date.now().toString(36)}`.toLowerCase();
@@ -107,7 +108,7 @@ test.describe('status page subscriptions', () => {
     // The admin adds a webhook: the signing secret is shown once
     await page.goto('/status/subscriptions');
     await expect(page.getByTestId('status-subs-active')).toBeVisible();
-    await page.getByTestId('status-tab-webhooks').click();
+    await openTab(page, 'status', 'webhooks');
     const card = page.getByTestId('status-webhooks-card');
     await card.getByTestId('status-webhook-name').fill(HOOK_NAME);
     await card.getByTestId('status-webhook-url').fill(HOOK_URL);
