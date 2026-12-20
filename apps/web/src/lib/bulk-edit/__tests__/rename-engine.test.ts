@@ -8,6 +8,8 @@ import {
   charCount,
   formatRenameNumber as formatNumber,
   formatTokenDate,
+  inWrongField,
+  languageFields,
   previewRename,
   removeFileExtension,
   renamedTitles,
@@ -27,6 +29,53 @@ const files: RenameSubject[] = [
   { id: 'b', title: { en: 'clip-two', ar: 'درس' }, filename: 'Tafsir Al-Fatiha.part2.mov', date: '2026-03-02T10:00:00Z', channel: { en: 'Noor', ar: 'نور' } },
   { id: 'c', title: { en: 'clip-three' }, filename: 'noext', date: null, channel: { en: 'Noor', ar: 'نور' } },
 ];
+
+describe('swapping English and Arabic', () => {
+  const list: RenameSubject[] = [
+    { id: 'both', title: { en: 'درس في الصبر', ar: 'On patience' } },
+    { id: 'one', title: { en: 'الصلاة', ar: '' } },
+    { id: 'right', title: { en: 'Fasting', ar: 'الصيام' } },
+    { id: 'half', title: { en: 'Questions', ar: '' } },
+  ];
+
+  it('moves each text to the other field, emptied fields included, and marks the misplaced ones', () => {
+    const rows = previewRename(list, { rule: { kind: 'swap' }, languages: ['en', 'ar'], excluded: ['right', 'half'] });
+    expect(renamedTitles(rows)).toEqual({ both: { en: 'On patience', ar: 'درس في الصبر' }, one: { en: '', ar: 'الصلاة' } });
+    expect(rows.flatMap((r) => r.problems)).toEqual([]);
+    expect(rows.filter((r) => r.wrongField).map((r) => `${r.id}-${r.language}`)).toEqual(['both-en', 'one-en', 'both-ar']);
+  });
+
+  it('never writes half of a swap, even for a text over the limit', () => {
+    const long = 'ا'.repeat(VIDEO_TITLE_MAX + 5);
+    expect(renamedTitles(previewRename([{ id: 'x', title: { en: long, ar: 'Short' } }], { rule: { kind: 'swap' }, languages: ['en', 'ar'] }))).toEqual({ x: { en: 'Short', ar: long } });
+  });
+
+  it.each([
+    ['Arabic alone in English', { en: 'درس في الصبر' }, true],
+    ['English alone in Arabic', { ar: 'On patience' }, true],
+    ['both the wrong way round', { en: 'الصلاة', ar: 'Prayer' }, true],
+    ['Arabic with a link', { en: 'شاهد المزيد https://example.com/a-long-english-path' }, true],
+    ['both right', { en: 'Prayer', ar: 'الصلاة' }, false],
+    ['both English', { en: 'Prayer', ar: 'Prayer' }, false],
+    ['both Arabic', { en: 'الصلاة', ar: 'الصلاة' }, false],
+    ['mixed scripts', { en: 'Tafsir سورة البقرة' }, false],
+    ['a transliterated word', { en: 'Surah الفاتحة explained' }, false],
+    ['digits only', { en: '2026 - 12' }, false],
+    ['nothing', {}, false],
+  ])('%s', (_name, title, wrong) => expect(inWrongField(title)).toBe(wrong));
+
+  it('stays fast on a long text without spaces', () => {
+    const started = performance.now();
+    inWrongField({ en: '!'.repeat(200_000) });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('reads the base text as English unless it only repeats the Arabic', () => {
+    expect(languageFields('Prayer', undefined)).toEqual({ en: 'Prayer', ar: '' });
+    expect(languageFields('الصلاة', { ar: 'الصلاة' })).toEqual({ en: '', ar: 'الصلاة' });
+    expect(languageFields('Old', { en: 'New', ar: 'جديد' })).toEqual({ en: 'New', ar: 'جديد' });
+  });
+});
 
 describe('tokens', () => {
   it('fills {n} {filename} {title} {channel} per language, never mixing languages', () => {

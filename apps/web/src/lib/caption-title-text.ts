@@ -12,9 +12,7 @@ export function captionTitleText(locale: string) {
     suggested: 'العنوان المقترح',
     failure: 'تعذّر حفظ العنوان. أعد المحاولة.',
     failed: 'تعذّر اقتراح عنوان. أعد المحاولة.',
-    limit: 'بلغت الحد اليومي لاقتراح العناوين.',
-    budget: 'نفدت ميزانية اقتراح العناوين اليوم. يمكنك إدخال عنوان يدويًا.',
-    paused: 'اقتراح العناوين متوقف حاليًا. يمكنك إدخال عنوان يدويًا.',
+    unavailable: 'لا يتوفر اقتراح عنوان الآن. يمكنك إدخال عنوان يدويًا.',
     changed: 'تغيّر عنوان المرئي. حدّث الصفحة لرؤية العنوان الحالي.',
     ar: 'العنوان بالعربية',
     en: 'العنوان بالإنجليزية',
@@ -29,9 +27,7 @@ export function captionTitleText(locale: string) {
     suggested: 'Suggested title',
     failure: 'Could not save the title. Try again.',
     failed: 'Could not suggest a title. Try again.',
-    limit: 'You’ve reached the daily limit for title suggestions.',
-    budget: 'Today’s title suggestion budget has been used. You can enter a title manually.',
-    paused: 'Title suggestions are currently paused. You can enter a title manually.',
+    unavailable: 'A title suggestion isn’t available right now. You can enter a title manually.',
     changed: 'The video title changed. Refresh to see the current title.',
     ar: 'Arabic title',
     en: 'English title',
@@ -48,10 +44,11 @@ export function captionTitleErrorText(locale: string, error: string, status: num
     case 'invalid_excerpt':
       return apiErrorMessage(error, status, language);
     case 'title_changed': return copy.changed;
-    case 'budget_spent': return copy.budget;
+    // The site's limits and budgets are the admin's business: people only hear that it isn't available
+    case 'budget_spent':
+    case 'daily_limit':
     case 'translation_paused':
-    case 'feature_off': return copy.paused;
-    case 'daily_limit': return copy.limit;
+    case 'feature_off': return copy.unavailable;
     default:
       return status >= 400 && status < 500 && status !== 408
         ? apiErrorMessage(error, status, language)
