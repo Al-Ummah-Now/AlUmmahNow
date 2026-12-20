@@ -2,6 +2,8 @@
 
 import { bulkCaptionTitleText } from '@/lib/bulk-caption-title-text';
 import { BulkCaptionTitleDialog } from './BulkCaptionTitleDialog';
+import { bulkTranscribeText } from '@/lib/bulk-transcribe-text';
+import { BulkTranscribeDialog } from './BulkTranscribeDialog';
 import { captionTitleText } from '@/lib/caption-title-text';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';
 import { useVideoCategories } from '@/hooks/useVideoCategories';
@@ -16,7 +18,7 @@ import dynamic from 'next/dynamic';
 import VideoThumbnail from '@/components/VideoThumbnail';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, MoreVertical, Play, UploadCloud } from 'lucide-react';
+import { AlertTriangle, AudioLines, MoreVertical, Play, UploadCloud } from 'lucide-react';
 import type { View } from 'react-big-calendar';
 import { BULK_CAPTION_TITLE_LIMIT, hasOnlyPlaceholderTitles, type CreatorReviewView, type StudioReprocessOutcome, type StudioVideoStatus, dateTimeFormat, numberFormat, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { BulkEditPanel, type BulkPanelVideo } from '@/components/bulkEdit/BulkEditPanel';
@@ -91,6 +93,8 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const [pendingDelete, setPendingDelete] = useState<Pending>(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [captionTitleIds, setCaptionTitleIds] = useState<string[] | null>(null);
+  /** `?transcribe=1`: opened from a video's Subtitles section */
+  const [transcribeOpen, setTranscribeOpen] = useState(() => searchParams.get('transcribe') === '1');
   const [bulkDialog, setBulkDialog] = useState<'playlist' | 'schedule' | null>(null);
   // Hidden when off: bulk scheduling only while features.bulkSchedule is on for this channel
   const { features } = useFeatures(channelId);
@@ -367,6 +371,13 @@ export function VideosTab({ locale, channelId, role }: Props) {
   const numberFmt = numberFormat(locale);
 
   const canBulkEdit = can(role, 'video.edit');
+  // Hidden when off: transcription follows the owner's plan and the captions switch
+  const canTranscribe = canBulkEdit && features.captionsTranscribe === true;
+  const closeTranscribe = () => {
+    setTranscribeOpen(false);
+    // The link's parameter goes too, or a reload would open it again
+    if (searchParams.get('transcribe')) update({});
+  };
   const canBulkDelete = can(role, 'video.delete');
   const canBulkPlaylists = can(role, 'playlist.manage');
 
@@ -389,6 +400,17 @@ export function VideosTab({ locale, channelId, role }: Props) {
         canSeeTrash={canBulkDelete}
         canFilterTitleSuggestion={canBulkEdit && !showingCalendar}
       />
+
+      {canTranscribe && !showingDeleted && (
+        <div className="mb-4">
+          <Button variant="outline" className="h-auto min-h-11 whitespace-normal text-start" onClick={() => setTranscribeOpen(true)} data-testid="studio-transcribe-missing">
+            <AudioLines aria-hidden />
+            {bulkTranscribeText(locale).action}
+          </Button>
+          <BulkTranscribeDialog key={channelId} locale={locale} channelId={channelId} open={transcribeOpen} onClose={closeTranscribe}
+            onFeatureOff={() => { closeTranscribe(); void refreshFeatures(channelId); }} />
+        </div>
+      )}
 
       {showingDeleted ? (
         <DeletedVideos locale={locale} channelId={channelId} onChanged={() => void load()} />

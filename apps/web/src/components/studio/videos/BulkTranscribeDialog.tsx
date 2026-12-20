@@ -1,0 +1,357 @@
+'use client';
+
+/**
+ * "Transcribe videos without captions" (AUN-CAPTIONS §5.1): what a run would take from the channel
+ * owner's caption minutes and which videos don't fit, then one queued run and its progress, with
+ * Retry for what failed. Opens on the run at work, when there is one.
+ */
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import {
+  BULK_TRANSCRIBE_AUTO,
+  BULK_TRANSCRIBE_LIMIT,
+  BULK_TRANSCRIBE_STATES,
+  BULK_TRANSCRIBE_STATUS_PAGE,
+  CAPTIONS_AR,
+  CAPTIONS_EN,
+  FEATURE_OFF_CODE,
+  dateTimeFormat,
+  fillTemplate,
+  formatDurationWords,
+  planBulkTranscribe,
+  type BulkTranscribeCandidate,
+  type BulkTranscribeRequest,
+  type BulkTranscribeRun,
+  type BulkTranscribeState,
+  type CaptionMinutesUsage,
+  type TemplateParams,
+} from '@al-ummah/shared-types';
+import Link from '@/components/common/AppLink';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { BulkTranscribeError, bulkTranscribe } from '@/lib/api/bulk-transcribe';
+import { SUPPORTED_LANGUAGES } from '@/lib/api/subtitles-types';
+import { bulkTranscribeText } from '@/lib/bulk-transcribe-text';
+import { reportError } from '@/lib/errors/reporter';
+import { studioVideoTitle } from '@/lib/studio/videos';
+
+const PAGE = BULK_TRANSCRIBE_STATUS_PAGE;
+const POLL_MS = 10_000;
+/** Problems and skips stand out from what is going well */
+const PROBLEM: ReadonlySet<BulkTranscribeState> = new Set(['failed', 'no_minutes']);
+const PENDING: readonly BulkTranscribeState[] = ['waiting', 'queued', 'waiting_budget', 'running'];
+
+interface Preview {
+  usage: CaptionMinutesUsage;
+  items: BulkTranscribeCandidate[];
+  notReady: number;
+  indexComplete: boolean;
+  /** The run's limit was reached before the channel's last video */
+  more: boolean;
+}
+
+interface Props {
+  locale: string;
+  channelId: string;
+  open: boolean;
+  onClose: () => void;
+  /** 404 feature_off: switched off meanwhile */
+  onFeatureOff: () => void;
+}
+
+function Pager({ from, count, total, onMove, busy, locale }: { from: number; count: number; total: number; onMove: (offset: number) => void; busy?: boolean; locale: string }) {
+  const text = bulkTranscribeText(locale);
+  if (total <= PAGE) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <Button variant="outline" disabled={busy || from === 0} onClick={() => onMove(Math.max(0, from - PAGE))}>{text.previous}</Button>
+      <span>{fillTemplate(locale, text.page, { from: from + 1, to: from + count, total })}</span>
+      <Button variant="outline" disabled={busy || from + count >= total} onClick={() => onMove(from + PAGE)}>{text.next}</Button>
+    </div>
+  );
+}
+
+export function BulkTranscribeDialog({ locale, channelId, open, onClose, onFeatureOff }: Props) {
+  const text = bulkTranscribeText(locale);
+  const fill = (template: string, values: TemplateParams) => fillTemplate(locale, template, values);
+  const failures = (locale === 'ar' ? CAPTIONS_AR : CAPTIONS_EN).jobs.failed;
+  const languageId = useId();
+  const [view, setView] = useState<'loading' | 'preview' | 'run'>('loading');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [checked, setChecked] = useState(0);
+  const [run, setRun] = useState<BulkTranscribeRun | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [skippedFrom, setSkippedFrom] = useState(0);
+  const [language, setLanguage] = useState<string>(BULK_TRANSCRIBE_AUTO);
+  const [existing, setExisting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  /** One id per preview, so confirming twice (or again after a lost answer) is one run */
+  const operation = useRef('');
+  /** The load in progress: a newer one, or closing, makes an older one's answer moot */
+  const generation = useRef(0);
+  const onFeatureOffRef = useRef(onFeatureOff);
+  onFeatureOffRef.current = onFeatureOff;
+
+  const refused = useCallback((cause: unknown, message: string, step: string) => {
+    const code = cause instanceof BulkTranscribeError ? cause.message : 'request_failed';
+    const status = cause instanceof BulkTranscribeError ? cause.status : 0;
+    if (code === FEATURE_OFF_CODE) {
+      onFeatureOffRef.current();
+      return;
+    }
+    setError(status === 403 ? text.noAccess : message);
+    if (status === 0 || status >= 500) reportError(cause, { shown: true, status, extra: { channelId, step } });
+  }, [channelId, text]);
+
+  const loadPreview = useCallback(async (mine: number) => {
+    setView('preview');
+    setPreview(null);
+    setChecked(0);
+    setError('');
+    setExisting(false);
+    setSkippedFrom(0);
+    operation.current = crypto.randomUUID();
+    const items: BulkTranscribeCandidate[] = [];
+    let seen = 0;
+    let notReady = 0;
+    let indexComplete = true;
+    let cursor: string | undefined;
+    try {
+      for (;;) {
+        const { preview: page } = await bulkTranscribe({ action: 'preview', channelId, ...(cursor ? { cursor } : {}) });
+        if (mine !== generation.current || !page) return;
+        items.push(...page.items);
+        notReady += page.notReady;
+        seen += page.checked;
+        indexComplete &&= page.indexComplete;
+        setChecked(seen);
+        const full = items.length >= BULK_TRANSCRIBE_LIMIT;
+        if (full || !page.nextCursor) {
+          setPreview({ usage: page.usage, items: items.slice(0, BULK_TRANSCRIBE_LIMIT), notReady, indexComplete, more: items.length > BULK_TRANSCRIBE_LIMIT || (full && !!page.nextCursor) });
+          return;
+        }
+        cursor = page.nextCursor;
+      }
+    } catch (cause) {
+      if (mine === generation.current) refused(cause, text.loadFailed, 'preview');
+    }
+  }, [channelId, refused, text]);
+
+  const load = useCallback(async () => {
+    const mine = ++generation.current;
+    setView('loading');
+    setError('');
+    setOffset(0);
+    try {
+      const { run: latest } = await bulkTranscribe({ action: 'status', channelId });
+      if (mine !== generation.current) return;
+      setRun(latest ?? null);
+      if (latest?.active) setView('run');
+      else await loadPreview(mine);
+    } catch (cause) {
+      if (mine === generation.current) refused(cause, text.loadFailed, 'status');
+    }
+  }, [channelId, loadPreview, refused, text]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load();
+    return () => { generation.current += 1; };
+  }, [open, load]);
+
+  const runId = run?.id;
+  const following = open && view === 'run' && !!run?.active;
+  const refresh = useCallback(async (from: number) => {
+    const mine = generation.current;
+    const { run: next } = await bulkTranscribe({ action: 'status', channelId, jobId: runId, offset: from });
+    if (mine !== generation.current || !next) return;
+    setRun(next);
+    setOffset(from);
+    setError('');
+  }, [channelId, runId]);
+
+  useEffect(() => {
+    if (!following) return;
+    const timer = setInterval(() => {
+      refresh(offset).catch((cause: unknown) => refused(cause, text.statusFailed, 'poll'));
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [following, offset, refresh, refused, text]);
+
+  const move = async (from: number) => {
+    setBusy(true);
+    try {
+      await refresh(from);
+    } catch (cause) {
+      refused(cause, text.statusFailed, 'page');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const follow = async (request: Extract<BulkTranscribeRequest, { action: 'start' | 'retry' }>) => {
+    setBusy(true);
+    setError('');
+    const mine = generation.current;
+    try {
+      const out = await bulkTranscribe(request);
+      if (mine !== generation.current || !out.run) return;
+      setRun(out.run);
+      setOffset(0);
+      setExisting(request.action === 'start' && !!out.existing);
+      setView('run');
+    } catch (cause) {
+      if (mine === generation.current) refused(cause, text.startFailed, request.action);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const languageName = (code: string) => {
+    const known = SUPPORTED_LANGUAGES.find((l) => l.code === code);
+    return known ? (locale === 'ar' ? known.nameAr : known.name) : code;
+  };
+  const day = (iso: string, options: Intl.DateTimeFormatOptions) => dateTimeFormat(locale, options).format(new Date(iso));
+
+  const plan = preview ? planBulkTranscribe(preview.items, preview.usage) : null;
+  const shownRun = view === 'run' ? run : null;
+  const pending = shownRun ? PENDING.reduce((n, state) => n + shownRun.counts[state], 0) : 0;
+  const finished = shownRun ? shownRun.total - pending : 0;
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-2xl flex-col gap-4 overflow-hidden p-4 sm:p-6" dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="studio-transcribe-dialog">
+        <div className="shrink-0 space-y-2">
+          <DialogTitle className="pe-12 text-start leading-snug">{shownRun ? text.runTitle : text.action}</DialogTitle>
+          <DialogDescription className="text-start">{shownRun ? (shownRun.active ? text.runActive : text.runDone) : text.description}</DialogDescription>
+        </div>
+        {error && <p role="alert" className="shrink-0 text-sm text-[var(--fanous-color-error-text)]">{error}</p>}
+
+        {shownRun ? (
+          <>
+            <div className="min-h-0 space-y-4 overflow-y-auto">
+              {existing && <p role="status" className="text-sm">{text.existing}</p>}
+              <div className="space-y-2">
+                <p role="status" className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm" data-testid="studio-transcribe-progress">
+                  <span className="font-semibold">{fill(text.progress, { done: finished, total: shownRun.total })}</span>
+                  <span className="text-muted-foreground">{fill(text.started, { date: day(shownRun.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })}</span>
+                </p>
+                <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted-foreground/25">
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${shownRun.total ? (finished / shownRun.total) * 100 : 0}%` }} />
+                </div>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm" data-testid="studio-transcribe-counts">
+                  {BULK_TRANSCRIBE_STATES.filter((state) => state !== 'waiting' && (shownRun.counts[state] || (state === 'queued' && shownRun.counts.waiting))).map((state) => (
+                    <li key={state} data-state={state} className={PROBLEM.has(state) ? 'text-[var(--fanous-color-error-text)]' : 'text-foreground'}>
+                      {text.states[state]}: {fill('{count}', { count: shownRun.counts[state] + (state === 'queued' ? shownRun.counts.waiting : 0) })}
+                    </li>
+                  ))}
+                </ul>
+                {shownRun.counts.waiting_budget > 0 && <p className="text-sm text-muted-foreground">{text.waitingBudget}</p>}
+              </div>
+              <ul aria-label={text.videosList} className="divide-y divide-border rounded-md border border-border">
+                {shownRun.items.map((item) => (
+                  <li key={item.videoId} data-testid="studio-transcribe-item" data-state={item.state} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                    <div className="min-w-0 flex-1 basis-56">
+                      <p dir="auto" className="text-start font-medium [overflow-wrap:anywhere]">{item.title === null ? text.untitled : studioVideoTitle({ title: item.title, titleLocalized: item.titleLocalized }, locale)}</p>
+                      <p className={PROBLEM.has(item.state) ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}>
+                        {item.state === 'failed' && item.error ? failures[item.error] : text.states[item.state]}
+                        {item.language && item.state !== 'failed' ? ` (${languageName(item.language)})` : ''}
+                      </p>
+                    </div>
+                    {item.state === 'ready' && item.title !== null && (
+                      <Link href={`/${locale}/studio/${encodeURIComponent(channelId)}/content/videos/${encodeURIComponent(item.videoId)}/edit`} className="inline-flex min-h-11 items-center text-sm font-medium text-brand-ink underline-offset-4 hover:underline">{text.review}</Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <Pager locale={locale} from={offset} count={shownRun.items.length} total={shownRun.total} onMove={(from) => void move(from)} busy={busy} />
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {!shownRun.active && <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void loadPreview(++generation.current)} data-testid="studio-transcribe-again">{text.again}</Button>}
+              {!['queued', 'running', 'retrying'].includes(shownRun.status) && shownRun.retryable > 0 && (
+                <Button className="min-h-11" disabled={busy} onClick={() => void follow({ action: 'retry', channelId, jobId: shownRun.id })} data-testid="studio-transcribe-retry">{fill(text.retry, { count: shownRun.retryable })}</Button>
+              )}
+              <Button variant="outline" className="min-h-11" onClick={onClose}>{text.close}</Button>
+            </div>
+          </>
+        ) : preview && plan ? (
+          <>
+            <div className="min-h-0 space-y-4 overflow-y-auto" data-testid="studio-transcribe-preview">
+              {preview.items.length === 0 ? (
+                <p className="text-sm">{preview.notReady ? text.noneReady : text.none}</p>
+              ) : (
+                <>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 [&_dd]:text-lg [&_dd]:font-semibold [&_dt]:text-xs [&_dt]:text-muted-foreground">
+                    <div data-testid="studio-transcribe-count"><dt>{text.videos}</dt><dd>{fill('{count}', { count: preview.items.length })}</dd></div>
+                    <div><dt>{text.length}</dt><dd>{formatDurationWords(locale, preview.items.reduce((n, item) => n + item.durationSeconds, 0))}</dd></div>
+                    <div data-testid="studio-transcribe-needed"><dt>{text.needed}</dt><dd>{fill('{count}', { count: plan.totalMinutes })}</dd></div>
+                    <div data-testid="studio-transcribe-left">
+                      <dt>{text.left}</dt>
+                      <dd>{preview.usage.unlimited ? text.unlimited : fill('{count}', { count: Math.max(0, preview.usage.remaining ?? 0) })}</dd>
+                      {!preview.usage.unlimited && <dd className="!text-xs !font-normal text-muted-foreground">{fill(text.resets, { date: day(preview.usage.resetsAt, { day: 'numeric', month: 'short', timeZone: 'UTC' }) })}</dd>}
+                    </div>
+                  </dl>
+                  {!preview.usage.unlimited && (
+                    <p className="text-sm font-medium" data-testid="studio-transcribe-fit">
+                      {!plan.fit.length ? text.noneFit : plan.skipped.length ? fill(text.someFit, { count: plan.fit.length, minutes: plan.minutes }) : fill(text.allFit, { count: plan.fit.length })}
+                    </p>
+                  )}
+                  {plan.skipped.length > 0 && (
+                    <section className="space-y-2" data-testid="studio-transcribe-skipped">
+                      <h3 className="text-sm font-semibold">{fill(text.skippedTitle, { count: plan.skipped.length })}</h3>
+                      <ul className="divide-y divide-border rounded-md border border-border">
+                        {plan.skipped.slice(skippedFrom, skippedFrom + PAGE).map((item) => (
+                          <li key={item.videoId} className="flex items-start justify-between gap-4 px-3 py-2 text-sm">
+                            <span dir="auto" className="min-w-0 text-start [overflow-wrap:anywhere]">{studioVideoTitle(item, locale)}</span>
+                            <span className="shrink-0 text-muted-foreground">{fill(text.minutes, { count: item.minutes })}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <Pager locale={locale} from={skippedFrom} count={Math.min(PAGE, plan.skipped.length - skippedFrom)} total={plan.skipped.length} onMove={setSkippedFrom} />
+                    </section>
+                  )}
+                  {plan.fit.length > 0 && (
+                    <div className="space-y-1">
+                      <label htmlFor={languageId} className="block text-sm font-medium">{text.language}</label>
+                      <select id={languageId} value={language} onChange={(event) => setLanguage(event.target.value)} data-testid="studio-transcribe-language" className="min-h-11 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground sm:w-auto">
+                        <option value={BULK_TRANSCRIBE_AUTO}>{text.auto}</option>
+                        {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{languageName(l.code)}</option>)}
+                      </select>
+                      <p className="text-xs text-muted-foreground">{text.languageHint}</p>
+                    </div>
+                  )}
+                </>
+              )}
+              {(preview.notReady > 0 || !preview.indexComplete || preview.more) && (
+                <div className="space-y-1 text-sm text-muted-foreground">
+                  {preview.notReady > 0 && <p>{fill(text.notReady, { count: preview.notReady })}</p>}
+                  {preview.more && <p>{fill(text.more, { count: BULK_TRANSCRIBE_LIMIT })}</p>}
+                  {!preview.indexComplete && <p>{text.incomplete}</p>}
+                </div>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {run && <Button variant="outline" className="min-h-11 sm:me-auto" disabled={busy} onClick={() => setView('run')} data-testid="studio-transcribe-last">{text.lastRun}</Button>}
+              <Button variant="outline" className="min-h-11" onClick={onClose}>{plan.fit.length ? text.cancel : text.close}</Button>
+              {plan.fit.length > 0 && (
+                <Button className="min-h-11" disabled={busy} data-testid="studio-transcribe-confirm"
+                  onClick={() => void follow({ action: 'start', channelId, operationId: operation.current, language, videoIds: preview.items.map((item) => item.videoId) })}>
+                  {busy && <Loader2 className="animate-spin" aria-hidden />}
+                  {fill(text.confirm, { count: plan.fit.length })}
+                </Button>
+              )}
+            </div>
+          </>
+        ) : error ? (
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" className="min-h-11" onClick={onClose}>{text.close}</Button>
+            <Button className="min-h-11" onClick={() => void load()}>{text.retryLoad}</Button>
+          </div>
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" aria-hidden />{checked ? fill(text.checking, { count: checked }) : text.startChecking}</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

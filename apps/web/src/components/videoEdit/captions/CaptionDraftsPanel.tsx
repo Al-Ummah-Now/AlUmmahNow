@@ -17,6 +17,8 @@ import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { refreshFeatures, useFeatures } from '@/hooks/useFeatures';
+import Link from '@/components/common/AppLink';
+import { bulkTranscribeText } from '@/lib/bulk-transcribe-text';
 import { reportError } from '@/lib/errors/reporter';
 import { SUPPORTED_LANGUAGES } from '@/lib/api/subtitles-types';
 import {
@@ -213,6 +215,11 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
           reload={load}
           onFeatureOff={featureOff}
         />
+      )}
+      {transcribeMinutes && channelId && (
+        <Link href={`/${lang}/studio/${encodeURIComponent(channelId)}/content/videos?transcribe=1`} data-testid="caption-transcribe-missing" className="inline-flex min-h-11 items-center text-sm font-medium text-brand-ink underline-offset-4 hover:underline">
+          {bulkTranscribeText(lang).action}
+        </Link>
       )}
       {/* Translations whose source draft is gone; the others show in their source draft's row */}
       {minutes && <TranslationJobs videoId={videoId} lang={lang} jobs={jobs.filter((j) => !(drafts ?? []).some((d) => d.language === j.sourceLanguage))} t={tc} label={label} confirm={confirm} reload={load} />}

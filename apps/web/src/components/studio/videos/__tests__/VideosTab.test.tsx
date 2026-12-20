@@ -55,6 +55,10 @@ jest.mock('../BulkDialogs', () => ({
   BulkScheduleDialog: ({ open, onDone }: { open: boolean; onDone: (result: unknown) => void }) =>
     open ? <button onClick={() => onDone({ entitlement: 'studio.bulkSchedule', limit: null, current: null })}>refused</button> : null,
 }));
+jest.mock('../BulkTranscribeDialog', () => ({
+  BulkTranscribeDialog: ({ open, onClose, onFeatureOff }: { open: boolean; onClose: () => void; onFeatureOff: () => void }) =>
+    open ? <div data-testid="transcribe-dialog"><button onClick={onClose}>close</button><button onClick={onFeatureOff}>off</button></div> : null,
+}));
 jest.mock('@/components/calendar/ViewSwitcher', () => ({ ViewSwitcher: () => <div data-testid="view-switcher" /> }));
 jest.mock('@/components/calendar/CalendarControls', () => ({ CalendarControls: () => null }));
 jest.mock('@/components/calendar/utils/dateFormatters', () => ({ navigateNext: jest.fn(), navigatePrevious: jest.fn() }));
@@ -75,7 +79,7 @@ async function openSheet() {
   return screen.findByTestId('studio-videos-filter-sheet');
 }
 
-function renderTab(role: 'owner' | 'editor' = 'owner') {
+function renderTab(role: 'owner' | 'editor' | 'moderator' = 'owner') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}><VideosTab locale="en" channelId="c1" role={role} /></QueryClientProvider>);
 }
@@ -103,6 +107,32 @@ describe('VideosTab', () => {
     await waitFor(() => expect(within(sheet).getByTestId('studio-sheet-status-published')).toHaveTextContent('Published (2)'));
     expect(within(sheet).getByTestId('studio-sheet-status-drafts')).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByTestId('studio-sheet-status-all')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('transcribing videos without captions shows while transcription is on, to roles that edit videos', async () => {
+    const { unmount } = renderTab();
+    await screen.findAllByTestId('studio-video-row');
+    expect(screen.queryByTestId('studio-transcribe-missing')).toBeNull();
+    unmount();
+    mockFeatures = { captionsTranscribe: true };
+    const moderator = renderTab('moderator');
+    await screen.findAllByTestId('studio-video-row');
+    expect(screen.queryByTestId('studio-transcribe-missing')).toBeNull();
+    moderator.unmount();
+    renderTab('editor');
+    fireEvent.click(await screen.findByTestId('studio-transcribe-missing'));
+    fireEvent.click(within(screen.getByTestId('transcribe-dialog')).getByText('off'));
+    expect(screen.queryByTestId('transcribe-dialog')).toBeNull();
+    expect(mockRefreshFeatures).toHaveBeenCalledWith('c1');
+  });
+
+  it('the link from a video’s Subtitles section opens it, and closing drops the parameter', async () => {
+    search = 'status=published&transcribe=1';
+    mockFeatures = { captionsTranscribe: true };
+    renderTab();
+    fireEvent.click(within(await screen.findByTestId('transcribe-dialog')).getByText('close'));
+    expect(screen.queryByTestId('transcribe-dialog')).toBeNull();
+    expect(replace).toHaveBeenCalledWith('/en/studio/c1/content/videos?status=published', { scroll: false });
   });
 
   it('the search box shows a short placeholder that never clips, and keeps the full name', async () => {

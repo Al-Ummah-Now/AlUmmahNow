@@ -50,6 +50,16 @@ const channels = {
       tip: 'The version of the design that the channel pages show now.',
       body: 'Every publish makes a new version. The live one is marked; the others are kept for the owner.',
     },
+    transcribe: {
+      label: 'Transcribe videos without captions',
+      tip: 'Starts a transcription for every video of the channel that has no captions, no draft and none in progress.',
+      body: 'Check first: it shows how many videos there are, the caption minutes they take and which ones don’t fit in what the owner has left. The minutes come from the owner’s tier and grants. Each video gets a draft that the channel checks and publishes. Retry starts the failed videos again.',
+    },
+    'transcribe-state': {
+      label: 'Transcription state',
+      tip: 'Where this video’s transcription is now.',
+      body: 'Waiting for budget means the platform’s captions budget for today is spent: it starts on its own tomorrow. A failed one gives its minutes back.',
+    },
     edit: {
       label: 'Channel details',
       tip: 'Change the channel’s name and description, in English and Arabic.',
