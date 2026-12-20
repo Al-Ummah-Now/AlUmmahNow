@@ -5,7 +5,7 @@
  */
 'use client';
 
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
 import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import React, { useEffect, useState } from 'react';
@@ -89,7 +89,7 @@ export function BulkEditDialog({ open, count, onOpenChange, onApply, onEdit, sel
       <DialogContent dir={isRTL ? 'rtl' : 'ltr'} data-testid="bulk-edit-dialog">
         <form onSubmit={submit} noValidate>
           <DialogHeader>
-            <DialogTitle>{b.title.replace('{count}', formatNumber(lang === 'ar' ? 'ar' : 'en-US', count))}</DialogTitle>
+            <DialogTitle>{fillTemplate(lang === 'ar' ? 'ar' : 'en-US', b.title, { count })}</DialogTitle>
             <DialogDescription>{b.description}</DialogDescription>
           </DialogHeader>
 

@@ -39,6 +39,7 @@ describe('page and topic capture', () => {
   });
 
   it('fills placeholders', () => {
-    expect(fill('At least {min}, at most {max} ({x})', { min: 10, max: 5000 })).toBe('At least 10, at most 5000 ({x})');
+    expect(fill('At least {min}, at most {max} ({x})', { min: 10, max: 5000 })).toBe('At least 10, at most 5,000 ({x})');
+    expect(fill('{min, plural, one {حرف واحد} two {حرفان} few {# أحرف} many {# حرفًا} other {# حرف}}', { min: 100 }, 'ar')).toBe('١٠٠ حرف');
   });
 });

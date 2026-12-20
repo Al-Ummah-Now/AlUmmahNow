@@ -11,7 +11,7 @@
  * Transcribe off or its minutes not readable).
  */
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { isCaptionJobActive, formatNumber } from '@al-ummah/shared-types';
+import { isCaptionJobActive, fillTemplate } from '@al-ummah/shared-types';
 import { AlertTriangle, AudioLines, BookOpen, FilePenLine, Languages, Loader2, UploadCloud } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -353,13 +353,13 @@ export default function CaptionDraftsPanel({ videoId, videoUrl, posterUrl, onPub
                   {needsReview > 0 && (
                     <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-                      {needsReview === 1 ? tc.translate.oneLineNeedsReview : tc.translate.linesNeedReview.replace('{count}', formatNumber(lang, needsReview))}
+                      {needsReview === 1 ? tc.translate.oneLineNeedsReview : fillTemplate(lang, tc.translate.linesNeedReview, { count: needsReview })}
                     </p>
                   )}
                   {d.pendingQuran > 0 && (
                     <p className="inline-flex items-center gap-1 text-xs font-medium text-brand-ink">
                       <BookOpen className="h-3.5 w-3.5" aria-hidden />
-                      {tc.quranPending.replace('{count}', formatNumber(lang, d.pendingQuran))}
+                      {fillTemplate(lang, tc.quranPending, { count: d.pendingQuran })}
                     </p>
                   )}
                 </div>

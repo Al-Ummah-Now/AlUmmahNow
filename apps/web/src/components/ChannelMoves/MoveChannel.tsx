@@ -8,7 +8,7 @@
  */
 import { PageSave } from '@/components/common/PageSave';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
-import { formatDate, formatNumber, stripBidiControls } from '@al-ummah/shared-types';
+import { fillTemplate, formatDate, stripBidiControls } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import NotFoundPage from '@/components/NotFoundPage';
 import { Autocomplete, type AutocompleteOption } from '@/components/ui/Autocomplete';
@@ -236,7 +236,7 @@ function MoveForm({ channelId, handle, locale, onSent, onNotYours }: { channelId
           <li>{m.happens.everything}</li>
           <li>{m.happens.access}</li>
           <li>{m.happens.live}</li>
-          <li>{m.happens.once.replace('{days}', formatNumber(lang, COOLDOWN_DAYS))}</li>
+          <li>{fillTemplate(lang, m.happens.once, { days: COOLDOWN_DAYS })}</li>
         </ul>
       </div>
 

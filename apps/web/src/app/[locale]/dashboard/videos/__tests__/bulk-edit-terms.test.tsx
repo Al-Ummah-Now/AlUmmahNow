@@ -45,7 +45,7 @@ it('keeps what the other channel’s request changed, and edits only the refused
   mockBulk.mockImplementation(async ([id]: string[]) => (id === 'b' ? refused('b') : done('a')));
   await apply();
   expect(modal()).toBeInTheDocument();
-  expect(screen.getByText(mockEn.bulkEdit.done.replace('{count}', '1'))).toBeInTheDocument();
+  expect(screen.getByText('1 video updated')).toBeInTheDocument();
   expect(screen.queryByTestId('dashboard-error')).toBeNull();
   fireEvent.click(screen.getByTestId('creator-terms-cancel'));
   await waitFor(() => expect(modal()).toBeNull());

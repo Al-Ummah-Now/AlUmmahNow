@@ -199,7 +199,7 @@ formatRelativeTimeArabic(scheduledTime);
 ### ARIA Labels (Arabic)
 
 ```tsx
-aria-label="بث مباشر: {title} بواسطة {channel.name}، ١٢٣٤ مشاهد"
+aria-label="بث مباشر: {title} بواسطة {channel.name}، ١٢٣٤ مشاهدًا"
 ```
 
 ### Direction and Language

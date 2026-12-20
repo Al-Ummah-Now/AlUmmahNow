@@ -9,7 +9,7 @@ import {
   CHANNEL_MEMBER_ROLES,
   type ChannelMemberRole,
   type ChannelRole,
-  formatNumber,
+  fillTemplate,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
@@ -315,7 +315,7 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
                     </div>
                   </div>
                   <p className="mt-3 text-sm text-[var(--fanous-color-text-secondary)] dark:text-[var(--fanous-color-text-muted)]">{tr.roleHelp[newRole]}</p>
-                  {team && <p className="mt-1 text-xs text-[var(--fanous-color-text-muted)]">{tr.limit.replace('{count}', formatNumber(locale, team.maxMembers))}</p>}
+                  {team && <p className="mt-1 text-xs text-[var(--fanous-color-text-muted)]">{fillTemplate(locale, tr.limit, { count: team.maxMembers })}</p>}
                   <PageSave className="mt-4">
                     <button type="submit" disabled={!handle.trim() || busy === 'invite'} aria-busy={busy === 'invite'}
                       className={`${BUTTON} bg-brand text-on-brand hover:bg-brand-hover`} data-testid="team-add-submit">
