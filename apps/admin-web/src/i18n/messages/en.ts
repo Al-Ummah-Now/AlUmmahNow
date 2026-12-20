@@ -1701,6 +1701,7 @@ const en = {
       channelPurge: 'Channel delete',
       channelTransfer: 'Channel transfer',
       replaceCaptionTitles: 'Replace titles with suggestions',
+      translateMetadata: 'Translate titles and descriptions',
       videoMove: 'Video move',
       videoPurge: 'Video delete',
       userSyncHolds: 'User ban cascade',

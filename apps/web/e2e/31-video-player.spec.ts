@@ -369,9 +369,9 @@ test.describe('player chapters', () => {
       }));
   }
 
-  for (const [locale, show, middle] of [
-    ['en', 'Show Chapters', 'E2E Middle'],
-    ['ar', 'إظهار الفصول', 'المنتصف'],
+  for (const [locale, show, middle, three] of [
+    ['en', 'Show Chapters', 'E2E Middle', '3'],
+    ['ar', 'إظهار الفصول', 'المنتصف', '٣'],
   ] as const) {
     test(`PLAYER-020 chapter list and progress-bar markers seek to a chapter (${locale})`, async ({ page, browserName }, testInfo) => {
       skipWithoutCodec(browserName, testInfo);
@@ -383,7 +383,7 @@ test.describe('player chapters', () => {
       await expect(page.locator('.video-js .vjs-progress-holder .vjs-fanous-chapter-mark')).toHaveCount(2);
 
       const toggle = page.locator('button[aria-controls="video-chapter-list"]');
-      await expect(toggle).toHaveAccessibleName(`${show} 3`);
+      await expect(toggle).toHaveAccessibleName(`${show} ${three}`);
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       const list = page.getByRole('navigation', { name: locale === 'en' ? 'Chapter List' : 'قائمة الفصول', exact: true });

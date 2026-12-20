@@ -8,13 +8,18 @@ import {
   charCount,
   formatRenameNumber as formatNumber,
   formatTokenDate,
+  inWrongField,
+  languageFields,
   previewRename,
+  removeFileExtension,
   renamedTitles,
+  renameSubjectSummary,
   tidyEmptyTokens,
   renameSummary,
   replaceText,
   staggeredTimes,
   stripExtension,
+  TITLE_FILE_EXTENSIONS,
   VIDEO_TITLE_MAX,
   type RenameSubject,
 } from '@al-ummah/shared-types';
@@ -24,6 +29,53 @@ const files: RenameSubject[] = [
   { id: 'b', title: { en: 'clip-two', ar: 'درس' }, filename: 'Tafsir Al-Fatiha.part2.mov', date: '2026-03-02T10:00:00Z', channel: { en: 'Noor', ar: 'نور' } },
   { id: 'c', title: { en: 'clip-three' }, filename: 'noext', date: null, channel: { en: 'Noor', ar: 'نور' } },
 ];
+
+describe('swapping English and Arabic', () => {
+  const list: RenameSubject[] = [
+    { id: 'both', title: { en: 'درس في الصبر', ar: 'On patience' } },
+    { id: 'one', title: { en: 'الصلاة', ar: '' } },
+    { id: 'right', title: { en: 'Fasting', ar: 'الصيام' } },
+    { id: 'half', title: { en: 'Questions', ar: '' } },
+  ];
+
+  it('moves each text to the other field, emptied fields included, and marks the misplaced ones', () => {
+    const rows = previewRename(list, { rule: { kind: 'swap' }, languages: ['en', 'ar'], excluded: ['right', 'half'] });
+    expect(renamedTitles(rows)).toEqual({ both: { en: 'On patience', ar: 'درس في الصبر' }, one: { en: '', ar: 'الصلاة' } });
+    expect(rows.flatMap((r) => r.problems)).toEqual([]);
+    expect(rows.filter((r) => r.wrongField).map((r) => `${r.id}-${r.language}`)).toEqual(['both-en', 'one-en', 'both-ar']);
+  });
+
+  it('never writes half of a swap, even for a text over the limit', () => {
+    const long = 'ا'.repeat(VIDEO_TITLE_MAX + 5);
+    expect(renamedTitles(previewRename([{ id: 'x', title: { en: long, ar: 'Short' } }], { rule: { kind: 'swap' }, languages: ['en', 'ar'] }))).toEqual({ x: { en: 'Short', ar: long } });
+  });
+
+  it.each([
+    ['Arabic alone in English', { en: 'درس في الصبر' }, true],
+    ['English alone in Arabic', { ar: 'On patience' }, true],
+    ['both the wrong way round', { en: 'الصلاة', ar: 'Prayer' }, true],
+    ['Arabic with a link', { en: 'شاهد المزيد https://example.com/a-long-english-path' }, true],
+    ['both right', { en: 'Prayer', ar: 'الصلاة' }, false],
+    ['both English', { en: 'Prayer', ar: 'Prayer' }, false],
+    ['both Arabic', { en: 'الصلاة', ar: 'الصلاة' }, false],
+    ['mixed scripts', { en: 'Tafsir سورة البقرة' }, false],
+    ['a transliterated word', { en: 'Surah الفاتحة explained' }, false],
+    ['digits only', { en: '2026 - 12' }, false],
+    ['nothing', {}, false],
+  ])('%s', (_name, title, wrong) => expect(inWrongField(title)).toBe(wrong));
+
+  it('stays fast on a long text without spaces', () => {
+    const started = performance.now();
+    inWrongField({ en: '!'.repeat(200_000) });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('reads the base text as English unless it only repeats the Arabic', () => {
+    expect(languageFields('Prayer', undefined)).toEqual({ en: 'Prayer', ar: '' });
+    expect(languageFields('الصلاة', { ar: 'الصلاة' })).toEqual({ en: '', ar: 'الصلاة' });
+    expect(languageFields('Old', { en: 'New', ar: 'جديد' })).toEqual({ en: 'New', ar: 'جديد' });
+  });
+});
 
 describe('tokens', () => {
   it('fills {n} {filename} {title} {channel} per language, never mixing languages', () => {
@@ -262,5 +314,118 @@ describe('empty source values', () => {
     // Plain objects: a Next server action refuses null-prototype ones
     expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
     expect(Object.getPrototypeOf(out['constructor'])).toBe(Object.prototype);
+  });
+});
+
+describe('remove file extension', () => {
+  it('removes every known video and audio extension, case-insensitively', () => {
+    const expected = [
+      'mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', '3gp',
+      'mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'wma',
+    ];
+    for (const ext of expected) {
+      expect(TITLE_FILE_EXTENSIONS).toContain(ext);
+      expect(removeFileExtension(`Lesson 3.${ext}`)).toBe('Lesson 3');
+      expect(removeFileExtension(`Lesson 3.${ext.toUpperCase()}`)).toBe('Lesson 3');
+      expect(removeFileExtension(`درس ٣.${ext}`)).toBe('درس ٣');
+    }
+    expect(removeFileExtension('Lesson 3.MkV')).toBe('Lesson 3');
+  });
+
+  it('strips optional spaces around the extension and repeated known extensions', () => {
+    expect(removeFileExtension('Lesson 3.mp4   ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4  ')).toBe('Lesson 3');
+    expect(removeFileExtension('درس ٣ .mkv ')).toBe('درس ٣');
+    expect(removeFileExtension('Lesson 3.mp4.mp4')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3.mkv.MP4 ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3 .mp4 .mkv ')).toBe('Lesson 3');
+    expect(removeFileExtension('Lesson 3.final.mp4')).toBe('Lesson 3.final');
+    expect(removeFileExtension('Vol. 2.mp4')).toBe('Vol. 2');
+    expect(removeFileExtension('1.5.mkv')).toBe('1.5');
+    expect(removeFileExtension('ج. ١.MP4')).toBe('ج. ١');
+  });
+
+  it('never touches dots inside text, unknown suffixes, or extension-only strings', () => {
+    const untouched = [
+      'Vol. 2',
+      '1.5',
+      'ج. ١',
+      'Dr. Ahmad',
+      'Lesson 3.',
+      'Lesson 3.xyz',
+      'Lesson 3.txt',
+      'Lesson 3.mp4.xyz',
+      'Lesson 3.mp4 (HD)',
+      'Lesson 3 mp4',
+      'Lesson 3.mp40',
+      '.mp4',
+      '  .mp4  ',
+      '.mp4.mp4',
+      '',
+      'الْفِقْهُ  ',
+    ];
+    for (const title of untouched) {
+      expect(removeFileExtension(title)).toBe(title);
+    }
+  });
+
+  it('runs per language independently in previewRename, counts changes, skips empty titles, and flags duplicates', () => {
+    const subjects: RenameSubject[] = [
+      { id: '1', title: { en: 'Lesson 3.mp4', ar: 'درس ٣.mkv' } },
+      { id: '2', title: { en: 'Vol. 2', ar: 'ج. ١' } },
+      { id: '3', title: { en: 'Lesson 3.MOV', ar: '' } },
+      { id: '4', title: { en: 'Clip.mp4.mp4 ', ar: 'مقطع.xyz' } },
+    ];
+    const rows = previewRename(subjects, {
+      rule: { kind: 'remove-extension' },
+      languages: ['en', 'ar'],
+    });
+    const cell = (id: string, lang: 'en' | 'ar') => rows.find((r) => r.id === id && r.language === lang)!;
+
+    expect(cell('1', 'en')).toMatchObject({ before: 'Lesson 3.mp4', after: 'Lesson 3', changed: true, problems: ['duplicate'] });
+    expect(cell('1', 'ar')).toMatchObject({ before: 'درس ٣.mkv', after: 'درس ٣', changed: true, problems: [] });
+    expect(cell('2', 'en')).toMatchObject({ before: 'Vol. 2', after: 'Vol. 2', changed: false, problems: [] });
+    expect(cell('2', 'ar')).toMatchObject({ before: 'ج. ١', after: 'ج. ١', changed: false, problems: [] });
+    expect(cell('3', 'en')).toMatchObject({ before: 'Lesson 3.MOV', after: 'Lesson 3', changed: true, problems: ['duplicate'] });
+    expect(cell('3', 'ar')).toMatchObject({ before: '', after: '', changed: false, skipped: 'no_title', problems: [] });
+    expect(cell('4', 'en')).toMatchObject({ before: 'Clip.mp4.mp4 ', after: 'Clip', changed: true, problems: [] });
+    expect(cell('4', 'ar')).toMatchObject({ before: 'مقطع.xyz', after: 'مقطع.xyz', changed: false, problems: [] });
+
+    expect(renamedTitles(rows)).toEqual({
+      '1': { en: 'Lesson 3', ar: 'درس ٣' },
+      '3': { en: 'Lesson 3' },
+      '4': { en: 'Clip' },
+    });
+    expect(renameSummary(rows)).toEqual({ applies: 4, blocked: 0, duplicates: 2, unchanged: 3, excluded: 0, skipped: 1 });
+    expect(renameSubjectSummary(rows)).toEqual({
+      videos: 3,
+      titles: 4,
+      unchangedVideos: 1,
+      excludedVideos: 0,
+      blocked: 0,
+      duplicates: 2,
+      skipped: 1,
+    });
+  });
+
+  it('counts videos vs titles in renameSubjectSummary when 5 videos change across 6 titles', () => {
+    const subjects: RenameSubject[] = [
+      { id: '1', title: { en: 'A.mp4', ar: 'أ.mkv' } },
+      { id: '2', title: { en: 'B.mp4', ar: 'ب' } },
+      { id: '3', title: { en: 'C.mp4', ar: 'ج' } },
+      { id: '4', title: { en: 'D.mp4', ar: 'د' } },
+      { id: '5', title: { en: 'E.mp4', ar: 'هـ' } },
+    ];
+    const rows = previewRename(subjects, { rule: { kind: 'remove-extension' }, languages: ['en', 'ar'] });
+    expect(renameSubjectSummary(rows)).toEqual({
+      videos: 5,
+      titles: 6,
+      unchangedVideos: 0,
+      excludedVideos: 0,
+      blocked: 0,
+      duplicates: 0,
+      skipped: 0,
+    });
   });
 });

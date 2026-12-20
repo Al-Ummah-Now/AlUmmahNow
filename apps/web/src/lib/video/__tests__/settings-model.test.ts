@@ -55,6 +55,8 @@ describe('quality (production behaviour)', () => {
     expect(qualityValue(AUTO, 720, 'Auto')).toBe('Auto (720p)');
     expect(qualityValue(AUTO, undefined, 'Auto')).toBe('Auto');
     expect(qualityValue('1080', 720, 'Auto')).toBe('1080p');
+    expect(qualityValue(AUTO, 360, 'تلقائي', 'ar')).toBe('تلقائي (٣٦٠p)');
+    expect(qualityValue('1080', 720, 'تلقائي', 'ar')).toBe('١٠٨٠p');
   });
 });
 

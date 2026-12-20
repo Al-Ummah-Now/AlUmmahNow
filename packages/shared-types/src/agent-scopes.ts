@@ -116,6 +116,7 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'POST /api/videos/{id}/captions/title-suggestion',
 		'DELETE /api/videos/{id}/captions/title-suggestion',
 		'POST /api/videos/bulk/caption-titles',
+		'POST /api/videos/bulk/translate',
 		'POST /api/videos/{id}/subtitles',
 		'DELETE /api/videos/{id}/subtitles/{language}',
 		'PUT /api/videos/{id}/subtitles/{language}/default',
