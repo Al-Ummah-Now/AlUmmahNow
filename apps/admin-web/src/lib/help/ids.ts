@@ -211,6 +211,7 @@ export const HELP_REGISTRY = {
     facts: card,
     'needs-action': card,
     'item-status': badge,
+    'playback-failures': card,
     'retry-result': badge,
     occurrences: card,
     timeline: chart,

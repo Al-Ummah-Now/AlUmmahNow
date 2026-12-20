@@ -75,6 +75,20 @@ describe('/api/media', () => {
     assert.equal(calls[2].path, '/internal/media/summary?days=30');
   });
 
+  it('playback failures of one video are forwarded; moderators and bad ids never reach api-videos', async () => {
+    const result = { split: { viewer: { total: 1, byStatus: { '403': 1 } }, bot: { total: 2, byStatus: {} }, unknown: { total: 0, byStatus: {} } }, items: [] };
+    const { req, calls } = setup(['Admin'], () => ok(result));
+    const res = await req(`/api/media/playback-failures/${ID}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as any).result, result);
+    assert.equal(calls[0].path, `/internal/media/playback/failures/${ID}`);
+    assert.equal((await req('/api/media/playback-failures/bad%2F..%2Fx')).status, 400);
+    assert.equal(calls.length, 1);
+    const mod = setup(['moderator']);
+    assert.equal((await mod.req(`/api/media/playback-failures/${ID}`)).status, 403);
+    assert.equal(mod.calls.length, 0);
+  });
+
   it('summary passes the live figures through, and asks for them alone with only=live', async () => {
     const live = { transcoding: 1, queued: 3, maxTranscodes: 2, oldestQueuedAt: '2026-11-11T11:45:00.000Z', oldestQueuedSeconds: 900, at: '2026-11-11T12:00:00.000Z' };
     const { req, calls } = setup(['Admin'], (path) => (path.endsWith('/summary') ? ok({ days: 30, jobs: null, qoe: [], costs: [], live }) : ok({})));

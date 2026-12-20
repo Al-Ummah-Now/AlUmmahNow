@@ -23,6 +23,8 @@
  *   PUT  /videos/:id/override { override | null }  pin one video's playback providers (audited, key
  *                           media:video:<id>); 400 { problems } when it would leave the video unplayable
  *
+ *   GET  /playback-failures/:videoId  the video's playback failures (last 30 days, newest 20) with who
+ *                           saw them (viewer / bot) and what the CDN answered: request and response
  *   GET  /transcode-limit   concurrent R2 transcodes range (autoscaled min–max): the setting, what is
  *                           enforced, the ceiling and the cost of a slot (media:read: moderators too)
  *   PUT  /transcode-limit { min, max, undo? }  change it, 1 ≤ min ≤ max ≤ ceiling (audited, key media:transcode-limit);
@@ -131,6 +133,13 @@ app.get('/summary', async (c) => {
   const days = Math.min(Math.max(parseInt(c.req.query('days') || '30', 10) || 30, 1), 120);
   const only = c.req.query('only') === 'live' ? 'live' : undefined;
   const result = await callVideosInternal(c.env, '/internal/media/summary', { query: { days: String(days), only } });
+  return c.json({ success: true, result });
+});
+
+app.get('/playback-failures/:videoId', async (c) => {
+  const id = c.req.param('videoId');
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return apiError(c, 400, 'bad_request');
+  const result = await callVideosInternal(c.env, `/internal/media/playback/failures/${encodeURIComponent(id)}`);
   return c.json({ success: true, result });
 });
 

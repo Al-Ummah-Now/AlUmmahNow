@@ -115,6 +115,23 @@ list labelled by `delivery.source`. One QoE session per load records the provide
 for, the one it ended on and the first reason. E2E: `apps/web/e2e/release/provider-fallback.player.spec.ts`
 (local stack, `POST /__fake/media/down`).
 
+**Playback failure records** (owner 2026-12-20: "always record the request and response"; "we need
+to know which is which"). The web reports through `POST /api/videos/:id/playback` (`{ exclude,
+reason, status?, capture? }`; the GET with `&status=` still works for native players). The player's
+VHS response hook (`apps/web/src/lib/video/manifest-capture.ts`) keeps the last failed playlist
+request: status and text, the response headers CORS lets it read, the first 2 KB of the body, timing,
+the page origin (the Referer it sent) and user agent; a CORS/network failure is stored as "opaque"
+with no status. The signed part of the URL becomes `[signed, expires <time>, valid at request:
+yes|no]` in the browser and again in api-videos (`redactSignedUrl`, shared-types
+`playback-failure.ts`); no IPs, cookies, Authorization headers or signature values are kept. The web
+Server Action forwards the browser's user agent (`X-AUN-Viewer-UA`) and Cloudflare's verified-bot
+category (`X-AUN-Viewer-Bot`), so api-videos classes the report as a real viewer (signed-in callers
+always), a bot or crawler, or unknown. The record goes through `PROCESSING_CHECK_QUEUE` (retry, DLQ)
+into D1 `playback_failures` (newest 20 per video, 30 days). Only real viewers' failures raise the
+Errors item `media-playback-failed:<videoId>`; bot-only failures are stored and listed but stay quiet.
+The item shows "Real viewers: N (403 ×N) · Bots: M", the latest attempt's request and response, and
+links to `/media/playback-failures/<videoId>` (every kept attempt).
+
 ## Health
 
 Two signals per provider (`lib/media/health.ts`):
