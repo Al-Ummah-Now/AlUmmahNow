@@ -19,7 +19,7 @@ import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
 import { sealJson, sealText } from '../src/lib/social/crypto';
 import { deliveryView, listDeliveries, readDelivery, readAccount, readSpend, saveRule, saveTemplate, upsertAccount, writeSetting, readWebhook, readMastodonLimits, MASTODON_LIMIT_TTL_MS } from '../src/lib/social/store';
 import { mastodonCharLimit } from '../src/lib/social/limits';
-import { attemptPost, attemptWebhook, composePost, giveUpPost, planEvent, requeueWebhookDelivery, wakeXCapDeliveries, webhookSecretBound } from '../src/lib/social/deliver';
+import { attemptPost, attemptWebhook, composePost, giveUpPost, planEvent, requeueWebhookDelivery, wakeXCapDeliveries, webhookSecretBound, X_CAP_WAITING, X_CAP_WAKE_PAGE } from '../src/lib/social/deliver';
 import { tokenBound } from '../src/lib/social/connect';
 import { writeCredentials, type SocialEnv } from '../src/lib/social/platform';
 import type { SocialContent } from '../src/lib/social/content';
@@ -378,6 +378,29 @@ describe('X: paid posts under the admin cap', () => {
 		const net = fakeFetch([['https://api.x.com/2/tweets', () => json({ data: { id: '1851' } })]]);
 		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'sent' });
 		assert.deepEqual(await wakeXCapDeliveries(t.env), { woken: 0, waiting: 0 });
+	});
+
+	it('a wake takes the posts waiting longest since their last try first, so link posts held from 90% never keep others behind them', async () => {
+		const { deliveryId } = await xDelivery(0.1);
+		await attemptPost(t.env, deliveryId, fakeFetch([]).f);
+		const db = t.env.SEARCH_DB!;
+		const row = (await readDelivery(t.env, deliveryId))!;
+		// A full page of older posts, all tried a moment ago; the newer one has waited an hour since its try
+		const now = Date.now();
+		for (let i = 0; i < X_CAP_WAKE_PAGE; i++) {
+			await db
+				.prepare(
+					`INSERT INTO social_deliveries (id, channel_id, account_id, network, event, entity_id, format, include_link, status, last_error, created_at, updated_at)
+					 VALUES (?, ?, ?, 'x', 'video', ?, 'link', 1, 'queued', ?, ?, ?)`,
+				)
+				.bind(`old${i}`, row.channel_id, row.account_id, `vold${i}`, X_CAP_WAITING, row.created_at - 86_400_000, now - 1_000)
+				.run();
+		}
+		await db.prepare('UPDATE social_deliveries SET updated_at = ? WHERE id = ?').bind(now - 3600_000, deliveryId).run();
+		await enableAll(t.env, 10);
+		const before = t.queue.messages.length;
+		assert.deepEqual(await wakeXCapDeliveries(t.env, { now }), { woken: X_CAP_WAKE_PAGE, waiting: X_CAP_WAKE_PAGE + 1 });
+		assert.equal(t.queue.messages[before].payload.deliveryId, deliveryId);
 	});
 
 	it('raising the X cap in the admin settings sends the waiting posts on at once', async () => {

@@ -231,17 +231,18 @@ async function adapterFor(env: SocialEnv, network: SocialNetwork): Promise<Adapt
 
 const short = (s: string) => s.slice(0, 500);
 
-/** One attempt at one post. */
 /** The stored reason of an X post waiting for room under the month's cap (admin-only; Studio never shows it) */
 export const X_CAP_WAITING = 'x_budget_reached';
-/** X posts sent on per wake at most, oldest first: a raised cap never floods the queue */
+/** X posts sent on per wake at most: a raised cap never floods the queue */
 export const X_CAP_WAKE_PAGE = 50;
 
 /**
  * Sends X posts waiting for the month's cap on again once it has room for a post: the processor's hourly cron (a
  * new month) and a raised cap in the admin's Social settings. Also takes posts held 'blocked' by the cap before
  * they waited queued. `minAgeMs` skips posts that just met the cap (the hourly run), so a full cap wakes nothing
- * twice. Idempotent: a duplicate message finds the delivery claimed (claimDelivery) and does nothing.
+ * twice. The post that has waited longest since its last try goes first: link posts, held from 90% of the cap, go
+ * to the back after each try and never keep posts without a link behind them waiting. Idempotent: a duplicate
+ * message finds the delivery claimed (claimDelivery) and does nothing.
  */
 export async function wakeXCapDeliveries(env: SocialEnv, opts: { minAgeMs?: number; now?: number } = {}): Promise<{ woken: number; waiting: number }> {
 	const now = opts.now ?? Date.now();
@@ -254,7 +255,7 @@ export async function wakeXCapDeliveries(env: SocialEnv, opts: { minAgeMs?: numb
 	const cap = Math.round(settings.xMonthlyCapUsd * 1_000_000);
 	if ((await readSpend(env, 'x')).costMicros + X_POST_COST_MICROS > cap) return { woken: 0, waiting };
 	const rows = await db
-		.prepare(`SELECT id FROM social_deliveries WHERE ${where} AND updated_at <= ? ORDER BY created_at, id LIMIT ?`)
+		.prepare(`SELECT id FROM social_deliveries WHERE ${where} AND updated_at <= ? ORDER BY updated_at, created_at, id LIMIT ?`)
 		.bind(X_CAP_WAITING, now - (opts.minAgeMs ?? 0), X_CAP_WAKE_PAGE)
 		.all<{ id: string }>();
 	let woken = 0;
@@ -268,6 +269,7 @@ export async function wakeXCapDeliveries(env: SocialEnv, opts: { minAgeMs?: numb
 	return { woken, waiting };
 }
 
+/** One attempt at one post. */
 export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof fetch = fetch): Promise<SocialAttemptResult> {
 	const d = await claimDelivery(env, deliveryId);
 	if (!d) return { outcome: 'skipped' };
