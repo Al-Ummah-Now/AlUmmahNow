@@ -249,7 +249,9 @@ describe('POST /api/telemetry/batches (AlUmmahNowCore#8)', () => {
 		assert.equal(forwarded.length, 2);
 	});
 
-	it('rejects oversized bodies (413), malformed payloads (400), and enforces rate limits (429)', async () => {
+	it('rejects oversized bodies (413), malformed payloads (400), and enforces rate limits (429)', async (t) => {
+		// The limit counts per clock minute: on the real clock, a run that crosses a minute starts a new count
+		t.mock.timers.enable({ apis: ['Date'], now: NOW_MS });
 		const app = createApp();
 		const env = createEnv();
 
@@ -288,7 +290,7 @@ describe('POST /api/telemetry/batches (AlUmmahNowCore#8)', () => {
 			);
 			assert.equal(r.status, 202);
 		}
-		const limited = await app.request(
+		const over = () => app.request(
 			'/api/telemetry/batches',
 			{
 				method: 'POST',
@@ -297,8 +299,13 @@ describe('POST /api/telemetry/batches (AlUmmahNowCore#8)', () => {
 			},
 			env as any,
 		);
+		// Still refused in the minute's last second, accepted once the next minute starts
+		t.mock.timers.setTime(NOW_MS + 59_000);
+		const limited = await over();
 		assert.equal(limited.status, 429);
-		assert.ok(Number(limited.headers.get('retry-after')) >= 1);
+		assert.equal(limited.headers.get('retry-after'), '1');
+		t.mock.timers.setTime(NOW_MS + 60_000);
+		assert.equal((await over()).status, 202);
 	});
 
 	it('preserves desktop crash grouping and display fields', () => {
