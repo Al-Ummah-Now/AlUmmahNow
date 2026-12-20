@@ -17,6 +17,7 @@
     "@al-ummah-now/openauth": "1.2.4",
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
+    "@al-ummah/tenancy": "workspace:*",
     "@al-ummah/theme-packages": "workspace:*",
     "chanfana": "^3.7.0",
     "hono": "^4.13.26",

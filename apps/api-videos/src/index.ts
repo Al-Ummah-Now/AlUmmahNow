@@ -83,6 +83,8 @@ import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
 import { viewerBlockFilter } from './lib/viewer-block-filter';
 import { withLogging } from "@al-ummah/logger";
+import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
+import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { errorHandler } from "./middleware/error-handler";
 import { pruneRateLimits, rateLimitMiddleware } from "./middleware/rate-limit";
 import { pruneTelemetryDedupe } from "./endpoints/analytics/telemetryBatches";
@@ -820,7 +822,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, and 10 minutes after a run that left a GitHub repo
 		// unread for a reason that passes (lib/app-updates/run.ts). Here, not in the hourly invocation: the subscription
 		// import there may spend 900 of its 1000 subrequests. One KV read when not due.
-		ctx.waitUntil(
+		// Releases are one for all tenants: indexed once
+		if (tenantIdOf(rawEnv) === DEFAULT_TENANT_ID) ctx.waitUntil(
 			runReleaseIndexIfDue(rawEnv as never, ctx)
 				.then((r) => {
 					if (!r) return;
@@ -1373,7 +1376,7 @@ registerLiveStreamHooks();
  * HLS segment ingest and delivery, answered before the API stack so a
  * segment costs one Worker request and no per-request log line.
  */
-export default {
+export default withTenancy({
 	...loggedWorker,
 	async fetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 		// Nothing on the API or live hosts is for search engines (lib/crawlers.ts)
@@ -1381,7 +1384,7 @@ export default {
 		const response = robotsTxtResponse(request) ?? withNoIndex(await routeFetch(request, env, ctx));
 		return withReleaseCheck(request, env, response);
 	},
-};
+});
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	env = withDiscoveryVisibilityWrites(env);

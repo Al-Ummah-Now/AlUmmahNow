@@ -216,6 +216,7 @@ export const NODES: NodeDef[] = [
   { id: 'mcp', unit: 'apps/mcp', globs: ['apps/mcp/**'] },
   { id: 'shared-types', unit: 'packages/shared-types', globs: ['packages/shared-types/**'] },
   { id: 'logger', unit: 'packages/logger', globs: ['packages/logger/**'] },
+  { id: 'tenancy', unit: 'packages/tenancy', globs: ['packages/tenancy/**'] },
   { id: 'theme-packages', unit: 'packages/theme-packages', globs: ['packages/theme-packages/**'] },
   { id: 'fanous-tokens', unit: 'packages/fanous-tokens', globs: ['packages/fanous-tokens/**'] },
   // Admin setting help (wiki AUN-ADMIN-HELP): content, loader and the coverage check

@@ -415,8 +415,8 @@ describe('dead letters flag the admin Errors page', () => {
 
   it('answers only /health without the internal key', async () => {
     const e = { ENVIRONMENT: 'qa', LOG_LEVEL: 'error', INTERNAL_API_KEY: 'secret' } as unknown as QueueEnvironment;
-    const get = async (path: string, key?: string) => (await worker.fetch(new Request(`https://p${path}`, { headers: key ? { 'X-API-Key': key } : {} }), e, { waitUntil: () => undefined })).status;
-    const post = async (path: string) => (await worker.fetch(new Request(`https://p${path}`, { method: 'POST', body: '{}' }), e, { waitUntil: () => undefined })).status;
+    const get = async (path: string, key?: string) => (await worker.fetch(new Request(`https://processor.internal${path}`, { headers: key ? { 'X-API-Key': key } : {} }), e, { waitUntil: () => undefined })).status;
+    const post = async (path: string) => (await worker.fetch(new Request(`https://processor.internal${path}`, { method: 'POST', body: '{}' }), e, { waitUntil: () => undefined })).status;
     for (const path of ['/', '/queue/status', '/dlq', '/anything']) {
       expect([path, await get(path)]).toEqual([path, 401]);
       expect([path, await get(path, 'wrong1')]).toEqual([path, 401]);
@@ -431,7 +431,7 @@ describe('dead letters flag the admin Errors page', () => {
 
   it('answers a crash of the fetch handler with a reference, not the error', async () => {
     global.fetch = jest.fn(async () => new Response(null, { status: 202 })) as typeof fetch;
-    const res = await worker.fetch(new Request('https://p/health'), null as unknown as QueueEnvironment, { waitUntil: () => undefined });
+    const res = await worker.fetch(new Request('https://processor.internal/health'), null as unknown as QueueEnvironment, { waitUntil: () => undefined });
     expect(res.status).toBe(500);
     const body = (await res.json()) as { reference: string; error: string };
     expect(body.reference).toMatch(/^ERR-/);
