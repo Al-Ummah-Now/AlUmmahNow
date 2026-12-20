@@ -890,6 +890,18 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/tenancy:
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.25
+      ajv:
+        specifier: ^8.18.0
+        version: 8.20.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/theme-packages:
     devDependencies:
       typescript:

@@ -172,6 +172,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -211,6 +212,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -283,6 +285,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -328,6 +331,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -367,6 +371,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -411,6 +416,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -463,6 +469,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 
@@ -532,6 +539,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
 
       - name: Download web build artifacts
         uses: actions/download-artifact@v8
@@ -666,6 +674,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
         timeout-minutes: 2
@@ -940,6 +949,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
         timeout-minutes: 2
 
       - name: Deploy Media (transcoder + private edge) to QA
@@ -985,6 +995,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
         timeout-minutes: 2
 

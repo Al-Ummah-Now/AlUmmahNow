@@ -230,6 +230,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
       - name: Bundle the plain workers
         if: matrix.part == 'workers'
@@ -299,6 +300,7 @@ jobs:
         run: |
           pnpm --filter @al-ummah/shared-types build
           pnpm --filter @al-ummah/logger build
+          pnpm --filter @al-ummah/tenancy build
           pnpm --filter @al-ummah/theme-packages build
           pnpm --filter @al-ummah/api-client build
       - uses: actions/download-artifact@v8
