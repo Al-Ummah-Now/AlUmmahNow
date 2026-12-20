@@ -9,7 +9,7 @@
  * bar); the labels around it follow the page's direction.
  */
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { formatClock, formatNumber, SHORT_EXTRACT_MAX_SECONDS, SHORT_EXTRACT_MIN_SECONDS } from '@al-ummah/shared-types';
+import { fillTemplate, formatClock, formatNumber, SHORT_EXTRACT_MAX_SECONDS, SHORT_EXTRACT_MIN_SECONDS } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { clampRange, type ShortRange } from '@/lib/studio/shorts';
@@ -111,7 +111,7 @@ export function ShortRangePicker({ durationSec, range, onChange, playheadSec, on
                 size="sm"
                 className="min-h-11 min-w-11"
                 data-testid={`short-${handle}-nudge-${by}`}
-                aria-label={(handle === 'start' ? text.nudgeStart : text.nudgeEnd).replace('{amount}', signed(by))}
+                aria-label={fillTemplate(lang, handle === 'start' ? text.nudgeStart : text.nudgeEnd, { direction: by < 0 ? text.nudgeBack : text.nudgeForward, seconds: Math.abs(by) })}
                 onClick={() => nudge(handle, by)}
               >
                 <span dir="ltr">{signed(by)}</span>

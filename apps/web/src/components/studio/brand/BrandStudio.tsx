@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, Download, Plus } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
-import { formatBytes, formatInteger, joinMeta, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
+import { fillTemplate, formatBytes, joinMeta, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -281,7 +281,7 @@ export function BrandStudio({ channelId }: { channelId: string }) {
               <div className="space-y-1">
                 <h2 id="studio-shared-assets" className="text-base font-semibold">{copy.assets}</h2>
                 <p className="text-sm text-muted-foreground">{joinMeta(lang, [
-                  copy.quotaFiles.replace('{count}', formatInteger(lang, library.assets.length)).replace('{max}', formatInteger(lang, library.limits.maxAssets)),
+                  fillTemplate(lang, copy.quotaFiles, { count: library.assets.length, max: library.limits.maxAssets }),
                   copy.quotaSize.replace('{used}', formatBytes(lang, library.bytes)).replace('{total}', formatBytes(lang, library.limits.maxTotalBytes)),
                 ])}</p>
               </div>

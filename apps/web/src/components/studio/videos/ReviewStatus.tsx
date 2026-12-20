@@ -4,7 +4,7 @@
  * Pre-publication review in Studio (wiki AUN-VIDEO-REVIEW, VR6/VR10): the row's review line and
  * the appeal dialog. Text, never colour alone; the status reads to screen readers as text.
  */
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
 import { useState } from 'react';
 import type { CreatorReviewView } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
@@ -24,9 +24,9 @@ export function reviewLine(review: CreatorReviewView | undefined, queueMinutes: 
   if (!review) return null;
   switch (review.status) {
     case 'checking':
-      return text.checking.replace('{minutes}', formatNumber(lang, etaMinutes(review)));
+      return fillTemplate(lang, text.checking, { minutes: etaMinutes(review) });
     case 'in_review':
-      return queueMinutes ? text.held.replace('{minutes}', formatNumber(lang, queueMinutes)) : text.heldNoTime;
+      return queueMinutes ? fillTemplate(lang, text.held, { minutes: queueMinutes }) : text.heldNoTime;
     case 'appealed':
       return text.appealed;
     case 'rejected':

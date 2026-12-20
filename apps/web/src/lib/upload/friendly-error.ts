@@ -3,7 +3,7 @@
  * the server's raw text. Creator tiers answer with a `code` (and `retryAfter`
  * for a limit); everything else falls back to the caller's generic message.
  */
-import { CREATOR_ERROR_CODES, VIDEO_TITLE_TOO_LONG, VIDEOS_ACCOUNT_PENDING_DELETION_CODE, apiErrorMessage, formatNumber, fillTemplate } from '@al-ummah/shared-types';
+import { apiErrorMessage, CREATOR_ERROR_CODES, fillTemplate, VIDEO_TITLE_TOO_LONG, VIDEOS_ACCOUNT_PENDING_DELETION_CODE } from '@al-ummah/shared-types';
 import type { AppTranslations } from '@al-ummah/shared-types';
 
 export interface RefusedCall {
@@ -32,7 +32,7 @@ export function creatorRefusalMessage(t: Pick<AppTranslations, 'creator'>, call:
         ? t.creator.limitReached.replace('{time}', formatWait(t, call.retryAfter, lang))
         : t.creator.limitReachedSoon;
     case CREATOR_ERROR_CODES.channelLimit:
-      return t.creator.channelLimit.replace('{max}', call.maxChannels === undefined ? '' : formatNumber(lang, call.maxChannels));
+      return fillTemplate(lang, t.creator.channelLimit, { max: call.maxChannels ?? '' });
     case CREATOR_ERROR_CODES.uploadTooLarge:
       return t.creator.uploadTooLarge;
     case VIDEOS_ACCOUNT_PENDING_DELETION_CODE:

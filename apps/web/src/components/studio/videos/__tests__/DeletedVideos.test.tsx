@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { STUDIO_EN } from '@al-ummah/shared-types';
+import { STUDIO_EN, fillTemplate } from '@al-ummah/shared-types';
 import { DeletedVideos, daysLeft } from '../DeletedVideos';
 
 const list = jest.fn();
@@ -69,7 +69,7 @@ describe('DeletedVideos', () => {
   it('says when nothing was deleted', async () => {
     list.mockResolvedValue({ items: [], cursor: null });
     render(<DeletedVideos locale="en" channelId="c1" />);
-    expect(await screen.findByTestId('studio-deleted-empty')).toHaveTextContent(STUDIO_EN.videos.trash.empty.replace('{days}', '30'));
+    expect(await screen.findByTestId('studio-deleted-empty')).toHaveTextContent(fillTemplate('en', STUDIO_EN.videos.trash.empty, { days: 30 }));
   });
 
   it('says the admin\'s restore window when one is set', async () => {
@@ -77,7 +77,7 @@ describe('DeletedVideos', () => {
     list.mockResolvedValue({ items: [], cursor: null });
     render(<DeletedVideos locale="en" channelId="c1" />);
     expect(await screen.findByTestId('studio-deleted-empty')).toHaveTextContent('Nothing deleted in the last 45 days.');
-    expect(screen.getByText(STUDIO_EN.videos.trash.intro.replace('{days}', '45'))).toBeInTheDocument();
+    expect(screen.getByText(fillTemplate('en', STUDIO_EN.videos.trash.intro, { days: 45 }))).toBeInTheDocument();
     mockRestoreDays = 30;
   });
 });

@@ -6,7 +6,7 @@
  * account is being deleted. No upsell and no link: a tier without live never reaches this page
  * (GET /api/me/features hides Live).
  */
-import { formatNumber, type LiveAccess } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber, type LiveAccess } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 
 const hours = (minutes: number, locale: string) =>
@@ -14,15 +14,11 @@ const hours = (minutes: number, locale: string) =>
 
 /** Null when there is nothing to say (unlimited, or a reason Live is hidden for anyway). */
 export function liveQuotaText(live: LiveAccess, locale: string, text: { usage: string; hoursUsedBody: string; pendingDeletionBody: string }): string | null {
-  const num = (n: number) => formatNumber(locale, n);
   if (live.allowed) {
     if (live.unlimited || live.hoursMonth === null) return null;
-    return text.usage
-      .replace('{used}', hours(live.usedMinutes, locale))
-      .replace('{hours}', num(live.hoursMonth))
-      .replace('{minutes}', num(live.maxStreamMinutes ?? 0));
+    return fillTemplate(locale, text.usage, { used: hours(live.usedMinutes, locale), hours: live.hoursMonth, minutes: live.maxStreamMinutes ?? 0 });
   }
-  if (live.reason === 'hours_used') return text.hoursUsedBody.replace('{used}', hours(live.usedMinutes, locale)).replace('{hours}', num(live.hoursMonth ?? 0));
+  if (live.reason === 'hours_used') return fillTemplate(locale, text.hoursUsedBody, { used: hours(live.usedMinutes, locale), hours: live.hoursMonth ?? 0 });
   if (live.reason === 'pending_deletion') return text.pendingDeletionBody;
   return null;
 }

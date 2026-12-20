@@ -127,7 +127,7 @@ describe('upload queue "Set values"', () => {
     await setPattern('Part {n}');
     expect(screen.getByTestId('title-b')).toHaveTextContent('My title');
     expect(screen.getByTestId('title-a')).toHaveTextContent('Part 1');
-    expect(screen.getByTestId('batch-set-notice')).toHaveTextContent('1 values you changed by hand were kept.');
+    expect(screen.getByTestId('batch-set-notice')).toHaveTextContent('1 value you changed by hand was kept.');
 
     await setPattern('Part {n}', { overwrite: true });
     expect(screen.getByTestId('title-b')).toHaveTextContent('Part 2');

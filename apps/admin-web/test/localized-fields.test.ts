@@ -205,7 +205,7 @@ describe('LocalizedFieldPair and Translate missing in a DOM', () => {
   it('a translation longer than the field is cut and says so, in the page’s digits', async () => {
     for (const [locale, words] of [
       ['en', /Arabic translation is longer than 10 characters and was cut/],
-      ['ar', /أطول من ١٠ حرفًا فقُصّت/],
+      ['ar', /أطول من ١٠ أحرف فقُصّت/],
     ] as const) {
       const p = await pair({ en: 'News', ar: '' }, () => ok('أخبار اليوم كلها'), { maxLength: 10 }, locale);
       await click(p.q('name-translate-en'));
