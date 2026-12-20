@@ -23,6 +23,7 @@ import { reportAudioPackage, reportAudioProbe, reportAudioTrack, reportCaptionAu
 import { audioQueueAction } from './audio';
 import { handleDownload, handlePrivate } from './edge';
 import { errorText, hasInternalKey, log, type Env } from './env';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { withNoIndex } from './crawlers';
 import { handleInternalJob } from './internal-jobs';
 import { gateTranscode } from './dispatch';
@@ -306,7 +307,7 @@ async function handleAudioJob(
 	msg.ack();
 }
 
-export default {
+export default withTenancy({
 	// Private media and internal routes are never for search engines (crawlers.ts)
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		return withNoIndex(await handleFetch(request, env, ctx));
@@ -350,4 +351,4 @@ export default {
 			await handleTranscodeStart(msg as Message<TranscodeJobMessage>, env);
 		}
 	},
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env>);

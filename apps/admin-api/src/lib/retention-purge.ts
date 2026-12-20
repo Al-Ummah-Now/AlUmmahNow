@@ -17,6 +17,8 @@
  *   resume   a run left open (a Worker stopped mid-run, or waiting on the job) is advanced again by the
  *            5-minute cron once it has not moved for STALE_MS, and by the card's polling while it waits on the job
  */
+import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import {
   contentStepResult,
   isOpenPurgeStatus,
@@ -40,6 +42,7 @@ import {
 import { callVideos, VideosError } from './content/videosClient';
 import { purgeErrorBundles, purgeErrorEvents, purgeOldSourceMaps, PURGE_GROUPS_PER_STEP, type ErrorRetentionEnv } from './errors-retention';
 import { logger } from './logger';
+import { loadTenantRetention } from './tenant-retention';
 import { runTrashCleanup, type TrashEnv } from './trash';
 import type { D1Database } from './types';
 
@@ -281,6 +284,8 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
   }
   switch (step) {
     case 'status': {
+      // The status page is the platform's: one brand's restore window never empties it
+      if (tenantIdOf(env) !== DEFAULT_TENANT_ID) return { purged: 0, failed: 0 };
       if (!env.STATUS_DB) return failure('status_unavailable', 'The status page database is not connected here');
       const db = env.STATUS_DB;
       const { incidents, webhooks } = statusRestorePurgeSql(softDeleteDueRanges(now.getTime()));
@@ -378,7 +383,7 @@ export async function advancePurgeRun(
   if (!read || !claimable(read, clock().getTime())) return read;
   const started = Date.now();
   // Every step uses the windows saved now, not ones this isolate read earlier
-  await loadRetention(env.global_settings, clock().getTime(), true);
+  await loadTenantRetention(env, clock().getTime(), true);
 
   const steps = RETENTION_PURGE_STEPS[read.purge] as readonly RetentionPurgeStep[];
   const run: RetentionPurgeRun = { ...read, status: 'running', startedAt: read.startedAt ?? clock().toISOString(), step: steps[read.stepsDone] ?? null };

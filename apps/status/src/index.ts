@@ -15,6 +15,7 @@
  * come from public/ (Workers Static Assets).
  */
 import { withLogging } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { STATUS_PAGE_URLS } from '@al-ummah/shared-types';
 import { atomFeed, rssFeed } from './feed';
 import type { Locale } from './i18n';
@@ -209,4 +210,5 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
 }
 
-export default withLogging({ fetch: fetchHandler, scheduled });
+// The status page covers the whole platform, not one brand
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled }), { platform: true });

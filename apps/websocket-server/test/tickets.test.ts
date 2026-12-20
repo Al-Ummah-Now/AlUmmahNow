@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/index.ts';
+import { app } from '../src/index.ts';
 import { __setJwksForTests } from '../src/auth.ts';
 import { clearRevocationCache } from '../src/token-revocation.ts';
 import { TicketStore, WS_TICKET_DO_NAME, WS_TICKET_PREFIX, WS_TICKET_TTL_SECONDS, isWebSocketTicket } from '../src/tickets.ts';

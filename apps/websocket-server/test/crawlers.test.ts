@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import app from '../src/index';
+import { app } from '../src/index';
 
 test('realtime robots.txt disallows everything', async () => {
   const res = await app.request('/robots.txt');
