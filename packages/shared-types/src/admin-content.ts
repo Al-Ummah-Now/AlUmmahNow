@@ -668,6 +668,8 @@ export const ADMIN_JOB_KINDS = [
    */
   'video.replace-caption-titles',
   'playlist.add-videos',
+  // "Translate titles" in Studio's bulk edit, on one channel (api-videos lib/translate/bulk-translate.ts)
+  'video.translate-metadata',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',
   /**
@@ -909,6 +911,7 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.rebuild-ownership': ['videos:manage'],
   'search.rebuild-admin-lists': ['videos:manage'],
   'playlist.add-videos': ['videos:manage'],
+  'video.translate-metadata': ['videos:manage'],
   'video.replace-caption-titles': ['videos:manage'],
   'import.attach': ['videos:manage'],
   // admin-api also requires a super admin (import_sources:manage is super admin only)

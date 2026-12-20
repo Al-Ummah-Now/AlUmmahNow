@@ -107,7 +107,7 @@ describe('BilingualPair', () => {
     expect(screen.getByTestId('field-ar')).toHaveValue('الدرس');
   });
 
-  it("explains today's limit with its reset time and a spent budget; switched off says nothing", async () => {
+  it("never tells people about the site's limit, budget or reset time; switched off says nothing", async () => {
     let failure: Error = new TranslateFailure('fair_use_limit', '2026-11-15T00:00:00.000Z');
     render(<Titles />);
     act(() => registerTranslator(async () => {
@@ -116,7 +116,7 @@ describe('BilingualPair', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('pair-translate-ar'));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent(/You’ve used today’s translations\. More at \S/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn’t translate right now\. Try again later\.$/);
     failure = new TranslateFailure('feature_off');
     await act(async () => {
       fireEvent.click(screen.getByTestId('pair-translate-ar'));
@@ -126,7 +126,7 @@ describe('BilingualPair', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('pair-translate-ar'));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Translations are used up for today. Try again tomorrow.');
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Couldn’t translate right now\. Try again later\.$/);
     failure = new Error('boom');
     await act(async () => {
       fireEvent.click(screen.getByTestId('pair-translate-ar'));

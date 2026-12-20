@@ -7,6 +7,9 @@
  *   Undo for 24 hours)
  *
  * Only ticked fields are sent; everything else stays as it is.
+ *
+ * "Translate titles" is the panel's other mode (BulkTranslate.tsx): its review takes the place of the
+ * form and the confirm step, and Apply runs the same batches, results and Undo.
  */
 'use client';
 
@@ -33,6 +36,9 @@ import {
 import { failureReasons, groupByChannel, newOperationId, runInBatches, type BulkOutcome, type RunProgress } from '@/lib/bulk-edit/runner';
 import { BulkDrawer } from './BulkDrawer';
 import { BulkFieldsForm, type PlaylistSource } from './BulkFieldsForm';
+import { useBulkTranslate } from './BulkTranslate';
+import { bulkTranslateText } from '@/lib/bulk-translate-text';
+import { useTranslator } from '@/lib/i18n/translate-text';
 
 export interface BulkPanelVideo {
   id: string;
@@ -60,6 +66,8 @@ interface RunState {
   undo?: { restored: number; kept: number; failed: number } | null;
   /** The rename order, and whether the playlists added to follow it */
   order: string[];
+  /** The channel of videos that may be outside the selection (an earlier translation run) */
+  channelId?: string;
   playlistOrder: boolean;
   playlistNotice?: string;
 }
@@ -103,6 +111,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
   const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
   const [form, setForm] = useState<BulkFormState>(() => emptyBulkForm(ui));
   const [step, setStep] = useState<Step>('form');
+  const [mode, setMode] = useState<'edit' | 'translate'>('edit');
   const [run, setRun] = useState<RunState | null>(null);
   const [busyUndo, setBusyUndo] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,10 +128,22 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
     if (!open) return;
     setForm(emptyBulkForm(ui));
     setStep('form');
+    setMode('edit');
     setRun(null);
     setError(null);
     termsClear();
   }, [open, ui, termsClear]);
+
+  // Offered while title translation is on for this person, on a selection from one channel
+  const canTranslate = !!useTranslator() && !!videos[0]?.channelId && videos.every((v) => v.channelId === videos[0]!.channelId);
+  const translating = canTranslate && mode === 'translate';
+  const tt = bulkTranslateText(lang);
+  const translate = useBulkTranslate({
+    active: open && translating && step === 'form',
+    channelId: videos[0]?.channelId ?? '',
+    videos,
+    onApply: (ids, request, channelId) => void execute(ids, { operationId: newOperationId(), request, order: ids, channelId, playlistOrder: false }),
+  });
 
   const preview = useMemo(() => (form.ticked.includes('title') ? renamePreview(form, subjects) : undefined), [form, subjects]);
   const ready = readyFields(form, preview);
@@ -141,20 +162,25 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
 
   const titleOf = (id: string) => {
     const v = byId.get(id);
-    return (ui === 'ar' ? v?.titleLocalized?.ar : v?.titleLocalized?.en) || v?.title || id;
+    const sent = run?.request.titles[id];
+    return (ui === 'ar' ? v?.titleLocalized?.ar : v?.titleLocalized?.en) || v?.title || sent?.[ui] || sent?.en || sent?.ar || id;
   };
 
-  const execute = async (ids: string[], state: Pick<RunState, 'operationId' | 'request' | 'order' | 'playlistOrder'>, previous?: Map<string, BulkOutcome>) => {
+  const execute = async (ids: string[], state: Pick<RunState, 'operationId' | 'request' | 'order' | 'channelId' | 'playlistOrder'>, previous?: Map<string, BulkOutcome>) => {
     const controller = new AbortController();
     abortRef.current = controller;
     const total = ids.length;
     setStep('running');
     setRun({ ...state, outcomes: previous ?? new Map(), progress: { done: 0, total, succeeded: 0, failed: 0 }, cancelled: false });
-    const groups = groupByChannel(ids, (id) => byId.get(id)?.channelId || '');
+    const groups = groupByChannel(ids, (id) => byId.get(id)?.channelId || state.channelId || '');
     logger.info('[BulkEditPanel] Bulk edit started', { operationId: state.operationId, total, fields: Object.keys(state.request.changes), titles: Object.keys(state.request.titles).length });
     const result = await runInBatches(groups, (batch, channelId) => {
-      const perVideo: Record<string, { title?: { en?: string; ar?: string } }> = {};
-      for (const id of batch) if (state.request.titles[id]) perVideo[id] = { title: state.request.titles[id] };
+      const { titles, descriptions, translation } = state.request;
+      const perVideo: NonNullable<Parameters<typeof bulkEditVideos>[0]['perVideo']> = {};
+      for (const id of batch) {
+        if (!titles[id] && !descriptions?.[id]) continue;
+        perVideo[id] = { ...(titles[id] ? { title: titles[id] } : {}), ...(descriptions?.[id] ? { description: descriptions[id] } : {}), ...(translation ? { translation } : {}) };
+      }
       // A video whose only change is its title and whose new title is blocked has nothing to send
       return bulkEditVideos({ ids: batch, operationId: state.operationId, changes: state.request.changes as Record<string, unknown>, ...(Object.keys(perVideo).length ? { perVideo } : {}) }, { channelId });
     }, {
@@ -227,7 +253,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
     if (!run) return;
     // In the rename order, so playlist adds keep it
     const failedIds = run.order.filter((id) => run.outcomes.get(id)?.success === false && which(run.outcomes.get(id)!));
-    const notSent = run.cancelled ? idsToSend(run.request).filter((id) => !run.outcomes.has(id)) : [];
+    const notSent = run.cancelled ? (run.request.translation ? run.order : idsToSend(run.request)).filter((id) => !run.outcomes.has(id)) : [];
     const again = [...failedIds, ...notSent];
     const kept = new Map(Array.from(run.outcomes).filter(([id]) => !again.includes(id)));
     return execute(again, run, kept);
@@ -237,8 +263,8 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
     if (!run) return;
     terms.clear();
     setBusyUndo(true);
-    const ids = videos.map((v) => v.id).filter((id) => { const o = run.outcomes.get(id); return !!o && o.success && (o.changed || o.replayed); });
-    const groups = groupByChannel(ids, (id) => byId.get(id)?.channelId || '');
+    const ids = run.order.filter((id) => { const o = run.outcomes.get(id); return !!o && o.success && (o.changed || o.replayed); });
+    const groups = groupByChannel(ids, (id) => byId.get(id)?.channelId || run.channelId || '');
     const result = await runInBatches(groups, (batch, channelId) => undoBulkEdit(run.operationId, batch, { channelId }));
     const outcomes = Array.from(result.outcomes.values());
     const restored = outcomes.filter((o) => o.success && o.code !== 'changed_since' && o.code !== 'nothing_to_undo').length;
@@ -257,7 +283,12 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
   const reasons = run ? failureReasons(run.outcomes.values()) : [];
   const failedOutcomes = run ? Array.from(run.outcomes.values()).filter((o) => !o.success) : [];
 
-  const footer = step === 'form' ? (
+  const footer = step === 'form' && translating ? (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <button type="button" className="b b-secondary" onClick={() => onOpenChange(false)}>{b.cancel}</button>
+      {translate.actions}
+    </div>
+  ) : step === 'form' ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error && <p role="alert" className="me-auto text-sm text-[var(--fanous-color-error-text)]" data-testid="bulk-edit-error">{error}</p>}
       <button type="button" className="b b-secondary" onClick={() => onOpenChange(false)}>{b.cancel}</button>
@@ -286,7 +317,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
       onOpenChange={onOpenChange}
       locked={step === 'running' || busyUndo}
       title={b.panelTitle.replace('{count}', fmt(videos.length))}
-      description={b.panelIntro}
+      description={translating ? undefined : b.panelIntro}
       footer={footer}
       testId="bulk-edit-panel"
     >
@@ -296,7 +327,20 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
         {step === 'result' && progress ? (progress.failed ? b.partial.replace('{succeeded}', fmt(progress.succeeded)).replace('{failed}', fmt(progress.failed)) : b.done.replace('{count}', fmt(progress.succeeded))) : ''}
       </p>
 
-      {step === 'form' && (
+      {step === 'form' && canTranslate && (
+        <div role="radiogroup" aria-label={tt.mode} className="mb-4 grid grid-cols-2 gap-1 rounded-lg border border-[var(--fanous-color-divider)] p-1" data-testid="bulk-edit-modes">
+          {([['edit', tt.modeEdit], ['translate', tt.modeTranslate]] as const).map(([value, label]) => (
+            <label key={value} className={`flex min-h-11 cursor-pointer items-center justify-center rounded-md px-3 text-center text-sm font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--fanous-color-focus-ring)] ${mode === value ? 'bg-[var(--fanous-color-surface-raised)] text-[var(--fanous-color-text-primary)]' : 'text-[var(--fanous-color-text-secondary)]'}`}>
+              <input type="radio" name="bulk-edit-mode" className="sr-only" checked={mode === value} onChange={() => setMode(value)} data-testid={`bulk-edit-mode-${value}`} />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+
+      {step === 'form' && translating && translate.body}
+
+      {step === 'form' && !translating && (
         <BulkFieldsForm variant="edit" form={form} onChange={setForm} subjects={subjects} fields={offered}
           playlists={playlists} knownTags={knownTags} selectedTags={selectedTags} hideTokens={hideTokens} loadExistingTitles={loadExistingTitles} />
       )}

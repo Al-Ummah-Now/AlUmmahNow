@@ -252,7 +252,7 @@ export async function bulkEditVideos(
     ids: string[];
     operationId?: string;
     changes: Record<string, unknown>;
-    perVideo?: Record<string, { title?: { en?: string; ar?: string } }>;
+    perVideo?: Record<string, { title?: { en?: string; ar?: string }; description?: { en?: string; ar?: string }; translation?: { from: 'en' | 'ar'; onlyEmpty: boolean } }>;
   },
   headers: Required<Pick<ApiHeaders, 'channelId'>>
 ): Promise<BulkEditResponse | null> {

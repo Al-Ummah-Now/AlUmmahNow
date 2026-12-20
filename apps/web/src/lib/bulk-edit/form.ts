@@ -249,6 +249,10 @@ export interface BulkEditRequest {
   changes: BulkEditChanges;
   /** New titles per video and language (from the preview) */
   titles: Record<string, Partial<Record<TitleLanguage, string>>>;
+  /** New descriptions per video and language ("Translate titles") */
+  descriptions?: Record<string, Partial<Record<TitleLanguage, string>>>;
+  /** The titles and descriptions are reviewed translations from this language */
+  translation?: { from: TitleLanguage; onlyEmpty: boolean };
   /** Publish time per video (ISO), in the subjects' order */
   publishAt: Record<string, string>;
 }

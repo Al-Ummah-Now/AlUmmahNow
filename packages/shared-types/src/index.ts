@@ -242,6 +242,7 @@ export * from './qaf';
 export * from './title-suggestion';
 export * from './studio-attention';
 export * from './bulk-caption-titles';
+export * from './bulk-translate';
 // Admin-replaceable platform credentials (Platform settings → Credentials): sealed in global-settings, read before the Secrets Store binding
 export * from './platform-credentials';
 // Analytics lake file format (wiki AUN-ANALYTICS-LAKE)

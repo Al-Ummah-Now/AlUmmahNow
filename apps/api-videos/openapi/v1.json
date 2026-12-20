@@ -66278,6 +66278,39 @@
                               "maxLength": 1000
                             }
                           }
+                        },
+                        "description": {
+                          "type": "object",
+                          "properties": {
+                            "en": {
+                              "type": "string",
+                              "maxLength": 5000
+                            },
+                            "ar": {
+                              "type": "string",
+                              "maxLength": 5000
+                            }
+                          }
+                        },
+                        "translation": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "enum": [
+                                "en",
+                                "ar"
+                              ]
+                            },
+                            "onlyEmpty": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "onlyEmpty"
+                          ],
+                          "description": "The texts are reviewed translations: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"
                         }
                       }
                     }
@@ -67241,6 +67274,39 @@
                               "maxLength": 1000
                             }
                           }
+                        },
+                        "description": {
+                          "type": "object",
+                          "properties": {
+                            "en": {
+                              "type": "string",
+                              "maxLength": 5000
+                            },
+                            "ar": {
+                              "type": "string",
+                              "maxLength": 5000
+                            }
+                          }
+                        },
+                        "translation": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "enum": [
+                                "en",
+                                "ar"
+                              ]
+                            },
+                            "onlyEmpty": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "onlyEmpty"
+                          ],
+                          "description": "The texts are reviewed translations: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"
                         }
                       }
                     }
@@ -67718,6 +67784,357 @@
                           "enum": [
                             true
                           ]
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/bulk/translate": {
+      "post": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Translate many videos' titles and descriptions, to review",
+        "description": "`start` queues machine translations of each video's own title (and description) into its other language, English or Arabic; `status` has the state per video and `rows` the texts to review. Nothing is saved on the videos: send the reviewed texts to `PATCH /api/videos/bulk`. Quran inside {…} is kept as written; a text with Quran outside {…} is not translated (`quran`). Needs `video.edit` on the channel.",
+        "operationId": "post_BulkTranslate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "start"
+                        ]
+                      },
+                      "operationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The same id answers with the same run"
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500
+                      },
+                      "from": {
+                        "type": "string",
+                        "enum": [
+                          "en",
+                          "ar"
+                        ],
+                        "description": "Translate from this language into the other"
+                      },
+                      "descriptions": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "replace": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Also translate where the other language already has text"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "operationId",
+                      "ids",
+                      "from"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "status"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "jobId"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "rows"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 25
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "jobId",
+                      "ids"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "retry"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "jobId"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "cancel"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "jobId"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run, or the texts asked for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "run": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "working",
+                                "done",
+                                "failed",
+                                "cancelled"
+                              ]
+                            },
+                            "from": {
+                              "type": "string",
+                              "enum": [
+                                "en",
+                                "ar"
+                              ]
+                            },
+                            "to": {
+                              "type": "string",
+                              "enum": [
+                                "en",
+                                "ar"
+                              ]
+                            },
+                            "descriptions": {
+                              "type": "boolean"
+                            },
+                            "replace": {
+                              "type": "boolean"
+                            },
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "videoId": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                                  },
+                                  "unavailable": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "enum": [
+                                      "queued",
+                                      "ready",
+                                      "quran",
+                                      "no_source",
+                                      "has_target",
+                                      "failed"
+                                    ]
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "enum": [
+                                      "queued",
+                                      "ready",
+                                      "quran",
+                                      "no_source",
+                                      "has_target",
+                                      "failed"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "videoId"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "from",
+                            "to",
+                            "descriptions",
+                            "replace",
+                            "items"
+                          ]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "videoId": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                              },
+                              "title": {
+                                "type": "object",
+                                "properties": {
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "current": {
+                                    "type": "string"
+                                  },
+                                  "translation": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "source",
+                                  "current",
+                                  "translation"
+                                ]
+                              },
+                              "description": {
+                                "type": "object",
+                                "properties": {
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "current": {
+                                    "type": "string"
+                                  },
+                                  "translation": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "source",
+                                  "current",
+                                  "translation"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "videoId"
+                            ]
+                          }
                         }
                       }
                     }

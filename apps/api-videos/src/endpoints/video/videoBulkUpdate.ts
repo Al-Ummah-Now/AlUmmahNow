@@ -171,7 +171,11 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 							videoIds: z.array(Str()).min(1).max(MAX_BULK_VIDEOS).optional(),
 							operationId: z.string().regex(OPERATION_ID).optional(),
 							changes: Changes.default({}),
-							perVideo: z.record(z.string(), z.object({ title: languageText(z.string().max(1000)).optional() })).optional(),
+							perVideo: z.record(z.string(), z.object({
+								title: languageText(z.string().max(1000)).optional(),
+								description: languageText(z.string().max(5000)).optional(),
+								translation: z.object({ from: z.enum(['en', 'ar']), onlyEmpty: z.boolean() }).optional().describe("The texts are reviewed translations: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"),
+							})).optional(),
 						}),
 					},
 				},

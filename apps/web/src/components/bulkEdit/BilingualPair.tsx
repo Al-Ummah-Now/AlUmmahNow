@@ -7,11 +7,10 @@
  * (lib/i18n/translate-text.ts, signed in) each column offers "Translate from …"
  * filled from the other language's text: a machine translation to review before
  * saving, asking first before it replaces text already in the field, and saying
- * why when it can't (today's limit with its reset time, paused, budget spent).
+ * so when it can't. Why is never said: the site's limits and budgets are for the admin (Errors page).
  */
 'use client';
 
-import { dateTimeFormat } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import { Languages } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -43,15 +42,8 @@ interface BilingualPairProps {
   testId?: string;
 }
 
-/** The local time a fair-use allowance comes back, in the page's language. */
-export function resetTime(resetsAt: string | undefined, lang: string): string {
-  const at = resetsAt ? new Date(resetsAt) : null;
-  if (!at || Number.isNaN(at.getTime())) return '';
-  return dateTimeFormat(lang === 'ar' ? 'ar' : 'en', { hour: 'numeric', minute: '2-digit' }).format(at);
-}
-
 export function BilingualPair({ legend, labels, children, ticked, onTick, tickLabel, tickTestId, textOf, onTranslated, field, videoId, idPrefix, testId }: BilingualPairProps) {
-  const { t, lang } = useLanguage();
+  const { t } = useLanguage();
   const ti = t.captions.inline;
   const translator = useTranslator();
   const { confirm, dialog } = useConfirm();
@@ -60,8 +52,7 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
 
   const failureText = (error: unknown) => {
     if (!(error instanceof TranslateFailure)) return ti.failed;
-    if (error.code === 'fair_use_limit') return ti.fairUse.replace('{time}', resetTime(error.resetsAt, lang));
-    if (error.code === 'budget_spent') return ti.budget;
+    if (error.code === 'fair_use_limit' || error.code === 'budget_spent') return ti.budget;
     return ti.failed;
   };
 
