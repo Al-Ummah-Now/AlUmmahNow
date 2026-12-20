@@ -600,6 +600,64 @@ export function fallbackFacts(e: any): FallbackFacts {
 	};
 }
 
+/** Bunny-only published videos (no R2 job): the set the fallbacks are checked against */
+export const BUNNY_ONLY_SQL = `SELECT v.id, v.upload_status FROM ${VIDEOS} AND j.video_id IS NULL AND v.studio_status = 'published' ORDER BY v.id LIMIT 1000`;
+
+/** Kind of a stored URL, by host and scheme only (never the path). Pure. */
+export function urlKind(url: unknown, hosts: { primary: string; legacy: string }): string {
+	if (typeof url !== 'string' || !url.trim()) return 'none';
+	const u = url.trim();
+	const m = /^(https?:)?(\/\/)?([^/?#]+)/i.exec(u);
+	const scheme = m?.[1] ? m[1].toLowerCase().replace(':', '') : m?.[2] ? 'proto-relative' : 'schemeless';
+	const host = (m?.[3] ?? '').toLowerCase();
+	const where = host === hosts.primary ? 'bunny-primary' : host === hosts.legacy ? 'bunny-legacy' : /\.b-cdn\.net$/.test(host) ? 'bunny-other' : /(^|\.)alummahnow\.net$/.test(host) ? 'ours' : /mediadelivery\.net$|bunnycdn\.com$/.test(host) ? 'bunny-api' : 'other';
+	return `${scheme}:${where}`;
+}
+
+/** Which Bunny library a record points at, as lib/bunny/libraries.ts pickLibrary reads it: shape only. Pure. */
+export function libraryHintFacts(v: any, hosts: { primary: string; legacy: string }): Record<string, unknown> {
+	if (!v || typeof v !== 'object') return { record: v === null ? 'missing' : 'unreadable' };
+	const bunny = v.media?.providers?.bunny;
+	return {
+		uploadStatus: v.uploadStatus ?? null,
+		bunnyLibraryId: v.bunnyLibraryId ?? null,
+		providerLibraryId: bunny?.libraryId ?? null,
+		providerRefIsId: bunny?.ref ? bunny.ref === v.id : null,
+		bunnyRemoved: v.bunnyRemoved ? true : undefined,
+		hasMedia: v.media ? true : false,
+		playUrl: urlKind(v.playUrl, hosts),
+		thumbnailUrl: urlKind(v.thumbnailUrl, hosts),
+		imported: v.importedFrom ? true : undefined,
+	};
+}
+
+const BUNNY_HOSTS = { primary: 'vz-25839d05-80d.b-cdn.net', legacy: 'vz-215a1ffd-a5a.b-cdn.net' };
+
+async function bunnyOnlyHints(env: EnvName, failedIds: Set<string>): Promise<void> {
+	p('## Bunny-only videos: library hints, failed vs not');
+	const r = await post(`/accounts/${account}/d1/database/${SEARCH_D1[env]}/query`, { sql: BUNNY_ONLY_SQL });
+	if (!r.ok) return void p(`- not readable: ${errs(r)}`);
+	const rows: { id: string }[] = r.body?.result?.[0]?.results ?? [];
+	const tally = new Map<string, { failed: number; not: number }>();
+	let read = 0;
+	for (const row of rows) {
+		if (typeof row.id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(row.id)) continue;
+		const res = await fetch(`${API}/accounts/${account}/r2/buckets/${VIDEOS_BUCKET[env]}/objects/${encodeURIComponent(row.id)}`, { headers: { authorization: `Bearer ${token}` } });
+		const facts = res.status === 404 ? libraryHintFacts(null, BUNNY_HOSTS) : res.ok ? libraryHintFacts(await res.json().catch(() => undefined), BUNNY_HOSTS) : { record: `HTTP ${res.status}` };
+		read++;
+		const key = JSON.stringify(facts);
+		const t = tally.get(key) ?? { failed: 0, not: 0 };
+		if (failedIds.has(row.id)) t.failed++;
+		else t.not++;
+		tally.set(key, t);
+	}
+	const failedRead = rows.filter((x) => failedIds.has(x.id)).length;
+	fallbackCounts['bunny-only:read'] = read;
+	fallbackCounts['bunny-only:failed'] = failedRead;
+	p(`- ${rows.length} Bunny-only published videos, ${read} records read, ${failedRead} of them in the fallback lines`);
+	for (const [k, t] of [...tally].sort((a, b) => b[1].failed + b[1].not - (a[1].failed + a[1].not))) p(`- failed ${t.failed} · not seen failing ${t.not} · ${k}`);
+}
+
 /** The zone the videos API is served on (alummahnow.net; scripts/media-cdn/apply.ts ZONE_ID) */
 const API_ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 
@@ -639,7 +697,7 @@ async function fallbackRequestsByClient(since: Date, until: Date): Promise<void>
 
 /** --mode fallbacks: who sent each "[Media] Playback fell back" (bot or viewer), from the request's invocation event. */
 export const fallbackCounts: Record<string, number> = {};
-async function fallbacksReport(names: Names, since: Date, until: Date): Promise<void> {
+async function fallbacksReport(env: EnvName, names: Names, since: Date, until: Date): Promise<void> {
 	p(`# Playback fallbacks by client: ${since.toISOString()} → ${until.toISOString()}`);
 	const timeframe = { from: since.getTime(), to: until.getTime() };
 	const query = (id: string, filters: unknown[]) => post(`/accounts/${account}/workers/observability/telemetry/query`, { queryId: id, timeframe, view: 'events', limit: 2000, parameters: { datasets: ['cloudflare-workers'], filters, filterCombination: 'and' } });
@@ -678,6 +736,7 @@ async function fallbacksReport(names: Names, since: Date, until: Date): Promise<
 		v[facts.client]++, v.families.add(facts.family), perVideo.set(videoId, v);
 		p(`- ${new Date(line.timestamp ?? 0).toISOString()} ${videoId} ${String(src.reason ?? '')} ready=${JSON.stringify(src.ready ?? [])} ${JSON.stringify(facts)}`);
 	}
+	await bunnyOnlyHints(env, new Set([...perVideo.keys()]));
 	// The zone's HTTP analytics of the same requests: user agent (as a family word), country, AS, bot category
 	await fallbackRequestsByClient(since, until);
 	const videos = [...perVideo.values()];
@@ -703,7 +762,7 @@ async function main(): Promise<void> {
 	const captionsMode = mode === 'captions';
 	const fallbacksMode = mode === 'fallbacks';
 	if (statusMode) await statusReport(env);
-	else if (fallbacksMode) await fallbacksReport(names, since, until);
+	else if (fallbacksMode) await fallbacksReport(env, names, since, until);
 	else if (captionsMode) await captionsReport(env);
 	else await fullReport(env, names, since, until, search);
 	const sealedPath = arg('sealed', '');

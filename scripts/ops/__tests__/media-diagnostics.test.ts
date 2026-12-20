@@ -120,3 +120,17 @@ test('fallbacks: request facts keep no IP, raw user agent, token or query', () =
 	assert.equal(app.signedIn, true);
 	assert.equal(app.app, 'android/2026.12.1');
 });
+
+test('fallbacks: a record is read for its library hints only (hosts and schemes, never paths)', async () => {
+	const { libraryHintFacts, urlKind, BUNNY_ONLY_SQL } = await import('../media-diagnostics.ts');
+	const hosts = { primary: 'vz-p.b-cdn.net', legacy: 'vz-l.b-cdn.net' };
+	assert.equal(urlKind('https://vz-l.b-cdn.net/abc/playlist.m3u8', hosts), 'https:bunny-legacy');
+	assert.equal(urlKind('vz-p.b-cdn.net/abc/playlist.m3u8', hosts), 'schemeless:bunny-primary');
+	assert.equal(urlKind('//images.alummahnow.net/Secret title.jpg', hosts), 'proto-relative:ours');
+	assert.equal(urlKind(undefined, hosts), 'none');
+	const facts = libraryHintFacts({ id: 'v1', title: 'Secret title', userId: 'u1', playUrl: 'http://vz-l.b-cdn.net/v1/playlist.m3u8', thumbnailUrl: 'images.alummahnow.net/Secret.jpg' }, hosts);
+	assert.deepEqual(facts, { uploadStatus: null, bunnyLibraryId: null, providerLibraryId: null, providerRefIsId: null, bunnyRemoved: undefined, hasMedia: false, playUrl: 'http:bunny-legacy', thumbnailUrl: 'schemeless:ours', imported: undefined });
+	assert.ok(!JSON.stringify(facts).includes('Secret'));
+	assert.match(BUNNY_ONLY_SQL, /^SELECT v\.id, v\.upload_status FROM /);
+	assert.ok(!/\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i.test(BUNNY_ONLY_SQL));
+});
