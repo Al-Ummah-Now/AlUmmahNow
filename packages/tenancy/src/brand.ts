@@ -4,6 +4,9 @@ import type { Brand, TenantApp, TenantEnvironment, TenantId } from './types.ts';
 
 export const brandOf = (id: TenantId = DEFAULT_TENANT_ID): Brand => getTenant(id).brand;
 
+/** The default tenant's brand (Al Ummah Now), its saved settings included: each brand has its own site. */
+export const isDefaultBrand = (brand: Brand): boolean => brand.site === brandOf().site;
+
 /** The brand's name in a page's language; a language other than Arabic reads the English name. */
 export const brandName = (brand: Brand, locale: string): string => (locale === 'ar' || locale.startsWith('ar-') ? brand.name.ar : brand.name.en);
 

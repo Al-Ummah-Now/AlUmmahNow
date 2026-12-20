@@ -63,6 +63,7 @@ import { ImportStep } from './ImportStep';
 import { PickStep } from './PickStep';
 import { ReviewStep } from './ReviewStep';
 import { Stepper } from './parts';
+import { pageBrand } from '@/lib/brand';
 import '@/theme/youtube-import.css';
 
 interface Props {
@@ -511,7 +512,7 @@ export function YoutubeImportTab({ locale, channelId, channelHandle }: Props) {
           <ArrowRight className="yt-hero-arrow h-5 w-5 rtl:-scale-x-100" />
           {/* The owner's app icon as it is (resized only; wiki "App favicons") */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="yt-hero-to" src="/icon-192.png" alt="" width={48} height={48} data-testid="yt-hero-app-icon" />
+          <img className="yt-hero-to" src={pageBrand().icons.icon192} alt="" width={48} height={48} data-testid="yt-hero-app-icon" />
         </div>
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl" data-testid="yt-title">{text.title}</h1>

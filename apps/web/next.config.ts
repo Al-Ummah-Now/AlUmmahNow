@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { brandHostSet, listTenants } from "@al-ummah/tenancy";
 import { STUDIO_REDIRECTS } from "./src/lib/studio/redirects";
 
 // OpenAuth 1.2.4 uses jose 5.9.6. Keep its WebCrypto alias on that version.
@@ -64,13 +65,15 @@ const nextConfig = {
         // cached at the edge). Optimization through /_next/image ran in the web
         // Worker (cold starts, uncached) and did not resize on Workers anyway.
         unoptimized: true,
+        // Not consulted while images are unoptimized; kept for the day they are. Each brand's image and
+        // sign-in hosts come from the tenant registry; the Bunny hosts are the platform's account.
         remotePatterns: [
-          {
-            protocol: "https",
-            hostname: "images.alummahnow.net",
+          ...listTenants().flatMap((tenant) => [...brandHostSet(tenant.brand, "images", "auth")]).map((hostname) => ({
+            protocol: "https" as const,
+            hostname,
             port: "",
             pathname: "**",
-          },
+          })),
           {
             protocol: "https",
             hostname: "al-ummah-now-images.b-cdn.net",
@@ -93,24 +96,6 @@ const nextConfig = {
           {
             protocol: "https",
             hostname: "iframe.mediadelivery.net",
-            port: "",
-            pathname: "**",
-          },
-          {
-            protocol: "https",
-            hostname: "cdn.alummahnow.net",
-            port: "",
-            pathname: "**",
-          },
-          {
-            protocol: "https",
-            hostname: "stream.alummahnow.net",
-            port: "",
-            pathname: "**",
-          },
-          {
-            protocol: "https",
-            hostname: "auth.alummahnow.net",
             port: "",
             pathname: "**",
           },

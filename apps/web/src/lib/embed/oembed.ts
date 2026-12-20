@@ -5,8 +5,11 @@
 
 import { isValidContentId, parseTime } from './params';
 import { embedUrl, iframeSnippet, type EmbedKind, type EmbedSize } from './snippets';
+import { brandName } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
-export const PROVIDER_NAME = 'Al Ummah Now';
+/** The provider is the request's brand, by its English name (oEmbed names it once). */
+export const providerName = (): string => brandName(pageBrand(), 'en');
 export const DEFAULT_SIZE: EmbedSize = { width: 640, height: 360 };
 export const MAX_SIZE: EmbedSize = { width: 1280, height: 720 };
 export const MIN_SIZE: EmbedSize = { width: 200, height: 113 };
@@ -113,7 +116,7 @@ export function buildChannelOEmbed(origin: string, channelId: string, channel: O
   return {
     version: '1.0',
     type: 'link',
-    provider_name: PROVIDER_NAME,
+    provider_name: providerName(),
     provider_url: origin,
     title: channel.title,
     author_name: channel.title,
@@ -191,12 +194,12 @@ export function buildOEmbed(origin: string, ref: ContentRef, size: EmbedSize, co
   const response: OEmbedResponse = {
     version: '1.0',
     type: 'video',
-    provider_name: PROVIDER_NAME,
+    provider_name: providerName(),
     provider_url: origin,
     title: content.title,
     width: size.width,
     height: size.height,
-    html: iframeSnippet(src, size, content.title || PROVIDER_NAME),
+    html: iframeSnippet(src, size, content.title || providerName()),
   };
   if (content.authorName) response.author_name = content.authorName;
   if (content.authorUrl) response.author_url = content.authorUrl;

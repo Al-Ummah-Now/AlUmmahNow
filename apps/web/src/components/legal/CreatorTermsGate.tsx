@@ -9,8 +9,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useLanguage } from '@/hooks/useLanguage';
 import { acceptCreatorTerms, useCreatorAccess } from '@/hooks/useCreatorAccess';
 import { getWwwUrl } from '@/lib/runtime-config';
-
-const DEFAULT_WWW_ORIGIN = 'https://www.alummahnow.net';
+import { brandOrigin } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 interface CreatorTermsGateProps {
   /** Compact inline mode for embedding inside dialogs or dropdowns. */
@@ -60,7 +60,7 @@ export const CreatorTermsGate: React.FC<CreatorTermsGateProps> = ({
     if (autoFocus) termsLinkRef.current?.focus();
   }, [autoFocus]);
 
-  const wwwOrigin = (getWwwUrl() || DEFAULT_WWW_ORIGIN).replace(/\/$/, '');
+  const wwwOrigin = (getWwwUrl() || brandOrigin(pageBrand(), 'www') || '').replace(/\/$/, '');
   const termsUrl = `${wwwOrigin}/${lang === 'ar' ? 'ar' : 'en'}/terms/`;
   const guidelinesHref = `/${lang === 'ar' ? 'ar' : 'en'}/community-guidelines`;
 

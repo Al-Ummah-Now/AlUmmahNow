@@ -1,4 +1,6 @@
 import { shareImagePath } from '@/lib/embed/share-image';
+import { brandHostSet } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 /**
  * Server-rendered data never carries a signed media URL (wiki AUN-SEO phase 4, #1209). Bunny tokens
@@ -10,7 +12,13 @@ import { shareImagePath } from '@/lib/embed/share-image';
  */
 
 /** A Bunny token (query or path form) or an R2 private link: anything that expires */
-const SIGNED = /bcdn_token=|[?&]token=[^&]*&(?:amp;)?expires=|[?&]expires=\d+&(?:amp;)?token=|^https:\/\/media(?:\.[a-z]+)?\.alummahnow\.net\/priv\//i;
+const SIGNED = /bcdn_token=|[?&]token=[^&]*&(?:amp;)?expires=|[?&]expires=\d+&(?:amp;)?token=/i;
+
+/** An R2 private link on one of the brand's media hosts */
+function isPrivateMedia(value: string): boolean {
+  const m = /^https:\/\/([^/]+)\/priv\//i.exec(value);
+  return !!m && brandHostSet(pageBrand(), 'media').has(m[1]!.toLowerCase());
+}
 
 /** Keys that hold an image the page shows (a dropped one makes the data partial) */
 const IMAGE_KEY = /(thumb|poster|image|preview|cover|avatar|banner)/i;
@@ -19,7 +27,7 @@ const IMAGE_KEY = /(thumb|poster|image|preview|cover|avatar|banner)/i;
 const NOT_PLAYABLE = new Set(['initiated', 'uploading', 'processing', 'failed']);
 
 export function isSignedMediaUrl(value: string): boolean {
-  return SIGNED.test(value);
+  return SIGNED.test(value) || isPrivateMedia(value);
 }
 
 export interface StableVideoFields {

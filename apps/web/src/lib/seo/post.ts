@@ -5,7 +5,7 @@ import { qafPreviewText } from '@al-ummah/shared-types';
  * 160 characters; a post with no text (an image, GIF or video) is named after its channel.
  */
 import type { CommunityPost } from '@al-ummah/shared-types';
-import { WWW_ORGANIZATION_ID, siteName } from './structured-data';
+import { siteName, wwwOrganizationId } from './structured-data';
 import { channelCardUrl, imageCardUrl, videoCardUrl } from '@/lib/share-card/layout';
 
 type PermalinkPost = Pick<CommunityPost, 'id' | 'channelId' | 'type' | 'content' | 'images' | 'gif' | 'poll' | 'createdAt' | 'updatedAt' | 'likes' | 'comments' | 'channelName' | 'channelNameLocalized' | 'channelAvatar' | 'visibility' | 'status'> & {
@@ -47,7 +47,7 @@ export function postDescription(post: PermalinkPost, locale: string): string {
   const text = postText(post);
   if (text) return clip(text, 160);
   const name = postChannelName(post, locale);
-  return locale === 'ar' ? `منشور من ${name} على الأمة الآن.` : `A post from ${name} on Al Ummah Now.`;
+  return locale === 'ar' ? `منشور من ${name} على ${siteName(locale)}.` : `A post from ${name} on ${siteName(locale)}.`;
 }
 
 /** The first https image of the post (its images, an article cover, a GIF); undefined when none. */
@@ -99,7 +99,7 @@ export function socialMediaPostingLd(post: PermalinkPost, locale: string, origin
     ...(post.updatedAt || post.createdAt ? { dateModified: post.updatedAt || post.createdAt } : {}),
     inLanguage: lang,
     author: { '@type': 'Organization', '@id': `${channelUrl}#channel`, name: postChannelName(post, lang), url: channelUrl },
-    publisher: { '@id': WWW_ORGANIZATION_ID },
+    publisher: { '@id': wwwOrganizationId() },
     ...(counters.length ? { interactionStatistic: counters } : {}),
   };
 }

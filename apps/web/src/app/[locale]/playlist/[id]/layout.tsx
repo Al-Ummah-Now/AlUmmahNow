@@ -6,7 +6,7 @@ import { loadPublicPlaylistResult, loadPublicVideo } from '@/lib/embed/content';
 import { playlistFallbackDescription, siteName } from '@/lib/seo/structured-data';
 import { isValidContentId } from '@/lib/embed/params';
 import { metaDescription } from '@/lib/seo/description';
-import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogImages, ogLocale, twitterSite, twitterImages } from '@/lib/seo/site-share-image';
 import { oembedEndpointUrl } from '@/lib/embed/snippets';
 import { channelCardUrl, channelCardVersion, videoCardUrl } from '@/lib/share-card/layout';
 import { ContentUnavailableError } from '@/lib/seo/availability';
@@ -57,7 +57,7 @@ export async function generateMetadata({ params }: Pick<PlaylistLayoutProps, 'pa
     },
     // Replaces the root layout's openGraph, so it names its image itself
     openGraph: { type: 'website', siteName: siteName(lang), ...ogLocale(lang), url: url(lang), ...(title ? { title } : {}), ...(description ? { description } : {}), images: ogImages(image, title || undefined) },
-    twitter: { card: LARGE_CARD, site: TWITTER_SITE, ...(title ? { title } : {}), ...(description ? { description } : {}), images: twitterImages(image) },
+    twitter: { card: LARGE_CARD, site: twitterSite(), ...(title ? { title } : {}), ...(description ? { description } : {}), images: twitterImages(image) },
   };
 }
 

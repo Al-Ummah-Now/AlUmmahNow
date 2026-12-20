@@ -8,6 +8,8 @@
 
 import { csamUrlPart, parseCsamUrl } from '@al-ummah/shared-types';
 import type { ReportReason } from '@/lib/api/moderation';
+import { brandedCopy, pageBrand } from '@/lib/brand';
+import { isBrandHost, isBrandShortLinkHost } from '@al-ummah/tenancy';
 
 export const GUEST_REPORT_TYPES = ['video', 'channel', 'livestream', 'live_chat', 'comment', 'post'] as const;
 export type GuestReportType = (typeof GUEST_REPORT_TYPES)[number];
@@ -54,7 +56,6 @@ export type ManualTargetResolution =
   | { ok: false; error: 'required' | 'unsupportedUrl' | 'invalidId' };
 
 const MAX_ID_LEN = 160;
-const BARE_OUR_HOST_RE = /^(?:[a-z0-9-]+\.)*alummahnow\.(?:net|com|org|link)(?:\/|$)/i;
 /** Ids of ours, and a channel's @handle (as POST /internal/guest-reports accepts them) */
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const HANDLE_RE = /^@[A-Za-z0-9](?:[A-Za-z0-9._-]{1,28})[A-Za-z0-9]$/;
@@ -62,6 +63,13 @@ const HANDLE_RE = /^@[A-Za-z0-9](?:[A-Za-z0-9._-]{1,28})[A-Za-z0-9]$/;
 function cleanParam(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, MAX_ID_LEN);
+}
+
+/** A link of this brand pasted without its scheme (`videos.example.net/...`): read as a link, not an id. */
+function isBareOurLink(text: string): boolean {
+  const host = text.split('/')[0]!;
+  const brand = pageBrand();
+  return host.includes('.') && (isBrandHost(brand, host) || isBrandShortLinkHost(brand, host));
 }
 
 function decodeSegment(seg: string): string {
@@ -100,7 +108,7 @@ export function resolveManualReportTarget(selectedType: GuestReportType, rawInpu
   const cleaned = cleanParam(rawInput);
   if (!cleaned) return { ok: false, error: 'required' };
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned);
-  if (!scheme && !BARE_OUR_HOST_RE.test(cleaned)) return validTarget({ ok: true, fromUrl: false, entityType: selectedType, entityId: cleaned });
+  if (!scheme && !isBareOurLink(cleaned)) return validTarget({ ok: true, fromUrl: false, entityType: selectedType, entityId: cleaned });
   const found = targetOfUrl(scheme ? cleaned : `https://${cleaned}`);
   return found ? validTarget({ ok: true, fromUrl: true, ...found }) : { ok: false, error: 'unsupportedUrl' };
 }
@@ -170,18 +178,18 @@ export function resolveReportSubmissionTarget(
   return resolveManualReportTarget(manualType, manualInput);
 }
 
-export const GUEST_REPORT_COPY = {
+export const GUEST_REPORT_COPY = brandedCopy({
   en: {
     title: 'Report content',
     lead: 'Tell our moderation team about a video, channel, live stream, live chat message, comment or post. You do not need an account.',
     formLabel: 'Content report form',
     targetHeading: 'Reported item',
-    unknownTypeNotice: 'The content type in this link was not recognized. Choose the content type below and paste the Al Ummah Now link or reference ID.',
+    unknownTypeNotice: 'The content type in this link was not recognized. Choose the content type below and paste the {brand} link or reference ID.',
     resolvedTargetLabel: 'From your link',
     manualTypeLabel: 'What are you reporting?',
     manualTargetLabel: 'Link or reference ID',
     manualTargetPlaceholder: 'Paste a link or reference ID',
-    manualTargetHint: 'An Al Ummah Now link to a video, channel, live stream, post or comment, or its reference ID.',
+    manualTargetHint: '{ABrand} link to a video, channel, live stream, post or comment, or its reference ID.',
     types: {
       video: 'Video',
       channel: 'Channel',
@@ -214,8 +222,8 @@ export const GUEST_REPORT_COPY = {
     sending: 'Submitting report…',
     errors: {
       summary: 'Please fix the following before submitting:',
-      targetRequired: 'Enter an Al Ummah Now link or reference ID for what you are reporting.',
-      unsupportedUrl: 'That link does not open one video, channel, live stream, post or comment on Al Ummah Now. Paste its own link, or its reference ID.',
+      targetRequired: 'Enter {aBrand} link or reference ID for what you are reporting.',
+      unsupportedUrl: 'That link does not open one video, channel, live stream, post or comment on {brand}. Paste its own link, or its reference ID.',
       invalidId: 'That is not a valid reference ID. Paste the link instead.',
       reasonRequired: 'Select a reason for this report.',
       detailsTooLong: 'Details must be {max, plural, one {# character} other {# characters}} or fewer.',
@@ -231,7 +239,7 @@ export const GUEST_REPORT_COPY = {
       title: 'Report sent',
       body: 'Thank you. Our moderation team will review it.',
       another: 'Report something else',
-      home: 'Back to Al Ummah Now',
+      home: 'Back to {brand}',
     },
     aside: {
       title: 'What happens next',
@@ -247,12 +255,12 @@ export const GUEST_REPORT_COPY = {
     lead: 'أخبر فريق الإشراف عن مرئي أو قناة أو بث مباشر أو رسالة في محادثة بث أو تعليق أو منشور. لا تحتاج إلى حساب.',
     formLabel: 'نموذج الإبلاغ عن محتوى',
     targetHeading: 'المحتوى المُبلَّغ عنه',
-    unknownTypeNotice: 'لم يُتعرّف على نوع المحتوى في هذا الرابط. اختر نوع المحتوى أدناه والصق رابط الأمة الآن أو المعرّف المرجعي.',
+    unknownTypeNotice: 'لم يُتعرّف على نوع المحتوى في هذا الرابط. اختر نوع المحتوى أدناه والصق رابط {brand} أو المعرّف المرجعي.',
     resolvedTargetLabel: 'من رابطك',
     manualTypeLabel: 'عمّ تُبلِغ؟',
     manualTargetLabel: 'الرابط أو المعرّف المرجعي',
     manualTargetPlaceholder: 'الصق رابط المحتوى أو معرّفه',
-    manualTargetHint: 'رابط من الأمة الآن لمرئي أو قناة أو بث مباشر أو منشور أو تعليق، أو معرّفه المرجعي.',
+    manualTargetHint: 'رابط من {brand} لمرئي أو قناة أو بث مباشر أو منشور أو تعليق، أو معرّفه المرجعي.',
     types: {
       video: 'مرئي',
       channel: 'قناة',
@@ -285,8 +293,8 @@ export const GUEST_REPORT_COPY = {
     sending: 'جارٍ إرسال البلاغ…',
     errors: {
       summary: 'يرجى تصحيح ما يلي قبل الإرسال:',
-      targetRequired: 'أدخل رابطًا من الأمة الآن أو المعرّف المرجعي للمحتوى الذي تُبلغ عنه.',
-      unsupportedUrl: 'هذا الرابط لا يفتح عنصرًا واحدًا (مرئيًا أو قناة أو بثًا أو منشورًا أو تعليقًا) على الأمة الآن. الصق رابط المحتوى نفسه أو معرّفه المرجعي.',
+      targetRequired: 'أدخل رابطًا من {brand} أو المعرّف المرجعي للمحتوى الذي تُبلغ عنه.',
+      unsupportedUrl: 'هذا الرابط لا يفتح عنصرًا واحدًا (مرئيًا أو قناة أو بثًا أو منشورًا أو تعليقًا) على {brand}. الصق رابط المحتوى نفسه أو معرّفه المرجعي.',
       invalidId: 'هذا ليس معرّفًا مرجعيًا صالحًا. الصق الرابط بدلًا منه.',
       reasonRequired: 'اختر سبب الإبلاغ.',
       detailsTooLong: 'يجب ألا تتجاوز التفاصيل {max, plural, one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}}.',
@@ -302,7 +310,7 @@ export const GUEST_REPORT_COPY = {
       title: 'أُرسل البلاغ',
       body: 'شكرًا لك. سيراجعه فريق الإشراف.',
       another: 'الإبلاغ عن محتوى آخر',
-      home: 'العودة إلى الأمة الآن',
+      home: 'العودة إلى {brand}',
     },
     aside: {
       title: 'ماذا يحدث بعد ذلك',
@@ -313,4 +321,4 @@ export const GUEST_REPORT_COPY = {
     },
     counter: '{count} / {max}',
   },
-} as const;
+} as const);

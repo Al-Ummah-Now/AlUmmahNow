@@ -4,15 +4,16 @@
  * Editors change the live page in the CMS; this is only the last resort, so the page is never blank.
  */
 import type { CmsPage } from './cms-page';
+import { brandedCopy } from '@/lib/brand';
 
-export const ABOUT_FALLBACK: Record<'en' | 'ar', CmsPage> = {
+export const ABOUT_FALLBACK: Record<'en' | 'ar', CmsPage> = brandedCopy({
   en: {
     slug: 'about',
     locale: 'en',
-    title: 'About Al Ummah Now',
+    title: 'About {brand}',
     summary: 'An Islamic video and community platform, in Arabic and English.',
     body: [
-      'Al Ummah Now is a platform where you can share videos, Shorts and community posts.',
+      '{brand} is a platform where you can share videos, Shorts and community posts.',
       '',
       "## What you’ll find here",
       '',
@@ -34,10 +35,10 @@ export const ABOUT_FALLBACK: Record<'en' | 'ar', CmsPage> = {
   ar: {
     slug: 'about',
     locale: 'ar',
-    title: 'عن الأمة الآن',
+    title: 'عن {brand}',
     summary: 'منصة إسلامية للمرئيات والمجتمع، بالعربية والإنجليزية.',
     body: [
-      'الأمة الآن منصة تشارك فيها المرئيات والمقاطع القصيرة ومنشورات المجتمع.',
+      '{brand} منصة تشارك فيها المرئيات والمقاطع القصيرة ومنشورات المجتمع.',
       '',
       '## ماذا تجد هنا؟',
       '',
@@ -56,4 +57,4 @@ export const ABOUT_FALLBACK: Record<'en' | 'ar', CmsPage> = {
     blocks: [],
     alternates: [{ locale: 'en', slug: 'about' }],
   },
-};
+});

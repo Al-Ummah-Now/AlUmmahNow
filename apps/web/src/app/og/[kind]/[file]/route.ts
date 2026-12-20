@@ -25,7 +25,7 @@ import { loadPublicChannelImages, loadPublicVideo } from '@/lib/embed/content';
 import { fetchAllowedImageSource, hasExpiringToken, isAllowedImageSource } from '@/lib/embed/share-image';
 import { isValidContentId } from '@/lib/embed/params';
 import { composeChannelCard, composeImageCard, type ImagesLike } from '@/lib/share-card/compose';
-import { CARD_TYPE, CARD_VERSION, fromBase64Url, parseCardPath, SITE_CARD_PATH } from '@/lib/share-card/layout';
+import { CARD_TYPE, CARD_VERSION, fromBase64Url, parseCardPath, siteCardPath } from '@/lib/share-card/layout';
 import { stableSourceKey } from '@/lib/share-card/source-key';
 
 const EDGE_SECONDS = 3600;
@@ -100,14 +100,14 @@ async function fetchImage(url: string): Promise<ArrayBuffer | null> {
 
 /** The brand card (public/brand/og-default.jpg), short-cached so the real card replaces it soon */
 async function siteCard(request: Request, env: CardEnv, state: 'site' | 'fallback'): Promise<Response> {
-  const url = new URL(SITE_CARD_PATH, request.url).toString();
+  const url = new URL(siteCardPath(), request.url).toString();
   try {
     const res = env.ASSETS ? await env.ASSETS.fetch(new Request(url)) : await fetch(url);
     if (res.ok) return jpeg(await res.arrayBuffer(), 300, state);
   } catch {
     // fall through
   }
-  return new Response(null, { status: 302, headers: { Location: SITE_CARD_PATH, 'Cache-Control': 'public, max-age=300', 'X-Share-Card': state } });
+  return new Response(null, { status: 302, headers: { Location: siteCardPath(), 'Cache-Control': 'public, max-age=300', 'X-Share-Card': state } });
 }
 
 async function sha(text: string): Promise<string> {

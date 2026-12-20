@@ -8,7 +8,7 @@
  *   crawlable in robots.txt so crawlers can read the noindex.
  */
 
-const PRODUCTION_HOSTS = new Set(['videos.alummahnow.net']);
+import { tenantForHost } from '@al-ummah/tenancy';
 
 /**
  * Production means the Worker says so (NEXTJS_ENV=production). When the variable is missing the
@@ -16,7 +16,9 @@ const PRODUCTION_HOSTS = new Set(['videos.alummahnow.net']);
  */
 export function isProductionDeployment(environment: string | undefined, host: string | null | undefined): boolean {
   if (environment) return environment === 'production';
-  return !!host && PRODUCTION_HOSTS.has(host.toLowerCase().split(':')[0]);
+  const name = host?.toLowerCase().split(':')[0];
+  // A brand's production videos site
+  return !!name && tenantForHost(name)?.brand.domains.production.web === name;
 }
 
 /** Search results: not indexed, but their links may be followed. */

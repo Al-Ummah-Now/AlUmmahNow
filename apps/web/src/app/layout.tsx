@@ -63,7 +63,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { appIcons } from "@/lib/favicon";
 import { WebVitalsBeacon } from "@/components/analytics/WebVitalsBeacon";
 import { originFromHost } from '@/lib/embed/request-origin';
-import { LARGE_CARD, SITE_OTHER_META, SITE_SHARE_IMAGE } from '@/lib/seo/site-share-image';
+import { siteMetadata } from '@/lib/seo/site-metadata';
 import { brandScript, pageBrand } from '@/lib/brand';
 
 /** Worker version id and environment for client error reports (admin Errors page). */
@@ -75,51 +75,6 @@ async function errorReportingContext(): Promise<{ workerVersion?: string; enviro
   } catch {
     return { environment: process.env.NEXTJS_ENV };
   }
-}
-
-/** Default title and description per language (pages override them): the site tagline's long line
- * (owner pick 2026-11-13, matches www). Tone: wiki Copy-Tone-Guide. */
-const SITE_COPY = {
-  en: {
-    title: 'Al Ummah Now',
-    description: 'Upload videos, go live and post to your channel, and see what the community is sharing, in Arabic and English.',
-    keywords: 'Al Ummah Now, Islamic, videos, Shorts, live, channels, community',
-    imageAlt: 'Al Ummah Now Videos',
-  },
-  ar: {
-    title: 'الأمة الآن',
-    description: 'ارفع المرئيات وابدأ البث المباشر وانشر في قناتك، وتابع ما يشاركه المجتمع، بالعربية والإنجليزية.',
-    keywords: 'الأمة الآن، إسلامي، مرئيات، مقاطع قصيرة، بث مباشر، قنوات، مجتمع',
-    imageAlt: 'مرئيات الأمة الآن',
-  },
-} as const;
-
-function siteMetadata(locale: string): Metadata {
-  const copy = locale === 'ar' ? SITE_COPY.ar : SITE_COPY.en;
-  return {
-    title: copy.title,
-    description: copy.description,
-    keywords: copy.keywords,
-    authors: [{ name: copy.title }],
-    robots: 'index, follow',
-    openGraph: {
-      title: copy.title,
-      description: copy.description,
-      // The owner's 1200x630 brand card (large previews); url and metadataBase are set per request.
-      images: [{ ...SITE_SHARE_IMAGE, alt: copy.imageAlt }],
-      type: 'website',
-    },
-    twitter: {
-      card: LARGE_CARD,
-      title: copy.title,
-      description: copy.description,
-      images: [SITE_SHARE_IMAGE.url],
-      site: '@alummahnow',
-      creator: '@alummahnow',
-    },
-    manifest: '/site.webmanifest',
-    other: { ...SITE_OTHER_META },
-  };
 }
 
 /** Per request: the tab icon marks QA and stage (same build as production, so read at runtime). */
