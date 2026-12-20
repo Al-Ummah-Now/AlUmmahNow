@@ -129,6 +129,11 @@ jobs:
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
 
+      - name: Tenants stay apart (every binding classified, the plain env only in entry files, brands.json current)
+        run: |
+          pnpm check:tenancy
+          node --experimental-strip-types packages/tenancy/scripts/generate-brands.ts --check
+
       - name: Wrangler config check
         run: pnpm check:config
 

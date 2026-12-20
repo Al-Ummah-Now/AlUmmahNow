@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { QoeLive, FLUSH_MS, PLAYING_TTL_MS, RETENTION_MS, minuteOf, type QoeBeat, type QoeStorage } from '../src/qoe-live.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
 import { __setJwksForTests } from '../src/auth.ts';
-import app from '../src/index.ts';
+import { app } from '../src/index.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
 import { FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 

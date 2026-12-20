@@ -83,6 +83,7 @@ import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
 import { viewerBlockFilter } from './lib/viewer-block-filter';
 import { withLogging } from "@al-ummah/logger";
+import { withTenancy } from "@al-ummah/tenancy/worker";
 import { errorHandler } from "./middleware/error-handler";
 import { pruneRateLimits, rateLimitMiddleware } from "./middleware/rate-limit";
 import { pruneTelemetryDedupe } from "./endpoints/analytics/telemetryBatches";
@@ -1367,7 +1368,7 @@ registerLiveStreamHooks();
  * HLS segment ingest and delivery, answered before the API stack so a
  * segment costs one Worker request and no per-request log line.
  */
-export default {
+export default withTenancy({
 	...loggedWorker,
 	async fetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 		// Nothing on the API or live hosts is for search engines (lib/crawlers.ts)
@@ -1375,7 +1376,7 @@ export default {
 		const response = robotsTxtResponse(request) ?? withNoIndex(await routeFetch(request, env, ctx));
 		return withReleaseCheck(request, env, response);
 	},
-};
+});
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	env = withDiscoveryVisibilityWrites(env);

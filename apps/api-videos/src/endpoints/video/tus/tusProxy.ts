@@ -17,6 +17,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { configureLogging } from '@al-ummah/logger';
+import { tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { can, withDiscoveryVisibilityWrites, isTransientStorageError, requestIdOf } from '@al-ummah/shared-types';
 import { breadcrumb, noteUpstream } from '@al-ummah/shared-types/error-trail';
 import { roleOnRecord } from '../../../lib/channelAccess';
@@ -1199,7 +1200,7 @@ export class TusUploadGate {
 
   constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0]) {
     configureLogging(env);
-    env = withDiscoveryVisibilityWrites(env);
+    env = withDiscoveryVisibilityWrites(tenantObjectEnv(state, env));
     this.router.all('*', async (c) => {
       const userId = c.req.header(TUS_GATE_USER);
       if (!userId) return apiError(c, 403, 'forbidden');

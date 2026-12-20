@@ -16,6 +16,8 @@ import { passkeyMiddleware } from "./middleware/passkeys";
 import { registerStepUpRoutes } from "./middleware/step-up-routes";
 import { loggingMiddleware, markErrorLogged } from "./middleware/logging";
 import { withLogging } from "@al-ummah/logger";
+import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
+import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { robotsTxtResponse, withNoIndex } from "./lib/crawlers";
 import { logger } from './lib/logger';
 import { registerAllRouters } from './routers';
@@ -500,23 +502,26 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
         .then((purged) => { if (purged > 0) logger.info('[Reports] Purged E2E reports', { purged }); })
         .catch((error) => logger.error('[Reports] E2E report purge failed', { error: String(error) })),
     );
-    ctx.waitUntil(
-      syncCostAlerts(env as never, errorsPipelineSink(env), new Date(controller.scheduledTime), costAlertNotifier(env as never))
-        .then(() => undefined)
-        .catch((error) => logger.error('[OpsCost] Spend alert check failed', { error: String(error) })),
-    );
-    // D1 capacity emails (wiki AUN-D1-SCALING D1-1): each open capacity alert once per opted-in admin
-    ctx.waitUntil(
-      queueCapacityEmails(env as never, new Date(controller.scheduledTime))
-        .then((queued) => { if (queued) logger.info('[Costs] Capacity emails queued', { queued }); })
-        .catch((error) => logger.error('[Costs] Capacity emails failed', { error: String(error) })),
-    );
-    // Weekly cost digest to the admins who opted in (COST-1), on the Costs page's weekday and hour
-    ctx.waitUntil(
-      runWeeklyDigest(env as never, new Date(controller.scheduledTime))
-        .then((queued) => { if (queued) logger.info('[Costs] Weekly digest queued', { queued }); })
-        .catch((error) => logger.error('[Costs] Weekly digest failed', { error: String(error) })),
-    );
+    // The platform's costs (COSTS_DB) are one for all tenants: their mail goes out once, to Al Ummah Now's admins
+    if (tenantIdOf(env) === DEFAULT_TENANT_ID) {
+      ctx.waitUntil(
+        syncCostAlerts(env as never, errorsPipelineSink(env), new Date(controller.scheduledTime), costAlertNotifier(env as never))
+          .then(() => undefined)
+          .catch((error) => logger.error('[OpsCost] Spend alert check failed', { error: String(error) })),
+      );
+      // D1 capacity emails (wiki AUN-D1-SCALING D1-1): each open capacity alert once per opted-in admin
+      ctx.waitUntil(
+        queueCapacityEmails(env as never, new Date(controller.scheduledTime))
+          .then((queued) => { if (queued) logger.info('[Costs] Capacity emails queued', { queued }); })
+          .catch((error) => logger.error('[Costs] Capacity emails failed', { error: String(error) })),
+      );
+      // Weekly cost digest to the admins who opted in (COST-1), on the Costs page's weekday and hour
+      ctx.waitUntil(
+        runWeeklyDigest(env as never, new Date(controller.scheduledTime))
+          .then((queued) => { if (queued) logger.info('[Costs] Weekly digest queued', { queued }); })
+          .catch((error) => logger.error('[Costs] Weekly digest failed', { error: String(error) })),
+      );
+    }
   }
   // CSAM evidence past its retention (never before the report + retention days, never under a hold)
   if (isCsamRetentionTick(controller.scheduledTime)) {
@@ -592,5 +597,5 @@ const fetchHandler: typeof app.fetch = (request, env, ctx) =>
     runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 
-export default withLogging({ fetch: fetchHandler, scheduled, queue });
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }));
 export { app };

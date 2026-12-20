@@ -43,7 +43,7 @@ describe('host lookup', () => {
   });
 
   it('refuses a host nobody registered', () => {
-    for (const host of ['evil.com', 'evilalummahnow.net', 'alummahnow.net.evil.com', 'testbrand.test', 'workers.dev', '', null]) assert.equal(tenantForHost(host), null, String(host));
+    for (const host of ['evil.com', 'evilalummahnow.net', 'alummahnow.net.evil.com', 'testbrand.com', 'latest', 'workers.dev', '', null]) assert.equal(tenantForHost(host), null, String(host));
   });
 
   it('finds a second tenant by its hosts and zone', () => {
