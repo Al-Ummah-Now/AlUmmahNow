@@ -1932,7 +1932,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     validationFailed: 'فشل التحقق من ملف الترجمة',
     completeAllFields: 'يرجى إكمال جميع الحقول',
     dragDropOrClick: 'اسحب وأفلت أو اضغط للتصفح',
-    supportedFormats: 'المدعوم: SRT، VTT، SBV (الحد الأقصى ١ ميبيبايت)',
+    supportedFormats: 'المدعوم: SRT، VTT، SBV (الحد الأقصى ١٦ ميبيبايت)',
     uploadFileArea: 'رفع ملف ترجمة',
     confirmDelete: 'حذف الترجمة؟',
     confirmDeleteDescription: 'هل أنت متأكد من حذف مسار الترجمة هذا؟ لا يمكن التراجع عن هذا الإجراء.',
