@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger-client';
 import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CHANNEL_DELETED_PARAM } from '@/components/channelManagement/DeleteChannelDialog';
-import { Channel, formatNumber } from '@al-ummah/shared-types';
+import { Channel, fillTemplate } from '@al-ummah/shared-types';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useChannels } from '@/hooks/useChannels';
 import { ChannelManagementSectionProps, CreateChannelFormData } from '../types';
@@ -165,7 +165,7 @@ export const ChannelManagementSection: React.FC<ChannelManagementSectionProps> =
       {!canCreate && creatorAccess.status === 'ready' && !creatorAccess.access.pendingDeletion && !!creatorAccess.access.tier && (creatorAccess.access.tier.unlimited || creatorAccess.access.tier.channels) && (
         <div className="mb-6">
           <p role="status" data-testid="channel-limit-reached" className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground">
-            {t.creator.channelLimit.replace('{max}', creatorAccess.access.maxChannels == null ? '' : formatNumber(lang, creatorAccess.access.maxChannels))}
+            {fillTemplate(lang, t.creator.channelLimit, { max: creatorAccess.access.maxChannels ?? '' })}
           </p>
         </div>
       )}

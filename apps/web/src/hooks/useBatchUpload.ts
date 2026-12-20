@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { naturalCompare, UploadQueueItem, VideoUploadMetadata, formatNumber, fillTemplate, isolateText } from '@al-ummah/shared-types';
+import { naturalCompare, UploadQueueItem, VideoUploadMetadata, fillTemplate, isolateText } from '@al-ummah/shared-types';
 import { BatchUploadManager } from '@/lib/upload/BatchUploadManager';
 import { UploadOptimizer } from '@/lib/upload/UploadOptimizer';
 import { buildBatchUploadEntries, getTusProxyEndpoint } from '@/lib/upload/batch-entries';
@@ -208,9 +208,7 @@ export function useBatchUpload({
     if (plan.toAdd.length > slots) {
       syncFiles();
       onError?.(
-        t.batch.errors.queueFull
-          .replace('{max}', formatNumber(lang, Math.min(maxBatchRef.current, MAX_BATCH_FILES)))
-          .replace('{left}', formatNumber(lang, slots))
+        fillTemplate(lang, t.batch.errors.queueFull, { max: Math.min(maxBatchRef.current, MAX_BATCH_FILES), left: slots })
       );
       return;
     }

@@ -8,7 +8,7 @@
  * Idempotency-Key per change; a stored final state is never sent again); a
  * final failure flags the admin Errors page with Retry.
  */
-import { accountEmailDecision, formatInteger, newErrorRef, scrubEvent, type AccountEmailContact, type NotificationEmailLocale, type PublicTier, type TierChange } from '@al-ummah/shared-types';
+import { accountEmailDecision, formatCountNoun, formatInteger, newErrorRef, scrubEvent, type AccountEmailContact, type NotificationEmailLocale, type PublicTier, type TierChange } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 import { envTag, sendContactEmail, type RenderedEmail } from './contact-email';
@@ -36,7 +36,7 @@ export function tierAllowsFacts(tier: PublicTier | null, locale: NotificationEma
   if (!tier) return [];
   const ar = locale === 'ar';
   const rows: [string, string][] = [];
-  rows.push([ar ? 'الرفع' : 'Uploads', !tier.uploads ? (ar ? 'لا' : 'No') : tier.uploadsPerDay === null ? (ar ? 'دون حد يومي' : 'No daily limit') : ar ? `حتى ${fmt(tier.uploadsPerDay, locale)} مرئي يوميًا` : `Up to ${fmt(tier.uploadsPerDay, locale)} videos a day`]);
+  rows.push([ar ? 'الرفع' : 'Uploads', !tier.uploads ? (ar ? 'لا' : 'No') : tier.uploadsPerDay === null ? (ar ? 'دون حد يومي' : 'No daily limit') : ar ? `حتى ${formatCountNoun('ar', tier.uploadsPerDay, 'video', { grammaticalCase: 'genitive' })} يوميًا` : `Up to ${formatCountNoun('en', tier.uploadsPerDay, 'video')} a day`]);
   rows.push([ar ? 'القنوات' : 'Channels', !tier.channels ? (ar ? 'لا' : 'No') : tier.maxChannels === null ? (ar ? 'أي عدد' : 'Any number') : ar ? `حتى ${fmt(tier.maxChannels, locale)}` : `Up to ${fmt(tier.maxChannels, locale)}`]);
   rows.push([ar ? 'دقائق الترجمة النصية' : 'Caption minutes', tier.unlimited ? (ar ? 'دون حد شهري' : 'No monthly limit') : tier.captionMinutesMonth > 0 ? (ar ? `${fmt(tier.captionMinutesMonth, locale)} شهريًا` : `${fmt(tier.captionMinutesMonth, locale)} a month`) : ar ? 'لا' : 'None']);
   return rows;

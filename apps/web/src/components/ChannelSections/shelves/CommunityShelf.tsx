@@ -1,6 +1,6 @@
 'use client';
 
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { BarChart3, Heart, MessageCircle, Pin } from 'lucide-react';
 import { RelativeDate } from '@/components/RelativeDate';
@@ -15,7 +15,7 @@ import type { SectionPostSummary } from '../sectionData';
 export function CommunityShelf({ posts, channelId }: { posts: SectionPostSummary[]; channelId: string }) {
   const { t, lang, locale } = useLanguage();
   const r = t.channelSections.render;
-  const fill = (template: string, count: number) => template.replace('{count}', formatNumber(locale, count));
+  const fill = (template: string, count: number) => fillTemplate(locale, template, { count });
   const href = `/${locale}/channels/${channelId}?tab=community`;
 
   return (
