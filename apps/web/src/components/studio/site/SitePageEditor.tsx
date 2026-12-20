@@ -13,6 +13,8 @@ import Link from '@/components/common/AppLink';
 import {
   apiErrorMessage,
   SITE_BLOCK_TYPES,
+  longerThan,
+  SITE_PAGE_TITLE_MAX,
   TITLE_TOO_LONG,
   validateSitePageUpdate,
   type SiteBlock,
@@ -253,12 +255,16 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
 
       <section className="space-y-3" aria-label={p.titleLabel}>
         <div className="grid gap-3 sm:grid-cols-2">
-          {siteLocales.map((l) => (
+          {siteLocales.map((l) => {
+            const tooLong = longerThan(draft.title[l]?.trim(), SITE_PAGE_TITLE_MAX);
+            return (
             <div key={l} className="space-y-1">
               <Label htmlFor={`page-title-${l}`}>{l === 'en' ? p.titleEn : p.titleAr}</Label>
-              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} />
+              <Input id={`page-title-${l}`} dir={l === 'ar' ? 'rtl' : 'ltr'} lang={l} value={draft.title[l] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, title: { ...d.title, [l]: e.target.value } }))} aria-invalid={tooLong || undefined} aria-describedby={tooLong ? `page-title-${l}-error` : undefined} />
+              {tooLong && <p id={`page-title-${l}-error`} role="alert" className="text-sm text-[var(--fanous-color-error-text)]" data-testid={`page-title-${l}-error`}>{err(TITLE_TOO_LONG)}</p>}
             </div>
-          ))}
+            );
+          })}
         </div>
         <div className="space-y-1">
           <Label htmlFor="page-slug">{p.slug}</Label>
@@ -333,8 +339,8 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         </Button>
         <Button type="button" variant="outline" disabled={busy !== null} onClick={preview}>{p.preview}</Button>
         <Button type="button" variant="ghost" disabled={busy !== null} onClick={remove} data-testid="studio-site-page-delete">{p.delete}</Button>
-        <p role="status" aria-live="polite" className={`text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
-          {problem ? err(problem) : status?.text}
+        <p role="status" aria-live="polite" className={`text-sm ${problem || status?.tone === 'error' ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
+          {problem === TITLE_TOO_LONG ? null : problem ? err(problem) : status?.text}
         </p>
       </div>
 

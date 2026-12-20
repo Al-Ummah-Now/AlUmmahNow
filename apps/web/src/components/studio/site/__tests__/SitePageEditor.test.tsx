@@ -73,9 +73,10 @@ describe('SitePageEditor', () => {
     expect(title).not.toHaveAttribute('maxlength');
     fireEvent.change(title, { target: { value: 'x'.repeat(1001) } });
     expect(title.value).toHaveLength(1001);
-    expect(screen.getByTestId('studio-site-page-message')).toHaveTextContent('A title can have up to 1,000 characters');
+    expect(screen.getByTestId('page-title-en-error')).toHaveTextContent('A title can have up to 1,000 characters');
     expect(screen.getByTestId('studio-site-page-save')).toBeDisabled();
     fireEvent.change(title, { target: { value: 'x'.repeat(1000) } });
+    expect(screen.queryByTestId('page-title-en-error')).toBeNull();
     expect(screen.getByTestId('studio-site-page-save')).toBeEnabled();
   });
 

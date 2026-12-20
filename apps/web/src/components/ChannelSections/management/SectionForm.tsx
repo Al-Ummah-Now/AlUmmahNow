@@ -283,12 +283,12 @@ export function SectionForm({
               </span>
             </span>
           </label>
-          {errors.consent && <p role="alert" className="mt-2 text-xs text-destructive">{errors.consent}</p>}
+          {errors.consent && <p role="alert" className="mt-2 text-xs text-[var(--fanous-color-error-text)]">{errors.consent}</p>}
         </div>
       )}
 
       {serverError && (
-        <p role="alert" className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive" data-testid="section-form-error">
+        <p role="alert" className="rounded-md border border-destructive px-3 py-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="section-form-error">
           {serverError}
         </p>
       )}
@@ -312,11 +312,11 @@ function Field({ id, label, required, hint, error, children }: {
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium text-foreground">
         {label}
-        {required && <span className="ms-0.5 text-destructive" aria-hidden="true">*</span>}
+        {required && <span className="ms-0.5 text-[var(--fanous-color-error-text)]" aria-hidden="true">*</span>}
       </label>
       {children}
       {error ? (
-        <p role="alert" className="text-xs text-destructive">{error}</p>
+        <p role="alert" className="text-xs text-[var(--fanous-color-error-text)]">{error}</p>
       ) : hint ? (
         <p className="text-xs text-muted-foreground">{hint}</p>
       ) : null}
@@ -330,7 +330,7 @@ function Fieldset({ legend, hint, error, children }: { legend: string; hint?: st
       <legend className="text-sm font-medium text-foreground">{legend}</legend>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {children}
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-xs text-[var(--fanous-color-error-text)]">{error}</p>}
     </fieldset>
   );
 }
