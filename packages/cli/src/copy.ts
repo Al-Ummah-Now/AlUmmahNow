@@ -3,6 +3,8 @@
  * locale (LC_ALL, LC_MESSAGES, LANG): Arabic when it starts with "ar". Numbers in Arabic use ٠–٩.
  * Error messages from the API come already localized (X-App-Locale).
  */
+import { fillTemplate } from '@al-ummah/shared-types';
+
 export type Lang = 'en' | 'ar';
 
 const EN = {
@@ -313,8 +315,8 @@ const AR: Record<CopyKey, string> = {
 	done: 'تم.',
 	invite_unknown: '{id} ليست من دعواتك. انظر: aun channels invites list',
 	type_handle: 'اكتب معرّف القناة ({handle}) لتأكيد النقل: ',
-	batch_done: 'رُفع {count} من المرئيات، وهي قيد المعالجة.',
-	batch_deferred: '{count} من الملفات تتجاوز حد الرفع لديك الآن. ارفعها مرة أخرى بعد {at}:',
+	batch_done: '{count, plural, one {رُفع مرئي واحد، وهو قيد المعالجة} two {رُفع مرئيان، وهما قيد المعالجة} few {رُفع # مرئيات، وهي قيد المعالجة} many {رُفع # مرئيًا، وهي قيد المعالجة} other {رُفع # مرئي، وهي قيد المعالجة}}.',
+	batch_deferred: '{count, plural, one {ملف واحد يتجاوز} two {ملفان يتجاوزان} few {# ملفات تتجاوز} many {# ملفًا تتجاوز} other {# ملف تتجاوز}} حد الرفع لديك الآن. أعد الرفع بعد {at}:',
 	thumbnail_bad: 'تعذّر استخدام {file} صورةً مصغّرة: استخدم صورة JPEG أو PNG أو WebP لا تتجاوز ٢ ميجابايت.',
 	status_uploading: 'جارٍ الرفع',
 	status_processing: 'قيد المعالجة',
@@ -332,16 +334,16 @@ const AR: Record<CopyKey, string> = {
 	no_chapters: 'لا توجد فصول.',
 	chapters_bad_line: 'تعذّرت قراءة السطر {line} من {file}. اكتب فصلًا واحدًا في كل سطر: 0:00 العنوان',
 	chapters_need_end: 'مدة المرئي غير معروفة بعد. حدّد نهاية الفصل الأخير بالخيار --end <الوقت>.',
-	chapters_set: 'عُيّن {count} من الفصول للمرئي {id}.',
+	chapters_set: 'عُيّن {count, plural, one {فصل واحد} two {فصلان} few {# فصول} many {# فصلًا} other {# فصل}} للمرئي {id}.',
 	audio_added: 'أُضيف المسار الصوتي {id}، وهو قيد المعالجة.',
 	published: 'نُشر المرئي {id} (تظل المراجعة قبل النشر سارية).',
 	scheduled: 'جُدول نشر المرئي {id} في {at}.',
 	schedule_cancelled: 'أُلغيت جدولة المرئي {id}.',
 	premiere_set: 'يُعرض المرئي {id} لأول مرة في {at}.',
-	bulk_result: 'تغيّر {ok} من {total} من المرئيات.',
+	bulk_result: 'تغيّر {ok} من {total, plural, one {مرئي واحد} two {مرئيين} few {# مرئيات} many {# مرئيًا} other {# مرئي}}.',
 	bulk_undo_hint: 'للتراجع: aun videos bulk undo --operation {op} --ids {ids}',
 	trashed: 'المرئي {id} في سلة المهملات. استعده خلال ٣٠ يومًا بالأمر: aun videos restore {id}',
-	trashed_many: '{count} من المرئيات في سلة المهملات، ويمكن استعادتها خلال ٣٠ يومًا.',
+	trashed_many: '{count, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# مرئيًا} other {# مرئي}} في سلة المهملات، وتمكن الاستعادة خلال ٣٠ يومًا.',
 	restored: 'استُعيد المرئي {id}.',
 	appeal_sent: 'أُرسل اعتراضك على المرئي {id} إلى المراجعين.',
 	resubmitted: 'أُرسل المرئي {id} للمراجعة مرة أخرى.',
@@ -498,13 +500,10 @@ export function fmtNumber(n: number, lang: Lang): string {
 	return lang === 'ar' ? arabicDigits(s) : s;
 }
 
-/** A message with {placeholders} filled. Values are inserted as given (callers format numbers). */
+/** A message with {placeholders} and plural selects filled. Values are inserted as given (callers format numbers). */
 export function t(lang: Lang, key: CopyKey, vars: Record<string, string | number> = {}): string {
-	return COPY[lang][key].replace(/\{(\w+)\}/g, (m, name: string) => {
-		const v = vars[name];
-		if (v === undefined) return m;
-		return typeof v === 'number' ? fmtNumber(v, lang) : v;
-	});
+	const shown = Object.fromEntries(Object.entries(vars).map(([name, v]) => [name, typeof v === 'number' ? fmtNumber(v, lang) : v]));
+	return fillTemplate(lang, COPY[lang][key], shown);
 }
 
 export function langFrom(flag: string | undefined, env: Readonly<Record<string, string | undefined>>): Lang {

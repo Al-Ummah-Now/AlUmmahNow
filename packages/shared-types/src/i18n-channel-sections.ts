@@ -393,6 +393,6 @@ export const CHANNEL_SECTIONS_AR: ChannelSectionsTranslations = {
     comments: '{count, plural, one {تعليق واحد} two {تعليقان} few {# تعليقات} many {# تعليقًا} other {# تعليق}}',
     live: 'مباشر',
     upcoming: 'قادم',
-    videosCount: '{count} من المرئيات',
+    videosCount: '{count, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# مرئيًا} other {# مرئي}}',
   },
 };

@@ -92,7 +92,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
 
   const purge = async (ids: string[]) => {
     const ok = await confirm({
-      title: ids.length > 1 ? text.confirmBulkTitle.replace('{count}', formatNumber(locale, ids.length)) : text.confirmTitle,
+      title: ids.length > 1 ? fillTemplate(locale, text.confirmBulkTitle, { count: ids.length }) : text.confirmTitle,
       description: text.confirmBody,
       confirmLabel: text.purge,
       typeToConfirm: text.confirmWord,

@@ -51,7 +51,7 @@ import type { DeepStringRecord } from './help/types';
 
 const help: DeepStringRecord<typeof en> = {
   ui: {
-    itemCount: '{count, plural, one {بطاقة أو علامة واحدة} two {بطاقتان أو علامتان} few {# بطاقات وعلامات} many {# من البطاقات والعلامات} other {# من البطاقات والعلامات}}',
+    itemCount: '{count, plural, one {بطاقة أو علامة واحدة} two {بطاقتان أو علامتان} few {# بطاقات وعلامات} many {# بطاقة أو علامة} other {# بطاقة أو علامة}}',
     cardLabel: 'عن هذه البطاقة: {label}',
     cardsTitle: 'البطاقات والعلامات في هذه الصفحة',
     cardsIntro: 'ما تعرضه كل بطاقة ووسم ولون وشريط ورسم بياني في الصفحة، وكيف تُقرأ. تفتح علامة «!» على البطاقة شرحها المختصر.',

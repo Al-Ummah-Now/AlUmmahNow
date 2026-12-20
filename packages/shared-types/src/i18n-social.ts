@@ -330,7 +330,7 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     removeConfirmTitle: 'إزالة هذا الويب هوك؟',
     removeConfirmBody: 'لن يُرسل شيء آخر إلى {url}.',
     lastStatus: 'آخر إرسال',
-    limit: 'يمكن أن تملك القناة حتى {count} من الويب هوكس.',
+    limit: 'يمكن أن تملك القناة حتى {count, plural, one {ويب هوك واحد} two {اثنين من الويب هوكس} few {# ويب هوكس} many {# ويب هوك} other {# ويب هوك}}.',
     deliveries: 'الإرسالات الأخيرة',
     errors: {
       invalid_url: 'أدخل رابطًا صالحًا.',

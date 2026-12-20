@@ -147,7 +147,7 @@ describe('the Imports view', () => {
   });
 
   it('has every new string in Arabic with the same placeholders, and Arabic never says فيديو', () => {
-    const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    const placeholders = (s: string) => [...s.matchAll(/\{(\w+)(?:\}|, plural,)/g)].map((m) => m[1]).sort();
     const walk = (a: unknown, b: unknown, path: string) => {
       if (typeof a === 'string') {
         assert.equal(typeof b, 'string', `${path} missing in Arabic`);

@@ -4,3 +4,4 @@ apps/admin-web/src/i18n/messages/ar.ts	troubleshootingCount: '{count, plural,  #
 apps/admin-web/src/i18n/messages/ar.ts	tasksCount: '{count, plural, one {دليل مهمة واحد}  # «# دليل مهام»: construct, accusative without tanween
 # {count} already holds the count with its noun (formatCount, «١٢ مرئيًا»); «دفعةً واحدة» means "at once".
 apps/admin-web/src/i18n/messages/ar.ts	burstImports: 'استُورد فيه {count} دفعةً واحدة.'  # formatCount gives the noun
+apps/admin-web/src/i18n/messages/ar.ts	ambiguous: '{count, plural, one {عنوان بريد  # «# عنوانَ بريد»: construct, accusative without tanween

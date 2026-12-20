@@ -9,6 +9,9 @@
  *     select. Write `{max, plural, one {…} two {…} few {# أحرف} many {# حرفًا} other {# حرف}}`
  *     (fillTemplate), or pass the count through formatCountNoun (packages/shared-types count-nouns.ts)
  *     when code builds the text;
+ *   - «من» between the count and a plural noun («{count} من المرئيات», «٣ من الملفات»), which
+ *     dodges the agreement instead of writing it. A share of a whole is right («{percent} من
+ *     المشاهدات», «{done} من {total}»);
  *   - a plural select whose forms put `#` before a counted noun but lack `one`, `two`, `few` or
  *     `many`, or put the wrong form in one («# يوم» under `few`);
  *   - a written number before the wrong form («١٠٠ حرفًا», «٧ يومًا», «٢ يوم»);
@@ -131,6 +134,14 @@ export const NOUNS: Record<string, Forms> = {
   scholar: [['علماء'], ['عالما'], ['عالم']],
   site: [['مواقع'], ['موقعا'], ['موقع']],
   frame: [['إطارات'], ['إطارا'], ['إطار']],
+  title: [['عناوين'], ['عنوانا'], ['عنوان']],
+  description: [['أوصاف'], ['وصفا'], ['وصف']],
+  domain: [['نطاقات'], ['نطاقا'], ['نطاق']],
+  upload: [['رفعات'], ['رفعة'], ['رفعة']],
+  creator: [['صناع'], ['صانع'], ['صانع']],
+  value: [['قيم'], ['قيمة'], ['قيمة']],
+  captionLine: [['أسطر', 'سطور'], ['سطرا'], ['سطر']],
+  webhook: [['هوكس'], ['هوك'], ['هوك']],
   word2: [['ألفاظ'], ['لفظا'], ['لفظ']],
 };
 
@@ -168,6 +179,15 @@ export function categoriesOf(word: string): Set<Category> | undefined {
   return all;
 }
 
+/** Every plural a count can take («مرئيات», «ملفات»), without diacritics. */
+const PLURALS = new Set(Object.values(NOUNS).flatMap(([few]) => few));
+
+/** Whether a word is a counted noun's plural, with or without «الـ» («المرئيات», «دقائق»). */
+export function isCountedPlural(word: string): boolean {
+  const w = bare(word);
+  return PLURALS.has(w) || (w.startsWith('ال') && PLURALS.has(w.slice(2)));
+}
+
 /** CLDR Arabic plural category of a whole number. */
 export function arabicCategory(n: number): 'zero' | 'one' | 'two' | 'few' | 'many' | 'other' {
   if (n === 0) return 'zero';
@@ -181,9 +201,14 @@ export function arabicCategory(n: number): 'zero' | 'one' | 'two' | 'few' | 'man
 
 const ARABIC = /[\u0621-\u064A]/;
 const WORD = '([\\u0621-\\u065F\\u0670\\u0640]+)';
-const GAP = '[\\s\\u00a0\\u200e\\u200f\\u061c]*';
+/** Spaces and direction marks, typed or as escapes in the source (`{count}\\u00a0من المرئيات`). */
+const GAP = '(?:[\\s\\u00a0\\u200e\\u200f\\u061c]|\\\\u(?:00a0|200e|200f|061c))*';
 const PLACEHOLDER = new RegExp(`(\\$\\{[^}]+\\}|\\{\\{\\s*\\w+\\s*\\}\\}|\\{\\w+\\})${GAP}${WORD}`, 'g');
 const LITERAL = new RegExp(`(?<![\\dA-Za-z٠-٩.,٫٬])(?:\\{#(\\d+)\\}|([0-9٠-٩]+))(?![\\d٠-٩٫٬]|[.,]\\d)${GAP}${WORD}`, 'g');
+/** A count, «من», then a word: `{count} من المرئيات`, `# من الملفات`, `{formatNumber(n)} من المرئيات`, «٣ من المرئيات». */
+const PARTITIVE = new RegExp(`(\\$?\\{+[^{}]*\\}+|#|(?<![\\dA-Za-z٠-٩])[0-9٠-٩]+)${GAP}من${GAP}${WORD}(?:${GAP}${WORD})?`, 'g');
+/** Placeholders that hold a share: «{percent} من المشاهدات» is a part of all the views. */
+const SHARES = new Set(['percent', 'pct', 'share']);
 const PLURAL_HEAD = /\{(\w+),\s*plural,/g;
 const OBJECT_KEY = /(?:^|[{,\s])["']?(zero|one|two|few|many|other)["']?\s*:\s*["'`]/g;
 
@@ -272,6 +297,16 @@ export function scanText(file: string, text: string): Finding[] {
       }
     }
     const outside = blocks.reduceRight((s, b) => s.slice(0, b.start) + ' '.repeat(b.end - b.start) + s.slice(b.end), line);
+
+    // `#` counts inside a select, everything else outside one
+    for (const m of [...line.matchAll(PARTITIVE)].filter((x) => x[1] === '#').concat([...outside.matchAll(PARTITIVE)].filter((x) => x[1] !== '#'))) {
+      // «الويب هوكس»: the counted word is the second one
+      const plural = [m[2], m[3]].find((w, k) => w && isCountedPlural(w) && (k === 0 || bare(m[2]) === 'الويب'));
+      if (!plural) continue;
+      const name = /(\w+)\W*$/.exec(m[1])?.[1];
+      if (name && (NOT_COUNTS.has(name) || SHARES.has(name))) continue;
+      add(`${m[1]} then «من ${plural}»: write the noun in the count's own form (a plural select or formatCountNoun), not «من» and a plural`);
+    }
 
     PLACEHOLDER.lastIndex = 0;
     for (let m = PLACEHOLDER.exec(outside); m; m = PLACEHOLDER.exec(outside)) {

@@ -12,7 +12,7 @@
  *   desktop and above it on phones, the width capped so there is no dead space.
  */
 
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import Link from '@/components/common/AppLink';
 import { History, X, RefreshCw, PauseCircle, PlayCircle, Search } from 'lucide-react';
@@ -298,7 +298,7 @@ function HistoryListView({ history, lang, t, query, onSearch, onClear }: {
           <p className="hx-results" data-testid="watch-history-results">
             <span dir="auto">{t.watchHistory.searchResultsFor.replace('{query}', query)}</span>
             {history.searched !== null && history.searched >= 200 && (
-              <span className="hx-results-note">{t.watchHistory.searchWindow.replace('{count}', formatNumber(lang, history.searched))}</span>
+              <span className="hx-results-note">{fillTemplate(lang, t.watchHistory.searchWindow, { count: history.searched })}</span>
             )}
           </p>
         )}

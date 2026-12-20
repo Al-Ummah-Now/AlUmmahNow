@@ -94,7 +94,7 @@ const ar: EmbedStrings = {
   unavailableBody: 'قد يكون خاصًا أو محذوفًا أو لم يُنشر بعد.',
   goToSite: 'الذهاب إلى الأمة الآن',
   playlist: 'قائمة التشغيل',
-  playlistCount: '{count} من المرئيات',
+  playlistCount: '{count, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# مرئيًا} other {# مرئي}}',
   nowPlaying: 'قيد التشغيل',
   comments: 'التعليقات',
   noComments: 'لا توجد تعليقات بعد.',

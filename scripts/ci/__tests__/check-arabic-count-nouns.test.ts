@@ -17,6 +17,31 @@ test('accepts a full plural select and rejects a select with a missing or wrong 
   assert.ok(problems("  t: '{n, plural, one {# يوم} two {يومان} few {# أيام} many {# يومًا} other {# يوم}}'").some((p) => p.includes('`one`')));
 });
 
+test('flags «من» between a count and a plural noun', () => {
+  for (const line of [
+    "  a: 'حذف {count} من المرئيات؟'",
+    "  a: 'يستهلك {minutes} من دقائق التفريغ'",
+    "  a: '{used} من أصل {limit} من الأحرف'",
+    "  a: '{verified} من {videos} من المرئيات'",
+    "  a: `رُفع ${count} من الملفّات`",
+    "  <p>{formatNumber(lang, n)} من المرئيات</p>",
+    "  a: 'حتى {count} من الويب هوكس'",
+    "  a: 'اختر ٣ من المرئيات'",
+    "  a: '{count}\\u00a0من المرئيات'",
+    "  a: '{n, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# من المرئيات} other {# مرئي}}'",
+  ]) assert.ok(problems(line).some((p) => p.includes('then «من')), line);
+});
+
+test('accepts «من» after a share, a name, or before a total or a singular', () => {
+  for (const line of [
+    "  a: '{percent} من المشاهدات'",
+    "  a: '{done} من {total}'",
+    "  a: 'إزالة {title} من القائمة'",
+    "  a: 'أزل {name} من قوائم التشغيل'",
+    "  a: '{bunny} من {total, plural, one {مرئي واحد} two {مرئيين} few {# مرئيات} many {# مرئيًا} other {# مرئي}}'",
+  ]) assert.deepEqual(problems(line), [], line);
+});
+
 test('checks written numbers by their CLDR category', () => {
   assert.deepEqual(problems("  a: 'آخر ٣٠ يومًا'"), []);
   assert.deepEqual(problems("  a: 'حتى ١٠٠ حرف'"), []);

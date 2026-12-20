@@ -17,7 +17,7 @@ import { editableRow, useBatchRowValues } from '@/hooks/useBatchRowValues';
 import type { BulkFormState } from '@/lib/bulk-edit/form';
 import { defaultsForNewFiles, initiateFields, reorderWithin, subjectOf, type QueueRowRef, type RowValues } from '@/lib/upload/set-values';
 import { loadChannelTitles } from '@/lib/bulk-edit/channel-titles';
-import { orderedSubjects, formatNumber } from '@al-ummah/shared-types';
+import { orderedSubjects, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
 import type { PlaylistSource } from '@/components/bulkEdit/BulkFieldsForm';
 import { BatchSetValuesPanel, type SetScope } from './BatchSetValuesPanel';
@@ -69,6 +69,7 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
   const { t, lang } = useLanguage();
   const b = t.bulkEdit;
   const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
+  const fillCount = (template: string, count: number) => fillTemplate(lang === 'ar' ? 'ar' : 'en-US', template, { count });
   const { rows, save, edit, setValues } = useBatchRowValues(files, channelId, seed.seeded);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState(false);
@@ -120,7 +121,7 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
     }
     // Files picked from now on are created with these values
     if (scope === 'all') seed.defaultsRef.current = form;
-    setNotice([b.setDone.replace('{count}', fmt(scope === 'all' ? targets.length : targets.length)), kept ? b.setSkipped.replace('{count}', fmt(kept)) : ''].filter(Boolean).join(' '));
+    setNotice([fillCount(b.setDone, targets.length), kept ? fillCount(b.setSkipped, kept) : ''].filter(Boolean).join(' '));
   };
 
   const toggle = (rowId: string, on: boolean) => setSelected((prev) => {

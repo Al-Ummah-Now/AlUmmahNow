@@ -361,9 +361,7 @@ export default function VideoDashboardPage() {
       if (result.summary.failed > 0) {
         if (result.summary.succeeded > 0) {
           setErrorMessage(
-            (t.video.bulkDeletePartial || t.errors?.genericError || '')
-              .replace('{succeeded}', formatNumber(lang, result.summary.succeeded))
-              .replace('{failed}', formatNumber(lang, result.summary.failed))
+            fillTemplate(lang, t.video.bulkDeletePartial || t.errors?.genericError || '', { succeeded: result.summary.succeeded, failed: result.summary.failed })
           );
         } else {
           setErrorMessage(t.errors?.genericError || 'Failed to delete videos');
@@ -523,7 +521,7 @@ export default function VideoDashboardPage() {
             {selectedVideos.size > 0 && (
               <div data-testid="dashboard-bulk-actions" className="flex items-center gap-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                 <span data-testid="dashboard-selected-count" data-count={selectedVideos.size} className="text-sm font-medium dark:text-white">
-                  {t.video.videosSelected?.replace('{count}', formatNumber(lang, selectedVideos.size)) || `${selectedVideos.size} videos selected`}
+                  {fillTemplate(lang, t.video.videosSelected ?? '', { count: selectedVideos.size })}
                 </span>
                 <button
                   onClick={handleSelectAll}
@@ -823,8 +821,8 @@ export default function VideoDashboardPage() {
         <ConfirmDialog
           open={bulkDeleteDialogOpen}
           onResult={(confirmed) => (confirmed ? void confirmBulkDelete() : setBulkDeleteDialogOpen(false))}
-          title={t.confirmDialog.deleteVideosTitle.replace('{count}', formatNumber(lang, selectedVideos.size))}
-          description={t.video?.confirmDeleteMultiple?.replace('{count}', formatNumber(lang, selectedVideos.size))}
+          title={fillTemplate(lang, t.confirmDialog.deleteVideosTitle, { count: selectedVideos.size })}
+          description={fillTemplate(lang, t.video.confirmDeleteMultiple ?? '', { count: selectedVideos.size })}
           confirmLabel={t.common.delete}
           typeToConfirm={t.confirmDialog.deleteWord}
           testId="dashboard-bulk-delete-dialog"

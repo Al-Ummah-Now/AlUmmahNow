@@ -9,10 +9,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   API_ERROR_CATALOGUE,
+  AR_TRANSLATIONS,
   BULK_EDIT_AR,
   BULK_EDIT_EN,
   CHANNEL_ROLES_AR,
   CONTACT_AR,
+  LIBRARY_AR,
   STUDIO_AR,
   fillTemplate,
   formatCountNoun,
@@ -75,6 +77,19 @@ describe('Arabic counted nouns in messages', () => {
     });
     assert.equal(fillTemplate('en', BULK_EDIT_EN.done, { count: 1 }), '1 video updated');
     assert.equal(fillTemplate('en', BULK_EDIT_EN.undone, { count: 2 }), 'Undone. 2 videos are back as they were.');
+  });
+
+  it('no «من» between a count and its noun: delete, playlists, library, caption minutes', () => {
+    const ar = (template: string, count: number, name = 'count') => fillTemplate('ar', template, { [name]: count });
+    const bulkTitle = STUDIO_AR.videos.confirmDelete.bulkTitle;
+    assert.deepEqual([2, 3, 11, 100].map((n) => ar(bulkTitle, n)), ['حذف مرئيين؟', 'حذف ٣ مرئيات؟', 'حذف ١١ مرئيًا؟', 'حذف ١٠٠ مرئي؟']);
+    const p = AR_TRANSLATIONS.playlistTools;
+    assert.deepEqual([2, 6, 12].map((n) => ar(p.newWithOther, n)), ['قائمة تشغيل جديدة بمرئيين', 'قائمة تشغيل جديدة بـ ٦ مرئيات', 'قائمة تشغيل جديدة بـ ١٢ مرئيًا']);
+    assert.deepEqual([1, 2, 5].map((n) => ar(p.addQueued, n).split(' إلى ')[0]), ['تجري إضافة مرئي آخر', 'تجري إضافة مرئيين آخرين', 'تجري إضافة ٥ مرئيات أخرى']);
+    assert.deepEqual([1, 2, 5].map((n) => ar(LIBRARY_AR.videosCount, n)), ['مرئي واحد', 'مرئيان', '٥ مرئيات']);
+    const t = createTranslator('ar');
+    assert.equal(t('captionMinutes.overdraftLine', { count: '٢' }), 'تجاوز الرصيد بدقيقتين، تُسدَّد أولًا من رصيد الشهر القادم أو من منحة.');
+    assert.match(t('jobs.failedBanner', { count: 2 }), /^فشلت مهمتان في الخلفية وتحتاجان إلى/);
   });
 
   it('the admin translation cut: «أطول من ١٠٠ حرف فقُصّت»', () => {
