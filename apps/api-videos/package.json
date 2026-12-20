@@ -27,6 +27,7 @@
     "@al-ummah/theme-packages": "workspace:*",
     "@bunny.net/storage-sdk": "0.3.2",
     "@al-ummah-now/openauth": "1.2.4",
+    "adhan": "4.4.6",
     "chanfana": "^3.7.0",
     "hono": "^4.13.26",
     "jose": "6.2.19",

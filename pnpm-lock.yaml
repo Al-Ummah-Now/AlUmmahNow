@@ -210,6 +210,9 @@ importers:
       '@bunny.net/storage-sdk':
         specifier: 0.3.2
         version: 0.3.2
+      adhan:
+        specifier: 4.4.6
+        version: 4.4.6
       chanfana:
         specifier: ^3.7.0
         version: 3.7.0
@@ -3905,6 +3908,9 @@ packages:
     resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
+
+  adhan@4.4.6:
+    resolution: {integrity: sha512-cpLLcr6qxx+mLc6jgSXJwAAHxDFrhXhVLuzRbZPrpQKIEpJw+0LcfG6u9WEjq66kcTX/2sCkI3VztgRoUXBnFg==}
 
   adm-zip@0.6.1:
     resolution: {integrity: sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==}
@@ -10407,6 +10413,8 @@ snapshots:
   acorn@8.15.0: {}
 
   acorn@8.19.2: {}
+
+  adhan@4.4.6: {}
 
   adm-zip@0.6.1:
     optional: true

@@ -237,6 +237,25 @@ export const HELP_EN: HelpTranslations = {
           ],
         },
         {
+          id: 'prayer-times',
+          feature: 'prayerTimes',
+          heading: 'Prayer times',
+          blocks: [
+            { type: 'p', text: 'Off until you turn it on. Open **[Settings → Islamic features](/settings/islamic)**, switch it on, and choose your city or select **Use my location**. Your location stays on your device; only the city is saved.' },
+            { type: 'p', text: 'Home then shows the next prayer, and opens the day’s times with the direction of the Qibla. The times are calculated with the usual method in your city’s country; you can choose another method, and Standard or Hanafi for Asr. They are not a mosque’s announcement.' },
+            { type: 'p', text: '**Pause videos at prayer time** pauses a video once when a prayer’s time begins. Choose **Resume later** or **Keep watching**. It applies on that device only.' },
+            { type: 'p', text: 'Signed in, your choices follow your account. Signed out, they stay on the device.' },
+          ],
+        },
+        {
+          id: 'hijri-date',
+          feature: 'hijriCalendar',
+          heading: 'Hijri date',
+          blocks: [
+            { type: 'p', text: 'With **[Islamic features](/settings/islamic)** on, a video’s full date also shows its Hijri date, from the Umm al-Qura calendar. If your local moon sighting differs, move it by a day or two in the same settings.' },
+          ],
+        },
+        {
           id: 'shorts',
           heading: 'Shorts',
           blocks: [
@@ -698,6 +717,25 @@ export const HELP_AR: HelpTranslations = {
           blocks: [
             { type: 'p', text: 'افتح **[الفعاليات](/events)** من القائمة الجانبية لترى البثوث المباشرة والعروض الأولى والحلقات القادمة في القنوات، بالتاريخين الميلادي والهجري.' },
             { type: 'p', text: 'صفِّ العرض بحسب نوع الفعالية أو القنوات المشترك فيها، واختر **نبّهني** ليصلك تذكير قبل البدء، أو أضف الخلاصة إلى تطبيق التقويم لديك عبر **الاشتراك (ملف تقويم)**.' },
+          ],
+        },
+        {
+          id: 'prayer-times',
+          feature: 'prayerTimes',
+          heading: 'مواقيت الصلاة',
+          blocks: [
+            { type: 'p', text: 'متوقفة حتى تشغّلها. افتح **[الإعدادات، ثم الميزات الإسلامية](/settings/islamic)** وشغّلها، ثم اختر مدينتك أو اضغط **استخدم موقعي**. يبقى موقعك على جهازك، ولا نحفظ إلا المدينة.' },
+            { type: 'p', text: 'تعرض الصفحة الرئيسية بعدها الصلاة التالية، ومنها تفتح مواقيت اليوم واتجاه القبلة. تُحسب المواقيت بالطريقة المعتادة في بلد مدينتك، ويمكنك اختيار طريقة أخرى، واختيار الجمهور أو الحنفي لصلاة العصر. وهي ليست إعلانًا من مسجد.' },
+            { type: 'p', text: '**إيقاف المرئيات مؤقتًا عند وقت الصلاة** يوقف التشغيل مرة واحدة عند دخول الوقت. اختر **أكمل لاحقًا** أو **متابعة المشاهدة**. ويعمل على ذلك الجهاز فقط.' },
+            { type: 'p', text: 'إن سجّلت الدخول فاختياراتك محفوظة في حسابك وتجدها على كل أجهزتك، وإلا فهي على جهازك وحده.' },
+          ],
+        },
+        {
+          id: 'hijri-date',
+          feature: 'hijriCalendar',
+          heading: 'التاريخ الهجري',
+          blocks: [
+            { type: 'p', text: 'عند تشغيل **[الميزات الإسلامية](/settings/islamic)** يظهر مع التاريخ الكامل لكل مرئي تاريخه الهجري بتقويم أم القرى. وإن اختلفت رؤية الهلال عندك فقدّمه أو أخّره يومًا أو يومين من الإعدادات نفسها.' },
           ],
         },
         {

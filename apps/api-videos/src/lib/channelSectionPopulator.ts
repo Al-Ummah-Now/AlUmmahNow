@@ -330,7 +330,7 @@ async function getSpotlight(section: ChannelSection, env: any, channel?: StoredC
 }
 
 /** Videos by id in the given order; unavailable ones are skipped. Each carries its own channel's name. */
-async function getVideosByIds(videoIds: string[], env: any): Promise<VideoObject[]> {
+export async function getVideosByIds(videoIds: string[], env: any): Promise<VideoObject[]> {
   const videoRepo = new R2Repository<StoredVideo>(env.videos);
   const channelRepo = new R2Repository<StoredChannel>(env.channels);
   const videos = (await Promise.all(videoIds.map((id) => videoRepo.getObject(id)))).filter(isListableVideo) as StoredVideo[];
