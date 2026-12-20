@@ -157,3 +157,12 @@ export async function addTitleSuggestionFilter(page: Page): Promise<void> {
 export async function removeTitleSuggestionFilter(page: Page): Promise<void> {
   await setTitleSuggestionFilter(page, false);
 }
+
+/** Presses one of the Videos page's actions: an icon of its bar, or on a narrow screen an entry of its More menu. */
+export async function studioAction(page: Page, testId: string): Promise<void> {
+  const action = page.getByTestId(testId);
+  const more = page.getByTestId('studio-bulk-bar-more');
+  await expect(action.or(more).first()).toBeVisible();
+  if (!(await action.isVisible())) await more.click();
+  await action.click();
+}

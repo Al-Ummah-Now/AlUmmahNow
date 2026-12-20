@@ -67931,6 +67931,560 @@
         }
       }
     },
+    "/api/v1/videos/bulk/transcribe": {
+      "post": {
+        "tags": [
+          "Captions"
+        ],
+        "summary": "Transcribe the videos of a channel that have no captions",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\n`preview` lists, page by page, the videos with no caption track, no draft and no caption job at work, with the minutes each takes and the minutes left. `start` queues one run that goes through the whole channel (or `videoIds`) and starts an ordinary transcription for each such video that fits; while a run is at work on the channel it returns that run. `status` gives every video's live state; `retry` starts the failed ones again, and goes on with the channel when the run ended before it was through. Needs a channel role that may edit videos. 404 `feature_off` while transcription is off for the channel.",
+        "operationId": "post_BulkTranscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "preview"
+                        ]
+                      },
+                      "cursor": {
+                        "type": "string",
+                        "pattern": "^\\d{1,15}_[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "videoIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "description": "Only these videos; omitted: every video of the channel"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "start"
+                        ]
+                      },
+                      "operationId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chosen by the client: the same start sent twice is one run"
+                      },
+                      "language": {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "ar",
+                          "en",
+                          "ur",
+                          "fr",
+                          "id",
+                          "tr",
+                          "ms",
+                          "bn",
+                          "de",
+                          "es"
+                        ],
+                        "description": "`auto` detects the language of each video from its own speech"
+                      },
+                      "videoIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "description": "Only these videos; omitted: every video of the channel"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "operationId",
+                      "language"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "status"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$",
+                        "description": "Omitted: the channel's run at work, or its last one"
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "channelId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "retry"
+                        ]
+                      },
+                      "jobId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "channelId",
+                      "action",
+                      "jobId"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview page, or the run (null when the channel has had none)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "preview": {
+                          "type": "object",
+                          "properties": {
+                            "usage": {
+                              "type": "object",
+                              "properties": {
+                                "period": {
+                                  "type": "string",
+                                  "description": "UTC month, YYYY-MM"
+                                },
+                                "resetsAt": {
+                                  "type": "string",
+                                  "description": "When the month's allowance starts again"
+                                },
+                                "unlimited": {
+                                  "type": "boolean"
+                                },
+                                "via": {
+                                  "type": "string",
+                                  "enum": [
+                                    "tier",
+                                    "super_admin",
+                                    "none"
+                                  ]
+                                },
+                                "tierMinutes": {
+                                  "type": "number",
+                                  "description": "The creator tier's minutes per month"
+                                },
+                                "monthGranted": {
+                                  "type": "number",
+                                  "description": "Minutes an admin granted for this month"
+                                },
+                                "monthLimit": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "description": "tierMinutes + monthGranted; null when unlimited"
+                                },
+                                "monthUsed": {
+                                  "type": "number",
+                                  "description": "Spent or held by running jobs this month"
+                                },
+                                "packsRemaining": {
+                                  "type": "number",
+                                  "description": "Minutes left on \"until used\" grants"
+                                },
+                                "overdraft": {
+                                  "type": "number",
+                                  "description": "Minutes charged past the allowance and grants; the next month and grants pay it down"
+                                },
+                                "held": {
+                                  "type": "number",
+                                  "description": "Minutes charged to jobs still running (included above)"
+                                },
+                                "remaining": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "description": "The balance, below 0 by the overdraft; a job may start while it is above 0; null when unlimited"
+                                },
+                                "warning": {
+                                  "type": "boolean",
+                                  "description": "80% of the month's allowance is spent, or the balance is below 0"
+                                }
+                              },
+                              "required": [
+                                "period",
+                                "resetsAt",
+                                "unlimited",
+                                "via",
+                                "tierMinutes",
+                                "monthGranted",
+                                "monthLimit",
+                                "monthUsed",
+                                "packsRemaining",
+                                "overdraft",
+                                "held",
+                                "remaining",
+                                "warning"
+                              ],
+                              "description": "The channel owner's caption minutes"
+                            },
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "videoId": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "titleLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "durationSeconds": {
+                                    "type": "number"
+                                  },
+                                  "minutes": {
+                                    "type": "integer"
+                                  },
+                                  "isShort": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "videoId",
+                                  "title",
+                                  "durationSeconds",
+                                  "minutes",
+                                  "isShort"
+                                ]
+                              }
+                            },
+                            "notReady": {
+                              "type": "integer",
+                              "description": "Videos of this page without captions that cannot be transcribed yet"
+                            },
+                            "captioned": {
+                              "type": "integer",
+                              "description": "Videos of this page left out: they have captions or a draft"
+                            },
+                            "inProgress": {
+                              "type": "integer",
+                              "description": "Videos of this page left out: a transcription is at work on them"
+                            },
+                            "checked": {
+                              "type": "integer"
+                            },
+                            "nextCursor": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "indexComplete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "usage",
+                            "items",
+                            "notReady",
+                            "captioned",
+                            "inProgress",
+                            "checked",
+                            "nextCursor",
+                            "indexComplete"
+                          ]
+                        },
+                        "run": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "running",
+                                "retrying",
+                                "failed",
+                                "succeeded",
+                                "cancelled"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "language": {
+                              "type": "string"
+                            },
+                            "checking": {
+                              "type": "boolean",
+                              "description": "The run has not been through the whole channel: `total` is what it found so far"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "counts": {
+                              "type": "object",
+                              "properties": {
+                                "failed": {
+                                  "type": "integer"
+                                },
+                                "no_minutes": {
+                                  "type": "integer"
+                                },
+                                "running": {
+                                  "type": "integer"
+                                },
+                                "waiting_budget": {
+                                  "type": "integer"
+                                },
+                                "queued": {
+                                  "type": "integer"
+                                },
+                                "waiting": {
+                                  "type": "integer"
+                                },
+                                "ready": {
+                                  "type": "integer"
+                                },
+                                "cancelled": {
+                                  "type": "integer"
+                                },
+                                "not_ready": {
+                                  "type": "integer"
+                                },
+                                "unavailable": {
+                                  "type": "integer"
+                                },
+                                "has_captions": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "failed",
+                                "no_minutes",
+                                "running",
+                                "waiting_budget",
+                                "queued",
+                                "waiting",
+                                "ready",
+                                "cancelled",
+                                "not_ready",
+                                "unavailable",
+                                "has_captions"
+                              ]
+                            },
+                            "active": {
+                              "type": "boolean",
+                              "description": "Something is still waiting or being transcribed"
+                            },
+                            "retryable": {
+                              "type": "integer",
+                              "description": "Videos `retry` would start again"
+                            },
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "videoId": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                                  },
+                                  "title": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "titleLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "failed",
+                                      "no_minutes",
+                                      "running",
+                                      "waiting_budget",
+                                      "queued",
+                                      "waiting",
+                                      "ready",
+                                      "cancelled",
+                                      "not_ready",
+                                      "unavailable",
+                                      "has_captions"
+                                    ]
+                                  },
+                                  "language": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "error": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "enum": [
+                                      "audio_unavailable",
+                                      "transcription_failed",
+                                      "no_speech",
+                                      "language_unsupported",
+                                      "draft_exists",
+                                      "video_gone",
+                                      "source_missing",
+                                      "source_changed",
+                                      "translation_failed",
+                                      "failed",
+                                      null
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "videoId",
+                                  "title",
+                                  "state",
+                                  "language",
+                                  "error"
+                                ]
+                              }
+                            },
+                            "nextOffset": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "createdAt",
+                            "language",
+                            "checking",
+                            "total",
+                            "counts",
+                            "active",
+                            "retryable",
+                            "items",
+                            "nextOffset"
+                          ]
+                        },
+                        "existing": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid authentication token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "error": {
+                      "type": "string",
+                      "example": "Missing or invalid Authorization header. Expected: Bearer <token>"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/videos/bulk/translate": {
       "post": {
         "tags": [
@@ -86541,6 +87095,7 @@
                                   "audio_unavailable",
                                   "transcription_failed",
                                   "no_speech",
+                                  "language_unsupported",
                                   "draft_exists",
                                   "video_gone",
                                   "source_missing",
@@ -86837,6 +87392,7 @@
                                 "audio_unavailable",
                                 "transcription_failed",
                                 "no_speech",
+                                "language_unsupported",
                                 "draft_exists",
                                 "video_gone",
                                 "source_missing",
@@ -87026,6 +87582,7 @@
                                 "audio_unavailable",
                                 "transcription_failed",
                                 "no_speech",
+                                "language_unsupported",
                                 "draft_exists",
                                 "video_gone",
                                 "source_missing",
@@ -87515,6 +88072,7 @@
                                 "audio_unavailable",
                                 "transcription_failed",
                                 "no_speech",
+                                "language_unsupported",
                                 "draft_exists",
                                 "video_gone",
                                 "source_missing",
@@ -88366,6 +88924,7 @@
                                   "audio_unavailable",
                                   "transcription_failed",
                                   "no_speech",
+                                  "language_unsupported",
                                   "draft_exists",
                                   "video_gone",
                                   "source_missing",
