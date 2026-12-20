@@ -3,7 +3,7 @@
 import { FilterCombobox, type FilterItem } from '@/components/ui/FilterCombobox';
 import { matchesSearch } from '@/lib/search/match';
 import { collectTags } from '@/lib/search/tags';
-import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -414,13 +414,13 @@ export default function VideoDashboardPage() {
       }
       if (refused.length > 0) {
         // The other channels' videos are done; these wait for the Terms, and the dialog stays open
-        if (updated.size > 0) setNoticeMessage(b.done.replace('{count}', formatNumber(lang, updated.size)));
+        if (updated.size > 0) setNoticeMessage(fillTemplate(lang, b.done, { count: updated.size }));
         if (failed > 0) setErrorMessage(b.partial.replace('{succeeded}', formatNumber(lang, updated.size)).replace('{failed}', formatNumber(lang, failed)));
         terms.refused({ changes, ids: refused });
         return false;
       }
       if (failed === 0) {
-        setNoticeMessage(b.done.replace('{count}', formatNumber(lang, updated.size)));
+        setNoticeMessage(fillTemplate(lang, b.done, { count: updated.size }));
         return true;
       }
       setErrorMessage(

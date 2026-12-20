@@ -43,6 +43,40 @@ describe('Arabic counted nouns in messages', () => {
     assert.equal(fillTemplate('en', BULK_EDIT_EN.rename.problemTooLong, { max: 100 }), 'Over 100 characters');
   });
 
+  it('bulk edit counts its videos: «تعديل ٦ مرئيات», «تم تحديث مرئيين»', () => {
+    const videos = {
+      1: 'مرئي واحد',
+      2: 'مرئيين',
+      3: '٣ مرئيات',
+      10: '١٠ مرئيات',
+      11: '١١ مرئيًا',
+      99: '٩٩ مرئيًا',
+      100: '١٠٠ مرئي',
+      101: '١٠١ مرئي',
+      1000: '١٠٠٠ مرئي',
+    };
+    const expected = (before: string, after = '') =>
+      Object.fromEntries(Object.entries(videos).map(([n, text]) => [n, `${before}${text}${after}`]));
+    const ar = (template: string) => table((count) => fillTemplate('ar', template, { count }));
+    assert.deepEqual(ar(BULK_EDIT_AR.title), expected('تعديل '));
+    assert.deepEqual(ar(BULK_EDIT_AR.panelTitle), expected('تعديل '));
+    assert.deepEqual(ar(BULK_EDIT_AR.done), expected('تم تحديث '));
+    assert.deepEqual(ar(BULK_EDIT_AR.confirmTitle), expected('تطبيق على ', '؟'));
+    assert.deepEqual(ar(BULK_EDIT_AR.undone), {
+      1: 'تم التراجع. عاد مرئي واحد كما كان.',
+      2: 'تم التراجع. عاد مرئيان كما كانا.',
+      3: 'تم التراجع. عادت ٣ مرئيات كما كانت.',
+      10: 'تم التراجع. عادت ١٠ مرئيات كما كانت.',
+      11: 'تم التراجع. عاد ١١ مرئيًا كما كانت.',
+      99: 'تم التراجع. عاد ٩٩ مرئيًا كما كانت.',
+      100: 'تم التراجع. عاد ١٠٠ مرئي كما كانت.',
+      101: 'تم التراجع. عاد ١٠١ مرئي كما كانت.',
+      1000: 'تم التراجع. عاد ١٠٠٠ مرئي كما كانت.',
+    });
+    assert.equal(fillTemplate('en', BULK_EDIT_EN.done, { count: 1 }), '1 video updated');
+    assert.equal(fillTemplate('en', BULK_EDIT_EN.undone, { count: 2 }), 'Undone. 2 videos are back as they were.');
+  });
+
   it('the admin translation cut: «أطول من ١٠٠ حرف فقُصّت»', () => {
     const t = createTranslator('ar');
     assert.deepEqual(table((max) => t('localized.cut', { lang: 'العربية', max })), {
@@ -95,7 +129,7 @@ describe('Arabic counted nouns in messages', () => {
     assert.match(createTranslator('ar', { restoreDays: 30 })('actions.softDeletedDescription'), /خلال ٣٠ يومًا$/);
   });
 
-  it('team size and the API’s agent limit', () => {
+  it('team size, and the API’s agent limit, which has no noun after its number', () => {
     assert.deepEqual(table((count) => fillTemplate('ar', CHANNEL_ROLES_AR.limit, { count })), {
       1: 'حتى شخص واحد',
       2: 'حتى شخصين',
@@ -107,7 +141,7 @@ describe('Arabic counted nouns in messages', () => {
       101: 'حتى ١٠١ شخص',
       1000: 'حتى ١٠٠٠ شخص',
     });
-    assert.match(API_ERROR_CATALOGUE.agent_quota_daily.ar, /\{limit, plural,/);
+    assert.equal(API_ERROR_CATALOGUE.agent_quota_daily.ar, 'بلغت الحد اليومي لعمليات الوكلاء {limit}. حاول مرة أخرى غدًا.');
   });
 
   it('formatCountNoun takes the sentence’s case for one and two', () => {

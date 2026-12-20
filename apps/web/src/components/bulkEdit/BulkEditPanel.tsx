@@ -18,7 +18,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import { bulkEditVideos, undoBulkEdit } from '@/lib/api/videos';
 import { getPlaylistById, reorderPlaylistVideos } from '@/lib/api/playlists';
-import { placeInOrder, type RenameSubject, type TitleLanguage, formatNumber } from '@al-ummah/shared-types';
+import { placeInOrder, type RenameSubject, type TitleLanguage, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import {
   buildBulkRequest,
   emptyBulkForm,
@@ -101,6 +101,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
   const b = t.bulkEdit;
   const ui: TitleLanguage = lang === 'ar' ? 'ar' : 'en';
   const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
+  const fillCount = (template: string, count: number) => fillTemplate(lang === 'ar' ? 'ar' : 'en-US', template, { count });
   const [form, setForm] = useState<BulkFormState>(() => emptyBulkForm(ui));
   const [step, setStep] = useState<Step>('form');
   const [run, setRun] = useState<RunState | null>(null);
@@ -285,7 +286,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
       open={open}
       onOpenChange={onOpenChange}
       locked={step === 'running' || busyUndo}
-      title={b.panelTitle.replace('{count}', fmt(videos.length))}
+      title={fillCount(b.panelTitle, videos.length)}
       description={b.panelIntro}
       footer={footer}
       testId="bulk-edit-panel"
@@ -293,7 +294,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
       {/* One polite live region for progress and results */}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="bulk-edit-live">
         {step === 'running' && progress ? b.progress.replace('{done}', fmt(progress.done)).replace('{total}', fmt(progress.total)) : ''}
-        {step === 'result' && progress ? (progress.failed ? b.partial.replace('{succeeded}', fmt(progress.succeeded)).replace('{failed}', fmt(progress.failed)) : b.done.replace('{count}', fmt(progress.succeeded))) : ''}
+        {step === 'result' && progress ? (progress.failed ? b.partial.replace('{succeeded}', fmt(progress.succeeded)).replace('{failed}', fmt(progress.failed)) : fillCount(b.done, progress.succeeded)) : ''}
       </p>
 
       {step === 'form' && (
@@ -303,7 +304,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
 
       {step === 'confirm' && (
         <div className="space-y-3" data-testid="bulk-edit-confirm">
-          <h3 className="text-base font-semibold">{b.confirmTitle.replace('{count}', fmt(idsToSend(buildBulkRequest(form, subjects)).length))}</h3>
+          <h3 className="text-base font-semibold">{fillCount(b.confirmTitle, idsToSend(buildBulkRequest(form, subjects)).length)}</h3>
           <p className="text-sm text-[var(--fanous-color-text-secondary)]">{b.confirmBody.replace('{fields}', listFormat(ready.map((f) => names[f])))}</p>
           <ul className="space-y-1 text-sm">
             {offered.map((f) => (
@@ -341,7 +342,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
             {progress.failed ? <AlertTriangle className="h-5 w-5 text-[var(--fanous-color-error-text)]" aria-hidden="true" /> : <CheckCircle2 className="h-5 w-5 text-[var(--fanous-color-success-text)]" aria-hidden="true" />}
             {progress.failed
               ? b.partial.replace('{succeeded}', fmt(progress.succeeded)).replace('{failed}', fmt(progress.failed))
-              : b.done.replace('{count}', fmt(progress.succeeded))}
+              : fillCount(b.done, progress.succeeded)}
           </p>
           {run.cancelled && <p className="text-sm text-[var(--fanous-color-text-secondary)]" data-testid="bulk-edit-cancelled">{b.cancelled.replace('{done}', fmt(progress.done)).replace('{total}', fmt(progress.total))}</p>}
 
@@ -394,7 +395,7 @@ export function BulkEditPanel({ open, onOpenChange, videos, playlists = null, kn
             <p role="status" className="text-sm" data-testid="bulk-edit-undone" data-restored={run.undo.restored} data-kept={run.undo.kept}>
               {run.undo.kept
                 ? b.undoPartial.replace('{restored}', fmt(run.undo.restored)).replace('{kept}', fmt(run.undo.kept))
-                : b.undone.replace('{count}', fmt(run.undo.restored))}
+                : fillCount(b.undone, run.undo.restored)}
             </p>
           )}
         </div>
