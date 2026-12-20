@@ -10,7 +10,7 @@ import { Chip, EmptyState, MetaLine, PageHeader, cardTable, tdClass, thClass, wi
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { TablePager } from '@/components/list/TablePager';
 import { LocalTime } from '@/components/LocalTime';
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 import { col } from '@/components/list/columns';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
@@ -91,7 +91,7 @@ export default async function CommunityPage({ searchParams }: { searchParams: Pr
                     <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}>
                       <CellValue value={channelName}><Link href={channelHref} className={linkClass} dir="auto" data-testid="post-channel-link">{channelName}</Link></CellValue>
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}><CellCopy value={[formatCount(p.likes, 'like', locale), formatCount(p.comments, 'comment', locale)].join(t('common.sep'))}>{engagement}</CellCopy></td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}><CellRich value={[formatCount(p.likes, 'like', locale), formatCount(p.comments, 'comment', locale)].join(t('common.sep'))}>{engagement}</CellRich></td>
                     <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>{p.createdAt ? <CellTime value={p.createdAt} /> : t('content.none')}</td>
                     {canDelete && (
                       <td role="cell" className={cardTable.actions}>

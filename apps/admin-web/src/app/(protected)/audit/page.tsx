@@ -114,7 +114,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
                     </td>
                     <td className={`${tdClass} md:min-w-[10rem] max-md:order-2 max-md:p-0`}>
                       <span className="md:hidden text-fg-subtle text-xs">{t('auditLog.by')} </span>
-                      <PersonName person={personView(e.actorId, names, t, e.actorEmail)} testId="audit-actor" />
+                      <PersonName person={personView(e.actorId, names, t, e.actorEmail)} copy testId="audit-actor" />
                       {e.via && (
                         <span className="block text-xs max-md:inline max-md:ms-1">
                           <AuditVia via={e.via} locale={locale} />

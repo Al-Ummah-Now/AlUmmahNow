@@ -14,6 +14,7 @@ import { formatDuration, formatNumber } from '@/i18n/translate';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { linkClass } from '@/components/ui';
+import { CellValue } from '@/components/list/Cell';
 import { ConfirmDialog, type useContentAction } from './actions';
 import { smallButtonClass } from './parts';
 import { canCancelStatus, canRetryJob, canRetryStatus, jobErrorWords, logLineKey } from './job-helpers';
@@ -27,7 +28,12 @@ export function JobErrorText({ error, testId = 'job-error' }: { error: string; t
   const { t, locale } = useLanguage();
   return (
     <div className="text-xs break-words" data-testid={testId}>
-      <p className="text-danger-fg [text-wrap:balance]">{t(jobErrorWords(error))}</p>
+      {error === 'hidden' ? (
+        <p className="text-danger-fg [text-wrap:balance]">{t(jobErrorWords(error))}</p>
+      ) : (
+        // The plain words; the tooltip and the copy carry the job's own message
+        <CellValue value={error} kind="error" short={t(jobErrorWords(error))} className="aun-cell-wrap block text-danger-fg" copyTestId={`${testId}-copy`} />
+      )}
       {error !== 'hidden' && (
         <details className="mt-1 text-fg-muted">
           <summary className="cursor-pointer select-none hover:text-fg">{t('jobs.technical')}</summary>

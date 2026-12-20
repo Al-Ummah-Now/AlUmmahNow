@@ -111,7 +111,7 @@ export default async function StatusAdminPage() {
                           <td className={`p-2 font-medium ${row ? STATE_CLASS[row.state] : 'text-fg-muted'}`}>{row ? <Tip help="status.state">{t(`statusPage.states.${row.state}` as MessageKey)}</Tip> : '—'}</td>
                           <td className="p-2 whitespace-nowrap text-fg-muted">{row ? <CellTime value={row.since} /> : '—'}</td>
                           <td className="p-2 text-end tabular-nums text-fg-muted">{typeof up === 'number' ? <Tip help="status.uptime">{percent(up)}</Tip> : '—'}</td>
-                          <td className="p-2 text-fg-muted break-words" dir="ltr"><CellValue value={row?.detail ?? '—'} /></td>
+                          <td className="p-2 text-fg-muted break-words" dir="ltr"><CellValue value={row?.detail} kind="error" /></td>
                         </tr>
                       );
                     })}

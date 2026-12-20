@@ -1,7 +1,7 @@
 /**
  * Admin tables fit the screen (owner 2026-12-20): no sideways scroll at 1280 or 1440 px, a short
- * value in each cell with the full one on hover and keyboard focus, and a Copy button on every
- * cell that copies the full value and says "Copied".
+ * value in each cell with the full one on hover and keyboard focus, and a Copy button on ids, emails,
+ * URLs, keys, versions and error text that sits after the value, copies it whole and says "Copied".
  */
 import { test, expect } from './support/fixtures';
 
@@ -32,7 +32,7 @@ test.describe('admin tables fit', () => {
     });
   }
 
-  test('FIT-02 a date cell shows the short date; hover and keyboard focus show the full time and UTC; Copy copies it', async ({ page, context, browserName }) => {
+  test('FIT-02 a date cell shows the short date; hover and keyboard focus show the full time and UTC', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/moderation?status=pending');
     const cell = page.locator('#main-content table .aun-cell').filter({ has: page.locator('time') }).first();
@@ -47,16 +47,28 @@ test.describe('admin tables fit', () => {
     await expect(tip).toContainText(full);
     await expect(tip).toContainText('UTC');
 
-    const copy = cell.locator('button.aun-copy');
-    await expect(copy).toBeVisible();
-    await expect(copy).toHaveAccessibleName(`Copy ${full}`);
-    // The keyboard: the Copy button is the cell's stop, and focusing it shows the full value too
+    // The keyboard: a date has no copy button, so the date itself is the stop
+    await expect(cell.locator('button')).toHaveCount(0);
     await page.mouse.move(0, 0);
-    await copy.focus();
+    await cell.focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(tip).toContainText(full);
+  });
 
+  test('FIT-03 Copy sits after an id without covering it, and copies the whole id', async ({ page, context, browserName }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/moderation?status=pending');
+    const copy = page.getByTestId('report-entity-copy').first();
+    test.skip((await copy.count()) === 0, 'no pending report to show an id');
+    const cell = page.locator('#main-content table .aun-cell').filter({ has: copy }).first();
+    await cell.hover();
+    const text = (await cell.locator('.aun-cell-text').boundingBox())!;
+    const button = (await copy.boundingBox())!;
+    expect(button.x, 'the button starts after the text ends').toBeGreaterThanOrEqual(text.x + text.width - 0.5);
+
+    const full = (await cell.getAttribute('data-full'))!;
+    await expect(copy).toHaveAccessibleName(`Copy ${full}`);
     if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await copy.click();
     await expect(page.getByTestId('copied-toast')).toHaveText('Copied');

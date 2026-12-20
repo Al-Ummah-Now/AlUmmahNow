@@ -19,7 +19,7 @@ import { type MessageKey } from '@/i18n/translate';
 import { useConfirm } from '@/components/content/actions';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { Autocomplete } from '@/components/search/Autocomplete';
-import { cardClass, fieldClass, linkClass } from '@/components/ui';
+import { cardClass, fieldClass } from '@/components/ui';
 import { ProviderLineChart } from './ProviderLineChart';
 import { AdminClientError, contentRequest } from '@/lib/list/api-client';
 import { describeActionError } from '@/lib/list/describe-error';
@@ -703,7 +703,7 @@ function OverridesSection({
               {overrides.map((o) => (
                 <tr key={o.channelId} className="border-t border-border" data-testid="live-override-row" data-channel-id={o.channelId} data-provider={o.provider}>
                   <td className="p-2">
-                    <a href={`/channels/${encodeURIComponent(o.channelId)}`} className={linkClass} dir="auto">{o.channelName || o.channelId}</a>
+                    <CellValue value={o.channelName || o.channelId} kind={o.channelName ? 'text' : 'id'} className="aun-cell-wrap" href={`/channels/${encodeURIComponent(o.channelId)}`} />
                   </td>
                   <td className="p-2"><CellValue value={providerName(o.provider)} /></td>
                   <td className="p-2 text-fg-muted" dir="auto"><CellValue value={o.note ?? '—'} /></td>
@@ -827,7 +827,7 @@ function SessionsSection({
                   <tr key={s.id} className="border-t border-border align-top" data-testid="live-session-row" data-session-id={s.id} data-provider={s.provider}>
                     <td className="p-2"><CellValue value={providerName(s.provider)} /></td>
                     <td className="p-2" dir="auto">
-                      {s.channel_id ? <a href={`/channels/${encodeURIComponent(s.channel_id)}`} className={linkClass}>{s.channel_name || s.channel_id}</a> : t('live.sessions.unknownChannel')}
+                      {s.channel_id ? <CellValue value={s.channel_name || s.channel_id} kind={s.channel_name ? 'text' : 'id'} className="aun-cell-wrap" href={`/channels/${encodeURIComponent(s.channel_id)}`} /> : t('live.sessions.unknownChannel')}
                       {s.is_test ? <Tip help="live-streaming.test" className="ms-2 rounded-full border border-border px-2 text-xs text-fg-muted">{t('live.sessions.test')}</Tip> : null}
                     </td>
                     <td className="p-2">

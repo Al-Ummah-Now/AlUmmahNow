@@ -18,7 +18,7 @@ import { logger } from '@/lib/logger';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { LocalTime } from '@/components/LocalTime';
-import { CellTime } from '@/components/list/Cell';
+import { CellTime, CellValue } from '@/components/list/Cell';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
@@ -84,9 +84,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={inv.id} className="border-b border-border last:border-0 max-md:flex max-md:flex-col max-md:gap-2 max-md:p-4" data-testid="invite-row" data-invite-id={inv.id} data-user-id={inv.userId} data-status={inv.status}>
                     <td className={`${tdClass} max-md:p-0`}>
-                      <Link href={`/users/${encodeURIComponent(inv.userId)}`} className={`${linkClass} font-medium break-words`} dir="ltr" data-testid="invite-user-link">
-                        {inv.email}
-                      </Link>
+                      <CellValue value={inv.email} kind="email" className="aun-cell-wrap font-medium" href={`/users/${encodeURIComponent(inv.userId)}`} linkTestId="invite-user-link" />
                       {inv.name && <span className="block text-sm text-fg-muted" dir="auto">{inv.name}</span>}
                     </td>
                     <td className={`${tdClass} max-md:p-0`}>
@@ -95,7 +93,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                         {inv.status === 'invited' && inv.expiresAt && <span className="text-xs text-fg-muted">{fillNodes(t('invites.expiresAt'), { date: <LocalTime value={inv.expiresAt} /> })}</span>}
                         {inv.delivery === 'sent' && <span className="text-xs text-fg-muted">{inv.emailSent ? t('invites.emailSent', { count: inv.sendCount }) : t('invites.emailNotSent')}</span>}
                         {inv.pendingOp && !inv.opError && <span className="text-xs text-fg-muted">{t('invites.pending')}</span>}
-                        {(inv.deliveryError || inv.opError) && <span className="text-xs text-danger-fg break-words" dir="ltr">{inv.opError ?? inv.deliveryError}</span>}
+                        {(inv.deliveryError || inv.opError) && <CellValue value={inv.opError ?? inv.deliveryError} kind="error" className="aun-cell-wrap text-xs text-danger-fg" />}
                         {inv.deletedAt && <span className="text-xs text-fg-muted">{inv.purgeRequestedAt ? t('invites.queuedPurge') : t('invites.daysLeft', { days: daysLeft ?? 0 })}</span>}
                         {inv.deletedReason && <span className="text-xs text-fg-muted" dir="auto">{inv.deletedReason}</span>}
                       </div>

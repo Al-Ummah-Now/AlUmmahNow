@@ -19,7 +19,7 @@ import { isActiveJob, jobTargetHref } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
 import { LocalTime } from '@/components/LocalTime';
-import { CellTime } from '@/components/list/Cell';
+import { CellTime, CellValue } from '@/components/list/Cell';
 import { JOB_KIND_LABEL } from '@/lib/admin-jobs';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
@@ -119,10 +119,11 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
       <tr {...stackTable.row} className={log.open ? '' : 'border-b border-border last:border-0'} data-testid="job-row" data-job-id={job.id} data-job-kind={job.kind} data-job-status={job.status}>
         <td {...stackTable.cell(t('jobs.colJob'))} className={TD}>
           <span className="block font-medium text-fg [text-wrap:balance]">{t(JOB_KIND_LABEL[job.kind])}</span>
-          <Link href={jobTargetHref(job)} className={`${linkClass} text-xs`}>
-            {t(`jobs.targets.${job.targetKind}` as MessageKey)} <span className="font-mono" dir="ltr">{job.targetId.length > 24 ? `${job.targetId.slice(0, 24)}…` : job.targetId}</span>
-          </Link>
-          <span className="block text-xs text-fg-subtle">{fillNodes(t('jobs.by'), { actor: <UserName id={job.actorId} showEmail={false} /> })}</span>
+          <span className="block text-xs text-fg-muted">
+            {t(`jobs.targets.${job.targetKind}` as MessageKey)}{' '}
+            <CellValue value={job.targetId} kind="id" href={jobTargetHref(job)} className="aun-cell-inline" testId="job-target" />
+          </span>
+          <span className="block text-xs text-fg-subtle">{fillNodes(t('jobs.by'), { actor: <UserName id={job.actorId} showEmail={false} copy /> })}</span>
           {job.lastError && job.status !== 'succeeded' && (
             <div className="md:hidden mt-1">
               <JobErrorText error={job.lastError} testId="job-error-narrow" />

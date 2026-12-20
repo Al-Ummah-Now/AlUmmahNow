@@ -23,11 +23,11 @@ import { useUndoableAction } from '@/components/undo/UndoToast';
 import { logger } from '@/lib/logger-client';
 import { AssigneePicker } from './AssigneePicker';
 import { UserName } from '@/components/audit/UserName';
-import { EmailText } from '@/components/EmailText';
 import { CONTACT_STATUSES, CONTACT_VIEWS, SEND_FAILED, activeContactView, contactHref, type ContactInboxFilters, type ContactViewId } from './filters';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
+import { CellValue } from '@/components/list/Cell';
 const smallButton =
   'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
@@ -207,9 +207,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
             </span>
           </Link>
           <span className="block text-xs text-fg-subtle">
-            <bdi dir="ltr">
-              <EmailText email={m.email} />
-            </bdi>
+            <CellValue value={m.email} kind="email" className="aun-cell-wrap" />
           </span>
         </div>
       ),

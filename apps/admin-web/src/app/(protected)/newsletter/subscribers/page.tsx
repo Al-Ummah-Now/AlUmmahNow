@@ -11,7 +11,6 @@ import { EraseSubscriberButton } from '../NewsletterAdmin';
 import { NewsletterCounts, STATUSES, one, pageOf } from '../shared';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
-import { TruncatedName } from '@/components/TruncatedName';
 import { Tip } from '@/components/help/Tip';
 import { CellTime, CellValue } from '@/components/list/Cell';
 
@@ -87,13 +86,13 @@ export default async function NewsletterSubscribersPage({ searchParams }: PagePr
                     <tr role="row" key={s.id} className="border-t border-border max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="newsletter-subscriber-row" data-status={s.status}>
                       <th role="rowheader" scope="row" className="p-2 text-start font-normal text-fg max-md:w-full max-md:min-w-0 max-md:max-w-full max-md:px-0 max-md:pb-1 md:break-all" dir="ltr">
                         {/* One token on a phone: an address longer than the row ends in an ellipsis, full on hover or tap */}
-                        <span className="md:hidden"><TruncatedName name={s.email} /></span>
-                        <span className="max-md:hidden">{s.email}</span>
+                        <CellValue value={s.email} kind="email" />
                       </th>
                       <td role="cell" className="p-2 text-fg-muted max-md:p-0"><CellValue value={t(`newsletter.languages.${s.locale}`)} /></td>
                       <td role="cell" className="p-2 text-fg max-md:p-0"><CellValue value={t(`newsletter.statuses.${s.status}`)} /></td>
                       <td role="cell" className={`p-2 max-md:p-0 ${s.confirm_status ? '' : 'max-md:hidden'} ${s.confirm_status === 'failed' ? 'text-danger-fg' : 'text-fg-muted'}`} >
                         {s.confirm_status ? <Tip help="newsletter.confirm-status" detail={s.confirm_error ?? undefined}>{t(`newsletter.confirmStatuses.${s.confirm_status}` as MessageKey)}</Tip> : '—'}
+                        {s.confirm_error && <CellValue value={s.confirm_error} kind="error" className="aun-cell-two text-xs" />}
                       </td>
                       <td role="cell" className="p-2 whitespace-nowrap text-fg-muted max-md:p-0"><CellTime value={s.created_at} /></td>
                       <td role="cell" className="p-2 text-end max-md:ms-auto max-md:p-0"><EraseSubscriberButton id={s.id} email={s.email} /></td>

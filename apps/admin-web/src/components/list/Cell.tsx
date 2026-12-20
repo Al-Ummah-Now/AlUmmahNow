@@ -5,22 +5,27 @@
  * behaves the same:
  *
  * - one line, a compact form (lib/list/cells.ts), cut with an ellipsis when the column is narrow;
- * - the full value in the shared tooltip (useControlTip) on hover, and when the cell's copy button
- *   has keyboard focus; the button's name is "Copy <full value>", so a screen reader hears it all;
- * - a copy button that copies the full value (never the short one) and says "Copied" in the shared
- *   toast. It shows on row hover and focus, and always on a touch screen (globals.css .aun-copy).
+ * - the full value in the shared tooltip (useControlTip) when the shown one is shorter: on hover, on
+ *   keyboard focus (of the cell's link or copy button, or of the value itself) and on a tap;
+ * - a copy button only on what someone would paste (owner 2026-12-20): ids, emails, URLs, paths, keys,
+ *   versions and error text (COPY_KINDS). Never on labels, counts, costs or dates. It copies the full
+ *   value (never the short one), says "Copied" in the shared toast, and has its own space after the
+ *   value, so it never covers it. It shows on row hover and focus, and always on a touch screen.
  *
- * CellValue: text, ids, URLs, emails, paths. CellTime: a date ("Dec 20", the year only when it is
- * not this year) with the full local time, its zone and UTC in the tooltip. CellCopy: a cell whose
- * content is already rich (a link, a badge) gets the copy button and tooltip for its value.
+ * CellValue: one value of a kind. CellTime: a date ("Dec 20", the year only when it is not this year)
+ * with the full local time, its zone and UTC in the tooltip. CellRich: content that is already built
+ * (a link, a badge, a person) with the tooltip, and the copy button when `kind` is one to paste.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
+import Link from '@/components/AppLink';
+import { linkClass } from '@/components/ui';
+import { EmailText } from '@/components/EmailText';
 import { useControlTip } from '@/components/help/Tip';
 import { useTimeZone } from '@/components/LocalTime';
 import { numberFormat } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatShortDate, formatUtc } from '@/i18n/translate';
-import { shortOf, valueDirection, type CellKind } from '@/lib/list/cells';
+import { isCopyKind, shortOf, valueDirection, type CellKind } from '@/lib/list/cells';
 import { copyText, showCopiedToast } from '@/lib/list/copy';
 import { logger } from '@/lib/logger-client';
 
@@ -58,21 +63,23 @@ export function CopyButton({ value, testId }: { value: string; testId?: string }
   );
 }
 
-/** True while the element's text is larger than its box (cut by the ellipsis). */
+/** `cut`: the element's text is larger than its box (the ellipsis). `stop`: something in it already takes keyboard focus. */
 function useCut(dep: unknown) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [cut, setCut] = useState(false);
+  const [stop, setStop] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => setCut(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
     measure();
+    setStop(!!el.querySelector('a[href], button, [tabindex]'));
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, [dep]);
-  return { ref, cut };
+  return { ref, cut, stop };
 }
 
 interface CellShellProps {
@@ -92,8 +99,12 @@ interface CellShellProps {
 }
 
 function CellShell({ full, detail, shortened, copy, testId, copyTestId, className, textClassName, dir, children }: CellShellProps) {
-  const { ref, cut } = useCut(full);
-  const tip = useControlTip(full, shortened || cut || !!detail?.length, detail);
+  const { ref, cut, stop } = useCut(full);
+  const hasTip = shortened || cut || !!detail?.length;
+  const tip = useControlTip(full, hasTip, detail);
+  const hasCopy = copy && full !== '';
+  // Nothing else in the cell takes focus: the value itself does, so its tooltip opens from the keyboard
+  const ownStop = hasTip && !hasCopy && !stop;
   const tipProps = tip.props as Partial<{
     ref: (el: HTMLElement | null) => void;
     onFocus: (e: React.FocusEvent<HTMLElement>) => void;
@@ -113,15 +124,20 @@ function CellShell({ full, detail, shortened, copy, testId, copyTestId, classNam
         onMouseLeave={tipProps.onMouseLeave}
         onBlur={tipProps.onBlur}
         onKeyDown={tipProps.onKeyDown}
-        // The copy button is the cell's keyboard stop: its keyboard focus opens the tooltip
+        tabIndex={ownStop ? 0 : undefined}
+        aria-describedby={ownStop ? tip.textId : undefined}
+        // Keyboard focus on the cell's link or copy button opens the tooltip. The value itself opens it on any
+        // focus, so a tap does too (a touch screen has no hover)
         onFocus={(e) => {
-          if (e.target instanceof HTMLElement && e.target.classList.contains('aun-copy')) tipProps.onFocus?.({ ...e, currentTarget: e.target } as React.FocusEvent<HTMLElement>);
+          const target = e.target as HTMLElement;
+          const currentTarget = target === e.currentTarget ? { matches: () => true } : target;
+          tipProps.onFocus?.({ ...e, currentTarget } as unknown as React.FocusEvent<HTMLElement>);
         }}
       >
         <span ref={ref} className={`aun-cell-text ${textClassName ?? ''}`} dir={dir}>
           {children}
         </span>
-        {copy && full !== '' && <CopyButton value={full} testId={copyTestId} />}
+        {hasCopy && <CopyButton value={full} testId={copyTestId} />}
       </span>
       {tip.bubble}
     </>
@@ -131,49 +147,60 @@ function CellShell({ full, detail, shortened, copy, testId, copyTestId, classNam
 export interface CellValueProps {
   /** The full value. */
   value: string | number | null | undefined;
-  /** How to shorten it (default text: whole, cut by the ellipsis when narrow). */
+  /** How to shorten it (default text: whole, cut by the ellipsis when narrow), and whether it has a copy button. */
   kind?: CellKind;
   /** A short form chosen by the caller (a compound value's words without its model id). */
-  short?: string;
+  short?: string | null;
   /** Rich content shown instead of the text (a link around the short form); `value` is still what is copied. */
   children?: React.ReactNode;
+  /** The value is a link to this page. */
+  href?: string;
+  linkTestId?: string;
   /** Monospace and left to right (ids, keys, model names). */
   mono?: boolean;
   /** Shown when there is no value ("—"); not copied. */
   empty?: React.ReactNode;
-  copy?: boolean;
   testId?: string;
   copyTestId?: string;
   className?: string;
 }
 
-export function CellValue({ value, kind = 'text', short, children, mono = false, empty = '—', copy = true, testId, copyTestId, className }: CellValueProps) {
+export function CellValue({ value, kind = 'text', short, children, href, linkTestId, mono = false, empty = '—', testId, copyTestId, className }: CellValueProps) {
   const { locale } = useLanguage();
   // A count in the locale's digits (Arabic: ٠–٩, never grouped)
   const full = value === null || value === undefined ? '' : typeof value === 'number' ? (Number.isFinite(value) ? numberFormat(locale).format(value) : '') : String(value);
   if (full === '') return <span className="text-fg-muted" data-testid={testId}>{empty}</span>;
   const shown = short ?? shortOf(kind, full);
-  const technical = mono || kind === 'id' || kind === 'url' || kind === 'path' || kind === 'email';
+  // An address breaks only at its joints, never inside a word
+  const text = kind === 'email' && shown === full ? <EmailText email={full} /> : shown;
+  const technical = mono || (kind !== 'text' && kind !== 'error');
   return (
     <CellShell
       full={full}
       shortened={shown !== full}
-      copy={copy}
+      copy={isCopyKind(kind)}
       testId={testId}
       copyTestId={copyTestId}
       className={className}
-      textClassName={mono || kind === 'id' || kind === 'path' ? 'font-mono' : ''}
-      dir={technical ? 'ltr' : valueDirection(full)}
+      textClassName={`${mono || kind === 'id' || kind === 'path' || kind === 'key' || kind === 'version' ? 'font-mono' : ''} ${kind === 'id' || kind === 'path' || kind === 'version' ? 'aun-cell-whole' : ''}`}
+      dir={technical ? 'ltr' : valueDirection(shown)}
     >
-      {children ?? shown}
+      {children ??
+        (href ? (
+          <Link href={href} className={linkClass} data-testid={linkTestId}>
+            {text}
+          </Link>
+        ) : (
+          text
+        ))}
     </CellShell>
   );
 }
 
-/** A cell whose content is already built (a link, a status badge): adds the tooltip and copy of `value`. */
-export function CellCopy({ value, children, copy = true, testId, copyTestId, className }: { value: string; children: React.ReactNode; copy?: boolean; testId?: string; copyTestId?: string; className?: string }) {
+/** Content that is already built (a link, a status badge, a person): adds the tooltip of `value`, and its copy for a `kind` to paste. */
+export function CellRich({ value, kind = 'text', children, testId, copyTestId, className }: { value: string; kind?: CellKind; children: React.ReactNode; testId?: string; copyTestId?: string; className?: string }) {
   return (
-    <CellShell full={value} shortened={false} copy={copy} testId={testId} copyTestId={copyTestId} className={className}>
+    <CellShell full={value} shortened={false} copy={isCopyKind(kind)} testId={testId} copyTestId={copyTestId} className={className}>
       {children}
     </CellShell>
   );
@@ -181,23 +208,23 @@ export function CellCopy({ value, children, copy = true, testId, copyTestId, cla
 
 /**
  * A date in a table cell: "Dec 20" ("Dec 20, 2025" another year) in the viewer's zone, the full
- * local time with its zone and the UTC time in the tooltip, the full local time copied.
+ * local time with its zone and the UTC time in the tooltip.
  * `template` puts it in a phrase ("Created {when}"); with `short` the cell shows the date alone and
- * the phrase is only in the tooltip and the copy (the column's header already says it).
+ * the phrase is only in the tooltip (the column's header already says it).
  */
-export function CellTime({ value, template, short: dateOnly = false, copy = true, testId, copyTestId, className }: { value: string | number | Date | null | undefined; template?: string; short?: boolean; copy?: boolean; testId?: string; copyTestId?: string; className?: string }) {
+export function CellTime({ value, template, short: dateOnly = false, testId, className }: { value: string | number | Date | null | undefined; template?: string; short?: boolean; testId?: string; className?: string }) {
   const { locale } = useLanguage();
   const zone = useTimeZone();
   if (value === null || value === undefined || value === '') return <span className="text-fg-muted" data-testid={testId}>—</span>;
   const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return <CellValue value={String(value)} testId={testId} copy={copy} />;
+  if (Number.isNaN(date.getTime())) return <CellValue value={String(value)} testId={testId} />;
   const iso = typeof value === 'string' ? value : date.toISOString();
   const short = formatShortDate(value, locale, zone);
   const fullTime = formatDate(value, locale, true, zone, WHOLE);
   const utc = formatUtc(value, locale, WHOLE);
   const fill = (when: string) => (template ? template.replace('{when}', when) : when);
   return (
-    <CellShell full={fill(fullTime)} detail={utc ? [utc] : undefined} shortened copy={copy} testId={testId} copyTestId={copyTestId} className={className}>
+    <CellShell full={fill(fullTime)} detail={utc ? [utc] : undefined} shortened copy={false} testId={testId} className={className}>
       <time dateTime={iso}>{dateOnly ? short : fill(short)}</time>
     </CellShell>
   );

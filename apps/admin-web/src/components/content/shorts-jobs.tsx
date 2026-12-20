@@ -252,12 +252,8 @@ function ShortsAllowances({ allowances }: { allowances: AdminShortsJobsSummary['
     const cap = unit === 'minutes' ? minutesText(t, locale, limit) : formatNumber(limit, locale);
     return t('shortsJobs.allowances.of', { used: value, limit: cap });
   };
-  const tier = (id: string | null) => (id ? <MonoId value={id} max={18} /> : <span className="text-fg-muted">{t('shortsJobs.allowances.noTier')}</span>);
-  const owner = (id: string) => (
-    <Link href={`/users/${encodeURIComponent(id)}`} className={linkClass}>
-      <MonoId value={id} max={18} inControl />
-    </Link>
-  );
+  const tier = (id: string | null) => (id ? <CellValue value={id} kind="id" className="text-xs" /> : <span className="text-fg-muted">{t('shortsJobs.allowances.noTier')}</span>);
+  const owner = (id: string) => <CellValue value={id} kind="id" className="text-xs" href={`/users/${encodeURIComponent(id)}`} />;
   return (
     <HelpCard as="section" help="operations.shorts-allowances" className="rounded-lg border border-border bg-surface p-4" aria-labelledby="shorts-jobs-allowances-title" data-testid="shorts-jobs-allowances">
       <h2 id="shorts-jobs-allowances-title" className="text-lg font-semibold text-fg">{t('shortsJobs.allowances.title')}</h2>
@@ -380,7 +376,7 @@ function StatusCell({ job }: { job: AdminShortsJob }) {
       </Chip>
       {(s === 'waiting' || s === 'running') && <span className="text-xs text-fg-muted" data-testid="shorts-job-step">{t(step as MessageKey)}</span>}
       {job.status === 'failed' && job.error && job.error !== 'cancelled' && (
-        <span className="text-xs text-danger-fg [text-wrap:balance]" data-testid="shorts-job-reason">{reasonText(t, job.error)}</span>
+        <CellValue value={job.error} kind="error" short={reasonText(t, job.error)} className="aun-cell-wrap text-xs text-danger-fg" testId="shorts-job-reason" />
       )}
       {/* A failed job's last line is its failure, already said by the reason above */}
       {job.lastLog && !(job.status === 'failed' && job.lastLog.event === 'failed') && <LogLine entry={job.lastLog} compact />}
@@ -456,11 +452,8 @@ function useRefreshWhile(moving: boolean) {
 function VideoCell({ id, title }: { id: string; title: string | null }) {
   return (
     <>
-      {title && <span className="block font-medium text-fg [overflow-wrap:anywhere] line-clamp-2" dir="auto">{title}</span>}
-      {/* An id never breaks mid-string in a table column (the Arabic columns are narrower) */}
-      <Link href={`/videos/${encodeURIComponent(id)}`} className={`${linkClass} text-xs md:whitespace-nowrap md:*:whitespace-nowrap`} data-testid="shorts-job-video">
-        <MonoId value={id} max={20} inControl />
-      </Link>
+      {title && <CellValue value={title} className="aun-cell-two font-medium text-fg" />}
+      <CellValue value={id} kind="id" className="text-xs" href={`/videos/${encodeURIComponent(id)}`} linkTestId="shorts-job-video" />
     </>
   );
 }
@@ -484,7 +477,7 @@ function RunRow({ job, canManage, actions }: { job: AdminShortSuggestionRun; can
         {job.suggestionsMade === null ? dash : t('shortsJobs.madeUsed', { made: formatNumber(job.suggestionsMade, locale), used: formatNumber(job.suggestionsUsed, locale) })}
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.cost'))} className={`${tdClass} text-sm tabular-nums whitespace-nowrap`} data-testid="shorts-job-cost">
-        {jobMoney(locale, job.costUsd)}
+        <CellValue value={jobMoney(locale, job.costUsd)} className="aun-cell-words" />
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.times'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
         <CellTime value={job.createdAt} template={t('shortsJobs.created')} className="block" />
@@ -510,7 +503,7 @@ function ExtractRow({ job, canManage, actions }: { job: AdminShortExtraction; ca
     <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="shorts-job-row" data-job-id={job.id} data-job-status={job.status}>
       <td {...stackTable.cell(t('shortsJobs.cols.source'))} className={`${tdClass} text-sm min-w-0 md:max-w-xs`}>
         <VideoCell id={job.sourceVideoId} title={job.sourceTitle} />
-        <span className="block text-xs text-fg-subtle tabular-nums" dir="ltr">{clock(locale, job.startSec)}–{clock(locale, job.endSec)}</span>
+        <span className="block text-xs text-fg-subtle tabular-nums"><bdi dir="ltr">{clock(locale, job.startSec)}–{clock(locale, job.endSec)}</bdi></span>
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.status'))} className={`${tdClass} text-sm`}>
         <StatusCell job={job} />
@@ -520,9 +513,7 @@ function ExtractRow({ job, canManage, actions }: { job: AdminShortExtraction; ca
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.short'))} className={`${tdClass} text-sm`}>
         {job.targetVideoId ? (
-          <Link href={`/videos/${encodeURIComponent(job.targetVideoId)}`} className={`${linkClass} text-xs`} data-testid="shorts-job-short">
-            <MonoId value={job.targetVideoId} max={16} inControl />
-          </Link>
+          <CellValue value={job.targetVideoId} kind="id" className="text-xs" href={`/videos/${encodeURIComponent(job.targetVideoId)}`} linkTestId="shorts-job-short" />
         ) : (
           dash
         )}
@@ -724,7 +715,7 @@ export function ShortsJobDetailView({ detail, canManage }: { detail: AdminShorts
                 {job.suggestionsMade === null ? dash : t('shortsJobs.detail.madeKeptUsed', { made: formatNumber(job.suggestionsMade, locale), kept: formatNumber(job.suggestionsKept, locale), used: formatNumber(job.suggestionsUsed, locale) })}
               </Fact>
               <Fact label={t('shortsJobs.cols.cost')} testId="shorts-job-ai-cost">
-                {jobMoney(locale, job.costUsd)}
+                <CellValue value={jobMoney(locale, job.costUsd)} className="aun-cell-words" />
                 <span className="block text-xs text-fg-muted">{t('shortsJobs.detail.neurons', { n: formatNumber(job.neuronsUsed, locale) })}</span>
               </Fact>
             </>

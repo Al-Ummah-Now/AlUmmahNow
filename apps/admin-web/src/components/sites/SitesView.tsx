@@ -375,10 +375,10 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
                         </button>
                         {s.channel?.handle && <span dir="ltr" className="block text-fg-muted">@{s.channel.handle}</span>}
                       </td>
-                      <td className={tdClass}><span dir="ltr" className="font-mono">{s.site?.hosts.find((h) => h.primary)?.host ?? '—'}</span></td>
+                      <td className={tdClass}><CellValue value={s.site?.hosts.find((h) => h.primary)?.host} kind="key" className="aun-cell-wrap" /></td>
                       <td className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]} help="sites.status">{t(STATUS_KEY[status(s.site)])}</Chip></td>
                       <td className={tdClass}><CellValue value={s.site ? t(TIER_KEY[s.site.tier]) : '—'} /></td>
-                      <td className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} /> : '—'}</td>
+                      <td className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} copy /> : '—'}</td>
                     </tr>,
                     open === s.channelId ? (
                       <tr key={`${s.channelId}-panel`}>

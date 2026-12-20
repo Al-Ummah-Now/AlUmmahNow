@@ -23,9 +23,8 @@ import { NumberField } from '@/components/forms/NumberField';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { fillNodes } from '@/components/audit/fill';
-import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
-import { CellTime } from '@/components/list/Cell';
+import { CellTime, CellValue } from '@/components/list/Cell';
 const DEFAULT_GRACE_DAYS = 30;
 
 export function RetireSection({ libraries }: { libraries: BunnyLibraryView[] | null }) {
@@ -167,20 +166,14 @@ function Library({ lib }: { lib: BunnyLibraryView }) {
                 {removals.map((r) => (
                   <tr {...stackTable.row} key={r.videoId} className="border-b border-border last:border-0" data-testid="backfill-removal" data-state={r.status}>
                     <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={tdClass}>
-                      <Tip text={r.videoId} className="block font-medium text-fg break-words" dir="auto">
-                        {r.title || t('mediaBackfill.untitled')}
-                      </Tip>
-                      {!r.title && (
-                        <Tip text={r.videoId} className="block font-mono text-xs text-fg-muted truncate max-w-[10rem] md:max-w-none" dir="ltr">
-                          {r.videoId}
-                        </Tip>
-                      )}
+                      <CellValue value={r.title || t('mediaBackfill.untitled')} className="aun-cell-wrap font-medium text-fg" />
+                      <CellValue value={r.videoId} kind="id" className="text-xs text-fg-muted" />
                     </td>
                     <td {...stackTable.cell(t('mediaBackfill.colState'))} className={tdClass}>
                       <Chip help="media.removal-status" tone={REMOVAL_TONE[r.status]}>{t(REMOVAL_LABEL[r.status])}</Chip>
                       {r.error && (
                         <div className="text-danger-fg text-xs mt-1 break-words" data-testid="backfill-removal-error">
-                          <span>{backfillErrorText(t, r.error, r.errorCode, 'remove')}</span>
+                          <CellValue value={r.error} kind="error" short={backfillErrorText(t, r.error, r.errorCode, 'remove')} className="aun-cell-wrap" />
                           <details className="mt-1">
                             <summary className="cursor-pointer text-fg-muted py-0.5 w-fit">{t('mediaBackfill.errorDetails')}</summary>
                             <code className="mt-1 block whitespace-pre-wrap break-all rounded bg-surface-2 p-2 text-xs text-fg-muted" dir="ltr">

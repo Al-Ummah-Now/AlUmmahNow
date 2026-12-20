@@ -745,9 +745,8 @@ html:not(.dark) .help-pic-dark {
   }
 }
 
-/* A cell's value: one line, an ellipsis when narrow. With a mouse the copy button sits over the
-   value's end while it shows (no width kept for it, so short columns keep their room); on a touch
-   screen it is always there, after the value. */
+/* A cell's value: one line, an ellipsis when narrow. A copy button (only on a value to paste) comes
+   after the value in a space of its own, kept while it is hidden, so it never covers the text. */
 .aun-cell {
   position: relative;
   display: inline-flex;
@@ -772,6 +771,30 @@ td > .aun-cell,
   unicode-bidi: isolate;
 }
 
+/* A value inside a sentence ("by Amina Yusuf") flows with its words */
+.aun-cell.aun-cell-inline,
+.aun-cell.aun-cell-inline > .aun-cell-text {
+  display: inline;
+  overflow: visible;
+  vertical-align: baseline;
+}
+.aun-cell-inline > .aun-copy {
+  vertical-align: middle;
+  margin-inline-start: 0.25rem;
+}
+
+/* A resource's name keeps to one line, never broken at its hyphens, in a table of any layout */
+#main-content table .aun-cell.aun-cell-line > .aun-cell-text {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* A shortened id, path or version never breaks inside itself */
+#main-content table .aun-cell > .aun-cell-text.aun-cell-whole {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 /* A short compound value ("Transcription · Arabic · workers-ai") takes a second line instead of an ellipsis */
 .aun-cell-wrap > .aun-cell-text {
   white-space: normal;
@@ -794,7 +817,7 @@ td > .aun-cell,
 #main-content table .aun-cell.aun-cell-words > .aun-cell-text {
   overflow-wrap: normal;
 }
-/* Two values over each other in one cell: room for both copy buttons */
+/* Two values over each other in one cell: room for their copy buttons */
 td > .aun-cell:has(~ .aun-cell),
 td > .aun-cell ~ .aun-cell {
   min-height: 1.5rem;
@@ -802,12 +825,9 @@ td > .aun-cell ~ .aun-cell {
 
 /* The copy button: on row hover and focus; always on a touch screen. 24px target (WCAG 2.5.8). */
 .aun-copy {
-  position: absolute;
-  inset-inline-end: 0;
-  top: 50%;
-  translate: 0 -50%;
-  background: var(--surface-2);
-  box-shadow: 0 0 0 1px var(--border);
+  /* Above a link that covers its whole row */
+  position: relative;
+  z-index: 1;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -836,10 +856,6 @@ tr:hover .aun-copy,
 }
 @media (hover: none) {
   .aun-copy {
-    position: static;
-    translate: none;
-    background: none;
-    box-shadow: none;
     opacity: 1;
   }
 }
@@ -852,9 +868,14 @@ tr:hover .aun-copy,
 }
 /* Below md the columns are not fixed: values wrap there too, in a stacked row or a table that still scrolls */
 @media (max-width: 767px) {
-  .aun-fit .aun-cell-text {
+  .aun-fit .aun-cell-text,
+  .stack-table .aun-cell-text {
     display: block;
     white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* An address is shown whole: a part longer than the row breaks */
+  .aun-cell-text bdi {
     overflow-wrap: anywhere;
   }
   /* A stacked row: a short value sits on its column name's line */

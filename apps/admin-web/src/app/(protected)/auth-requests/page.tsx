@@ -80,7 +80,7 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
                 <tr key={r.id} className="border-t border-border" data-testid="auth-requests-row" data-request-id={r.id} data-auth-request-id={r.authRequestId ?? ''} data-delivery={r.delivery.status} data-status={r.status ?? ''}>
                   <td className="p-3 whitespace-nowrap"><CellTime value={r.createdAt} /></td>
                   <td className="p-3">
-                    <Link href={`/auth-requests/users/${encodeURIComponent(r.subjectUserId)}`} className={linkClass} dir="ltr">{r.subjectUserId}</Link>
+                    <CellValue value={r.subjectUserId} kind="id" href={`/auth-requests/users/${encodeURIComponent(r.subjectUserId)}`} />
                   </td>
                   <td className="p-3"><CellValue value={translateDynamic(t, 'authRequests.actions', r.action)} /></td>
                   <td className="p-3">

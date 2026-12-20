@@ -100,7 +100,7 @@ export default async function ImportsPage({ searchParams }: { searchParams: Prom
                       <BatchName name={b.name} createdAt={b.createdAt} />
                     </Link>
                     <span className="block text-xs text-fg-muted mt-0.5">
-                      {fillNodes(t('imports.by'), { actor: <UserName id={b.createdBy} showEmail={false} /> })}
+                      {fillNodes(t('imports.by'), { actor: <UserName id={b.createdBy} showEmail={false} copy /> })}
                     </span>
                   </td>
                   {/* On a phone the row is a card: the cells stack tight under the name, each with its column's label */}

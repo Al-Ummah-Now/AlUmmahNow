@@ -136,9 +136,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
             {sorted.map((c) => (
               <tr key={c.id} className="border-t border-border align-top" data-testid="csam-case-row" data-status={c.status}>
                 <th scope="row" className="p-2 text-start font-normal max-w-md">
-                  <Link className={`${linkClass} break-all`} href={`/moderation/csam/${encodeURIComponent(c.id)}`} dir="ltr" data-testid="csam-case-link">
-                    {c.matchedUrl}
-                  </Link>
+                  <CellValue value={c.matchedUrl} kind="url" short={c.matchedUrl} className="aun-cell-wrap" href={`/moderation/csam/${encodeURIComponent(c.id)}`} linkTestId="csam-case-link" />
                   {needsReport(c.status) && (
                     <span className="block text-xs text-danger-fg mt-1" data-testid="csam-needs-report">
                       {t('csamPage.list.needsReport')}

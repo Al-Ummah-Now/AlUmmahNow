@@ -240,7 +240,7 @@ export function CategorySuggestionsReview({
                           ? t(`categorySuggestions.outcome_${item.outcome}`)
                           : translateDynamic(t, 'categorySuggestions', `status_${item.status}`)} />
                       </p>
-                      {item.lastError && <p className="text-danger-fg text-xs"><CellValue value={item.lastError} mono /></p>}
+                      {item.lastError && <p className="text-danger-fg text-xs"><CellValue value={item.lastError} kind="error" mono /></p>}
                       {item.attempts > 1 && <p className="text-fg-muted text-xs">{t('categorySuggestions.attempts', { count: item.attempts })}</p>}
                       {canEdit && flaggedView && (
                         <button type="button" className={`${secondaryButtonClass} mt-2`} disabled={busy} onClick={() => run('retry', retryCategorySuggestions, [item.videoId])} data-testid="category-retry">

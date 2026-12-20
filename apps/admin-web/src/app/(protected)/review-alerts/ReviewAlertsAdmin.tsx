@@ -497,7 +497,7 @@ function StaffDevices() {
                 <tr key={d.installId} className="border-t border-border" data-install-id={d.installId}>
                   <td className="p-2"><CellValue value={t(APP_LABEL[d.app] ?? 'reviewAlerts.appViewer')} /></td>
                   <td className="p-2" dir="ltr">{d.platform}{d.appVersion ? ` • ${d.appVersion}` : ''}</td>
-                  <td className="p-2 font-mono" dir="ltr"><CellValue value={d.tokenHint} /></td>
+                  <td className="p-2 font-mono" dir="ltr"><CellValue value={d.tokenHint} kind="key" /></td>
                   <td className="p-2"><CellTime value={new Date(d.updatedAt)} /></td>
                   <td className="p-2">
                     <ConfirmButton

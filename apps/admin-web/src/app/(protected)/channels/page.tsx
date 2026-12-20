@@ -9,7 +9,7 @@ import { FilterForm } from '@/components/content/FilterForm';
 import { Chip, EmptyState, MetaLine, Notice, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { TablePager } from '@/components/list/TablePager';
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 import { col } from '@/components/list/columns';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
@@ -116,7 +116,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                           </span>
                         )}
                         <div className="min-w-0">
-                          <CellValue value={ch.name || t('content.unnamedChannel')} copyTestId="channel-name-copy">
+                          <CellValue value={ch.name || t('content.unnamedChannel')}>
                             <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`${linkClass} font-medium`} dir="auto">
                               {ch.name || t('content.unnamedChannel')}
                             </Link>
@@ -151,7 +151,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                       )}
                     </td>
                     <td role="cell" className={cardTable.cell}>
-                      <CellCopy value={[ch.isSuspended && t('channels.suspended'), ch.isVerified && t('channels.verified'), ch.isPrivate && t('channels.private'), ch.isDeleted && t('channels.deleted'), ch.openReports ? t('content.openReports', { count: ch.openReports }) : null].filter(Boolean).join(t('common.sep')) || t('channels.active')}>
+                      <CellRich value={[ch.isSuspended && t('channels.suspended'), ch.isVerified && t('channels.verified'), ch.isPrivate && t('channels.private'), ch.isDeleted && t('channels.deleted'), ch.openReports ? t('content.openReports', { count: ch.openReports }) : null].filter(Boolean).join(t('common.sep')) || t('channels.active')}>
                       <div className="flex flex-wrap gap-1">
                         {ch.isSuspended && <Chip help="channels.suspended" tone="bad" testId="chip-suspended">{t('channels.suspended')}</Chip>}
                         {ch.isVerified && <Chip help="channels.verified" tone="good" testId="chip-verified">{t('channels.verified')}</Chip>}
@@ -166,7 +166,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                           <span className="text-fg-subtle text-sm">{t('channels.active')}</span>
                         )}
                       </div>
-                      </CellCopy>
+                      </CellRich>
                     </td>
                     <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}><CellValue value={formatNumber(ch.subscribers, locale)} className="justify-end" /></td>
                     <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}><CellValue value={formatNumber(ch.views, locale)} className="justify-end" /></td>

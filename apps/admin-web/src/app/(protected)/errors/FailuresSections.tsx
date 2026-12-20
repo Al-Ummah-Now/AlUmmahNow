@@ -195,11 +195,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                           const href = repairHref(d.kind, id);
                           return (
                             <li key={id}>
-                              {href ? (
-                                <Link href={href} className={linkClass}><span dir="ltr" className="text-xs">{id}</span></Link>
-                              ) : (
-                                <span dir="ltr" className="text-xs text-fg-muted">{id}</span>
-                              )}
+                              <CellValue value={id} kind="id" href={href ?? undefined} className="text-xs" />
                             </li>
                           );
                         })}
@@ -281,11 +277,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                           const href = repairHref(d.entity, id);
                           return (
                             <li key={id}>
-                              {href ? (
-                                <Link href={href} className={linkClass}><span dir="ltr" className="text-xs">{id}</span></Link>
-                              ) : (
-                                <span dir="ltr" className="text-xs text-fg-muted">{id}</span>
-                              )}
+                              <CellValue value={id} kind="id" href={href ?? undefined} className="text-xs" />
                             </li>
                           );
                         })}
@@ -342,16 +334,12 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                         <td className={tdClass}><CellTime value={new Date(r.updatedAt).toISOString()} /></td>
                         <td className={tdClass}><CellValue value={repairEntityLabel(t, r.entity)} /></td>
                         <td className={tdClass}>
-                          {href ? (
-                            <Link href={href} className={linkClass}><span dir="ltr" className="text-xs">{r.id}</span></Link>
-                          ) : (
-                            <span dir="ltr" className="text-xs text-fg">{r.id}</span>
-                          )}
+                          <CellValue value={r.id} kind="id" href={href ?? undefined} className="text-xs" />
                         </td>
                         <td className={tdClass}><CellValue value={r.attempts} /></td>
                         <td className={tdClass}>
                           <div className="text-fg">{t(REPAIR_REASON_LABEL[r.reason] ?? 'errorsPage.repairReasonOther')}</div>
-                          {r.lastError && <div className="text-fg-muted text-xs break-all" dir="ltr">{r.lastError}</div>}
+                          {r.lastError && <CellValue value={r.lastError} kind="error" className="aun-cell-wrap text-fg-muted text-xs" />}
                         </td>
                         <td className={tdClass}><IndexRepairRetryButton target={{ entity: r.entity, id: r.id }} /></td>
                       </tr>
@@ -431,7 +419,7 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                       <tr key={v.id} className="border-b border-border last:border-0" data-video-id={v.id}>
                         <td className={`${tdClass} min-w-[17rem]`}>
                           <div className="font-medium text-fg"><bdi>{v.title || v.id}</bdi></div>
-                          <div className="text-fg-muted text-xs"><bdi dir="ltr">{v.id}</bdi></div>
+                          <CellValue value={v.id} kind="id" className="text-fg-muted text-xs" />
                           {videoFailures?.[v.id] ? <FailureWhy failure={videoFailures[v.id]} t={t} className="mt-2" /> : <div className="mt-1 text-fg-muted">{t('errorsPage.noReason')}</div>}
                         </td>
                         <td className={tdClass}>{when ? <CellTime value={when} /> : '—'}</td>
@@ -472,8 +460,8 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                   {data.deadLetters.map((d) => (
                     <tr key={d.id} className="border-b border-border last:border-0">
                       <td className={tdClass}><CellTime value={d.receivedAt} /></td>
-                      <td className={tdClass} dir="ltr"><CellValue value={d.videoId ?? '—'} /></td>
-                      <td className={tdClass}><CellValue value={d.failureReason || t('errorsPage.noReason')} /></td>
+                      <td className={tdClass} dir="ltr"><CellValue value={d.videoId} kind="id" /></td>
+                      <td className={tdClass}><CellValue value={d.failureReason} kind="error" empty={t('errorsPage.noReason')} /></td>
                       <td className={tdClass}><CellValue value={formatNumber(d.attempts, locale)} /></td>
                     </tr>
                   ))}
@@ -510,14 +498,10 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                     <tr key={d.id} className="border-b border-border last:border-0" data-dead-letter-id={d.id}>
                       <td className={tdClass}><CellTime value={d.receivedAt} /></td>
                       <td className={tdClass}>
-                        {d.userId ? (
-                          <Link href={`/users/${encodeURIComponent(d.userId)}`} className={linkClass} dir="ltr">{d.userId}</Link>
-                        ) : (
-                          '—'
-                        )}
+                        <CellValue value={d.userId} kind="id" href={d.userId ? `/users/${encodeURIComponent(d.userId)}` : undefined} />
                       </td>
                       <td className={tdClass}><CellValue value={t(d.step === 'ContactDataErase' ? 'errorsPage.stepContact' : 'errorsPage.stepAccount')} /></td>
-                      <td className={`${tdClass} break-words`}><CellValue value={d.failureReason || t('errorsPage.noReason')} /></td>
+                      <td className={`${tdClass} break-words`}><CellValue value={d.failureReason} kind="error" empty={t('errorsPage.noReason')} /></td>
                       <td className={tdClass}><CellValue value={formatNumber(d.attempts, locale)} /></td>
                     </tr>
                   ))}
@@ -564,9 +548,9 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                       <td className={tdClass}><CellTime value={r.finishedAt || r.updatedAt} /></td>
                       <td className={tdClass}>
                         <div className="text-fg">{t(r.params.dryRun === false ? 'processing.thumbsModeFix' : 'processing.thumbsModeCheck')}</div>
-                        <div className="text-fg-muted text-xs" dir="ltr">{r.id}</div>
+                        <CellValue value={r.id} kind="id" className="text-fg-muted text-xs" />
                       </td>
-                      <td className={tdClass}><CellValue value={r.lastError || t('errorsPage.noReason')} /></td>
+                      <td className={tdClass}><CellValue value={r.lastError} kind="error" empty={t('errorsPage.noReason')} /></td>
                       <td className={tdClass}><CellValue value={formatNumber(r.attempts, locale)} /></td>
                     </tr>
                   ))}
@@ -602,9 +586,9 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                         <Link href={thumbnailFixHref(item.videoId)} className={linkClass}>
                           <span dir="auto">{item.title || item.videoId}</span>
                         </Link>
-                        <div className="text-fg-muted text-xs" dir="ltr">{item.videoId}</div>
+                        <CellValue value={item.videoId} kind="id" className="text-fg-muted text-xs" />
                       </td>
-                      <td className={tdClass}><CellValue value={item.reason || t('errorsPage.noReason')} /></td>
+                      <td className={tdClass}><CellValue value={item.reason} kind="error" empty={t('errorsPage.noReason')} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -640,9 +624,9 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                       <td className={tdClass}>{v.formatIssue?.at ? <CellTime value={v.formatIssue.at} /> : '—'}</td>
                       <td className={tdClass}>
                         <div className="font-medium text-fg">{v.title || v.id}</div>
-                        <div className="text-fg-muted text-xs" dir="ltr">{v.id}</div>
+                        <CellValue value={v.id} kind="id" className="text-fg-muted text-xs" />
                       </td>
-                      <td className={tdClass}><CellValue value={v.formatIssue?.reason || t('errorsPage.noReason')} /></td>
+                      <td className={tdClass}><CellValue value={v.formatIssue?.reason} kind="error" empty={t('errorsPage.noReason')} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -681,10 +665,10 @@ export function FailuresSections({ failures, filters, t, locale }: { failures: F
                         <Link href={`/contact/${encodeURIComponent(m.id)}`} className={linkClass} aria-label={t('contact.openMessage', { name: m.name })}>
                           <span dir="auto">{m.name}</span>
                         </Link>
-                        <div className="text-fg-muted text-xs" dir="ltr">{m.email}</div>
+                        <CellValue value={m.email} kind="email" className="aun-cell-wrap text-fg-muted text-xs" />
                       </td>
                       <td className={tdClass}><CellValue value={translateDynamic(t, 'contactTopic', m.topic)} /></td>
-                      <td className={`${tdClass} break-words`}><CellValue value={m.delivery_error || t('errorsPage.noReason')} /></td>
+                      <td className={`${tdClass} break-words`}><CellValue value={m.delivery_error} kind="error" empty={t('errorsPage.noReason')} /></td>
                     </tr>
                   ))}
                 </tbody>

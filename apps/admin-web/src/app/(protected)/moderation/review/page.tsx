@@ -100,8 +100,8 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
               {items.map((row) => (
                 <tr key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
                   <td className="px-4 py-3">
-                    <Link href={`/moderation/review/${encodeURIComponent(row.id)}`} className={linkClass}>{row.subject_id}</Link>
-                    <span className="ms-2 inline-flex gap-1">
+                    <CellValue value={row.subject_id} kind="id" href={`/moderation/review/${encodeURIComponent(row.id)}`} />
+                    <span className="inline-flex flex-wrap gap-1">
                       {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
                       {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
                       {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}

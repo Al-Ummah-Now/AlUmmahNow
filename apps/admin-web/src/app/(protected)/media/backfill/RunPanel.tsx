@@ -32,6 +32,7 @@ import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 const POLL_MS = 5000;
 
 export function RunPanel({ initial }: { initial: BackfillRun }) {
@@ -332,8 +333,8 @@ function ItemRow({ item, f, selected, onSelect, onRetry }: { item: BackfillItem;
         )}
       </td>
       <td {...stackTable.cell(t('mediaBackfill.colVideo'))} className={tdClass}>
-        <Tip as="div" text={item.videoId} className="font-medium text-fg break-words">{label}</Tip>
-        {!item.title && <Tip as="div" text={item.videoId} className="font-mono text-xs text-fg-muted truncate max-w-[8rem] md:max-w-none" dir="ltr">{item.videoId}</Tip>}
+        {item.title && <CellValue value={item.title} className="aun-cell-wrap font-medium text-fg" />}
+        <CellValue value={item.videoId} kind="id" className="text-xs text-fg-muted" />
         <div className="md:hidden text-xs text-fg-muted mt-1">{item.sourceBytes ? f.gb(item.sourceBytes / 1e9) : ''} {item.spentUsd > 0 ? <><Sep />{f.usd(item.spentUsd)}</> : null}</div>
       </td>
       <td {...stackTable.cell(t('mediaBackfill.colStateDetail'))} className={`${tdClass} min-w-[9rem]`}>
@@ -342,10 +343,12 @@ function ItemRow({ item, f, selected, onSelect, onRetry }: { item: BackfillItem;
         <div className="mt-1 text-sm">
         {item.error && (
           <div className="text-danger-fg break-words" data-testid="backfill-item-error">
-            <span>
-              {item.errorStep ? `${t(STEP_LABEL[item.errorStep as keyof typeof STEP_LABEL] ?? 'mediaBackfill.stepOther')}: ` : ''}
-              {backfillErrorText(t, item.error, item.errorCode, item.errorStep)}
-            </span>
+            <CellValue
+              value={item.error}
+              kind="error"
+              short={`${item.errorStep ? `${t(STEP_LABEL[item.errorStep as keyof typeof STEP_LABEL] ?? 'mediaBackfill.stepOther')}: ` : ''}${backfillErrorText(t, item.error, item.errorCode, item.errorStep)}`}
+              className="aun-cell-wrap"
+            />
             <details className="mt-1">
               <summary className="cursor-pointer text-xs text-fg-muted py-0.5 w-fit">{t('mediaBackfill.errorDetails')}</summary>
               <code className="mt-1 block whitespace-pre-wrap break-all rounded bg-surface-2 p-2 text-xs text-fg-muted" dir="ltr">

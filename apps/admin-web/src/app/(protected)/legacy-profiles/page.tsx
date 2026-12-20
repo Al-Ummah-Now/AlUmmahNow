@@ -9,7 +9,7 @@ import { JOB_STATUS_LABEL, isJobActive } from '@/lib/admin-jobs';
 import { logger } from '@/lib/logger';
 import { UserName } from '@/components/audit/UserName';
 
-import { CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 export const dynamic = 'force-dynamic';
 
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
@@ -85,12 +85,12 @@ export default async function LegacyProfilesPage() {
                             <td className={tdClass} dir="ltr">
                               {i === 0 && (
                                 <>
-                                  <div>{item.id}</div>
-                                  <div className="text-fg-muted text-xs" data-testid="legacy-plan-email">{item.email}</div>
+                                  <CellValue value={item.id} kind="id" />
+                                  <CellValue value={item.email} kind="email" className="text-fg-muted text-xs" testId="legacy-plan-email" />
                                 </>
                               )}
                             </td>
-                            <td className={tdClass} dir="ltr"><CellValue value={i === 0 ? item.legacyId : ''} /></td>
+                            <td className={tdClass} dir="ltr"><CellValue value={i === 0 ? item.legacyId : ''} kind="id" /></td>
                             <td className={tdClass} dir="ltr"><code>{change.field}</code></td>
                             <td className={`${tdClass} text-fg-muted break-all`} dir="auto"><CellValue value={show(change.from) || t('legacyProfiles.empty')} /></td>
                             <td className={`${tdClass} text-fg break-all`} dir="auto" data-testid="legacy-plan-to"><CellValue value={show(change.to)} /></td>
@@ -136,19 +136,19 @@ export default async function LegacyProfilesPage() {
                           <span data-testid="legacy-job-status">{t(JOB_STATUS_LABEL[job.status])}</span>
                           {job.status === 'failed' && <JobRetry id={job.id} />}
                         </div>
-                        {job.lastError && <div className="text-danger-fg text-xs mt-1 break-words">{job.lastError}</div>}
+                        {job.lastError && <CellValue value={job.lastError} kind="error" className="aun-cell-wrap text-danger-fg text-xs" />}
                       </td>
                       <td className={tdClass}>
                         {result && <div data-testid="legacy-job-result">{t('legacyProfiles.result', { written: written.length, skipped: skipped.length })}</div>}
                         {written.map((w) => (
-                          <div key={w.id} className="text-fg-muted text-xs" dir="ltr">{w.id}: {w.fields.join(', ')}</div>
+                          <div key={w.id} className="text-fg-muted text-xs" dir="ltr"><CellValue value={w.id} kind="id" className="aun-cell-inline" /> {w.fields.join(', ')}</div>
                         ))}
                         {skipped.map((s) => (
-                          <div key={s.id} className="text-fg-muted text-xs" dir="ltr">{t('legacyProfiles.skippedBecause', { id: s.id, reason: s.reason })}</div>
+                          <CellRich key={s.id} value={s.id} kind="id" className="aun-cell-wrap block text-fg-muted text-xs">{t('legacyProfiles.skippedBecause', { id: s.id, reason: s.reason })}</CellRich>
                         ))}
                         {written.length > 0 && <div className="text-fg-muted text-xs">{t('legacyProfiles.backups', { count: written.length })}</div>}
                       </td>
-                      <td className={tdClass}><UserName id={job.actorId} showEmail={false} /></td>
+                      <td className={tdClass}><UserName id={job.actorId} showEmail={false} copy /></td>
                     </tr>
                   );
                 })}

@@ -72,7 +72,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
                 {data.items.map((c) => (
                   <tr role="row" key={`${c.videoId}:${c.id}`} className={cardTable.row} data-testid="comment-row" data-comment-id={c.id}>
                     <td role="cell" className={cardTable.cell}>
-                      <p className="text-fg text-sm"><CellValue value={c.text} copyTestId="comment-text-copy"><bdi>{c.text}</bdi></CellValue></p>
+                      <p className="text-fg text-sm"><CellValue value={c.text}><bdi>{c.text}</bdi></CellValue></p>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {c.parentId && <Chip tone="neutral" help="comments.reply">{t('comments.reply')}</Chip>}
                         {c.isHidden && <Chip tone="bad" help="comments.hidden">{t('comments.hidden')}</Chip>}

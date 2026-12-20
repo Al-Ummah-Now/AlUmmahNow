@@ -242,9 +242,11 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
               sectionEntries.map((entry) => (
                 <tr key={entry.key} className="hover:bg-surface-hover" data-testid="translation-row" data-key={entry.key}>
                   <td className="px-4 py-3">
-                    <code data-help-exempt="a translation key, shown as code" className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
-                      {entry.key}
-                    </code>
+                    <CellValue value={entry.key} kind="key" className="aun-cell-wrap">
+                      <code data-help-exempt="a translation key, shown as code" className="text-link text-sm bg-surface-2 px-2 py-1 rounded break-all" dir="ltr">
+                        {entry.key}
+                      </code>
+                    </CellValue>
                   </td>
                   <td className="px-4 py-3">
                     {editingKey === entry.key ? (

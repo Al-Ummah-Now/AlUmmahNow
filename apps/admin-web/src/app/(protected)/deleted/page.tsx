@@ -9,7 +9,7 @@ import { ErrorAlert, linkClass } from '@/components/ui';
 import { Chip, EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
 import { hrefWith, pickParams, type SearchParams } from '@/components/content/query';
 import { TablePager } from '@/components/list/TablePager';
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 import { stackTable } from '@/components/stack-table';
 import { col } from '@/components/list/columns';
 import { tablePageSize } from '@/lib/list/page-size-server';
@@ -119,21 +119,21 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
                       </span>
                       {d.reason && <span className="block text-sm text-fg-muted mt-1" dir="auto">{t('deleted.reason', { reason: d.reason })}</span>}
                       <span className="md:hidden block text-xs text-fg-muted mt-1">
-                        {fillNodes(t('deleted.byOn'), { when: <LocalTime value={d.deletedAt} withTime />, who: <UserName id={d.deletedBy} showEmail={false} /> })}
+                        {fillNodes(t('deleted.byOn'), { when: <LocalTime value={d.deletedAt} withTime />, who: <UserName id={d.deletedBy} showEmail={false} copy /> })}
                       </span>
                     </td>
                     <td {...stackTable.cell(t('deleted.colDeletedBy'))} className={`${tdClass} ${wideOnly} text-sm`}>
-                      <UserName id={d.deletedBy} showEmail={false} />
+                      <UserName id={d.deletedBy} showEmail={false} copy />
                     </td>
                     <td {...stackTable.cell(t('deleted.colDeletedAt'))} className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>
                       <CellTime value={d.deletedAt} />
                     </td>
                     <td {...stackTable.cell(t('deleted.colStatus'))} className={`${tdClass} text-sm`}>
-                      <CellCopy value={d.status === 'deleted' ? t('deleted.daysLeft', { count: daysLeft }) : d.status === 'queued' ? t('deleted.queued') : t('deleted.purging')}>
+                      <CellRich value={d.status === 'deleted' ? t('deleted.daysLeft', { count: daysLeft }) : d.status === 'queued' ? t('deleted.queued') : t('deleted.purging')}>
                       {d.status === 'deleted' && <Chip help="deleted.status" tone="info" testId="deleted-days-left">{t('deleted.daysLeft', { count: daysLeft })}</Chip>}
                       {d.status === 'queued' && <Chip help="deleted.status" tone="warn" testId="deleted-queued">{t('deleted.queued')}</Chip>}
                       {d.status === 'purging' && <Chip help="deleted.status" tone="bad" testId="deleted-purging">{t('deleted.purging')}</Chip>}
-                      </CellCopy>
+                      </CellRich>
                       {d.lastError && d.attempts > 0 && <span className="block text-xs text-danger-fg mt-1">{t('deleted.retrying', { count: d.attempts })}</span>}
                     </td>
                     <td {...stackTable.cell(t('content.actions'))} className={tdClass}>

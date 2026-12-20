@@ -14,7 +14,6 @@ import { fillNodes } from '@/components/audit/fill';
 import { stackTable } from '@/components/stack-table';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
-import { TruncatedName } from '@/components/TruncatedName';
 import { CellValue } from '@/components/list/Cell';
 export const dynamic = 'force-dynamic';
 
@@ -131,7 +130,7 @@ export default async function AbusePage({ searchParams }: PageProps) {
                   <tbody {...stackTable.rowgroup}>
                     {summary.rows.map((r) => (
                       <tr {...stackTable.row} key={`${r.app}|${r.endpoint}|${r.kind}`} className="border-b border-border" data-testid="abuse-row">
-                        <td {...stackTable.cell(t('abusePage.endpoint'))} className="py-2 pe-4 font-mono"><TruncatedName name={r.endpoint} /></td>
+                        <td {...stackTable.cell(t('abusePage.endpoint'))} className="py-2 pe-4 font-mono"><CellValue value={r.endpoint} kind="key" className="aun-cell-line" /></td>
                         <td {...stackTable.cell(t('abusePage.app'))} className="py-2 pe-4"><CellValue value={r.app} /></td>
                         <td {...stackTable.cell(t('abusePage.kind'))} className="py-2 pe-4"><CellValue value={kindLabel(r.kind)} /></td>
                         <td {...stackTable.cell(t('abusePage.count'))} className="py-2 text-end tabular-nums"><CellValue value={number(r.count)} /></td>

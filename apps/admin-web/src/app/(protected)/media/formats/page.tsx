@@ -11,7 +11,6 @@ import { RunBackfill, SetFormatButtons } from './VideoFormatActions';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
-import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
 import { CellValue } from '@/components/list/Cell';
 import { TablePager } from '@/components/list/TablePager';
@@ -118,7 +117,7 @@ export default async function VideoFormatsPage({ searchParams }: { searchParams:
                     <tr {...stackTable.row} key={v.id} data-testid="video-formats-flagged-row" data-video-id={v.id}>
                       <td {...stackTable.cell(t('videoFormats.colVideo'))} className="px-4 py-3 text-fg">
                         <div className="font-medium">{v.title || v.id}</div>
-                        <Tip as="div" text={v.id} className="text-xs text-fg-muted font-mono truncate" dir="ltr">{v.id}</Tip>
+                        <CellValue value={v.id} kind="id" className="text-xs text-fg-muted" />
                       </td>
                       <td {...stackTable.cell(t('videoFormats.colLength'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.duration ? `${formatNumber(Math.round(v.duration), locale)} s` : t('videoFormats.unknown')}</span></td>
                       <td {...stackTable.cell(t('videoFormats.colSize'))} className="px-4 py-3 text-fg whitespace-nowrap"><span dir="ltr">{v.width && v.height ? `${v.width}×${v.height}` : t('videoFormats.unknown')}</span></td>

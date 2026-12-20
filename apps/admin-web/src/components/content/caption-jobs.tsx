@@ -8,15 +8,13 @@
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from '@/components/AppLink';
 import { formatMoney, type AdminCaptionJob, type CaptionJobStatus } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
-import { linkClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
-import { compoundValue, shortOf } from '@/lib/list/cells';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
+import { compoundValue } from '@/lib/list/cells';
 import { fillNodes } from '@/components/audit/fill';
 import { cancelCaptionJob, cancelDuplicateCaptionJobs, retryCaptionJob, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import { languageName } from '@/app/(protected)/errors/ui';
@@ -166,12 +164,8 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
   return (
     <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="caption-job-row" data-job-id={job.id} data-job-status={job.status}>
       <td {...stackTable.cell(t('captionJobs.colVideo'))} className={`${tdClass} text-sm min-w-0`}>
-        {job.videoTitle && <CellValue value={job.videoTitle} className="block font-medium text-fg" />}
-        <CellValue value={job.videoId} kind="id" className="block text-xs" testId="caption-job-video-id">
-          <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={linkClass} data-testid="caption-job-video">
-            <span className="font-mono" dir="ltr">{shortOf('id', job.videoId)}</span>
-          </Link>
-        </CellValue>
+        {job.videoTitle && <CellValue value={job.videoTitle} className="aun-cell-two block font-medium text-fg" />}
+        <CellValue value={job.videoId} kind="id" className="block text-xs" testId="caption-job-video-id" href={`/videos/${encodeURIComponent(job.videoId)}`} linkTestId="caption-job-video" />
       </td>
       <td {...stackTable.cell(t('captionJobs.colJob'))} className={`${tdClass} text-sm`}>
         {/* "Transcription · Arabic · workers-ai": the model id is in the tooltip and the copy */}
@@ -179,9 +173,9 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
       </td>
       <td {...stackTable.cell(t('captionJobs.colStatus'))} className={`${tdClass} text-sm`}>
-        <CellCopy value={t(`captionJobs.statuses.${shownStatus(job.status)}`)}>
+        <CellRich value={t(`captionJobs.statuses.${shownStatus(job.status)}`)}>
           <StatusCell job={job} resetsAt={resetsAt} />
-        </CellCopy>
+        </CellRich>
         {/* A phone has no times column: when it last changed, under the state */}
         <span className="md:hidden mt-1 block text-xs text-fg-muted" data-testid="caption-job-updated-narrow">
           <CellTime value={job.updatedAt} template={t('captionJobs.updated')} />
@@ -234,10 +228,10 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
           <thead {...stackTable.rowgroup} className="border-b border-border">
             <tr {...stackTable.row}>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colVideo')}</th>
-              <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colJob')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-36`} scope="col">{t('captionJobs.colJob')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-40`} scope="col">{t('captionJobs.colStatus')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colAttempts')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} md:w-28`} scope="col">{t('captionJobs.colCost')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colCost')}</th>
               <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} md:w-32`} scope="col">{t('captionJobs.colTimes')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
             </tr>

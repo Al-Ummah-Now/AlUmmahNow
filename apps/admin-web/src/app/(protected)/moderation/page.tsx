@@ -11,7 +11,7 @@ import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 import { col } from '@/components/list/columns';
 import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -127,9 +127,9 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                       )}
                     </td>
                     <td {...stackTable.cell(t('moderation.colStatus'))} className="px-4 sm:px-6 py-4">
-                      <CellCopy value={translateDynamic(t, 'status', report.status)}>
+                      <CellRich value={translateDynamic(t, 'status', report.status)}>
                         <StatusChip status={report.status} label={translateDynamic(t, 'status', report.status)} help="moderation.report-status" />
-                      </CellCopy>
+                      </CellRich>
                     </td>
                     <td {...stackTable.cell(t('moderation.colDate'))} className="px-4 sm:px-6 py-4 text-fg-muted text-sm">
                       <CellTime value={report.created_at} />

@@ -28,6 +28,7 @@ import { numberFormat } from '@al-ummah/shared-types';
 
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 
 const CHIP_TONE: Record<ProcessingTone, ChipTone> = { progress: 'info', waiting: 'neutral', warning: 'warn', danger: 'bad', ok: 'good' };
@@ -340,7 +341,7 @@ export function ProcessingTable({ rows, jobs, failures, filter, filterCount, ret
                           })}
                         </dd>
                       </dl>
-                      <p className="mt-2 text-fg-muted text-xs"><bdi dir="ltr">{row.id}</bdi></p>
+                      <p className="mt-2 text-fg-muted text-xs"><CellValue value={row.id} kind="key" className="aun-cell-wrap" /></p>
                       <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                         <Link href={`/videos/${encodeURIComponent(row.id)}`} className={linkClass}>{t('processing.detailsOpenVideo')}</Link>
                         <Link href={failureHref(row.id)} className={linkClass}>{t('processing.detailsTroubleshoot')}</Link>

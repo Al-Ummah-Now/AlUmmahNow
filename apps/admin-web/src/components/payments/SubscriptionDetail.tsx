@@ -11,7 +11,7 @@ import { CancelSubscription, RefundPayment } from './SubscriptionActions';
 
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
-import { CellTime } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 const EVENT_TONE = { queued: 'info', processed: 'good', ignored: 'neutral', failed: 'bad' } as const;
 
 /**
@@ -126,9 +126,11 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                     </td>
                     <td className="px-3 py-2">
                       {p.receiptUrl ? (
-                        <a href={p.receiptUrl} target="_blank" rel="noreferrer noopener" className={linkClass} aria-label={t('payments.detail.receiptLabel', { date: formatDate(p.occurredAt, locale) })}>
-                          {t('payments.detail.receipt')}
-                        </a>
+                        <CellRich value={p.receiptUrl} kind="url">
+                          <a href={p.receiptUrl} target="_blank" rel="noreferrer noopener" className={linkClass} aria-label={t('payments.detail.receiptLabel', { date: formatDate(p.occurredAt, locale) })}>
+                            {t('payments.detail.receipt')}
+                          </a>
+                        </CellRich>
                       ) : (
                         t('payments.detail.none')
                       )}
@@ -169,13 +171,11 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                 {events.map((ev) => (
                   <tr key={ev.id} className="border-t border-border align-top" data-testid="payments-event-row" data-status={ev.status}>
                     <td className="px-3 py-2">
-                      <code dir="ltr" className="text-xs">
-                        {ev.type}
-                      </code>
+                      <CellValue value={ev.type} kind="key" className="aun-cell-wrap text-xs" />
                       {ev.error && (
-                        <span className="block mt-1 text-xs text-danger-fg break-words">
+                        <CellRich value={ev.error} kind="error" className="aun-cell-wrap text-xs text-danger-fg">
                           {t('payments.detail.error')}: <bdi>{ev.error}</bdi>
-                        </span>
+                        </CellRich>
                       )}
                     </td>
                     <td className="px-3 py-2">
@@ -185,9 +185,11 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                     <td className="px-3 py-2 whitespace-nowrap"><CellTime value={ev.processedAt} /></td>
                     <td className="px-3 py-2">
                       {ev.jobId ? (
-                        <Link href={ev.status === 'failed' ? '/operations/jobs?status=failed' : '/operations/jobs?status=all'} className={linkClass} aria-label={`${t('payments.detail.viewJob')} ${ev.jobId}`}>
-                          {t('payments.detail.viewJob')}
-                        </Link>
+                        <CellRich value={ev.jobId} kind="id">
+                          <Link href={ev.status === 'failed' ? '/operations/jobs?status=failed' : '/operations/jobs?status=all'} className={linkClass} aria-label={`${t('payments.detail.viewJob')} ${ev.jobId}`}>
+                            {t('payments.detail.viewJob')}
+                          </Link>
+                        </CellRich>
                       ) : (
                         t('payments.detail.none')
                       )}

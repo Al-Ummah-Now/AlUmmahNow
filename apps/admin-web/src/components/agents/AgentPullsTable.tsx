@@ -6,12 +6,12 @@ import type { PullJobRow, PullStatus } from '@/lib/api/agents';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import Link from '@/components/AppLink';
-import { cardClass, ErrorAlert, linkClass } from '@/components/ui';
+import { cardClass, ErrorAlert } from '@/components/ui';
 import { Chip, EmptyState, type ChipTone } from '@/components/content/parts';
 import { stackTable } from '@/components/stack-table';
 import { UserName } from '@/components/audit/UserName';
 import { HelpCard } from '@/components/help/HelpCard';
-import { CellTime } from '@/components/list/Cell';
+import { CellTime, CellValue } from '@/components/list/Cell';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -97,11 +97,11 @@ export function AgentPullsTable({ pulls, status }: { pulls: PullJobRow[] | null;
                 return (
                   <tr {...stackTable.row} key={p.videoId} className="border-b border-border last:border-0" data-testid="agent-pull-row" data-status={p.status}>
                     <th {...stackTable.rowheader} scope="row" className={`${TD} text-start font-normal`}>
-                      <Link href={`/videos/${encodeURIComponent(p.videoId)}`} className={`${linkClass} font-mono`} dir="ltr">{p.videoId}</Link>
+                      <CellValue value={p.videoId} kind="id" href={`/videos/${encodeURIComponent(p.videoId)}`} />
                       <span className="block text-xs text-fg-muted">
                         {t('agents.pullFrom', { host: p.sourceHost, size: size(p.bytes, n, t) })}
                       </span>
-                      <span className="block text-xs text-fg-muted"><UserName id={p.userId} showEmail={false} /></span>
+                      <span className="block text-xs text-fg-muted"><UserName id={p.userId} showEmail={false} copy /></span>
                     </th>
                     <td {...stackTable.cell(t('agents.colStatus'))} className={TD}>
                       <Chip tone={shown.tone} help="operations.agent-status">{t(shown.label)}</Chip>

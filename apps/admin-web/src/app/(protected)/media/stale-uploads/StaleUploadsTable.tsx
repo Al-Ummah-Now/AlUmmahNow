@@ -19,7 +19,7 @@ import { formatUnit } from '@al-ummah/shared-types';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
 import { LocalTime } from '@/components/LocalTime';
-import { CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
 
@@ -155,7 +155,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                   <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>
                     {/* The title in its own direction, on the page's start side like the id under it */}
                     <div className="font-medium text-fg"><bdi>{title}</bdi></div>
-                    <Tip as="div" text={item.videoId} className="text-fg-subtle text-xs truncate" dir="ltr">{item.videoId}</Tip>
+                    <CellValue value={item.videoId} kind="id" className="text-fg-subtle text-xs" />
                   </td>
                   <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}><CellValue value={t(TYPE_LABEL[item.target])} /></td>
                   <td {...stackTable.cell(t('staleUploads.colBunny'))} className={tdClass}>
@@ -174,9 +174,9 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                     {item.status === 'checking' && item.nextCheckAt && (
                       <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.nextCheck'), { date: <LocalTime value={item.nextCheckAt} withTime /> })}</div>
                     )}
-                    {item.status === 'kept' && item.keptBy && <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.keptBy'), { actor: <UserName id={item.keptBy} showEmail={false} /> })}</div>}
+                    {item.status === 'kept' && item.keptBy && <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.keptBy'), { actor: <UserName id={item.keptBy} showEmail={false} copy /> })}</div>}
                     {item.lastError && (
-                      <div className="text-danger-fg text-xs mt-1 max-w-xs">{t('staleUploads.attempts', { count: item.attempts ?? 0, error: item.lastError })}</div>
+                      <CellRich value={item.lastError} kind="error" className="aun-cell-wrap text-danger-fg text-xs mt-1 max-w-xs">{t('staleUploads.attempts', { count: item.attempts ?? 0, error: item.lastError })}</CellRich>
                     )}
                   </td>
                 </tr>

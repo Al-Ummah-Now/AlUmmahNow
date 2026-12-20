@@ -116,8 +116,10 @@ describe('Operations › Agents', () => {
   it('a blocked link-shaped app reads as its host, then its path, with the full id in its tooltip', () => {
     const blocks = [{ kind: 'client' as const, target: 'https://tools.example.org/oauth/client.json', by: 'admin1', at: '2026-12-01T10:00:00.000Z', reason: '' }];
     const html = render(el(AgentBlocksView, { blocks, canManage: false, setBlock: ok }));
-    // The host is a focusable tooltip trigger (never a title= tooltip); its bubble holds the whole id
-    assert.match(html, /class="aun-tip [^"]*"[^>]*tabindex="0"[^>]*>tools\.example\.org<\/span><span id="[^"]+-pop" popover="manual"[^>]*>.*?https:\/\/tools\.example\.org\/oauth\/client\.json/);
+    // The shared cell: the host on screen, the whole id in its tooltip (never a title= tooltip) and its copy button
+    assert.match(html, /class="aun-cell [^"]*"[^>]*data-full="https:\/\/tools\.example\.org\/oauth\/client\.json"[^>]*><span class="aun-cell-text[^"]*" dir="ltr">tools\.example\.org<\/span>/);
+    assert.match(html, /popover="manual"[^>]*>.*?https:\/\/tools\.example\.org\/oauth\/client\.json/);
+    assert.match(html, /class="aun-copy" aria-label="Copy https:\/\/tools\.example\.org\/oauth\/client\.json"/);
     assert.doesNotMatch(html, /title="https:/);
     assert.match(html, />\/oauth\/client\.json</);
   });

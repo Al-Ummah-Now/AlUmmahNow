@@ -154,7 +154,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
     );
   const failureError = (f: Failure) => (
     <>
-      <p className="break-words" data-testid="social-failure-reason">{translateDynamic(t, 'socialPosting.reasons', f.reason)}</p>
+      <CellValue value={f.last_error || f.reason} kind="error" short={translateDynamic(t, 'socialPosting.reasons', f.reason)} className="aun-cell-wrap" testId="social-failure-reason" />
       {f.last_error ? (
         <details className="mt-1 text-xs text-fg-muted">
           <summary className="cursor-pointer select-none rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">{t('socialPosting.showDetails')}</summary>
@@ -401,7 +401,7 @@ export function SocialPostingView({ view, history, canEdit, features = {} }: { v
                   {view.recentFailures.map((f) => (
                     <tr key={f.id} className="border-t border-border align-top">
                       <td className={td}><CellValue value={net(f.network)} /></td>
-                      <td className={td} dir="auto"><CellValue value={f.entity_title || f.entity_id} /></td>
+                      <td className={td} dir="auto"><CellValue value={f.entity_title || f.entity_id} kind={f.entity_title ? 'text' : 'id'} /></td>
                       <td className={td}>{failureChannel(f)}</td>
                       <td className={`${td} break-words`}>{failureError(f)}</td>
                       <td className={`${td} whitespace-nowrap`}><CellTime value={f.updated_at} /></td>

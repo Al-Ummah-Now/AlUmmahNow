@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { retryMediaJobs } from '@/lib/api/admin';
 import { transcodeErrorReason, type VideoFailure } from '@al-ummah/shared-types';
@@ -11,7 +10,7 @@ import type { MediaJob } from '@/lib/api/types';
 import { FailureWhy } from '@/components/content/failure';
 import { useRetryConfirm } from '@/components/content/failure-retry';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { ErrorAlert, linkClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
 import { JOB_STATUS_LABEL, jobSeconds } from './metrics';
@@ -46,12 +45,12 @@ export function JobReason({ error, t }: { error: string; t: T }) {
   const reason = transcodeErrorReason(error);
   return reason && reason !== 'unknown' ? (
     <>
-      <span className="text-danger-fg">{t(REASON_LABEL[reason])}</span>
+      <CellValue value={error} kind="error" short={t(REASON_LABEL[reason])} className="aun-cell-wrap text-danger-fg" />
       {/* Its own line, at the cell's start edge (the code reads left to right inside it) */}
       <div><code className="text-xs text-fg-muted" dir="ltr">{reason}</code></div>
     </>
   ) : (
-    <code className="text-xs text-danger-fg break-all" dir="ltr">{error}</code>
+    <CellValue value={error} kind="error" mono className="aun-cell-wrap text-xs text-danger-fg" />
   );
 }
 
@@ -118,10 +117,9 @@ export function JobsTable({ jobs, failures }: { jobs: MediaJob[]; /** Why the fa
                   </td>
                   <td {...stackTable.cell(t('mediaDelivery.colVideo'))} className={`${tdClass} ${why ? 'md:min-w-[17rem]' : ''}`}>
                     {why?.title ? (
-                      <Link href={`/videos/${encodeURIComponent(job.video_id)}`} className={linkClass}><bdi>{why.title}</bdi></Link>
-                    ) : (
-                      <Link href={`/videos/${encodeURIComponent(job.video_id)}`} className={`${linkClass} inline-block max-w-full truncate align-bottom font-mono text-xs`} title={job.video_id}>{job.video_id}</Link>
-                    )}
+                      <CellValue value={why.title} className="aun-cell-wrap" href={`/videos/${encodeURIComponent(job.video_id)}`} />
+                    ) : null}
+                    <CellValue value={job.video_id} kind="id" className="text-xs" href={`/videos/${encodeURIComponent(job.video_id)}`} />
                     {why && <FailureWhy failure={why} t={t} className="mt-1" />}
                   </td>
                   <td {...stackTable.cell(t('mediaDelivery.colTime'))} className={`${tdClass} tabular-nums whitespace-nowrap`}><CellValue value={seconds === null ? '—' : f.duration(seconds)} /></td>

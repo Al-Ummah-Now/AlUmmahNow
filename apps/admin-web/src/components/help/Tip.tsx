@@ -467,7 +467,7 @@ export function useControlTip(label: string, on = true, detail?: readonly string
   const ctlRef = useRef<HTMLElement | null>(null);
   const anchor = useCallback(() => ctlRef.current, []);
   const { uid, mode, send, wrapRef, popRef, wrapHandlers } = useTip(anchor);
-  if (!on) return { props: {}, bubble: null };
+  if (!on) return { props: {}, bubble: null, textId: undefined };
   const props = {
     ref: (el: HTMLElement | null) => {
       ctlRef.current = el;
@@ -497,7 +497,7 @@ export function useControlTip(label: string, on = true, detail?: readonly string
     },
   };
   const bubble = <Bubble id={uid} popRef={popRef} text={label} detail={detail} testId="control-tip-pop" handlers={{ onMouseEnter: wrapHandlers.onMouseEnter, onMouseLeave: wrapHandlers.onMouseLeave }} />;
-  return { props, bubble };
+  return { props, bubble, textId: `${uid}-text` };
 }
 
 /** useControlTip for a control rendered in a list or a map: `children` gets the props to spread on it. */

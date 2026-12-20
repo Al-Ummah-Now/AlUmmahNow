@@ -300,9 +300,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                                     {t('payments.prices.linkLabel', { provider: providerName(t, p.id), mode: t(`payments.modes.${p.mode}`), state: t(`payments.prices.link.${state}`) })}
                                   </ToneChip>
                                   {link?.error && (
-                                    <span className="block mt-1 max-w-[16rem] break-words text-xs text-danger-fg" dir="auto">
-                                      {link.error}
-                                    </span>
+                                    <CellValue value={link.error} kind="error" className="aun-cell-wrap text-xs text-danger-fg" />
                                   )}
                                 </li>
                               );

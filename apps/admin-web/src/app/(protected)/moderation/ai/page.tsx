@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 import { MODERATION_SURFACES, formatFixed, formatMoney, formatPercent } from '@al-ummah/shared-types';
 import { Select } from '@/components/select/Select';
 
-import { CellCopy, CellTime, CellValue } from '@/components/list/Cell';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 import { col } from '@/components/list/columns';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
@@ -168,7 +168,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
                   <td className="px-4 py-3 text-fg"><CellValue value={s.top_category ? translateDynamic(t, 'aiCategory', s.top_category) : null} /></td>
                   <td className="px-4 py-3 text-fg-muted"><CellValue value={s.top_score === null ? null : formatFixed(locale, s.top_score, 2)} /></td>
                   <td className="px-4 py-3 text-fg-muted">
-                    <CellCopy value={s.decision === 'hide' ? t('ai.autoHidden') : translateDynamic(t, 'aiDecision', s.decision)}>
+                    <CellRich value={s.decision === 'hide' ? t('ai.autoHidden') : translateDynamic(t, 'aiDecision', s.decision)}>
                     {s.decision === 'hide' ? (
                       <Tip help="moderation.ai-auto-hidden" className="font-medium text-fg" data-testid="ai-row-auto-hidden">
                         {t('ai.autoHidden')}
@@ -176,7 +176,7 @@ export default async function AiModerationPage({ searchParams }: PageProps) {
                     ) : (
                       translateDynamic(t, 'aiDecision', s.decision)
                     )}
-                    </CellCopy>
+                    </CellRich>
                     {s.skip_reason && <span className="block text-xs text-fg-subtle">{translateDynamic(t, 'aiSkip', s.skip_reason)}</span>}
                   </td>
                   <td className="px-4 py-3 text-fg-muted"><CellValue value={s.language ? translateDynamic(t, 'aiLanguage', s.language) : null} /></td>

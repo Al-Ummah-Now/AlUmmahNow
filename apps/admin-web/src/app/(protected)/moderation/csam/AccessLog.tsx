@@ -50,7 +50,7 @@ export function AccessLog({ entries, t }: { entries: CsamAccessLogEntry[]; t: Tr
             {entries.map((e) => (
               <tr key={e.id} className="border-t border-border align-top" data-testid="csam-log-row" data-action={e.action}>
                 <td className="p-2 whitespace-nowrap text-fg-muted"><CellTime value={e.createdAt} /></td>
-                <td className="p-2"><UserName id={e.actorId} /></td>
+                <td className="p-2"><UserName id={e.actorId} copy /></td>
                 <td className="p-2"><CellValue value={action(e)} /></td>
                 <td className="p-2 text-fg-muted break-words">{logDetailText(e.detail) ? <bdi dir="ltr">{logDetailText(e.detail)}</bdi> : '—'}</td>
               </tr>

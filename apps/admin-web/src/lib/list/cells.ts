@@ -1,6 +1,6 @@
 /**
  * The short forms of admin table cells (owner 2026-12-20): a cell shows a compact value and its
- * tooltip and copy button carry the full one. The short form is chosen by the kind of value, never
+ * tooltip (and copy button, for a kind to paste) carries the full one. The short form is chosen by the kind of value, never
  * by cutting a word in two:
  *
  * - ids, hashes and R2 keys keep their start and end ("vid_8f3a2c…9b41d2");
@@ -62,9 +62,12 @@ export function valueDirection(value: string): 'ltr' | 'rtl' {
   return letter && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(letter) ? 'rtl' : 'ltr';
 }
 
-export type CellKind = 'text' | 'id' | 'url' | 'email' | 'path';
+export type CellKind = 'text' | 'id' | 'url' | 'email' | 'path' | 'key' | 'version' | 'error';
 
-/** The short form of one value of a kind (text and emails stay whole: the cell's end ellipsis cuts them when narrow). */
+/** The kinds someone copies to paste elsewhere; only these get a copy button (owner 2026-12-20), never a label, a count, a cost or a date. */
+export const isCopyKind = (kind: CellKind): boolean => kind !== 'text';
+
+/** The short form of one value of a kind (the others stay whole: the cell's end ellipsis cuts them when narrow). */
 export function shortOf(kind: CellKind, value: string): string {
   if (kind === 'id') return middleEllipsis(value);
   if (kind === 'path') return middleEllipsis(value, 14, 14);
