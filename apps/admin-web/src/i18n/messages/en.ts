@@ -6697,7 +6697,7 @@ const en = {
     timing: 'Time to answer',
     ms: '{ms} ms',
     headers: 'Headers',
-    noHeaders: 'None the player could read',
+    noHeaders: 'None: the player could read no headers',
     body: 'Body (first {kb} KB)',
     history: 'All attempts ({count})',
     empty: 'No playback failures in the last {days} days.',

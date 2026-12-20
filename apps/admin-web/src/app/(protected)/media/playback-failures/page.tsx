@@ -89,7 +89,7 @@ export default async function PlaybackFailureVideosPage({ searchParams }: { sear
                   return (
                     <tr key={v.videoId} {...stackTable.row} className="border-b border-border align-top" data-testid="playback-video" data-quiet={quiet ? 'true' : undefined}>
                       <th {...stackTable.rowheader} scope="row" className="max-w-0 py-2 pe-4 text-start font-normal md:w-[34%]">
-                        <span className="block font-medium text-fg" dir="auto">{v.title ?? t('playbackFailures.untitled')}</span>
+                        <span className="block font-medium text-fg"><bdi>{v.title ?? t('playbackFailures.untitled')}</bdi></span>
                         <span className="block text-xs text-fg-muted"><TruncatedName name={v.videoId} /></span>
                         {quiet && (
                           <Tip help="media.playback-quiet" className="mt-1 inline-block rounded-full border border-border px-2 text-xs text-fg-muted" data-testid="playback-quiet">

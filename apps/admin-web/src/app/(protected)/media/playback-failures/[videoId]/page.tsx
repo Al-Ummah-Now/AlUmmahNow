@@ -29,7 +29,7 @@ export default async function PlaybackFailuresPage({ params }: { params: Promise
       <BackLink href="/media/playback-failures" label={t('playbackFailures.backToList')} />
       <HelpCard help="errors.playback-failures" className={cardClass} aria-labelledby="playback-failures-heading">
         <h2 id="playback-failures-heading" className="text-lg font-semibold text-fg">{t('playbackFailures.title')}</h2>
-        {view?.title && <p className="mt-1 font-medium text-fg" dir="auto" data-testid="playback-failures-title">{view.title}</p>}
+        {view?.title && <p className="mt-1 font-medium text-fg" data-testid="playback-failures-title"><bdi>{view.title}</bdi></p>}
         <div className="mt-1 flex min-w-0 items-baseline gap-1 text-sm text-fg-muted">
           <span className="shrink-0">{t('playbackFailures.video')}:</span>
           <span className="min-w-0 flex-1 font-mono text-xs"><TruncatedName name={videoId} /></span>

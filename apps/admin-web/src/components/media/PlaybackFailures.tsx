@@ -73,7 +73,7 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
         {t('common.sep')}
         <LocalTime value={item.at} withTime />
       </p>
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
         <section aria-label={t('playbackFailures.request')} className="rounded border border-border p-3" data-help-exempt="half of one attempt; the playback failures card above explains it">
           <h4 className="mb-2 text-sm font-semibold text-fg">{t('playbackFailures.request')}</h4>
           <dl className="space-y-1 text-sm">
