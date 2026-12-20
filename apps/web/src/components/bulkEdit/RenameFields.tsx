@@ -41,7 +41,7 @@ interface RenameFieldsProps {
 }
 
 export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'rename' }: RenameFieldsProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const r = t.bulkEdit.rename;
   const b = t.bulkEdit;
   const patternRefs = useRef<Partial<Record<TitleLanguage, HTMLInputElement | null>>>({});
@@ -71,6 +71,7 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
     { mode: 'replace', label: r.modeReplace },
     { mode: 'affix', label: r.modeAffix },
     { mode: 'case', label: r.modeCase },
+    { mode: 'remove-extension', label: r.modeRemoveExtension },
   ];
   const usesNumbers = value.languages.some((l) => value.rules[l].mode === 'pattern' && value.rules[l].pattern.includes('{n}'));
   const arabicNumbered = value.languages.includes('ar') && value.rules.ar.mode === 'pattern' && value.rules.ar.pattern.includes('{n}');
@@ -86,7 +87,7 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
           <legend className={labelClass}>{r.modeLabel}</legend>
           <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2" role="radiogroup">
             {modes.map((m) => (
-              <label key={m.mode} className={radioLabel}>
+              <label key={m.mode} className={`${radioLabel}${m.mode === 'remove-extension' ? ' sm:col-span-2' : ''}`}>
                 <input type="radio" name={`${idPrefix}-mode-${language}`} value={m.mode} checked={rule.mode === m.mode}
                   onChange={() => setRule(language, { mode: m.mode })} className={radioInput} data-testid={tid(`mode-${m.mode}`)} />
                 {m.label}
@@ -165,6 +166,27 @@ export function RenameFields({ value, onChange, hideTokens = [], idPrefix = 'ren
               ))}
             </div>
           </fieldset>
+        )}
+
+        {rule.mode === 'remove-extension' && (
+          <p className={hintClass} data-testid={tid('remove-extension-hint')}>
+            {(() => {
+              const [before, after] = r.removeExtensionHint.split('{examples}');
+              if (after === undefined) return r.removeExtensionHint;
+              const sep = lang === 'ar' ? '، ' : ', ';
+              return (
+                <>
+                  {before}
+                  <bdi dir="ltr">.mp4</bdi>
+                  {sep}
+                  <bdi dir="ltr">.mkv</bdi>
+                  {sep}
+                  <bdi dir="ltr">.mp3</bdi>
+                  {after}
+                </>
+              );
+            })()}
+          </p>
         )}
       </>
     );
