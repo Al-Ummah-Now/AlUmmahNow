@@ -129,7 +129,7 @@ describe('Bulk edit: Translate titles', () => {
     run = { ...run, from: 'ar', to: 'en', descriptions: true, items: [{ videoId: 'v5', title: 'ready', description: 'ready' }] };
     rows = [{ videoId: 'v5', title: { source: 'درس', current: '', translation: 'Lesson' }, description: { source: 'وصف', current: '', translation: 'Description' } }];
     mockBulkEdit.mockResolvedValue({ results: [{ videoId: 'v5', success: true, changed: true }] });
-    await openTranslate([{ id: 'v5', title: 'درس', channelId: 'ch' }]);
+    await openTranslate([{ id: 'v5', title: 'درس', description: 'وصف', channelId: 'ch' }]);
     await click('bulk-translate-from-ar');
     await click('bulk-translate-descriptions');
     await click('bulk-translate-start');
@@ -137,6 +137,39 @@ describe('Bulk edit: Translate titles', () => {
     expect(screen.getByTestId('bulk-translate-title')).toHaveAttribute('dir', 'ltr');
     await click('bulk-translate-apply');
     expect(mockBulkEdit.mock.calls[0][0].perVideo).toEqual({ v5: { title: { en: 'Lesson' }, description: { en: 'Description' }, translation: { from: 'ar', onlyEmpty: true } } });
+  });
+
+  it('counts titles and descriptions that need a translation, and sends only those videos', async () => {
+    const list: BulkPanelVideo[] = [
+      { id: 'a', title: 'One', description: 'About one', channelId: 'ch' },
+      { id: 'b', title: 'Two', titleLocalized: { en: 'Two', ar: 'اثنان' }, description: 'About two', channelId: 'ch' },
+      { id: 'c', title: 'Three', channelId: 'ch' },
+      { id: 'd', title: 'Four', titleLocalized: { en: 'Four', ar: 'أربعة' }, channelId: 'ch' },
+    ];
+    const first = render(<BulkEditPanel open onOpenChange={jest.fn()} videos={list} />);
+    await click('bulk-edit-mode-translate');
+    expect(screen.getByRole('group', { name: 'Existing translations' })).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-translate-eligible')).toHaveTextContent(/^2 titles to translate$/);
+    await click('bulk-translate-descriptions');
+    expect(screen.getByTestId('bulk-translate-eligible')).toHaveTextContent(/^2 titles and 2 descriptions to translate$/);
+    await click('bulk-translate-start');
+    expect(calls('start')[0]).toMatchObject({ ids: ['a', 'b', 'c'], descriptions: true });
+    first.unmount();
+
+    mockLang = 'ar';
+    localStorage.clear();
+    await openTranslate([...list, { id: 'e', title: 'Five', description: 'About five', channelId: 'ch' }]);
+    await click('bulk-translate-descriptions');
+    expect(screen.getByRole('group', { name: 'الترجمات الموجودة' })).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-translate-eligible')).toHaveTextContent(/^٣ عناوين و٣ أوصاف للترجمة$/);
+  });
+
+  it('counts descriptions alone when no title needs one, and nothing at all', async () => {
+    await openTranslate([{ id: 'b', title: 'Two', titleLocalized: { en: 'Two', ar: 'اثنان' }, description: 'About two', channelId: 'ch' }]);
+    expect(screen.getByTestId('bulk-translate-start')).toBeDisabled();
+    await click('bulk-translate-descriptions');
+    expect(screen.getByTestId('bulk-translate-eligible')).toHaveTextContent(/^1 description to translate$/);
+    expect(screen.getByTestId('bulk-translate-start')).toBeEnabled();
   });
 
   it('shows what waits only as Queued, continues by itself, and applies what is ready', async () => {

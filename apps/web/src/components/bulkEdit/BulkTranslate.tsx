@@ -20,6 +20,7 @@ import {
   VIDEO_TITLE_MAX,
   charCount,
   fillTemplate,
+  formatCountNoun,
   otherTitleLanguage,
   textByLanguage,
   type BulkTranslateField,
@@ -122,10 +123,25 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
     return () => { gone = true; };
   }, [active, channelId, open]);
 
-  const eligible = useMemo(() => videos.filter((v) => {
-    const title = textByLanguage(v.title, v.titleLocalized);
-    return !!title[from].trim() && (replace || !title[otherTitleLanguage(from)].trim());
-  }).map((v) => v.id), [videos, from, replace]);
+  /** The videos each field would be translated for, as the server decides it */
+  const eligible = useMemo(() => {
+    const wanted = (base: string | null | undefined, localized: BulkPanelVideo['titleLocalized']) => {
+      const value = textByLanguage(base, localized);
+      return !!value[from].trim() && (replace || !value[otherTitleLanguage(from)].trim());
+    };
+    return {
+      title: videos.filter((v) => wanted(v.title, v.titleLocalized)).map((v) => v.id),
+      description: descriptions ? videos.filter((v) => wanted(v.description, v.descriptionLocalized)).map((v) => v.id) : [],
+    };
+  }, [videos, from, replace, descriptions]);
+  const eligibleIds = videos.map((v) => v.id).filter((id) => eligible.title.includes(id) || eligible.description.includes(id));
+  const eligibleText = () => {
+    const titles = formatCountNoun(lang, eligible.title.length, 'title');
+    const texts = formatCountNoun(lang, eligible.description.length, 'description');
+    if (!eligibleIds.length) return text.none;
+    if (eligible.title.length && eligible.description.length) return fill(text.eligibleBoth, { titles, descriptions: texts });
+    return fill(text.eligible, { items: eligible.title.length ? titles : texts });
+  };
 
   const call = async (what: () => Promise<void>) => {
     setBusy(true);
@@ -141,7 +157,7 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
   };
 
   const start = () => call(async () => {
-    const ids = descriptions ? videos.map((v) => v.id) : eligible;
+    const ids = eligibleIds;
     const { run: started } = await bulkTranslate({ action: 'start', channelId, operationId: operation.current, ids, from, descriptions, replace });
     if (!started) throw new Error('no_run');
     operation.current = crypto.randomUUID();
@@ -313,8 +329,8 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
           {text.descriptions}
         </label>
       </fieldset>
-      <p className="text-sm font-medium" role="status" data-testid="bulk-translate-eligible" data-count={eligible.length}>
-        {eligible.length ? fill(text.eligible, { count: eligible.length }) : text.none}
+      <p className="text-sm font-medium" role="status" data-testid="bulk-translate-eligible" data-count={eligible.title.length} data-descriptions={eligible.description.length}>
+        {eligibleText()}
       </p>
       {errorNote}
     </div>
@@ -411,7 +427,7 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
         <button type="button" className="b b-primary" disabled={!toApply.length} onClick={apply} data-testid="bulk-translate-apply">{fill(text.apply, { count: toApply.length })}</button>
       </>
     ) : (
-      <button type="button" className="b b-primary" disabled={busy || (!eligible.length && !descriptions)} onClick={() => void start()} data-testid="bulk-translate-start">
+      <button type="button" className="b b-primary" disabled={busy || !eligibleIds.length} onClick={() => void start()} data-testid="bulk-translate-start">
         <Languages aria-hidden="true" />{busy ? text.starting : text.start}
       </button>
     ),

@@ -44,6 +44,8 @@ export interface BulkPanelVideo {
   id: string;
   title?: string;
   titleLocalized?: Partial<Record<string, string>>;
+  description?: string | null;
+  descriptionLocalized?: Partial<Record<string, string>>;
   channelId?: string;
   channelName?: Partial<Record<TitleLanguage, string>>;
   dateCreated?: string;
