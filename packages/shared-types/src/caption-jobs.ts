@@ -58,7 +58,7 @@ export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
 
 /**
  * SQL for a `caption_jobs` row's origin (`t` is the table's alias). Rows from before the column
- * (search migration 0172) have none: they are classified from what they recorded. The automatic
+ * (search migration 0175) have none: they are classified from what they recorded. The automatic
  * requester is `auto`; a waived translation is the importer's (an admin's Retry of a person's
  * translation is waived too and counts as imported, the rare exception).
  */
