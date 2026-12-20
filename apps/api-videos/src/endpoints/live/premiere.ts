@@ -7,6 +7,7 @@
  * Rescheduling, cancelling, starting early and ending use the stream's own routes.
  */
 import { z } from 'zod';
+import { videoTitleText } from '../../lib/videoTitle';
 import { tierAllowsLiveCapability } from '@al-ummah/shared-types';
 import { AppContext, AuthenticatedRoute } from '../../base';
 import { apiError } from '../../lib/api-error';
@@ -56,7 +57,7 @@ export class VideoPremiereCreate extends AuthenticatedRoute {
 		description: '🔒 A finished private or draft video, shown to everyone at the same time from 5 minutes to 365 days ahead. The video is closed until then; canceling leaves it as it was.',
 		request: {
 			params: z.object({ id: Str({ description: 'Video id' }) }),
-			body: { content: { 'application/json': { schema: z.object({ scheduledStartTime: z.string(), title: z.string().min(1).max(200).optional(), description: z.string().max(5000).optional(), eventType: LiveEventTypeInput, ...LiveChatSettingsInput }) } } },
+			body: { content: { 'application/json': { schema: z.object({ scheduledStartTime: z.string(), title: z.string().min(1).pipe(videoTitleText()).optional(), description: z.string().max(5000).optional(), eventType: LiveEventTypeInput, ...LiveChatSettingsInput }) } } },
 		},
 		responses,
 	});

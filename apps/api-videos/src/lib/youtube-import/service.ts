@@ -640,9 +640,6 @@ export async function youtubeItemClaimKey(importId: string, itemId: string): Pro
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Title length our records take (the same cap the upload page applies). */
-const TITLE_MAX = 200;
-
 /**
  * Checks an initiate's `youtubeImport` and builds the record fields from the
  * item: 404 youtube_import_not_found unless the item belongs to a running
@@ -663,7 +660,7 @@ export async function prepareImportUpload(env: YtEnv, who: YtCaller, channelId: 
 	const plain = toItem(item);
 	const { visibility, scheduleAt } = importVisibility(plain, importRow.visibility_mode === 'private' ? 'private' : 'keep', now);
 	const metadata: ImportUpload['metadata'] = {
-		title: (plain.title || plain.ytVideoId).slice(0, TITLE_MAX),
+		title: plain.title || plain.ytVideoId,
 		description: plain.description,
 		tags: plain.tags.join(','),
 		...(Object.keys(plain.titleLocalized).length ? { titleLocalized: plain.titleLocalized } : {}),

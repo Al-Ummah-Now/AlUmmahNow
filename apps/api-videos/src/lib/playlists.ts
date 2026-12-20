@@ -9,10 +9,6 @@ import { Playlist as BusinessPlaylist, Video as BusinessVideo } from "./types";
 export type PlaylistType = z.infer<typeof BusinessPlaylist>;
 export type VideoType = z.infer<typeof BusinessVideo>;
 
-/** Longest stored playlist title / description (the web form uses the same limits). */
-export const PLAYLIST_TITLE_MAX = 150;
-export const PLAYLIST_DESCRIPTION_MAX = 5000;
-
 /**
  * Public playlist shape returned by list/fetch.
  *

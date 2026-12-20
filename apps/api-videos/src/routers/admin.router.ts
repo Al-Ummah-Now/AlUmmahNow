@@ -1,8 +1,10 @@
+import { bulkTranscribeCursor, bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
+import { bulkTranscribeRun, findBulkTranscribe, previewBulkTranscribe, retryBulkTranscribe, startBulkTranscribe, type BulkTranscribeEnv } from '../lib/captions/bulk-transcribe';
 import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
 import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
 import { DuplicateVideoBusy } from '../lib/duplicates/leases';
 import { bodyLimit } from 'hono/body-limit';
-import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX } from '@al-ummah/shared-types';
+import { hasOnlyPlaceholderTitles, parseTitleSuggestion, placeholderTitleSnapshot, TITLE_SUGGESTION_MAX, VIDEO_TITLE_MAX } from '@al-ummah/shared-types';
 import { readVideoTitleSuggestion, saveVideoTitleSuggestion, suggestCaptionTitle, titleCaptionSource, TITLE_REQUEST_BYTES } from '../lib/translate/title-suggestion';
 import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/inline';
 /**
@@ -101,7 +103,7 @@ import { SubtitleService } from '../lib/subtitles';
 import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
-import { featureSwitchState, forgetFeatureSettings } from '../lib/features';
+import { featureSwitchState, forgetFeatureSettings, transcriptionOn } from '../lib/features';
 import { revokeVideoDownloads, type DownloadRevokeEnv } from '../lib/downloads/revocations';
 
 type Env = { Bindings: admin.AdminServiceEnv & Record<string, unknown> };
@@ -227,8 +229,8 @@ const ChannelEdit = z
 
 const VideoEdit = z
 	.object({
-		title: z.string().trim().min(1).max(200).optional(),
-		titleLocalized: editedPair(200).optional(),
+		title: z.string().trim().min(1).max(VIDEO_TITLE_MAX).optional(),
+		titleLocalized: editedPair(VIDEO_TITLE_MAX).optional(),
 		description: z.string().max(10000).optional(),
 		descriptionLocalized: editedPair(10000).optional(),
 		isPublic: z.boolean().optional(),
@@ -376,6 +378,43 @@ app.post('/channels/:id/images/:kind', async (c) => {
 // Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel and the reset to the platform default
 app.get('/channels/:id/design', async (c) => designAnswer(c, () => designPanel(c.env as never, c.req.param('id'))));
 app.post('/channels/:id/design/reset', async (c) => designAnswer(c, async () => resetDesign(c.env as never, c.req.param('id'), actor(c), ((await body(c)) as { reason?: unknown })?.reason)));
+// "Transcribe videos without captions" on this channel (lib/captions/bulk-transcribe.ts): the channel owner's
+// minutes pay; admin-api lets a super admin in and audits each start and retry
+const transcribeChannel = async (c: Context<Env>) => {
+	const id = parse(CaptionJobId, c.req.param('id'));
+	const env = c.env as unknown as BulkTranscribeEnv;
+	const channel = await loadChannelRecord(env as never, id);
+	if (!channel || channel.isDeleted) throw new admin.AdminError(404, 'channel_not_found', 'no such channel');
+	if (!(await transcriptionOn(c.env as never))) throw new admin.AdminError(404, 'feature_off', 'transcription is off or not set up');
+	return { env, id, channel: { ...channel, id }, who: { actorId: actor(c), admin: true } };
+};
+const TranscribeStatus = z.object({ jobId: z.string().regex(/^[a-f0-9]{64}$/).optional(), offset: z.coerce.number().int().nonnegative().optional() });
+app.get('/channels/:id/transcribe-missing', async (c) => {
+	const { env, id } = await transcribeChannel(c);
+	const { jobId, offset } = parse(TranscribeStatus, c.req.query());
+	const job = await findBulkTranscribe(env, id, jobId);
+	if (!job && jobId) throw new admin.AdminError(404, 'job_not_found', 'no such run on this channel');
+	return ok(c, { run: job ? await bulkTranscribeRun(env, job, offset) : null });
+});
+app.get('/channels/:id/transcribe-missing/preview', async (c) => {
+	const { env, channel, who } = await transcribeChannel(c);
+	const { cursor } = parse(z.object({ cursor: bulkTranscribeCursor.optional() }), c.req.query());
+	const preview = await previewBulkTranscribe(env, channel, who, cursor);
+	if (!preview) throw new admin.AdminError(503, 'index_rebuilding', 'the video index cannot be read right now');
+	return ok(c, { preview });
+});
+app.post('/channels/:id/transcribe-missing', async (c) => {
+	const { env, id, who } = await transcribeChannel(c);
+	const { job, existing } = await startBulkTranscribe(env, id, who, parse(bulkTranscribeStart, await body(c)));
+	return ok(c, { run: await bulkTranscribeRun(env, job), existing });
+});
+app.post('/channels/:id/transcribe-missing/:jobId/retry', async (c) => {
+	const { env, id, who } = await transcribeChannel(c);
+	const job = await findBulkTranscribe(env, id, parse(TranscribeStatus.shape.jobId.unwrap(), c.req.param('jobId')));
+	if (!job) throw new admin.AdminError(404, 'job_not_found', 'no such run on this channel');
+	const out = await retryBulkTranscribe(env, job, who);
+	return ok(c, { run: await bulkTranscribeRun(env, out.job), existing: out.existing });
+});
 app.post('/channels/:id/suspend', async (c) => ok(c, await admin.suspendChannel(c.env, c.req.param('id'), actor(c), parse(Reason, await body(c)).reason)));
 app.post('/channels/:id/unsuspend', async (c) => ok(c, await admin.unsuspendChannel(c.env, c.req.param('id'), actor(c))));
 app.post('/channels/:id/transfer', async (c) => {
@@ -520,6 +559,9 @@ app.post('/users/:id/channels', async (c) => {
 // captions and categories are the same as any upload. The TUS session belongs to the admin, whose
 // Admin Tools token then uploads to /api/videos/tus.
 const AdminImportInitiate = InitiateBodySchema.omit({ youtubeImport: true }).extend({
+	// No cap: an imported title is kept whole and flagged for review when it is over it (lib/videoTitle.ts)
+	title: z.string(),
+	titleLocalized: z.record(z.string(), z.string()).optional(),
 	channelId: z.string().min(1).max(200),
 	/** The whole file's SHA-256 as the importer read it: the transcode refuses other bytes (media container) */
 	sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
@@ -575,7 +617,7 @@ app.get('/import/videos/:videoId/placeholder-title', async (c) => {
 app.post('/import/videos/:videoId/placeholder-title', async (c) => {
 	importingAdmin(c);
 	const { expected, snapshot, channelId, ar, en } = parse(z.object({
-		expected: z.string().min(1).max(500), snapshot: z.string().min(1).max(5000), channelId: z.string().min(1).max(200),
+		expected: z.string().min(1).max(5000), snapshot: z.string().min(1).max(5000), channelId: z.string().min(1).max(200),
 		ar: z.string().max(TITLE_SUGGESTION_MAX), en: z.string().max(TITLE_SUGGESTION_MAX),
 	}).strict(), await body(c));
 	const pair = parseTitleSuggestion({ ar, en });

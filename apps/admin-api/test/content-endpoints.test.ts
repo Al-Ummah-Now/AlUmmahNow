@@ -127,6 +127,39 @@ describe('profile emails', () => {
   });
 });
 
+describe('transcribe videos without captions', () => {
+  it('super admins only; reads pass their page on, a start and a retry are audited, a refusal leaves no row', async () => {
+    const { db, log } = fakeDb();
+    const path = '/api/content/channels/ch_1/transcribe-missing';
+    const jobId = 'a'.repeat(64);
+    let start: { status?: number; body: unknown } = { body: { success: true, result: { run: { id: jobId }, existing: false } } };
+    const { fetcher, calls } = fakeVideos({ 'POST /channels/ch_1/transcribe-missing': () => start });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+    const input = { operationId: 'op', language: 'auto' };
+    const all: [string, string, unknown?][] = [['GET', path], ['GET', `${path}/preview?cursor=50_v_1`], ['POST', path, input], ['POST', `${path}/${jobId}/retry`]];
+    for (const roles of ['admin', 'moderator']) for (const [method, url, json] of all) assert.equal((await call(url, { method, roles, json })).status, 403, `${roles} ${method} ${url}`);
+    assert.equal(calls.length, 0);
+
+    for (const [method, url, json] of all) assert.equal((await call(url, { method, roles: 'super_admin', json })).status, 200, url);
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}${c.search}`), [
+      'GET /channels/ch_1/transcribe-missing', 'GET /channels/ch_1/transcribe-missing/preview?cursor=50_v_1',
+      'POST /channels/ch_1/transcribe-missing', `POST /channels/ch_1/transcribe-missing/${jobId}/retry`,
+    ]);
+    assert.deepEqual([calls[2].body, calls[2].actor], [input, 'admin-1']);
+    const rows = log.map((r) => JSON.parse(r.new_value));
+    assert.deepEqual(rows.map((r) => [r.action, r.details]), [
+      ['channel:transcribe-missing', { language: 'auto' }],
+      ['channel:transcribe-missing-retry', { jobId }],
+    ]);
+
+    start = { status: 404, body: { success: false, code: 'feature_off', error: 'transcription is off' } };
+    const off = await call(path, { method: 'POST', roles: 'super_admin', json: input });
+    assert.equal(off.status, 404);
+    assert.equal(((await off.json()) as { code: string }).code, 'feature_off');
+    assert.equal(log.length, 2);
+  });
+});
+
 describe('content endpoints: permissions', () => {
   const changes: [string, string, unknown?][] = [
     ['PATCH', '/api/content/channels/ch_1', { name: 'New' }],

@@ -51,7 +51,7 @@ const Job = z.object({
 	updatedAt: z.string(),
 	finishedAt: z.string().nullable(),
 });
-const Usage = z.object({
+export const Usage = z.object({
 	period: z.string().describe('UTC month, YYYY-MM'),
 	resetsAt: z.string().describe("When the month's allowance starts again"),
 	unlimited: z.boolean(),
@@ -73,7 +73,7 @@ type RolesAuth = { payload?: { roles?: string[] } } | undefined;
 const rolesOf = (c: AppContext) => (c.get('auth' as never) as RolesAuth)?.payload?.roles;
 
 /** Strips the internal fields of a job for the Studio. */
-const publicJob = ({ subjectId: _s, requestedBy: _r, channelId: _c, provider: _p, model: _m, ...job }: Awaited<ReturnType<typeof listJobs>>[number]) => job;
+const publicJob = ({ subjectId: _s, requestedBy: _r, channelId: _c, provider: _p, model: _m, detectLanguage: _d, ...job }: Awaited<ReturnType<typeof listJobs>>[number]) => job;
 
 function failure(c: AppContext, error: unknown) {
 	// Switched off since the page loaded: hidden, answered quietly

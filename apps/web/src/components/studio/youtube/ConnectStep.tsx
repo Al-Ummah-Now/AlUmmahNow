@@ -39,7 +39,7 @@ export const ConnectStep = forwardRef<HTMLHeadingElement, Props>(function Connec
             {listing.ytChannel && (
               <>
                 <p className="text-xs text-muted-foreground">{text.connectedAs}</p>
-                <p className="truncate font-medium text-foreground"><bdi>{listing.ytChannel.title}</bdi></p>
+                <p dir="auto" className="own-dir truncate font-medium text-foreground">{listing.ytChannel.title}</p>
               </>
             )}
           </div>

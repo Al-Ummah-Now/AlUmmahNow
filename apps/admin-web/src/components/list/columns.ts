@@ -2,7 +2,7 @@
  * Column widths for admin tables (owner 2026-12-20: "no horizontal scroll"). The tables are laid out
  * with fixed columns from md (globals.css): short values get a fixed width from here, and the
  * columns without one (titles, names, messages) share what is left. Put the class on the column's
- * <th> (and DataColumn.minWidth for DataTable). Whole class names, so Tailwind finds them.
+ * <th> (and DataColumn.width for DataTable). Whole class names, so Tailwind finds them.
  */
 export const col = {
   /** A checkbox. */

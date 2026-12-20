@@ -4512,7 +4512,7 @@ describe('admin bilingual channel and video edits', () => {
 				{ description: 'A', descriptionLocalized: { en: 'B', ar: 'ب' } },
 				{ description: 'A', descriptionLocalized: {} },
 				{ [mainMap]: { en: 'A', fr: 'B' } },
-				{ [mainMap]: { en: 'x'.repeat(201) } },
+				{ [mainMap]: { en: 'x'.repeat(1001) } },
 				{ descriptionLocalized: { ar: 'ن'.repeat(10001) } },
 				{ [mainMap]: 'A' },
 			]) {

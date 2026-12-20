@@ -7,7 +7,6 @@ import {
   SHORT_ASPECTS,
   SHORT_EXTRACT_MAX_SECONDS,
   SHORT_EXTRACT_MIN_SECONDS,
-  SHORT_EXTRACT_TITLE_MAX,
   SHORT_FRAME,
   type ShortAspect,
   type ShortFraming,
@@ -84,7 +83,7 @@ export function parseShortQuery(params: Pick<URLSearchParams, 'get'>, durationSe
   const suggested = start !== undefined;
   const from = start ?? 0;
   const range = clampRange({ startSec: from, endSec: end !== undefined && end > from ? end : from + 60 }, durationSec, 'end');
-  const title = params.get('title')?.trim().slice(0, SHORT_EXTRACT_TITLE_MAX) || undefined;
+  const title = params.get('title')?.trim() || undefined;
   const suggestionIdRaw = params.get('suggestionId')?.trim();
   const suggestionId = suggestionIdRaw && UUID.test(suggestionIdRaw) ? suggestionIdRaw : undefined;
   const aspectRaw = params.get('aspect');

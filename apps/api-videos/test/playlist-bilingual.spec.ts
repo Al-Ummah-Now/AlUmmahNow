@@ -5,14 +5,13 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { localizedPlaylistText, normalizePlaylistLocalized, projectPlaylist, buildIndexText } from '@al-ummah/shared-types';
+import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, localizedPlaylistText, normalizePlaylistLocalized, projectPlaylist, buildIndexText } from '@al-ummah/shared-types';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { PlaylistCreate } from '../src/endpoints/playlist/playlistCreate';
 import { PlaylistFetch } from '../src/endpoints/playlist/playlistFetch';
 import { PlaylistsList } from '../src/endpoints/playlist/playlistsList';
 import { PlaylistUpdate } from '../src/endpoints/playlist/playlistUpdate';
 import { PlaylistManageItems } from '../src/endpoints/playlist/playlistBulk';
-import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX } from '../src/lib/playlists';
 import { listPlaylists } from '../src/lib/admin/service';
 
 const OWNER = 'owner';
@@ -65,14 +64,14 @@ describe('shared helpers', () => {
 		assert.equal(localizedPlaylistText(undefined, { ar: 'دروس' }, 'en'), '');
 	});
 
-	it('normalizePlaylistLocalized keeps en/ar only, trims, cuts, drops empties', () => {
-		assert.deepEqual(normalizePlaylistLocalized({ en: '  Hi  ', ar: ' مرحبا ', fr: 'Salut', ur: 'x' }, 10), { en: 'Hi', ar: 'مرحبا' });
-		assert.deepEqual(normalizePlaylistLocalized({ en: 'abcdefghijkl' }, 5), { en: 'abcde' });
-		assert.deepEqual(normalizePlaylistLocalized({ en: '', ar: '  ' }, 5), undefined);
-		assert.deepEqual(normalizePlaylistLocalized({}, 5), undefined);
-		assert.deepEqual(normalizePlaylistLocalized({ en: 3 as unknown as string, ar: 'ok' }, 5), { ar: 'ok' });
-		assert.equal(normalizePlaylistLocalized(undefined, 5), undefined);
-		assert.equal(normalizePlaylistLocalized(null, 5), undefined);
+	it('normalizePlaylistLocalized keeps en/ar only, trims, drops empties, never cuts', () => {
+		assert.deepEqual(normalizePlaylistLocalized({ en: '  Hi  ', ar: ' مرحبا ', fr: 'Salut', ur: 'x' }), { en: 'Hi', ar: 'مرحبا' });
+		assert.equal(normalizePlaylistLocalized({ en: 'x'.repeat(2000) })?.en?.length, 2000);
+		assert.deepEqual(normalizePlaylistLocalized({ en: '', ar: '  ' }), undefined);
+		assert.deepEqual(normalizePlaylistLocalized({}), undefined);
+		assert.deepEqual(normalizePlaylistLocalized({ en: 3 as unknown as string, ar: 'ok' }), { ar: 'ok' });
+		assert.equal(normalizePlaylistLocalized(undefined), undefined);
+		assert.equal(normalizePlaylistLocalized(null), undefined);
 	});
 });
 
@@ -109,19 +108,37 @@ describe('POST /api/playlists (bilingual)', () => {
 		assert.equal(env.playlists.store.size, 0);
 	});
 
-	it('an empty map is not stored; long values are cut to the limits', async () => {
+	it('an empty map is not stored', async () => {
 		const env = setup({});
 		const plain = await create(env, { title: 'Plain', titleLocalized: { en: '' }, descriptionLocalized: {} });
 		assert.equal(plain.body.result.playlist.titleLocalized, undefined);
 		const saved = stored(env, plain.body.result.playlist.id);
 		assert.equal('titleLocalized' in saved, false);
 		assert.equal('descriptionLocalized' in saved, false);
+	});
 
-		const long = await create(env, { titleLocalized: { en: 'x'.repeat(PLAYLIST_TITLE_MAX + 20) }, descriptionLocalized: { ar: 'ع'.repeat(PLAYLIST_DESCRIPTION_MAX + 5) } });
-		const view = long.body.result.playlist;
-		assert.equal(view.titleLocalized.en.length, PLAYLIST_TITLE_MAX);
-		assert.equal(view.title.length, PLAYLIST_TITLE_MAX);
-		assert.equal(view.descriptionLocalized.ar.length, PLAYLIST_DESCRIPTION_MAX);
+	it('a long name is stored whole; one over the cap is refused with its code, never cut', async () => {
+		const env = setup();
+		const name = 'ع'.repeat(PLAYLIST_TITLE_MAX);
+		const whole = await create(env, { title: name, titleLocalized: { en: 'x'.repeat(400), ar: name } });
+		assert.equal(whole.status, 200);
+		assert.equal(whole.body.result.playlist.title, name);
+		assert.equal(whole.body.result.playlist.titleLocalized.en.length, 400);
+
+		const before = env.playlists.store.size;
+		for (const body of [{ title: `${name}x` }, { titleLocalized: { en: 'ok', ar: `${name}x` } }]) {
+			for (const res of [await create(env, body), await update(env, body)]) {
+				assert.equal(res.status, 400);
+				assert.equal(res.body.code, 'title_too_long');
+			}
+		}
+		const about = 'x'.repeat(PLAYLIST_DESCRIPTION_MAX + 1);
+		for (const res of [await create(env, { title: 'A', description: about }), await update(env, { descriptionLocalized: { ar: about } })]) {
+			assert.equal(res.status, 400);
+			assert.equal(res.body.code, 'description_too_long');
+		}
+		assert.equal(env.playlists.store.size, before);
+		assert.equal(stored(env, 'pl').title, 'Playlist pl');
 	});
 });
 

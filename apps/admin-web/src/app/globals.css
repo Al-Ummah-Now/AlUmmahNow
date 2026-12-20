@@ -741,7 +741,6 @@ html:not(.dark) .help-pic-dark {
   :is(.stack-table, .aun-fit) > :is(tbody, tfoot) > tr > :is(td, th) {
     white-space: normal;
     overflow-wrap: anywhere;
-    min-width: 0;
   }
 }
 

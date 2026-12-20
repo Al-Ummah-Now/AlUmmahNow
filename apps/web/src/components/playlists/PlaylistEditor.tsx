@@ -56,7 +56,7 @@ import { pairOf, pairPayload, playlistName } from '@/lib/playlists/playlist-name
 import { getPlaylistHref } from '@/lib/playlists/playlist-utils';
 import '@/theme/playlist-tools.css';
 import BulkAddNotice, { type BulkAddOutcome } from './BulkAddNotice';
-import PlaylistDetailsFields, { PlaylistSortFields, detailsVisibility, type PlaylistDetailsValue } from './PlaylistDetailsFields';
+import PlaylistDetailsFields, { PlaylistSortFields, detailsTooLong, detailsVisibility, type PlaylistDetailsValue } from './PlaylistDetailsFields';
 import VideoPicker, { type PickedVideo } from './VideoPicker';
 import { counted, fill, formatDuration, formatPosition, localTitle } from './text';
 import { LABEL, MUTED, NOTICE, TEXT } from './styles';
@@ -404,6 +404,11 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       setDetailsStatus({ tone: 'error', message: p.nameOneLanguage });
       return;
     }
+    const tooLong = detailsTooLong(details, lang);
+    if (tooLong) {
+      setDetailsStatus({ tone: 'error', message: tooLong });
+      return;
+    }
     setSavingDetails(true);
     setDetailsStatus(null);
     try {
@@ -621,7 +626,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <Link href={allHref} className="b b-ghost b-sm -ms-3 mb-1"><Back className="h-4 w-4" aria-hidden="true" />{p.allPlaylists}</Link>
-          <h1 className={`truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h1>
+          <h1 dir="auto" className={`own-dir truncate text-2xl font-bold ${TEXT}`}>{playlistTitle}</h1>
           <p className={`text-sm ${MUTED}`}>{formatVideoCount(items.length, lang)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

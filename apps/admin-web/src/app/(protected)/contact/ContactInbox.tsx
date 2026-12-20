@@ -190,7 +190,8 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
       id: 'from',
       header: t('contact.colFrom'),
       primary: true,
-      className: 'min-w-0 md:w-56',
+      width: 'md:w-[26%]',
+      className: 'min-w-0',
       cell: (m) => (
         <div className="min-w-0">
           {/* The link covers the whole row: anywhere on it opens the message */}
@@ -229,6 +230,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
     {
       id: 'status',
       header: t('contact.colStatus'),
+      width: 'md:w-32',
       cell: (m) => (
         <span className="flex flex-wrap gap-1">
           <ContactStatusChip status={m.status} label={statusLabel(m.status)} help="contact.status" />
@@ -246,7 +248,8 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
       header: t('contact.colAssignee'),
       // Shown on phone cards too: a phone admin sees who owns a message
       cardLabel: t('contact.colAssignee'),
-      className: 'text-sm text-fg-muted min-w-0 md:max-w-48',
+      width: 'md:w-36',
+      className: 'text-sm text-fg-muted min-w-0',
       cell: (m) =>
         m.assignee_id ? (
           // Above the row-wide link: the person's own link stays clickable. On a phone card the name or
@@ -262,7 +265,8 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
       id: 'received',
       header: t('contact.colReceived'),
       cardLabel: t('contact.colReceived'),
-      className: 'text-sm text-fg-muted md:whitespace-nowrap',
+      width: 'md:w-36',
+      className: 'text-sm text-fg-muted',
       cell: (m) => <LocalTime value={m.created_at} withTime />,
     },
   ];

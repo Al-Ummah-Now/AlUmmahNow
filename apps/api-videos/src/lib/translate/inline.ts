@@ -417,12 +417,14 @@ export async function viewerTranslation(env: ViewerTranslationEnv, video: VideoO
 	const cache = edgeCache();
 	if (cache && (await cache.match(marker).catch(() => undefined))) return { translation: null, pending: true };
 	if (!env.queue) return none;
+	// Translated whole or not at all (only an import not yet reviewed is this long)
+	if (video.title.length > INLINE_TRANSLATE_LIMITS.textChars) return none;
 	const payload: MetadataTranslatePayload = {
 		videoId: video.id,
 		lang,
 		from,
 		sourceHash: hash,
-		title: video.title.slice(0, 1000),
+		title: video.title,
 		...(video.description?.trim() ? { description: video.description.slice(0, INLINE_TRANSLATE_LIMITS.textChars) } : {}),
 		...inlineBudgetOf(settings),
 		requestedAt: now.toISOString(),
@@ -446,7 +448,7 @@ export async function saveViewerTranslation(
 			`INSERT INTO metadata_translations (video_id, lang, source_hash, title, description, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (video_id, lang) DO UPDATE SET source_hash = excluded.source_hash, title = excluded.title, description = excluded.description, provider = excluded.provider, model = excluded.model, created_at = excluded.created_at`,
 		)
-		.bind(video.id, body.lang, body.sourceHash, body.title.slice(0, 1000), body.description?.slice(0, INLINE_TRANSLATE_LIMITS.textChars) ?? null, body.provider.slice(0, 40), body.model.slice(0, 120), now.toISOString())
+		.bind(video.id, body.lang, body.sourceHash, body.title, body.description?.slice(0, INLINE_TRANSLATE_LIMITS.textChars) ?? null, body.provider.slice(0, 40), body.model.slice(0, 120), now.toISOString())
 		.run();
 	await auditTranslation(
 		env,

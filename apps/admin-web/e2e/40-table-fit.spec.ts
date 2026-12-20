@@ -5,7 +5,7 @@
  */
 import { test, expect } from './support/fixtures';
 
-const PAGES = ['/moderation?status=pending', '/users', '/errors', '/operations/caption-jobs', '/operations/jobs', '/audit'];
+const PAGES = ['/videos', '/moderation?status=pending', '/users', '/errors', '/operations/caption-jobs', '/operations/jobs', '/audit'];
 
 test.describe('admin tables fit', () => {
   test.skip(({ isMobile }) => isMobile, 'phones stack the rows into cards');
@@ -42,7 +42,8 @@ test.describe('admin tables fit', () => {
     expect(full.length).toBeGreaterThan(shown.length);
 
     await cell.hover();
-    const tip = page.getByTestId('control-tip-pop');
+    // Every control on the page has its own (closed) bubble: the open one
+    const tip = page.locator('[data-testid="control-tip-pop"][data-open]');
     await expect(tip).toBeVisible();
     await expect(tip).toContainText(full);
     await expect(tip).toContainText('UTC');

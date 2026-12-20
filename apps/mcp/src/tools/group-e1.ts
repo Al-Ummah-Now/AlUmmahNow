@@ -4,7 +4,7 @@
  * - The stream key comes back masked; `reveal_secret: true` shows it and is logged (AGT-D11).
  * - Ending a live stream, or deleting one that is live, is confirmed.
  */
-import { agentCopy } from '@al-ummah/shared-types';
+import { agentCopy, PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { copy } from '../copy';
 import { logger } from '../logger';
@@ -42,9 +42,9 @@ export const managePlaylists = defineTool({
 	input: z.object({
 		action: z.enum(['list', 'get', 'items', 'create', 'update', 'delete', 'add_videos', 'remove_videos', 'reorder', 'job', 'retry_job', 'add_on_upload', 'upload_adds']),
 		playlist_id: id.optional(),
-		title: z.string().min(1).max(150).optional(),
+		title: z.string().min(1).max(PLAYLIST_TITLE_MAX).optional(),
 		title_localized: localizedText,
-		description: z.string().max(5000).optional(),
+		description: z.string().max(PLAYLIST_DESCRIPTION_MAX).optional(),
 		description_localized: localizedText,
 		visibility: z.enum(['public', 'unlisted', 'private']).optional(),
 		sort_mode: z.enum(['manual', 'auto']).optional(),

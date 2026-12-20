@@ -287,7 +287,7 @@ export function ScheduledVideosList({
 
                   {/* Details */}
                   <div className="flex-1 min-w-0">
-                    <h3 data-testid="scheduled-video-title" className="text-lg font-semibold text-gray-900 dark:text-white mb-2 line-clamp-2">
+                    <h3 dir="auto" data-testid="scheduled-video-title" className="own-dir text-lg font-semibold text-gray-900 dark:text-white mb-2 line-clamp-2">
                       {video.title}
                     </h3>
 

@@ -234,18 +234,18 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
   // The title in the admin's language, never the id ("Untitled video" when there is none)
   const titleOf = (v: AdminVideoRow) => adminVideoTitle(v, locale) ?? t('videos.untitled');
 
+  // The title has no width: it takes what the others leave (the thumbnail steps out of a narrow table first)
   const columns: DataColumn<AdminVideoRow>[] = [
     {
       id: 'video',
       primary: true,
-      minWidth: 'md:min-w-[18rem]',
       header: t('videos.colVideo'),
       cell: (v) => {
         const time = duration(v.duration, locale);
         return (
           <div className="min-w-0">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="relative shrink-0">
+              <div className="relative shrink-0 md:@max-2xl:hidden">
                 {v.thumbnailUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- remote thumbnails from the images CDN
                   <img src={v.thumbnailUrl} alt="" className="h-12 w-20 sm:h-14 sm:w-24 rounded object-cover bg-surface-2" loading="lazy" />
@@ -256,10 +256,8 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
               </div>
               <div className="min-w-0 flex-1">
                 <Link href={detailHref(v.id)} className={`${linkClass} block font-medium`} data-testid="video-link" data-row-primary title={titleOf(v)}>
-                  <span className={`clamp-fade-2 ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">
-                    {/* The block keeps the page's direction (a title in the other script lines up with the lines below); <bdi> isolates the title */}
-                    <bdi>{titleOf(v)}</bdi>
-                  </span>
+                  {/* The title's own direction: the fade (globals.css) follows it, so it covers the end of the text in either UI */}
+                  <span dir="auto" className={`clamp-fade-2 text-start ${adminVideoTitle(v, locale) ? '' : 'italic text-fg-muted'}`} data-testid="video-title">{titleOf(v)}</span>
                 </Link>
                 {/* The channel and views, while their columns are hidden (phone, or a narrow table beside the sidebar) */}
                 {/* The channel and the views on their own lines while their columns are hidden: no separator
@@ -279,7 +277,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
     {
       id: 'channel',
       from: '3xl',
-      minWidth: 'md:min-w-[9rem]',
+      width: 'md:w-32',
       header: t('videos.colChannel'),
       className: 'text-sm',
       cell: (v) =>
@@ -294,7 +292,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
     {
       id: 'uploader',
       from: '5xl',
-      minWidth: 'md:min-w-[9rem]',
+      width: 'md:w-32',
       header: t('videos.colUploader'),
       className: 'text-sm',
       cell: (v) =>
@@ -308,6 +306,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
     },
     {
       id: 'status',
+      width: 'md:w-32',
       header: t('videos.colStatus'),
       cell: (v) => (
         <div className="flex flex-wrap items-center gap-1">
@@ -326,16 +325,17 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
     {
       id: 'r2',
       from: '4xl',
-      nowrap: true,
+      width: 'md:w-28',
       header: t('mediaDelivery.colR2'),
       cardLabel: t('mediaDelivery.colR2'),
       // Absent from an older api-videos: nothing rather than a wrong "Not transcoded"
       cell: (v) => <span data-testid="video-r2-cell">{v.r2 !== undefined && <R2Badge r2={v.r2} t={t} prefix={false} testId="chip-r2" />}</span>,
     },
-    { id: 'views', from: '6xl', nowrap: true, align: 'end', header: t('videos.colViews'), cell: (v) => formatNumber(v.views, locale) },
+    { id: 'views', from: '6xl', width: 'md:w-24', align: 'end', header: t('videos.colViews'), cell: (v) => formatNumber(v.views, locale) },
     {
       id: 'created',
       from: '4xl',
+      width: 'md:w-24',
       header: t('videos.colCreated'),
       className: 'text-sm text-fg-muted',
       cell: (v) => (v.createdAt ? <RelativeTime value={v.createdAt} /> : t('content.none')),
@@ -347,7 +347,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
       header: <span className="sr-only">{t('list.actions')}</span>,
       align: 'end',
       footer: true,
-      nowrap: true,
+      width: 'md:w-32',
       cell: (v) => <div className="flex flex-wrap gap-2">
         <VideoPinAction video={{ id: v.id, name: titleOf(v) }} />
         {v.isHidden ? (

@@ -408,6 +408,16 @@ describe('buildWatchMetadata', () => {
     }
   });
 
+  it('shortens a very long title with an ellipsis in the page title and cards only', () => {
+    const long = toEmbedVideo({ id: 'v3', title: 'word '.repeat(150).trim(), playUrl: 'https://vz/t/v3/playlist.m3u8', isPublic: true })!;
+    const meta = buildWatchMetadata(long, 'en', HOST);
+    expect((meta.title as string).length).toBeLessThanOrEqual(200);
+    expect(meta.title).toMatch(/word…$/);
+    expect(meta.openGraph?.title).toBe(meta.title);
+    expect(buildXPlayerMetadata(long, 'en', HOST).twitter?.title).toBe(meta.title);
+    expect(long.title).toHaveLength(749);
+  });
+
   it('falls back to the 1200x630 site card image when a video has no poster', () => {
     const noPoster = toEmbedVideo({ id: 'v2', title: 'Audio Talk', playUrl: 'https://media.alummahnow.net/pub/v2/rev/master.m3u8', isPublic: true });
     expect(noPoster?.poster).toBeUndefined();

@@ -7,7 +7,7 @@ import { createLogger } from '@al-ummah/logger';
 import { forgetFeatureSwitches, MessageType, PUSH_DISPATCH_BATCH, PUSH_RETRY_DELAYS_SECONDS, type PushDispatchPayload } from '@al-ummah/shared-types';
 import { MessageProcessor } from '../messageProcessor';
 import { AlUmmahMessage, QueueEnvironment } from '../types';
-import { deviceWants, dispatchPush, enqueuePush } from '../push/dispatch';
+import { deviceWants, dispatchPush, enqueuePush, pushParams } from '../push/dispatch';
 import { LogOnlyPushProvider, resolvePushProviders, type PushMessage, type PushProvider, type PushProviders, type PushResult, type PushTarget } from '../push/provider';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -245,6 +245,14 @@ describe('push fan-out', () => {
     expect(bodies.map((m) => (m.payload as unknown as PushDispatchPayload).recipients.length)).toEqual([100, 100, 5]);
     expect(await enqueuePush({ MESSAGE_QUEUE: { send } }, [], { notificationKey: 'liveStarted' })).toBe(0);
     expect(await enqueuePush({}, rows, { notificationKey: 'liveStarted' })).toBe(0);
+  });
+
+  it('shortens a long title so the payload stays inside the push services\' 4 KB', () => {
+    const params = pushParams({ title: 'س'.repeat(1000), count: 3 } as never) as Record<string, unknown>;
+    expect([...(params.title as string)]).toHaveLength(200);
+    expect(params.title).toMatch(/…$/);
+    expect(params.count).toBe(3);
+    expect(pushParams(undefined)).toEqual({});
   });
 
   it('deviceWants: null or unreadable means every category', () => {

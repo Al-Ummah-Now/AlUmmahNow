@@ -56,6 +56,18 @@ describe('notification rendering', () => {
     );
   });
 
+  it('a long title in the bell’s clamped line ends with its own ellipsis, isolated in its own direction', () => {
+    mockLang = 'ar';
+    const videoTitle = 'Commentary on the Forty Hadith of Imam an-Nawawi, Hadith 2: Islam, Iman and Ihsan';
+    const row = (compact: boolean) => render(<ul><NotificationRow item={item({ params: { channelName: 'Noor', videoTitle } })} compact={compact} /></ul>);
+    const bell = row(true);
+    expect(bell.container.textContent).toMatch(/\u2068Commentary on the Forty Hadith of Imam an-Nawawi[^\u2069]*…\u2069/);
+    expect(bell.container.querySelector('.clamp-2')).toBeNull();
+    bell.unmount();
+    expect(row(false).container.textContent).toContain(videoTitle);
+    mockLang = 'en';
+  });
+
   it('localizes server action urls and rejects external ones', () => {
     expect(localizeActionUrl('/video/v1', 'ar')).toBe('/ar/video/v1');
     expect(localizeActionUrl('/en/video/v1', 'ar')).toBe('/en/video/v1');
