@@ -39,13 +39,25 @@ export function scrollEdges(scrollLeft: number, clientWidth: number, scrollWidth
   return { start: travelled <= 2, end: travelled + clientWidth >= scrollWidth - 2 };
 }
 
-function HomeRailRow({ rail, heading, index }: { rail: HomeRail; heading: string; index: number }) {
+interface HomeRailRowProps {
+  rail: HomeRail;
+  heading: string;
+  index: number;
+  /** A seasonal rail (E21 Ramadan) brings its own badge icon, "See all" link and a line under the heading */
+  icon?: LucideIcon;
+  href?: string | null;
+  subtitle?: React.ReactNode;
+  testId?: string;
+}
+
+export function HomeRailRow({ rail, heading, index, icon, href, subtitle, testId = 'home-rail' }: HomeRailRowProps) {
   const { t, lang, isRTL } = useLanguage();
   const VideoCard = isRTL ? VideoCardRTL : VideoCardLTR;
   const listRef = useRef<HTMLUListElement>(null);
   const [edges, setEdges] = useState<Edges>({ start: true, end: false });
-  const Icon = MODE_ICONS[rail.info.mode] ?? LayoutGrid;
-  const headingId = `home-rail-${index}`;
+  const Icon = icon ?? MODE_ICONS[rail.info.mode] ?? LayoutGrid;
+  const headingId = testId === 'home-rail' ? `home-rail-${index}` : `${testId}-${index}`;
+  const allHref = href === undefined ? homeRailHref(rail, lang) : href;
 
   const measure = useCallback(() => {
     const list = listRef.current;
@@ -72,7 +84,7 @@ function HomeRailRow({ rail, heading, index }: { rail: HomeRail; heading: string
     <section
       className="hr"
       aria-labelledby={headingId}
-      data-testid="home-rail"
+      data-testid={testId}
       data-rail={rail.key}
       data-label={rail.info.label}
       {...(rail.category ? { 'data-category': rail.category } : {})}
@@ -81,14 +93,19 @@ function HomeRailRow({ rail, heading, index }: { rail: HomeRail; heading: string
         <span className="hr-badge" aria-hidden="true">
           <Icon />
         </span>
-        <h2 id={headingId} className="hr-title street-plate">
-          <span className="hr-title-text">{heading}</span>
-        </h2>
+        <div className="hr-heading">
+          <h2 id={headingId} className="hr-title street-plate">
+            <span className="hr-title-text">{heading}</span>
+          </h2>
+          {subtitle && <p className="hr-sub street-plate">{subtitle}</p>}
+        </div>
         <span className="hr-rule" aria-hidden="true" />
-        <Link href={homeRailHref(rail, lang)} className="hr-all" aria-label={t.rails.seeAllLabel.replace('{rail}', heading)} data-testid="home-rail-all">
-          {t.rails.seeAll}
-          <ChevronRight aria-hidden="true" />
-        </Link>
+        {allHref && (
+          <Link href={allHref} className="hr-all" aria-label={t.rails.seeAllLabel.replace('{rail}', heading)} data-testid="home-rail-all">
+            {t.rails.seeAll}
+            <ChevronRight aria-hidden="true" />
+          </Link>
+        )}
       </div>
       <div className="hr-track" data-more-start={edges.start ? undefined : ''} data-more-end={edges.end ? undefined : ''}>
         <button type="button" className="hr-nav" data-side="start" onClick={() => page(-1)} disabled={edges.start} aria-label={t.rails.previous}>

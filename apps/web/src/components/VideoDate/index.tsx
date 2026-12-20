@@ -7,6 +7,7 @@ import { formatAbsoluteDate, formatAbsoluteDateTime, formatViews, formatViewsExa
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 import { MetaSep } from '@/components/ui/MetaSep';
+import { HijriSecondaryDate } from '@/components/islamic/HijriSecondaryDate';
 export interface DatedVideo {
   isLive?: boolean | null;
   /** Premiere fields (shared-types VideoObject): its date is the premiere's */
@@ -118,6 +119,13 @@ function labelledDateParts(video: DatedVideo, lang: MetaLang, labels: Record<str
   return [labels?.published ?? '{date}', formatAbsoluteDateTime(publishedDateOf(video), lang)];
 }
 
+/** The instant labelledDateParts shows */
+function labelledDateValue(video: DatedVideo): string | Date | null {
+  if (isScheduledAhead(video)) return video.scheduledPublishDate ?? null;
+  if (video.isPremiered && video.premiereDate) return video.premiereDate;
+  return publishedDateOf(video);
+}
+
 /** A template with its date kept on one line: a narrow screen wraps before the date, never inside it. */
 function wholeDate(template: string, date: string): ReactNode {
   const at = template.indexOf('{date}');
@@ -176,6 +184,7 @@ export function WatchMetaDetail({ video, views, lang }: { video: DatedVideo; vie
     <>
       <p className="watch-desc-date" data-testid="watch-published">
         {formatViewsExact(views, lang)}{metaSeparator(lang)}{wholeDate(...labelledDateParts(video, lang, labels))}
+        <HijriSecondaryDate value={labelledDateValue(video)} lang={lang} />
       </p>
       {origin && (
         <p className="watch-desc-origin" data-testid="watch-origin">

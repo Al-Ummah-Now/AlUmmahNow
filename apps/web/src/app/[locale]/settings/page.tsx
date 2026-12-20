@@ -18,6 +18,7 @@ import Link from '@/components/common/AppLink';
 import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
 import { NotificationSettingsPanel } from '@/components/notifications/NotificationSettingsPanel';
+import { IslamicSettingsSection } from '@/components/islamic/IslamicSettingsSection';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import {
   Settings,
@@ -154,6 +155,9 @@ export default function SettingsPage() {
             );
           })}
         </ul>
+
+        {/* Islamic features (owner 2026-12-20, wiki E21): the viewer's own switch, off by default */}
+        <IslamicSettingsSection />
 
         {/* Notification categories (Story 29.10) */}
         <div id="notifications" className="mt-6">

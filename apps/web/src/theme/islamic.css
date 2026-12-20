@@ -1,0 +1,163 @@
+/*
+ * Islamic features (wiki E21; owner 2026-12-20): Settings section, Home prayer strip, prayer times
+ * page with Qibla, the player's "Time for salah" card. Theme tokens only (check:theme-colors);
+ * logical properties so every rule mirrors in Arabic.
+ */
+
+/* ---- Settings ---------------------------------------------------------------------------- */
+.isl-badge,
+.isl-strip-icon,
+.isl-qibla-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md, 10px);
+  background: var(--m-primary, var(--fanous-color-primary));
+  color: var(--fanous-color-on-primary);
+  box-shadow: var(--m-primary-edge, none);
+}
+.isl-badge svg,
+.isl-strip-icon svg,
+.isl-qibla-icon svg { width: 18px; height: 18px; }
+
+.isl-master-head { display: flex; align-items: center; gap: 12px; }
+.isl-master-head p { text-wrap: balance; }
+.isl-settings:has(.isl-rows) .isl-master { padding-block-end: 16px; margin-block-end: 4px; border-block-end: 1px solid var(--fanous-color-divider); }
+
+.isl-city { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.isl-city-name { margin: 2px 0 0; font-size: 17px; font-weight: 600; line-height: 1.5; color: var(--fanous-color-text-primary); }
+.isl-city-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.isl-city-actions .b { display: inline-flex; }
+
+.isl-picker { margin-block-start: 10px; }
+.isl-search {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 12px;
+  border: 1px solid var(--fanous-color-outline, var(--fanous-color-divider)); border-radius: var(--r-md, 10px);
+  background: var(--fanous-color-surface); color: var(--fanous-color-text-secondary);
+}
+.isl-search svg { width: 18px; height: 18px; flex: none; }
+.isl-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fanous-color-text-primary); font: inherit; font-size: 15px; }
+.isl-search:focus-within { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }
+.isl-cities { margin: 6px 0 0; padding: 4px; list-style: none; border-radius: var(--r-md, 10px); background: var(--fanous-color-surface-raised); }
+.isl-cities button { display: block; width: 100%; min-height: 40px; padding-inline: 10px; border-radius: 8px; text-align: start; color: var(--fanous-color-text-primary); }
+.isl-cities button:hover { background: var(--m-hover); }
+.isl-cities [aria-selected=true] button { font-weight: 600; color: var(--fanous-color-primary); }
+
+.isl-select {
+  display: block; width: 100%; max-width: 32rem; min-height: 44px; margin-block-start: 6px; padding-inline: 10px;
+  border: 1px solid var(--fanous-color-outline, var(--fanous-color-divider)); border-radius: var(--r-md, 10px);
+  background: var(--fanous-color-surface); color: var(--fanous-color-text-primary); font-size: 14px;
+}
+.isl-select-short { max-width: 14rem; }
+.isl-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.isl-permission { display: flex; align-items: center; gap: 8px; margin-block-start: 10px; color: var(--fanous-color-text-secondary); }
+.isl-permission > svg { width: 16px; height: 16px; flex: none; }
+.isl-permission:has(> span) { align-items: flex-start; }
+.isl-permission:has(> span) > svg { margin-block-start: 3px; }
+.isl-permission .b { display: inline-flex; }
+.isl-sub { margin-block-start: 12px; padding-block-start: 12px; border-block-start: 1px dashed var(--fanous-color-divider); }
+
+/* ---- Home strip -------------------------------------------------------------------------- */
+.isl-strip {
+  display: flex; align-items: center; gap: 12px; min-width: 0; margin-block-end: 16px; padding: 10px 14px;
+  border: 1px solid var(--aun-glass-edge, var(--fanous-color-divider)); border-radius: 16px;
+  background:
+    linear-gradient(var(--to-end, to right), color-mix(in srgb, var(--fanous-color-primary) 20%, transparent), transparent 70%),
+    var(--aun-glass-surface, var(--fanous-color-surface));
+  box-shadow: var(--aun-glass-glow, none);
+  color: var(--fanous-color-text-primary);
+  text-decoration: none;
+  transition: border-color 140ms;
+}
+[dir=rtl] .isl-strip { --to-end: to left; }
+@media (hover: hover) { .isl-strip:hover { border-color: color-mix(in srgb, var(--fanous-color-primary) 60%, transparent); } }
+.isl-strip:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }
+.isl-strip-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.isl-strip-label { font-size: 12px; line-height: 1.5; color: var(--fanous-color-text-secondary); }
+.isl-strip-main { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 16px; line-height: 1.5; }
+.isl-strip-main strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.isl-strip-until { color: var(--fanous-color-text-secondary); white-space: nowrap; }
+.isl-strip-city { flex: none; font-size: 14px; color: var(--fanous-color-text-secondary); }
+.isl-strip-chev { flex: none; width: 18px; height: 18px; color: var(--fanous-color-text-secondary); }
+[dir=rtl] .isl-strip-chev { transform: scaleX(-1); }
+
+/* ---- Prayer times page ------------------------------------------------------------------- */
+.isl-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-block-end: 20px; }
+.isl-page-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: clamp(24px, 3vw, 30px); font-weight: 700; line-height: 1.4; color: var(--fanous-color-text-primary); }
+.isl-page-title svg { width: 26px; height: 26px; color: var(--fanous-color-primary); flex: none; }
+.isl-page-sub { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; margin: 6px 0 0; color: var(--fanous-color-text-secondary); font-size: 15px; line-height: 1.6; }
+.isl-page-sub svg { width: 16px; height: 16px; flex: none; }
+.isl-page-hijri { margin: 2px 0 0; color: var(--fanous-color-primary); font-weight: 600; font-size: 15px; line-height: 1.7; }
+.isl-settings-link { display: inline-flex; flex: none; }
+
+.isl-layout { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .isl-layout { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); } }
+
+.isl-card-title { margin: 0 0 12px; font-size: 17px; font-weight: 700; line-height: 1.5; color: var(--fanous-color-text-primary); }
+.isl-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.isl-row {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px;
+  border-radius: 12px; border: 1px solid transparent;
+  background: color-mix(in srgb, var(--fanous-color-text-primary) 4%, transparent);
+}
+.isl-row-name { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 600; line-height: 1.6; color: var(--fanous-color-text-primary); }
+.isl-row-time { flex: none; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.5; color: var(--fanous-color-text-primary); }
+.isl-row[data-past] .isl-row-name,
+.isl-row[data-past] .isl-row-time,
+.isl-row[data-sunrise] .isl-row-name { color: var(--fanous-color-text-secondary); font-weight: 500; }
+.isl-row[data-next] {
+  background: color-mix(in srgb, var(--fanous-color-primary) 18%, transparent);
+  border-color: color-mix(in srgb, var(--fanous-color-primary) 60%, transparent);
+  box-shadow: 0 0 24px -8px color-mix(in srgb, var(--fanous-color-primary) 70%, transparent);
+}
+.isl-row-next {
+  flex: none; display: inline-flex; align-items: center; column-gap: 4px; padding: 2px 10px; border-radius: var(--r-pill, 999px);
+  background: var(--m-primary, var(--fanous-color-primary)); color: var(--fanous-color-on-primary);
+  font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap;
+}
+.isl-list-skeleton { height: 340px; border-radius: 12px; background: color-mix(in srgb, var(--fanous-color-text-primary) 5%, transparent); }
+.isl-credit { margin-block-start: 14px; padding-block-start: 12px; border-block-start: 1px solid var(--fanous-color-divider); font-size: 13px; line-height: 1.7; color: var(--fanous-color-text-secondary); }
+.isl-credit p { margin: 0; }
+.isl-link { display: inline-flex; align-items: center; gap: 4px; color: var(--fanous-color-link, var(--fanous-color-primary)); text-decoration: underline; text-underline-offset: 3px; }
+.isl-link svg { width: 13px; height: 13px; }
+.isl-error { margin: 0; font-size: 14px; color: var(--fanous-color-error-text); }
+
+.isl-qibla-body { display: flex; align-items: flex-start; gap: 14px; }
+.isl-qibla-icon { width: 44px; height: 44px; border-radius: 50%; }
+.isl-qibla-icon svg { width: 22px; height: 22px; }
+.isl-bearing { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.5; color: var(--fanous-color-text-primary); }
+.isl-qibla-how { margin: 4px 0 0; font-size: 14px; line-height: 1.7; color: var(--fanous-color-text-secondary); }
+.isl-qibla .b { display: inline-flex; }
+
+@media (max-width: 640px) {
+  .isl-city { flex-direction: column; align-items: flex-start; }
+  .isl-page-head { gap: 10px; margin-block-end: 16px; }
+  .isl-settings-link { width: 44px; min-height: 44px; padding: 0; }
+  .isl-settings-label { display: none; }
+  .isl-strip { padding: 10px 12px; gap: 10px; }
+  .isl-strip-main { font-size: 15px; }
+}
+
+/* ---- Player: Time for salah -------------------------------------------------------------- */
+.video-js.vjs-fanous .isl-salah { text-align: center; }
+.video-js.vjs-fanous .isl-salah-card { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; }
+.video-js.vjs-fanous .isl-salah-icon {
+  display: grid; place-items: center; width: 48px; height: 48px; margin-block-end: 6px; border-radius: 50%;
+  background: color-mix(in srgb, var(--fanous-player-accent) 24%, transparent); color: var(--fanous-player-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fanous-player-accent) 55%, transparent);
+}
+.video-js.vjs-fanous .isl-salah-icon svg { width: 24px; height: 24px; }
+.video-js.vjs-fanous .isl-salah-title { margin: 0; font-size: clamp(20px, 5cqi, 28px); font-weight: 700; line-height: 1.4; color: var(--fanous-player-icon); }
+.video-js.vjs-fanous .isl-salah-meta { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 1.6; color: var(--fanous-player-dim); }
+.video-js.vjs-fanous .isl-salah-meta svg { width: 15px; height: 15px; }
+.video-js.vjs-fanous .isl-salah-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block-start: 12px; }
+
+/* Wide screens: the strip hugs its content (a full-width bar left the city stranded at the far edge) */
+@media (min-width: 641px) {
+  .isl-strip { width: fit-content; max-width: 100%; padding-inline-end: 16px; }
+  .isl-strip-text { flex: none; }
+  .isl-strip-city { align-self: stretch; display: flex; align-items: center; padding-inline-start: 14px; border-inline-start: 1px solid var(--fanous-color-divider); }
+  .isl-strip-label { font-size: 13px; }
+}

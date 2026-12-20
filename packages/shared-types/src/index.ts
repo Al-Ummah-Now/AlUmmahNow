@@ -107,6 +107,7 @@ export * from './i18n-help';
 export * from './i18n-upload-status';
 export * from './i18n-signin-banner';
 export * from './i18n-viewer-blocks';
+export * from './i18n-islamic';
 export * from './viewer-blocks-codec';
 export * from './i18n-rails';
 export * from './i18n-captions';
