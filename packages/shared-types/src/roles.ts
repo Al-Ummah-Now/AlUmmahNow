@@ -15,6 +15,8 @@ export const ROLE_IDS = {
   contentReviewer: 'content_reviewer',
   /** Reviews everything, including escalations and minor items; the owner is the first one. */
   seniorReviewer: 'senior_reviewer',
+  /** May open every brand (wiki AUN-TENANTS §3.4). What they may do in one comes from their staff role there. */
+  platformAdmin: 'platform_admin',
 } as const;
 
 export type RoleId = (typeof ROLE_IDS)[keyof typeof ROLE_IDS];
@@ -41,6 +43,9 @@ export function hasAnyRole(roles: unknown, ids: readonly string[]): boolean {
 
 /** Super Admin. */
 export const isSuperAdmin = (roles: unknown): boolean => hasAnyRole(roles, [ROLE_IDS.superAdmin]);
+
+/** Platform admin: sees every brand, not only the one whose admin is open. */
+export const isPlatformAdmin = (roles: unknown): boolean => hasAnyRole(roles, [ROLE_IDS.platformAdmin]);
 
 /** Super Admin or Admin (not Moderator). */
 export const isAdmin = (roles: unknown): boolean => hasAnyRole(roles, [ROLE_IDS.superAdmin, ROLE_IDS.admin]);

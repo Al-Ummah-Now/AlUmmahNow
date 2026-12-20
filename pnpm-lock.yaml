@@ -88,6 +88,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@al-ummah/theme-packages':
         specifier: workspace:*
         version: link:../../packages/theme-packages

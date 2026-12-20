@@ -98,6 +98,8 @@ import { purgeWorkflowHistory } from './lib/workflows/retention';
 import { purgeE2eReports } from './lib/report-stats';
 import { errorEnvelope } from './middleware/error-envelope';
 import featuresRouter from './routers/features.router';
+import brandSettingsRouter from './routers/brandSettings.router';
+import tenantsRouter from './routers/tenants.router';
 import { applyFeatureGates } from './middleware/require-feature';
 import { apiError, isExpected503 } from './lib/api-error';
 
@@ -354,6 +356,9 @@ app.route('/api/social', socialRouter);
 // Video categories (admin-managed list in the search D1): videos:categories to change, audited
 app.route('/api/video-categories', videoCategoriesRouter);
 app.route('/api/features', featuresRouter);
+// Brands (wiki AUN-TENANTS §4): the brands this admin may open, and the open brand's settings (brand:manage to change, audited)
+app.route('/api/tenants', tenantsRouter as never);
+app.route('/api/brand-settings', brandSettingsRouter as never);
 // Discovery curation (pins, exclusions, home rail order, run now, preview): discovery:manage to change, audited (wiki E07)
 app.route('/api/discovery', discoveryRouter);
 // Translate for staff-set en/ar fields (L10N rule; routers/translate.router.ts)
