@@ -1,6 +1,6 @@
 /**
  * Brand settings: what an admin may change about a brand (wiki AUN-TENANTS §4, §5). One row per setting
- * in the tenant's own database, SEARCH_DB `tenant_settings` (api-videos search migration 0176), with who
+ * in the tenant's own database, SEARCH_DB `tenant_settings` (api-videos search migration 0178), with who
  * set it and when. No row: the default, which is the brand's own registry entry and never another
  * brand's. Domains are the registry's. Feature switches keep their own table (`feature_switches`), and
  * alert and contact inboxes theirs (`site_settings`), both in the tenant's databases too.

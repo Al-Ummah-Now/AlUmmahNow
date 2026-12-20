@@ -8,7 +8,7 @@
  * FEATURES_FORCE_OFF override (local stack and E2E: `all` or a comma list of keys). Rows are
  * memoised per isolate for 30 s: every server refuses within 30 s of a change.
  *
- * "Use default" keeps the row and marks it (`default_version` = `version`, migration 0176): the switch
+ * "Use default" keeps the row and marks it (`default_version` = `version`, migration 0178): the switch
  * then follows the registry default until the next write.
  */
 import {
@@ -75,7 +75,7 @@ async function loadRows(db: Db): Promise<Map<FeatureKey, SwitchRow>> {
   const select = async (columns: string) => db.prepare(`SELECT key, enabled, version, updated_by, updated_at${columns} FROM feature_switches`).all<StoredSwitch>();
   try {
     const { results } = await select(', default_version').catch((error: unknown) => {
-      // Before migration 0176 reaches an environment: nobody chose "Use default" yet
+      // Before migration 0178 reaches an environment: nobody chose "Use default" yet
       if (isMissingDefaultColumn(error)) return select('');
       throw error;
     });

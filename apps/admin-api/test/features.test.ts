@@ -159,7 +159,7 @@ describe('"Use default"', () => {
     assert.equal((await t.put('upload', { useDefault: true, expectedVersion: 0 })).status, 403);
   });
 
-  it('reads the switches before migration 0176', async () => {
+  it('reads the switches before migration 0178', async () => {
     const t = setup(['admin']);
     t.search.raw.exec('ALTER TABLE feature_switches DROP COLUMN default_version');
     await t.put('bulkSchedule', { enabled: false, expectedVersion: 0 });
