@@ -788,7 +788,6 @@ function SessionsSection({
     });
   };
 
-  const time = (v: number | null | undefined) => (v ? <LocalTime value={v} withTime /> : '—');
 
   return (
     <HelpCard help="live-streaming.sessions" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-sessions">
@@ -836,8 +835,8 @@ function SessionsSection({
                       {stuck && <span className="ms-2 text-xs text-warning-fg">{t('live.sessions.stuck')}</span>}
                     </td>
                     <td className="p-2 text-fg-muted">{reasonLabel(s.reason)}{s.failover_from ? ` (${providerName(s.failover_from as LiveProviderId)})` : ''}</td>
-                    <td className="p-2 text-fg-muted">{time(s.created_at)}</td>
-                    <td className="p-2 text-fg-muted">{time(s.ended_at)}</td>
+                    <td className="p-2 text-fg-muted"><CellTime value={s.created_at} /></td>
+                    <td className="p-2 text-fg-muted"><CellTime value={s.ended_at} /></td>
                     {canManage && (
                       <td className="p-2">
                         <div className="flex flex-wrap gap-2">

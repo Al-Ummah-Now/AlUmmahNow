@@ -33,7 +33,7 @@ interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
+const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tabClass = 'inline-flex items-center gap-2 px-4 py-2 -mb-px border-b-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded-t';
 
 export default async function ErrorsPage({ searchParams }: PageProps) {
@@ -178,7 +178,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colTrend')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colStatus')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
-                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-16 text-end`}>{t('errorsPage.colUsers')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28 text-end`}>{t('errorsPage.colUsers')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colRelease')}</th>
                 </tr>
@@ -226,10 +226,10 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                         </CellCopy>
                       </td>
                       <td {...stackTable.cell(t('errorsPage.colEvents'))} className="px-3 py-4 align-top text-end tabular-nums">
-                        <CellValue value={formatNumber(g.occurrences, locale)} className="justify-end" />
+                        <CellValue value={formatNumber(g.occurrences, locale)} className="md:justify-end" />
                       </td>
                       <td {...stackTable.cell(t('errorsPage.colUsers'))} className="px-3 py-4 align-top text-end tabular-nums">
-                        <CellValue value={formatNumber(g.users, locale)} className="justify-end" />
+                        <CellValue value={formatNumber(g.users, locale)} className="md:justify-end" />
                       </td>
                       <td {...stackTable.cell(t('errorsPage.colSeen'))} className="px-3 py-4 align-top text-sm text-fg-muted">
                         <CellTime value={g.first_seen} template={t('errorsPage.firstSeenAt')} short className="block" />

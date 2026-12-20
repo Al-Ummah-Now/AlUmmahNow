@@ -182,7 +182,7 @@ export async function SubscriptionDetail({ detail, back, can }: { detail: AdminB
                       <Chip help="payments.event-status" tone={EVENT_TONE[ev.status]}>{t(`payments.eventStatus.${ev.status}`)}</Chip>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap"><CellTime value={ev.receivedAt} /></td>
-                    <td className="px-3 py-2 whitespace-nowrap">{date(ev.processedAt)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap"><CellTime value={ev.processedAt} /></td>
                     <td className="px-3 py-2">
                       {ev.jobId ? (
                         <Link href={ev.status === 'failed' ? '/operations/jobs?status=failed' : '/operations/jobs?status=all'} className={linkClass} aria-label={`${t('payments.detail.viewJob')} ${ev.jobId}`}>

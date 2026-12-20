@@ -161,7 +161,8 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
 
 function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
   const { t, locale } = useLanguage();
-  const jobLine = compoundValue(locale, [t(`captionJobs.kinds.${job.kind}`), languageName(job.language, locale), job.provider, job.model]);
+  const jobWords = [t(`captionJobs.kinds.${job.kind}`), languageName(job.language, locale), job.provider];
+  const jobLine = compoundValue(locale, [...jobWords, job.model]);
   return (
     <tr {...stackTable.row} className="border-b border-border last:border-0" data-testid="caption-job-row" data-job-id={job.id} data-job-status={job.status}>
       <td {...stackTable.cell(t('captionJobs.colVideo'))} className={`${tdClass} text-sm min-w-0`}>
@@ -174,7 +175,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
       </td>
       <td {...stackTable.cell(t('captionJobs.colJob'))} className={`${tdClass} text-sm`}>
         {/* "Transcription · Arabic · workers-ai": the model id is in the tooltip and the copy */}
-        <CellValue value={jobLine.full} short={jobLine.short} className="aun-cell-wrap block font-medium text-fg" testId="caption-job-kind" />
+        <CellValue value={jobLine.full} short={compoundValue(locale, jobWords).full} className="aun-cell-wrap block font-medium text-fg" testId="caption-job-kind" />
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
       </td>
       <td {...stackTable.cell(t('captionJobs.colStatus'))} className={`${tdClass} text-sm`}>
@@ -190,7 +191,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
         <CellValue value={job.attempts ?? 1} />
       </td>
       <td {...stackTable.cell(t('captionJobs.colCost'))} className={`${tdClass} text-sm tabular-nums`} data-testid="caption-job-cost">
-        <CellValue value={money(locale, job.costUsd ?? 0, 4)} />
+        <CellValue value={money(locale, job.costUsd ?? 0, 4)} className="aun-cell-wrap" />
       </td>
       <td {...stackTable.cell(t('captionJobs.colTimes'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted`}>
         <CellTime value={job.createdAt} template={t('captionJobs.created')} className="block" />
@@ -234,9 +235,9 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
             <tr {...stackTable.row}>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colVideo')}</th>
               <th {...stackTable.columnheader} className={thClass} scope="col">{t('captionJobs.colJob')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} md:w-36`} scope="col">{t('captionJobs.colStatus')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-40`} scope="col">{t('captionJobs.colStatus')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colAttempts')}</th>
-              <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col">{t('captionJobs.colCost')}</th>
+              <th {...stackTable.columnheader} className={`${thClass} md:w-28`} scope="col">{t('captionJobs.colCost')}</th>
               <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} md:w-32`} scope="col">{t('captionJobs.colTimes')}</th>
               <th {...stackTable.columnheader} className={`${thClass} md:w-24`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
             </tr>

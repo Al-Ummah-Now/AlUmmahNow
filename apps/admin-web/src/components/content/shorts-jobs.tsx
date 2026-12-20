@@ -42,7 +42,7 @@ import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, MetaLine, MonoId, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
-import { CellValue } from '@/components/list/Cell';
+import { CellTime, CellValue } from '@/components/list/Cell';
 
 /** How often a page with a running job re-reads (Shorts jobs send no live updates). */
 const REFRESH_MS = 15_000;
@@ -487,8 +487,8 @@ function RunRow({ job, canManage, actions }: { job: AdminShortSuggestionRun; can
         {jobMoney(locale, job.costUsd)}
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.times'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
-        <span className="block">{fillNodes(t('shortsJobs.created'), { when: <LocalTime value={job.createdAt} withTime /> })}</span>
-        <span className="block">{fillNodes(t('shortsJobs.updated'), { when: <LocalTime value={job.updatedAt} withTime /> })}</span>
+        <CellTime value={job.createdAt} template={t('shortsJobs.created')} className="block" />
+        <CellTime value={job.updatedAt} template={t('shortsJobs.updated')} className="block" />
       </td>
       <td {...stackTable.cell(t('content.actions'))} className={`${tdClass} text-sm`}>
         <div className="flex flex-col items-start gap-2">
@@ -529,8 +529,8 @@ function ExtractRow({ job, canManage, actions }: { job: AdminShortExtraction; ca
         {job.suggestionId && <span className="block text-xs text-fg-subtle">{t('shortsJobs.fromSuggestion')}</span>}
       </td>
       <td {...stackTable.cell(t('shortsJobs.cols.times'))} className={`${tdClass} ${wideOnly} text-xs text-fg-muted whitespace-nowrap`}>
-        <span className="block">{fillNodes(t('shortsJobs.created'), { when: <LocalTime value={job.createdAt} withTime /> })}</span>
-        <span className="block">{fillNodes(t('shortsJobs.updated'), { when: <LocalTime value={job.updatedAt} withTime /> })}</span>
+        <CellTime value={job.createdAt} template={t('shortsJobs.created')} className="block" />
+        <CellTime value={job.updatedAt} template={t('shortsJobs.updated')} className="block" />
       </td>
       <td {...stackTable.cell(t('content.actions'))} className={`${tdClass} text-sm`}>
         <div className="flex flex-col items-start gap-2">

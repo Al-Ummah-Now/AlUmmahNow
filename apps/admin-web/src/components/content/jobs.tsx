@@ -19,6 +19,7 @@ import { isActiveJob, jobTargetHref } from './job-helpers';
 import { JobStatusChip } from './job-status-chip';
 import { JobActionButtons, JobErrorText, JobLog, JobTiming, useJobCancel, useJobLog, type JobRef } from './job-parts';
 import { LocalTime } from '@/components/LocalTime';
+import { CellTime } from '@/components/list/Cell';
 import { JOB_KIND_LABEL } from '@/lib/admin-jobs';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
@@ -140,7 +141,7 @@ function JobRow({ job, permissions, action, onCancelAsk }: { job: AdminJob; perm
         </td>
         <td {...stackTable.cell(t('jobs.colError'))} className={`${TD} ${WIDE} max-w-md`}>{job.lastError && job.status !== 'succeeded' ? <JobErrorText error={job.lastError} /> : null}</td>
         <td {...stackTable.cell(t('jobs.colUpdated'))} className={`${TD} ${WIDE} text-fg-muted whitespace-nowrap`}>
-          <LocalTime value={job.updatedAt} withTime />
+          <CellTime value={job.updatedAt} />
         </td>
         <td {...stackTable.cell(t('content.actions'))} className={`${TD} max-md:pt-0 empty:hidden`}>
           <JobActionButtons job={job} permissions={permissions} action={action} onCancelAsk={onCancelAsk} />
