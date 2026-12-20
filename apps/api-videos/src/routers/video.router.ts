@@ -1,4 +1,5 @@
 import { BulkCaptionTitles } from '../endpoints/video/bulkCaptionTitles';
+import { BulkTranscribe } from '../endpoints/video/bulkTranscribe';
 import { CaptionTitleApply, CaptionTitleDismiss, CaptionTitleStatus, CaptionTitleSuggest } from '../endpoints/translate/titleSuggestion';
 import { AudioTrackComplete, AudioTrackCreate, AudioTrackDelete, AudioTrackRetry, AudioTrackUpdate, AudioTracksDetect, AudioTracksList } from '../endpoints/audio/audioTracks';
 import { VideoQoe } from "../endpoints/video/videoQoe";
@@ -122,6 +123,7 @@ videoRouter.get('/category-suggestions', CategorySuggestionGet);
 videoRouter.patch('/bulk', VideoBulkUpdate);
 videoRouter.post('/bulk/undo', VideoBulkUndo);
 videoRouter.post('/bulk/caption-titles', BulkCaptionTitles);
+videoRouter.post('/bulk/transcribe', BulkTranscribe);
 
 // Get single video (public)
 videoRouter.get('/:id', VideoFetch);

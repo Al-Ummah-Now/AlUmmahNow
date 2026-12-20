@@ -362,6 +362,32 @@ app.post('/channels/:id/design/reset', async (c) => {
     (result) => ({ designVersion: result?.reset?.version ?? null })));
 });
 
+// "Transcribe videos without captions" on a channel the admin has no role on: it spends the owner's caption
+// minutes, so super admins only; each start and retry is audited (api-videos lib/captions/bulk-transcribe.ts)
+const transcribePath = (c: C, rest = '') => `/channels/${encodeURIComponent(c.req.param('id') ?? '')}/transcribe-missing${rest}`;
+for (const [rest, keys] of [['', ['jobId', 'offset']], ['/preview', ['cursor']]] as const) {
+  app.get(`/channels/:id/transcribe-missing${rest}`, async (c) => {
+    needSuperAdmin(c);
+    const query = Object.fromEntries(keys.flatMap((key) => {
+      const value = c.req.query(key);
+      return value ? [[key, value.slice(0, 100)]] : [];
+    }));
+    return ok(c, await videos(c, transcribePath(c, rest), { query }));
+  });
+}
+app.post('/channels/:id/transcribe-missing', async (c) => {
+  needSuperAdmin(c);
+  const input = await body(c);
+  const details = { language: input.language, videos: Array.isArray(input.videoIds) ? input.videoIds.length : 0 };
+  return ok(c, await audited(c, { kind: 'channel', id: c.req.param('id'), action: 'channel:transcribe-missing', details }, () => videos(c, transcribePath(c), { method: 'POST', json: input })));
+});
+app.post('/channels/:id/transcribe-missing/:jobId/retry', async (c) => {
+  needSuperAdmin(c);
+  const jobId = c.req.param('jobId');
+  return ok(c, await audited(c, { kind: 'channel', id: c.req.param('id'), action: 'channel:transcribe-missing-retry', details: { jobId } }, () =>
+    videos(c, transcribePath(c, `/${encodeURIComponent(jobId)}/retry`), { method: 'POST' })));
+});
+
 app.post('/channels/:id/suspend', async (c) => {
   need(c, 'channels:manage');
   const id = c.req.param('id');

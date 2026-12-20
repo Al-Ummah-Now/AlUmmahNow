@@ -119,6 +119,7 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   closed(r('api-videos', 'PATCH', '/api/live-streams/:id/chat/settings', 'liveChat')),
   // Caption jobs carry their kind (transcribe or translate) in the body
   r('api-videos', 'POST', '/api/videos/:videoId/captions/jobs', 'captionsTranscribe', 'handler'),
+  r('api-videos', 'POST', '/api/videos/bulk/transcribe', 'captionsTranscribe', 'handler'),
   r('api-videos', 'POST', '/api/videos/:videoId/captions/translations', 'captionsTranslate'),
   r('api-videos', 'POST', '/api/translate', 'inlineTranslate'),
   r('api-videos', 'GET', '/api/translate/usage', 'inlineTranslate'),
@@ -226,6 +227,7 @@ export const FEATURE_AREAS: readonly FeatureArea[] = Object.freeze([
   { app: 'api-videos', prefix: '/api/studio/short-suggest-settings', key: 'shortsSuggestAuto' },
   { app: 'api-videos', prefix: '/api/live-streams', key: 'live' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/jobs', key: 'captionsTranscribe' },
+  { app: 'api-videos', prefix: '/api/videos/bulk/transcribe', key: 'captionsTranscribe' },
   { app: 'api-videos', prefix: '/api/videos/:videoId/captions/translations', key: 'captionsTranslate' },
   { app: 'api-videos', prefix: '/api/translate', key: 'inlineTranslate' },
   { app: 'api-videos', prefix: '/api/quran/translations', key: 'quranEditions' },

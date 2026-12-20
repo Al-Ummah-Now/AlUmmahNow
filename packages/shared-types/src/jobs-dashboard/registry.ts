@@ -22,6 +22,7 @@ export const ADMIN_JOB_PIPELINES: Readonly<Record<AdminJobKind, JobPipeline>> = 
   'search.rebuild-ownership': 'events',
   'search.rebuild-admin-lists': 'events',
   'video.replace-caption-titles': 'captions',
+  'video.transcribe-missing': 'captions',
   'playlist.add-videos': 'admin',
   'import.attach': 'imports',
   'import.source-sync': 'imports',

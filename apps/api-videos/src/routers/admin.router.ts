@@ -1,3 +1,5 @@
+import { bulkTranscribeStart } from '../endpoints/video/bulkTranscribe';
+import { bulkTranscribeRun, findBulkTranscribe, previewBulkTranscribe, retryBulkTranscribe, startBulkTranscribe, type BulkTranscribeEnv } from '../lib/captions/bulk-transcribe';
 import { AUDIO_TRACK_MAX_BYTES, importAudioTrackLanguage, type AudioTrack } from '@al-ummah/shared-types';
 import { addTrack, AudioTrackError, queueTrackJob, storedBytes, trackAllowance, videoSeconds, writeChunk, type AudioTracksEnv } from '../lib/audio-tracks/service';
 import { DuplicateVideoBusy } from '../lib/duplicates/leases';
@@ -101,7 +103,7 @@ import { SubtitleService } from '../lib/subtitles';
 import { normalizeSubtitleLanguage, ADMIN_CAPTION_JOB_FILTERS, ADMIN_CAPTION_JOBS_PAGE_MAX, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS, PREBUILT_LIMITS, autoTranslateLanguages, defaultCaptionSettings, ingestTargets, type VideoMediaProviders, type VideoObject } from '@al-ummah/shared-types';
 import { cancelRenditions, completeRenditions, putRenditionFile, stageRenditions, type PrebuiltEnv, type PrebuiltOutcome, type StagePlan, type WithPrebuilt } from '../lib/media/prebuiltUploads';
 import { readMediaSettings } from '../lib/media/settings';
-import { featureSwitchState, forgetFeatureSettings } from '../lib/features';
+import { featureSwitchState, forgetFeatureSettings, transcriptionOn } from '../lib/features';
 import { revokeVideoDownloads, type DownloadRevokeEnv } from '../lib/downloads/revocations';
 
 type Env = { Bindings: admin.AdminServiceEnv & Record<string, unknown> };
@@ -376,6 +378,43 @@ app.post('/channels/:id/images/:kind', async (c) => {
 // Channel design (wiki AUN-CHANNEL-DESIGN §14.4): the Design panel and the reset to the platform default
 app.get('/channels/:id/design', async (c) => designAnswer(c, () => designPanel(c.env as never, c.req.param('id'))));
 app.post('/channels/:id/design/reset', async (c) => designAnswer(c, async () => resetDesign(c.env as never, c.req.param('id'), actor(c), ((await body(c)) as { reason?: unknown })?.reason)));
+// "Transcribe videos without captions" on this channel (lib/captions/bulk-transcribe.ts): the channel owner's
+// minutes pay; admin-api lets a super admin in and audits each start and retry
+const transcribeChannel = async (c: Context<Env>) => {
+	const id = parse(CaptionJobId, c.req.param('id'));
+	const env = c.env as unknown as BulkTranscribeEnv;
+	const channel = await loadChannelRecord(env as never, id);
+	if (!channel || channel.isDeleted) throw new admin.AdminError(404, 'channel_not_found', 'no such channel');
+	if (!(await transcriptionOn(c.env as never))) throw new admin.AdminError(404, 'feature_off', 'transcription is off or not set up');
+	return { env, id, channel: { ...channel, id }, who: { actorId: actor(c), admin: true } };
+};
+const TranscribeStatus = z.object({ jobId: z.string().regex(/^[a-f0-9]{64}$/).optional(), offset: z.coerce.number().int().nonnegative().optional() });
+app.get('/channels/:id/transcribe-missing', async (c) => {
+	const { env, id } = await transcribeChannel(c);
+	const { jobId, offset } = parse(TranscribeStatus, c.req.query());
+	const job = await findBulkTranscribe(env, id, jobId);
+	if (!job && jobId) throw new admin.AdminError(404, 'job_not_found', 'no such run on this channel');
+	return ok(c, { run: job ? await bulkTranscribeRun(env, job, offset) : null });
+});
+app.get('/channels/:id/transcribe-missing/preview', async (c) => {
+	const { env, channel, who } = await transcribeChannel(c);
+	const { cursor } = parse(z.object({ cursor: z.string().regex(/^\d{1,9}$/).optional() }), c.req.query());
+	const preview = await previewBulkTranscribe(env, channel, who, cursor);
+	if (!preview) throw new admin.AdminError(503, 'index_rebuilding', 'the video index cannot be read right now');
+	return ok(c, { preview });
+});
+app.post('/channels/:id/transcribe-missing', async (c) => {
+	const { env, id, who } = await transcribeChannel(c);
+	const { job, existing } = await startBulkTranscribe(env, id, who, parse(bulkTranscribeStart, await body(c)));
+	return ok(c, { run: await bulkTranscribeRun(env, job), existing });
+});
+app.post('/channels/:id/transcribe-missing/:jobId/retry', async (c) => {
+	const { env, id, who } = await transcribeChannel(c);
+	const job = await findBulkTranscribe(env, id, parse(TranscribeStatus.shape.jobId.unwrap(), c.req.param('jobId')));
+	if (!job) throw new admin.AdminError(404, 'job_not_found', 'no such run on this channel');
+	const out = await retryBulkTranscribe(env, job, who);
+	return ok(c, { run: await bulkTranscribeRun(env, out.job), existing: out.existing });
+});
 app.post('/channels/:id/suspend', async (c) => ok(c, await admin.suspendChannel(c.env, c.req.param('id'), actor(c), parse(Reason, await body(c)).reason)));
 app.post('/channels/:id/unsuspend', async (c) => ok(c, await admin.unsuspendChannel(c.env, c.req.param('id'), actor(c))));
 app.post('/channels/:id/transfer', async (c) => {

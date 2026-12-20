@@ -667,6 +667,8 @@ export const ADMIN_JOB_KINDS = [
    * Idempotent: a video already in the playlist is skipped.
    */
   'video.replace-caption-titles',
+  // "Transcribe videos without captions" on one channel (api-videos lib/captions/bulk-transcribe.ts)
+  'video.transcribe-missing',
   'playlist.add-videos',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',
@@ -910,6 +912,8 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'search.rebuild-admin-lists': ['videos:manage'],
   'playlist.add-videos': ['videos:manage'],
   'video.replace-caption-titles': ['videos:manage'],
+  // It spends the channel owner's caption minutes, like the Captions jobs page's Retry
+  'video.transcribe-missing': ['creators:manage'],
   'import.attach': ['videos:manage'],
   // admin-api also requires a super admin (import_sources:manage is super admin only)
   'import.source-sync': ['videos:manage'],

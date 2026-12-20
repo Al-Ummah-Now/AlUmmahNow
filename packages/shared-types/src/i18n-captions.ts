@@ -114,6 +114,7 @@ export interface CaptionsTranslations {
       audio_unavailable: string;
       transcription_failed: string;
       no_speech: string;
+      language_unsupported: string;
       draft_exists: string;
       video_gone: string;
       source_missing: string;
@@ -409,6 +410,7 @@ export const CAPTIONS_EN: CaptionsTranslations = {
       audio_unavailable: "We couldn’t get the audio of this video.",
       transcription_failed: "The transcription didn’t work.",
       no_speech: 'No speech was found in this video.',
+      language_unsupported: 'Captions are not available in the language spoken in this video.',
       draft_exists: 'A draft in this language already exists.',
       video_gone: 'This video is no longer available.',
       source_missing: 'The draft to translate is gone.',
@@ -665,6 +667,7 @@ export const CAPTIONS_AR: CaptionsTranslations = {
       audio_unavailable: 'تعذّر الحصول على صوت هذا المرئي.',
       transcription_failed: 'لم ينجح التفريغ.',
       no_speech: 'لم يُعثر على كلام في هذا المرئي.',
+      language_unsupported: 'التفريغ غير متاح باللغة المنطوقة في هذا المرئي.',
       draft_exists: 'توجد مسودة بهذه اللغة بالفعل.',
       video_gone: 'لم يعد هذا المرئي متاحًا.',
       source_missing: 'المسودة المراد ترجمتها لم تعد موجودة.',

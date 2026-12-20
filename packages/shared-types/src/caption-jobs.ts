@@ -26,7 +26,7 @@ export const CAPTION_JOB_TERMINAL: readonly CaptionJobStatus[] = ['ready', 'fail
 export const isCaptionJobActive = (status: CaptionJobStatus) => !CAPTION_JOB_TERMINAL.includes(status);
 
 /** Why a job failed (Studio maps each to an en/ar message). */
-export const CAPTION_JOB_ERRORS = ['audio_unavailable', 'transcription_failed', 'no_speech', 'draft_exists', 'video_gone', 'source_missing', 'source_changed', 'translation_failed', 'failed'] as const;
+export const CAPTION_JOB_ERRORS = ['audio_unavailable', 'transcription_failed', 'no_speech', 'language_unsupported', 'draft_exists', 'video_gone', 'source_missing', 'source_changed', 'translation_failed', 'failed'] as const;
 export type CaptionJobError = (typeof CAPTION_JOB_ERRORS)[number];
 
 export const CAPTION_JOB_KINDS = ['transcribe', 'translate'] as const;
@@ -57,6 +57,8 @@ export interface CaptionJob {
   source: CaptionTranslationSource | null;
   /** Replace a draft that exists in that language */
   replace: boolean;
+  /** `language` is a first guess until the first chunk's speech names it */
+  detectLanguage?: true;
   provider: string;
   model: string;
   status: CaptionJobStatus;
@@ -126,7 +128,7 @@ export interface CaptionJobPayload {
   /** The caption budget when the job was queued; the processor prefers the live settings (caption-settings.ts) */
   budget?: CaptionBudgetSpec;
   /**
-   * Automatic transcription with "auto-detect": the first chunk runs without a language, Whisper's
+   * The language is to be detected (automatic transcription with "auto-detect", or a bulk run with none chosen): the first chunk runs without a language, Whisper's
    * detected language becomes the job's (reported with the progress), and later chunks use it.
    */
   detectLanguage?: boolean;
