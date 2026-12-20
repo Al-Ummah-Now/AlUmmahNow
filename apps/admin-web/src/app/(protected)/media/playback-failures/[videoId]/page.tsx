@@ -44,9 +44,9 @@ export default async function PlaybackFailuresPage({ params }: { params: Promise
             {view.items.length === 0 ? (
               <p className="text-sm text-fg-muted" data-testid="playback-failures-empty">{t('playbackFailures.empty', { days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}</p>
             ) : (
-              <ol className="space-y-4 divide-y divide-border">
+              <ol className="divide-y divide-border">
                 {view.items.map((item) => (
-                  <li key={item.id} className="pt-4 first:pt-0">
+                  <li key={item.id} className="py-4 first:pt-0 last:pb-0">
                     <RequestResponse item={item} t={t} locale={locale} />
                   </li>
                 ))}
