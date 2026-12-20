@@ -426,7 +426,10 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       fireEvent.click(screen.getByTestId('rename-mode-remove-extension-ar'));
 
       expect(screen.getByTestId('rename-remove-extension-hint-en')).toHaveTextContent('.mp4');
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-videos', '2');
       expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-applies', '3');
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveTextContent('2 videos will change (3 titles), 1 unchanged');
+      expect(screen.getByTestId('bulk-edit-preview-summary').textContent).not.toMatch(/0 skipped|0 blocked|0 duplicates/);
 
       const cells = (lang: 'en' | 'ar') =>
         screen.getAllByTestId('bulk-edit-preview-after').filter((el) => el.getAttribute('data-language') === lang).map((el) => el.textContent);
@@ -469,7 +472,36 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       const hint = screen.getByTestId('rename-remove-extension-hint-ar');
       const isolated = Array.from(hint.querySelectorAll('bdi[dir="ltr"]')).map((el) => el.textContent);
       expect(isolated).toEqual(['.mp4', '.mkv', '.mp3']);
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-videos', '1');
       expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveAttribute('data-applies', '1');
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveTextContent('سيتغيّر مرئي واحد، وبدون تغيير ٢');
+    });
+
+    it('counts videos with formatCountNoun and hides zero buckets in English and Arabic', () => {
+      const fiveVideos: BulkPanelVideo[] = [
+        { id: 'v1', title: 'Lesson 1.mp4', titleLocalized: { en: 'Lesson 1.mp4', ar: 'درس ١.mkv' }, channelId: 'ch' },
+        { id: 'v2', title: 'Lesson 2.mp4', titleLocalized: { en: 'Lesson 2.mp4', ar: 'درس ٢' }, channelId: 'ch' },
+        { id: 'v3', title: 'Lesson 3.mp4', titleLocalized: { en: 'Lesson 3.mp4', ar: 'درس ٣' }, channelId: 'ch' },
+        { id: 'v4', title: 'Lesson 4.mp4', titleLocalized: { en: 'Lesson 4.mp4', ar: 'درس ٤' }, channelId: 'ch' },
+        { id: 'v5', title: 'Lesson 5.mp4', titleLocalized: { en: 'Lesson 5.mp4', ar: 'درس ٥' }, channelId: 'ch' },
+      ];
+      const { unmount } = render(<BulkEditPanel open onOpenChange={jest.fn()} videos={fiveVideos} />);
+      fireEvent.click(screen.getByTestId('bulk-edit-tick-title'));
+      fireEvent.click(screen.getByTestId('rename-lang-ar'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-en'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-ar'));
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveTextContent('5 videos will change (6 titles)');
+      expect(screen.getByTestId('bulk-edit-preview-summary').textContent).not.toMatch(/skipped|blocked|duplicates|unchanged/);
+      unmount();
+
+      mockLang = 'ar';
+      render(<BulkEditPanel open onOpenChange={jest.fn()} videos={fiveVideos} />);
+      fireEvent.click(screen.getByTestId('bulk-edit-tick-title'));
+      fireEvent.click(screen.getByTestId('rename-lang-en'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-en'));
+      fireEvent.click(screen.getByTestId('rename-mode-remove-extension-ar'));
+      expect(screen.getByTestId('bulk-edit-preview-summary')).toHaveTextContent('سيتغيّر ٥ مرئيات (٦ عناوين)');
+      expect(screen.getByTestId('bulk-edit-preview-summary').textContent).not.toMatch(/متروك|محظور|مكرر|بدون تغيير/);
     });
   });
 });
