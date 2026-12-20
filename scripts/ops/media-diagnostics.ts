@@ -669,15 +669,21 @@ const API_ZONE_ID = 'c4bb47f0b975e752345d0f3700998e09';
 
 /** /playback requests per client from the zone's HTTP analytics: the raw user agent becomes a family word here and is never printed */
 async function fallbackRequestsByClient(since: Date, until: Date): Promise<void> {
-	p('## /playback requests by client (zone HTTP analytics)');
+	await zoneByClient(since, until, '/playback requests', 'clientRequestPath_like: "/api/videos/%/playback"', 'zone');
+	// The web's watch pages call api-videos from a Server Action (a POST to the page): who sends those POSTs is who plays
+	await zoneByClient(since, until, 'watch page Server Action POSTs', 'clientRequestHTTPHost: "videos.alummahnow.net", clientRequestHTTPMethodName: "POST", clientRequestPath_like: "/%/video/%"', 'watch');
+}
+
+async function zoneByClient(since: Date, until: Date, title: string, filter: string, prefix: string): Promise<void> {
+	p(`## ${title} by client (zone HTTP analytics)`);
 	const fieldSets = [
-		'userAgent clientCountryName clientASNDescription edgeResponseStatus verifiedBotCategory clientRequestHTTPHost',
+		'userAgent clientCountryName edgeResponseStatus verifiedBotCategory clientRequestHTTPHost',
 		'userAgent clientCountryName edgeResponseStatus clientRequestHTTPHost',
 	];
 	for (const fields of fieldSets) {
 		const r = await post('/graphql', {
 			query: `query($z: String!, $s: Time!, $u: Time!) { viewer { zones(filter: {zoneTag: $z}) {
-				httpRequestsAdaptiveGroups(limit: 5000, filter: {datetime_geq: $s, datetime_leq: $u, clientRequestPath_like: "/api/videos/%/playback"}) {
+				httpRequestsAdaptiveGroups(limit: 5000, filter: {datetime_geq: $s, datetime_leq: $u, ${filter}}) {
 					count dimensions { ${fields} } } } } }`,
 			variables: { z: API_ZONE_ID, s: since.toISOString(), u: until.toISOString() },
 		});
@@ -693,8 +699,8 @@ async function fallbackRequestsByClient(since: Date, until: Date): Promise<void>
 			const client = clientClass({ family, verifiedBot: typeof d.verifiedBotCategory === 'string' && d.verifiedBotCategory.length > 0 });
 			const key = JSON.stringify({ client, family, botCategory: d.verifiedBotCategory || undefined, country: d.clientCountryName, as: d.clientASNDescription ? clip(d.clientASNDescription, 50) : undefined, status: d.edgeResponseStatus, host: d.clientRequestHTTPHost });
 			tally.set(key, (tally.get(key) ?? 0) + (g.count ?? 0));
-			fallbackCounts[`zone:client:${client}`] = (fallbackCounts[`zone:client:${client}`] ?? 0) + (g.count ?? 0);
-			fallbackCounts[`zone:family:${family}`] = (fallbackCounts[`zone:family:${family}`] ?? 0) + (g.count ?? 0);
+			fallbackCounts[`${prefix}:client:${client}`] = (fallbackCounts[`${prefix}:client:${client}`] ?? 0) + (g.count ?? 0);
+			fallbackCounts[`${prefix}:family:${family}`] = (fallbackCounts[`${prefix}:family:${family}`] ?? 0) + (g.count ?? 0);
 		}
 		for (const [k, n] of [...tally].sort((a, b) => b[1] - a[1])) p(`- ${n} ${k}`);
 		return;
