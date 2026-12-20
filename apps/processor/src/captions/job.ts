@@ -388,10 +388,10 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const estimate = neuronsFor(p.model, seconds, 0);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
-    // A person's jobs first, then oldest videos, while the budget lasts; automatic and imported jobs
+    // Single jobs, then bulk runs, then the rest, while the budget lasts; automatic and imported jobs
     // stop below the share kept for people (budget-order.ts)
     const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
-    const cap = captionBudgetCap(budget.capNeurons, order.bulk);
+    const cap = captionBudgetCap(budget.capNeurons, order.limited);
     if (!order.turn && !(await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period))) {
       if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
       return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };

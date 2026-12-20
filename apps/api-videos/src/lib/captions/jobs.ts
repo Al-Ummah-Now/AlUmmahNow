@@ -401,6 +401,8 @@ export interface JobRow {
 	cost_usd?: number | null;
 	/** Who started it (search migration 0172); NULL on older rows (captionJobOriginOf) */
 	origin?: string | null;
+	/** One of a person's bulk run (search migration 0175) */
+	bulk_run?: number | null;
 	created_at: string;
 	updated_at: string;
 	finished_at: string | null;
@@ -427,7 +429,7 @@ export const toJob = (r: JobRow): CaptionJob => ({
 	minutesCharged: r.minutes_charged === null ? null : Number(r.minutes_charged),
 	...(r.lines_needing_review > 0 ? { linesNeedingReview: Number(r.lines_needing_review) } : {}),
 	waived: Number(r.waived) === 1,
-	origin: captionJobOriginOf({ origin: r.origin, requestedBy: r.requested_by, kind: r.kind, waived: r.waived }),
+	origin: captionJobOriginOf({ origin: r.origin, bulkRun: r.bulk_run, requestedBy: r.requested_by, kind: r.kind, waived: r.waived }),
 	error: r.error && (CAPTION_JOB_ERRORS as readonly string[]).includes(r.error) ? (r.error as CaptionJobError) : r.error ? 'failed' : null,
 	createdAt: r.created_at,
 	updatedAt: r.updated_at,
@@ -591,6 +593,8 @@ export async function requestCaptionJob(
 		detect?: boolean;
 		/** Whose tier and grants pay, when it is not `userId`'s own standing on the channel (an admin's bulk run: the channel owner's) */
 		payer?: Parameters<typeof captionSubject>[1];
+		/** One of a run over several videos: it goes after jobs started one at a time (processor budget-order.ts) */
+		bulkRun?: boolean;
 		/** Who started it; default: `auto` for AUTO_CAPTIONS_REQUESTER, else `person` */
 		origin?: CaptionJobOrigin;
 	},
@@ -621,10 +625,10 @@ export async function requestCaptionJob(
 	const at = now.toISOString();
 	const inserted = await db(env)
 		.prepare(
-			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, 1, ?, ?)`,
+			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, bulk_run, attempts, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 1, ?, ?)`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, originFor(input.userId, input.origin), at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, at, at)
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job

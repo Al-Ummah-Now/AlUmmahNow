@@ -120,15 +120,20 @@ describe('admin captions jobs view', () => {
 		insert(db, { id: 'auto1', video: 'a1', kind: 'transcribe', requestedBy: 'system:auto-captions', waived: 1 });
 		insert(db, { id: 'mine', video: 'new', kind: 'transcribe', requestedBy: 'usr_owner', waived: 0, origin: 'person' });
 		insert(db, { id: 'done', video: 'd', kind: 'transcribe', requestedBy: 'usr_owner', waived: 0, origin: 'person', status: 'ready' });
+		// A bulk run's jobs are stored as a person's and shown as their own level
+		for (let i = 0; i < 2; i++) insert(db, { id: `run${i}`, video: `b${i}`, kind: 'transcribe', requestedBy: 'usr_owner', waived: 0, origin: 'person' });
+		db.db.prepare("UPDATE caption_jobs SET bulk_run = 1 WHERE id LIKE 'run%'").run();
 		const page = await listAdminCaptionJobs(asEnv, { filter: 'waiting_budget' }, NOW);
 		assert.deepEqual(page.waitingByKind, [
 			{ kind: 'transcribe', origin: 'person', count: 1 },
+			{ kind: 'transcribe', origin: 'bulk', count: 2 },
 			{ kind: 'transcribe', origin: 'auto', count: 1 },
 			{ kind: 'translate', origin: 'import', count: 4 },
 		]);
 		const byId = Object.fromEntries(page.jobs.map((j) => [j.id, j]));
 		assert.equal(byId.mine!.origin, 'person');
 		assert.equal(byId.mine!.requestedBy, 'usr_owner');
+		assert.equal(byId.run0!.origin, 'bulk');
 		assert.equal(byId.imp0!.origin, 'import');
 		assert.equal(byId.auto1!.origin, 'auto');
 		// Nothing waits: no groups

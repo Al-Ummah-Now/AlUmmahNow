@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { BULK_TRANSCRIBE_PAGE, captionDraftKey, planBulkTranscribe, syncOwnership, type BulkTranscribeRequest, type BulkTranscribeResponse, type BulkTranscribeRun, type MessageType } from '@al-ummah/shared-types';
 import { BulkTranscribe } from '../src/endpoints/video/bulkTranscribe';
 import { cancelJob as cancelAdminJob, getJob } from '../src/lib/admin/jobs';
-import { adoptDetectedLanguage, finishJob, onAudioReport, requestCaptionJob, retryJob } from '../src/lib/captions/jobs';
+import { adoptDetectedLanguage, finishJob, onAudioReport, requestCaptionJob, retryJob, toJob } from '../src/lib/captions/jobs';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { forgetFeatureSettings } from '../src/lib/features';
@@ -141,6 +141,33 @@ describe('bulk transcribe', () => {
 		assert.deepEqual(jobs.map((j) => [j.video_id, j.subject_id, j.requested_by, j.minutes_reserved, j.detect_language, j.waived]), [['one', OWNER, OWNER, 3, 1, 0], ['two', OWNER, OWNER, 3, 1, 0]]);
 		assert.equal(await h.remaining(), 1);
 		assert.deepEqual(flagged(), []);
+	});
+
+	it('a run’s jobs are bulk ones of the channel’s owner; one chosen video is a single job', async () => {
+		const h = await harness();
+		for (const id of ['one', 'two', 'three']) await h.put(id);
+		const level = async (id: string) => {
+			const row = (await h.captionJobs()).find((j) => j.video_id === id)!;
+			return [toJob(row as never).origin, row.origin, row.bulk_run, row.subject_id, row.requested_by];
+		};
+		await h.start({ videoIds: ['one'], userId: EDITOR });
+		await drainJobs(h.env);
+		assert.deepEqual(await level('one'), ['person', 'person', 0, OWNER, EDITOR]);
+		await h.start({ videoIds: ['two', 'three'], userId: EDITOR });
+		await drainJobs(h.env);
+		for (const id of ['two', 'three']) assert.deepEqual(await level(id), ['bulk', 'person', 1, OWNER, EDITOR]);
+		// The whole channel is a bulk run, even when one video is all that is left
+		await h.put('four');
+		await h.start();
+		await drainJobs(h.env);
+		assert.deepEqual(await level('four'), ['bulk', 'person', 1, OWNER, OWNER]);
+		// The message says so too, for a processor that cannot read the row; a Retry keeps the level
+		const four = (await h.captionJobs()).find((j) => j.video_id === 'four')!;
+		await onAudioReport(h.env, four.id, { ok: true, manifestKey: `captions-work/${four.id}/manifest.json` }, 'A talk', undefined);
+		assert.equal(h.env.queue.sent.at(-1).payload.origin, 'bulk');
+		await finishJob(h.env, four.id, { outcome: 'failed', error: 'failed' } as never, undefined);
+		await retryJob(h.env, four.id, h.env.videos.read('four'));
+		assert.equal((await level('four'))[0], 'bulk');
 	});
 
 	for (const how of ['the Unlimited tier', 'the super admin role'] as const) {

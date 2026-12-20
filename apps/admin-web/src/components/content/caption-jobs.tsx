@@ -30,7 +30,7 @@ import type { HelpId } from '@/lib/help/ids';
 /** How often the table re-reads while a job runs. */
 const REFRESH_MS = 15_000;
 /** Automatic and imported jobs stop below this share of the cap (processor CAPTION_PERSON_RESERVE_SHARE = 0.2) */
-const BULK_SHARE = 1 - CAPTION_PERSON_RESERVE_SHARE;
+const LIMITED_SHARE = 1 - CAPTION_PERSON_RESERVE_SHARE;
 const RUNNING: readonly CaptionJobStatus[] = ['extracting', 'transcribing', 'translating', 'postprocessing'];
 const ACTIVE: readonly CaptionJobStatus[] = ['queued', 'waiting_budget', ...RUNNING];
 
@@ -135,7 +135,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
   );
 }
 
-/** The waiting jobs by kind and who started them, why a person's go first, and the budget's settings. */
+/** The waiting jobs by kind and level (who started them, alone or in a bulk run), the order they go in, and the budget's settings. */
 function WaitingByKind({ view }: { view: CaptionJobsView }) {
   const { t, locale } = useLanguage();
   const groups = view.waitingByKind ?? [];
@@ -152,7 +152,7 @@ function WaitingByKind({ view }: { view: CaptionJobsView }) {
           ))}
         </ul>
       )}
-      <p className="mt-2 text-xs text-fg-muted [text-wrap:pretty]">{t('captionJobs.priorityNote', { share: formatPercent(locale as 'en', BULK_SHARE) })}</p>
+      <p className="mt-2 text-xs text-fg-muted [text-wrap:pretty]">{t('captionJobs.priorityNote', { share: formatPercent(locale as 'en', LIMITED_SHARE) })}</p>
       <Link href={settingHref('caption-budget')} className={`${linkClass} mt-2 inline-block text-sm`} data-testid="caption-jobs-budget-settings">
         {t('captionJobs.budgetSettings')}
       </Link>
@@ -173,7 +173,7 @@ function StartedBy({ job, names }: { job: AdminCaptionJob; names: Record<string,
   );
   return (
     <span className="block text-xs text-fg-muted [overflow-wrap:anywhere]" data-testid="caption-job-started-by" data-origin={job.origin ?? 'person'}>
-      {fillNodes(t(job.origin === 'import' ? 'captionJobs.importedBy' : 'captionJobs.startedBy'), { who })}
+      {fillNodes(t(job.origin === 'import' ? 'captionJobs.importedBy' : job.origin === 'bulk' ? 'captionJobs.startedBulkBy' : 'captionJobs.startedBy'), { who })}
     </span>
   );
 }
