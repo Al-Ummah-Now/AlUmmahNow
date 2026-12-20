@@ -2,7 +2,8 @@
  * The videos admin Features page API (FEAT-4, wiki AUN-FEATURES §3–§5.3, decision O39):
  *
  *   GET  /api/features                    features:read    every switch, in registry order
- *   PUT  /api/features/:key               features:manage  { enabled, expectedVersion, undo? }
+ *   PUT  /api/features/:key               features:manage  { enabled, expectedVersion, undo? }, or
+ *                                                          { useDefault: true, expectedVersion }
  *   GET  /api/features/:key/history       features:read    changes, newest first, 50 per page
  *
  * Switches live in the search D1 (shared-types feature-switch-store.ts); api-videos reports the
@@ -67,6 +68,8 @@ export interface FeatureItem {
   canToggle: boolean;
   /** A change waiting for approval (wiki AUN-WORKFLOWS WF-9): the row shows it and the switch waits */
   pending: { requestId: string; enabled: boolean } | null;
+  default: boolean;
+  source: 'default' | 'legacy' | 'admin';
 }
 
 const EMPTY_STATE: FeatureStateReport = { legacy: {}, ready: {} };
@@ -147,6 +150,8 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
         updatedBy: row ? { id: row.updatedBy, name: names.profiles.get(row.updatedBy) ?? null } : null,
         canToggle: canToggle(roles(c), def),
         pending: pending.get(def.key) ?? null,
+        default: def.default,
+        source: row ? (row.usesDefault ? 'default' : 'admin') : typeof state.legacy[def.key] === 'boolean' ? 'legacy' : 'default',
       };
     });
     return c.json(
@@ -170,7 +175,10 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
     if (!isFeatureKey(key)) return apiError(c, 404, 'not_found', { error: 'Unknown feature' });
     const def = FEATURE_REGISTRY.find((d) => d.key === key)!;
     if (!canToggle(roles(c), def)) return forbidden(c, 'super_admin');
-    const input = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; expectedVersion?: unknown; undo?: unknown; reason?: unknown };
+    const input = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; useDefault?: unknown; expectedVersion?: unknown; undo?: unknown; reason?: unknown };
+    // "Use default": the same change, checks and approval as switching to the default by hand
+    const useDefault = input.useDefault === true;
+    if (useDefault) input.enabled = DEFAULT_FEATURE_SWITCHES[key];
     if (typeof input.enabled !== 'boolean' || !Number.isInteger(input.expectedVersion) || (input.expectedVersion as number) < 0) {
       return apiError(c, 400, 'invalid_request', { error: 'enabled (boolean) and expectedVersion (integer) are required' });
     }
@@ -208,7 +216,7 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
           const actor = await ctx.directory.actor(actorOf(c), roles(c) ?? []);
           const def = FEATURE_REGISTRY.find((d) => d.key === key)!;
           const reason = typeof input.reason === 'string' && input.reason.trim() ? input.reason : `${input.enabled ? 'Turn on' : 'Turn off'} ${def.name.en}`;
-          const out = await proposeChange(ctx, actor, { type: 'features.set', payload: { key, enabled: input.enabled, expectedVersion: input.expectedVersion, currentStored }, reason });
+          const out = await proposeChange(ctx, actor, { type: 'features.set', payload: { key, enabled: input.enabled, expectedVersion: input.expectedVersion, currentStored, ...(useDefault ? { useDefault } : {}) }, reason });
           logger.info('[Features] Switch change sent for approval', { key, enabled: input.enabled, actorId: actorOf(c), status: out.status });
           return c.json({ success: true, result: out }, out.status === 'applied' ? 200 : 202);
         } catch (error) {
@@ -227,7 +235,7 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
         auditId,
         `feature:${key}`,
         JSON.stringify({ enabled: currentStored }),
-        JSON.stringify({ action: 'feature.switch', details: { enabled: input.enabled, undo: input.undo === true } }),
+        JSON.stringify({ action: 'feature.switch', details: { enabled: input.enabled, undo: input.undo === true, ...(useDefault ? { useDefault } : {}) } }),
         actorOf(c),
         now,
         auditOriginJson(),
@@ -240,6 +248,7 @@ export function createFeaturesRouter(checks: Partial<Record<FeatureKey, FeatureP
         expectedVersion: input.expectedVersion,
         actorId: actorOf(c),
         undo: input.undo === true,
+        useDefault,
         currentStored,
         now,
       });

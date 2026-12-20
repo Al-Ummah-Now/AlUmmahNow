@@ -7,7 +7,6 @@
  * PUT /api/profile/islamic  { version, ...changes } -> preferences; 409 version_conflict with the stored ones
  */
 import { z } from 'zod';
-import { readFeatureSwitches, type FeatureKey } from '@al-ummah/shared-types';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { featureOff } from '../../lib/features';
@@ -18,22 +17,10 @@ import {
 	CITY_ID_PATTERN,
 	HIJRI_SHIFT_MAX_DAYS,
 	PreferencesConflict,
+	anyIslamicFeatureOn,
 	getIslamicPreferences,
 	setIslamicPreferences,
 } from '../../lib/islamic-preferences';
-
-/** Any of these on makes the preferences reachable (each needs some of them) */
-export const ISLAMIC_PREFERENCE_FEATURES: readonly FeatureKey[] = ['prayerTimes', 'qibla', 'hijriCalendar', 'ramadanMode'];
-
-async function anyIslamicFeatureOn(c: AppContext): Promise<boolean> {
-	try {
-		const { effective } = await readFeatureSwitches(c.env as never);
-		return ISLAMIC_PREFERENCE_FEATURES.some((key) => effective[key]);
-	} catch (error) {
-		logger.warn('[IslamicPreferences] Feature switches not read; treated as off', { error: error instanceof Error ? error.message : String(error) });
-		return false;
-	}
-}
 
 const Adjustment = z.number().int().min(-ADJUSTMENT_MAX_MINUTES).max(ADJUSTMENT_MAX_MINUTES);
 const Adjustments = z
@@ -50,10 +37,12 @@ const Method = z.union([z.literal('auto'), z.number().int().min(0).max(99)]);
 
 const Preferences = z.object({
 	version: z.number().int().describe('Send it back with a change; a different stored version answers 409'),
+	enabled: z.boolean().describe('The master switch: while false, show no Islamic feature anywhere'),
 	cityId: z.string().nullable().describe('Catalog city id (GeoNames); the only location value that leaves the device'),
 	calculationMethod: Method.describe("'auto' = the city's country default, else a provider method id"),
 	asrMethod: z.enum(['standard', 'hanafi']),
 	adjustmentsMinutes: Adjustments.describe('Applied on the device, never sent to the prayer API'),
+	qiblaEnabled: z.boolean(),
 	hijriEnabled: z.boolean(),
 	hijriShiftDays: z.number().int().min(-HIJRI_SHIFT_MAX_DAYS).max(HIJRI_SHIFT_MAX_DAYS).describe('Applied on the device to the provider date'),
 	ramadanMode: z.boolean(),
@@ -64,10 +53,12 @@ const Preferences = z.object({
 const Patch = z
 	.object({
 		version: z.number().int().min(0),
+		enabled: z.boolean().optional(),
 		cityId: z.string().regex(CITY_ID_PATTERN).nullable().optional(),
 		calculationMethod: Method.optional(),
 		asrMethod: z.enum(['standard', 'hanafi']).optional(),
 		adjustmentsMinutes: Adjustments.partial().optional(),
+		qiblaEnabled: z.boolean().optional(),
 		hijriEnabled: z.boolean().optional(),
 		hijriShiftDays: z.number().int().min(-HIJRI_SHIFT_MAX_DAYS).max(HIJRI_SHIFT_MAX_DAYS).optional(),
 		ramadanMode: z.boolean().optional(),
@@ -89,7 +80,7 @@ export class IslamicPreferencesGet extends AuthenticatedRoute {
 	);
 
 	async handle(c: AppContext) {
-		if (!(await anyIslamicFeatureOn(c))) return featureOff(c, 'prayerTimes');
+		if (!(await anyIslamicFeatureOn(c.env))) return featureOff(c, 'prayerTimes');
 		c.header('Cache-Control', 'private, no-store');
 		return c.json(await getIslamicPreferences(c.env.profiles, this.getUserId(c)), 200);
 	}
@@ -113,7 +104,7 @@ export class IslamicPreferencesUpdate extends AuthenticatedRoute {
 	);
 
 	async handle(c: AppContext) {
-		if (!(await anyIslamicFeatureOn(c))) return featureOff(c, 'prayerTimes');
+		if (!(await anyIslamicFeatureOn(c.env))) return featureOff(c, 'prayerTimes');
 		if (!c.env.profiles) return apiError(c, 503, 'storage_unavailable');
 		const { body } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);

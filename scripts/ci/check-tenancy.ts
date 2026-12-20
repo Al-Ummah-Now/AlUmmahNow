@@ -33,6 +33,11 @@ export const PLATFORM_READERS: Record<string, string> = {
   'apps/admin-api/src/lib/tenant-retention.ts': 'how long error records are kept',
 };
 
+/** Files that may open another tenant's env (otherTenantEnv), with why. Each checks the platform admin role. */
+export const CROSS_TENANT_READERS: Record<string, string> = {
+  'apps/admin-api/src/routers/tenants.router.ts': "the Brands list: each brand's saved name and pictures, for a platform admin",
+};
+
 /** Set at upload, not in a wrangler file (scripts/release/skew-mapping.ts). */
 const SET_AT_UPLOAD = ['CF_DEPLOYMENT_MAPPING'];
 
@@ -105,6 +110,7 @@ export function sourceProblems(file: string, text: string): string[] {
   if (GLOBAL_ENV.test(text)) problems.push(`${file}: imports the plain env from cloudflare:workers; take the env the handler was given`);
   const made = MAKERS.exec(text);
   if (made && !(file in ENV_MAKERS)) problems.push(`${file}: ${made[1]} belongs to entry files; take the env the handler was given`);
+  if (/\botherTenantEnv\s*\(/.test(text) && !(file in CROSS_TENANT_READERS)) problems.push(`${file}: otherTenantEnv opens another tenant's data; add the file to CROSS_TENANT_READERS with why`);
   if (/\bplatformStore\s*\(/.test(text) && !(file in PLATFORM_READERS)) problems.push(`${file}: platformStore reads another tenant's store; add the file to PLATFORM_READERS with what it reads`);
   return problems;
 }

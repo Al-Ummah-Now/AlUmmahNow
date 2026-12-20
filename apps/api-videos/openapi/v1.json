@@ -33192,7 +33192,7 @@
           "Prayer"
         ],
         "summary": "Hijri dates for a Gregorian month (anonymous)",
-        "description": "The same provider, gate and cache as prayer times, without a city. The device applies the viewer's Hijri shift and formats the numeric parts.",
+        "description": "Umm al-Qura dates, without a city. Any month from 1900 to 2076 (a video may be years old) while dates are calculated here. The device applies the viewer's Hijri shift and formats the numeric parts.",
         "operationId": "get_HijriMonthGet",
         "parameters": [
           {
@@ -33559,7 +33559,7 @@
           "Prayer"
         ],
         "summary": "The published Islamic season covering a date",
-        "description": "Admin-curated (Ramadan, the first ten days of Dhul-Hijjah, others) with a bilingual source label and ordered item ids. Dates are an admin override, never a claim of a moon sighting.",
+        "description": "Admin-curated (Ramadan, the first ten days of Dhul-Hijjah, others) with a bilingual source label and ordered item ids, and `videos`: its first videos as feed cards, only those anyone may watch. Dates are an admin override, never a claim of a moon sighting.",
         "operationId": "get_IslamicSeasonGet",
         "parameters": [
           {
@@ -48076,6 +48076,136 @@
         }
       }
     },
+    "/api/v1/prayer-cities": {
+      "get": {
+        "tags": [
+          "Prayer"
+        ],
+        "summary": "The city catalogue (anonymous)",
+        "description": "Every city of 15,000 people or more, as tab-separated lines, most people first: id, latitude, longitude, country, time zone, name, Arabic name (may be empty). Search it and find the nearest city on the device; what a person types and where they are never leave it. GeoNames, CC BY 4.0.",
+        "operationId": "get_PrayerCitiesGet",
+        "responses": {
+          "200": {
+            "description": "text/plain, about 1 MB compressed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy named by If-None-Match is current"
+          },
+          "404": {
+            "description": "feature_off"
+          }
+        }
+      }
+    },
+    "/api/v1/prayer-cities/lookup": {
+      "get": {
+        "tags": [
+          "Prayer"
+        ],
+        "summary": "One catalogue city (anonymous)",
+        "description": "For a device that only knows a saved city id. `defaultMethod` is what `method=auto` uses there.",
+        "operationId": "get_PrayerCityGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,9}$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The city",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "nameAr": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "null when there is no known Arabic name: show `name`"
+                            },
+                            "country": {
+                              "type": "string"
+                            },
+                            "timeZone": {
+                              "type": "string"
+                            },
+                            "latitude": {
+                              "type": "number"
+                            },
+                            "longitude": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "nameAr",
+                            "country",
+                            "timeZone",
+                            "latitude",
+                            "longitude"
+                          ]
+                        },
+                        "defaultMethod": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "city",
+                        "defaultMethod"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown city"
+          },
+          "404": {
+            "description": "feature_off"
+          }
+        }
+      }
+    },
     "/api/v1/prayer-times": {
       "get": {
         "tags": [
@@ -48157,6 +48287,13 @@
                             "name": {
                               "type": "string"
                             },
+                            "nameAr": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "null when there is no known Arabic name: show `name`"
+                            },
                             "country": {
                               "type": "string"
                             },
@@ -48173,6 +48310,7 @@
                           "required": [
                             "id",
                             "name",
+                            "nameAr",
                             "country",
                             "timeZone",
                             "latitude",
@@ -49359,6 +49497,10 @@
                       "type": "integer",
                       "description": "Send it back with a change; a different stored version answers 409"
                     },
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "The master switch: while false, show no Islamic feature anywhere"
+                    },
                     "cityId": {
                       "type": [
                         "string",
@@ -49434,6 +49576,9 @@
                       "additionalProperties": false,
                       "description": "Applied on the device, never sent to the prayer API"
                     },
+                    "qiblaEnabled": {
+                      "type": "boolean"
+                    },
                     "hijriEnabled": {
                       "type": "boolean"
                     },
@@ -49458,10 +49603,12 @@
                   },
                   "required": [
                     "version",
+                    "enabled",
                     "cityId",
                     "calculationMethod",
                     "asrMethod",
                     "adjustmentsMinutes",
+                    "qiblaEnabled",
                     "hijriEnabled",
                     "hijriShiftDays",
                     "ramadanMode",
@@ -49513,6 +49660,9 @@
                   "version": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "enabled": {
+                    "type": "boolean"
                   },
                   "cityId": {
                     "type": [
@@ -49579,6 +49729,9 @@
                     },
                     "additionalProperties": false
                   },
+                  "qiblaEnabled": {
+                    "type": "boolean"
+                  },
                   "hijriEnabled": {
                     "type": "boolean"
                   },
@@ -49613,6 +49766,10 @@
                     "version": {
                       "type": "integer",
                       "description": "Send it back with a change; a different stored version answers 409"
+                    },
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "The master switch: while false, show no Islamic feature anywhere"
                     },
                     "cityId": {
                       "type": [
@@ -49689,6 +49846,9 @@
                       "additionalProperties": false,
                       "description": "Applied on the device, never sent to the prayer API"
                     },
+                    "qiblaEnabled": {
+                      "type": "boolean"
+                    },
                     "hijriEnabled": {
                       "type": "boolean"
                     },
@@ -49713,10 +49873,12 @@
                   },
                   "required": [
                     "version",
+                    "enabled",
                     "cityId",
                     "calculationMethod",
                     "asrMethod",
                     "adjustmentsMinutes",
+                    "qiblaEnabled",
                     "hijriEnabled",
                     "hijriShiftDays",
                     "ramadanMode",

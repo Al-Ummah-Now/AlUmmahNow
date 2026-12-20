@@ -55,9 +55,14 @@ describe('GET/PUT /api/profile/islamic', () => {
 		assert.equal(first.body.cityId, null);
 		assert.equal(first.body.calculationMethod, 'auto');
 		assert.equal(first.body.asrMethod, 'standard');
+		assert.equal(first.body.enabled, false, 'everything is off until the viewer turns it on');
+		assert.equal(first.body.qiblaEnabled, true);
+		assert.equal(first.body.hijriEnabled, true);
+		assert.equal(first.body.ramadanMode, true);
 
 		const saved = await call(e, 'u1', 'PUT', '/api/profile/islamic', {
 			version: 0,
+			enabled: true,
 			cityId: '360630',
 			calculationMethod: 5,
 			asrMethod: 'hanafi',
@@ -67,6 +72,7 @@ describe('GET/PUT /api/profile/islamic', () => {
 		});
 		assert.equal(saved.status, 200);
 		assert.equal(saved.body.version, 1);
+		assert.equal(saved.body.enabled, true);
 		assert.equal(saved.body.cityId, '360630');
 		assert.deepEqual(saved.body.adjustmentsMinutes, { fajr: -2, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 3 });
 		assert.equal(saved.body.hijriShiftDays, -1);

@@ -65,6 +65,16 @@ export function formatLanguageName(locale: FormatLocale, tag: string): string {
   }
 }
 
+/** A country's name in the reader's locale from its two-letter code: "Egypt", «مصر» */
+export function formatCountryName(locale: FormatLocale, code: string): string {
+  const options = { type: 'region' } as const;
+  try {
+    return cached('region', locale, options, (l) => new Intl.DisplayNames(l, options)).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 /**
  * Owner decision (2026-11-21, replaces 2026-11-15's «٬»): Arabic numbers are never grouped, so
  * the decimal mark «٫» is the only mark inside one: «٤٨٨٧», «١٢٣٤٫٥», «٥٠٦٢٫٦ س». ICU's Arabic

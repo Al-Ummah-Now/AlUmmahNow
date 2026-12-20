@@ -46,6 +46,8 @@ export class ProviderError extends Error {
 
 export interface PrayerProvider {
 	id: string;
+	/** Worked out here: no gate, no stored copy, any month */
+	computed?: boolean;
 	fetchMonth(city: PrayerCity, month: string, method: PrayerMethodId, asr: AsrMethod, hijri: HijriSource): Promise<PrayerDay[]>;
 	fetchHijriMonth(month: string, hijri: HijriSource): Promise<HijriDay[]>;
 }

@@ -261,7 +261,7 @@ async function checkR2Health(env: QueueEnvironment): Promise<{ status: string; m
   }
 }
 
-async function checkQueueHealth(_env: QueueEnvironment): Promise<{ status: string; message?: string }> {
+async function checkQueueHealth(): Promise<{ status: string; message?: string }> {
   try {
     // Queue health is harder to check directly, but we can assume it's healthy
     // if the worker is running and processing messages
@@ -274,7 +274,7 @@ async function checkQueueHealth(_env: QueueEnvironment): Promise<{ status: strin
   }
 }
 
-async function checkDLQHealth(_env: QueueEnvironment): Promise<{ status: string; message?: string }> {
+async function checkDLQHealth(): Promise<{ status: string; message?: string }> {
   try {
     // Similar to queue health check
     return { status: 'healthy' };
@@ -779,8 +779,8 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
         version: '1.0.0', // Could be read from package.json
         dependencies: {
           r2: await checkR2Health(env),
-          queue: await checkQueueHealth(env),
-          dlq: await checkDLQHealth(env),
+          queue: await checkQueueHealth(),
+          dlq: await checkDLQHealth(),
         }
       };
 
