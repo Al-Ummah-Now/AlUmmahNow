@@ -114,7 +114,14 @@ test.describe('Studio bulk transcription', () => {
         await sql(`UPDATE caption_jobs SET status = 'cancelled' WHERE video_id = '${ids.second}'`);
         await page.goto(`${target().web}/${locale}/studio/${channelId}/content/videos`);
         const row = (title: string) => page.getByTestId('studio-video-row').filter({ has: page.getByTestId('studio-video-title').filter({ hasText: title }) });
+        // Every button is a full touch target, and selecting doesn't move the list
+        const bar = page.getByTestId('studio-bulk-bar');
+        await expect(bar).toBeVisible();
+        const height = (await bar.boundingBox())!.height;
         for (const title of [TITLES.second[locale], TITLES.captioned[locale]]) await row(title).getByRole('checkbox').check();
+        await expect(page.getByTestId('studio-selected-count')).toBeVisible();
+        expect((await bar.boundingBox())!.height).toBe(height);
+        for (const button of await bar.getByRole('button').all()) expect(await button.boundingBox()).toMatchObject({ width: 44, height: 44 });
         await studioAction(page, 'studio-transcribe');
         await expect(dialog.getByTestId('studio-transcribe-count')).toHaveText(ar ? 'سيُفرَّغ مرئي واحد · لمرئي واحد ترجمة نصية بالفعل' : '1 video will be transcribed · 1 already has captions');
         await page.keyboard.press('Escape');

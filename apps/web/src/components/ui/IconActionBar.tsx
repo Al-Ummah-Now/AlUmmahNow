@@ -11,6 +11,8 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 /** Every icon button of a bar: 44px (the touch target), with 4px between them */
 const SIZE = 44;
 const GAP = 4;
+/** theme/system.css gives buttons in main their own height (36px), so this one must win */
+const BOX = 'size-11 min-h-11!';
 
 export interface IconAction {
   id: string;
@@ -34,7 +36,7 @@ export function IconActionButton({ action }: { action: IconAction }) {
         type="button"
         variant="ghost"
         size="icon"
-        className="size-11 aria-disabled:cursor-not-allowed aria-disabled:text-[var(--fanous-c-button-ghost-disabled-text)] aria-disabled:hover:bg-transparent"
+        className={`${BOX} aria-disabled:cursor-not-allowed aria-disabled:text-[var(--fanous-c-button-ghost-disabled-text)] aria-disabled:hover:bg-transparent`}
         aria-label={label}
         aria-disabled={disabled || undefined}
         aria-busy={busy || undefined}
@@ -94,7 +96,7 @@ export function IconActionBar({ label, moreLabel, actions, children, testId }: P
           <DropdownMenu onOpenChange={(open) => { menuOpen.current = open; }}>
             <Tooltip label={moreLabel}>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={moreLabel} data-testid={testId && `${testId}-more`}>
+                <Button type="button" variant="ghost" size="icon" className={BOX} aria-label={moreLabel} data-testid={testId && `${testId}-more`}>
                   <MoreHorizontal aria-hidden className="size-5" />
                 </Button>
               </DropdownMenuTrigger>
