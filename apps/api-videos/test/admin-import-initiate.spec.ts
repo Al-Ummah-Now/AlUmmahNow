@@ -104,7 +104,7 @@ describe('/internal/admin/import/initiate', () => {
 		const stub = globalThis.fetch;
 		const flagged: any[] = [];
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (String(input).startsWith('https://errors.test')) {
+			if (new URL(String(input)).hostname === 'errors.test') {
 				flagged.push(JSON.parse(String(init?.body)));
 				return new Response('{}', { status: 200 });
 			}
