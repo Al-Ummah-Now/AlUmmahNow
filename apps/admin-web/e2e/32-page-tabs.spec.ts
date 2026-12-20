@@ -14,7 +14,7 @@ import { clippedTables, expectDirection, horizontalOverflow, setPreferences } fr
 test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
 
 const AREAS = [
-  { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
+  { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/playback-failures', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
   { area: '/analytics', nav: 'analytics-tabs', tab: 'analytics-tab-', tabs: ['/analytics', '/analytics/web-vitals', '/analytics/playback'] },
   { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/agents', '/operations/indices'] },
   { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections'] },
@@ -52,7 +52,9 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('delivery-live')).toHaveCount(0);
     await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
 
-    await page.getByTestId('media-tab-hdr').click();
+    // HDR does not fit in the row at 1280 px: it is under More, and sits in the row once it is the current tab
+    await page.getByTestId('media-tabs-more').click();
+    await page.getByTestId('media-tabs-menu-hdr').click();
     await page.waitForURL(/\/media\/hdr$/);
     await expect(page.getByTestId('hdr-check')).toBeVisible();
     await expect(page.getByTestId('media-processing')).toHaveCount(0);

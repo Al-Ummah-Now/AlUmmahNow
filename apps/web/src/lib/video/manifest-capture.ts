@@ -8,14 +8,14 @@
  * "opaque", never a guessed status), the response headers the CDN exposes to CORS
  * (getAllResponseHeaders), the body text. The Referer is not readable: the page sends its origin
  * under our strict-origin-when-cross-origin policy (lib/security/csp.ts), so that origin is recorded.
- * The signed URL is redacted here already (redactSignedUrl); the API does it again.
+ * The signed URL, the headers and the body are scrubbed here already; the API does it again.
  */
-import { PLAYBACK_FAILURE_BODY_MAX, redactSignedUrl } from '@al-ummah/shared-types';
+import { redactSignedUrl, sanitizeResponseHeaders, scrubAnswerBody } from '@al-ummah/shared-types';
 
 export interface PlaybackFailureCaptureInput {
   at: string;
   request: { method: string; url: string; refererOrigin?: string; origin?: string; userAgent?: string; range?: string };
-  response: { status: number | null; statusText?: string; headers: string; body?: string; timingMs?: number; opaque?: boolean };
+  response: { status: number | null; statusText?: string; headers: Record<string, string>; body?: string; timingMs?: number; opaque?: boolean };
 }
 
 /** The parts of a VHS xhr request object read here */
@@ -42,16 +42,16 @@ export function captureOf(request: VhsRequestLike, now: number = Date.now(), env
   const status = typeof request.status === 'number' ? request.status : 0;
   if (status >= 200 && status < 400) return null;
   const started = typeof request.requestTime === 'number' ? request.requestTime : now;
-  let headers = '';
+  let headers: Record<string, string> = {};
   try {
-    headers = request.getAllResponseHeaders?.() ?? '';
+    headers = sanitizeResponseHeaders(request.getAllResponseHeaders?.() ?? '');
   } catch {
-    headers = '';
+    headers = {};
   }
   let body: string | undefined;
   try {
     const text = request.responseType === '' || request.responseType === 'text' || request.responseType === undefined ? request.responseText : undefined;
-    body = typeof text === 'string' && text ? text.slice(0, PLAYBACK_FAILURE_BODY_MAX) : undefined;
+    body = typeof text === 'string' && text ? scrubAnswerBody(text) : undefined;
   } catch {
     body = undefined;
   }

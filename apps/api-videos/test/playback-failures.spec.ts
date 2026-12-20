@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { SqliteD1 } from './search-sqlite-d1';
 import { handlePlaybackFailureMessage, listPlaybackFailures, listPlaybackFailureVideos, playbackReporter, recordPlaybackFailure, splitMessage, PLAYBACK_FAILURES_PER_VIDEO, PLAYBACK_FAILURES_RETENTION_MS, type PlaybackFailureMessage } from '../src/lib/media/playback-failures';
 
-const VIDEO = '0b0622bc-077e-4243-b407-4958483b28a3';
+const VIDEO = '00000000-0000-4000-8000-000000000001';
 const NOW = Date.parse('2026-12-20T12:00:00Z');
 const EXP = Math.floor(NOW / 1000) + 3600;
 const SIGNED = `https://vz-1.b-cdn.net/bcdn_token=SECRETSIG&expires=${EXP}&token_path=%2F${VIDEO}%2F/${VIDEO}/playlist.m3u8`;
@@ -106,7 +106,7 @@ describe('handlePlaybackFailureMessage', () => {
 		assert.equal(ctx.ingested.length, 1);
 		const action = ctx.ingested[0].actions?.[0] ?? ctx.ingested[0].events?.[0];
 		const text = JSON.stringify(ctx.ingested[0]);
-		assert.match(text, /media-playback-failed:0b0622bc/);
+		assert.match(text, /media-playback-failed:00000000/);
 		assert.match(text, /Bunny answered 403 Forbidden/);
 		assert.match(text, /Real viewers: 1 failure \(403 ×1\) · Bots: 2/);
 		assert.ok(!text.includes('SECRETSIG'));
@@ -132,7 +132,7 @@ describe('handlePlaybackFailureMessage', () => {
 	});
 
 	it('lists videos real viewers hit first; bot-only videos are listed too (quiet), with titles and exact totals', async () => {
-		const BOT_ONLY = '1c1733cd-188f-4354-c518-5a6959594c4b';
+		const BOT_ONLY = '00000000-0000-4000-8000-000000000002';
 		const db = ctx.env.SEARCH_DB as unknown as { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
 		await db.prepare(`INSERT INTO content_ownership (kind, id, title) VALUES ('video', ?1, ?2)`).bind(VIDEO, 'Tafsir of Surah Al-Kahf, part 1').run();
 		await report('bot', 403, NOW, undefined, BOT_ONLY);

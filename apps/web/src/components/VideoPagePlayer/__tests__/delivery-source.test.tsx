@@ -144,7 +144,7 @@ describe.each([
     await act(async () => { player.emit('error'); });
     const capture = fetchFallbackPlayback.mock.calls[0]![4];
     expect(capture.response).toMatchObject({ status: 403, statusText: 'Forbidden', body: '<html>403 Forbidden</html>', timingMs: 120 });
-    expect(capture.response.headers).toContain('server: BunnyCDN');
+    expect(capture.response.headers).toMatchObject({ server: expect.stringContaining('BunnyCDN') });
     expect(capture.request.url).toContain('[signed, expires');
     expect(JSON.stringify(capture)).not.toContain('bcdn_token=t');
   });

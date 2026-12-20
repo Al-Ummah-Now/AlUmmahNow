@@ -19,9 +19,17 @@ describe('captureOf', () => {
     expect(c.request).toMatchObject({ method: 'GET', refererOrigin: env.origin, origin: env.origin, userAgent: env.userAgent });
     expect(c.request.url).toBe('https://vz-215a1ffd-a5a.b-cdn.net/[signed, expires 2026-12-20T13:00:00.000Z, valid at request: yes]/v1/playlist.m3u8');
     expect(c.response).toMatchObject({ status: 403, statusText: 'Forbidden', timingMs: 250 });
-    expect(c.response.headers).toContain('server: BunnyCDN-DE1');
+    expect(c.response.headers).toEqual({ 'content-type': 'text/html', server: 'BunnyCDN-DE1' });
     expect(c.response.body).toHaveLength(2048);
     expect(JSON.stringify(c)).not.toContain('SECRETSIG');
+  });
+
+  it('no signed address or viewer IP in the headers or the body leaves the browser', () => {
+    const c = captureOf({
+      uri: SIGNED, requestTime: T0, status: 403, responseType: '', responseText: `Your IP: 203.0.113.9. ${SIGNED}`,
+      getAllResponseHeaders: () => `location: ${SIGNED}\r\nset-cookie: s=1\r\n`,
+    }, T0, env)!;
+    expect(JSON.stringify(c)).not.toMatch(/SECRETSIG|203\.0\.113\.9|set-cookie/);
   });
 
   it('says opaque, with no status, when the browser hid the answer', () => {
@@ -33,7 +41,7 @@ describe('captureOf', () => {
   it('keeps nothing for a success and survives throwing getters', () => {
     expect(captureOf({ uri: SIGNED, status: 200 }, T0, env)).toBeNull();
     const c = captureOf({ uri: SIGNED, status: 404, getAllResponseHeaders: () => { throw new Error('x'); } }, T0, env)!;
-    expect(c.response).toMatchObject({ status: 404, headers: '' });
+    expect(c.response).toMatchObject({ status: 404, headers: {} });
   });
 });
 

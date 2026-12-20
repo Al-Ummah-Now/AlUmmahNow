@@ -14,7 +14,7 @@ import { PlaybackFailuresPanel, currentAttempt, playbackFailuresHref, statusList
 import { createTranslator } from '../src/i18n/translate';
 import { renderStatic } from './support/render';
 
-const VID = '37bcecd3-2449-4c8d-b4f8-f7af7367d95c';
+const VID = '00000000-0000-4000-8000-000000000001';
 const rec = (over: Partial<PlaybackFailureRecord>): PlaybackFailureRecord => ({
   id: 'f1', videoId: VID, client: 'bot', surface: 'bot', receivedAt: '2026-12-20T10:00:01.000Z', at: '2026-12-20T10:00:00.000Z', provider: 'bunny', reason: 'manifest_4xx',
   request: { method: 'GET', url: 'https://vz-x.b-cdn.net/[signed, expires 2026-12-20T16:00:00.000Z, valid at request: yes]/v/playlist.m3u8', refererOrigin: 'https://videos.alummahnow.net', userAgent: 'Mozilla/5.0 Firefox/150.0' },

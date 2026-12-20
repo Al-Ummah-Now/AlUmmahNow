@@ -77,8 +77,10 @@ const UA_MAX = 300;
 /** Response headers never stored: cookies and anything that names the client's address */
 const DROPPED_RESPONSE_HEADERS = new Set(['set-cookie', 'set-cookie2', 'cookie', 'authorization', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'true-client-ip', 'forwarded', 'x-client-ip']);
 /** Query parameters that carry a signature or its expiry */
-const SIGNED_PARAMS = new Set(['token', 'expires', 'exp', 'token_path', 'token_countries', 'token_countries_blocked', 'sig', 'signature', 'x-amz-signature', 'x-amz-credential', 'x-amz-security-token', 'x-amz-date', 'x-amz-expires', 'policy', 'key-pair-id', 'hdnts', 'hmac', 'verify']);
-const EXPIRY_PARAMS = ['expires', 'exp', 'x-amz-expires'];
+const SIGNED_PARAMS = new Set(['expires', 'exp', 'sig', 'policy', 'key', 'key-pair-id', 'md5', 'verify', 'code', 'state']);
+const SIGNED_NAME = /^(?:amp;)?(?:x-amz-|x-goog-|auth|hdne)|token|signature|hmac|secret|password|credential|jwt|access-?key/;
+const isSignedParam = (name: string) => SIGNED_PARAMS.has(name.replace(/^amp;/, '')) || SIGNED_NAME.test(name);
+const EXPIRY_PARAMS = ['expires', 'exp'];
 
 function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
@@ -97,57 +99,109 @@ function signedMarker(expires: number | null, nowMs: number): string {
   return `[signed, expires ${at}, valid at request: ${valid}]`;
 }
 
+/** Our own marker, as written or percent-encoded by a URL parser on the way here */
+const MARKER = /\[signed(?:, expires [0-9TZ:.+-]{1,40}, valid at request: (?:yes|no))?\]/;
+const ENCODED_MARKER = /(?:\[|%5B)signed(?:(?:,|%2C)(?: |%20)expires(?: |%20)[0-9TZ:.+%A-]{1,60}(?:,|%2C)(?: |%20)valid(?: |%20)at(?: |%20)request(?::|%3A)(?: |%20)(?:yes|no))?(?:\]|%5D)/i;
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /**
  * A signed media URL without its signature: Bunny's path token (/bcdn_token=…&expires=…&token_path=…/)
  * and query tokens (?token=…&expires=…, R2 /priv/ tokens, S3/CloudFront style) become one marker that
  * says when it expires and whether it was still valid when the request was made. Anything that is
- * not a URL is dropped. Pure.
+ * not a URL is dropped. A URL that was already redacted (the player does it, then the API, then the
+ * queue consumer) comes out the same. Pure.
  */
 export function redactSignedUrl(raw: unknown, nowMs: number = Date.now()): string {
   if (typeof raw !== 'string' || !raw.trim()) return '';
+  let text = raw.trim();
+  // A marker from an earlier pass is taken out before parsing and put back where it was
+  let marker: string | null = null;
+  let markerInPath = false;
+  const earlier = ENCODED_MARKER.exec(text);
+  if (earlier) {
+    const found = decoded(earlier[0]);
+    marker = MARKER.test(found) ? found : '[signed]';
+    markerInPath = text[earlier.index - 1] === '/';
+    const before = text.slice(0, markerInPath ? earlier.index - 1 : earlier.index).replace(/(?: |%20)+$/, '');
+    text = before + text.slice(earlier.index + earlier[0].length);
+  }
   let url: URL;
   try {
-    url = new URL(raw.trim());
+    url = new URL(text);
   } catch {
     return '[not a URL]';
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return '[not a URL]';
-  url.username = '';
-  url.password = '';
-  let marker: string | null = null;
-  // Bunny path form: /bcdn_token=<t>&expires=<ts>&token_path=<p>/rest
-  const path = url.pathname;
-  const pathToken = /^\/(bcdn_token=[^/]*)(\/.*)?$/.exec(path);
-  let cleanPath = path;
-  if (pathToken) {
-    const exp = /(?:^|&)expires=(\d+)/.exec(pathToken[1]!);
+  // Bunny path form: /bcdn_token=<t>&expires=<ts>&token_path=<p>/rest, in any segment
+  const segments = url.pathname.split('/');
+  const at = segments.findIndex((segment) => decoded(segment).split('&').some((pair) => pair.includes('=') && isSignedParam(pair.slice(0, pair.indexOf('=')).toLowerCase())));
+  if (at >= 0) {
+    const exp = /(?:^|&)expires=(\d{1,15})/.exec(decoded(segments[at]!));
     marker = signedMarker(exp ? Number(exp[1]) : null, nowMs);
-    cleanPath = pathToken[2] ?? '/';
+    markerInPath = true;
+    segments[at] = marker;
+  } else if (marker && markerInPath) {
+    segments.splice(1, 0, marker);
   }
   const kept: string[] = [];
   let expiry: number | null = null;
   let signedQuery = false;
   for (const [name, value] of url.searchParams) {
     const lower = name.toLowerCase();
-    if (SIGNED_PARAMS.has(lower)) {
+    if (isSignedParam(lower)) {
       signedQuery = true;
-      if (EXPIRY_PARAMS.includes(lower) && /^\d+$/.test(value)) expiry = Number(value);
+      if (EXPIRY_PARAMS.includes(lower.replace(/^amp;/, '')) && /^\d{1,15}$/.test(value)) expiry = Number(value);
       continue;
     }
     kept.push(`${encodeURIComponent(name)}=${encodeURIComponent(clip(value, 80))}`);
   }
   if (signedQuery && !marker) marker = signedMarker(expiry, nowMs);
-  const out = `${url.protocol}//${url.host}${marker && pathToken ? `/${marker}` : ''}${cleanPath}${kept.length ? `?${kept.join('&')}` : ''}${marker && !pathToken ? ` ${marker}` : ''}`;
-  return clip(out, URL_MAX);
+  const suffix = marker && !markerInPath ? ` ${marker}` : '';
+  return `${clip(`${url.protocol}//${url.host}${segments.join('/')}${kept.length ? `?${kept.join('&')}` : ''}`, URL_MAX)}${suffix}`;
 }
 
-/** Response headers worth keeping: lower-case names, capped values, cookies and client addresses dropped. Pure. */
+const IPV4 = /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.]*\d)/g;
+const IPV6 = /(?<![\w:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?)(?![\w:])/gi;
+/** XML error answers (S3/R2) that repeat the signature or what was signed */
+const SIGNED_XML = /<([a-z]{0,40}(?:signature|stringtosign|canonicalrequest|accesskeyid|token)[a-z]{0,40})>[^<]*/gi;
+const SIGNED_PAIR = /\b((?:bcdn_|x-amz-|x-goog-|hdn)?[a-z-]{0,30}(?:token|signature|hmac|credential|hdnts|hdnea))=[^\s&"'<>;,]+/gi;
+
+/**
+ * Text a CDN answered (a header value, a body) without signed addresses, signatures or IP addresses:
+ * an error page may repeat the address it was asked for or the address of who asked. Pure.
+ */
+export function scrubAnswerText(text: string): string {
+  return text
+    .replace(/https?:\/\/[^\s"'<>]+/gi, (address) => {
+      const out = redactSignedUrl(address);
+      // An address with nothing to hide stays as the CDN wrote it
+      return MARKER.test(out) ? out.replace(MARKER, '[signed]') : /\/\/[^/]*@/.test(address) ? out : address;
+    })
+    .replace(SIGNED_XML, '<$1>[removed]')
+    .replace(SIGNED_PAIR, '$1=[removed]')
+    .replace(IPV4, '[address]')
+    .replace(IPV6, '[address]');
+}
+
+/** The first 2 KB of an answer's body, scrubbed. Pure. */
+export function scrubAnswerBody(body: string): string {
+  return scrubAnswerText(body.slice(0, PLAYBACK_FAILURE_BODY_MAX)).slice(0, PLAYBACK_FAILURE_BODY_MAX);
+}
+
+/** Response headers worth keeping: lower-case names, capped values, cookies, client addresses and signatures dropped. Pure. */
 export function sanitizeResponseHeaders(input: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   const add = (name: string, value: unknown) => {
     const key = name.trim().toLowerCase();
     if (!key || !/^[a-z0-9-]{1,64}$/.test(key) || DROPPED_RESPONSE_HEADERS.has(key) || Object.keys(out).length >= HEADERS_MAX) return;
-    out[key] = clip(String(value ?? '').replace(/[\r\n]+/g, ' '), HEADER_VALUE_MAX);
+    out[key] = clip(scrubAnswerText(String(value ?? '').slice(0, 2048).replace(/[\r\n]+/g, ' ')), HEADER_VALUE_MAX);
   };
   if (typeof input === 'string') {
     // XMLHttpRequest.getAllResponseHeaders(): "name: value\r\n…"
@@ -204,10 +258,10 @@ export function scrubPlaybackCapture(raw: unknown, nowMs: number = Date.now()): 
     ...(str(req.userAgent, UA_MAX) ? { userAgent: str(req.userAgent, UA_MAX) } : {}),
     ...(typeof req.range === 'string' && /^bytes=\d*-\d*$/.test(req.range) ? { range: req.range } : {}),
   };
-  const body = typeof res.body === 'string' ? res.body.slice(0, PLAYBACK_FAILURE_BODY_MAX) : undefined;
+  const body = typeof res.body === 'string' ? scrubAnswerBody(res.body) : undefined;
   const response: PlaybackFailureResponse = {
     status,
-    ...(str(res.statusText, 80) ? { statusText: str(res.statusText, 80) } : {}),
+    ...(str(res.statusText, 80) ? { statusText: scrubAnswerText(str(res.statusText, 80)!) } : {}),
     headers: sanitizeResponseHeaders(res.headers),
     ...(body ? { body } : {}),
     ...(Number.isFinite(res.timingMs) && res.timingMs >= 0 ? { timingMs: Math.min(Math.round(res.timingMs), 600_000) } : {}),

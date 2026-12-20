@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { playbackClientOf, redactSignedUrl, sanitizeResponseHeaders, scrubPlaybackCapture, splitPlaybackFailures } from '@al-ummah/shared-types';
+import { playbackClientOf, redactSignedUrl, sanitizeResponseHeaders, scrubAnswerText, scrubPlaybackCapture, splitPlaybackFailures } from '@al-ummah/shared-types';
 
 const NOW = Date.parse('2026-12-20T12:00:00Z');
 const FUTURE = Math.floor(NOW / 1000) + 3600;
@@ -27,6 +27,32 @@ describe('redactSignedUrl', () => {
 		assert.equal(redactSignedUrl('javascript:alert(1)', NOW), '[not a URL]');
 		assert.equal(redactSignedUrl(undefined, NOW), '');
 	});
+	it('a redacted address comes out the same the second and third time (player, API, queue consumer)', () => {
+		for (const url of [
+			`https://vz-1.b-cdn.net/bcdn_token=SECRETSIG&expires=${FUTURE}&token_path=%2Fv1%2F/v1/playlist.m3u8`,
+			`https://media.alummahnow.net/priv/v1/master.m3u8?token=SECRETSIG&exp=${FUTURE}&lang=ar`,
+			`https://media.alummahnow.net/priv/v1/master.m3u8?token=SECRETSIG&exp=${FUTURE}`,
+			'https://media.alummahnow.net/priv/v1/master.m3u8?signature=SECRETSIG',
+			'https://media.alummahnow.net/pub/v1/master.m3u8',
+		]) {
+			const once = redactSignedUrl(url, NOW);
+			assert.ok(!once.includes('SECRETSIG'));
+			// Later passes run after the expiry: the first verdict stays
+			assert.equal(redactSignedUrl(once, NOW + 86_400_000), once);
+			// As a client's URL type may re-encode it
+			assert.equal(redactSignedUrl(new URL(once).href, NOW), once);
+			assert.equal(redactSignedUrl(redactSignedUrl(once, NOW), NOW), once);
+		}
+		// A marker does not hide a signature still in the address
+		assert.ok(!redactSignedUrl('https://h.example/[signed]/bcdn_token=SECRETSIG/a.m3u8?token=SECRETSIG', NOW).includes('SECRETSIG'));
+	});
+	it('a token in a later path segment, percent-encoded, or under another name goes too', () => {
+		for (const url of [
+			`https://h.example/x/bcdn_token=SECRETSIG&expires=${FUTURE}/p.m3u8`,
+			`https://h.example/bcdn_token%3DSECRETSIG%26expires%3D${FUTURE}/p.m3u8`,
+			'https://h.example/p.m3u8?hdnea=SECRETSIG', 'https://h.example/p.m3u8?X-Goog-Signature=SECRETSIG', 'https://h.example/p.m3u8?access_token=SECRETSIG',
+		]) assert.ok(!redactSignedUrl(url, NOW).includes('SECRETSIG'), url);
+	});
 });
 
 describe('sanitizeResponseHeaders', () => {
@@ -34,6 +60,20 @@ describe('sanitizeResponseHeaders', () => {
 		const h = sanitizeResponseHeaders('Server: BunnyCDN-IL1-1070\r\nCDN-RequestId: abc\r\nSet-Cookie: s=1\r\nCF-Connecting-IP: 203.0.113.9\r\ncontent-type: text/html\r\n');
 		assert.deepEqual(h, { server: 'BunnyCDN-IL1-1070', 'cdn-requestid': 'abc', 'content-type': 'text/html' });
 		assert.deepEqual(sanitizeResponseHeaders(new Headers({ 'x-forwarded-for': '1.2.3.4', 'cache-control': 'no-store' })), { 'cache-control': 'no-store' });
+	});
+});
+
+describe('scrubAnswerText', () => {
+	it('removes signed addresses, signatures and IP addresses a CDN repeats, and leaves the rest', () => {
+		const out = scrubAnswerText(`Your IP: 203.0.113.9 (2001:db8::7, 2001:db8:0:0:0:0:0:7) asked https://h.example/p?a=1&amp;Signature=SECRETSIG and /p.m3u8?token=SECRETSIG <StringToSign>SECRETSIG</StringToSign>`);
+		assert.doesNotMatch(out, /SECRETSIG|203\.0\.113|2001:db8/);
+		assert.match(out, /<StringToSign>\[removed\]<\/StringToSign>/);
+		for (const same of ['Sun, 20 Dec 2026 12:00:00 GMT', 'BunnyCDN-DE1-1077', 'https://h.example/a?b=1', '1.1 varnish', 'a::before', 'max-age=3600, public', '2.2.2']) assert.equal(scrubAnswerText(same), same);
+	});
+	it('a Location header and a body go through it', () => {
+		const c = scrubPlaybackCapture({ provider: 'r2', reason: 'manifest_4xx', request: { url: 'https://h.example/a.m3u8' }, response: { status: 403, headers: { location: 'https://h.example/a?token=SECRETSIG' }, body: 'IP 203.0.113.9 token=SECRETSIG' } }, NOW)!;
+		assert.deepEqual(c.response.headers, { location: 'https://h.example/a [signed]' });
+		assert.equal(c.response.body, 'IP [address] token=[removed]');
 	});
 });
 

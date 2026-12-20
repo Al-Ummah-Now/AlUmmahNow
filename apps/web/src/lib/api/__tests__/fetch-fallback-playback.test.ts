@@ -17,11 +17,11 @@ const mockCf: { verifiedBotCategory?: string } = {};
 jest.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: async () => ({ cf: mockCf }) }));
 jest.mock('next/headers', () => ({ headers: async () => new Headers({ 'user-agent': 'Mozilla/5.0 (Macintosh) Safari/605.1.15' }) }));
 
-const ID = '37bcecd3-2449-4c8d-b4f8-f7af7367d95c';
+const ID = '00000000-0000-4000-8000-000000000001';
 const capture = {
   at: '2026-12-20T10:00:00.000Z',
   request: { method: 'GET', url: 'https://vz-x.b-cdn.net/[signed, expires 2026-12-20T16:00:00.000Z, valid at request: yes]/v/playlist.m3u8' },
-  response: { status: 403, statusText: 'Forbidden', headers: 'server: BunnyCDN\r\n', body: '403 Forbidden', timingMs: 80 },
+  response: { status: 403, statusText: 'Forbidden', headers: { 'server': 'BunnyCDN' }, body: '403 Forbidden', timingMs: 80 },
 };
 
 describe('fetchFallbackPlayback', () => {
@@ -47,7 +47,7 @@ describe('fetchFallbackPlayback', () => {
   });
 
   it('sends no status for an opaque failure and leaves out an oversized capture', async () => {
-    const opaque = { ...capture, response: { status: null, headers: '', opaque: true } };
+    const opaque = { ...capture, response: { status: null, headers: {}, opaque: true } };
     await fetchFallbackPlayback(ID, 'cors', true, ['bunny'], opaque);
     expect((apiRequestServer as jest.Mock).mock.calls[0][0].body).toEqual({ exclude: 'bunny', reason: 'cors', capture: opaque });
     const huge = { ...capture, response: { ...capture.response, body: 'x'.repeat(13_000) } };
