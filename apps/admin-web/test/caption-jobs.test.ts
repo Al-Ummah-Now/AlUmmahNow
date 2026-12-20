@@ -141,7 +141,11 @@ describe('Captions jobs view', () => {
     assert.equal(status('f'), en.captionJobs.statuses.failed);
     assert.equal(r.q('caption-job-error', r.row('f'))!.textContent, en.imports.captionErrors.translation_failed);
     assert.equal(status('c'), en.captionJobs.statuses.cancelled);
-    assert.equal(r.q('caption-job-cost', r.row('r'))!.textContent, '$0.0123');
+    // The cost to the cent, as every amount in the captions area; the exact amount is its tooltip
+    const cost = r.q('caption-job-cost', r.row('r'))!;
+    assert.equal(cost.querySelector('[data-exact]')!.textContent, '$0.01');
+    assert.equal(cost.querySelector('[data-exact]')!.getAttribute('data-exact'), '0.0123');
+    assert.match(cost.querySelector('[data-testid="tip-pop"]')!.textContent!, /\$0\.0123/);
     assert.equal(r.q('caption-job-video', r.row('f'))!.getAttribute('href'), '/videos/vid_f');
     assert.match(r.q('caption-jobs-spent')!.textContent!, /\$3\.41 of \$3\.33/);
     assert.match(r.q('caption-jobs-waiting')!.textContent!, /732/);

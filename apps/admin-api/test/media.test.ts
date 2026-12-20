@@ -75,6 +75,50 @@ describe('/api/media', () => {
     assert.equal(calls[2].path, '/internal/media/summary?days=30');
   });
 
+  it('playback failures of one video are forwarded; moderators and bad ids never reach api-videos', async () => {
+    const result = { split: { viewer: { total: 1, byStatus: { '403': 1 } }, bot: { total: 2, byStatus: {} }, unknown: { total: 0, byStatus: {} } }, items: [] };
+    const { req, calls } = setup(['Admin'], () => ok(result));
+    const res = await req(`/api/media/playback-failures/${ID}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as any).result, result);
+    assert.equal(calls[0].path, `/internal/media/playback/failures/${ID}`);
+    assert.equal((await req('/api/media/playback-failures/bad%2F..%2Fx')).status, 400);
+    assert.equal(calls.length, 1);
+    const mod = setup(['moderator']);
+    assert.equal((await mod.req(`/api/media/playback-failures/${ID}`)).status, 403);
+    assert.equal(mod.calls.length, 0);
+  });
+
+  it('the playback failures list forwards who, refuses other values and keeps the items', async () => {
+    const items = [{ videoId: ID, title: 'Tafsir', split: {}, lastAt: '2026-12-20T10:00:00.000Z' }];
+    const { req, calls } = setup(['Admin'], () => ok({ items, counts: { videos: 1, viewerAny: 0, botOnly: 1 }, at: '2026-12-20T12:00:00.000Z' }));
+    const res = await req('/api/media/playback-failures?who=bot-only');
+    assert.equal(res.status, 200);
+    assert.deepEqual(((await res.json()) as any).result.items, items);
+    assert.equal(calls[0].path, '/internal/media/playback/failures?who=bot-only');
+    assert.equal((await req('/api/media/playback-failures?who=everyone')).status, 400);
+    assert.equal(calls.length, 1);
+  });
+
+  it('playback failures: a video under a takedown is listed, counted and opened for super admins only', async () => {
+    const taken = 'aaaaaaaa-1111-2222-3333-444444444444';
+    const items = [
+      { videoId: ID, title: 'Lesson', split: { viewer: { total: 1 } }, lastAt: 'x' },
+      { videoId: taken, title: 'Held', split: { viewer: { total: 0 } }, lastAt: 'x' },
+    ];
+    for (const [roles, ids, counts, detail] of [
+      [['admin'], [ID], { videos: 1, viewerAny: 1, botOnly: 0 }, 404],
+      [['super_admin'], [ID, taken], { videos: 2, viewerAny: 1, botOnly: 1 }, 200],
+    ] as const) {
+      const s = setup([...roles], () => ok({ items, counts: { videos: 2, viewerAny: 1, botOnly: 1 }, split: {}, at: 'x' }));
+      await s.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', ?)").bind(taken).run();
+      const list = (await (await s.req('/api/media/playback-failures')).json()) as any;
+      assert.deepEqual(list.result.items.map((i: { videoId: string }) => i.videoId), ids, roles[0]);
+      assert.deepEqual(list.result.counts, counts, `${roles[0]} counts`);
+      assert.equal((await s.req(`/api/media/playback-failures/${taken}`)).status, detail, `${roles[0]} detail`);
+    }
+  });
+
   it('summary passes the live figures through, and asks for them alone with only=live', async () => {
     const live = { transcoding: 1, queued: 3, maxTranscodes: 2, oldestQueuedAt: '2026-11-11T11:45:00.000Z', oldestQueuedSeconds: 900, at: '2026-11-11T12:00:00.000Z' };
     const { req, calls } = setup(['Admin'], (path) => (path.endsWith('/summary') ? ok({ days: 30, jobs: null, qoe: [], costs: [], live }) : ok({})));

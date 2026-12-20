@@ -365,7 +365,7 @@ describe('search index drift, index repairs and maintenance', () => {
     for (const m of [en, ar]) {
       assert.match(m.errorsPage.searchIndexHint, /\{when\}/);
       assert.match(m.errorsPage.repairsCounts, /\{pending\}.*\{failed\}/);
-      assert.match(m.errorsPage.maintenanceProgress, /\{scanned\}.*\{pages\}|\{pages\}.*\{scanned\}/);
+      assert.match(m.errorsPage.maintenanceProgress, /\{scanned[,}].*\{pages[,}]|\{pages[,}].*\{scanned[,}]/);
     }
   });
 });

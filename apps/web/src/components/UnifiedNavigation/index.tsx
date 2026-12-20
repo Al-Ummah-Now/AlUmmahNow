@@ -43,7 +43,7 @@ import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { ACCOUNT_MENU_EVENT, type AccountMenuRequest } from '@/lib/navigation/account-menu-events';
 import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { getAuthProfileUrl, getAuthUrl, getCmsUrl, getWwwUrl } from '@/lib/runtime-config';
-import { appLinks, type AppLinkId, formatNumber } from '@al-ummah/shared-types';
+import { appLinks, type AppLinkId, fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import { cmsLinks, isScholar } from '@/lib/scholars/sites';
 import { buildChannelMenu } from '@/lib/channels/menu';
 import { useChannelInviteCount } from '@/lib/channels/invites-count';
@@ -626,7 +626,7 @@ export function UnifiedNavigation() {
                 {/* Create Channel - Only for Active Account, and only with a creator tier that allows another channel */}
                 {channelLimit !== null ? (
                   <p data-testid="nav-channel-limit" className="aun-menu-note" role="note">
-                    {t.creator.channelLimit.replace('{max}', formatNumber(lang, channelLimit))}
+                    {fillTemplate(lang, t.creator.channelLimit, { max: channelLimit })}
                   </p>
                 ) : !canCreateChannel ? null : !isCreatingChannel ? (
                   <button

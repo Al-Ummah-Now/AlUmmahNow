@@ -1,6 +1,6 @@
 'use client';
 
-import { formatNumber } from '@al-ummah/shared-types';
+import { formatCountNoun, formatNumber } from '@al-ummah/shared-types';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -156,13 +156,13 @@ export function PollPostForm({ data, onChange, locale, error }: PollPostFormProp
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="1">
-                {isRTL ? 'يوم واحد' : '1 day'}
+                {formatCountNoun(isRTL ? 'ar' : 'en', 1, 'day')}
               </SelectItem>
               <SelectItem value="3">
-                {isRTL ? `${formatNumber('ar', 3)} أيام` : '3 days'}
+                {formatCountNoun(isRTL ? 'ar' : 'en', 3, 'day')}
               </SelectItem>
               <SelectItem value="7">
-                {isRTL ? `${formatNumber('ar', 7)} أيام` : '7 days'}
+                {formatCountNoun(isRTL ? 'ar' : 'en', 7, 'day')}
               </SelectItem>
             </SelectContent>
           </Select>

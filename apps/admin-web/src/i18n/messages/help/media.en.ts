@@ -85,6 +85,16 @@ const media = {
       tip: 'Why an R2 transcode is waiting or failing: each job, the containers, the queue and the latest log lines.',
       body: 'Updates while the page is open. The figures show how many containers are in use, their health and the queue. Each job shows its state, attempts and the last error. From a failure you can retry the job or open the video.',
     },
+    'playback-failure-videos': {
+      label: 'Videos players could not play',
+      tip: 'Every video a player gave up on in the last {#30} days, with how often real viewers and bots hit it and what the CDN answered.',
+      body: 'A player that cannot load a video source reports it, with the request it made and the answer. Each report is classed as a real viewer (signed-in people always are), a bot or crawler, or an unknown client. Videos real viewers hit come first and raise an Errors item; videos only bots hit are listed here and raise nothing. Open a video for every kept attempt, newest {#20} of the last {#30} days.',
+    },
+    'playback-quiet': {
+      label: 'Quiet',
+      tip: 'Only bots and crawlers failed on this video: no Errors item was raised.',
+      body: 'Crawlers and link-preview bots often fail on signed video addresses that real viewers play fine. Their failures are kept so you can read them, but they never flag the video.',
+    },
     'hdr-check': {
       label: 'Videos with HDR colors',
       tip: 'Finds videos whose colors can look washed out or blown out, and re-encodes the ones you choose.',

@@ -65,7 +65,7 @@ describe('copy', () => {
       const e = md(en)[k];
       const a = md(ar)[k];
       assert.ok(e && a, k);
-      const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+      const holes = (s: string) => [...s.matchAll(/\{(\w+)(?:\}|, plural,)/g)].map((m) => m[1]).sort();
       assert.deepEqual(holes(a), holes(e), k);
     }
     const mp = (m: unknown) => (m as { mediaProviders: Record<string, string> }).mediaProviders;

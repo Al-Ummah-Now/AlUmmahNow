@@ -4,7 +4,7 @@
  * message (shared-types api-error.ts); confirmations shared with the CLI live in agent-copy.ts.
  * Arabic numbers are written with ٠–٩, «مرئي / مرئيات» for video.
  */
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 import type { Lang } from './tools/types';
 
 export const SERVER_COPY = Object.freeze({
@@ -21,8 +21,8 @@ export const SERVER_COPY = Object.freeze({
 	},
 	no_channel: { en: 'You don’t have a channel to act as yet.', ar: 'ليست لديك قناة تعمل باسمها بعد.' },
 	confirm_needed: {
-		en: '{message} To go ahead, call this tool again with the same arguments and confirm_token {token} within {minutes} minutes.',
-		ar: '{message} للمتابعة، استدعِ هذه الأداة مرة أخرى بالمعطيات نفسها مع confirm_token {token} خلال {minutes} دقائق.',
+		en: '{message} To go ahead, call this tool again with the same arguments and confirm_token {token} within {minutes, plural, one {# minute} other {# minutes}}.',
+		ar: '{message} للمتابعة، استدعِ هذه الأداة مرة أخرى بالمعطيات نفسها مع confirm_token {token} خلال {minutes, plural, one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.',
 	},
 	confirm_unavailable: {
 		en: 'This action needs your confirmation, which this connection can’t ask for right now. Try again in a few minutes.',
@@ -90,8 +90,12 @@ export const SERVER_COPY = Object.freeze({
 
 export type ServerCopyKey = keyof typeof SERVER_COPY;
 
+/** Fills `{name}` placeholders, and plural selects so a count agrees with its noun («خلال ٥ دقائق»). */
 export function copy(key: ServerCopyKey, lang: Lang, values: Record<string, string | number> = {}): string {
-	return SERVER_COPY[key][lang].replace(/\{([a-zA-Z]+)\}/g, (whole, name: string) => {
+	const plurals = SERVER_COPY[key][lang].replace(/\{([a-zA-Z]+),\s*plural,(?:[^{}]|\{[^{}]*\})*\}/g, (whole, name: string) =>
+		values[name] === undefined ? whole : fillTemplate(lang, whole, { [name]: values[name] }),
+	);
+	return plurals.replace(/\{([a-zA-Z]+)\}/g, (whole, name: string) => {
 		const value = values[name];
 		if (value === undefined) return whole;
 		return typeof value === 'number' ? formatNumber(lang, value, { useGrouping: false }) : value;

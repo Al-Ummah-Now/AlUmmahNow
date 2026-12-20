@@ -14,6 +14,8 @@ import { logger } from '@/lib/logger';
 import { videoFailuresById } from '@/lib/api/failures';
 import { causedByFile, failureIds } from '@/lib/video-failure';
 import { FailureWhy } from '@/components/content/failure';
+import { PLAYBACK_FAILURE_ITEM_PREFIX, PlaybackFailuresPanel } from '@/components/media/PlaybackFailures';
+import { playbackFailuresById } from '@/lib/api/playback-failures';
 import { ErrorStatusChip, HourlyChart, TestChip, appName, environmentName, errorTitle, errorType, languageName, platformName } from '../ui';
 import { countryName, sourceLabel } from '../origin';
 import { groupActionsFor, itemActionsFor, itemHref } from '../permissions';
@@ -83,6 +85,9 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
   const groupActions = groupActionsFor(role, group, viewerId);
   // Videos that failed: the same reason and what to do as on every other page
   const failures = canManageMedia(role) ? await videoFailuresById(failureIds(actions.map((a) => ({ id: a.item_id ?? '', failed: a.item_type === 'video' && a.source === 'processing' && !!a.item_id && a.status === 'open' })))) : {};
+  // Playback failures: who saw them and what the CDN answered (request and response)
+  const isPlaybackItem = (a: { item_key: string; item_id: string | null }) => a.item_key.startsWith(PLAYBACK_FAILURE_ITEM_PREFIX) && !!a.item_id;
+  const playback = canManageMedia(role) ? await playbackFailuresById(actions.filter(isPlaybackItem).map((a) => a.item_id!)) : {};
   const latest = events[0];
   const stack = latest?.symbolicated_stack || latest?.stack || null;
   const start = pageStart(locale);
@@ -233,6 +238,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
                     </div>
                     <ErrorStatusChip status={item.status} label={translateDynamic(t, 'itemStatus', item.status)} testId="error-item-status" help="errors.item-status" />
                   </div>
+                  {isPlaybackItem(item) && item.item_id! in playback && <PlaybackFailuresPanel videoId={item.item_id!} view={playback[item.item_id!] ?? null} t={t} locale={locale} />}
                   <dl className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
                     <Fact align={start} label={t('errorsPage.itemSource')} value={translateDynamic(t, 'itemSource', item.source)} />
                     <Fact align={start} label={t('errorsPage.itemAttempts')} value={formatNumber(item.attempts, locale)} />
