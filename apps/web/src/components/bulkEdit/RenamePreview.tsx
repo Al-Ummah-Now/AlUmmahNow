@@ -31,13 +31,15 @@ import {
   highestNumber,
   missingOrderValues,
   orderReducer,
-  renameSummary,
+  removeFileExtension,
+  renameSubjectSummary,
   sortIds,
   VIDEO_TITLE_MAX,
   type OrderKey,
   type RenameRow,
   type RenameSubject,
   type TitleLanguage,
+  formatCountNoun,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { numberedPatterns, type RenameState } from '@/lib/bulk-edit/form';
@@ -60,14 +62,68 @@ interface RenamePreviewProps {
 
 const dirOf = (lang: TitleLanguage) => (lang === 'ar' ? 'rtl' : 'ltr');
 
+/**
+ * Isolates trailing Latin file extensions (e.g. ".mkv", ".mp4.mp4", ".xyz")
+ * inside Arabic RTL lines so the dot stays on the left of the extension
+ * instead of flipping to the right under the Unicode bidi algorithm.
+ */
+function renderPreviewTitle(text: string, language: TitleLanguage): React.ReactNode {
+  if (language !== 'ar') return <bdi>{text}</bdi>;
+  const stripped = removeFileExtension(text);
+  if (stripped !== text) {
+    const tail = text.slice(stripped.length);
+    const extStart = tail.search(/\S/);
+    const extEnd = tail.trimEnd().length;
+    return (
+      <bdi>
+        {stripped}
+        {tail.slice(0, extStart)}
+        <bdi dir="ltr">{tail.slice(extStart, extEnd)}</bdi>
+        {tail.slice(extEnd)}
+      </bdi>
+    );
+  }
+  const trimmedEnd = text.trimEnd();
+  const dot = trimmedEnd.lastIndexOf('.');
+  if (dot > 0) {
+    const ext = trimmedEnd.slice(dot + 1);
+    if (/^[A-Za-z0-9]+$/.test(ext) && /[A-Za-z]/.test(ext)) {
+      return (
+        <bdi>
+          {trimmedEnd.slice(0, dot)}
+          <bdi dir="ltr">{trimmedEnd.slice(dot)}</bdi>
+          {text.slice(trimmedEnd.length)}
+        </bdi>
+      );
+    }
+  }
+  return <bdi>{text}</bdi>;
+}
+
 export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKeys, loadExistingTitles, testId = 'rename-preview' }: RenamePreviewProps) {
   const { t, lang, isRTL } = useLanguage();
   const r = t.bulkEdit.rename;
   const [showAll, setShowAll] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const [found, setFound] = useState<{ state: 'idle' | 'loading' | 'done'; n: number | null }>({ state: 'idle', n: null });
-  const summary = useMemo(() => renameSummary(rows), [rows]);
-  const fmt = (n: number) => formatNumber(lang === 'ar' ? 'ar' : 'en-US', n);
+  const summary = useMemo(() => renameSubjectSummary(rows), [rows]);
+  const locale = lang === 'ar' ? 'ar' : 'en-US';
+  const fmt = (n: number) => formatNumber(locale, n);
+  const summaryText = useMemo(() => {
+    const primary = summary.videos === 0
+      ? r.summaryNone
+      : summary.titles > summary.videos
+        ? r.summaryWillChangeTitles
+            .replace('{videos}', formatCountNoun(locale, summary.videos, 'video'))
+            .replace('{titles}', formatCountNoun(locale, summary.titles, 'title'))
+        : r.summaryWillChange.replace('{videos}', formatCountNoun(locale, summary.videos, 'video'));
+    const parts = [primary];
+    if (summary.skipped > 0) parts.push(r.summarySkipped.replace('{count}', formatNumber(locale, summary.skipped)));
+    if (summary.blocked > 0) parts.push(r.summaryBlocked.replace('{count}', formatNumber(locale, summary.blocked)));
+    if (summary.duplicates > 0) parts.push(r.summaryDuplicates.replace('{count}', formatNumber(locale, summary.duplicates)));
+    if (summary.unchangedVideos > 0) parts.push(r.summaryUnchanged.replace('{count}', formatNumber(locale, summary.unchangedVideos)));
+    return parts.join(lang === 'ar' ? '، و' : ', ');
+  }, [summary, locale, lang, r]);
   const Arrow = isRTL ? ArrowLeft : ArrowRight;
   const sortLanguage: TitleLanguage = rename.languages[0] ?? (lang === 'ar' ? 'ar' : 'en');
 
@@ -199,13 +255,8 @@ export function RenamePreview({ rows, subjects, rename, onRenameChange, orderKey
       <p className="mt-1 text-xs text-[var(--fanous-color-text-secondary)]" id={`${testId}-hint`}>{r.orderHint}</p>
 
       <p className="mt-2 text-xs text-[var(--fanous-color-text-secondary)]" role="status" aria-live="polite" data-testid={`${testId}-summary`}
-        data-applies={summary.applies} data-blocked={summary.blocked} data-duplicates={summary.duplicates} data-skipped={summary.skipped}>
-        {r.summary
-          .replace('{applies}', fmt(summary.applies))
-          .replace('{skipped}', fmt(summary.skipped))
-          .replace('{blocked}', fmt(summary.blocked))
-          .replace('{duplicates}', fmt(summary.duplicates))
-          .replace('{unchanged}', fmt(summary.unchanged))}
+        data-videos={summary.videos} data-applies={summary.titles} data-blocked={summary.blocked} data-duplicates={summary.duplicates} data-skipped={summary.skipped} data-unchanged={summary.unchangedVideos}>
+        {summaryText}
       </p>
       <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true" data-testid={`${testId}-moved`}>{announcement}</p>
 
@@ -307,14 +358,14 @@ function SortableRow({ id, index, total, rows, title, testId, fmt, Arrow, proble
         data-testid={`${testId}-include`}
       />
       {/* English and Arabic side by side (stacked on phones) */}
-      <div className={`min-w-0 grid gap-2 ${rows.length > 1 ? 'md:grid-cols-2' : ''}`}>
+      <div className={`min-w-0 grid gap-x-4 gap-y-2 ${rows.length > 1 ? 'md:grid-cols-2' : ''}`}>
         {rows.map((row) => {
           const blocked = row.problems.some((p) => p !== 'duplicate');
           return (
             <div key={row.language} className="grid grid-cols-1 gap-x-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" data-testid={`${testId}-cell`} data-language={row.language} data-problems={row.problems.join(' ')} data-skipped={row.skipped ?? ''}>
               <span className="text-xs text-[var(--fanous-color-text-secondary)] lg:col-span-3">{row.language === 'ar' ? r.langAr : r.langEn}</span>
               <span className="break-words text-sm text-[var(--fanous-color-text-secondary)]" dir={dirOf(row.language)} lang={row.language}>
-                <bdi>{row.before || r.emptyValue}</bdi>
+                {row.before ? renderPreviewTitle(row.before, row.language) : <bdi>{r.emptyValue}</bdi>}
               </span>
               <Arrow className="hidden h-4 w-4 self-center text-[var(--fanous-color-text-muted)] lg:block" aria-hidden="true" />
               <span
@@ -324,7 +375,10 @@ function SortableRow({ id, index, total, rows, title, testId, fmt, Arrow, proble
                 data-testid={`${testId}-after`}
                 data-language={row.language}
               >
-                <bdi>{row.excluded ? row.before || r.emptyValue : row.after || r.emptyValue}</bdi>
+                {(() => {
+                  const shownText = row.excluded ? row.before : row.after;
+                  return shownText ? renderPreviewTitle(shownText, row.language) : <bdi>{r.emptyValue}</bdi>;
+                })()}
               </span>
               <span className="flex flex-wrap gap-1 lg:col-span-3">
                 {row.excluded && <Badge>{r.excluded}</Badge>}
