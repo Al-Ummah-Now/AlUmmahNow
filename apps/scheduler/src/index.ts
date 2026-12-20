@@ -11,11 +11,12 @@ import { emitPublishJob } from './job-events';
 import { isTransientStorageError } from './lib/storage-retry';
 import { clearStorageOutage, recordStorageOutage } from './storage-outage';
 import { withLogging } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 
 // Export the Durable Object class for Cloudflare Workers runtime
 export { SchedulerLock } from './durable-objects/SchedulerLock';
 
-export default withLogging({
+export default withTenancy(withLogging({
   /**
    * Scheduled cron trigger - every minute on production, every 5 minutes on QA and
    * stage (overdue entries always publish, so a slower tick only adds lateness). A tick with nothing due logs
@@ -78,7 +79,7 @@ export default withLogging({
 
   /** Internal API (service binding from admin-api): POST /failed/retry */
   fetch: withErrorReporting<Env, ExecutionContext>('scheduler', (request, env, ctx) => handleSchedulerRequest(request, env, ctx)),
-});
+}));
 
 /**
  * Process a batch of scheduled videos

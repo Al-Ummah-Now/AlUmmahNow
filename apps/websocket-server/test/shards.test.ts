@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { __setJwksForTests } from '../src/auth.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
 import { socketShardName } from '../src/shards.ts';
-import app from '../src/index.ts';
+import { app } from '../src/index.ts';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
 import { FakeCtx, FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 

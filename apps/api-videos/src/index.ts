@@ -83,6 +83,8 @@ import { loggingMiddleware } from "./middleware/logging";
 import { videoListInvalidation } from './lib/videoListCache';
 import { viewerBlockFilter } from './lib/viewer-block-filter';
 import { withLogging } from "@al-ummah/logger";
+import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
+import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { errorHandler } from "./middleware/error-handler";
 import { pruneRateLimits, rateLimitMiddleware } from "./middleware/rate-limit";
 import { pruneTelemetryDedupe } from "./endpoints/analytics/telemetryBatches";
@@ -351,6 +353,8 @@ app.use('/api/live-streams/:id/chat', edgeRateLimit('LIVE_CHAT_LIMITER', 'videos
 app.use('/api/live-streams/:id/chat', requireHuman('videos.live_chat', 'first'));
 // Anonymous prayer-time and Hijri reads (wiki Epic 21 §3): per-IP limit in front of the edge cache
 app.use('/api/prayer-times', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_times', ['GET']));
+app.use('/api/prayer-cities', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
+app.use('/api/prayer-cities/lookup', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/hijri', edgeRateLimit('PRAYER_LIMITER', 'videos.hijri', ['GET']));
 app.use('/api/moderation/reports', requireHuman('videos.report', 'signed_out'));
 // Tier requests on /upgrade: Turnstile on every request (wiki AUN-TIER-REQUESTS)
@@ -818,7 +822,8 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, and 10 minutes after a run that left a GitHub repo
 		// unread for a reason that passes (lib/app-updates/run.ts). Here, not in the hourly invocation: the subscription
 		// import there may spend 900 of its 1000 subrequests. One KV read when not due.
-		ctx.waitUntil(
+		// Releases are one for all tenants: indexed once
+		if (tenantIdOf(rawEnv) === DEFAULT_TENANT_ID) ctx.waitUntil(
 			runReleaseIndexIfDue(rawEnv as never, ctx)
 				.then((r) => {
 					if (!r) return;
@@ -1371,7 +1376,7 @@ registerLiveStreamHooks();
  * HLS segment ingest and delivery, answered before the API stack so a
  * segment costs one Worker request and no per-request log line.
  */
-export default {
+export default withTenancy({
 	...loggedWorker,
 	async fetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 		// Nothing on the API or live hosts is for search engines (lib/crawlers.ts)
@@ -1379,7 +1384,7 @@ export default {
 		const response = robotsTxtResponse(request) ?? withNoIndex(await routeFetch(request, env, ctx));
 		return withReleaseCheck(request, env, response);
 	},
-};
+});
 
 async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionContext): Promise<Response> {
 	env = withDiscoveryVisibilityWrites(env);

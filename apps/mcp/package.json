@@ -16,6 +16,7 @@
     "@al-ummah/api-client": "workspace:*",
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
+    "@al-ummah/tenancy": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

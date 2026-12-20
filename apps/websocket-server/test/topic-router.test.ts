@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { __setJwksForTests } from '../src/auth.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
 import { SHARD_HEADER, socketShardName, topicName, topicRoutingReady } from '../src/shards.ts';
-import app from '../src/index.ts';
+import { app } from '../src/index.ts';
 import { adminLiveItem } from '@al-ummah/shared-types';
 import { ISSUER, WEB_CLIENT, makeSigner, type Signer } from './helpers.ts';
 import { FakeNamespace, FakeSocket, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';

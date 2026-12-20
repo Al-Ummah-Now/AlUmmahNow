@@ -2,36 +2,77 @@
  * Builds the server's prayer city catalogue (wiki Epic 21 §3, E21-D3) from GeoNames
  * `cities15000.txt` (CC BY 4.0, https://download.geonames.org/export/dump/cities15000.zip).
  *
- *   node --experimental-strip-types scripts/build-prayer-cities.ts <path/to/cities15000.txt>
+ *   node --experimental-strip-types scripts/build-prayer-cities.ts <cities15000.txt> <alternateNamesV2.txt> <admin1CodesASCII.txt>
  *
- * Writes src/lib/prayer/cities.data.ts: one line per city, "id\tlat\tlon\tcountry\ttimeZone\tname",
- * coordinates rounded to 4 decimals (about 11 m). Only public city coordinates; never a user's.
+ * (alternateNamesV2.zip from the same folder; a file with only its Arabic rows works too.) Writes
+ * src/lib/prayer/cities.data.ts: one line per city, most people first so a search can stop at its
+ * first matches, "id\tlat\tlon\tcountry\ttimeZone\tname\tArabic name (or empty)", coordinates rounded
+ * to 4 decimals (about 11 m). A city whose name another in the same country shares also has its region's
+ * name and Arabic name, to tell them apart. Only public city coordinates; never a user's.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 
-const source = process.argv[2];
-if (!source) {
-	process.stderr.write('usage: build-prayer-cities.ts <cities15000.txt>\n');
+const [source, names, regionNames] = process.argv.slice(2);
+if (!source || !names || !regionNames) {
+	process.stderr.write('usage: build-prayer-cities.ts <cities15000.txt> <alternateNamesV2.txt> <admin1CodesASCII.txt>\n');
 	process.exit(2);
 }
 
-const rows: string[] = [];
+const clean = (name: string) => name.replace(/[\t\n\\`$]/g, ' ').trim();
+
+// 0 "country.region", 2 asciiname, 3 id
+const regions = new Map<string, { name: string; id: string }>();
+for (const line of readFileSync(regionNames, 'utf8').split('\n')) {
+	const f = line.split('\t');
+	if (f[3]) regions.set(f[0], { name: clean(f[2]), id: f[3].trim() });
+}
+const regionIds = new Set([...regions.values()].map((r) => r.id));
+
+const cities = new Map<string, { row: string; people: number; country: string; name: string; region: string }>();
 for (const line of readFileSync(source, 'utf8').split('\n')) {
 	if (!line) continue;
 	const f = line.split('\t');
-	// 0 id, 2 asciiname, 4 lat, 5 lon, 8 country, 17 time zone
-	const [id, ascii, lat, lon, cc, tz] = [f[0], f[2], Number(f[4]), Number(f[5]), f[8], f[17]];
+	// 0 id, 2 asciiname, 4 lat, 5 lon, 8 country, 10 region, 14 population, 17 time zone
+	const [id, ascii, lat, lon, cc, people, tz] = [f[0], f[2], Number(f[4]), Number(f[5]), f[8], Number(f[14]), f[17]];
 	if (!/^[1-9][0-9]*$/.test(id) || !Number.isFinite(lat) || !Number.isFinite(lon) || !/^[A-Z]{2}$/.test(cc) || !tz) continue;
-	const name = ascii.replace(/[\t\n\\`$]/g, ' ').trim();
-	rows.push(`${id}\t${lat.toFixed(4)}\t${lon.toFixed(4)}\t${cc}\t${tz}\t${name}`);
+	cities.set(id, { row: `${id}\t${lat.toFixed(4)}\t${lon.toFixed(4)}\t${cc}\t${tz}\t${clean(ascii)}`, people: people || 0, country: cc, name: clean(ascii), region: `${cc}.${f[10]}` });
 }
-rows.sort((a, b) => Number(a.split('\t')[0]) - Number(b.split('\t')[0]));
-const out = join(import.meta.dirname, '..', 'src', 'lib', 'prayer', 'cities.data.ts');
+
+/** Where GeoNames lists several Arabic names and marks none, or marks a short one */
+const ARABIC: Record<string, string> = { '109223': 'المدينة المنورة' };
+
+// 1 city id, 2 language, 3 name, 4 preferred, 5 short, 6 colloquial, 7 historic
+const arabic = new Map<string, { name: string; rank: number }>();
+for await (const line of createInterface({ input: createReadStream(names, 'utf8') })) {
+	const f = line.split('\t');
+	if (f[2] !== 'ar' || !(cities.has(f[1]) || regionIds.has(f[1])) || f[6] === '1' || f[7] === '1') continue;
+	const name = clean(f[3].normalize('NFC'));
+	if (!/^[\u0600-\u06FF\s،()-]+$/.test(name)) continue;
+	const rank = f[4] === '1' ? 2 : f[5] === '1' ? 0 : 1;
+	const known = arabic.get(f[1]);
+	if (!known || rank > known.rank) arabic.set(f[1], { name, rank });
+}
+
+const arabicOf = (id: string) => ARABIC[id] ?? arabic.get(id)?.name ?? '';
+const labels = (id: string, city: { country: string; name: string }) => [city.name, arabicOf(id)].filter(Boolean).map((n) => `${city.country}|${n}`);
+const uses = new Map<string, number>();
+for (const [id, city] of cities) for (const label of labels(id, city)) uses.set(label, (uses.get(label) ?? 0) + 1);
+
+const rows = [...cities]
+	.sort(([a, x], [b, y]) => y.people - x.people || Number(a) - Number(b))
+	.map(([id, city]) => {
+		const region = labels(id, city).some((label) => (uses.get(label) ?? 0) > 1) ? regions.get(city.region) : undefined;
+		return `${city.row}\t${arabicOf(id)}${region ? `\t${region.name}\t${arabicOf(region.id)}` : ''}`;
+	});
+const out = join(import.meta.dirname, '../src/lib/prayer/cities.data.ts');
 writeFileSync(
 	out,
-	`// GENERATED by scripts/build-prayer-cities.ts from GeoNames cities15000 (CC BY 4.0, https://www.geonames.org/). Do not edit by hand.\n` +
-		`// ${rows.length} cities: id, latitude, longitude, country, time zone, name.\n` +
-		`export const PRAYER_CITIES_TSV = \`\n${rows.join('\n')}\n\`;\n`,
+	`// GENERATED by scripts/build-prayer-cities.ts from GeoNames cities15000, alternateNamesV2 and admin1CodesASCII (CC BY 4.0, https://www.geonames.org/). Do not edit by hand.
+// ${rows.length} cities, most people first: id, latitude, longitude, country, time zone, name, Arabic name (or empty); for a shared name also region, Arabic region.
+export const PRAYER_CITIES_VERSION = '${new Date().toISOString().slice(0, 10)}';
+export const PRAYER_CITIES_TSV = \`\n${rows.join('\n')}\n\`;
+`,
 );
-process.stdout.write(`${rows.length} cities -> ${out}\n`);
+process.stdout.write(`${rows.length} cities, ${[...cities.keys()].filter(arabicOf).length} with an Arabic name, ${rows.filter((r) => r.split('\t').length > 7).length} with a region -> ${out}\n`);
