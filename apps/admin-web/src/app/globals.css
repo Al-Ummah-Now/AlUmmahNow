@@ -778,22 +778,19 @@ td > .aun-cell,
   overflow: visible;
   vertical-align: baseline;
 }
-/* Its copy button takes no room until the value is hovered or focused, so the sentence reads on
-   ("Started by Amina Yusuf in a bulk run" with no gap); always shown on a touch screen */
+/* Its copy button takes no room, so the sentence reads on ("Started by Amina Yusuf in a bulk run", no gap):
+   out of the flow at its own place after the value (no insets), shown on hover or focus without moving a
+   word (a reflow would move the name from under the pointer). On a touch screen it is always shown, in the flow. */
 .aun-cell-inline > .aun-copy {
-  vertical-align: middle;
-  width: 0;
-  overflow: hidden;
-}
-.aun-cell-inline:hover > .aun-copy,
-.aun-cell-inline:focus-within > .aun-copy {
-  width: 1.5rem;
+  position: absolute;
   margin-inline-start: 0.25rem;
+  background: var(--surface);
 }
 @media (hover: none) {
   .aun-cell-inline > .aun-copy {
-    width: 1.5rem;
-    margin-inline-start: 0.25rem;
+    position: relative;
+    vertical-align: middle;
+    background: none;
   }
 }
 
