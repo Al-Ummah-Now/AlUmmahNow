@@ -6,7 +6,8 @@
  * - a Worker's entry file (wrangler `main`) doesn't export its handlers through `withTenancy`;
  * - a Durable Object that takes an `env` doesn't get its tenant's through `tenantObjectEnv`;
  * - any other file reaches for the plain `env`: `env` from `cloudflare:workers`, or the functions
- *   that make a tenant's env.
+ *   that make a tenant's env;
+ * - a file not listed here asks for the platform's store (`platformStore`).
  *
  * Usage: node --experimental-strip-types scripts/ci/check-tenancy.ts
  */
@@ -22,6 +23,14 @@ export const ENV_MAKERS: Record<string, string> = {
   'apps/websocket-server/src/websocket.ts': 'Durable Object',
   'apps/api-videos/src/endpoints/video/tus/tusProxy.ts': 'Durable Object',
   'apps/media/src/transcoder.ts': "Durable Object; its container's requests arrive with the plain env",
+};
+
+/** Files that may read a platform-wide value out of a tenant's store (PLATFORM_PARTS), with which one. */
+export const PLATFORM_READERS: Record<string, string> = {
+  'apps/admin-api/src/lib/csam.ts': 'csam_settings',
+  'apps/admin-api/src/lib/moderation/retention.ts': 'csam_settings',
+  'apps/admin-api/src/routers/mediaTroubleshoot.router.ts': 'the Cloudflare troubleshooting token',
+  'apps/admin-api/src/lib/tenant-retention.ts': 'how long error records are kept',
 };
 
 /** Set at upload, not in a wrangler file (scripts/release/skew-mapping.ts). */
@@ -96,6 +105,7 @@ export function sourceProblems(file: string, text: string): string[] {
   if (GLOBAL_ENV.test(text)) problems.push(`${file}: imports the plain env from cloudflare:workers; take the env the handler was given`);
   const made = MAKERS.exec(text);
   if (made && !(file in ENV_MAKERS)) problems.push(`${file}: ${made[1]} belongs to entry files; take the env the handler was given`);
+  if (/\bplatformStore\s*\(/.test(text) && !(file in PLATFORM_READERS)) problems.push(`${file}: platformStore reads another tenant's store; add the file to PLATFORM_READERS with what it reads`);
   return problems;
 }
 
@@ -131,6 +141,8 @@ export function checkRepo(root: string): string[] {
   const entries = new Set<string>();
   const objects = new Map<string, string>();
   const bound = new Set<string>(SET_AT_UPLOAD);
+  /** Names the code mentions: a var may be set outside the wrangler files */
+  const read = new Set<string>();
   const note = (binding: Binding) => {
     bound.add(binding.name);
     const problem = bindingProblem(binding);
@@ -154,10 +166,6 @@ export function checkRepo(root: string): string[] {
   for (const worker of SECRETS_MANIFEST) {
     for (const secret of [...(worker.required ?? []), ...(worker.clientIdVars ?? [])]) note({ name: secret.name, kind: 'value', where: `secrets manifest (${worker.app})` });
   }
-  for (const name of [...Object.keys(PLATFORM_BINDINGS), ...Object.values(TENANT_BINDINGS).flat()]) {
-    if (!bound.has(name)) problems.add(`packages/tenancy/src/worker/bindings.ts: ${name} is bound nowhere; remove it`);
-  }
-
   for (const main of entries) {
     const problem = entryProblem(main, readFileSync(join(root, main), 'utf8'));
     if (problem) problems.add(problem);
@@ -175,9 +183,14 @@ export function checkRepo(root: string): string[] {
       if (name === 'tenancy' || !existsSync(dir)) continue;
       for (const path of sources(dir)) {
         const file = relative(root, path);
-        if (!entries.has(file)) sourceProblems(file, readFileSync(path, 'utf8')).forEach((p) => problems.add(p));
+        const text = readFileSync(path, 'utf8');
+        for (const [word] of text.matchAll(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g)) read.add(word);
+        if (!entries.has(file)) sourceProblems(file, text).forEach((p) => problems.add(p));
       }
     }
+  }
+  for (const name of [...Object.keys(PLATFORM_BINDINGS), ...Object.values(TENANT_BINDINGS).flat()]) {
+    if (!bound.has(name) && !read.has(name)) problems.add(`packages/tenancy/src/worker/bindings.ts: ${name} is neither bound nor read anywhere; remove it`);
   }
   return [...problems];
 }

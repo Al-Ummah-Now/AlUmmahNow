@@ -7,7 +7,7 @@
  */
 import { DEFAULT_TENANT_ID, getTenant } from '../registry.ts';
 import type { Tenant, TenantId } from '../types.ts';
-import { bindingKinds, isPlatformBinding, type BindingKind } from './bindings.ts';
+import { bindingKinds, isPlatformBinding, isPlatformKey, PLATFORM_KEYS, PLATFORM_PARTS, type BindingKind } from './bindings.ts';
 import { tenantPrefix } from './keys.ts';
 import { wrapBody, wrapOptions } from './messages.ts';
 
@@ -16,6 +16,9 @@ export const TENANT_HEADER = 'X-AUN-Tenant';
 
 /** Enumerable on the view, so a copy (`{ ...env }`) still knows its tenant. */
 const TENANT = Symbol.for('aun.tenant');
+
+/** Reads the plain binding, for platformStore alone. */
+const PLATFORM = Symbol('aun.platform');
 
 type Env = Record<string | symbol, unknown>;
 type Fn = (...args: never[]) => unknown;
@@ -37,23 +40,45 @@ function override(binding: object, methods: Overrides, name: string, others: 'pa
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- bindings are read by shape: the package has no Workers types */
 
+const refuseWrite = (name: string, key: string): never => {
+  throw new Error(`${name} "${key}" is one for all tenants; only the platform may change it`);
+};
+
+/** Keys in PLATFORM_KEYS lead to the platform's value (unprefixed), to read only. */
 function kvView(kv: any, prefix: string, name: string): object {
-  const keyed = (key: string | string[]) => (Array.isArray(key) ? key.map((k) => prefix + k) : prefix + key);
+  const keyed = (key: string) => (isPlatformKey(name, key) ? key : prefix + key);
+  const own = (key: string) => (isPlatformKey(name, key) ? refuseWrite(name, key) : prefix + key);
   const read = (method: 'get' | 'getWithMetadata') => async (key: string | string[], options?: unknown) => {
-    const found = await (options === undefined ? kv[method](keyed(key)) : kv[method](keyed(key), options));
-    if (!Array.isArray(key)) return found;
-    return new Map([...(found as Map<string, unknown>)].map(([k, v]) => [k.slice(prefix.length), v]));
+    const real = Array.isArray(key) ? key.map(keyed) : keyed(key);
+    const found = await (options === undefined ? kv[method](real) : kv[method](real, options));
+    return Array.isArray(key) ? new Map(key.map((k) => [k, (found as Map<string, unknown>).get(keyed(k))])) : found;
   };
   return override(kv, {
     get: read('get'),
     getWithMetadata: read('getWithMetadata'),
-    put: (key: string, value: unknown, options?: unknown) => (options === undefined ? kv.put(prefix + key, value) : kv.put(prefix + key, value, options)),
-    delete: (key: string) => kv.delete(prefix + key),
+    put: async (key: string, value: unknown, options?: unknown) => (options === undefined ? kv.put(own(key), value) : kv.put(own(key), value, options)),
+    delete: async (key: string) => kv.delete(own(key)),
     list: async (options: { prefix?: string | null } = {}) => {
       const page = await kv.list({ ...options, prefix: prefix + (options.prefix ?? '') });
       return { ...page, keys: page.keys.map((k: { name: string }) => ({ ...k, name: k.name.slice(prefix.length) })) };
     },
   } as Overrides, name, 'refuse');
+}
+
+/** The tenant's own bucket, where keys in PLATFORM_KEYS are read from the platform's. */
+function bucketView(own: any, plain: any, name: string): object {
+  const from = (key: string) => (isPlatformKey(name, key) ? plain : own);
+  const mine = (key: string) => (isPlatformKey(name, key) ? refuseWrite(name, key) : own);
+  return override(own, {
+    get: (key: string, ...rest: unknown[]) => from(key).get(key, ...rest),
+    head: (key: string) => from(key).head(key),
+    put: async (key: string, ...rest: unknown[]) => mine(key).put(key, ...rest),
+    delete: async (keys: string | string[]) => {
+      for (const key of [keys].flat()) mine(key);
+      return own.delete(keys);
+    },
+    createMultipartUpload: async (key: string, ...rest: unknown[]) => mine(key).createMultipartUpload(key, ...rest),
+  } as Overrides, name);
 }
 
 function objectView(namespace: any, prefix: string, name: string): object {
@@ -117,7 +142,7 @@ function kindOf(name: string, binding: unknown): BindingKind | undefined {
 const SUFFIXED = /^(.+?)__([A-Z][A-Z0-9_]*)$/;
 
 function makeView(raw: Env, tenant: Tenant): Env {
-  const view: Env = { [TENANT]: tenant.id };
+  const view: Env = { [TENANT]: tenant.id, [PLATFORM]: (name: string) => raw[name] };
   const bases = new Set<string>();
   for (const name of Object.keys(raw)) {
     const suffixed = SUFFIXED.exec(name);
@@ -141,8 +166,11 @@ function makeView(raw: Env, tenant: Tenant): Env {
         }
         // Its own binding. An unclassified name counts as the tenant's own, so it can't lead to another's data
         const own = `${name}__${tenant.bindingSuffix}`;
-        if (raw[own] === undefined) throw new Error(`Tenant "${tenant.id}" has no binding ${own}`);
-        return raw[own];
+        const mine = raw[own];
+        if (mine === undefined) throw new Error(`Tenant "${tenant.id}" has no binding ${own}`);
+        if (kind !== 'r2' || !PLATFORM_KEYS[name] || !binding) return mine;
+        if (!made.has(name)) made.set(name, bucketView(mine as object, binding, name));
+        return made.get(name);
       },
     });
   }
@@ -151,6 +179,16 @@ function makeView(raw: Env, tenant: Tenant): Env {
 
 /** The tenant an env (the plain one, a view, or a copy of either) belongs to. */
 export const tenantIdOf = (env: unknown): TenantId => ((env as Env | null | undefined)?.[TENANT] as TenantId | undefined) ?? DEFAULT_TENANT_ID;
+
+/**
+ * The plain binding, for the platform-wide values that live in a store of the tenant's (PLATFORM_PARTS names them
+ * all; scripts/ci/check-tenancy.ts names the files that may ask). For Al Ummah Now it is the binding itself.
+ */
+export function platformStore<E, K extends keyof E & string>(env: E, name: K): E[K] {
+  if (!Object.hasOwn(PLATFORM_PARTS, name)) throw new Error(`${name} holds nothing platform-wide (PLATFORM_PARTS)`);
+  const read = (env as Env | null | undefined)?.[PLATFORM] as ((name: string) => E[K]) | undefined;
+  return read ? read(name) : env[name];
+}
 
 const views = new WeakMap<object, Map<TenantId, object>>();
 

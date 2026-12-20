@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { registerTestTenant } from '../src/index.ts';
-import { currentTenantId, installTenantProcessEnv, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
+import { currentTenantId, installTenantProcessEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
 import { testTenant } from './fixture.ts';
 
 const T = 'testbrand';
@@ -121,6 +121,51 @@ describe('tenantEnv', () => {
     await view.VIDEOS.fetch('https://videos.internal/a', { headers: { [TENANT_HEADER]: 'default', 'X-API-Key': 'k' } });
     await view.VIDEOS.fetch(new Request('https://videos.internal/b', { headers: { 'X-API-Key': 'r' } }));
     assert.deepEqual(env.VIDEOS.seen.map((s) => [s.headers.get(TENANT_HEADER), s.headers.get('X-API-Key')]), [[T, 'k'], [T, 'r']]);
+  });
+});
+
+describe('platform-wide values in a tenant\'s store', () => {
+  const bucket = (files: Record<string, string>) => ({
+    files,
+    async get(key: string) { return this.files[key] ?? null; },
+    async head(key: string) { return this.files[key] ? { key } : null; },
+    async put(key: string, value: string) { this.files[key] = value; },
+    async delete(keys: string | string[]) { for (const key of [keys].flat()) delete this.files[key]; },
+    async list() { return Object.keys(this.files); },
+  });
+
+  it('a platform key in KV is read from the one copy, and only the platform changes it', async () => {
+    const env = plainEnv();
+    await env.APP_CONFIG.put('maintenance:write-freeze', 'on');
+    await env.APP_CONFIG.put('versions', 'aun');
+    const kv = tenantEnv(env, T).APP_CONFIG;
+    assert.equal(await kv.get('maintenance:write-freeze'), 'on');
+    assert.equal(await kv.get('versions'), null);
+    assert.deepEqual([...((await kv.get(['maintenance:write-freeze', 'versions'])) as Map<string, unknown>).values()], ['on', null]);
+    await assert.rejects(kv.put('maintenance:write-freeze', 'off'), /only the platform may change it/);
+    await assert.rejects(kv.delete('releases'), /only the platform may change it/);
+    assert.equal(await env.APP_CONFIG.get('maintenance:write-freeze'), 'on');
+  });
+
+  it('a platform key in a bucket too', async () => {
+    const plain = bucket({ 'ops/media-transcode-limit.json': '4', 'credentials/cloudflare-media.json': 'sealed', 'ops/edge-rate-limits.json': 'aun' });
+    const own = bucket({ 'ops/media-transcode-limit.json': 'stray' });
+    const view = tenantEnv({ global_settings: plain, global_settings__TESTBRAND: own }, T).global_settings;
+    assert.equal(await view.get('ops/media-transcode-limit.json'), '4');
+    assert.equal(await view.get('credentials/cloudflare-media.json'), 'sealed');
+    assert.equal(await view.get('ops/edge-rate-limits.json'), null);
+    await assert.rejects(view.put('credentials/cloudflare-media.json', 'x'), /only the platform/);
+    await assert.rejects(view.delete(['mine', 'ops/cost-rates.json']), /only the platform/);
+    await view.put('ops/edge-rate-limits.json', 'brand');
+    assert.equal(own.files['ops/edge-rate-limits.json'], 'brand');
+    assert.equal(plain.files['ops/edge-rate-limits.json'], 'aun');
+  });
+
+  it('platformStore gives the plain binding, for the listed ones only, from a copy too', () => {
+    const env = { ...plainEnv(), REPORTS_DB__TESTBRAND: {}, SOMETHING_NEW__TESTBRAND: '' };
+    assert.equal(platformStore({ ...tenantEnv(env, T) }, 'REPORTS_DB'), env.REPORTS_DB);
+    assert.equal(platformStore(env, 'REPORTS_DB'), env.REPORTS_DB);
+    assert.throws(() => platformStore(tenantEnv(env, T), 'SEARCH_DB'), /holds nothing platform-wide/);
   });
 });
 

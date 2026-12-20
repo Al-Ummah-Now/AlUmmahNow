@@ -20,6 +20,7 @@ import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
 import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { robotsTxtResponse, withNoIndex } from "./lib/crawlers";
 import { logger } from './lib/logger';
+import { loadTenantRetention } from './lib/tenant-retention';
 import { registerAllRouters } from './routers';
 import { publicSiteThemeRoute } from './lib/siteSettings';
 import { mobileAppsEnvironment, readMobileApps } from './lib/mobileApps';
@@ -130,7 +131,7 @@ app.use('*', errorEnvelope);
 // Platform settings → Retention: restore windows and error retention read synchronously below
 // (purgeAfter, cleanups); one R2 read per isolate every 30 s, defaults when it can't be read
 app.use('*', async (c, next) => {
-  await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+  await loadTenantRetention(c.env);
   await next();
 });
 
@@ -444,7 +445,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   // Both only queue the work (lib/jobs-dashboard/queue.ts)
   ctx.waitUntil(scheduleJobReads(env, controller.cron === '17 3 * * *').catch((error) => logger.error('[Jobs] Reads not scheduled', { error: String(error) })));
   // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
-  await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
+  await loadTenantRetention(env, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
     ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
     // Errors page data past the error window, as a purge run admins watch (Platform settings → Retention, lib/retention-purge.ts)
@@ -581,7 +582,7 @@ function jobSourcesOf(queue: string): JobSourceDb[] {
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
   if (isJobsQueue(batch.queue)) return consumeJobs(batch, env);
   if (isReleaseNotesQueue(batch.queue)) return consumeReleaseNotes(batch as unknown as Parameters<typeof consumeReleaseNotes>[0], env);
-  await loadRetention(env.global_settings as RetentionBucket); // the error ingest's stale-version rule
+  await loadTenantRetention(env); // the error ingest's stale-version rule
   if (/(^|-)contact-mail(-|$)/.test(batch.queue)) return contactMailConsumer(batch, env);
   if (/(^|-)status-notify(-|$)/.test(batch.queue)) return statusNotifyConsumer(batch, env);
   if (/^auth-moderation-requests(-|$)/.test(batch.queue)) return handleAuthRequestBatch(batch as unknown as MessageBatch<AuthRequestMessage>, env);

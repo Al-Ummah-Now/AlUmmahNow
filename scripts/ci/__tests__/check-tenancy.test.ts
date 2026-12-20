@@ -37,6 +37,7 @@ describe('check-tenancy', () => {
     assert.equal(sourceProblems('f', "import { DurableObject } from 'cloudflare:workers';").length, 0);
     assert.equal(sourceProblems('f', "import { DurableObject, env } from 'cloudflare:workers';").length, 1);
     assert.equal(sourceProblems('f', "const mine = tenantEnv(env, 'default');").length, 1);
+    assert.equal(sourceProblems('f', "platformStore(env, 'REPORTS_DB')").length, 1);
     assert.equal(sourceProblems('f', 'const id = tenantIdOf(env);').length, 0);
   });
 });
