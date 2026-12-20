@@ -103,6 +103,7 @@ function CellShell({ full, detail, shortened, copy, testId, copyTestId, classNam
   const hasTip = shortened || cut || !!detail?.length;
   const tip = useControlTip(full, hasTip, detail);
   const hasCopy = copy && full !== '';
+  const { locale } = useLanguage();
   // Nothing else in the cell takes focus: the value itself does, so its tooltip opens from the keyboard
   const ownStop = hasTip && !hasCopy && !stop;
   const tipProps = tip.props as Partial<{
@@ -118,6 +119,9 @@ function CellShell({ full, detail, shortened, copy, testId, copyTestId, classNam
       <span
         ref={tipProps.ref}
         className={`aun-cell ${className ?? ''}`}
+        // The page's direction, whatever surrounds the cell: inside a sentence's <bdi> a Latin name on an Arabic
+        // page would turn the cell left to right and put the copy button before the name
+        dir={locale === 'ar' ? 'rtl' : 'ltr'}
         data-testid={testId}
         data-full={full}
         onMouseEnter={tipProps.onMouseEnter}

@@ -97,6 +97,15 @@ describe('cells as rendered', () => {
     await r.unmount();
   });
 
+  it('a cell keeps the page direction, so a Latin value in Arabic has its copy button after it', async () => {
+    const { CellValue } = await import('../src/components/list/Cell');
+    for (const [locale, dir] of [['ar', 'rtl'], ['en', 'ltr']] as const) {
+      const r = await mount(locale, React.createElement('bdi', null, React.createElement(CellValue, { value: 'amina@example.org', kind: 'email', testId: 'cell' })));
+      assert.equal(r.q('cell')!.getAttribute('dir'), dir);
+      await r.unmount();
+    }
+  });
+
   it('only a value to paste has a copy button: never a label, a count, a cost or a date', async () => {
     const { CellRich, CellValue } = await import('../src/components/list/Cell');
     assert.deepEqual((['text', 'id', 'url', 'email', 'path', 'key', 'version', 'error'] as const).filter((k) => !isCopyKind(k)), ['text']);
