@@ -65,7 +65,7 @@ export function PrayerTimesPage() {
           )}
           {hijri && <p className="isl-page-hijri street-plate" data-testid="prayer-hijri">{formatHijriDate(lang, hijri)}</p>}
         </div>
-        <Link href={`/${lang}/settings#islamic`} className="b b-secondary b-sm isl-settings-link" aria-label={`${t.card.settingsLink}: ${t.settings.title}`}>
+        <Link href={`/${lang}/settings/islamic`} className="b b-secondary b-sm isl-settings-link" aria-label={`${t.card.settingsLink}: ${t.settings.title}`}>
           <Settings2 aria-hidden="true" />
           <span className="isl-settings-label">{t.card.settingsLink}</span>
         </Link>
@@ -101,7 +101,7 @@ export function PrayerTimesPage() {
             {status === 'loading' && <div className="isl-list-skeleton" aria-hidden="true" />}
             {month && (
               <footer className="isl-credit">
-                <p>{fillTemplate(lang, t.card.methodLine, { method: t.methods[month.method], asr: month.asr === 'hanafi' ? t.settings.asrHanafi : t.settings.asrStandard })}</p>
+                <p>{fillTemplate(lang, t.card.methodLine, { method: t.methods[month.method] })}</p>
                 <p>
                   <a href={ALADHAN_URL} target="_blank" rel="noopener noreferrer" className="isl-link">
                     {fillTemplate(lang, t.card.credit, { provider: t.card.provider })}

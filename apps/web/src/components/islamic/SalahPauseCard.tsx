@@ -1,13 +1,12 @@
-'use client';
-
 /**
- * The player's "Time for salah" card (wiki E21 §4 21.1). With "Pause videos at prayer time" on, on
- * this device, playback pauses once when a prayer's time begins and this card covers the player:
- * Resume later keeps the place and closes the card; Dismiss closes it. It never plays adhan audio and
- * never resumes by itself.
+ * The player's "Time for salah" card (wiki E21 §4 21.1; UNIFY §4). With "Pause videos at prayer
+ * time" on, on this device, playback pauses once when a prayer's time begins and this card covers
+ * the player. Resume later (primary): the video stays paused, its place is kept (the player saves
+ * progress on pause), the card closes and the player shows Resume. Keep watching (secondary): the card
+ * closes and playback continues at once. It never plays adhan audio and never resumes by itself.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Clock, MoonStar, X } from 'lucide-react';
+import { Clock, MoonStar, Play } from 'lucide-react';
 import type { Player } from 'video.js';
 import { fillTemplate, FIVE_PRAYERS, islamicTranslations, type FivePrayer } from '@al-ummah/shared-types';
 import { cityName } from '@/lib/islamic/cities';
@@ -25,8 +24,18 @@ export interface SalahPause {
   at: number;
 }
 
+export interface SalahPauseState {
+  /** The card, while it is open */
+  pause: SalahPause | null;
+  /** The player's Resume button, after Resume later and until playback starts */
+  resumeShown: boolean;
+  resumeLater: () => void;
+  keepWatching: () => void;
+  resume: () => void;
+}
+
 /** Pauses `player` once per prayer while the viewer's pause switch is on; the card's state */
-export function useSalahPause(player: Player | null): [SalahPause | null, () => void] {
+export function useSalahPause(player: Player | null): SalahPauseState {
   const islamic = useIslamic();
   const enabled = islamic.prayer && islamic.prefs.pauseAtPrayer;
   const now = useNow(15_000);
@@ -65,14 +74,32 @@ export function useSalahPause(player: Player | null): [SalahPause | null, () => 
     return () => player.off('playing', check);
   }, [player, enabled, check]);
 
-  return [shown, useCallback(() => setShown(null), [])];
+  // After Resume later the player shows Resume until playback starts again, by any control
+  const [resumeShown, setResumeShown] = useState(false);
+  useEffect(() => {
+    if (!player || !resumeShown) return undefined;
+    const hide = () => setResumeShown(false);
+    player.on('play', hide);
+    return () => player.off('play', hide);
+  }, [player, resumeShown]);
+
+  const resumeLater = useCallback(() => {
+    setShown(null);
+    setResumeShown(true);
+  }, []);
+  const keepWatching = useCallback(() => {
+    setShown(null);
+    void player?.play();
+  }, [player]);
+  const resume = useCallback(() => {
+    setResumeShown(false);
+    void player?.play();
+  }, [player]);
+
+  return { pause: shown, resumeShown, resumeLater, keepWatching, resume };
 }
 
-/**
- * Resume later: the card closes and the video stays paused where it was (the viewer resumes it).
- * Dismiss: the viewer chose to keep watching, so the card closes and playback continues.
- */
-export function SalahPauseCard({ pause, lang, dir, onResumeLater, onDismiss }: { pause: SalahPause; lang: string; dir: 'ltr' | 'rtl'; onResumeLater: () => void; onDismiss: () => void }) {
+export function SalahPauseCard({ pause, lang, dir, onResumeLater, onKeepWatching }: { pause: SalahPause; lang: string; dir: 'ltr' | 'rtl'; onResumeLater: () => void; onKeepWatching: () => void }) {
   const t = islamicTranslations(lang);
   const { city } = useIslamic();
   const prayer = t.prayers[pause.prayer];
@@ -91,12 +118,24 @@ export function SalahPauseCard({ pause, lang, dir, onResumeLater, onDismiss }: {
           <button type="button" className="vjs-fanous-btn vjs-fanous-btn-primary" onClick={onResumeLater} data-testid="salah-resume-later">
             <span className="vjs-fanous-btn-label">{t.salah.resumeLater}</span>
           </button>
-          <button type="button" className="vjs-fanous-btn vjs-fanous-btn-secondary" onClick={onDismiss} data-testid="salah-dismiss">
-            <X aria-hidden="true" />
-            <span className="vjs-fanous-btn-label">{t.salah.dismiss}</span>
+          <button type="button" className="vjs-fanous-btn vjs-fanous-btn-secondary" onClick={onKeepWatching} data-testid="salah-keep-watching">
+            <span className="vjs-fanous-btn-label">{t.salah.keepWatching}</span>
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The player's Resume button after Resume later: plays from the kept place */
+export function SalahResumeButton({ lang, onResume }: { lang: string; onResume: () => void }) {
+  const t = islamicTranslations(lang);
+  return (
+    <div className="isl-salah-resume">
+      <button type="button" className="vjs-fanous-btn vjs-fanous-btn-primary" onClick={onResume} data-testid="salah-resume">
+        <Play aria-hidden="true" />
+        <span className="vjs-fanous-btn-label">{t.salah.resume}</span>
+      </button>
     </div>
   );
 }

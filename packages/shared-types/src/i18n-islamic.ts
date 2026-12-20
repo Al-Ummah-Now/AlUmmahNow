@@ -85,6 +85,8 @@ export interface IslamicTranslations {
   strip: {
     /** "{prayer} {time}" */
     next: string;
+    /** The whole line: "Asr 2:47 PM · in 47 min · Cairo" (UNIFY §7, «·» in Arabic too) */
+    line: string;
     /** "in {duration}" */
     inDuration: string;
     /** "now" while the prayer's time has just begun */
@@ -100,7 +102,7 @@ export interface IslamicTranslations {
     /** "Times by {provider}" */
     credit: string;
     provider: string;
-    /** "{method} · Asr {asr}" */
+    /** The calculation method's name, above the credit (UNIFY §6) */
     methodLine: string;
     /** The provider's answer is a calculation, not an announcement */
     calculatedNote: string;
@@ -116,8 +118,12 @@ export interface IslamicTranslations {
   salah: {
     /** "Time for {prayer}" */
     title: string;
+    /** Primary: stays paused, the place is kept, the card closes and the player shows Resume */
     resumeLater: string;
-    dismiss: string;
+    /** Secondary: the card closes and playback continues at once */
+    keepWatching: string;
+    /** The player's button after Resume later */
+    resume: string;
   };
   ramadan: {
     title: string;
@@ -145,7 +151,7 @@ const EN: IslamicTranslations = {
     asr: 'Asr',
     asrStandard: 'Standard',
     asrHanafi: 'Hanafi',
-    asrDescription: 'Hanafi puts Asr later in the afternoon.',
+    asrDescription: "Standard: Shafi'i, Maliki and Hanbali",
     reminders: 'Prayer reminders',
     remindersDescription: 'A notification 10 minutes before each prayer you choose.',
     remindersPermission: 'Allow notifications',
@@ -180,6 +186,7 @@ const EN: IslamicTranslations = {
   hijriDate: '{date} AH',
   strip: {
     next: '{prayer} {time}',
+    line: '{next} · {until} · {city}',
     inDuration: 'in {duration}',
     now: 'now',
     open: 'Prayer times',
@@ -191,7 +198,7 @@ const EN: IslamicTranslations = {
     next: 'Next',
     credit: 'Times by {provider}',
     provider: 'AlAdhan',
-    methodLine: '{method} · Asr {asr}',
+    methodLine: '{method}',
     calculatedNote: 'Calculated times, not a mosque announcement.',
     unavailable: 'Prayer times can’t be loaded right now. Try again later.',
     qiblaTitle: 'Qibla',
@@ -204,7 +211,8 @@ const EN: IslamicTranslations = {
   salah: {
     title: 'Time for {prayer}',
     resumeLater: 'Resume later',
-    dismiss: 'Dismiss',
+    keepWatching: 'Keep watching',
+    resume: 'Resume',
   },
   ramadan: {
     title: 'Ramadan',
@@ -217,7 +225,7 @@ const EN: IslamicTranslations = {
 const AR: IslamicTranslations = {
   settings: {
     title: 'الميزات الإسلامية',
-    description: 'أوقات الصلاة والقبلة والتاريخ الهجري',
+    description: 'مواقيت الصلاة والقبلة والتاريخ الهجري',
     offNote: 'متوقفة: لا يظهر شيء من أوقات الصلاة أو القبلة أو التاريخ الهجري.',
     city: 'المدينة',
     cityNone: 'لم تُختر مدينة',
@@ -231,7 +239,7 @@ const AR: IslamicTranslations = {
     asr: 'العصر',
     asrStandard: 'الجمهور',
     asrHanafi: 'الحنفي',
-    asrDescription: 'المذهب الحنفي يؤخر العصر قليلًا.',
+    asrDescription: 'الجمهور: الشافعي والمالكي والحنبلي',
     reminders: 'تذكير بالصلاة',
     remindersDescription: 'تنبيه قبل كل صلاة تختارها بعشر دقائق.',
     remindersPermission: 'السماح بالتنبيهات',
@@ -266,6 +274,7 @@ const AR: IslamicTranslations = {
   hijriDate: '{date} هـ',
   strip: {
     next: '{prayer} {time}',
+    line: '{next} · {until} · {city}',
     inDuration: 'بعد {duration}',
     now: 'الآن',
     open: 'أوقات الصلاة',
@@ -275,9 +284,9 @@ const AR: IslamicTranslations = {
     title: 'أوقات الصلاة',
     today: 'اليوم',
     next: 'القادمة',
-    credit: 'الأوقات من {provider}',
-    provider: 'خدمة الأذان',
-    methodLine: '{method}، العصر: {asr}',
+    credit: 'المواقيت من {provider}',
+    provider: 'موقع الأذان',
+    methodLine: '{method}',
     calculatedNote: 'أوقات محسوبة، وليست إعلانًا من مسجد.',
     unavailable: 'تعذّر تحميل أوقات الصلاة الآن. حاول لاحقًا.',
     qiblaTitle: 'القبلة',
@@ -290,11 +299,12 @@ const AR: IslamicTranslations = {
   salah: {
     title: 'حان وقت {prayer}',
     resumeLater: 'أكمل لاحقًا',
-    dismiss: 'إغلاق',
+    keepWatching: 'متابعة المشاهدة',
+    resume: 'استئناف',
   },
   ramadan: {
     title: 'رمضان',
-    markers: '{iftar}، {suhoor}',
+    markers: '{iftar} · {suhoor}',
     iftar: 'الإفطار {time}',
     suhoor: 'ينتهي السحور {time}',
   },

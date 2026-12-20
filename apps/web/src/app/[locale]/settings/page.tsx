@@ -18,7 +18,6 @@ import Link from '@/components/common/AppLink';
 import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
 import { NotificationSettingsPanel } from '@/components/notifications/NotificationSettingsPanel';
-import { IslamicSettingsSection } from '@/components/islamic/IslamicSettingsSection';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import {
   Settings,
@@ -33,13 +32,17 @@ import {
   AtSign,
   ArrowRightLeft,
   Ban,
+  MoonStar,
 } from 'lucide-react';
+import { islamicTranslations } from '@al-ummah/shared-types';
+import { useIslamic } from '@/lib/islamic/useIslamic';
 
 export default function SettingsPage() {
   const { t, lang } = useLanguage();
   const blockText = useViewerBlocksText();
   const { user } = useAuth();
   const { features } = useFeatures();
+  const islamic = useIslamic();
 
   if (!user) {
     return (
@@ -114,6 +117,14 @@ export default function SettingsPage() {
       icon: Mail,
       href: `/${lang}/contact?from=${encodeURIComponent(`/${lang}/settings`)}`,
     },
+    // Islamic features (owner 2026-12-20, wiki E21, UNIFY §1): last, right above Notifications; its own
+    // page. Hidden while every admin switch of the group is off.
+    islamic.available && {
+      title: islamicTranslations(lang).settings.title,
+      description: islamicTranslations(lang).settings.description,
+      icon: MoonStar,
+      href: `/${lang}/settings/islamic`,
+    },
   ].filter((section): section is { title: string; description: string; icon: typeof Settings; href: string } => Boolean(section));
 
   return (
@@ -155,9 +166,6 @@ export default function SettingsPage() {
             );
           })}
         </ul>
-
-        {/* Islamic features (owner 2026-12-20, wiki E21): the viewer's own switch, off by default */}
-        <IslamicSettingsSection />
 
         {/* Notification categories (Story 29.10) */}
         <div id="notifications" className="mt-6">

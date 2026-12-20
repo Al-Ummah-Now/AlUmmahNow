@@ -74,12 +74,12 @@
 [dir=rtl] .isl-strip { --to-end: to left; }
 @media (hover: hover) { .isl-strip:hover { border-color: color-mix(in srgb, var(--fanous-color-primary) 60%, transparent); } }
 .isl-strip:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }
-.isl-strip-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
-.isl-strip-label { font-size: 12px; line-height: 1.5; color: var(--fanous-color-text-secondary); }
-.isl-strip-main { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 16px; line-height: 1.5; }
+.isl-strip-main { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-width: 0; flex: 1 1 auto; font-size: 16px; line-height: 1.6; }
+.isl-strip-main > * { white-space: nowrap; }
+.isl-strip-dot { color: var(--fanous-color-text-muted); }
 .isl-strip-main strong { font-weight: 700; font-variant-numeric: tabular-nums; }
 .isl-strip-until { color: var(--fanous-color-text-secondary); white-space: nowrap; }
-.isl-strip-city { flex: none; font-size: 14px; color: var(--fanous-color-text-secondary); }
+.isl-strip-city { color: var(--fanous-color-text-secondary); }
 .isl-strip-chev { flex: none; width: 18px; height: 18px; color: var(--fanous-color-text-secondary); }
 [dir=rtl] .isl-strip-chev { transform: scaleX(-1); }
 
@@ -157,7 +157,22 @@
 /* Wide screens: the strip hugs its content (a full-width bar left the city stranded at the far edge) */
 @media (min-width: 641px) {
   .isl-strip { width: fit-content; max-width: 100%; padding-inline-end: 16px; }
-  .isl-strip-text { flex: none; }
-  .isl-strip-city { align-self: stretch; display: flex; align-items: center; padding-inline-start: 14px; border-inline-start: 1px solid var(--fanous-color-divider); }
-  .isl-strip-label { font-size: 13px; }
+  .isl-strip-main { flex: none; }
 }
+/* After Resume later: one Resume button over the paused picture; the control bar stays usable */
+.video-js.vjs-fanous .isl-salah-resume { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; }
+.video-js.vjs-fanous .isl-salah-resume .vjs-fanous-btn { pointer-events: auto; box-shadow: 0 8px 24px color-mix(in srgb, var(--fanous-player-scrim, transparent) 80%, transparent); }
+.video-js.vjs-fanous .isl-salah-resume svg { width: 18px; height: 18px; }
+/* Asr: a two-part segmented choice (UNIFY §3) */
+.isl-seg {
+  display: inline-flex; margin-block-start: 8px; padding: 3px; gap: 2px; border-radius: 999px;
+  border: 1px solid var(--fanous-color-divider); background: color-mix(in srgb, var(--fanous-color-text-primary) 5%, transparent);
+}
+.isl-seg > button {
+  min-height: 40px; min-width: 96px; padding: 0 18px; border-radius: 999px; border: 0; background: transparent;
+  font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--fanous-color-text-secondary); cursor: pointer;
+  transition: background-color 140ms, color 140ms;
+}
+@media (hover: hover) { .isl-seg > button[aria-checked=false]:hover { color: var(--fanous-color-text-primary); } }
+.isl-seg > button[aria-checked=true] { background: var(--m-primary, var(--fanous-color-primary)); box-shadow: var(--m-primary-edge, none); color: var(--fanous-color-on-primary); }
+.isl-seg > button:focus-visible { outline: 2px solid var(--fanous-color-focus-ring); outline-offset: 2px; }

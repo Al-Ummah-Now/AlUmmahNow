@@ -84,7 +84,7 @@ import { PlayerLinkOverlay, type PlayerOverlayLink } from './PlayerLinkOverlay';
 import { quranPlayerCredit, useQuranCaptionCredit, type CreditPlayerLike } from './useQuranCaptionCredit';
 import { ProgressTooltip } from './ProgressTooltip';
 import { AUTO_ADVANCE_SECONDS, EndScreen, MiniPlayerButtons } from './PlayerOverlays';
-import { SalahPauseCard, useSalahPause } from '@/components/islamic/SalahPauseCard';
+import { SalahPauseCard, SalahResumeButton, useSalahPause } from '@/components/islamic/SalahPauseCard';
 import { getPlayerUi, subscribePlayerUi } from '@/lib/video/player-ui';
 import { keepFrameInView, stickyTopInset } from '@/lib/video/theatre-scroll';
 
@@ -245,7 +245,7 @@ export default function CustomVideoPlayer({
   const [ended, setEnded] = useState(false);
   const [mini, setMini] = useState(false);
   // Pause at prayer time (wiki E21 21.1): only with the viewer's switch on, on this device
-  const [salahPause, closeSalahPause] = useSalahPause(playerReady ? playerRef.current : null);
+  const salah = useSalahPause(playerReady ? playerRef.current : null);
   // Phones: the player stays pinned to the top while the page scrolls (lib/video/mini-player.ts)
   const [pinned, setPinned] = useState(false);
   const [portrait, setPortrait] = useState(initialPortrait);
@@ -1466,18 +1466,16 @@ export default function CustomVideoPlayer({
             autoAdvanceSeconds={playerUi.autoplayNext ? AUTO_ADVANCE_SECONDS : 0}
           />
         )}
-        {salahPause && !ended && (
+        {salah.pause && !ended && (
           <SalahPauseCard
-            pause={salahPause}
+            pause={salah.pause}
             lang={lang}
             dir={dir === 'rtl' ? 'rtl' : 'ltr'}
-            onResumeLater={closeSalahPause}
-            onDismiss={() => {
-              closeSalahPause();
-              void playerRef.current?.play();
-            }}
+            onResumeLater={salah.resumeLater}
+            onKeepWatching={salah.keepWatching}
           />
         )}
+        {salah.resumeShown && !salah.pause && !ended && <SalahResumeButton lang={lang} onResume={salah.resume} />}
         {playerCredits && <PlayerLinkOverlay links={ended ? [] : playerLinks} dir={dir === 'rtl' ? 'rtl' : 'ltr'} />}
         {mini && <MiniPlayerButtons onClose={closeMini} onReturn={returnFromMini} t={t} />}
 
