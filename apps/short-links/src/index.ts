@@ -19,6 +19,7 @@ import {
   type ShortLinkClickEvent,
   type ShortLinkTarget,
 } from '@al-ummah/shared-types';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { logger } from './logger';
 import { notFoundPage, robotsTxt } from './pages';
 import { lookupDuplicateAlias, lookupTarget, redirectUrl, trim, type FetchLike, type Lookup, type ResolveEnv } from './resolve';
@@ -127,7 +128,7 @@ function fallbackPath(target: ShortLinkTarget): (Lookup & { path: string }) | nu
 }
 
 function notFound(url: URL, env: Env, method: string): Response {
-  return new Response(method === 'HEAD' ? null : notFoundPage(shortLinkLang(url.searchParams), trim(env.WWW_ORIGIN)), {
+  return new Response(method === 'HEAD' ? null : notFoundPage(shortLinkLang(url.searchParams), trim(env.WWW_ORIGIN), brandOfEnv(env)), {
     status: 404,
     headers: { ...NOINDEX, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': `public, max-age=${NOT_FOUND_TTL_S}` },
   });
@@ -141,7 +142,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
     return new Response(null, { status: 405, headers: { ...NOINDEX, Allow: 'GET, HEAD' } });
   }
   if (url.pathname === '/robots.txt') {
-    return new Response(robotsTxt(), { headers: { ...NOINDEX, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    return new Response(robotsTxt(brandOfEnv(env)), { headers: { ...NOINDEX, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
   }
   if (url.pathname === '/favicon.ico') {
     return Response.redirect(`${trim(env.SITE_ORIGIN)}/favicon.ico`, 301);

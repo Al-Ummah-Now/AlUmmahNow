@@ -14,6 +14,7 @@ import { logger } from './lib/logger';
 import { coalescerName } from './admin-coalescer';
 import { constantTimeEqual, isAdminLiveChannel } from '@al-ummah/shared-types';
 import { reportServerError, requestIdOf, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 import { robotsTxtResponse, withNoIndex } from './lib/crawlers';
 
 // Export the Durable Object
@@ -86,7 +87,7 @@ app.get('/health', (c) => {
   logger.debug('Health check requested');
   return c.json({
     status: 'healthy',
-    service: 'websocket-server',
+    service: `${brandName(brandOfEnv(c.env), 'en')} - WebSocket Server`,
     // Worker version id serving this request (the release smoke checks it)
     deployment: (c.env as { CF_VERSION_METADATA?: { id: string } }).CF_VERSION_METADATA?.id ?? 'unknown',
     timestamp: new Date().toISOString(),
@@ -334,7 +335,7 @@ app.get('/presence/:userId', async (c) => {
 app.get('/', (c) => {
   logger.debug('Root endpoint accessed');
   return c.json({
-    service: 'Al Ummah Now - WebSocket Server',
+    service: `${brandName(brandOfEnv(c.env), 'en')} - WebSocket Server`,
     version: '1.0.0',
     endpoints: {
       websocket: '/ws',

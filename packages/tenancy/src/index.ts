@@ -18,7 +18,7 @@ export type {
 } from './types.ts';
 export { activeTenants, DEFAULT_TENANT_ID, findTenant, getTenant, listTenants, registerTestTenant, tenantProblem } from './registry.ts';
 export { normalizeHost, tenantForHost } from './hosts.ts';
-export { brandLinks, brandName, brandOf, brandOrigin, type BrandLinks } from './brand.ts';
+export { brandHostSet, brandLinks, brandName, brandOf, brandOrigin, type BrandLinks } from './brand.ts';
 export { brandsFile, BRANDS_FILE_VERSION, type BrandEntry, type BrandsFile } from './brands-file.ts';
 export { arabicPrefixed, brandCopy, brandText, rebrandSeedText } from './copy.ts';
 export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenantIdOfEnv, type BrandEnv } from './env.ts';

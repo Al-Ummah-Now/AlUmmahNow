@@ -13,6 +13,7 @@ import {
   shortLinkOriginFor,
   shortLinkUrl,
 } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { handle, type Env } from '../src/index';
 import { robotsTxt } from '../src/pages';
 import { resetShortLinksWellKnownCache, shortLinksWellKnownResponse } from '../src/well-known';
@@ -279,7 +280,7 @@ describe('robots and other requests', () => {
     assert.equal(res.status, 200);
     assert.match(text, /User-agent: \*\nDisallow: \//);
     assert.match(text, /User-agent: Twitterbot\nAllow: \//);
-    assert.equal(text, robotsTxt());
+    assert.equal(text, robotsTxt(brandOf()));
   });
 
   it('POST is refused', async () => {

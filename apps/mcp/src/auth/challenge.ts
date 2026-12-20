@@ -8,6 +8,7 @@
  * - 403 `error="insufficient_scope"` naming the granted plus the needed scopes (step-up), the same
  *   challenge also in a tool result's `_meta["mcp/www_authenticate"]` for hosts that read it there.
  */
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 import { metadataUrl, type Env } from '../env';
 import { RESOURCE_SCOPES } from './token';
 
@@ -20,8 +21,8 @@ export function protectedResourceMetadata(env: Env): Record<string, unknown> {
 		authorization_servers: [env.OPENAUTH_ISSUER],
 		scopes_supported: [...RESOURCE_SCOPES],
 		bearer_methods_supported: ['header'],
-		resource_name: 'Al Ummah Now',
-		resource_documentation: env.DOCS_URL || 'https://alummahnow.dev/en/agents/',
+		resource_name: brandName(brandOfEnv(env), 'en'),
+		...(env.DOCS_URL ? { resource_documentation: env.DOCS_URL } : {}),
 	};
 }
 

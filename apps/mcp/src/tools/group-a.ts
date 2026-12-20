@@ -27,8 +27,8 @@ export const whoami = defineTool({
 	name: 'aun_whoami',
 	title: { en: 'Who am I', ar: 'من أنا' },
 	description: {
-		en: 'The Al Ummah Now account this app acts for: the person, the app, the access it was granted and what it is missing, the channels the person can act as, and which features are on for them.',
-		ar: 'حساب الأمة الآن الذي يعمل هذا التطبيق باسمه: الشخص والتطبيق والصلاحيات الممنوحة وما ينقصه منها، والقنوات التي يمكنه العمل باسمها، والميزات المتاحة له.',
+		en: 'The {brand} account this app acts for: the person, the app, the access it was granted and what it is missing, the channels the person can act as, and which features are on for them.',
+		ar: 'حساب {brand} الذي يعمل هذا التطبيق باسمه: الشخص والتطبيق والصلاحيات الممنوحة وما ينقصه منها، والقنوات التي يمكنه العمل باسمها، والميزات المتاحة له.',
 	},
 	scopes: ['channels:read'],
 	alwaysListed: true,

@@ -14,6 +14,7 @@
  */
 import { isApiClientError } from '@al-ummah/api-client';
 import { apiErrorMessage } from '@al-ummah/shared-types';
+import { brandName, brandOfEnv, brandText, type Brand } from '@al-ummah/tenancy';
 import { insufficientScopeChallenge, unauthorizedChallenge } from '../auth/challenge';
 import { ExchangeError, type ExchangeDeps } from '../auth/exchange';
 import { checkToken, type Principal } from '../auth/token';
@@ -51,11 +52,11 @@ const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 /** Room for a 1 MB caption file (aun_upload_captions) as JSON-escaped text */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
-const SERVER_INFO = { name: SERVER_NAME, title: 'Al Ummah Now', version: SERVER_VERSION };
+const serverInfo = (brand: Brand) => ({ name: SERVER_NAME, title: brandName(brand, 'en'), version: SERVER_VERSION });
 
 const INSTRUCTIONS: Record<Lang, string> = {
-	en: 'Al Ummah Now Studio for your own channels: uploads, channel profile and team, upload defaults. Start with aun_whoami to see the account, the access granted and the channels you can act as. Tools act only with the person’s own access; risky changes are confirmed by the person.',
-	ar: 'استوديو الأمة الآن لقنواتك: الرفع وملف القناة وفريقها وإعدادات الرفع الافتراضية. ابدأ بالأداة aun_whoami لمعرفة الحساب والصلاحيات الممنوحة والقنوات التي يمكنك العمل باسمها. تعمل الأدوات بصلاحيات الشخص نفسه فقط، ويؤكد الشخص التغييرات الحساسة.',
+	en: '{brand} Studio for your own channels: uploads, channel profile and team, upload defaults. Start with aun_whoami to see the account, the access granted and the channels you can act as. Tools act only with the person’s own access; risky changes are confirmed by the person.',
+	ar: 'استوديو {brand} لقنواتك: الرفع وملف القناة وفريقها وإعدادات الرفع الافتراضية. ابدأ بالأداة aun_whoami لمعرفة الحساب والصلاحيات الممنوحة والقنوات التي يمكنك العمل باسمها. تعمل الأدوات بصلاحيات الشخص نفسه فقط، ويؤكد الشخص التغييرات الحساسة.',
 };
 
 const CORS_ALLOW_HEADERS = 'Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, X-App-Locale, Last-Event-ID';
@@ -259,7 +260,7 @@ async function callTool(rpc: JsonRpcRequest, era: Era, principal: Principal, lan
 			return { status: 403, headers: { 'WWW-Authenticate': challenge }, result: toolResult(structured, { isError: true, meta: { 'mcp/www_authenticate': [challenge] } }) };
 		}
 		if (error instanceof ExchangeError) {
-			if (error.kind === 'denied') return { status: 401, headers: { 'WWW-Authenticate': unauthorizedChallenge(env, 'invalid_token') }, result: toolResult({ error: { code: 'unauthorized', message: copy('connect_again', lang) } }, { isError: true }) };
+			if (error.kind === 'denied') return { status: 401, headers: { 'WWW-Authenticate': unauthorizedChallenge(env, 'invalid_token') }, result: toolResult({ error: { code: 'unauthorized', message: brandText(copy('connect_again', lang), brandOfEnv(env), lang) } }, { isError: true }) };
 			return { result: toolResult({ error: { code: 'service_unavailable', message: apiErrorMessage('service_unavailable', 503, lang), action: 'retry', retryAfter: 5 } }, { isError: true }) };
 		}
 		if (isApiClientError(error)) {
@@ -271,10 +272,10 @@ async function callTool(rpc: JsonRpcRequest, era: Era, principal: Principal, lan
 	}
 }
 
-function withModern(result: Record<string, unknown>, era: Era, extra: Record<string, unknown> = {}): Record<string, unknown> {
+function withModern(result: Record<string, unknown>, era: Era, brand: Brand, extra: Record<string, unknown> = {}): Record<string, unknown> {
 	if (!era.modern) return result;
 	const resultType = result.resultType ?? 'complete';
-	return { ...result, ...extra, resultType, _meta: { ...((result._meta as Record<string, unknown>) ?? {}), [META_SERVER_INFO]: SERVER_INFO } };
+	return { ...result, ...extra, resultType, _meta: { ...((result._meta as Record<string, unknown>) ?? {}), [META_SERVER_INFO]: serverInfo(brand) } };
 }
 
 export async function handleMcp(request: Request, env: Env, deps: HandlerDeps = {}): Promise<Response> {
@@ -328,6 +329,7 @@ export async function handleMcp(request: Request, env: Env, deps: HandlerDeps = 
 	if (isNotification(rpc)) return new Response(null, { status: 202, headers: cors });
 
 	const lang = langOf(request, principal);
+	const brand = brandOfEnv(env);
 	const respond = (payload: Record<string, unknown>, status = 200, headers: Record<string, string> = {}) => json(payload, status, { ...cors, ...headers });
 	const notFound = () => respond(rpcError(rpc.id, RPC.METHOD_NOT_FOUND, `Method not found: ${rpc.method.slice(0, 60)}`), era.modern ? 404 : 200);
 
@@ -342,7 +344,7 @@ export async function handleMcp(request: Request, env: Env, deps: HandlerDeps = 
 				return null;
 			});
 			return respond(
-				rpcResult(rpc.id, { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS[lang] }),
+				rpcResult(rpc.id, { protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: serverInfo(brand), instructions: brandText(INSTRUCTIONS[lang], brand, lang) }),
 				200,
 				id ? { 'Mcp-Session-Id': id } : {},
 			);
@@ -352,21 +354,21 @@ export async function handleMcp(request: Request, env: Env, deps: HandlerDeps = 
 			return respond(
 				rpcResult(
 					rpc.id,
-					withModern({ supportedVersions: SUPPORTED_VERSIONS, capabilities: { tools: {} }, instructions: INSTRUCTIONS[lang] }, era, { ttlMs: 0, cacheScope: 'private' }),
+					withModern({ supportedVersions: SUPPORTED_VERSIONS, capabilities: { tools: {} }, instructions: brandText(INSTRUCTIONS[lang], brand, lang) }, era, brand, { ttlMs: 0, cacheScope: 'private' }),
 				),
 			);
 		case 'ping':
 			if (era.modern) return notFound();
 			return respond(rpcResult(rpc.id, {}));
 		case 'tools/list': {
-			const tools = [...registryOf(deps).values()].filter((t) => isVisible(t, principal)).map((t) => describeTool(t, lang));
+			const tools = [...registryOf(deps).values()].filter((t) => isVisible(t, principal)).map((t) => describeTool(t, lang, brand));
 			// Per caller and language: never shared, never cached (§5.3)
-			return respond(rpcResult(rpc.id, withModern({ tools }, era, { ttlMs: 0, cacheScope: 'private' })));
+			return respond(rpcResult(rpc.id, withModern({ tools }, era, brand, { ttlMs: 0, cacheScope: 'private' })));
 		}
 		case 'tools/call': {
 			const outcome = await callTool(rpc, era, principal, lang, env, deps);
 			if ('error' in outcome) return respond(rpcError(rpc.id, outcome.error.code, outcome.error.message));
-			return respond(rpcResult(rpc.id, withModern(outcome.result, era)), outcome.status ?? 200, outcome.headers ?? {});
+			return respond(rpcResult(rpc.id, withModern(outcome.result, era, brand)), outcome.status ?? 200, outcome.headers ?? {});
 		}
 		default:
 			return notFound();

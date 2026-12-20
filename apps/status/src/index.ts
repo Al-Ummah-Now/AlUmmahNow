@@ -15,7 +15,7 @@
  * come from public/ (Workers Static Assets).
  */
 import { withLogging } from '@al-ummah/logger';
-import { STATUS_PAGE_URLS } from '@al-ummah/shared-types';
+import { brandOfEnv, brandOriginOfEnv } from '@al-ummah/tenancy';
 import { atomFeed, rssFeed } from './feed';
 import type { Locale } from './i18n';
 import { logger } from './logger';
@@ -32,7 +32,7 @@ import {
   type PageOptions,
 } from './render';
 import { confirm, subscribe, tokenState, unsubscribe, type SubscribeEnv } from './subscribe';
-import { runOnce, statusEnvName, type StatusEnv } from './run';
+import { runOnce, type StatusEnv } from './run';
 import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreWindowNow } from './store';
 
 const PRUNE_CRON = '40 3 * * *';
@@ -168,7 +168,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   }
 
   // Email updates only while the notify queue is bound (hidden when off: no link, no page)
-  const pageOpts = { locale, path: path === '/' ? '' : path, assetVersion: (env.CF_VERSION_METADATA?.id ?? 'dev').slice(0, 8), environment: env.ENVIRONMENT, subscribe: !!env.STATUS_NOTIFY_QUEUE };
+  const pageOpts = { brand: brandOfEnv(env), locale, path: path === '/' ? '' : path, assetVersion: (env.CF_VERSION_METADATA?.id ?? 'dev').slice(0, 8), environment: env.ENVIRONMENT, subscribe: !!env.STATUS_NOTIFY_QUEUE };
   const sub = await subscriptions(request, env, url, path, pageOpts);
   if (sub) return sub;
   if (request.method === 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
@@ -179,7 +179,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (hit) return hit;
 
   const now = new Date();
-  const base = STATUS_PAGE_URLS[statusEnvName(env)];
+  const base = brandOriginOfEnv(env, 'status') ?? url.origin;
   const opts = { ...pageOpts, search: url.search };
   let res: Response;
   if (path === '/') {
@@ -187,9 +187,9 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   } else if (path === '/api/status.json' && locale === 'en') {
     res = respond(JSON.stringify(toJson(await buildSummary(env.STATUS_DB, now, env.ENVIRONMENT))), 'application/json; charset=utf-8', 200, { 'access-control-allow-origin': '*' });
   } else if (path === '/feed.atom') {
-    res = respond(atomFeed(locale, base, publicIncidents(await loadFeedIncidents(env.STATUS_DB)), now), 'application/atom+xml; charset=utf-8');
+    res = respond(atomFeed(locale, pageOpts.brand, base, publicIncidents(await loadFeedIncidents(env.STATUS_DB)), now), 'application/atom+xml; charset=utf-8');
   } else if (path === '/feed.rss') {
-    res = respond(rssFeed(locale, base, publicIncidents(await loadFeedIncidents(env.STATUS_DB)), now), 'application/rss+xml; charset=utf-8');
+    res = respond(rssFeed(locale, pageOpts.brand, base, publicIncidents(await loadFeedIncidents(env.STATUS_DB)), now), 'application/rss+xml; charset=utf-8');
   } else if (/^\/incidents\/[\w-]{1,64}$/.test(path)) {
     const incident = publicIncident(await loadIncident(env.STATUS_DB, path.split('/')[2]));
     res = respond(renderIncidentPage(incident, opts), 'text/html; charset=utf-8', incident ? 200 : 404);

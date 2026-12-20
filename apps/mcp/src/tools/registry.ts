@@ -6,6 +6,7 @@
  * `tools/list` shows a tool when the token has any of its scopes (aun_whoami always, so a caller
  * can see what it is missing), in a fixed order, localized to the caller's language.
  */
+import { brandText, type Brand } from '@al-ummah/tenancy';
 import { z } from 'zod';
 import { RESOURCE_SCOPES, type Principal } from '../auth/token';
 import { GROUP_A } from './group-a';
@@ -61,12 +62,12 @@ export function inputSchemaOf(tool: ToolDef): Record<string, unknown> {
 }
 
 /** The MCP Tool object (tools/list), localized. */
-export function describeTool(tool: ToolDef, lang: Lang): Record<string, unknown> {
+export function describeTool(tool: ToolDef, lang: Lang, brand: Brand): Record<string, unknown> {
 	const securitySchemes = [{ type: 'oauth2', scopes: [...tool.scopes] }];
 	return {
 		name: tool.name,
 		title: tool.title[lang],
-		description: tool.description[lang],
+		description: brandText(tool.description[lang], brand, lang),
 		inputSchema: inputSchemaOf(tool),
 		annotations: { title: tool.title[lang], ...tool.annotations },
 		securitySchemes,

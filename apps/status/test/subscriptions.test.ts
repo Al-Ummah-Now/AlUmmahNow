@@ -7,6 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { StatusNotifyJob } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { CONFIRM_COOLDOWN_MINUTES, MAX_PER_IP_PER_HOUR, confirm, normalizeEmail, subscribe, tokenState, unsubscribe, type SubscribeEnv } from '../src/subscribe';
 import { prune } from '../src/store';
 import { renderConfirmPage, renderStatusPage, renderSubscribePage, renderUnsubscribedPage, renderUnsubscribePage } from '../src/render';
@@ -132,7 +133,7 @@ describe('confirm and unsubscribe', () => {
 });
 
 describe('subscription pages', () => {
-  const opts = (locale: 'en' | 'ar', path: string) => ({ locale, path, assetVersion: 'test', environment: 'production' });
+  const opts = (locale: 'en' | 'ar', path: string) => ({ brand: brandOf(), locale, path, assetVersion: 'test', environment: 'production' });
 
   it('the subscribe form: labelled fields, language preselected, honeypot hidden, error announced', () => {
     const en = renderSubscribePage(opts('en', '/subscribe'));

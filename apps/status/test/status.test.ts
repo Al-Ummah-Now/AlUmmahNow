@@ -14,6 +14,7 @@ import { buildSummary, toJson } from '../src/model';
 import { modeToggle, renderIncidentPage, renderStatusPage, siteLinks } from '../src/render';
 import { brandHtml, envBadgeHtml, langButtonHtml, modeButtonHtml } from '../../../packages/fanous-tokens/nav/header.js';
 import { readFileSync } from 'node:fs';
+import { brandOf } from '@al-ummah/tenancy';
 import { MOON_ICON_BODY, SUN_ICON_BODY } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
 import { atomFeed, rssFeed } from '../src/feed';
 import { loadFeedIncidents, loadIncident, prune, publicIncident, publicIncidents, restoreWindowNow } from '../src/store';
@@ -408,8 +409,8 @@ describe('internal components stay off the public page', () => {
     const mix = s.active.find((i) => i.id === 'mix')!;
     assert.deepEqual(mix.components, ['search']);
     const json = JSON.stringify(toJson(s));
-    const html = renderStatusPage(s, { locale: 'en', path: '', assetVersion: 'v', environment: 'production' });
-    for (const text of [json, html, atomFeed('en', 'https://status.alummahnow.net', publicIncidents(await loadFeedIncidents(db)), now)]) {
+    const html = renderStatusPage(s, { brand: brandOf(), locale: 'en', path: '', assetVersion: 'v', environment: 'production' });
+    for (const text of [json, html, atomFeed('en', brandOf(), 'https://status.alummahnow.net', publicIncidents(await loadFeedIncidents(db)), now)]) {
       assert.doesNotMatch(text, /CMS down|"cms"|"admin"|"api"|data-component="(cms|admin|api|email)|Videos admin|Admin API|cms\.qa|admin\.api|admin\.auth/);
     }
     assert.equal(publicIncident(await loadIncident(db, 'int')), null);
@@ -438,16 +439,16 @@ describe('public model, page and feeds', () => {
   it('renders en (ltr) and ar (rtl), escapes incident text', async () => {
     const { db, now } = await seeded();
     const s = await buildSummary(db, now, 'production');
-    const en = renderStatusPage(s, { locale: 'en', path: '', assetVersion: 'v', environment: 'production' });
+    const en = renderStatusPage(s, { brand: brandOf(), locale: 'en', path: '', assetVersion: 'v', environment: 'production' });
     assert.match(en, /<html lang="en" dir="ltr">/);
     assert.match(en, /Slow &lt;videos&gt;/);
     assert.doesNotMatch(en, /<videos>/);
     assert.match(en, /Some systems are having problems/);
-    const ar = renderStatusPage(s, { locale: 'ar', path: '', assetVersion: 'v', environment: 'qa' });
+    const ar = renderStatusPage(s, { brand: brandOf(), locale: 'ar', path: '', assetVersion: 'v', environment: 'qa' });
     assert.match(ar, /<html lang="ar" dir="rtl">/);
     assert.match(ar, /مرئيات بطيئة/);
     assert.match(ar, /class="aun-env"[^>]*>QA</);
-    const page = renderIncidentPage(await loadIncident(db, 'i1'), { locale: 'en', path: '/incidents/i1', assetVersion: 'v', environment: 'production' });
+    const page = renderIncidentPage(await loadIncident(db, 'i1'), { brand: brandOf(), locale: 'en', path: '/incidents/i1', assetVersion: 'v', environment: 'production' });
     assert.match(page, /A slow CDN region/);
     assert.equal(await loadIncident(db, 'gone'), null);
   });
@@ -455,10 +456,10 @@ describe('public model, page and feeds', () => {
   it('feeds list incidents with links per language', async () => {
     const { db, now } = await seeded();
     const list = (await buildSummary(db, now, 'production')).active;
-    const atom = atomFeed('ar', 'https://status.alummahnow.net', list, now);
+    const atom = atomFeed('ar', brandOf(), 'https://status.alummahnow.net', list, now);
     assert.match(atom, /<feed xmlns="http:\/\/www.w3.org\/2005\/Atom" xml:lang="ar">/);
     assert.match(atom, /<link rel="alternate" href="https:\/\/status\.alummahnow\.net\/ar\/incidents\/i1"\/>/);
-    const rss = rssFeed('en', 'https://status.alummahnow.net', list, now);
+    const rss = rssFeed('en', brandOf(), 'https://status.alummahnow.net', list, now);
     assert.match(rss, /<title>Slow &lt;videos&gt; \(Identified\)<\/title>/);
   });
 
@@ -528,7 +529,7 @@ describe('public model, page and feeds', () => {
 
 describe('header: the shared builders, the way back and the Light / Dark control', () => {
   const empty = { overall: 'operational', lastCheckedAt: null, components: [], active: [], upcoming: [], history: [] } as unknown as Parameters<typeof renderStatusPage>[0];
-  const page = (locale: 'en' | 'ar', environment: string, path = '', search = '') => renderStatusPage(empty, { locale, path, search, assetVersion: 'v', environment });
+  const page = (locale: 'en' | 'ar', environment: string, path = '', search = '') => renderStatusPage(empty, { brand: brandOf(), locale, path, search, assetVersion: 'v', environment });
   const header = (html: string) => html.slice(html.indexOf('<header'), html.indexOf('</header>') + 9);
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url));
 
@@ -553,10 +554,10 @@ describe('header: the shared builders, the way back and the Light / Dark control
   });
 
   it("links the apps to this environment's own www and videos hosts, in the page language", () => {
-    assert.deepEqual(siteLinks('en', 'production'), { www: 'https://www.alummahnow.net/en/', videos: 'https://videos.alummahnow.net/en' });
-    assert.deepEqual(siteLinks('ar', 'stage'), { www: 'https://www.stage.alummahnow.net/ar/', videos: 'https://videos.stage.alummahnow.net/ar' });
-    assert.deepEqual(siteLinks('en', 'qa'), { www: 'https://www.qa.alummahnow.net/en/', videos: 'https://videos.qa.alummahnow.net/en' });
-    assert.deepEqual(siteLinks('en', 'development'), siteLinks('en', 'qa'), 'local dev links to QA, like its checks');
+    assert.deepEqual(siteLinks('en', 'production', brandOf()), { www: 'https://www.alummahnow.net/en/', videos: 'https://videos.alummahnow.net/en' });
+    assert.deepEqual(siteLinks('ar', 'stage', brandOf()), { www: 'https://www.stage.alummahnow.net/ar/', videos: 'https://videos.stage.alummahnow.net/ar' });
+    assert.deepEqual(siteLinks('en', 'qa', brandOf()), { www: 'https://www.qa.alummahnow.net/en/', videos: 'https://videos.qa.alummahnow.net/en' });
+    assert.deepEqual(siteLinks('en', 'development', brandOf()), siteLinks('en', 'qa', brandOf()), 'local dev links to QA, like its checks');
     for (const [env, sub] of [['production', ''], ['stage', '.stage'], ['qa', '.qa']] as const) {
       const d = sub.replace('.', '\\.');
       assert.match(page('en', env), new RegExp(`<footer[^]*<a href="https://www${d}\\.alummahnow\\.net/en/"><img src="/aun-nav/icons/www\\.webp"[^>]*>Website</a> <a href="https://videos${d}\\.alummahnow\\.net/en"><img src="/aun-nav/icons/videos\\.webp"[^>]*>Videos</a>`));
@@ -617,10 +618,10 @@ describe('alert recipients (#1433)', () => {
   it('reads the admin-set list from status_settings, else the support inbox', async () => {
     const { statusAlertRecipients } = await import('../src/run');
     const db = sqliteD1();
-    assert.deepEqual(await statusAlertRecipients(db), ['support@alummahnow.net']);
+    assert.deepEqual(await statusAlertRecipients(db, 'support@alummahnow.net'), ['support@alummahnow.net']);
     await db.prepare('INSERT INTO status_settings (key, value, updated_at) VALUES (?, ?, ?)').bind('alert-recipients', JSON.stringify(['ops@example.org', 'not an address', 'oncall@example.org']), '2026-12-08T00:00:00Z').run();
-    assert.deepEqual(await statusAlertRecipients(db), ['ops@example.org', 'oncall@example.org']);
+    assert.deepEqual(await statusAlertRecipients(db, 'support@alummahnow.net'), ['ops@example.org', 'oncall@example.org']);
     await db.prepare('UPDATE status_settings SET value = ? WHERE key = ?').bind('{broken', 'alert-recipients').run();
-    assert.deepEqual(await statusAlertRecipients(db), ['support@alummahnow.net']);
+    assert.deepEqual(await statusAlertRecipients(db, 'support@alummahnow.net'), ['support@alummahnow.net']);
   });
 });

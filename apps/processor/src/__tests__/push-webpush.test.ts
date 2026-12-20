@@ -11,7 +11,6 @@ import { base64url } from '../push/senders/common';
 import { wnsTag } from '../push/senders/wns';
 import {
   MAX_PLAINTEXT_BYTES,
-  VAPID_SUBJECT,
   WebPushProvider,
   encryptWebPush,
   fromBase64url,
@@ -146,7 +145,7 @@ describe('VAPID', () => {
     const [h, c, sig] = jwt!.split('.');
     expect(JSON.parse(Buffer.from(h!, 'base64url').toString())).toEqual({ typ: 'JWT', alg: 'ES256' });
     const claims = JSON.parse(Buffer.from(c!, 'base64url').toString());
-    expect(claims).toEqual({ aud: 'https://fcm.googleapis.com', exp: now / 1000 + 12 * 3600, sub: VAPID_SUBJECT });
+    expect(claims).toEqual({ aud: 'https://fcm.googleapis.com', exp: now / 1000 + 12 * 3600, sub: 'https://alummahnow.net' });
     // The signature verifies with the public key (raw r ‖ s, as JWS wants)
     const pub = fromBase64url(keys.publicKey);
     const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: base64url(pub.slice(1, 33)), y: base64url(pub.slice(33)) }, format: 'jwk' });
