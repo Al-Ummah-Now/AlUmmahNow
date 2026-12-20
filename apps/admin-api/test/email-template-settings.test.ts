@@ -8,7 +8,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import {
-  CREATOR_INVITE_SEED_COPY,
+  CREATOR_INVITE_SEED_COPY as SEED_COPY,
   CREATOR_INVITE_TEMPLATE,
   EMAIL_TEST_SENDS_PER_HOUR,
   checkEmailField,
@@ -18,6 +18,8 @@ import {
 } from '@al-ummah/shared-types';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { brandCopy, brandOf } from '@al-ummah/tenancy';
+import { brandOf } from '@al-ummah/tenancy';
 import { sqliteD1 } from './d1-sqlite';
 import emailTemplatesRouter, { sampleInvite } from '../src/routers/emailTemplates.router';
 import { getInviteDefaultVideoId, resolveEmailCopy } from '../src/lib/email-templates';
@@ -63,6 +65,7 @@ function setup(roles = ['admin'], email: string | null = 'admin@example.org') {
   return { db, env, api };
 }
 
+const CREATOR_INVITE_SEED_COPY = { en: brandCopy(SEED_COPY.en, brandOf(), 'en'), ar: brandCopy(SEED_COPY.ar, brandOf(), 'ar') };
 const seedContent = (): EmailTemplateContent => ({ copy: structuredClone(CREATOR_INVITE_SEED_COPY), defaultVideos: { en: null, ar: null } });
 
 describe('the seeded creator invite', () => {
@@ -76,7 +79,7 @@ describe('the seeded creator invite', () => {
 
   it('renders the same words as Auth sends with its built-in copy', () => {
     const at = Date.UTC(2026, 10, 30);
-    const doc = inviteEmailDocFromCopy(CREATOR_INVITE_SEED_COPY.en, {
+    const doc = inviteEmailDocFromCopy(CREATOR_INVITE_SEED_COPY.en, { brand: brandOf(),
       email: 'sam@example.com', name: 'Sam', link: 'https://auth.example/invite/t', expiresAt: at, note: 'Hi', locale: 'en',
       channels: [{ name: 'One', action: 'created' }, { name: 'Two', action: 'created' }, { name: 'Old', action: 'transferred' }],
     });
@@ -91,7 +94,7 @@ describe('the seeded creator invite', () => {
   });
 
   it('writes Arabic right to left with ٠–٩ in the expiry date', () => {
-    const r = renderInviteFromCopy(CREATOR_INVITE_SEED_COPY.ar, { email: 'a@example.com', name: null, link: 'https://x.example/i', expiresAt: Date.UTC(2026, 10, 30), note: null, locale: 'ar' });
+    const r = renderInviteFromCopy(CREATOR_INVITE_SEED_COPY.ar, { brand: brandOf(), email: 'a@example.com', name: null, link: 'https://x.example/i', expiresAt: Date.UTC(2026, 10, 30), note: null, locale: 'ar' });
     assert.match(r.html, /dir="rtl"/);
     assert.match(r.text, /السلام عليكم،/);
     assert.match(r.text, /٣٠/);
@@ -279,8 +282,8 @@ describe('saving, history, restore and undo', () => {
     assert.deepEqual((refused.json as any).issues, [{ field: 'defaultVideo', lang: 'ar', code: 'invalid_video' }]);
     content.defaultVideos = { en: 'vid_pub', ar: null };
     assert.equal((await api('PUT', '/creator_invite', { baseVersion: 3, content })).status, 200);
-    assert.equal(await getInviteDefaultVideoId(db, 'en'), 'vid_pub');
-    assert.equal(await getInviteDefaultVideoId(db, 'ar'), null);
+    assert.equal(await getInviteDefaultVideoId(db, 'en', brandOf()), 'vid_pub');
+    assert.equal(await getInviteDefaultVideoId(db, 'ar', brandOf()), null);
   });
 
   it('writes an audit row for each change', async () => {
@@ -346,13 +349,13 @@ describe('the copy an invite carries', () => {
     const content = seedContent();
     content.copy.ar.button = 'انضم الآن';
     await api('PUT', '/creator_invite', { baseVersion: 3, content });
-    assert.deepEqual(await resolveEmailCopy(db, 'creator_invite', 'ar'), { key: 'creator_invite', version: 4, locale: 'ar', copy: content.copy.ar });
-    assert.equal((await resolveEmailCopy(db, 'creator_invite', 'fr'))?.locale, 'en');
+    assert.deepEqual(await resolveEmailCopy(db, 'creator_invite', 'ar', brandOf()), { key: 'creator_invite', version: 4, locale: 'ar', copy: content.copy.ar });
+    assert.equal((await resolveEmailCopy(db, 'creator_invite', 'fr', brandOf()))?.locale, 'en');
   });
 
   it('is null (Auth uses its built-in copy) when the template is missing', async () => {
     const db = sqliteD1();
     await db.prepare("DELETE FROM email_templates WHERE key = 'creator_invite'").run();
-    assert.equal(await resolveEmailCopy(db, 'creator_invite', 'en'), null);
+    assert.equal(await resolveEmailCopy(db, 'creator_invite', 'en', brandOf()), null);
   });
 });

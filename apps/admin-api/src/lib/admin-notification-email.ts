@@ -1,4 +1,5 @@
 import { formatInteger } from '@al-ummah/shared-types';
+import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import type { AdminBindings } from '../base/types';
 import { allowedNotificationCategories, type NotificationCategory } from './admin-notifications';
 import { sendContactEmail } from './contact-email';
@@ -14,7 +15,7 @@ export async function notificationEmailPreferences(env: AdminBindings, userId: s
       .bind(userId).all<Preference>(),
     env.COSTS_DB?.prepare("SELECT kind, locale FROM cost_alert_subscriptions WHERE user_id = ? AND kind IN ('budget', 'spike')")
       .bind(userId).all<{ kind: string; locale: string }>().catch(() => undefined),
-    readAlertRecipientsState(env.REPORTS_DB).then((s) => s.recipients),
+    readAlertRecipientsState(env.REPORTS_DB, brandOfEnv(env).email.support).then((s) => s.recipients),
   ]);
   // Platform settings → Alert recipients (#1433): a staff address listed for a kind gets that category's email
   // until the admin chooses otherwise here (the old ERRORS_ALERT_TO / CONTACT_INBOX routing, still staff only)
@@ -53,6 +54,21 @@ const COPY = {
   },
 };
 
+export function renderHourlyNotifications(input: { brand: Brand; locale: 'en' | 'ar'; counts: Map<NotificationCategory, number>; adminUrl?: string }) {
+  const { brand, locale, counts } = input;
+  const copy = COPY[locale];
+  return renderEmail({
+    brand,
+    locale,
+    subject: copy.title,
+    heading: copy.title,
+    preheader: copy.title,
+    reason: copy.reason,
+    blocks: [{ kind: 'facts', rows: [...counts].map(([category, count]) => [copy[category], formatInteger(locale, count)]) }],
+    ...(input.adminUrl ? { cta: { label: copy.open, url: `${input.adminUrl.replace(/\/$/, '')}/notifications` } } : {}),
+  });
+}
+
 export async function sendHourlyAdminNotifications(env: AdminBindings, tick: number) {
   const end = Math.floor(tick / 3_600_000) * 3_600_000;
   const startAt = new Date(end - 3_600_000).toISOString();
@@ -81,16 +97,7 @@ export async function sendHourlyAdminNotifications(env: AdminBindings, tick: num
       }
       if (!counts.size) continue;
       const locale = preferences.locale;
-      const copy = COPY[locale];
-      const message = renderEmail({
-        locale,
-        subject: copy.title,
-        heading: copy.title,
-        preheader: copy.title,
-        reason: copy.reason,
-        blocks: [{ kind: 'facts', rows: [...counts].map(([category, count]) => [copy[category], formatInteger(locale, count)]) }],
-        ...(env.ADMIN_WEB_URL ? { cta: { label: copy.open, url: `${env.ADMIN_WEB_URL.replace(/\/$/, '')}/notifications` } } : {}),
-      });
+      const message = renderHourlyNotifications({ brand: brandOfEnv(env), locale, counts, adminUrl: env.ADMIN_WEB_URL });
       const result = await sendContactEmail(env, { to: user.email, ...message }, {
         idempotencyKey: `admin-notifications-${end}-${user.user_id}`,
       });

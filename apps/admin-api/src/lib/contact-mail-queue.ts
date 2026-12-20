@@ -14,6 +14,7 @@
  * - Idempotent: a delivery already sent (or sunk/skipped) is not sent again,
  *   and Resend gets an Idempotency-Key per email.
  */
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { contactInboxes, contactReplyTo } from './contact-inboxes';
 import type { AdminBindings } from '../base/types';
 import { newErrorRef, scrubEvent, type ChannelMoveMailJob } from '@al-ummah/shared-types';
@@ -170,16 +171,16 @@ export async function processContactMailJob(env: AdminBindings, msg: QueueMessag
     if (current === undefined) return 'done';
     if (current && DONE.has(current)) return 'done';
 
-    const inbox = await contactReplyTo(db);
+    const inbox = await contactReplyTo(db, brandOfEnv(env).email.support);
     let result: Awaited<ReturnType<typeof sendContactEmail>>;
     if (job.kind === 'notify') {
-      const [to, ...alsoTo] = await contactInboxes(db);
+      const [to, ...alsoTo] = await contactInboxes(db, brandOfEnv(env).email.support);
       if (!to) result = { status: 'skipped' };
       // A test message (E2E address outside production) never reaches the real inbox
       else if (isSinkAddress(message.email, env.ENVIRONMENT)) result = { status: 'sunk' };
-      else result = await sendContactEmail(env, { ...renderInboxNotification(message, { to, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), alsoTo }, { idempotencyKey: `contact-notify-${message.id}` });
+      else result = await sendContactEmail(env, { ...renderInboxNotification(message, { brand: brandOfEnv(env), to, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), alsoTo }, { idempotencyKey: `contact-notify-${message.id}` });
     } else if (job.kind === 'ack') {
-      result = await sendContactEmail(env, renderAcknowledgement(message, { replyTo: inbox, environment: env.ENVIRONMENT }), { idempotencyKey: `contact-ack-${message.id}` });
+      result = await sendContactEmail(env, renderAcknowledgement(message, { brand: brandOfEnv(env), replyTo: inbox, environment: env.ENVIRONMENT }), { idempotencyKey: `contact-ack-${message.id}` });
     } else {
       const note = await db
         .prepare('SELECT body, email_subject FROM contact_notes WHERE id = ? AND message_id = ?')
@@ -187,8 +188,8 @@ export async function processContactMailJob(env: AdminBindings, msg: QueueMessag
         .first<{ body: string; email_subject: string | null }>();
       if (!note) return 'done';
       // In the language the admin picked when sending (kept in the stored subject)
-      const locale = replyLocaleOf(note.email_subject) ?? undefined;
-      result = await sendContactEmail(env, renderReply(message, note.body, { replyTo: inbox, environment: env.ENVIRONMENT, locale }), { idempotencyKey: `contact-reply-${job.noteId}` });
+      const locale = replyLocaleOf(note.email_subject, brandOfEnv(env)) ?? undefined;
+      result = await sendContactEmail(env, renderReply(message, note.body, { brand: brandOfEnv(env), replyTo: inbox, environment: env.ENVIRONMENT, locale }), { idempotencyKey: `contact-reply-${job.noteId}` });
     }
 
     if (result.status !== 'failed') {

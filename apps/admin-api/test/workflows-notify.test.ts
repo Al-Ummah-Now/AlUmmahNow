@@ -10,6 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WORKFLOW_ACTIONS, type WorkflowRequestView } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { renderInboxNotification } from '../src/lib/contact-email';
 import { processWorkflowNotifyJob, renderWorkflowEmail, fieldValue, arDigits, type WorkflowNotifyJob } from '../src/lib/workflows/notify';
 import { clearWorkflowExecutors, proposeChange, registerWorkflowExecutor, ruleVersionStatement } from '../src/lib/workflows/engine';
@@ -47,7 +48,7 @@ const plain = (text: string) => text.replace(/[\u2066-\u2069\u200e\u200f]/g, '')
 
 describe('rendering', () => {
   it('English: subject, intro, changed fields only, the review link and no approve link', () => {
-    const e = renderWorkflowEmail({ to: 'a@example.org', locale: 'en', event: 'proposed', request, actorName: 'Amina', names: new Map(), adminUrl: 'https://admin.qa.alummahnow.net/', environment: 'qa' });
+    const e = renderWorkflowEmail({ brand: brandOf(), to: 'a@example.org', locale: 'en', event: 'proposed', request, actorName: 'Amina', names: new Map(), adminUrl: 'https://admin.qa.alummahnow.net/', environment: 'qa' });
     assert.equal(e.subject, '[qa] Approval needed: Change the PayGood card fee (USD)');
     assert.match(e.text, /Amina asked for this change/);
     assert.match(e.text, /Percentage/);
@@ -62,7 +63,7 @@ describe('rendering', () => {
   });
 
   it('Arabic: Eastern Arabic digits, Arabic comma, right arrow order, no Latin digits in the prose', () => {
-    const e = renderWorkflowEmail({ to: 'b@example.org', locale: 'ar', event: 'proposed', request, actorName: 'أمينة', names: new Map(), adminUrl: 'https://admin.alummahnow.net' });
+    const e = renderWorkflowEmail({ brand: brandOf(), to: 'b@example.org', locale: 'ar', event: 'proposed', request, actorName: 'أمينة', names: new Map(), adminUrl: 'https://admin.alummahnow.net' });
     assert.match(e.subject, /^موافقة مطلوبة: /);
     assert.match(e.text, /الموافقات: ١ من ٢/);
     assert.match(e.text, /ينتظر حتى ٣٠ نوفمبر ٢٠٢٦.* UTC\./);
@@ -74,14 +75,14 @@ describe('rendering', () => {
   });
 
   it('Arabic: the person who acted is never the subject of a verb (their gender is not known)', () => {
-    const intro = (event: 'proposed' | 'approved' | 'rejected' | 'withdrawn') => renderWorkflowEmail({ to: 'b@example.org', locale: 'ar', event, request, actorName: 'أمينة', names: new Map() }).text;
+    const intro = (event: 'proposed' | 'approved' | 'rejected' | 'withdrawn') => renderWorkflowEmail({ brand: brandOf(), to: 'b@example.org', locale: 'ar', event, request, actorName: 'أمينة', names: new Map() }).text;
     assert.match(intro('proposed'), /هذا التغيير بطلب من أمينة\./);
     for (const event of ['approved', 'rejected', 'withdrawn'] as const) assert.match(intro(event), /بواسطة أمينة\./);
   });
 
   it('rejections quote the reason; secrets never show a value', () => {
     const rejected = { ...request, status: 'rejected' as const, steps: [{ seq: 2, actor: 'fin2', kind: 'reject' as const, note: 'Wrong currency', stepUp: true, at: '' }] };
-    const e = renderWorkflowEmail({ to: 'a@example.org', locale: 'en', event: 'rejected', request: rejected, actorName: 'Bilal', names: new Map() });
+    const e = renderWorkflowEmail({ brand: brandOf(), to: 'a@example.org', locale: 'en', event: 'rejected', request: rejected, actorName: 'Bilal', names: new Map() });
     assert.match(e.text, /Wrong currency/);
     assert.equal(fieldValue({ key: 'k', label: { en: 'Key', ar: 'المفتاح' }, kind: 'secret', before: 'set', after: 'replaced' }, 'replaced', 'en', new Map()), 'Replaced');
     assert.equal(arDigits('2026-11-23'), '٢٠٢٦-١١-٢٣');
@@ -318,7 +319,7 @@ describe('review fixes (#1832)', () => {
     assert.equal(fieldValue(people, ids, 'en', names), `${['a', 'b', 'c', 'd', 'e'].map((x) => one(`Name ${x}`)).join(', ')} and 2 more`);
     assert.match(fieldValue(people, ids, 'ar', names), /و٢ غيرهم$/);
     const about = { key: 'user', label: { en: 'Creator', ar: 'صانع المحتوى' }, kind: 'person' as const, before: 'a', after: 'a' };
-    const e = renderWorkflowEmail({ to: 'a@example.org', locale: 'en', event: 'proposed', request: { ...request, fields: [about, people] }, actorName: 'Amina', names });
+    const e = renderWorkflowEmail({ brand: brandOf(), to: 'a@example.org', locale: 'en', event: 'proposed', request: { ...request, fields: [about, people] }, actorName: 'Amina', names });
     assert.match(plain(e.text), /Creator: *Name a\n/);
     assert.match(plain(e.text), /Creators: *Name a, Name b/);
     assert.doesNotMatch(e.text, /→/, 'nothing to compare');
@@ -328,7 +329,7 @@ describe('review fixes (#1832)', () => {
     const f = (key: string, kind: 'person' | 'bps' | 'text', before: unknown, after: unknown) => ({ key, label: { en: key, ar: key }, kind, before, after });
     const fields = [f('latinList', 'person', null, ['a', 'c']), f('mixedList', 'person', null, ['b', 'a']), f('arabicFirst', 'person', 'b', 'a'), f('latinFirst', 'person', 'a', 'b'), f('same', 'person', 'a', 'a'), f('numbers', 'bps', 290, 190), f('words', 'text', 'Creator', 'عالِم'), f('changedList', 'person', ['a', 'b'], ['c', 'a'])];
     for (const [locale, mark, open, arrow] of [['ar', '\u200f', '\u2067', ' ← '], ['en', '\u200e', '\u2066', ' → ']] as const) {
-      const e = renderWorkflowEmail({ to: 'a@example.org', locale, event: 'proposed', request: { ...request, fields }, actorName: 'Amina', names });
+      const e = renderWorkflowEmail({ brand: brandOf(), to: 'a@example.org', locale, event: 'proposed', request: { ...request, fields }, actorName: 'Amina', names });
       const cells = [...e.html.matchAll(/<td class="t"[^>]*dir="auto"[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
       assert.equal(cells.length, fields.length);
       const row = (x: string) => `${mark}${open}${x}\u2069`;
@@ -361,7 +362,7 @@ describe('review fixes (#1832)', () => {
 describe('the other email with a value of several parts', () => {
   it('a Contact us notice keeps the sender before the address, whatever the name\'s language', () => {
     const m = { id: 'm1', name: 'عائشة محمد', email: 'aisha@example.com', topic: 'other', message: 'السلام عليكم', locale: 'ar', created_at: '2026-11-24T12:00:00.000Z', user_id: null, page_url: null };
-    const e = renderInboxNotification(m as never, { to: 'support@example.com' });
+    const e = renderInboxNotification(m as never, { brand: brandOf(), to: 'support@example.com' });
     const from = [...e.html.matchAll(/<td class="t"[^>]*dir="auto"[^>]*>([^<]*)<\/td>/g)][0][1];
     const iso = (x: string) => `\u2068${x}\u2069`;
     assert.equal(from, `\u200e\u2066${iso('عائشة محمد')} &lt;\u2066aisha@example.com\u2069&gt;\u2069`);
@@ -372,7 +373,7 @@ describe('the other email with a value of several parts', () => {
     const bad = ['\u2069\u2069\u202e', '\u202b', '\u202d', '\u2067', '\u2069\n\u202e', '\u2069\u2029\u202e'];
     for (const c of bad) {
       const m = { id: 'm1', name: `Amina${c} x`, email: `a${c}b@example.com`, topic: 'other', message: 'hi there', locale: 'en', created_at: '2026-11-24T12:00:00.000Z', user_id: null, page_url: null };
-      const e = renderInboxNotification(m as never, { to: 'support@example.com' });
+      const e = renderInboxNotification(m as never, { brand: brandOf(), to: 'support@example.com' });
       const from = [...e.html.matchAll(/<td class="t"[^>]*dir="auto"[^>]*>([^<]*)<\/td>/g)][0][1];
       const line = e.text.split('\n').find((l) => l.startsWith('From: '))!;
       for (const row of [from, line.slice('From: '.length)]) {
@@ -385,7 +386,7 @@ describe('the other email with a value of several parts', () => {
       // A person's or a tier's name in an approval email, the same
       const names = new Map([['a', `Yusuf${c}`], ['b', `Bilal${c}`]]);
       const fields = [{ key: 'k', label: { en: 'k', ar: 'k' }, kind: 'person' as const, before: null, after: ['a', 'b'] }, { key: 'l', label: { en: 'l', ar: 'l' }, kind: 'person' as const, before: 'a', after: 'a' }, { key: 'm', label: { en: 'm', ar: 'm' }, kind: 'text' as const, before: `x${c}`, after: `y${c}` }];
-      const w = renderWorkflowEmail({ to: 'a@example.org', locale: 'ar', event: 'proposed', request: { ...request, fields }, actorName: 'A', names });
+      const w = renderWorkflowEmail({ brand: brandOf(), to: 'a@example.org', locale: 'ar', event: 'proposed', request: { ...request, fields }, actorName: 'A', names });
       for (const [, cell] of w.html.matchAll(/<td class="t"[^>]*dir="auto"[^>]*>([^<]*)<\/td>/g)) {
         assert.equal(cell.match(/[\u2066-\u2068]/g)!.length, cell.match(/\u2069/g)!.length, JSON.stringify(cell));
         assert.doesNotMatch(cell, /[\u202a-\u202e]/);

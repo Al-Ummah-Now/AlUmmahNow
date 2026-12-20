@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { brandOf } from '@al-ummah/tenancy';
 import {
   CONTACT_LIMITS,
   CONTACT_RATE_LIMITS,
@@ -164,7 +165,7 @@ const message = {
 
 describe('contact emails', () => {
   it('quotes the original message under a reply, in the message language', () => {
-    const mail = renderReply(message, 'Try resetting your password.', { replyTo: 'support@alummahnow.net', environment: 'production' });
+    const mail = renderReply(message, 'Try resetting your password.', { brand: brandOf(), replyTo: 'support@alummahnow.net', environment: 'production' });
     assert.equal(mail.to, 'amina@example.org');
     assert.equal(mail.subject, 'رد: رسالتك إلى الأمة الآن');
     assert.equal(mail.replyTo, 'support@alummahnow.net');
@@ -172,16 +173,16 @@ describe('contact emails', () => {
     assert.ok(mail.text.includes(quoteText(message.message)));
     assert.match(mail.html, /<html lang="ar" dir="rtl"/);
     assert.ok(mail.html.includes('&lt;b&gt;now&lt;/b&gt;'), 'escapes HTML from the sender');
-    assert.equal(renderReply({ ...message, locale: 'en' }, 'Hi', {}).subject, 'Re: your message to Al Ummah Now');
+    assert.equal(renderReply({ ...message, locale: 'en' }, 'Hi', { brand: brandOf() }).subject, 'Re: your message to Al Ummah Now');
   });
 
   it('tags subjects outside production', () => {
-    assert.equal(renderAcknowledgement({ ...message, locale: 'en' }, { environment: 'qa' }).subject, '[qa] We received your message');
-    assert.equal(renderAcknowledgement(message, { environment: 'production' }).subject, 'وصلتنا رسالتك');
+    assert.equal(renderAcknowledgement({ ...message, locale: 'en' }, { brand: brandOf(), environment: 'qa' }).subject, '[qa] We received your message');
+    assert.equal(renderAcknowledgement(message, { brand: brandOf(), environment: 'production' }).subject, 'وصلتنا رسالتك');
   });
 
   it('notifies the inbox with a link to the admin message and Reply-To the sender', () => {
-    const mail = renderInboxNotification(message, { to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net/', environment: 'production' });
+    const mail = renderInboxNotification(message, { brand: brandOf(), to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net/', environment: 'production' });
     assert.equal(mail.replyTo, 'amina@example.org');
     assert.equal(mail.subject, '[Contact] Account & sign-in: Amina');
     assert.match(mail.text, /^Open in the admin inbox:\nhttps:\/\/admin\.alummahnow\.net\/contact\/m1$/m);
@@ -193,7 +194,7 @@ describe('contact emails', () => {
       calls.push(init);
       return new Response(JSON.stringify({ id: 're_1' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const mail = renderReply(message, 'Hi', {});
+    const mail = renderReply(message, 'Hi', { brand: brandOf() });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'qa', RESEND_API_KEY: 'k' }, { ...mail, to: 'a@e2e.alummahnow.net' }, { fetchImpl: ok }), { status: 'sunk' });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'production' }, mail, { fetchImpl: ok }), { status: 'failed', error: 'RESEND_API_KEY is not bound', retryable: false });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'production', RESEND_API_KEY: { get: async () => 'k' } }, mail, { fetchImpl: ok, idempotencyKey: 'x' }), { status: 'sent', id: 're_1' });
@@ -216,7 +217,7 @@ describe('contact emails', () => {
       calls.push(init);
       return new Response(JSON.stringify({ id: 're_2' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const mail = renderReply(message, 'Hi', {});
+    const mail = renderReply(message, 'Hi', { brand: brandOf() });
     const env = { ENVIRONMENT: 'qa', RESEND_API_KEY: 'k' };
     // The sink address first no longer sinks the real one after it
     assert.deepEqual(await sendContactEmail(env, { ...mail, to: 'a@e2e.alummahnow.net', alsoTo: ['ops@example.org', 'OPS@example.org', 'b@E2E.alummahnow.net'] }, { fetchImpl: ok }), { status: 'sent', id: 're_2' });

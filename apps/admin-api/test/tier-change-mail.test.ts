@@ -6,6 +6,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountEmailContact, PublicTier, TierChange } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { contactMailConsumer, MAX_ATTEMPTS } from '../src/lib/contact-mail-queue';
 import { processTierChangeMailJob, renderTierChangeEmail, tierAllowsFacts, type TierChangeMailJob } from '../src/lib/tier-change-mail';
 import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
@@ -95,12 +96,12 @@ describe('tier-change email', () => {
   });
 
   it('renders old → new, why, and what the tier now allows, in English and in Arabic (RTL, Arabic digits), linking to /upgrade', () => {
-    const en = renderTierChangeEmail({ to: 'a@b.c', name: 'Yusuf', locale: 'en', change: CHANGE, origin: 'https://alummahnow.net', environment: 'qa' });
+    const en = renderTierChangeEmail({ brand: brandOf(), to: 'a@b.c', name: 'Yusuf', locale: 'en', change: CHANGE, origin: 'https://alummahnow.net', environment: 'qa' });
     assert.equal(en.subject, '[qa] Your tier is now Creator');
     assert.match(en.text, /changed from Free to Creator\. Our team changed it\./);
     assert.match(en.text, /Up to 20 videos a day/);
     assert.match(en.text, /https:\/\/alummahnow\.net\/en\/upgrade/);
-    const ar = renderTierChangeEmail({ to: 'a@b.c', name: 'يوسف', locale: 'ar', change: { ...CHANGE, reason: 'subscription' }, origin: 'https://alummahnow.net' });
+    const ar = renderTierChangeEmail({ brand: brandOf(), to: 'a@b.c', name: 'يوسف', locale: 'ar', change: { ...CHANGE, reason: 'subscription' }, origin: 'https://alummahnow.net' });
     assert.equal(ar.subject, 'أصبحت فئتك صانع محتوى');
     assert.match(ar.text, /من مجاني إلى صانع محتوى\. غيّرها اشتراكك\./);
     assert.match(ar.text, /حتى ٢٠ مرئي يوميًا/);

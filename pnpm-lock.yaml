@@ -88,6 +88,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@al-ummah/theme-packages':
         specifier: workspace:*
         version: link:../../packages/theme-packages
@@ -134,6 +137,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@al-ummah/theme-packages':
         specifier: workspace:*
         version: link:../../packages/theme-packages
@@ -204,6 +210,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@al-ummah/theme-packages':
         specifier: workspace:*
         version: link:../../packages/theme-packages
@@ -336,6 +345,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -370,6 +382,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@cloudflare/containers':
         specifier: 0.3.7
         version: 0.3.7
@@ -404,6 +419,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261209.1
@@ -478,6 +496,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261209.1
@@ -509,6 +530,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261209.1
@@ -552,6 +576,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@al-ummah/theme-packages':
         specifier: workspace:*
         version: link:../../packages/theme-packages

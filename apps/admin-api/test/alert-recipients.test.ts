@@ -6,11 +6,14 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { ALERT_RECIPIENTS_SETTINGS_KEY, DEFAULT_ALERT_RECIPIENTS, isRecipientAddress, validateAlertRecipients } from '@al-ummah/shared-types';
+import { ALERT_RECIPIENTS_SETTINGS_KEY, defaultAlertRecipients, isRecipientAddress, validateAlertRecipients } from '@al-ummah/shared-types';
 import router from '../src/routers/alertRecipients.router';
 import { alertRecipientsFor, clearAlertRecipientsCache, readAlertRecipientsState, staffAddressesAmong, writeAlertRecipients } from '../src/lib/alert-recipients';
 import { contactInboxes, contactReplyTo } from '../src/lib/contact-inboxes';
 import { sqliteD1 } from './d1-sqlite';
+
+const SUPPORT = 'support@alummahnow.net';
+const DEFAULT_ALERT_RECIPIENTS = defaultAlertRecipients(SUPPORT);
 
 function setup(roles: string[], failStatus = false) {
   const status: { sql: string; args: unknown[] }[] = [];
@@ -87,8 +90,8 @@ describe('/api/alert-recipients', () => {
     assert.equal(((await (await put(NEXT)).json()) as any).changed, false);
     assert.equal((await audit()).length, 1);
     // The mail paths read it (cached)
-    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors'), ['ops@example.org']);
-    assert.deepEqual(await contactReplyTo(env.REPORTS_DB as never), 'help@example.org');
+    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors', SUPPORT), ['ops@example.org']);
+    assert.deepEqual(await contactReplyTo(env.REPORTS_DB as never, SUPPORT), 'help@example.org');
   });
 
   it('refuses bad addresses and counts outside the range; nothing is written', async () => {
@@ -124,9 +127,9 @@ describe('/api/alert-recipients', () => {
   it('contact inbox mail skips admin accounts (they get the admin notification)', async () => {
     const { env, put } = setup(['super_admin']);
     await put(NEXT);
-    assert.deepEqual(await contactInboxes(env.REPORTS_DB as never), ['help@example.org', 'support@alummahnow.net']);
+    assert.deepEqual(await contactInboxes(env.REPORTS_DB as never, SUPPORT), ['help@example.org', 'support@alummahnow.net']);
     await env.REPORTS_DB.prepare("INSERT INTO admin_staff (user_id, role, email, last_seen_at, created_at, updated_at) VALUES ('u1', 'admin', 'Help@example.org', '', '', '')").run();
-    assert.deepEqual(await contactInboxes(env.REPORTS_DB as never), ['support@alummahnow.net']);
+    assert.deepEqual(await contactInboxes(env.REPORTS_DB as never, SUPPORT), ['support@alummahnow.net']);
   });
 
   it('only admin and super admin accounts count as staff (moderators get no error or cost mail)', async () => {
@@ -141,21 +144,21 @@ describe('alert recipients cache', () => {
   beforeEach(() => clearAlertRecipientsCache());
 
   it('no database: the defaults, never cached', async () => {
-    assert.deepEqual(await alertRecipientsFor(undefined, 'contact'), DEFAULT_ALERT_RECIPIENTS.contact);
+    assert.deepEqual(await alertRecipientsFor(undefined, 'contact', SUPPORT), DEFAULT_ALERT_RECIPIENTS.contact);
     const { env, put } = setup(['super_admin']);
     await put(NEXT);
     clearAlertRecipientsCache();
-    await alertRecipientsFor(undefined, 'errors');
-    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors'), ['ops@example.org']);
+    await alertRecipientsFor(undefined, 'errors', SUPPORT);
+    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors', SUPPORT), ['ops@example.org']);
   });
 
   it('hands out copies: changing an answer never changes the cached setting', async () => {
     const { env, put } = setup(['super_admin']);
     await put(NEXT);
-    const got = await alertRecipientsFor(env.REPORTS_DB as never, 'errors');
+    const got = await alertRecipientsFor(env.REPORTS_DB as never, 'errors', SUPPORT);
     got.push('intruder@example.org');
-    (await readAlertRecipientsState(env.REPORTS_DB as never)).recipients.errors.push('other@example.org');
-    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors'), ['ops@example.org']);
+    (await readAlertRecipientsState(env.REPORTS_DB as never, SUPPORT)).recipients.errors.push('other@example.org');
+    assert.deepEqual(await alertRecipientsFor(env.REPORTS_DB as never, 'errors', SUPPORT), ['ops@example.org']);
   });
 
   it('a read that started before a save never caches its older answer', async () => {
@@ -174,13 +177,13 @@ describe('alert recipients cache', () => {
         return { ...stmt, bind: (...args: unknown[]) => { const b = stmt.bind(...args); return { ...b, first: async <T>() => { const row = await b.first<T>(); await gate; return row; } }; } };
       },
     };
-    const stale = readAlertRecipientsState(slow as never, true);
+    const stale = readAlertRecipientsState(slow as never, SUPPORT, true);
     const value = validateAlertRecipients(NEXT);
     assert.ok(value.ok);
     await writeAlertRecipients({ REPORTS_DB: real as never }, value.ok ? value.value : (null as never), 'owner-1');
     release();
     assert.equal((await stale).saved, false, 'the slow read saw the old value');
-    assert.deepEqual(await alertRecipientsFor(real as never, 'errors'), ['ops@example.org'], 'the cache keeps the newer write');
+    assert.deepEqual(await alertRecipientsFor(real as never, 'errors', SUPPORT), ['ops@example.org'], 'the cache keeps the newer write');
   });
 });
 

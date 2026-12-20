@@ -18,13 +18,13 @@
  *
  * Only incidents with at least one public component are announced, with their public components.
  */
+import { brandCopy, brandOfEnv, brandOriginOfEnv, type Brand } from '@al-ummah/tenancy';
 import {
   STATUS_COMPONENTS,
   STATUS_CONFIRM_DAYS,
   STATUS_LABELS,
   formatNumber,
   STATUS_NOTIFY_VERSION,
-  STATUS_PAGE_URLS,
   STATUS_WEBHOOK_HEADERS,
   isPublicStatusComponent,
   isStatusNotifyJob,
@@ -42,7 +42,7 @@ import type { AdminBindings } from '../base/types';
 import type { D1Database } from './types';
 import { envTag, sendContactEmail, type RenderedEmail } from './contact-email';
 import { backoffSeconds, type QueueMessageLike } from './contact-mail-queue';
-import { formatEmailDate, renderEmail, type EmailBlock, type EmailDoc } from './email/layout';
+import { brandSiteUrl, formatEmailDate, renderEmail, type EmailBlock, type EmailDoc } from './email/layout';
 import { logger } from './logger';
 
 /** Keep equal to max_retries + 1 of the status-notify consumer in wrangler*.jsonc. */
@@ -58,7 +58,7 @@ export type StatusNotifyEnv = AdminBindings;
 
 export function statusPageUrl(env: { ENVIRONMENT?: string; STATUS_PAGE_URL?: string }): string {
   if (env.STATUS_PAGE_URL) return env.STATUS_PAGE_URL.replace(/\/+$/, '');
-  return env.ENVIRONMENT === 'qa' || env.ENVIRONMENT === 'stage' ? STATUS_PAGE_URLS[env.ENVIRONMENT] : STATUS_PAGE_URLS.production;
+  return brandOriginOfEnv(env, 'status') ?? brandSiteUrl(brandOfEnv(env));
 }
 
 // ---------------------------------------------------------------- data
@@ -254,15 +254,15 @@ const COPY = {
     view: 'View on the status page',
     unsubscribe: 'Unsubscribe',
     unsubscribeNote: 'To stop these emails, unsubscribe here:',
-    reason: 'You received this email because you subscribed to Al Ummah Now status updates.',
-    sign: 'Al Ummah Now',
-    confirmSubject: 'Confirm your Al Ummah Now status updates',
+    reason: 'You received this email because you subscribed to {brand} status updates.',
+    sign: '{brand}',
+    confirmSubject: 'Confirm your {brand} status updates',
     confirmHeading: 'Confirm your subscription',
     confirmPreheader: 'Confirm to get an email when an incident or maintenance is posted.',
-    confirmBody: 'You asked to get Al Ummah Now status updates at this address: an email when an incident or scheduled maintenance is posted, and with each update until it is resolved.',
+    confirmBody: 'You asked to get {brand} status updates at this address: an email when an incident or scheduled maintenance is posted, and with each update until it is resolved.',
     confirmCta: 'Confirm subscription',
     confirmIgnore: (days: string) => `If you did not ask for this, ignore this email. We will not send anything else, and the address is deleted after ${days} days.`,
-    confirmReason: 'You received this email because this address was entered on the Al Ummah Now status page.',
+    confirmReason: 'You received this email because this address was entered on the {brand} status page.',
   },
   ar: {
     subject: (title: string, status: string) => `الحالة: ${title} (${status})`,
@@ -274,15 +274,15 @@ const COPY = {
     view: 'اعرضها على صفحة الحالة',
     unsubscribe: 'إلغاء الاشتراك',
     unsubscribeNote: 'لإيقاف هذه الرسائل، ألغِ اشتراكك من هنا:',
-    reason: 'وصلتك هذه الرسالة لأنك مشترك في تحديثات حالة خدمات الأمة الآن.',
-    sign: 'الأمة الآن',
-    confirmSubject: 'أكّد اشتراكك في تحديثات حالة الأمة الآن',
+    reason: 'وصلتك هذه الرسالة لأنك مشترك في تحديثات حالة خدمات {brand}.',
+    sign: '{brand}',
+    confirmSubject: 'أكّد اشتراكك في تحديثات حالة {brand}',
     confirmHeading: 'أكّد اشتراكك',
     confirmPreheader: 'أكّد لتصلك رسالة حين تُنشر حادثة أو صيانة.',
-    confirmBody: 'طلبتَ أن تصلك تحديثات حالة خدمات الأمة الآن على هذا البريد: رسالة حين تُنشر حادثة أو صيانة مجدولة، ومع كل تحديث لها حتى تُحلّ.',
+    confirmBody: 'طلبتَ أن تصلك تحديثات حالة خدمات {brand} على هذا البريد: رسالة حين تُنشر حادثة أو صيانة مجدولة، ومع كل تحديث لها حتى تُحلّ.',
     confirmCta: 'تأكيد الاشتراك',
     confirmIgnore: (days: string) => `إن لم تطلب ذلك فتجاهل هذه الرسالة. لن نرسل إليك شيئًا آخر، وسيُحذف البريد بعد ${days} أيام.`,
-    confirmReason: 'وصلتك هذه الرسالة لأن هذا البريد أُدخل في صفحة حالة خدمات الأمة الآن.',
+    confirmReason: 'وصلتك هذه الرسالة لأن هذا البريد أُدخل في صفحة حالة خدمات {brand}.',
   },
 } as const;
 
@@ -294,9 +294,9 @@ export function unsubscribeUrl(base: string, locale: Locale, token: string): str
 }
 
 /** One incident post or update, in the subscriber's one language, on the shared branded layout. */
-export function renderIncidentEmail(input: { to: string; locale: Locale; token: string; base: string; incident: IncidentRow; update: UpdateRow; environment?: string }): RenderedEmail {
+export function renderIncidentEmail(input: { brand: Brand; to: string; locale: Locale; token: string; base: string; incident: IncidentRow; update: UpdateRow; environment?: string }): RenderedEmail {
   const { locale, incident: i, update: u, base } = input;
-  const s = COPY[locale];
+  const s = brandCopy(COPY[locale], input.brand, locale);
   const title = locale === 'ar' ? i.title_ar : i.title_en;
   const body = locale === 'ar' ? u.body_ar : u.body_en;
   const label = STATUS_LABELS[u.status]?.[locale] ?? u.status;
@@ -309,6 +309,7 @@ export function renderIncidentEmail(input: { to: string; locale: Locale; token: 
   const unsub = unsubscribeUrl(base, locale, input.token);
   const blocks: EmailBlock[] = [{ kind: 'facts', rows }, ...body.split(/\n{2,}/).map((text) => ({ kind: 'p' as const, text }))];
   const doc: EmailDoc = {
+    brand: input.brand,
     locale,
     subject: `${envTag(input.environment)}${s.subject(title, label)}`.slice(0, 250),
     preheader: body.replace(/\s+/g, ' ').slice(0, 120),
@@ -324,9 +325,10 @@ export function renderIncidentEmail(input: { to: string; locale: Locale; token: 
 }
 
 /** The double opt-in email. */
-export function renderConfirmEmail(input: { to: string; locale: Locale; token: string; base: string; environment?: string }): RenderedEmail {
-  const s = COPY[input.locale];
+export function renderConfirmEmail(input: { brand: Brand; to: string; locale: Locale; token: string; base: string; environment?: string }): RenderedEmail {
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale,
     subject: `${envTag(input.environment)}${s.confirmSubject}`,
     preheader: s.confirmPreheader,
@@ -454,7 +456,7 @@ async function deliver(env: StatusNotifyEnv, msg: QueueMessageLike<Extract<Statu
       await mark('skipped', 'no unsubscribe token');
       return 'done';
     }
-    const email = renderIncidentEmail({ to: sub.address, locale: sub.locale, token: sub.token, base, incident, update, environment: env.ENVIRONMENT });
+    const email = renderIncidentEmail({ brand: brandOfEnv(env), to: sub.address, locale: sub.locale, token: sub.token, base, incident, update, environment: env.ENVIRONMENT });
     result = await sendContactEmail(env, email, { idempotencyKey: `status-${notificationId}-${subscriberId}`, fetchImpl });
   } else {
     const destination = validateWebhookUrl(sub.address, env.ENVIRONMENT);
@@ -495,7 +497,7 @@ async function sendConfirm(env: StatusNotifyEnv, msg: QueueMessageLike<Extract<S
   const sub = await loadSubscriber(db, msg.body.subscriberId);
   // Confirmed or gone since: nothing to send
   if (!sub || sub.kind !== 'email' || sub.status !== 'pending' || !sub.token) return 'done';
-  const email = renderConfirmEmail({ to: sub.address, locale: sub.locale, token: sub.token, base: statusPageUrl(env), environment: env.ENVIRONMENT });
+  const email = renderConfirmEmail({ brand: brandOfEnv(env), to: sub.address, locale: sub.locale, token: sub.token, base: statusPageUrl(env), environment: env.ENVIRONMENT });
   const result = await sendContactEmail(env, email, { idempotencyKey: `status-confirm-${sub.id}-${sub.confirm_sent_at ?? ''}`, fetchImpl });
   if (result.status !== 'failed') return 'done';
   if (result.retryable && msg.attempts < STATUS_MAX_ATTEMPTS) {

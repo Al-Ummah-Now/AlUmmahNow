@@ -16,6 +16,7 @@ import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } 
 import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
 import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
 import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { analyticsFromRun, costsDashboard, testValue } from '../src/lib/costs';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -285,13 +286,13 @@ describe('settings and alerts', () => {
 
   it('renders every email kind in English too', () => {
     const base = { to: 'a@example.com', locale: 'en' as const, environment: 'production' };
-    assert.equal(renderCostEmail({ ...base, payload: { type: 'budget', month: '2026-11', level: 0.8, mtd: 320, cap: 400, projected: 420 } }).subject, 'Costs: 80% of the monthly budget used');
-    assert.equal(renderCostEmail({ ...base, payload: { type: 'projected', month: '2026-11', mtd: 200, cap: 400, projected: 640 } }).subject, 'Costs: projected to go over the monthly budget');
-    const digest = renderCostEmail({ ...base, payload: { type: 'digest', week: '2026-11-16', mtd: 120, cap: 400, projected: 310, lastWeek: 50, weekBefore: 40, products: [{ product: 'bunny', mtd: 60 }], envs: { production: 80, qa: 10, stage: 0, account: 30 }, movers: [{ label: 'videos-qa', env: 'qa', change: 4.5 }], openAlerts: 1 } });
+    assert.equal(renderCostEmail({ brand: brandOf(), ...base, payload: { type: 'budget', month: '2026-11', level: 0.8, mtd: 320, cap: 400, projected: 420 } }).subject, 'Costs: 80% of the monthly budget used');
+    assert.equal(renderCostEmail({ brand: brandOf(), ...base, payload: { type: 'projected', month: '2026-11', mtd: 200, cap: 400, projected: 640 } }).subject, 'Costs: projected to go over the monthly budget');
+    const digest = renderCostEmail({ brand: brandOf(), ...base, payload: { type: 'digest', week: '2026-11-16', mtd: 120, cap: 400, projected: 310, lastWeek: 50, weekBefore: 40, products: [{ product: 'bunny', mtd: 60 }], envs: { production: 80, qa: 10, stage: 0, account: 30 }, movers: [{ label: 'videos-qa', env: 'qa', change: 4.5 }], openAlerts: 1 } });
     assert.match(digest.text, /Bunny/);
     assert.match(digest.text, /\+\$4\.50/);
     assert.doesNotMatch(digest.text, /Stage/, 'zero environments are left out');
-    const unsetDigest = renderCostEmail({ ...base, payload: { type: 'digest', week: '2026-11-16', mtd: 120, cap: null, projected: 310, lastWeek: 50, weekBefore: 40, products: [], envs: {}, movers: [], openAlerts: 0 } });
+    const unsetDigest = renderCostEmail({ brand: brandOf(), ...base, payload: { type: 'digest', week: '2026-11-16', mtd: 120, cap: null, projected: 310, lastWeek: 50, weekBefore: 40, products: [], envs: {}, movers: [], openAlerts: 0 } });
     assert.match(unsetDigest.text, /Not set/);
   });
 });
@@ -975,10 +976,10 @@ describe('containers, Workers AI and the whole account on Costs', () => {
 
   it('the allowance email names the line in each language, Arabic numbers never grouped', () => {
     const payload = { type: 'allowance' as const, month: '2026-11', meter: 'containers_egress_na_eu_gb' as const, used: 1234.5, included: 1000 * 2, share: 0.6172, projectedCost: 0, account: true };
-    const en = renderCostEmail({ to: 'a@example.com', locale: 'en', payload });
+    const en = renderCostEmail({ brand: brandOf(), to: 'a@example.com', locale: 'en', payload });
     assert.match(en.subject, /61% of the free Containers egress, North America and Europe used/);
     assert.match(en.text, /whole Cloudflare account/);
-    const ar = renderCostEmail({ to: 'a@example.com', locale: 'ar', payload });
+    const ar = renderCostEmail({ brand: brandOf(), to: 'a@example.com', locale: 'ar', payload });
     assert.match(ar.subject, /بيانات الحاويات الصادرة، أمريكا الشمالية وأوروبا/);
     assert.ok(ar.text.includes('١٢٣٤٫٥'), ar.text);
     assert.ok(!/[٬,]\d|٬/.test(ar.text.replace(/[A-Za-z@.:/]+/g, '')), 'no grouping in Arabic');

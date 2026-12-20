@@ -1,3 +1,4 @@
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { contactInboxes } from '../../lib/contact-inboxes';
 import { addAdminNotifications } from '../../lib/admin-notifications';
 /**
@@ -94,7 +95,7 @@ export async function contactSubmit(c: Context<{ Bindings: AdminBindings }>): Pr
   // Mail is sent by the queue consumer (lib/contact-mail-queue.ts), never on this request
   // Contact recipients (Platform settings → Alert recipients, #1433): admins on the list get the admin
   // notification instead, so the inbox email goes only when some address on it is not an admin's
-  const inboxes = await contactInboxes(env.REPORTS_DB);
+  const inboxes = await contactInboxes(env.REPORTS_DB, brandOfEnv(env).email.support);
   const kinds = inboxes.length ? ['notify', 'ack'] as const : ['ack'] as const;
   const jobs = kinds.map((kind) => ({ v: 1 as const, kind, messageId: id }));
   if (!(await enqueueContactMail(env, jobs))) {

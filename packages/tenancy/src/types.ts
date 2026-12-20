@@ -80,7 +80,13 @@ export interface BrandApps {
 
 export interface Brand {
   name: LocalizedText;
+  /** The brand's domain as people say it: `alummahnow.net`. */
+  site: string;
   domains: Record<TenantEnvironment, TenantHosts>;
+  /** Domain of the channels' own sites (`<slug>.alummahnow.org`), when the brand offers them. */
+  channelSites?: Record<TenantEnvironment, string>;
+  /** Accounts on other networks. */
+  social?: { x?: string };
   logo: BrandLogo;
   icons: BrandIcons;
   email: BrandEmail;

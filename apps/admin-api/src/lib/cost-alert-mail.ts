@@ -1,3 +1,4 @@
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { addAdminNotifications } from './admin-notifications';
 /**
  * Cost alert and weekly digest emails (COST-1, O24: only admins who opted in on the Costs page,
@@ -110,7 +111,7 @@ const COPY = {
     allowanceProjected: 'Projected usage cost for the period',
     allowanceAnalytics: 'Cloudflare Analytics estimate for the whole account, including unattributed invocations.',
     allowanceWhole: 'Usage of the whole Cloudflare account (other projects included): the allowance is account-wide.',
-    allowanceOurs: 'Al Ummah Now usage only: other projects on the account use the same allowance.',
+    allowanceOurs: '{brand} usage only: other projects on the account use the same allowance.',
     digestSubject: (week: string) => `Costs: weekly digest (week of ${week})`,
     digestHeading: 'Your weekly cost digest',
     capacitySubject: (what: string) => `Capacity: ${what} needs attention`,
@@ -147,9 +148,9 @@ const COPY = {
     estimate: 'Estimates at list prices; your bill may differ.',
     cta: 'Open Costs',
     settings: 'Change which cost emails you get on the Alerts tab of the Costs page.',
-    reason: 'You received this email because you subscribed to cost alerts in the Al Ummah Now videos admin.',
+    reason: 'You received this email because you subscribed to cost alerts in the {brand} videos admin.',
     preheader: 'Platform costs against the monthly budget.',
-    sign: 'Al Ummah Now',
+    sign: '{brand}',
   },
   ar: {
     budgetSubject: (pct: string) => `التكاليف: استُخدم ${pct} من ميزانية الشهر`,
@@ -166,7 +167,7 @@ const COPY = {
     allowanceProjected: 'تكلفة الاستخدام المتوقعة للدورة',
     allowanceAnalytics: 'تقدير تحليلات Cloudflare للحساب كله، ويشمل الطلبات غير المنسوبة.',
     allowanceWhole: 'استخدام حساب Cloudflare كله (ومنه مشاريع أخرى): الحصة المجانية للحساب كله.',
-    allowanceOurs: 'استخدام الأمة الآن وحدها: تستهلك المشاريع الأخرى في الحساب الحصة نفسها.',
+    allowanceOurs: 'استخدام {brand} وحدها: تستهلك المشاريع الأخرى في الحساب الحصة نفسها.',
     digestSubject: (week: string) => `التكاليف: الملخص الأسبوعي (أسبوع ${week})`,
     digestHeading: 'ملخص التكاليف الأسبوعي',
     capacitySubject: (what: string) => `السعة: ${what} يحتاج إلى متابعة`,
@@ -203,9 +204,9 @@ const COPY = {
     estimate: 'تقديرات بأسعار القائمة؛ وقد تختلف فاتورتك.',
     cta: 'افتح صفحة التكاليف',
     settings: 'غيّر رسائل التكاليف التي تصلك من تبويب التنبيهات في صفحة التكاليف.',
-    reason: 'وصلتك هذه الرسالة لأنك اشتركت في تنبيهات التكاليف في لوحة إدارة المرئيات في الأمة الآن.',
+    reason: 'وصلتك هذه الرسالة لأنك اشتركت في تنبيهات التكاليف في لوحة إدارة المرئيات في {brand}.',
     preheader: 'تكاليف المنصة مقارنةً بالميزانية الشهرية.',
-    sign: 'الأمة الآن',
+    sign: '{brand}',
   },
 } as const;
 
@@ -231,6 +232,7 @@ const WEEK_DAYS = 7;
 const signed = (v: number, locale: 'en' | 'ar') => `${v > 0 ? '+' : v < 0 ? '−' : ''}${money(Math.abs(v), locale)}`;
 
 export interface CostEmailInput {
+  brand: Brand;
   to: string;
   locale: 'en' | 'ar';
   payload: CostMailPayload;
@@ -241,7 +243,7 @@ export interface CostEmailInput {
 /** One alert or digest email in exactly one language, on the shared branded layout. */
 export function renderCostEmail(input: CostEmailInput): RenderedEmail {
   const l = input.locale;
-  const s = COPY[l];
+  const s = brandCopy(COPY[l], input.brand, l);
   const p = input.payload;
   const env = (e: string) => ENV_NAMES[l][e] ?? e;
   const product = (x: string) => PRODUCT_NAMES[l][x] ?? x;
@@ -306,6 +308,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
   if (p.type !== 'capacity') blocks.push({ kind: 'small', text: s.estimate });
   const url = input.adminUrl ? `${input.adminUrl.replace(/\/$/, '')}${p.type === 'capacity' ? '/operations/d1' : '/costs'}` : null;
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: l,
     subject: `${envTag(input.environment)}${subject}`,
     preheader: s.preheader,
@@ -448,7 +451,7 @@ export async function processCostAlertMailJob(env: AdminBindings, msg: QueueMess
       await mark(db, fingerprint, userId, 'skipped', null, now());
       return 'done';
     }
-    const email = renderCostEmail({ to: sub.email, locale: sub.locale === 'ar' ? 'ar' : 'en', payload: JSON.parse(row.payload) as CostMailPayload, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
+    const email = renderCostEmail({ brand: brandOfEnv(env), to: sub.email, locale: sub.locale === 'ar' ? 'ar' : 'en', payload: JSON.parse(row.payload) as CostMailPayload, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
     const result = await sendContactEmail(env, email, { idempotencyKey: `cost-${await shortHash(`${fingerprint}|${userId}`)}` });
     if (result.status !== 'failed') {
       await mark(db, fingerprint, userId, result.status === 'sunk' ? 'sunk' : 'sent', null, now());

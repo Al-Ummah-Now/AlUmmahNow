@@ -26,6 +26,7 @@ import {
   SUPER_ADMIN_ACTION_JOB_KINDS,
   type ErrorEventInput,
 } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { hasPermission, permissionsFor } from '../src/lib/roles';
 import {
   ERROR_RATE_LIMITS,
@@ -727,10 +728,10 @@ describe('alerts', () => {
     assert.match(mails[0], /^New error in web: Cannot read properties/);
     // The recipients are an admin setting (Platform settings → Alert recipients, #1433), the support inbox by default
     clearAlertRecipientsCache();
-    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['support@alummahnow.net']);
+    assert.deepEqual(await alertRecipientsFor(db, 'errors', 'support@alummahnow.net'), ['support@alummahnow.net']);
     await db.prepare("INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('alert-recipients', ?, 'owner', '')").bind(JSON.stringify({ errors: ['ops@alummahnow.net'], status: ['support@alummahnow.net'], cost: [], contact: ['support@alummahnow.net'] })).run();
     clearAlertRecipientsCache();
-    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['ops@alummahnow.net']);
+    assert.deepEqual(await alertRecipientsFor(db, 'errors', 'support@alummahnow.net'), ['ops@alummahnow.net']);
     clearAlertRecipientsCache();
     await db.prepare("DELETE FROM site_settings WHERE key = 'alert-recipients'").run();
 
@@ -761,7 +762,7 @@ describe('alerts', () => {
   });
 
   it('links to the group in the admin', () => {
-    const mail = renderErrorAlert({ id: 'eg_0123456789abcdef', app: 'web', environment: 'production', kind: 'unhandled', name: 'TypeError', message: 'x', culprit: null, route: '/:locale', occurrences: 1, users: 1, last_release: 'r', first_seen: NOW.toISOString() } as never, 'new', { to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' });
+    const mail = renderErrorAlert({ id: 'eg_0123456789abcdef', app: 'web', environment: 'production', kind: 'unhandled', name: 'TypeError', message: 'x', culprit: null, route: '/:locale', occurrences: 1, users: 1, last_release: 'r', first_seen: NOW.toISOString() } as never, 'new', { brand: brandOf(), to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' });
     assert.match(mail.text, /https:\/\/admin\.alummahnow\.net\/errors\/eg_0123456789abcdef/);
   });
 });

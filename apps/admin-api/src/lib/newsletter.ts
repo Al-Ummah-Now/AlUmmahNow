@@ -8,8 +8,9 @@
  * /{l}/newsletter/unsubscribe?token= show a button that POSTs (mail scanners open links, so a GET
  * never changes anything); the one-click POST goes to the same unsubscribe URL.
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { formatNumber } from '@al-ummah/shared-types';
-import { renderEmail, SITE_URL, type EmailBlock, type EmailDoc, type EmailLocale } from './email/layout';
+import { brandSiteUrl, renderEmail, type EmailBlock, type EmailDoc, type EmailLocale } from './email/layout';
 import { envTag, type RenderedEmail } from './contact-email';
 import { isValidEmail } from './contact';
 
@@ -112,7 +113,7 @@ export function bodyBlocks(body: string): EmailBlock[] {
 /** www origin for links in newsletter emails. */
 export function siteUrlOf(env: { NEWSLETTER_SITE_URL?: string }): string {
   const v = env.NEWSLETTER_SITE_URL?.trim().replace(/\/+$/, '');
-  return v && /^https?:\/\//.test(v) ? v : SITE_URL;
+  return v && /^https?:\/\//.test(v) ? v : brandSiteUrl(brandOfEnv(env));
 }
 
 export const confirmUrl = (site: string, locale: NewsletterLocale, token: string) => `${site}/${locale}/newsletter/confirm?token=${encodeURIComponent(token)}`;
@@ -120,38 +121,39 @@ export const unsubscribeUrl = (site: string, locale: NewsletterLocale, token: st
 
 const COPY = {
   en: {
-    confirmSubject: 'Confirm your Al Ummah Now newsletter subscription',
+    confirmSubject: 'Confirm your {brand} newsletter subscription',
     confirmHeading: 'Confirm your subscription',
     confirmPreheader: 'One click and you will start getting the newsletter.',
-    confirmIntro: 'Someone, hopefully you, asked to get the Al Ummah Now newsletter at this address.',
+    confirmIntro: 'Someone, hopefully you, asked to get the {brand} newsletter at this address.',
     confirmNext: (days: string) => `Confirm to start getting it. The link works for ${days} days.`,
     confirmCta: 'Confirm subscription',
     confirmIgnore: "If you didn't ask for this, ignore this email and you won't be subscribed.",
-    confirmReason: 'You received this email because this address was entered in the newsletter form on alummahnow.net.',
-    issueWhy: 'You are getting this because you subscribed to the Al Ummah Now newsletter.',
+    confirmReason: 'You received this email because this address was entered in the newsletter form on {brandSite}.',
+    issueWhy: 'You are getting this because you subscribed to the {brand} newsletter.',
     unsubscribe: 'Unsubscribe',
-    issueReason: 'You received this email because you subscribed to the Al Ummah Now newsletter.',
-    sign: 'Al Ummah Now',
+    issueReason: 'You received this email because you subscribed to the {brand} newsletter.',
+    sign: '{brand}',
   },
   ar: {
-    confirmSubject: 'أكّد اشتراكك في النشرة البريدية للأمة الآن',
+    confirmSubject: 'أكّد اشتراكك في النشرة البريدية {lBrand}',
     confirmHeading: 'أكّد اشتراكك',
     confirmPreheader: 'بنقرة واحدة تبدأ باستلام النشرة البريدية.',
-    confirmIntro: 'طلب أحدهم، ونرجو أن تكون أنت، استلام النشرة البريدية للأمة الآن على هذا العنوان.',
+    confirmIntro: 'طلب أحدهم، ونرجو أن تكون أنت، استلام النشرة البريدية {lBrand} على هذا العنوان.',
     confirmNext: (days: string) => `أكّد لتبدأ باستلامها. يعمل الرابط لمدة ${days} أيام.`,
     confirmCta: 'تأكيد الاشتراك',
     confirmIgnore: 'إن لم تطلب ذلك فتجاهل هذه الرسالة ولن يتم اشتراكك.',
-    confirmReason: 'وصلتك هذه الرسالة لأن هذا العنوان أُدخل في نموذج النشرة البريدية على alummahnow.net.',
-    issueWhy: 'وصلتك هذه الرسالة لأنك مشترك في النشرة البريدية للأمة الآن.',
+    confirmReason: 'وصلتك هذه الرسالة لأن هذا العنوان أُدخل في نموذج النشرة البريدية على {brandSite}.',
+    issueWhy: 'وصلتك هذه الرسالة لأنك مشترك في النشرة البريدية {lBrand}.',
     unsubscribe: 'إلغاء الاشتراك',
-    issueReason: 'وصلتك هذه الرسالة لأنك مشترك في النشرة البريدية للأمة الآن.',
-    sign: 'الأمة الآن',
+    issueReason: 'وصلتك هذه الرسالة لأنك مشترك في النشرة البريدية {lBrand}.',
+    sign: '{brand}',
   },
 } as const;
 
-export function renderConfirmEmail(input: { to: string; locale: NewsletterLocale; token: string; site: string; environment?: string }): RenderedEmail {
-  const s = COPY[input.locale];
+export function renderConfirmEmail(input: { brand: Brand; to: string; locale: NewsletterLocale; token: string; site: string; environment?: string }): RenderedEmail {
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale as EmailLocale,
     subject: `${envTag(input.environment)}${s.confirmSubject}`,
     preheader: s.confirmPreheader,
@@ -171,14 +173,15 @@ export function renderConfirmEmail(input: { to: string; locale: NewsletterLocale
 }
 
 /** One issue for one subscriber, in the subscriber's language, with unsubscribe link and headers. */
-export function renderIssueEmail(input: { to: string; locale: NewsletterLocale; issue: IssueContent; unsubscribeToken: string; site: string; environment?: string }): RenderedEmail {
-  const s = COPY[input.locale];
+export function renderIssueEmail(input: { brand: Brand; to: string; locale: NewsletterLocale; issue: IssueContent; unsubscribeToken: string; site: string; environment?: string }): RenderedEmail {
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const subject = input.locale === 'ar' ? input.issue.subject_ar : input.issue.subject_en;
   const body = input.locale === 'ar' ? input.issue.body_ar : input.issue.body_en;
   const unsub = unsubscribeUrl(input.site, input.locale, input.unsubscribeToken);
   const blocks = bodyBlocks(body);
   const first = blocks.find((b) => b.kind === 'p') as { text: string } | undefined;
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale as EmailLocale,
     subject: `${envTag(input.environment)}${subject}`,
     preheader: (first?.text ?? subject).slice(0, 120),

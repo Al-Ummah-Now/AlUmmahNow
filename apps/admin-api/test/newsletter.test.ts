@@ -5,6 +5,7 @@
  */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { brandOf } from '@al-ummah/tenancy';
 import { Hono } from 'hono';
 import { sqliteD1 } from './d1-sqlite';
 import newsletterInternal from '../src/endpoints/newsletter/NewsletterInternal';
@@ -104,10 +105,10 @@ describe('newsletter: pure parts', () => {
   });
 
   it('the confirmation email links to www in the reader’s language (rtl for Arabic)', () => {
-    const en = renderConfirmEmail({ to: 'a@example.org', locale: 'en', token: 'tok_abcdefghijklmnopqrstuvwxyz', site: 'https://www.alummahnow.net' });
+    const en = renderConfirmEmail({ brand: brandOf(), to: 'a@example.org', locale: 'en', token: 'tok_abcdefghijklmnopqrstuvwxyz', site: 'https://www.alummahnow.net' });
     assert.match(en.html, /https:\/\/www\.alummahnow\.net\/en\/newsletter\/confirm\?token=tok_abcdefghijklmnopqrstuvwxyz/);
     assert.match(en.subject, /Confirm your Al Ummah Now newsletter subscription/);
-    const ar = renderConfirmEmail({ to: 'a@example.org', locale: 'ar', token: 'tok_abcdefghijklmnopqrstuvwxyz', site: 'https://www.qa.alummahnow.net', environment: 'qa' });
+    const ar = renderConfirmEmail({ brand: brandOf(), to: 'a@example.org', locale: 'ar', token: 'tok_abcdefghijklmnopqrstuvwxyz', site: 'https://www.qa.alummahnow.net', environment: 'qa' });
     assert.match(ar.html, /dir="rtl"/);
     assert.match(ar.subject, /^\[qa\] أكّد اشتراكك/);
     assert.match(ar.text, /\/ar\/newsletter\/confirm\?token=/);
@@ -115,7 +116,7 @@ describe('newsletter: pure parts', () => {
 
   it('an issue email has the unsubscribe link and RFC 8058 one-click headers', () => {
     const issue = { subject_en: 'November', subject_ar: 'نوفمبر', body_en: 'Hello', body_ar: 'مرحبا' };
-    const e = renderIssueEmail({ to: 'a@example.org', locale: 'ar', issue, unsubscribeToken: 'unsub_abcdefghijklmnopqrstu', site: 'https://www.alummahnow.net' });
+    const e = renderIssueEmail({ brand: brandOf(), to: 'a@example.org', locale: 'ar', issue, unsubscribeToken: 'unsub_abcdefghijklmnopqrstu', site: 'https://www.alummahnow.net' });
     assert.equal(e.subject, 'نوفمبر');
     assert.match(e.html, /مرحبا/);
     assert.match(e.html, /إلغاء الاشتراك/);

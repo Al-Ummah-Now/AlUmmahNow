@@ -8,6 +8,7 @@
  *
  * Delivered by the contact mail queue (`kind: 'safety_alert'`), with its retries; inline when the queue refuses.
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import type { AccountEmailContact } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { listActiveStaff } from '../admin-staff';
@@ -62,8 +63,8 @@ const COPY = {
     case: 'A child safety case needs you',
     body: 'The details are in the videos admin, for super admins only.',
     cta: 'Open in the admin',
-    reason: 'You received this email because you are a super admin of Al Ummah Now videos.',
-    sign: 'Al Ummah Now',
+    reason: 'You received this email because you are a super admin of {brand} videos.',
+    sign: '{brand}',
   },
   ar: {
     report: 'بلاغ عن سلامة الأطفال ينتظر المراجعة',
@@ -72,14 +73,15 @@ const COPY = {
     case: 'حالة تتعلق بسلامة الأطفال تحتاج إليك',
     body: 'التفاصيل في لوحة إدارة المرئيات، للمشرفين الأعلى وحدهم.',
     cta: 'افتح لوحة الإدارة',
-    reason: 'وصلتك هذه الرسالة لأنك مشرف أعلى في مرئيات الأمة الآن.',
-    sign: 'الأمة الآن',
+    reason: 'وصلتك هذه الرسالة لأنك مشرف أعلى في مرئيات {brand}.',
+    sign: '{brand}',
   },
 } as const;
 
-export function renderSafetyEmail(input: { to: string; locale: EmailLocale; topic: SafetyTopic; path: string; adminUrl?: string }): RenderedEmail {
-  const c = COPY[input.locale];
+export function renderSafetyEmail(input: { brand: Brand; to: string; locale: EmailLocale; topic: SafetyTopic; path: string; adminUrl?: string }): RenderedEmail {
+  const c = brandCopy(COPY[input.locale], input.brand, input.locale);
   const { subject, html, text } = renderEmail({
+    brand: input.brand,
     locale: input.locale,
     subject: c[input.topic],
     preheader: c.body,
@@ -141,7 +143,7 @@ export async function processSafetyMailJob(env: SafetyMailEnv, msg: QueueMessage
         });
         const to = contact?.email?.trim();
         if (!to || !to.includes('@')) continue;
-        const email = renderSafetyEmail({ to, locale: contact!.locale === 'ar' ? 'ar' : 'en', topic: job.topic, path: job.path, adminUrl: env.ADMIN_WEB_URL });
+        const email = renderSafetyEmail({ brand: brandOfEnv(env), to, locale: contact!.locale === 'ar' ? 'ar' : 'en', topic: job.topic, path: job.path, adminUrl: env.ADMIN_WEB_URL });
         const result = await sendContactEmail(env, email, { idempotencyKey: `safety-alert-${job.id}-${person.user_id}`, fetchImpl: opts.fetchImpl });
         if (result.status !== 'failed') sent++;
         else if (result.retryable) later++;

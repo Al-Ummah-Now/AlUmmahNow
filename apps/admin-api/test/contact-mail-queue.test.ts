@@ -5,6 +5,7 @@ import { MAX_ATTEMPTS, backoffSeconds, contactMailConsumer, processContactMailJo
 import { contactCounts, getContactMessage, insertContactMessage, insertContactNote, listContactMessages, listContactNotes, recordDelivery } from '../src/lib/contact-store';
 import { sqliteD1 } from './d1-sqlite';
 import { configureLogging } from '@al-ummah/logger';
+import { brandOf } from '@al-ummah/tenancy';
 
 const roomy = { perIpHour: 99, perIpDay: 99, perUserHour: 99, perUserDay: 99 };
 const realFetch = globalThis.fetch;
@@ -152,7 +153,7 @@ describe('contact mail queue', () => {
     const { db, env } = await setup();
     const message = (await getContactMessage(db, 'm1'))!;
     const picked = message.locale === 'ar' ? 'en' : 'ar';
-    const subject = renderReply(message as never, 'x', { locale: picked, environment: env.ENVIRONMENT }).subject;
+    const subject = renderReply(message as never, 'x', { brand: brandOf(), locale: picked, environment: env.ENVIRONMENT }).subject;
     await insertContactNote(db, { id: 'n2', message_id: 'm1', kind: 'reply', body: 'Hello', author_id: 'adm', author_email: null, email_to: 'amina@example.org', email_subject: subject, email_status: 'queued', email_id: null, created_at: '2026-11-09T11:00:00Z' });
     assert.equal(await processContactMailJob(env, msg({ v: 1, kind: 'reply', messageId: 'm1', noteId: 'n2' })), 'done');
     assert.match(String(calls.at(-1)?.body.html), new RegExp(`<html lang="${picked}"`));

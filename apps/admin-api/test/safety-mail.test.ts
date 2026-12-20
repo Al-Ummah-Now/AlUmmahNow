@@ -2,6 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { newErrorRef, scrubEvent } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { contactMailConsumer } from '../src/lib/contact-mail-queue';
 import { processIngestMessage } from '../src/endpoints/errors/ErrorsIngest';
 import { errorLiveEvents } from '../src/lib/admin-live';
@@ -176,7 +177,7 @@ describe('child safety alerts by email', () => {
     assert.deepEqual(['child-safety-report:video:v', 'child-safety-reports:x', 'child-safety-evidence:post:p', 'child-safety-retention', 'csam:c', 'csam-freeze:c'].map(safetyTopic), ['report', 'report', 'record', 'retention', 'case', 'case']);
     for (const topic of ['report', 'record', 'retention', 'case'] as const) {
       for (const locale of ['en', 'ar'] as const) {
-        const m = renderSafetyEmail({ to: 'sa@example.org', locale, topic, path: '/moderation/csam/case-1', adminUrl: 'https://admin.example.org/' });
+        const m = renderSafetyEmail({ brand: brandOf(), to: 'sa@example.org', locale, topic, path: '/moderation/csam/case-1', adminUrl: 'https://admin.example.org/' });
         assert.ok(!/CSAM/.test(m.subject));
         assert.deepEqual(adminLinks(m.html), ['/moderation/csam/case-1']);
         assert.deepEqual(adminLinks(m.text), ['/moderation/csam/case-1']);

@@ -5,6 +5,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountEmailContact, ChannelMoveMail, ChannelMoveMailEvent, ChannelMoveMailJob } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { contactMailConsumer, MAX_ATTEMPTS } from '../src/lib/contact-mail-queue';
 import { processChannelMoveMailJob, renderChannelMoveEmail } from '../src/lib/channel-move-mail';
 import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
@@ -20,7 +21,7 @@ const MAILS: Record<string, ChannelMoveMail> = {
   moved_out_team: { event: 'moved_out', recipientId: 'usr_1', channel: CHANNEL, other: null, reason: 'Asked by email <b>', keptAsAdmin: true, offer: null },
 };
 const render = (which: keyof typeof MAILS, locale: 'en' | 'ar', over: Partial<ChannelMoveMail> = {}) => {
-  return renderChannelMoveEmail({ to: 'a@example.com', name: locale === 'ar' ? 'يوسف' : 'Yusuf', locale, mail: { ...MAILS[which], ...over }, origin: 'https://alummahnow.net' });
+  return renderChannelMoveEmail({ brand: brandOf(), to: 'a@example.com', name: locale === 'ar' ? 'يوسف' : 'Yusuf', locale, mail: { ...MAILS[which], ...over }, origin: 'https://alummahnow.net' });
 };
 
 function setup(which: keyof typeof MAILS | null, contact: Partial<AccountEmailContact> | null = {}) {

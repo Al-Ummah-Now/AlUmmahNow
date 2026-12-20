@@ -8,8 +8,8 @@ import { alertRecipientsFor } from './alert-recipients';
 import type { D1Database } from './types';
 
 /** Listed contact addresses that are not an active admin's or super admin's. Never throws. */
-export async function contactInboxes(db: D1Database): Promise<string[]> {
-  const listed = await alertRecipientsFor(db, 'contact');
+export async function contactInboxes(db: D1Database, supportInbox: string): Promise<string[]> {
+  const listed = await alertRecipientsFor(db, 'contact', supportInbox);
   if (!listed.length) return [];
   try {
     const marks = listed.map(() => '?').join(', ');
@@ -25,6 +25,6 @@ export async function contactInboxes(db: D1Database): Promise<string[]> {
 }
 
 /** The address senders reply to. */
-export async function contactReplyTo(db: D1Database): Promise<string | undefined> {
-  return (await alertRecipientsFor(db, 'contact'))[0];
+export async function contactReplyTo(db: D1Database, supportInbox: string): Promise<string | undefined> {
+  return (await alertRecipientsFor(db, 'contact', supportInbox))[0];
 }
