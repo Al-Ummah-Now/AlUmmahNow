@@ -18,6 +18,8 @@ import type { PaginationResponse } from "@/lib/api/types";
 import { mergeFresh } from "@/lib/ssr/merge-fresh";
 import { SignInBanner } from "@/components/home/SignInBanner";
 import { HomeRails } from "@/components/home/HomeRails";
+import { PrayerStrip } from "@/components/islamic/PrayerStrip";
+import { RamadanRail } from "@/components/islamic/RamadanRail";
 import { getHomeRails } from "@/lib/api/discovery-home";
 import { getFeatured } from "@/lib/api/featured";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
@@ -223,6 +225,8 @@ const VideosPage: React.FC<HomePageClientProps> = ({
           }`}
           style={{ direction: isRTL ? "rtl" : "ltr" }}
         >
+{/* Islamic features (wiki E21): only with the viewer's own switch on and a city chosen */}
+<PrayerStrip />
 {/* Signed-out visitors only, decided on the server (no flash for the signed-in) */}
 <SignInBanner />
 {serverLibraryReady && (
@@ -233,6 +237,7 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   />
 )}
 {featured ? <HomeHero video={featured} /> : (featuredPending || (loading && videos.length === 0)) && <HomeHeroPlaceholder />}
+<RamadanRail />
 <HomeRails rails={rails} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
           {loading && videos.length === 0 ? (

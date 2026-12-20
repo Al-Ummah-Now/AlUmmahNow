@@ -299,7 +299,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   file_too_large: { action: 'none', en: 'This file is too large. Choose a smaller one.', ar: 'هذا الملف كبير جدًا. اختر ملفًا أصغر.' },
   pull_source_bad_format: { action: 'none', en: 'This URL did not point to a supported video file.', ar: 'لا يشير هذا الرابط إلى ملف مرئي مدعوم.' },
   notes_limit: { action: 'none', en: 'You’ve reached the number of notes your plan allows. Delete some notes to add new ones.', ar: 'بلغتَ عدد الملاحظات الذي تسمح به خطتك. احذف بعض الملاحظات لتضيف ملاحظات جديدة.' },
-  prayer_provider_unavailable: { action: 'retry', en: 'Prayer times aren’t available right now. Please try again shortly.', ar: 'أوقات الصلاة غير متاحة الآن. يُرجى المحاولة بعد قليل.' },
+  prayer_provider_unavailable: { action: 'retry', en: 'Prayer times aren’t available right now. Please try again shortly.', ar: 'مواقيت الصلاة غير متاحة الآن. يُرجى المحاولة بعد قليل.' },
   busy: { action: 'retry', en: 'This is busy for a moment. Please try again shortly.', ar: 'هذا مشغول لحظيًا. يُرجى المحاولة بعد قليل.' },
   service_unavailable: { action: 'retry', en: 'This is unavailable for a moment. Please try again shortly.', ar: 'هذا غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },
   storage_unavailable: { action: 'retry', en: 'This is unavailable for a moment. Please try again shortly.', ar: 'هذا غير متاح لحظيًا. يُرجى المحاولة بعد قليل.' },

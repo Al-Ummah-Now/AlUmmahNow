@@ -10,6 +10,7 @@ import { render, screen } from '@testing-library/react';
 import VideosPage from '../HomePageClient';
 import type { HomeLibraryCard } from '@/lib/home/library-row';
 
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({

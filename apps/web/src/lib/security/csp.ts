@@ -147,7 +147,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   // The legacy XSS auditor is removed from modern browsers and could itself be abused; CSP replaces it.
   'X-XSS-Protection': '0',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self), interest-cohort=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
 };

@@ -7,7 +7,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Clock, Compass, Download, Heart, History, Home, Menu, ShieldCheck, Tv, BookOpen, BookOpenText, Mail, Activity, Info, X, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Clock, Compass, Download, Heart, History, Home, Menu, ShieldCheck, Tv, BookOpen, BookOpenText, Mail, Activity, Info, MoonStar, X, type LucideIcon } from 'lucide-react';
 import { CircleHelp } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
 import { saveLanguagePreference } from '@/lib/i18n/utils';
@@ -22,6 +22,8 @@ import { statusPageUrl } from '@/lib/navigation/destinations';
 import { getEnvironment } from '@/lib/runtime-config';
 import { IdentityTour } from '@/components/help/IdentityTour';
 import { useFeatures } from '@/hooks/useFeatures';
+import { useIslamic } from '@/lib/islamic/useIslamic';
+import { islamicTranslations } from '@al-ummah/shared-types';
 import { isStudioVideoEditPath } from '@/lib/studio/links';
 import { CREDITS_COPY } from '@/lib/credits/copy';
 import { APPS_COPY } from '@/lib/apps/copy';
@@ -81,6 +83,9 @@ export function AppShell() {
   const { features } = useFeatures();
   const showCredits = features.quranText || features.quranEditions;
   const showApps = features.appDownloads;
+  // Signed in, it is in Settings; signed out, this is the way to it (the choices then live on the device)
+  const islamic = useIslamic();
+  const showIslamic = islamic.available && islamic.signedIn === false;
   const c = lang === 'ar' ? L.ar : L.en;
   const base = `/${lang}`;
   const rtl = lang === 'ar';
@@ -117,6 +122,7 @@ export function AppShell() {
       // The CMS About page (the one www serves), app/[locale]/about
       { label: c.about, href: `${base}/about`, icon: Info },
       { label: t.help.navLabel, href: `${base}/help`, icon: CircleHelp },
+      ...(showIslamic ? [{ label: islamicTranslations(rtl ? 'ar' : 'en').settings.title, href: `${base}/settings/islamic`, icon: MoonStar, testId: 'nav-islamic' }] : []),
       { label: t.navigation.privacyAndCookies, href: `${base}/settings/privacy`, icon: ShieldCheck },
       { label: t.communityGuidelines.navLabel, href: `${base}/community-guidelines`, icon: BookOpen },
       ...(showCredits ? [{ label: CREDITS_COPY[rtl ? 'ar' : 'en'].navLabel, href: `${base}/credits`, icon: BookOpenText, testId: 'nav-credits' }] : []),
