@@ -1,15 +1,16 @@
 'use client';
 
 /**
- * Operations › Captions jobs: today's caption budget, the jobs table with Retry and Cancel, the bulk
- * "Cancel duplicates" and keyset paging. A job's state in words: queued; waiting for budget until the
+ * Operations › Captions jobs: today's caption budget, the jobs waiting for it by kind and who started
+ * them (a person's jobs go first, processor budget-order.ts), the jobs table with who started each,
+ * Retry and Cancel, the bulk "Cancel duplicates" and keyset paging. A job's state in words: queued; waiting for budget until the
  * next 00:00 UTC; running (getting the audio, transcribing, translating, writing the draft) with its
  * progress; done; failed with why; cancelled.
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
-import { formatMoney, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
+import { AUTO_CAPTIONS_REQUESTER, CAPTION_PERSON_RESERVE_SHARE, formatMoney, formatPercent, type AdminCaptionJob, type AdminCaptionJobFilter, type CaptionJobStatus } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, formatStat, type MessageKey } from '@/i18n/translate';
 import { CompactCount, Money } from '@/components/ExactNumber';
@@ -23,10 +24,13 @@ import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
 import { HelpCard } from '@/components/help/HelpCard';
 import { SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { settingHref } from '@/components/settings/anchor';
 import type { HelpId } from '@/lib/help/ids';
 
 /** How often the table re-reads while a job runs. */
 const REFRESH_MS = 15_000;
+/** Automatic and imported jobs stop below this share of the cap (processor CAPTION_PERSON_RESERVE_SHARE = 0.2) */
+const LIMITED_SHARE = 1 - CAPTION_PERSON_RESERVE_SHARE;
 const RUNNING: readonly CaptionJobStatus[] = ['extracting', 'transcribing', 'translating', 'postprocessing'];
 const ACTIVE: readonly CaptionJobStatus[] = ['queued', 'waiting_budget', ...RUNNING];
 
@@ -97,6 +101,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
           <CompactCount value={view.counts.waiting_budget ?? 0} />
         </Tile>
       </div>
+      <WaitingByKind view={view} />
       {view.duplicates > 0 && (
         <HelpCard as="div" help="operations.caption-duplicates" className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3 sm:flex-row sm:items-center sm:justify-between" data-testid="caption-jobs-duplicates">
           <p className="text-sm text-fg">
@@ -130,6 +135,49 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
   );
 }
 
+/** The waiting jobs by kind and level (who started them, alone or in a bulk run), the order they go in, and the budget's settings. */
+function WaitingByKind({ view }: { view: CaptionJobsView }) {
+  const { t, locale } = useLanguage();
+  const groups = view.waitingByKind ?? [];
+  return (
+    <HelpCard as="div" help="operations.caption-waiting-split" className="mt-3 rounded-lg border border-border bg-surface p-4" data-testid="caption-jobs-waiting-split">
+      <p className="text-sm font-medium text-fg">{t('captionJobs.waitingSplit')}</p>
+      {groups.length > 0 && (
+        <ul className="mt-2 space-y-1 text-sm text-fg">
+          {groups.map((g) => (
+            <li key={`${g.kind}-${g.origin}`} className="flex min-w-0 items-baseline justify-between gap-3" data-testid="caption-jobs-waiting-group" data-kind={g.kind} data-origin={g.origin}>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t('captionJobs.waitingGroup', { kind: t(`captionJobs.kinds.${g.kind}`), origin: t(`captionJobs.origins.${g.origin}`) })}</span>
+              <CompactCount value={g.count} className="tabular-nums font-semibold" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-fg-muted [text-wrap:pretty]">{t('captionJobs.priorityNote', { share: formatPercent(locale as 'en', LIMITED_SHARE) })}</p>
+      <Link href={settingHref('caption-budget')} className={`${linkClass} mt-2 inline-block text-sm`} data-testid="caption-jobs-budget-settings">
+        {t('captionJobs.budgetSettings')}
+      </Link>
+    </HelpCard>
+  );
+}
+
+/** Who started a job: the person (a link to their account), the importing admin, or the automatic captions. */
+function StartedBy({ job, names }: { job: AdminCaptionJob; names: Record<string, string> }) {
+  const { t } = useLanguage();
+  if (job.origin === 'auto' || job.requestedBy === AUTO_CAPTIONS_REQUESTER) {
+    return <span className="block text-xs text-fg-muted" data-testid="caption-job-started-by" data-origin="auto">{t('captionJobs.startedAuto')}</span>;
+  }
+  const who = (
+    <Link key="who" href={`/users/${encodeURIComponent(job.requestedBy)}`} className={linkClass} dir="auto" title={job.requestedBy}>
+      {names[job.requestedBy] ?? t('auditLog.unknownUser')}
+    </Link>
+  );
+  return (
+    <span className="block text-xs text-fg-muted [overflow-wrap:anywhere]" data-testid="caption-job-started-by" data-origin={job.origin ?? 'person'}>
+      {fillNodes(t(job.origin === 'import' ? 'captionJobs.importedBy' : job.origin === 'bulk' ? 'captionJobs.startedBulkBy' : 'captionJobs.startedBy'), { who })}
+    </span>
+  );
+}
+
 function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string }) {
   const { t } = useLanguage();
   const shown = shownStatus(job.status);
@@ -159,7 +207,7 @@ function StatusCell({ job, resetsAt }: { job: AdminCaptionJob; resetsAt: string 
   );
 }
 
-function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
+function JobRow({ job, names, resetsAt, canManage, action, onCancelAsk }: { job: AdminCaptionJob; names: Record<string, string>; resetsAt: string; canManage: boolean; action: ReturnType<typeof useContentAction>; onCancelAsk: (job: AdminCaptionJob) => void }) {
   const { t, locale } = useLanguage();
   const id = job.videoId.length > 20 ? `${job.videoId.slice(0, 20)}…` : job.videoId;
   return (
@@ -175,6 +223,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
           {t(`captionJobs.kinds.${job.kind}`)} · {languageName(job.language, locale)}
         </span>
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
+        <StartedBy job={job} names={names} />
         <span className="block text-xs text-fg-subtle font-mono [overflow-wrap:anywhere]" dir="ltr">
           {job.provider} · {job.model}
         </span>
@@ -212,7 +261,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
   );
 }
 
-export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCaptionJob[]; resetsAt: string; canManage: boolean }) {
+export function CaptionJobsTable({ jobs, names = {}, resetsAt, canManage }: { jobs: AdminCaptionJob[]; names?: Record<string, string>; resetsAt: string; canManage: boolean }) {
   const { t } = useLanguage();
   const action = useContentAction();
   const [target, setTarget] = useState<AdminCaptionJob | null>(null);
@@ -243,7 +292,7 @@ export function CaptionJobsTable({ jobs, resetsAt, canManage }: { jobs: AdminCap
           </thead>
           <tbody {...stackTable.rowgroup}>
             {jobs.map((job) => (
-              <JobRow key={job.id} job={job} resetsAt={resetsAt} canManage={canManage} action={action} onCancelAsk={setTarget} />
+              <JobRow key={job.id} job={job} names={names} resetsAt={resetsAt} canManage={canManage} action={action} onCancelAsk={setTarget} />
             ))}
           </tbody>
         </table>

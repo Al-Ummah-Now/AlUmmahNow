@@ -560,6 +560,11 @@ const help = {
         tip: 'Captions jobs held because today’s budget is spent. They start at the next reset.',
         body: 'The count of jobs waiting for the caption budget. Duplicates can be cancelled with the button under it.',
       },
+      'caption-waiting-split': {
+        label: 'Waiting, by kind',
+        tip: 'The waiting jobs by kind and by who started them. Jobs people start one at a time go first, then bulk runs; automatic and imported jobs go last and use at most part of the budget.',
+        body: 'Each line counts the jobs waiting for the caption budget: transcription or translation, started by a person for one video, by a person for several videos or a whole channel (a bulk run), by the automatic captions, or by an admin import. When the budget has room, jobs started one at a time take it first. Bulk runs come next: creators take turns, so one creator’s large run never holds up another’s. Automatic and imported jobs come last and never use more than their share, so the rest stays for people. The cap itself is never passed. Saving a larger budget in Captions & translation starts the waiting jobs at once, people’s first.',
+      },
       'caption-duplicates': {
         label: 'Duplicate caption jobs',
         tip: 'Active jobs that repeat another job’s video, language and kind. Cancelling them keeps the oldest and stops paying twice.',

@@ -188,6 +188,11 @@ export enum MessageType {
   // WebVTT. Videos queue, retry with backoff, then the DLQ and an admin flag.
   // Payload: TranscriptIndexSyncPayload (search/transcripts.ts).
   TranscriptIndexSync = 265,
+  // Wake caption jobs sleeping until the caption budget's reset (processor captions/budget-resume.ts):
+  // sent by api-videos when an admin's caption settings add budget (and by the Errors page's Retry).
+  // A person's jobs first, a page at a time while the budget lasts; its own retries, then the admin is
+  // flagged. Payload: CaptionBudgetResumePayload (caption-jobs.ts).
+  CaptionBudgetResume = 266,
 
   // Social auto-post (wiki AUN-SOCIAL, SOC-1; processor social/consumer.ts): something announceable
   // happened on a channel (new video, Short, live, post). Sent by the processor beside the subscriber

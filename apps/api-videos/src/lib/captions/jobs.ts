@@ -22,6 +22,11 @@ import {
 	isOfferedTargetLanguage,
 	CAPTION_LANGUAGE_CODES,
 	autoTranslateLanguages,
+	AUTO_CAPTIONS_REQUESTER,
+	captionJobOriginOf,
+	type CaptionJobOrigin,
+	type CaptionBudgetResumePayload,
+	type CaptionBudgetResumeRun,
 	type CaptionBudgetSpec,
 	type CaptionSettingPath,
 	type CaptionSettingSource,
@@ -249,6 +254,110 @@ export async function writeCaptionSettings(env: CaptionJobsEnv, patch: unknown, 
 	return next;
 }
 
+/**
+ * Whether saved caption settings can let waiting jobs run sooner: a larger daily allowance, a larger
+ * month with no daily limit, or a change of period (daily ↔ monthly only). Lower or unchanged: no.
+ */
+export function captionBudgetGrew(before: Pick<CaptionSettings, 'monthlyBudgetUsd' | 'budgetDailyShare'>, after: Pick<CaptionSettings, 'monthlyBudgetUsd' | 'budgetDailyShare'>): boolean {
+	if ((before.budgetDailyShare === null) !== (after.budgetDailyShare === null)) return true;
+	if (after.budgetDailyShare === null) return after.monthlyBudgetUsd > before.monthlyBudgetUsd;
+	return dailyAllowanceUsd(after.monthlyBudgetUsd, after.budgetDailyShare) > dailyAllowanceUsd(before.monthlyBudgetUsd, before.budgetDailyShare);
+}
+
+export const CAPTION_RESUME_NEEDS_ACTION_KEY = 'caption-budget-resume';
+const CAPTION_BUDGET_RESUME_PATH = '/internal/captions/budget/resume';
+
+/** What a save did about the jobs waiting for the budget: the wake's id (its counts at captionBudgetResumeRun), how many waited */
+export interface CaptionResumeStart {
+	id: string | null;
+	waiting: number;
+	queued: boolean;
+}
+
+/**
+ * Saves the caption settings (writeCaptionSettings); when they add budget and jobs wait for it, queues
+ * the processor's wake (MessageType.CaptionBudgetResume, processor captions/budget-resume.ts): a person's
+ * jobs first, a page at a time while the budget lasts. The wake is recorded in caption_budget_resumes,
+ * where each round writes how many it started and how many still wait: the admin's save notice reads
+ * that (captionBudgetResumeRun), never a guess. People are never told. A wake that cannot be queued
+ * flags the admin with a Retry; the jobs still run after the reset.
+ */
+export async function saveCaptionSettingsAndResume(
+	env: CaptionJobsEnv,
+	patch: unknown,
+	actorId: string | null,
+	ctx: Ctx,
+	now = new Date(),
+): Promise<{ settings: CaptionSettings; resume: CaptionResumeStart | null }> {
+	const before = await readCaptionSettings(env);
+	const settings = await writeCaptionSettings(env, patch, actorId, now);
+	if (!captionBudgetGrew(before, settings)) return { settings, resume: null };
+	const d1 = db(env);
+	const row = await d1.prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
+	const waiting = Number(row?.n ?? 0);
+	if (!waiting) return { settings, resume: null };
+	const id = crypto.randomUUID();
+	const at = now.toISOString();
+	try {
+		if (!env.queue) throw new Error('queue not bound');
+		await d1
+			.prepare('INSERT INTO caption_budget_resumes (id, requested_by, requested_at, state, waiting, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+			.bind(id, actorId, at, 'queued', waiting, at)
+			.run();
+		const payload: CaptionBudgetResumePayload = { reason: 'settings', round: 0, requestedAt: at, runId: id };
+		await env.queue.send({ id: crypto.randomUUID(), type: MessageType.CaptionBudgetResume, payload, timestamp: now.getTime() });
+		logger.info('[CaptionJobs] Caption budget grew; waking the waiting jobs', { waiting, actorId, runId: id });
+		return { settings, resume: { id, waiting, queued: true } };
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		logger.error('[CaptionJobs] Could not queue the wake of waiting caption jobs', { waiting, error: reason });
+		await d1
+			.prepare("UPDATE caption_budget_resumes SET state = 'failed', updated_at = ? WHERE id = ?")
+			.bind(at, id)
+			.run()
+			.catch(() => undefined);
+		reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
+			key: CAPTION_RESUME_NEEDS_ACTION_KEY,
+			source: 'queue',
+			title: 'Waiting caption jobs could not be woken',
+			message: `The caption budget grew, but the ${waiting} jobs waiting for it could not be sent on (${reason.slice(0, 200)}). They still run after the budget's reset; Retry wakes them now.`,
+			retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_RESUME_PATH, body: {} },
+			retryLabel: 'Retry',
+		});
+		return { settings, resume: { id: null, waiting, queued: false } };
+	}
+}
+
+interface ResumeRow {
+	id: string;
+	state: CaptionBudgetResumeRun['state'];
+	waiting: number;
+	started: number;
+	still_waiting: number | null;
+	rounds: number;
+	requested_at: string;
+	updated_at: string;
+}
+
+/** One wake's counts so far (the save notice polls it until the first round ran); null when unknown. */
+export async function captionBudgetResumeRun(env: CaptionJobsEnv, id: string): Promise<CaptionBudgetResumeRun | null> {
+	const row = await db(env)
+		.prepare('SELECT id, state, waiting, started, still_waiting, rounds, requested_at, updated_at FROM caption_budget_resumes WHERE id = ?')
+		.bind(id)
+		.first<ResumeRow>();
+	if (!row) return null;
+	return {
+		id: row.id,
+		state: row.state,
+		waiting: Number(row.waiting),
+		started: Number(row.started),
+		stillWaiting: row.still_waiting === null ? null : Number(row.still_waiting),
+		rounds: Number(row.rounds),
+		requestedAt: row.requested_at,
+		updatedAt: row.updated_at,
+	};
+}
+
 /** The caption budget a job carries: today's allowance and the spec the processor enforces (it prefers the live rows). */
 export function captionBudgetOf(settings: CaptionSettings): { dailyBudgetUsd: number; budget: CaptionBudgetSpec } {
 	return { dailyBudgetUsd: dailyAllowanceUsd(settings.monthlyBudgetUsd, settings.budgetDailyShare), budget: { monthlyBudgetUsd: settings.monthlyBudgetUsd, dailyShare: settings.budgetDailyShare } };
@@ -290,6 +399,10 @@ export interface JobRow {
 	attempts: number;
 	/** USD the job's model calls cost so far (search migration 0146) */
 	cost_usd?: number | null;
+	/** Who started it (search migration 0175); NULL on older rows (captionJobOriginOf) */
+	origin?: string | null;
+	/** One of a person's bulk run (search migration 0177) */
+	bulk_run?: number | null;
 	created_at: string;
 	updated_at: string;
 	finished_at: string | null;
@@ -316,6 +429,7 @@ export const toJob = (r: JobRow): CaptionJob => ({
 	minutesCharged: r.minutes_charged === null ? null : Number(r.minutes_charged),
 	...(r.lines_needing_review > 0 ? { linesNeedingReview: Number(r.lines_needing_review) } : {}),
 	waived: Number(r.waived) === 1,
+	origin: captionJobOriginOf({ origin: r.origin, bulkRun: r.bulk_run, requestedBy: r.requested_by, kind: r.kind, waived: r.waived }),
 	error: r.error && (CAPTION_JOB_ERRORS as readonly string[]).includes(r.error) ? (r.error as CaptionJobError) : r.error ? 'failed' : null,
 	createdAt: r.created_at,
 	updatedAt: r.updated_at,
@@ -355,8 +469,10 @@ export const videoDurationSeconds = (video: VideoObject): number | null => {
 	return typeof d === 'number' && d > 0 ? d : null;
 };
 
-/** Who requests an automatic transcription or translation (no person; the platform pays). */
-export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
+export { AUTO_CAPTIONS_REQUESTER };
+
+/** Who started a new job: the automatic requester is `auto`; anyone else is a person unless the caller says (the importer). */
+const originFor = (userId: string, origin: CaptionJobOrigin | undefined): CaptionJobOrigin => origin ?? (userId === AUTO_CAPTIONS_REQUESTER ? 'auto' : 'person');
 
 function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undefined, settings: CaptionSettings, now: Date): { id: string; type: MessageType; payload: CaptionJobPayload; timestamp: number } {
 	// Automatic transcription with "auto-detect": Whisper names the language on the first chunk (processor job.ts)
@@ -365,7 +481,7 @@ function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undef
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
-		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
+		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, ...(job.origin ? { origin: job.origin } : {}), audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
 		timestamp: now.getTime(),
 	};
 }
@@ -411,6 +527,7 @@ function translateMessage(job: CaptionJob, video: VideoObject, settings: Caption
 			language: job.language,
 			replace: job.replace,
 			requestedBy: job.requestedBy,
+			...(job.origin ? { origin: job.origin } : {}),
 			nextBatch: 0,
 			provider: job.provider === 'deepl' ? 'deepl' : 'workers-ai',
 			model: job.model,
@@ -476,6 +593,10 @@ export async function requestCaptionJob(
 		detect?: boolean;
 		/** Whose tier and grants pay, when it is not `userId`'s own standing on the channel (an admin's bulk run: the channel owner's) */
 		payer?: Parameters<typeof captionSubject>[1];
+		/** One of a run over several videos: it goes after jobs started one at a time (processor budget-order.ts) */
+		bulkRun?: boolean;
+		/** Who started it; default: `auto` for AUTO_CAPTIONS_REQUESTER, else `person` */
+		origin?: CaptionJobOrigin;
 	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
@@ -504,10 +625,10 @@ export async function requestCaptionJob(
 	const at = now.toISOString();
 	const inserted = await db(env)
 		.prepare(
-			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, 1, ?, ?)`,
+			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, bulk_run, attempts, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 1, ?, ?)`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, at, at)
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job
@@ -546,6 +667,8 @@ export async function requestTranslationJob(
 		replace: boolean;
 		/** The admin importer (wiki TOOLS-ADMIN TA-7): no caption minutes, like an admin's Retry; the platform budget still applies */
 		waive?: boolean;
+		/** Who started it: the importer passes `import`; default `auto` for AUTO_CAPTIONS_REQUESTER, else `person` */
+		origin?: CaptionJobOrigin;
 	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
@@ -585,8 +708,8 @@ export async function requestTranslationJob(
 	const model = provider === 'deepl' ? 'deepl-pro' : settings.translation.model;
 	const inserted = await db(env)
 		.prepare(
-			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, source_language, source_version, source_kind, replace_draft, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'translate', ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, 1, ?, ?)`,
+			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, source_language, source_version, source_kind, replace_draft, provider, model, status, minutes_reserved, waived, origin, attempts, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 'translate', ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, 1, ?, ?)`,
 		)
 		.bind(
 			jobId,
@@ -604,6 +727,7 @@ export async function requestTranslationJob(
 			model,
 			minutes,
 			input.waive ? 1 : 0,
+			originFor(input.userId, input.origin),
 			at,
 			at,
 		)
