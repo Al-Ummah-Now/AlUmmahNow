@@ -12,7 +12,7 @@
  */
 import { formatCompact, formatInteger, formatNumber, pluralCategory, type FormatLocale } from './locale-format';
 
-export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply' | 'section' | 'liveStream';
+export type CountNoun = 'view' | 'subscriber' | 'newSubscriber' | 'video' | 'title' | 'like' | 'comment' | 'message' | 'audioTrack' | 'user' | 'viewer' | 'character' | 'image' | 'day' | 'hour' | 'minute' | 'reply' | 'section' | 'liveStream';
 
 /** `two` is the nominative dual («يومان»); `twoOblique` the genitive/accusative («بعد يومين»), `oneAccusative` «يومًا واحدًا» (default `one`). */
 type ArabicForms = { zero: string; one: string; two: string; twoOblique: string; oneAccusative?: string; few: string; many: string; other: string };
@@ -22,6 +22,7 @@ const AR: Record<CountNoun, ArabicForms> = {
   subscriber: { zero: 'لا يوجد مشتركون', one: 'مشترك واحد', two: 'مشتركان', twoOblique: 'مشتركين', oneAccusative: 'مشتركًا واحدًا', few: 'مشتركين', many: 'مشتركًا', other: 'مشترك' },
   newSubscriber: { zero: 'لا يوجد مشتركون جدد', one: 'مشترك جديد واحد', two: 'مشتركان جديدان', twoOblique: 'مشتركين جديدين', oneAccusative: 'مشتركًا جديدًا واحدًا', few: 'مشتركين جدد', many: 'مشتركًا جديدًا', other: 'مشترك جديد' },
   video: { zero: 'لا توجد مرئيات', one: 'مرئي واحد', two: 'مرئيان', twoOblique: 'مرئيين', oneAccusative: 'مرئيًا واحدًا', few: 'مرئيات', many: 'مرئيًا', other: 'مرئي' },
+  title: { zero: 'لا توجد عناوين', one: 'عنوان واحد', two: 'عنوانان', twoOblique: 'عنوانين', oneAccusative: 'عنوانًا واحدًا', few: 'عناوين', many: 'عنوانًا', other: 'عنوان' },
   like: { zero: 'لا توجد إعجابات', one: 'إعجاب واحد', two: 'إعجابان', twoOblique: 'إعجابين', oneAccusative: 'إعجابًا واحدًا', few: 'إعجابات', many: 'إعجابًا', other: 'إعجاب' },
   comment: { zero: 'لا توجد تعليقات', one: 'تعليق واحد', two: 'تعليقان', twoOblique: 'تعليقين', oneAccusative: 'تعليقًا واحدًا', few: 'تعليقات', many: 'تعليقًا', other: 'تعليق' },
   message: { zero: 'لا توجد رسائل', one: 'رسالة واحدة', two: 'رسالتان', twoOblique: 'رسالتين', few: 'رسائل', many: 'رسالة', other: 'رسالة' },
@@ -43,6 +44,7 @@ const EN: Record<CountNoun, { zero: string; one: string; other: string }> = {
   subscriber: { zero: 'No subscribers', one: 'subscriber', other: 'subscribers' },
   newSubscriber: { zero: 'No new subscribers', one: 'new subscriber', other: 'new subscribers' },
   video: { zero: 'No videos', one: 'video', other: 'videos' },
+  title: { zero: 'No titles', one: 'title', other: 'titles' },
   like: { zero: 'No likes', one: 'like', other: 'likes' },
   comment: { zero: 'No comments', one: 'comment', other: 'comments' },
   message: { zero: 'No messages', one: 'message', other: 'messages' },

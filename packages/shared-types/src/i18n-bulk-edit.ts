@@ -12,6 +12,8 @@ export interface BulkRenameTranslations {
   modeReplace: string;
   modeAffix: string;
   modeCase: string;
+  modeRemoveExtension: string;
+  removeExtensionHint: string;
   pattern: string;
   patternHint: string;
   insertToken: string;
@@ -55,6 +57,13 @@ export interface BulkRenameTranslations {
   excluded: string;
   skippedNoTitle: { en: string; ar: string };
   summary: string;
+  summaryWillChange: string;
+  summaryWillChangeTitles: string;
+  summaryNone: string;
+  summarySkipped: string;
+  summaryBlocked: string;
+  summaryDuplicates: string;
+  summaryUnchanged: string;
   showMore: string;
   /** Order of the rename (numbers follow it) */
   orderBy: string;
@@ -221,6 +230,8 @@ const RENAME_EN: BulkRenameTranslations = {
   modeReplace: 'Find and replace',
   modeAffix: 'Add prefix or suffix',
   modeCase: 'Change case',
+  modeRemoveExtension: 'Remove file extension',
+  removeExtensionHint: 'Removes a trailing video or audio extension such as {examples}. Other dots stay as they are.',
   pattern: 'Pattern',
   patternHint: 'Use the buttons to insert a token. Anything else is kept as you type it.',
   insertToken: 'Insert {token}',
@@ -264,6 +275,13 @@ const RENAME_EN: BulkRenameTranslations = {
   excluded: 'Left out',
   skippedNoTitle: { en: 'Skipped: no English title', ar: 'Skipped: no Arabic title' },
   summary: '{applies} will change, {skipped} skipped, {blocked} blocked, {duplicates} duplicates, {unchanged} unchanged',
+  summaryWillChange: '{videos} will change',
+  summaryWillChangeTitles: '{videos} will change ({titles})',
+  summaryNone: 'No videos will change',
+  summarySkipped: '{count} skipped',
+  summaryBlocked: '{count} blocked',
+  summaryDuplicates: '{count} duplicates',
+  summaryUnchanged: '{count} unchanged',
   showMore: 'Show all {count} rows',
   orderBy: 'Order',
   orderKeys: { list: 'As listed', title: 'Current title', filename: 'File name', uploaded: 'Upload date', published: 'Publish date', duration: 'Duration' },
@@ -293,6 +311,8 @@ const RENAME_AR: BulkRenameTranslations = {
   modeReplace: 'بحث واستبدال',
   modeAffix: 'إضافة بادئة أو لاحقة',
   modeCase: 'تغيير حالة الأحرف',
+  modeRemoveExtension: 'إزالة امتداد الملف',
+  removeExtensionHint: 'يزيل امتداد ملف مرئي أو صوتي في نهاية العنوان (مثل {examples})، وتبقى النقاط الأخرى كما هي.',
   pattern: 'النمط',
   patternHint: 'استخدم الأزرار لإدراج رمز. يبقى أي نص آخر كما تكتبه.',
   insertToken: 'إدراج {token}',
@@ -336,6 +356,13 @@ const RENAME_AR: BulkRenameTranslations = {
   excluded: 'مستبعد',
   skippedNoTitle: { en: 'تُرك: لا يوجد عنوان إنجليزي', ar: 'تُرك: لا يوجد عنوان عربي' },
   summary: 'سيتغير {applies}، ومتروك {skipped}، ومحظور {blocked}، ومكرر {duplicates}، وبدون تغيير {unchanged}',
+  summaryWillChange: 'سيتغيّر {videos}',
+  summaryWillChangeTitles: 'سيتغيّر {videos} ({titles})',
+  summaryNone: 'لن تتغيّر أي مرئيات',
+  summarySkipped: 'متروك {count}',
+  summaryBlocked: 'محظور {count}',
+  summaryDuplicates: 'مكرر {count}',
+  summaryUnchanged: 'بدون تغيير {count}',
   showMore: 'عرض كل الصفوف ({count})',
   orderBy: 'الترتيب',
   orderKeys: { list: 'كما في القائمة', title: 'العنوان الحالي', filename: 'اسم الملف', uploaded: 'تاريخ الرفع', published: 'تاريخ النشر', duration: 'المدة' },

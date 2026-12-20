@@ -232,6 +232,25 @@ describe('upload queue "Set values"', () => {
     expect((screen.getAllByTestId('batch-file-title-en') as HTMLInputElement[]).map((i) => i.value)).toEqual(['Series 1: one', 'Series 2: two', 'Series 3: three']);
   });
 
+  it('removes trailing file extensions from queued titles in "Set values"', async () => {
+    const doubleExt = [row('a', 'Lesson 1.mp4.mp4'), row('b', 'Vol. 2.mp4'), row('c', 'Clip.mkv.mov')];
+    render(<Harness files={doubleExt} />);
+    // initialRow strips only the last extension, leaving ".mp4" and ".mkv" on two rows
+    expect(screen.getByTestId('title-a')).toHaveTextContent('Lesson 1.mp4');
+    expect(screen.getByTestId('title-b')).toHaveTextContent('Vol. 2');
+    expect(screen.getByTestId('title-c')).toHaveTextContent('Clip.mkv');
+
+    fireEvent.click(screen.getByTestId('batch-set-values'));
+    fireEvent.click(screen.getByTestId('bulk-set-tick-title'));
+    fireEvent.click(screen.getByTestId('rename-mode-remove-extension-en'));
+    expect(screen.getByTestId('bulk-set-preview-summary')).toHaveAttribute('data-applies', '2');
+    fireEvent.click(screen.getByTestId('batch-set-apply'));
+
+    expect(screen.getByTestId('title-a')).toHaveTextContent('Lesson 1');
+    expect(screen.getByTestId('title-b')).toHaveTextContent('Vol. 2');
+    expect(screen.getByTestId('title-c')).toHaveTextContent('Clip');
+  });
+
   describe('while the creator Terms are not accepted (#1929)', () => {
     const refused = { success: false, code: 'terms_required' };
     const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
