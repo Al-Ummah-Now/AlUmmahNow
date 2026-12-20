@@ -276,6 +276,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/studio-redirects.spec.ts': { placement: 'local', reason: 'old channel settings URLs 301 into Studio (static redirects)' },
   'apps/web/e2e/release/studio-list-speed.spec.ts': { placement: 'local', reason: 'client-cache back navigation timing', load: true },
   'apps/web/e2e/release/studio-bulk-caption-titles.spec.ts': { placement: 'local', reason: 'seeded caption title review, jobs, and per-video undo' },
+  'apps/web/e2e/release/studio-bulk-transcribe.spec.ts': { placement: 'local', reason: 'minutes grant, stored length and caption job outcomes set in the stack; preview, one run, per-video states, retry' },
   'apps/web/e2e/release/studio-reprocess.spec.ts': { placement: 'local', reason: 'stored originals, fake transcode events and retry admission clock' },
   'apps/web/e2e/release/studio-video-editor.spec.ts': { placement: 'local', reason: 'editor 404 for foreign video' },
   'apps/web/e2e/release/studio-videos.spec.ts': { placement: 'local', reason: 'Studio Videos statuses, filters, phone layout' },
