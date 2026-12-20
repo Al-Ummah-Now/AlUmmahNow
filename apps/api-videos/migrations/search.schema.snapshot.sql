@@ -127,6 +127,7 @@
 --   apps/api-videos/migrations/search/0175_caption_jobs_origin.sql
 --   apps/api-videos/migrations/search/0176_caption_budget_resumes.sql
 --   apps/api-videos/migrations/search/0177_caption_jobs_bulk_run.sql
+--   apps/api-videos/migrations/search/0178_tenant_settings.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -203,7 +204,7 @@ CREATE TABLE duplicate_requests (actor_id TEXT NOT NULL, operation TEXT NOT NULL
 CREATE TABLE duplicate_scan_state (channel_id TEXT PRIMARY KEY, last_scanned_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE duplicate_video_leases (video_id TEXT PRIMARY KEY, token TEXT NOT NULL, expires_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE feature_switch_changes (id TEXT PRIMARY KEY, key TEXT NOT NULL, version INTEGER NOT NULL, old_enabled INTEGER CHECK (old_enabled IS NULL OR old_enabled IN (0, 1)), new_enabled INTEGER NOT NULL CHECK (new_enabled IN (0, 1)), actor_id TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('features_page', 'undo', 'legacy_page', 'migration')), created_at TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE feature_switches (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), version INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE feature_switches (key TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), version INTEGER NOT NULL DEFAULT 1, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, default_version INTEGER) WITHOUT ROWID;
 CREATE TABLE featured_never (video_id TEXT PRIMARY KEY, reason TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE featured_pins (id TEXT PRIMARY KEY, surface TEXT NOT NULL CHECK (surface IN ('home', 'explore')), video_id TEXT NOT NULL, audience TEXT NOT NULL DEFAULT 'everyone' CHECK (audience IN ('everyone', 'guests', 'signed_in', 'subscribers', 'not_subscribed')), language TEXT NOT NULL DEFAULT 'any' CHECK (language IN ('any', 'en', 'ar')), priority INTEGER NOT NULL DEFAULT 50 CHECK (priority BETWEEN 1 AND 100), starts_at INTEGER, ends_at INTEGER, note TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_by TEXT, updated_at INTEGER NOT NULL, deleted_at INTEGER, deleted_by TEXT);
 CREATE TABLE featured_settings (surface TEXT PRIMARY KEY CHECK (surface IN ('home', 'explore')), mode TEXT NOT NULL CHECK (mode IN ('automatic', 'manual')), updated_by TEXT, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -334,6 +335,7 @@ CREATE TABLE support_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT 
 CREATE TABLE support_tech_staff (user_id TEXT PRIMARY KEY, marked_by TEXT NOT NULL, marked_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE support_test_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE telemetry_dedupe (event_id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending', claim_token TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL);
+CREATE TABLE tenant_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE test_library_purge_log (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, at TEXT NOT NULL, bunny_guid TEXT NOT NULL, title TEXT, bunny_status INTEGER, reason TEXT NOT NULL, actor TEXT NOT NULL);
 CREATE TABLE tier_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tier_id TEXT NOT NULL, tier_name TEXT NOT NULL, from_tier_id TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined', 'withdrawn')), decline_reason TEXT, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT, notified_at TEXT, email_status TEXT, email_error TEXT) WITHOUT ROWID;
 CREATE TABLE translation_audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('inline', 'caption', 'viewer')), video_id TEXT, field TEXT, from_lang TEXT NOT NULL, to_lang TEXT NOT NULL, items INTEGER NOT NULL, chars INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, cached INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
