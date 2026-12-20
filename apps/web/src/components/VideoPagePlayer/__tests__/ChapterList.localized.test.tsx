@@ -49,4 +49,18 @@ describe('chapter titles on Arabic pages', () => {
     render(<CurrentChapter chapter={chapters[0]} enabled />);
     expect(screen.getByText('مقدمة')).toBeInTheDocument();
   });
+  it('closed chapter button counts the chapters in Arabic digits', () => {
+    render(
+      <ChapterList
+        chapters={chapters}
+        currentChapter={chapters[0]}
+        currentChapterIndex={0}
+        onSeek={jest.fn()}
+        isOpen={false}
+        onToggle={jest.fn()}
+      />
+    );
+    expect(screen.getByText('٢')).toBeInTheDocument();
+    expect(screen.queryByText('2')).not.toBeInTheDocument();
+  });
 });
