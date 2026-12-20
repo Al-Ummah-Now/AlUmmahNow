@@ -2,7 +2,7 @@
  * Contact us form rules on the client. The same limits are enforced by
  * admin-api (apps/admin-api/src/lib/contact.ts); keep the numbers equal.
  */
-import { formatNumber, type ContactTopicKey } from '@al-ummah/shared-types';
+import { fillTemplate, type ContactTopicKey } from '@al-ummah/shared-types';
 
 export const CONTACT_TOPICS: ContactTopicKey[] = ['general', 'account', 'problem', 'content', 'partnership'];
 
@@ -70,11 +70,10 @@ export function capturePageUrl(from: string | null | undefined, referrer: string
   return '';
 }
 
-/** "{min}"-style placeholders. With `lang`, numbers are written in that language's digits (locale-format). */
+/**
+ * "{min}"-style placeholders and plural selects (`{min, plural, one {…} other {# …}}`, so an Arabic
+ * count agrees with its noun). Numbers are written in `lang`'s digits (locale-format), English without it.
+ */
 export function fill(template: string, values: Record<string, string | number>, lang?: string): string {
-  return template.replace(/\{(\w+)\}/g, (m, key: string) => {
-    if (!(key in values)) return m;
-    const value = values[key];
-    return typeof value === 'number' && lang ? formatNumber(lang, value) : String(value);
-  });
+  return fillTemplate(lang ?? 'en', template, values);
 }

@@ -11,7 +11,7 @@ import React, { useId, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import {
-  CHANNEL_DESIGN_IMAGE_ALT_MAX, CHANNEL_DESIGN_IMAGE_MAX_BYTES, CHANNEL_DESIGN_IMAGE_TYPES, CHANNEL_DESIGN_MAX_IMAGES, formatInteger, type DesignStudioTranslations,
+  CHANNEL_DESIGN_IMAGE_ALT_MAX, CHANNEL_DESIGN_IMAGE_MAX_BYTES, CHANNEL_DESIGN_IMAGE_TYPES, CHANNEL_DESIGN_MAX_IMAGES, fillTemplate, type DesignStudioTranslations,
 } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import type { ConfirmOptions } from '@/components/ui/confirm-dialog';
@@ -23,9 +23,9 @@ const fill = (template: string, values: Record<string, string>) => template.repl
 const field = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** What a failed upload says: the limit, the file's size or type (from the API's detail), or try again. */
-function uploadError(error: unknown, text: Text, max: string): string {
+function uploadError(error: unknown, text: Text, locale: string): string {
   if (!(error instanceof DesignRequestError)) return text.imagesUploadFailed;
-  if (error.code === 'channel_design_image_limit') return fill(text.imagesLimit, { max });
+  if (error.code === 'channel_design_image_limit') return fillTemplate(locale, text.imagesLimit, { max: CHANNEL_DESIGN_MAX_IMAGES });
   if (error.code !== 'invalid_channel_design_image') return text.imagesUploadFailed;
   if (error.detail === 'size') return text.imagesTooLarge;
   return error.detail === 'type' ? text.imagesWrongType : text.imagesUploadFailed;
@@ -68,7 +68,6 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
   const listRef = useRef<HTMLUListElement>(null);
   const altId = useId();
   const full = images.length >= CHANNEL_DESIGN_MAX_IMAGES;
-  const max = formatInteger(locale, CHANNEL_DESIGN_MAX_IMAGES);
 
   const pick = (next: File | null) => {
     setError(null);
@@ -91,7 +90,7 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
       if (fileRef.current) fileRef.current.value = '';
       setAnnouncement(text.imagesUploaded);
     } catch (e) {
-      setError(uploadError(e, text, max));
+      setError(uploadError(e, text, locale));
     } finally {
       setBusy(false);
     }
@@ -142,13 +141,13 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
     <section aria-labelledby="design-images-heading" className="space-y-3" data-testid="design-images">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id="design-images-heading" className="text-base font-semibold text-foreground">{text.imagesHeading}</h3>
-        <p className="text-sm text-muted-foreground" data-testid="design-images-count">{fill(text.imagesCount, { count: formatInteger(locale, images.length), max })}</p>
+        <p className="text-sm text-muted-foreground" data-testid="design-images-count">{fillTemplate(locale, text.imagesCount, { count: images.length, max: CHANNEL_DESIGN_MAX_IMAGES })}</p>
       </div>
       <p className="text-sm text-muted-foreground">{text.imagesHelp}</p>
       <p className="sr-only" role="status" aria-live="polite" data-testid="design-images-status">{announcement}</p>
 
       {full ? (
-        <p className="rounded-lg border border-border p-3 text-sm text-foreground" data-testid="design-images-limit">{fill(text.imagesLimit, { max })}</p>
+        <p className="rounded-lg border border-border p-3 text-sm text-foreground" data-testid="design-images-limit">{fillTemplate(locale, text.imagesLimit, { max: CHANNEL_DESIGN_MAX_IMAGES })}</p>
       ) : (
         <form className="space-y-3 rounded-lg border border-border p-3" onSubmit={(e) => void upload(e)} data-testid="design-images-upload">
           <div className="space-y-1">

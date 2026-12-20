@@ -60,10 +60,10 @@ export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
 
 /**
  * SQL for a `caption_jobs` row's origin (`t` is the table's alias). Rows from before the column
- * (search migration 0172) have none: they are classified from what they recorded. The automatic
+ * (search migration 0175) have none: they are classified from what they recorded. The automatic
  * requester is `auto`; a waived translation is the importer's (an admin's Retry of a person's
  * translation is waived too and counts as imported, the rare exception). A bulk run's jobs are stored
- * as a person's with `bulk_run` set (search migration 0175).
+ * as a person's with `bulk_run` set (search migration 0177).
  */
 export const captionJobOriginSql = (t: string): string =>
   `CASE WHEN ${t}.bulk_run = 1 THEN 'bulk' ELSE COALESCE(${t}.origin, CASE WHEN ${t}.requested_by = '${AUTO_CAPTIONS_REQUESTER}' THEN 'auto' WHEN ${t}.kind = 'translate' AND ${t}.waived = 1 THEN 'import' ELSE 'person' END) END`;

@@ -1,5 +1,5 @@
 'use client';
-import { formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber } from '@al-ummah/shared-types';
 
 /** Small pieces the Studio → Social sections share. */
 import { useCallback, useState, type ReactNode } from 'react';
@@ -11,13 +11,8 @@ import { cn } from '@/lib/utils';
 /** A number in the page's digits: Eastern Arabic ٠–٩ in Arabic (explicit numbering system, never implicit `ar`). */
 export const formatCount = (value: number, locale: string) => formatNumber(locale, value);
 
-/** `{name}` placeholders; numbers are written in the locale's digits when `locale` is given. */
-export const fill = (text: string, values: Record<string, string | number>, locale?: string) =>
-  text.replace(/\{(\w+)\}/g, (m, k: string) => {
-    if (!(k in values)) return m;
-    const v = values[k]!;
-    return typeof v === 'number' && locale ? formatCount(v, locale) : String(v);
-  });
+/** `{name}` placeholders and plural selects; numbers are written in the locale's digits (English without one). */
+export const fill = (text: string, values: Record<string, string | number>, locale?: string) => fillTemplate(locale ?? 'en', text, values);
 
 /** A section card: heading, intro, body. */
 export function Section({ id, title, intro, children, testId, action }: { id: string; title: string; intro?: string; children: ReactNode; testId?: string; action?: ReactNode }) {

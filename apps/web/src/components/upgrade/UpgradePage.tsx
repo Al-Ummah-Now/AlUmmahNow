@@ -391,7 +391,7 @@ function RequestDialog({ tier, lang, defaultName, siteKey, onClose, onSent }: { 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!tier || busy) return;
-    const found = validateRequestForm({ name, about }, f);
+    const found = validateRequestForm({ name, about }, f, lang);
     setErrors(found);
     if (found.name) return nameRef.current?.focus();
     if (found.about) return aboutRef.current?.focus();

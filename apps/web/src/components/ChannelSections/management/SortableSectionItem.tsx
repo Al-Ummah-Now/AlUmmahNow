@@ -2,7 +2,7 @@
 
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
+import { fillTemplate, getLocalizedValue, formatNumber } from '@al-ummah/shared-types';
 import { EyeOff, GripVertical, Pencil, Pin, Star } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { Button } from '@/components/ui/button';
@@ -25,8 +25,8 @@ type SectionStrings = AppTranslations['channelManage']['sections'];
 export function getSectionContentSummary(section: PopulatedChannelSection, s: SectionStrings, locale = 'en'): string {
   const content = { ...section.content, ...pickFlat(section) };
   const spotlight = [content.trailerVideoId, content.returningVideoId].filter(Boolean).length;
-  if (content.videoIds?.length) return s.videosCount.replace('{count}', formatNumber(locale, content.videoIds.length));
-  if (spotlight) return s.videosCount.replace('{count}', formatNumber(locale, spotlight));
+  if (content.videoIds?.length) return fillTemplate(locale, s.videosCount, { count: content.videoIds.length });
+  if (spotlight) return fillTemplate(locale, s.videosCount, { count: spotlight });
   if (content.playlistIds?.length) return s.playlistsCount.replace('{count}', formatNumber(locale, content.playlistIds.length));
   if (content.playlistId) return s.playlistsCount.replace('{count}', formatNumber(locale, 1));
   if (content.channelIds?.length) return s.channelsCount.replace('{count}', formatNumber(locale, content.channelIds.length));

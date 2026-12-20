@@ -22,9 +22,9 @@ on:
         type: string
         default: '6'
       mode:
-        description: "full: the pipeline report. status: every video's stored status next to its R2 job. captions: caption jobs and the caption budget (read-only D1 SELECTs)"
+        description: "full: the pipeline report. status: every video's stored status next to its R2 job. captions: caption jobs and the caption budget (read-only D1 SELECTs). fallbacks: who sent each playback fallback (bot or viewer), from the request log"
         type: choice
-        options: [full, status, captions]
+        options: [full, status, captions, fallbacks]
         default: full
       search:
         description: "Only log lines containing this text (empty = all warn/error lines). Public: never an id or a name"

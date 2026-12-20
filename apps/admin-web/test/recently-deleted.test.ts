@@ -79,7 +79,7 @@ describe('Recently deleted labels', () => {
     for (const text of [en.contact.deleteConfirm, en.themeBuilder.confirmDelete, en.creators.tierDeleteBody]) {
       assert.doesNotMatch(text, /cannot be undone/);
       // The window follows the admin setting (Platform settings → Retention)
-      assert.match(text, /\{restoreDays\} days/);
+      assert.match(text, /\{restoreDays, plural, one \{# day\} other \{# days\}\}/);
     }
   });
 });

@@ -71,8 +71,8 @@ describe('app config rules', () => {
     assert.deepEqual(rule('home.rows', '9000').problems, []);
     for (const msgs of [en, ar]) {
       assert.ok(msgs.appConfig.problems.typedRange);
-      assert.match(msgs.appConfig.typedKeys.telemetrySampleRate, /\{min\}.*\{max\}.*\{defaultValue\}/);
-      assert.match(msgs.appConfig.typedKeys.syncPositionPushSeconds, /\{min\}.*\{max\}.*\{defaultValue\}/);
+      assert.match(msgs.appConfig.typedKeys.telemetrySampleRate, /\{min\}.*\{max[,}].*\{defaultValue\}/);
+      assert.match(msgs.appConfig.typedKeys.syncPositionPushSeconds, /\{min\}.*\{max[,}].*\{defaultValue\}/);
     }
   });
 

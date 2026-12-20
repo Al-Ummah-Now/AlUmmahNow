@@ -16,6 +16,7 @@ import {
   type SiteNavKind,
   type SiteSettingsProblem,
   type SiteSettingsUpdate,
+  fillTemplate,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
@@ -248,7 +249,7 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial }: 
 
       <section aria-labelledby="site-nav-h" className="space-y-3">
         <h2 id="site-nav-h" className="text-lg font-medium">{s.navigation}</h2>
-        <p className="text-muted-foreground text-sm">{s.navigationHint.replace('{max}', formatNumber(locale, max))}</p>
+        <p className="text-muted-foreground text-sm">{fillTemplate(locale, s.navigationHint, { max })}</p>
         <ol className="space-y-3" data-testid="studio-site-nav">
           {draft.navigation.map((item, index) => (
             <li key={item.id} className="space-y-2 rounded-md border border-border p-3" data-testid="studio-site-nav-item">
