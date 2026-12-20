@@ -43,7 +43,7 @@ function postBody(item: FetchedItem, media: { images?: PostImage[]; videoId?: st
 			content: item.text || undefined,
 			link: {
 				url: item.link.url,
-				title: linkTitle(item)?.slice(0, 200) ?? null,
+				title: linkTitle(item),
 				siteName: null,
 				description: item.link.description?.slice(0, 300) ?? null,
 				image: media.linkImage ? { url: media.linkImage.url, alt: null, width: media.linkImage.width || null, height: media.linkImage.height || null } : null,

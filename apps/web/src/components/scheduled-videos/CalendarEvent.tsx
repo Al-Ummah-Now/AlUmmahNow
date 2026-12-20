@@ -257,7 +257,7 @@ export function CalendarEvent({
       {/* Content */}
       <div className="p-3">
         {/* Title */}
-        <h3 className="font-semibold text-gray-900 dark:text-white text-sm leading-tight line-clamp-2 mb-2">
+        <h3 dir="auto" className="own-dir font-semibold text-gray-900 dark:text-white text-sm leading-tight line-clamp-2 mb-2">
           {title}
         </h3>
 
@@ -339,7 +339,7 @@ export function CalendarEvent({
         />
 
         {/* Title - truncated */}
-        <span className="text-xs text-gray-700 dark:text-gray-300 truncate flex-1">
+        <span dir="auto" className="own-dir text-xs text-gray-700 dark:text-gray-300 truncate flex-1">
           {title}
         </span>
 

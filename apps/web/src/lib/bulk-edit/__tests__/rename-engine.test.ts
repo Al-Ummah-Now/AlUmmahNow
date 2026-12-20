@@ -203,6 +203,12 @@ describe('problems', () => {
     expect(rows.filter((r) => r.language === 'ar').some((r) => r.problems.includes('duplicate'))).toBe(false);
   });
 
+  it('takes a 150-character result in both languages without a problem', () => {
+    const subject: RenameSubject = { id: 'a', title: { en: 'x'.repeat(149), ar: 'س'.repeat(149) } };
+    const rows = previewRename([subject], { rule: { kind: 'affix', suffix: '!' }, languages: ['en', 'ar'] });
+    expect(rows.map((r) => [charCount(r.after), r.problems])).toEqual([[150, []], [150, []]]);
+  });
+
   it('counts characters by code point', () => {
     expect(charCount('😀a')).toBe(2);
     const subject: RenameSubject = { id: 'e', title: { en: '😀'.repeat(VIDEO_TITLE_MAX) } };

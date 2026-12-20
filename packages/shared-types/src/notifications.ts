@@ -11,6 +11,7 @@ import { isShort, type VideoFormatInput } from './video-format';
 import type { NotificationQuietHours, NotificationQuietHoursUpdate } from './notification-quiet-hours';
 import { isMadeForKids, type ContentFlagFields } from './content-flags';
 import { postTitle, type PostLike } from './post-schema';
+import { shortVideoTitle } from './video-title';
 
 /** Settings categories a user can turn on/off. */
 export const OPTIONAL_NOTIFICATION_CATEGORIES = [
@@ -465,7 +466,7 @@ export function newPostFanout(post: NewPostFanoutPost, channelParams: Record<str
     channelId: post.channelId,
     entityId: post.id,
     isHighlight: true,
-    params: { ...channelParams, postExcerpt: postTitle(post) },
+    params: { ...channelParams, postExcerpt: shortVideoTitle(postTitle(post), 120) },
     actionUrl: `/post/${encodeURIComponent(post.id)}`,
     ...(post.userId ? { actorUserId: post.userId } : {}),
   };

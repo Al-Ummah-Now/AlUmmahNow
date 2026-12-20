@@ -49,6 +49,17 @@ it('a blank name (both languages) is refused before any request', async () => {
   expect(createManagedPlaylist).not.toHaveBeenCalled();
 });
 
+it('a name over the cap is kept in the box and refused with a clear message, never cut', async () => {
+  render(<CreatePlaylistForm channelId="ch" onCreated={jest.fn()} />);
+  const name = screen.getByRole('textbox', { name: 'Name (English)' });
+  expect(name).not.toHaveAttribute('maxlength');
+  fireEvent.change(name, { target: { value: 'x'.repeat(1001) } });
+  await act(async () => { fireEvent.click(screen.getByTestId('create-playlist-submit')); });
+  expect(screen.getByTestId('create-playlist-error')).toHaveTextContent('A title can have up to 1,000 characters in each language.');
+  expect(name).toHaveValue('x'.repeat(1001));
+  expect(createManagedPlaylist).not.toHaveBeenCalled();
+});
+
 it('a playlist that was not created: friendly words with a reference, reported', async () => {
   (createManagedPlaylist as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
   const onCreated = jest.fn();

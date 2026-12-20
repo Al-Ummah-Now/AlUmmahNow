@@ -12,7 +12,7 @@ import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { PLAYLIST_BULK_MAX, can, normalizePlaylistLocalized, playlistSortOf, uniqueVideoIds, type ChannelRole, type PlaylistBulkAddResult } from "@al-ummah/shared-types";
 import { uploadIdentity } from "../../lib/channelAccess";
-import { PLAYLIST_DESCRIPTION_MAX, PLAYLIST_TITLE_MAX, playlistVisibilityFlags } from "../../lib/playlists";
+import { playlistVisibilityFlags } from "../../lib/playlists";
 import { bulkAddVideos, type PlaylistEnv } from "../../lib/playlistBulk";
 import { logger } from "../../lib/logger";
 
@@ -108,8 +108,8 @@ export class PlaylistCreate extends AuthenticatedRoute {
         
         // Bilingual name and description (EN and AR edited together, like video
         // titles): the original `title` defaults to the English name, else the Arabic
-        const titleLocalized = normalizePlaylistLocalized(playlistInput.titleLocalized, PLAYLIST_TITLE_MAX);
-        const descriptionLocalized = normalizePlaylistLocalized(playlistInput.descriptionLocalized, PLAYLIST_DESCRIPTION_MAX);
+        const titleLocalized = normalizePlaylistLocalized(playlistInput.titleLocalized);
+        const descriptionLocalized = normalizePlaylistLocalized(playlistInput.descriptionLocalized);
         const title = (playlistInput.title || '').trim() || titleLocalized?.en || titleLocalized?.ar || '';
         if (!title) {
             return c.json({ success: false, error: "Playlist title is required" }, 400);
@@ -118,8 +118,8 @@ export class PlaylistCreate extends AuthenticatedRoute {
 
         const businessPlaylist = {
             ...entityDefaults,
-            title: title.slice(0, PLAYLIST_TITLE_MAX),
-            description: description?.slice(0, PLAYLIST_DESCRIPTION_MAX),
+            title,
+            description,
             ...(titleLocalized ? { titleLocalized } : {}),
             ...(descriptionLocalized ? { descriptionLocalized } : {}),
             thumbnailUrl: playlistInput.thumbnailUrl,

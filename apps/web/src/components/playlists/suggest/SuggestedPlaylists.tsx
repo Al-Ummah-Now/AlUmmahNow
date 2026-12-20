@@ -11,7 +11,7 @@ import Link from '@/components/common/AppLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Film, ListVideo, RefreshCw, Sparkles } from 'lucide-react';
 import {
-  formatInteger, suggestionTitlesByScript,
+  apiErrorMessage, formatInteger, playlistTextTooLong, quotedVideoTitle, suggestionTitlesByScript,
   type PlaylistSuggestion, type PlaylistSuggestionMember, type PlaylistSuggestionsPage, type PlaylistSuggestionSummary,
   type PlaylistSuggestJob,
 } from '@al-ummah/shared-types';
@@ -63,7 +63,7 @@ function Badges({ member, t }: { member: PlaylistSuggestionMember; t: SuggestTex
     <span className="mt-1 flex flex-wrap gap-1">
       {badges.map((b) => <span key={b} className="bdg pl-bdg-muted">{b}</span>)}
       {member.playlists.slice(0, 2).map((p) => (
-        <span key={p.id} className="bdg pl-bdg-muted max-w-full truncate"><bdi>{fill(t.inPlaylist, { name: p.title })}</bdi></span>
+        <span key={p.id} className="bdg pl-bdg-muted max-w-full truncate">{fill(t.inPlaylist, { name: quotedVideoTitle(p.title, 40) })}</span>
       ))}
     </span>
   );
@@ -102,6 +102,8 @@ function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewPr
     const en = titleEn.trim();
     const ar = titleAr.trim();
     if (!en && !ar) { setProblem(t.nameRequired); return; }
+    const tooLong = playlistTextTooLong({ titles: [en, ar] });
+    if (tooLong) { setProblem(apiErrorMessage(tooLong, 400, locale)); return; }
     const videoIds = suggestion.members.filter((m) => ticked.has(m.id)).map((m) => m.id);
     if (!videoIds.length) { setProblem(t.noneTicked); return; }
     setSaving(true);
@@ -132,11 +134,11 @@ function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewPr
       <div className="grid gap-3 @2xl:grid-cols-2">
         <div>
           <label htmlFor={`${idBase}-en`} className={LABEL}>{t.titleEn}</label>
-          <input id={`${idBase}-en`} className={FIELD} dir="ltr" lang="en" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} maxLength={150} data-testid="suggestion-title-en" />
+          <input id={`${idBase}-en`} className={FIELD} dir="ltr" lang="en" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} data-testid="suggestion-title-en" />
         </div>
         <div>
           <label htmlFor={`${idBase}-ar`} className={LABEL}>{t.titleAr}</label>
-          <input id={`${idBase}-ar`} className={FIELD} dir="rtl" lang="ar" value={titleAr} onChange={(e) => setTitleAr(e.target.value)} maxLength={150} data-testid="suggestion-title-ar" />
+          <input id={`${idBase}-ar`} className={FIELD} dir="rtl" lang="ar" value={titleAr} onChange={(e) => setTitleAr(e.target.value)} data-testid="suggestion-title-ar" />
         </div>
       </div>
       <div>
@@ -174,7 +176,7 @@ function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewPr
                   </span>
                   <span className="min-w-0 flex-1">
                     {member.number !== null && <span className={`block text-xs font-semibold ${MUTED}`}>{fill(t.number, { n: formatInteger(locale, member.number) })}</span>}
-                    <span className={`line-clamp-2 text-sm font-medium ${TEXT}`}><bdi>{title}</bdi></span>
+                    <span dir="auto" className={`own-dir line-clamp-2 text-sm font-medium ${TEXT}`}>{title}</span>
                     <Badges member={member} t={t} />
                   </span>
                 </label>

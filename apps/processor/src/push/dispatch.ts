@@ -22,6 +22,7 @@ import {
   normaliseNotificationQuietHours,
   NOTIFICATION_KEY_CATEGORY,
   PUSH_DISPATCH_BATCH,
+  shortVideoTitle,
   type NotificationKey,
   type NotificationParams,
   type PushDispatchPayload,
@@ -37,6 +38,17 @@ export const SEND_BATCH = 25;
 import type { StoredNotification } from '../lib/notifications-store';
 import { logger } from '../lib/logger';
 import { NOTIFICATION_APPS, type PushApp, type PushProviderName, type PushProviders, type PushTarget } from './provider';
+
+/**
+ * The text params a push carries. A push payload is at most about 4 KB and carries the params twice on
+ * some services, so a long video title or name is shortened for the phone; the stored notification,
+ * which the app lists, keeps the whole text.
+ */
+export function pushParams(params: NotificationParams | undefined): NotificationParams {
+  return Object.fromEntries(
+    Object.entries(params ?? {}).map(([key, value]) => [key, typeof value === 'string' ? shortVideoTitle(value) : value]),
+  ) as NotificationParams;
+}
 
 export async function enqueuePush(
   env: Pick<QueueEnvironment, 'MESSAGE_QUEUE'>,
@@ -215,7 +227,7 @@ export async function dispatchPush(
           notificationId,
           notificationKey: payload.notificationKey,
           category,
-          params: payload.params || {},
+          params: pushParams(payload.params),
           ...(payload.actionUrl ? { actionUrl: payload.actionUrl } : {}),
         });
         if (result.ok) {

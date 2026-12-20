@@ -39,6 +39,6 @@ describe('playlist-utils', () => {
   it('normalizes playlist titles', () => {
     expect(normalizePlaylistTitle('  My   list ')).toBe('My list');
     expect(normalizePlaylistTitle('   ')).toBeNull();
-    expect(normalizePlaylistTitle('x'.repeat(200))).toHaveLength(150);
+    expect(normalizePlaylistTitle('x'.repeat(2000))).toHaveLength(2000);
   });
 });

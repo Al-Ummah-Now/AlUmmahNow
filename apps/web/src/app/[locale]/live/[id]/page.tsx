@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
-import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@al-ummah/shared-types';
+import { AR_TRANSLATIONS, EN_TRANSLATIONS, shortVideoTitle } from '@al-ummah/shared-types';
 import { LiveWatch } from '@/components/live/LiveWatch';
 import { loadPublicLiveStream } from '@/lib/embed/content';
 import { originFromHost } from '@/lib/embed/request-origin';
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!stream) return generic;
   const channel = stream.channelId ? await loadChannelById(stream.channelId).catch(() => null) : null;
   const channelName = (channel?.nameLocalized?.[lang] || channel?.name || '').trim();
-  const name = stream.title.trim() || t.liveWatch.live;
+  const name = shortVideoTitle(stream.title) || t.liveWatch.live;
   const host = (await headers()).get('host');
   const origin = host ? originFromHost(host) : null;
   const url = origin ? `${origin}/${lang}/live/${encodeURIComponent(id)}` : undefined;

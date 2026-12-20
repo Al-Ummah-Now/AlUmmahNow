@@ -3,6 +3,7 @@
  * Validates upload template data and ensures integrity
  */
 
+import { videoTitleText } from '../videoTitle';
 import { z } from 'zod';
 import { VideoVisibility, CommentModeration, VideoLicense, LocalizedText, TemplateFields, CreateTemplateRequest, UpdateTemplateRequest, CATEGORY_SLUG_PATTERN } from '@al-ummah/shared-types';
 import { validateTemplateVariables } from './variables';
@@ -46,8 +47,8 @@ const ScheduleDefaultsSchema = z.object({
  * Zod schema for template fields
  */
 export const TemplateFieldsSchema = z.object({
-  title: z.string().max(500).optional(),
-  titleLocalized: LocalizedTextSchema.optional(),
+  title: videoTitleText().optional(),
+  titleLocalized: z.object({ en: videoTitleText(), ar: videoTitleText() }).optional(),
   description: z.string().max(5000).optional(),
   descriptionLocalized: LocalizedTextSchema.optional(),
   tags: z.array(z.string().max(50)).max(30).optional(),

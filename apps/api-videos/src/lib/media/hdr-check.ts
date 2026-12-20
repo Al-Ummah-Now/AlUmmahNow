@@ -157,7 +157,7 @@ export async function checkHdrPage(env: Env, cursor: string | null): Promise<{ c
 		counts.checked++;
 		if (!kind) continue;
 		counts.hdr++;
-		items.push({ id, title: typeof video.title === 'string' ? video.title.slice(0, 120) : null, kind, rev: shown.rev });
+		items.push({ id, title: typeof video.title === 'string' ? video.title : null, kind, rev: shown.rev });
 	}
 	return { counts, items, nextCursor: ids.length === PAGE ? ids[ids.length - 1]! : null };
 }

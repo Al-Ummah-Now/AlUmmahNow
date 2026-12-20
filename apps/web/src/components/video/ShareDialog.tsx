@@ -102,7 +102,7 @@ export default function ShareDialog({ videoId, title, lang, getCurrentTime, list
       <DialogContent dir={lang === 'ar' ? 'rtl' : 'ltr'} className="max-w-lg" data-testid="share-dialog">
         <DialogHeader>
           <DialogTitle>{s.shareTitle}</DialogTitle>
-          <DialogDescription className="truncate">{title}</DialogDescription>
+          <DialogDescription dir="auto" className="own-dir truncate">{title}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">

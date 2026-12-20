@@ -667,6 +667,8 @@ export const ADMIN_JOB_KINDS = [
    * Idempotent: a video already in the playlist is skipped.
    */
   'video.replace-caption-titles',
+  // Bulk transcription on one channel (api-videos lib/captions/bulk-transcribe.ts)
+  'video.transcribe-missing',
   'playlist.add-videos',
   // "Translate from the other language" in Studio's bulk edit, on one channel (api-videos lib/translate/bulk-translate.ts)
   'video.translate-metadata',
@@ -913,6 +915,8 @@ export const ADMIN_JOB_PERMISSIONS: Readonly<Record<AdminJobKind, readonly Admin
   'playlist.add-videos': ['videos:manage'],
   'video.translate-metadata': ['videos:manage'],
   'video.replace-caption-titles': ['videos:manage'],
+  // It spends the channel owner's caption minutes, like the Captions jobs page's Retry
+  'video.transcribe-missing': ['creators:manage'],
   'import.attach': ['videos:manage'],
   // admin-api also requires a super admin (import_sources:manage is super admin only)
   'import.source-sync': ['videos:manage'],

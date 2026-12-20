@@ -102,8 +102,6 @@ export function getPlaylistCoverUrl(
 }
 
 /** Validate a playlist title from a form. Returns the trimmed title or null. */
-export function normalizePlaylistTitle(input: string, maxLength = 150): string | null {
-  const title = input.trim().replace(/\s+/g, ' ');
-  if (!title) return null;
-  return title.slice(0, maxLength);
+export function normalizePlaylistTitle(input: string): string | null {
+  return input.trim().replace(/\s+/g, ' ') || null;
 }

@@ -134,7 +134,7 @@ export function SuggestedVideosRow({ channelId, playlistId, selected, onChange, 
                   {duration && <span className="pl-dur">{duration}</span>}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`line-clamp-2 text-sm font-medium ${TEXT}`}><bdi>{title}</bdi></span>
+                  <span dir="auto" className={`own-dir line-clamp-2 text-sm font-medium ${TEXT}`}>{title}</span>
                   <span className={`block text-xs ${MUTED}`}>{reason(item)}</span>
                 </span>
               </label>

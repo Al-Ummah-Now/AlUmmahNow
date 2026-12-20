@@ -318,6 +318,8 @@ export const HELP_REGISTRY = {
     'design-colour': colour,
     'design-job': badge,
     'design-live': badge,
+    transcribe: card,
+    'transcribe-state': badge,
     edit: card,
     images: card,
     moderation: card,

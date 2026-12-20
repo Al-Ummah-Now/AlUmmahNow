@@ -125,7 +125,7 @@ export async function batchUpload(ctx: Context): Promise<void> {
 		idempotencyKey: randomUUID(),
 		body: {
 			videos: files.map((f, i) => ({
-				title: basename(f.name, extname(f.name)).slice(0, 100),
+				title: basename(f.name, extname(f.name)),
 				fileSize: f.size,
 				mimeType: f.type,
 				fileName: f.name,

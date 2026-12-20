@@ -264,6 +264,7 @@ export const OPERATIONS = {
 	post_AudioTrackRetry: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks/{trackId}/retry" },
 	post_AudioTracksDetect: { method: "POST", path: "/api/v1/videos/{videoId}/audio-tracks/detect" },
 	post_BulkCaptionTitles: { method: "POST", path: "/api/v1/videos/bulk/caption-titles" },
+	post_BulkTranscribe: { method: "POST", path: "/api/v1/videos/bulk/transcribe" },
 	post_BulkTranslate: { method: "POST", path: "/api/v1/videos/bulk/translate" },
 	post_CaptionDraftPublish: { method: "POST", path: "/api/v1/videos/{videoId}/captions/drafts/{language}/publish" },
 	post_CaptionJobCancel: { method: "POST", path: "/api/v1/videos/{videoId}/captions/jobs/{jobId}/cancel" },
@@ -1771,7 +1772,7 @@ export interface Operations {
 					minutesCharged: number | null;
 					linesNeedingReview?: number;
 					waived: boolean;
-					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
 					createdAt: string;
 					updatedAt: string;
 					finishedAt: string | null;
@@ -8169,6 +8170,102 @@ export interface Operations {
 			};
 		};
 	};
+	/** POST /api/v1/videos/bulk/transcribe — Transcribe the videos of a channel that have no captions */
+	post_BulkTranscribe: {
+		path: never;
+		query: never;
+		headers: never;
+		body: ({
+			channelId: string;
+			action: "preview";
+			cursor?: string;
+			videoIds?: string[];
+		}) | ({
+			channelId: string;
+			action: "start";
+			operationId: string;
+			language: "auto" | "ar" | "en" | "ur" | "fr" | "id" | "tr" | "ms" | "bn" | "de" | "es";
+			videoIds?: string[];
+		}) | ({
+			channelId: string;
+			action: "status";
+			jobId?: string;
+			offset?: number;
+		}) | ({
+			channelId: string;
+			action: "retry";
+			jobId: string;
+		});
+		response: {
+			success: true;
+			result: {
+				preview?: {
+					usage: {
+						period: string;
+						resetsAt: string;
+						unlimited: boolean;
+						via: "tier" | "super_admin" | "none";
+						tierMinutes: number;
+						monthGranted: number;
+						monthLimit: number | null;
+						monthUsed: number;
+						packsRemaining: number;
+						overdraft: number;
+						held: number;
+						remaining: number | null;
+						warning: boolean;
+					};
+					items: ({
+						videoId: string;
+						title: string;
+						titleLocalized?: Record<string, string>;
+						durationSeconds: number;
+						minutes: number;
+						isShort: boolean;
+					})[];
+					notReady: number;
+					captioned: number;
+					inProgress: number;
+					checked: number;
+					nextCursor: string | null;
+					indexComplete: boolean;
+				};
+				run?: ({
+					id: string;
+					status: "queued" | "running" | "retrying" | "failed" | "succeeded" | "cancelled";
+					createdAt: string;
+					language: string;
+					checking: boolean;
+					total: number;
+					counts: {
+						failed: number;
+						no_minutes: number;
+						running: number;
+						waiting_budget: number;
+						queued: number;
+						waiting: number;
+						ready: number;
+						cancelled: number;
+						not_ready: number;
+						unavailable: number;
+						has_captions: number;
+					};
+					active: boolean;
+					retryable: number;
+					items: ({
+						videoId: string;
+						title: string | null;
+						titleLocalized?: Record<string, string>;
+						state: "failed" | "no_minutes" | "running" | "waiting_budget" | "queued" | "waiting" | "ready" | "cancelled" | "not_ready" | "unavailable" | "has_captions";
+						language: string | null;
+						error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					})[];
+					nextOffset: number | null;
+				}) | null;
+				existing?: boolean;
+			};
+		};
+	};
 	/** POST /api/v1/videos/bulk/translate — Translate many videos' titles or descriptions, to review */
 	post_BulkTranslate: {
 		path: never;
@@ -8304,7 +8401,7 @@ export interface Operations {
 					minutesCharged: number | null;
 					linesNeedingReview?: number;
 					waived: boolean;
-					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
 					createdAt: string;
 					updatedAt: string;
 					finishedAt: string | null;
@@ -8344,7 +8441,7 @@ export interface Operations {
 					minutesCharged: number | null;
 					linesNeedingReview?: number;
 					waived: boolean;
-					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
 					createdAt: string;
 					updatedAt: string;
 					finishedAt: string | null;
@@ -8372,7 +8469,7 @@ export interface Operations {
 					minutesCharged: number | null;
 					linesNeedingReview?: number;
 					waived: boolean;
-					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
 					createdAt: string;
 					updatedAt: string;
 					finishedAt: string | null;
@@ -8430,7 +8527,7 @@ export interface Operations {
 					minutesCharged: number | null;
 					linesNeedingReview?: number;
 					waived: boolean;
-					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
+					error: "audio_unavailable" | "transcription_failed" | "no_speech" | "language_unsupported" | "draft_exists" | "video_gone" | "source_missing" | "source_changed" | "translation_failed" | "failed" | null;
 					createdAt: string;
 					updatedAt: string;
 					finishedAt: string | null;

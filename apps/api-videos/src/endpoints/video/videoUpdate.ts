@@ -11,6 +11,8 @@ import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { VideoUpdateInput } from "../../lib/model/input";
+import { settleTitleReview } from "../../lib/videoTitle";
+import { executionCtxOf } from "../../lib/channelComments";
 import { VideoView } from "../../lib/model/view";
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { transformVideoToView } from "../../lib/transformations";
@@ -313,6 +315,8 @@ export class VideoUpdate extends AuthenticatedRoute {
 		if (rejected) {
 			return c.json({ success: false, error: "Forbidden - you can only update your own videos" }, 403);
 		}
+
+		settleTitleReview(c.env, executionCtxOf(c), id, previous, updatedVideo);
 
 		// Held for a premiere: its stream follows a video newly marked as made for kids
 		const premiere = (updatedVideo as { premiereHold?: { streamId: string } }).premiereHold;

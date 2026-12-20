@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expectRtl, fillStable, keyboardMoveDown, playlistToolsDeployed, pointerDrag } from './test-utils/channel-content';
 import { ns, useOwnData, type CreatedVideo, type Creator } from './release/builders';
 import { apiFetch, expectHydrated } from './release/web-session';
+import { studioAction } from './release/studio';
 
 /**
  * Adding videos to playlists (owner, 2026-11-10: "how do you add videos to a
@@ -304,7 +305,7 @@ test.describe('Playlist tools', () => {
     const select = await openStudioWith(page, [videos[0], videos[1]]);
     await select(videos[1]).check();
     await select(videos[0]).check();
-    await page.getByTestId('studio-bulk-playlist').click();
+    await studioAction(page, 'studio-bulk-playlist');
     const dialog = page.getByTestId('add-to-playlist-dialog');
     await expect(dialog.getByRole('heading', { name: 'Add 2 videos to playlists' })).toBeVisible();
     await skipUntilSearchDialog(dialog);
@@ -348,7 +349,7 @@ test.describe('Playlist tools', () => {
     // One already in the playlist is skipped, not added twice
     await select(videos[0]).check();
     await select(videos[1]).check();
-    await page.getByTestId('studio-bulk-playlist').click();
+    await studioAction(page, 'studio-bulk-playlist');
     const dialog = page.getByTestId('add-to-playlist-dialog');
     await expect(dialog.getByRole('heading', { name: 'Add 2 videos to playlists' })).toBeVisible();
     // The dialog lists the channel's playlists once they have loaded (#909: slow on QA)
@@ -379,7 +380,7 @@ test.describe('Playlist tools', () => {
     // The Add to playlist dialog in Arabic: translated, right to left, both name fields
     const select = await openStudioWith(page, [videos[0]], 'ar');
     await select(videos[0]).check();
-    await page.getByTestId('studio-bulk-playlist').click();
+    await studioAction(page, 'studio-bulk-playlist');
     const dialog = page.getByTestId('add-to-playlist-dialog');
     await skipUntilSearchDialog(dialog);
     await expect(dialog).toHaveAttribute('dir', 'rtl');
@@ -396,7 +397,7 @@ test.describe('Playlist tools', () => {
       await page.setViewportSize(size);
       const select = await openStudioWith(page, [videos[0]]);
       await select(videos[0]).check();
-      await page.getByTestId('studio-bulk-playlist').click();
+      await studioAction(page, 'studio-bulk-playlist');
       const dialog = page.getByTestId('add-to-playlist-dialog');
       await skipUntilSearchDialog(dialog);
       await dialog.getByTestId('add-to-playlist-new').click();

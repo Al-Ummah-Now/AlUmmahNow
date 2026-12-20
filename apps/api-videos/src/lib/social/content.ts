@@ -19,6 +19,7 @@ import {
 	type SocialLanguage,
 	type SocialWebhookPayload,
 	type VideoObject,
+	shortVideoTitle,
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isUpcoming } from '../scheduled-posts';
@@ -233,8 +234,8 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 		: sharedVideo
 			? { en: `${origin}/og/v/${sharedVideo}.jpg`, ar: `${origin}/og/v/${sharedVideo}.jpg` }
 			: channelCardUrls(origin, channelId);
-	// A cards post has its own title; other posts are named by their first line
-	const title = (post.title ?? '').trim() || text.split('\n')[0]!.slice(0, 120);
+	// A cards post or an article has its own title, kept whole; other posts are named by their first line
+	const title = (post.title ?? '').trim() || (post.article?.title ?? '').trim() || shortVideoTitle(text.split('\n')[0]!, 120);
 	const onlyFor = post.translationKey && isPostLocale(post.locale) ? post.locale : undefined;
 	return {
 		...base,

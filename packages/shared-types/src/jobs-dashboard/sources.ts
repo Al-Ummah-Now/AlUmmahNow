@@ -226,7 +226,9 @@ export const JOB_SOURCES = {
     db: 'search',
     removed: 'erase',
     read: (r, id, at) => {
-      const state = to({ queued: 'queued', sending: 'running', sent: 'succeeded', failed: 'failed', blocked: 'failed', cancelled: 'cancelled' }, r.status);
+      // An X post waiting for room under the month's cap stays queued (Studio says "Waiting"); here it waits, with why
+      const capped = r.last_error === 'x_budget_reached' && (r.status === 'queued' || r.status === 'blocked');
+      const state: JobState = capped ? 'waiting' : to({ queued: 'queued', sending: 'running', sent: 'succeeded', failed: 'failed', blocked: 'failed', cancelled: 'cancelled' }, r.status);
       return { pipeline: 'social', kind: 'social-post', item: socialItem(r), channelId: s(r.channel_id), state, reason: failure(state, r.last_error) ?? (r.status === 'blocked' ? 'refused' : null), attempt: n(r.attempts), ...times(r, at), finishedAt: jobTime(r.sent_at), costMicros: n(r.cost_micros), ref: { kind: 'post', deliveryId: id } };
     },
     retry: (ref) => api('/internal/social/deliveries/retry', { kind: ref.kind, deliveryId: ref.deliveryId }),

@@ -138,7 +138,7 @@ export function ListenModeSwitch({
               <Headphones className="w-3.5 h-3.5" />
               {labels.audioOnly}
             </span>
-            <h2 className="text-lg font-semibold text-[var(--fanous-color-text-primary)] line-clamp-2">{title}</h2>
+            <h2 dir="auto" className="own-dir text-lg font-semibold text-[var(--fanous-color-text-primary)] line-clamp-2">{title}</h2>
             <p className="text-sm text-[var(--fanous-color-text-secondary)] mt-0.5">{channelName}</p>
           </div>
           <button
