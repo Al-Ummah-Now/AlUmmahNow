@@ -188,7 +188,8 @@ function useSectionKit() {
   const { t, locale } = useLanguage();
   const ctx = useCaptionSettings();
   const ids = useId();
-  const usd = (value: number, digits = 2) => moneyFormat(locale, 'USD', { minimumFractionDigits: 0, maximumFractionDigits: digits }).format(value);
+  // Whole dollars as they are ($60); anything else with its cents ($31.40, not $31.4), up to `digits` places for prices
+  const usd = (value: number, digits = 2) => moneyFormat(locale, 'USD', { minimumFractionDigits: Number.isInteger(value) ? 0 : Math.min(2, digits), maximumFractionDigits: digits }).format(value);
   const n = (value: number) => formatNumber(value, locale);
   const src = (path: CaptionSettingPath, defaultValue?: React.ReactNode) => <SettingSource source={ctx.view.sources?.[path]} testId={`source-${path}`} defaultValue={defaultValue} />;
   const fieldError = (path: CaptionSettingPath) =>

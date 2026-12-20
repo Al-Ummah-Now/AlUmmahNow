@@ -91,6 +91,14 @@ describe('Captions & translation page', () => {
     }
   });
 
+  it('money keeps its cents ($31.40, not $31.4) and whole dollars stay whole ($100)', async () => {
+    const spend = { day: '2026-12-20', month: '2026-12', captions: { todayUsd: 1.2734, monthUsd: 31.4 }, inline: { todayUsd: 0, monthUsd: 0.5 } };
+    const html = await render(view({ spend }), 'en', ['budget', 'translation']);
+    assert.equal(text(html, 'caption-budget-month'), '$31.40 of $100');
+    assert.equal(text(html, 'caption-budget-today'), '$1.2734');
+    assert.match(text(html, 'translation-deepl-price')!, /\$27\.50 /);
+  });
+
   it('in Arabic: the default with its value, Arabic digits, and no «فيديو»', async () => {
     const html = await render(view(), 'ar');
     assert.match(text(html, 'source-monthlyBudgetUsd')!, /^افتراضي \(.+\)، لم يُحدَّد$/);
