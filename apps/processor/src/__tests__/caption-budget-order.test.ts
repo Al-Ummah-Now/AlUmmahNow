@@ -13,6 +13,7 @@ import {
   CAPTION_PERSON_RESERVE_SHARE,
   captionBudgetCap,
   captionBudgetTurn,
+  isReserveLimited,
   CAPTION_TURN_WAIT_SECONDS,
   CAPTION_TURN_WAIT_SPREAD_SECONDS,
   captionJobBudgetFeature,
@@ -33,7 +34,7 @@ const CAP = 1_000;
 function searchDb() {
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   db.raw.exec(
-    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'usr_creator', kind TEXT NOT NULL DEFAULT 'transcribe', waived INTEGER NOT NULL DEFAULT 0, origin TEXT)",
+    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'usr_creator', kind TEXT NOT NULL DEFAULT 'transcribe', waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT 'usr_creator', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0)",
   );
   return db;
 }
@@ -42,6 +43,11 @@ function job(db: ReturnType<typeof createSqliteD1>, id: string, video: string, s
   db.raw
     .prepare('INSERT INTO caption_jobs (id, video_id, status, created_at, requested_by, kind, waived, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, video, status, new Date(Date.parse('2026-11-30T00:00:00Z') + minute * 60_000).toISOString(), who.requestedBy ?? 'usr_creator', who.kind ?? 'transcribe', who.waived ?? 0, who.origin ?? null);
+}
+/** One of a bulk run `creator` started (or an admin for them): stored as a person's, with bulk_run set */
+function bulkJob(db: ReturnType<typeof createSqliteD1>, id: string, creator: string, minute: number, requestedBy = creator) {
+  job(db, id, `v-${id}`, 'waiting_budget', minute, { origin: 'person', requestedBy });
+  db.raw.prepare('UPDATE caption_jobs SET bulk_run = 1, subject_id = ? WHERE id = ?').run(creator, id);
 }
 /** An imported translation queued before the origin column, so origin NULL, waived, by an admin */
 const IMPORTED: Who = { origin: null, requestedBy: 'usr_admin', kind: 'translate', waived: 1 };
@@ -122,13 +128,13 @@ describe('caption budget order', () => {
     // The owner starts a transcription in Studio today, on a new video
     job(SEARCH_DB, 'mine', 'new', 'waiting_budget', 20_000, { origin: 'person', requestedBy: 'usr_owner' });
     const mine = await turnOf(env, 'mine');
-    expect(mine).toEqual({ turn: true, origin: 'person', bulk: false });
+    expect(mine).toEqual({ turn: true, origin: 'person', limited: false });
     // The imported ones keep their order behind it (whole videos, oldest first): three lanes are left,
     // all for the oldest video's three translations
     const ids = ['imp0', 'imp300', 'imp600', 'imp1', 'imp2', 'imp729'];
     const imported = await Promise.all(ids.map((id) => turnOf(env, id)));
     expect(imported.map((t) => t.turn)).toEqual([true, true, true, false, false, false]);
-    expect(imported.every((t) => t.origin === 'import' && t.bulk)).toBe(true);
+    expect(imported.every((t) => t.origin === 'import' && t.limited)).toBe(true);
   });
 
   it('origin comes from the row (older messages carry none); older rows are classified: automatic, imported, a person', async () => {
@@ -142,10 +148,63 @@ describe('caption budget order', () => {
     expect(origins).toEqual(['auto', 'import', 'person', 'person', 'import']);
     // A person's jobs go first: the creator's translation and the retried transcription before the older automatic job
     expect([await turn(env, 'creator-tr'), await turn(env, 'retried')]).toEqual([true, true]);
-    // Unreadable queue: the message's own origin (an automatic requester is bulk)
+    // Unreadable queue: the message's own origin (an automatic requester is held to the limit)
     const broken = { ...env, SEARCH_DB: createSqliteD1(REPORTS_MIGRATIONS_DIR) };
-    expect(await captionBudgetTurn(broken, { jobId: 'auto', requestedBy: AUTO_CAPTIONS_REQUESTER }, CAP, NOW, 'day', logger)).toEqual({ turn: true, origin: 'auto', bulk: true });
-    expect(await captionBudgetTurn(broken, { jobId: 'x', requestedBy: 'usr_admin', origin: 'import' }, CAP, NOW, 'day', logger)).toMatchObject({ bulk: true });
+    expect(await captionBudgetTurn(broken, { jobId: 'auto', requestedBy: AUTO_CAPTIONS_REQUESTER }, CAP, NOW, 'day', logger)).toEqual({ turn: true, origin: 'auto', limited: true });
+    expect(await captionBudgetTurn(broken, { jobId: 'x', requestedBy: 'usr_admin', origin: 'import' }, CAP, NOW, 'day', logger)).toMatchObject({ limited: true });
+  });
+
+  it('three levels: a single job, then a bulk run, then automatic and imported jobs, whatever their age', async () => {
+    const { SEARCH_DB, env } = setup();
+    job(SEARCH_DB, 'imp', 'old', 'waiting_budget', 0, IMPORTED);
+    job(SEARCH_DB, 'auto', 'old2', 'waiting_budget', 1, { origin: 'auto', requestedBy: AUTO_CAPTIONS_REQUESTER });
+    for (let i = 0; i < 4; i++) bulkJob(SEARCH_DB, `run${i}`, 'usr_a', 10 + i);
+    // Only the bulk run has the lanes; an import or automatic job waits behind all of it
+    expect(await Promise.all(['run0', 'run3', 'imp', 'auto'].map((id) => turn(env, id)))).toEqual([true, true, false, false]);
+    // A single job asked for last of all goes first, even by the same creator, and takes the run's last lane
+    job(SEARCH_DB, 'single', 'new', 'waiting_budget', 99, { origin: 'person', requestedBy: 'usr_a' });
+    expect(await Promise.all(['single', 'run0', 'run2', 'run3'].map((id) => turn(env, id)))).toEqual([true, true, true, false]);
+    // With as many single jobs as lanes no bulk job runs
+    for (let i = 0; i < 3; i++) job(SEARCH_DB, `s${i}`, `n${i}`, 'waiting_budget', 100 + i, { origin: 'person', requestedBy: 'usr_b' });
+    expect(await Promise.all(['single', 's2', 'run0'].map((id) => turn(env, id)))).toEqual([true, true, false]);
+    // Only the last level is held to the limit; the row wins over an older message's origin
+    expect(await turnOf(env, 'run0')).toEqual({ turn: false, origin: 'bulk', limited: false });
+    expect([(await turnOf(env, 'imp')).limited, (await turnOf(env, 'auto')).limited]).toEqual([true, true]);
+  });
+
+  it('one creator’s bulk run never holds up another’s: creators take turns, whoever pressed Start', async () => {
+    const { SEARCH_DB, env } = setup();
+    const lanes = async (ids: string[]) => {
+      const waiting = ids.filter((id) => SEARCH_DB.raw.prepare("SELECT 1 FROM caption_jobs WHERE id = ? AND status = 'waiting_budget'").get(id));
+      const turns = await Promise.all(waiting.map((id) => turn(env, id)));
+      return waiting.filter((_, i) => turns[i]);
+    };
+    let minute = 5_000;
+    const finish = (id: string, status = 'ready') =>
+      SEARCH_DB.raw.prepare('UPDATE caption_jobs SET status = ?, finished_at = ? WHERE id = ?').run(status, new Date(Date.parse('2026-12-01T00:00:00Z') + minute++ * 60_000).toISOString(), id);
+    for (let i = 0; i < 300; i++) bulkJob(SEARCH_DB, `a${i}`, 'usr_a', i);
+    const a = ['a0', 'a1', 'a2', 'a3'];
+    expect(await lanes([...a, 'a4'])).toEqual(a);
+    // B starts a run later: its first job comes before A's second
+    for (let i = 0; i < 3; i++) bulkJob(SEARCH_DB, `b${i}`, 'usr_b', 1_000 + i);
+    expect(await lanes([...a, 'b0', 'b1', 'b2'])).toEqual(['a0', 'a1', 'b0', 'b1']);
+    // An admin starts the runs of three more channels: their owners each have a turn, not the admin one between them
+    for (const c of ['c', 'd', 'e']) for (let i = 0; i < 2; i++) bulkJob(SEARCH_DB, `${c}${i}`, `usr_${c}`, 2_000 + i, 'usr_admin');
+    const all = ['a0', 'a1', 'a2', 'b0', 'b1', 'c0', 'c1', 'd0', 'd1', 'e0', 'e1'];
+    const first = await lanes(all);
+    expect(first).toHaveLength(CAPTION_BUDGET_LANES);
+    expect(first).toEqual(['a0', 'b0', 'c0', 'd0']);
+    // More creators than lanes: a finished job hands its lane to the creator who waited longest, not to
+    // the next job of the same one, although that job is older
+    finish('a0');
+    expect(await lanes(all)).toEqual(['b0', 'c0', 'd0', 'e0']);
+    finish('b0', 'failed');
+    expect(await lanes(all)).toEqual(['a1', 'c0', 'd0', 'e0']);
+    finish('c0');
+    expect(await lanes(all)).toEqual(['a1', 'b1', 'd0', 'e0']);
+    // A cancelled job had no turn: its creator keeps the place
+    finish('d0', 'cancelled');
+    expect(await lanes(all)).toEqual(['a1', 'b1', 'd1', 'e0']);
   });
 
   it('automatic and imported jobs stop below the share kept for people; a person’s job still runs later that day', async () => {
@@ -159,7 +218,8 @@ describe('caption budget order', () => {
     while (await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, true), 100, NOW, 'captions')) bulkSteps++;
     expect(bulkSteps).toBe(8);
     expect(await isBudgetSpent(REPORTS_DB, captionBudgetCap(CAP, true), NOW, 'captions')).toBe(true);
-    // A person's transcription in the afternoon still finds the reserved share
+    // A bulk run a person started is not held to it, nor is a single transcription in the afternoon
+    expect([isReserveLimited('person'), isReserveLimited('bulk'), isReserveLimited('auto'), isReserveLimited('import')]).toEqual([false, false, true, true]);
     expect(await isBudgetSpent(REPORTS_DB, captionBudgetCap(CAP, false), NOW, 'captions')).toBe(false);
     expect(await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, false), 100, NOW, 'captions')).toBe(true);
     expect(await reserveBudget(REPORTS_DB, captionBudgetCap(CAP, false), 100, NOW, 'captions')).toBe(true);

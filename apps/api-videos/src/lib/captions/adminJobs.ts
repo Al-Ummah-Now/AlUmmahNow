@@ -117,7 +117,7 @@ export async function waitingCaptionJobsByKind(env: CaptionJobsEnv): Promise<Adm
 			count: Number(r.n),
 		}))
 		.filter((g) => g.count > 0)
-		// A person's jobs first (they go first in the queue), then transcription before translation
+		// In the order of the queue's levels (CAPTION_JOB_ORIGINS), then transcription before translation
 		.sort((a, b) => rank(a.origin) - rank(b.origin) || (a.kind === b.kind ? 0 : a.kind === 'transcribe' ? -1 : 1));
 }
 

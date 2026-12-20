@@ -544,12 +544,12 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     const estimate = Math.max(primaryCost * 2, primaryCost + fallbackCost);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
-    // A person's jobs first, then oldest videos, while the budget lasts; automatic and imported jobs
+    // Single jobs, then bulk runs, then the rest, while the budget lasts; automatic and imported jobs
     // stop below the share kept for people (budget-order.ts)
     const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
-    const cap = captionBudgetCap(budget.capNeurons, order.bulk);
+    const cap = captionBudgetCap(budget.capNeurons, order.limited);
     if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period)) {
-      // Budget already spent (for bulk jobs: all but the people's share): straight to waiting_budget
+      // Budget already spent (for automatic and imported jobs: all but the people's share): straight to waiting_budget
       // without taking a model pace slot
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };

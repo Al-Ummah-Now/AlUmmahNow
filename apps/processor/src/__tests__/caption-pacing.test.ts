@@ -65,7 +65,7 @@ describe('model pacing', () => {
 });
 
 describe('caption budget notice (hourly cron)', () => {
-  const searchDb = (jobs: { kind: string; updatedAt: string; person?: boolean }[]) => ({
+  const searchDb = (jobs: { kind: string; updatedAt: string; person?: boolean; bulk?: boolean }[]) => ({
     prepare: jest.fn((sql: string) => ({
       bind: (midnight: string) => ({
         first: async () => {
@@ -75,6 +75,7 @@ describe('caption budget notice (hourly cron)', () => {
             n: jobs.length,
             translate: jobs.filter((job) => job.kind === 'translate').length,
             people: jobs.filter((job) => job.person).length,
+            bulk: jobs.filter((job) => job.bulk).length,
             today: jobs.filter((job) => job.updatedAt >= midnight).length,
           };
         },
@@ -125,9 +126,9 @@ describe('caption budget notice (hourly cron)', () => {
       retryLabel: 'Check again',
     });
     expect(event.message).toMatch(
-      /^3 caption jobs wait for the caption budget \(2 translation, 1 transcription\)\. Started by people: 1; they go first, and automatic and imported jobs use at most 80% of the budget so the rest stays for people\. The budget resets at 00:00 UTC \(7:00 PM ET\)/,
+      /^3 caption jobs wait for the caption budget \(2 translation, 1 transcription\)\. Started by people: 1 \(0 in bulk runs\)\. Jobs started one at a time go first, then bulk runs, and automatic and imported jobs use at most 80% of the budget so the rest stays for people\. The budget resets at 00:00 UTC \(7:00 PM ET\)/,
     );
-    expect(event.extra).toMatchObject({ waiting: 3, translate: 2, transcribe: 1, people: 1, waitingSinceReset: 2, resetAt: '2026-12-02T00:00:00.000Z' });
+    expect(event.extra).toMatchObject({ waiting: 3, translate: 2, transcribe: 1, people: 1, bulk: 0, waitingSinceReset: 2, resetAt: '2026-12-02T00:00:00.000Z' });
   });
 
   it('keeps yesterday\'s item through the wake-up hour, then moves to today\'s', async () => {
