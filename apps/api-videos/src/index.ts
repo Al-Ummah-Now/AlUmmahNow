@@ -362,6 +362,8 @@ app.use('/api/live-streams/:id/chat', edgeRateLimit('LIVE_CHAT_LIMITER', 'videos
 app.use('/api/live-streams/:id/chat', requireHuman('videos.live_chat', 'first'));
 // Anonymous prayer-time and Hijri reads (wiki Epic 21 §3): per-IP limit in front of the edge cache
 app.use('/api/prayer-times', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_times', ['GET']));
+app.use('/api/prayer-cities', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
+app.use('/api/prayer-cities/lookup', edgeRateLimit('PRAYER_LIMITER', 'videos.prayer_cities', ['GET']));
 app.use('/api/hijri', edgeRateLimit('PRAYER_LIMITER', 'videos.hijri', ['GET']));
 app.use('/api/moderation/reports', requireHuman('videos.report', 'signed_out'));
 // Tier requests on /upgrade: Turnstile on every request (wiki AUN-TIER-REQUESTS)

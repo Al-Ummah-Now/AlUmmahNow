@@ -976,11 +976,16 @@ describe('analytics lake rebuild', () => {
 	it('stays under the memory ceiling at the worst case a shard may hold', () => {
 		// One shard at SHARD_KEYS_MAX entries of the heaviest kind (viewer pairs of as many videos, then
 		// views of as many videos and channels), aggregated over several deliveries with checkpoints
-		// and resumes, then merged for publishing, in a child process whose heap is capped at 80 MB.
-		// About 32 MB of that is this harness (tsx, the modules); measured 2026-12-03, both cases also
-		// finish at 64 MB, so the rebuild's own worst case is about 32 MB of a Worker's 128.
+		// and resumes, then merged for publishing, in a child process that measures what the rebuild
+		// itself holds (see the child). Measured 2026-12-20 on Node 22 and 25: 16 to 19 MB at its
+		// reads and writes, and up to 4.5 MB still held when a delivery returns (14 MB when a delivery
+		// left its working set behind for the next one to load beside).
+		// The heap cap is the backstop for what happens between reads and writes, such as sorting. It
+		// covers about 38 MB of this harness (tsx, the modules) too. --max-old-space-size alone leaves
+		// out the young generation, whose size differs between Node versions and which moves its
+		// garbage over in bursts that can run into the cap; at 1 MB the cap is the whole heap.
 		for (const mode of ['pairs', 'events']) {
-			const child = spawnSync(process.execPath, ['--conditions=import', '--import', 'tsx', '--max-old-space-size=80', '--expose-gc', join(__dirname, 'lake-memory-ceiling.child.ts'), mode], {
+			const child = spawnSync(process.execPath, ['--conditions=import', '--import', 'tsx', '--max-old-space-size=80', '--max-semi-space-size=1', '--expose-gc', join(__dirname, 'lake-memory-ceiling.child.ts'), mode], {
 				cwd: join(__dirname, '..'),
 				// Not the test runner's options and loaders: only the child's own heap limit and tsx
 				env: Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_OPTIONS' && !name.startsWith('NODE_TEST'))),
@@ -991,6 +996,9 @@ describe('analytics lake rebuild', () => {
 			const out = JSON.parse(child.stdout.trim().split('\n').pop()!);
 			assert.equal(out.entries, mode === 'pairs' ? SHARD_KEYS_MAX - 10 : Math.floor((SHARD_KEYS_MAX - 10) / 5) * 5);
 			assert.equal(out.rows, mode === 'pairs' ? SHARD_KEYS_MAX - 10 : Math.floor((SHARD_KEYS_MAX - 10) / 5) * 4);
+			const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+			assert.ok(out.live > 0 && out.live < 32e6, `${mode}: the rebuild held ${mb(out.live)}`);
+			assert.ok(out.carried < 8e6, `${mode}: ${mb(out.carried)} still held after a delivery returned`);
 			if (mode === 'pairs') assert.ok(out.deliveries > 1, 'it resumed from checkpoints');
 		}
 	});

@@ -6,7 +6,8 @@
  */
 import { clearClientCache, createClient } from '@al-ummah-now/openauth/client';
 import { createSubjects } from '@al-ummah-now/openauth/subject';
-import { AGENT_SCOPE_ROUTES, withCrossRequestRetry } from '@al-ummah/shared-types';
+import { AGENT_SCOPE_ROUTES, isTokenOfTenant, withCrossRequestRetry } from '@al-ummah/shared-types';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { z } from 'zod';
 import type { Env } from '../env';
 import { logger } from '../logger';
@@ -73,7 +74,7 @@ export function __setVerifierForTests(issuer: string, verify: Verifier | null): 
 export async function verifiedUserId(env: Pick<Env, 'OPENAUTH_ISSUER'>, token: string): Promise<string | null> {
 	try {
 		const verified = await verifierFor(env.OPENAUTH_ISSUER)(token);
-		return verified.ok ? verified.userId : null;
+		return verified.ok && isTokenOfTenant(token, tenantIdOf(env)) ? verified.userId : null;
 	} catch (error) {
 		logger.warn('[MCP] Token verification failed', { error: error instanceof Error ? error.message : String(error) });
 		return null;
@@ -116,6 +117,8 @@ export async function checkToken(request: Request, env: Env, now = Date.now()): 
 	const auds = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
 	// Exactly this resource: a token for the videos API or a first-party app is not ours
 	if (auds.length !== 1 || auds[0] !== env.MCP_RESOURCE) return { ok: false, reason: 'audience' };
+	// Only this brand's tokens (wiki AUN-TENANTS 3.4)
+	if (!isTokenOfTenant(claims, tenantIdOf(env))) return { ok: false, reason: 'invalid' };
 	const exp = typeof claims.exp === 'number' ? claims.exp : 0;
 	if (exp * 1000 <= now) return { ok: false, reason: 'expired' };
 	const clientId = typeof claims.client_id === 'string' && claims.client_id ? claims.client_id.slice(0, 512) : '';

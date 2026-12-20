@@ -985,6 +985,11 @@ export async function aggregateShardStep(
 				const old = await bucket.list({ prefix: `${base}partial/${seq}/`, limit: 1000 });
 				await deleteKeys(bucket, old.objects.map((o) => o.key));
 			}
+			// Let go of the working set now. The part it stopped inside is still closing its streams, which
+			// hold this step's callbacks and so the set; the next step loads its own copy meanwhile.
+			seen.clear();
+			agg.pairs.clear();
+			agg.totals.clear();
 			return { done: false, corrupt };
 		}
 		if (cur) {

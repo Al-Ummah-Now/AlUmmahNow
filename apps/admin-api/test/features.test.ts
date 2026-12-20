@@ -123,6 +123,51 @@ describe('GET /api/features', () => {
   });
 });
 
+describe('"Use default"', () => {
+  it('says where each value comes from, returns to the default, and ends with the next change', async () => {
+    const t = setup(['admin']);
+    const start = await t.item('bulkSchedule');
+    assert.deepEqual([start.source, start.enabled === start.default], ['default', true]);
+    assert.equal((await t.item('viewerCaptionDownload')).source, 'legacy');
+
+    await t.put('bulkSchedule', { enabled: !start.default, expectedVersion: 0 });
+    const changed = await t.item('bulkSchedule');
+    assert.deepEqual([changed.source, changed.enabled, changed.version], ['admin', !start.default, 1]);
+
+    const res = await t.put('bulkSchedule', { useDefault: true, expectedVersion: 1 });
+    assert.equal(res.status, 200);
+    const back = await t.item('bulkSchedule');
+    assert.deepEqual([back.source, back.enabled, back.version], ['default', start.default, 2]);
+
+    // Choosing the same value by hand is a choice again
+    await t.put('bulkSchedule', { enabled: start.default, expectedVersion: 2 });
+    assert.equal((await t.item('bulkSchedule')).source, 'admin');
+  });
+
+  it('follows the registry, whatever value the row kept', async () => {
+    const t = setup(['admin']);
+    await t.put('bulkSchedule', { useDefault: true, expectedVersion: 0 });
+    t.search.raw.exec("UPDATE feature_switches SET enabled = 1 - enabled WHERE key = 'bulkSchedule'");
+    forgetFeatureSwitches();
+    const item = await t.item('bulkSchedule');
+    assert.equal(item.enabled, item.default);
+  });
+
+  it('keeps the version guard and the super-admin rule', async () => {
+    const t = setup(['admin']);
+    assert.equal((await t.put('bulkSchedule', { useDefault: true, expectedVersion: 5 })).status, 409);
+    assert.equal((await t.put('upload', { useDefault: true, expectedVersion: 0 })).status, 403);
+  });
+
+  it('reads the switches before migration 0178', async () => {
+    const t = setup(['admin']);
+    t.search.raw.exec('ALTER TABLE feature_switches DROP COLUMN default_version');
+    await t.put('bulkSchedule', { enabled: false, expectedVersion: 0 });
+    const item = await t.item('bulkSchedule');
+    assert.deepEqual([item.source, item.enabled], ['admin', false]);
+  });
+});
+
 describe('PUT /api/features/:key', () => {
   it('writes the switch and its change, audits it, and answers previous/enabled/version', async () => {
     const t = setup(['admin']);

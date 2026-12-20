@@ -1,13 +1,13 @@
 /**
- * Prayer calculation methods and per-country defaults (wiki Epic 21 §3). Ids are AlAdhan's
- * (https://api.aladhan.com/v1/methods). `method=auto` resolves to the city's country default;
+ * Prayer calculation methods and per-country defaults (wiki Epic 21 §3). Ids keep AlAdhan's
+ * numbers, so a saved choice means the same whoever calculates; calculated.ts has the angles. `method=auto` resolves to the city's country default;
  * admins can override any country on the Islamic experience settings page (story 21.1c), stored
  * under ISLAMIC_SETTINGS_KEY and read by readPrayerSettings.
  */
 
-/** AlAdhan method ids we accept (6 is unused upstream; 99 = custom angles, not offered) */
-export const PRAYER_METHOD_IDS = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23] as const;
-export type PrayerMethodId = (typeof PRAYER_METHOD_IDS)[number];
+import { PRAYER_METHOD_IDS, type PrayerMethodId } from '@al-ummah/shared-types';
+
+export { PRAYER_METHOD_IDS, type PrayerMethodId };
 
 /** Muslim World League where a country has no common national method */
 export const FALLBACK_METHOD: PrayerMethodId = 3;

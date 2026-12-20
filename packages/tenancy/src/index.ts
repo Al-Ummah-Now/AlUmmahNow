@@ -24,3 +24,23 @@ export { arabicPrefixed, brandCopy, brandText, rebrandDocument, rebrandSeedText 
 export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenantIdOfEnv } from './env.ts';
 export { brandScript, PAGE_BRAND_GLOBAL, pageBrand, pageCopy, pageText } from './page.ts';
 export { authHostsOf, brandHostSet, isBrandHost, isBrandImageHost, isBrandShortLinkHost, isBrandSiteHost, ownHostsOf, ownHostsOfEnv, shortLinkOriginFor } from './own-hosts.ts';
+export {
+  brandWithSettings,
+  checkTenantSetting,
+  defaultTenantSettings,
+  effectiveTenantSettings,
+  isTenantSettingPath,
+  readSavedTenantSettings,
+  TENANT_NAME_MAX,
+  TENANT_SETTING_PATHS,
+  TENANT_URL_MAX,
+  writeTenantSettings,
+  type SavedTenantSetting,
+  type SavedTenantSettings,
+  type TenantSettingPath,
+  type TenantSettingProblem,
+  type TenantSettingSource,
+  type TenantSettingsChange,
+  type TenantSettingsDb,
+  type TenantSettingValues,
+} from './settings.ts';

@@ -3,33 +3,39 @@
  * or logger here: the middleware (edge) uses it too.
  */
 import { clearClientCache, createClient } from '@al-ummah-now/openauth/client';
-import { audienceMode, withAudienceCheck, withCrossRequestRetry } from '@al-ummah/shared-types';
+import { audienceMode, withAudienceCheck, withCrossRequestRetry, withTenantCheck } from '@al-ummah/shared-types';
 import { subjects } from '@/interfaces/subjects';
+import { issuerTenant } from './issuer-tenant';
 import type { VerifyOutcome } from './session-state';
 import { authHostsOf, pageBrand } from '@al-ummah/tenancy';
 
 type AuthClient = ReturnType<typeof createClient>;
 
 export function adminAuth(warn: (message: string, fields: Record<string, unknown>) => void) {
-  // One per tenant: each brand's admin has its own client ID and sign-in server
-  const authClients = new Map<string, AuthClient>();
+  /** One client per issuer and app: process.env is the request brand's (tenancy installTenantProcessEnv) */
+  const clients = new Map<string, AuthClient>();
 
   /**
    * Reuse the client per isolate. OpenAuth caches discovery and JWKS by issuer
    * and refreshes keys after a signature or key lookup failure, with a cooldown.
    */
   async function getAuthClient(): Promise<AuthClient> {
-    const key = `${process.env.Issuer}|${process.env.ClientId}`;
-    let authClient = authClients.get(key);
+    const issuer = process.env.Issuer!;
+    const clientID = process.env.ClientId!;
+    const key = `${issuer}|${clientID}`;
+    let authClient = clients.get(key);
     if (!authClient) {
       // verify() also checks aud: only admin-web's own client's tokens (AUD_MODE log|enforce|off)
-      authClient = withAudienceCheck(
+      const audience = withAudienceCheck(
         // A key fetch another (finished) request started cannot settle here: drop it and fetch again
-        withCrossRequestRetry(createClient({ clientID: process.env.ClientId!, issuer: process.env.Issuer! }), clearClientCache),
-        { service: 'admin-web', issuer: process.env.Issuer, authHosts: authHostsOf(pageBrand()), mode: () => audienceMode(process.env.AUD_MODE), route: 'admin-web session' },
+        withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache),
+        { service: 'admin-web', issuer, authHosts: authHostsOf(pageBrand()), mode: () => audienceMode(process.env.AUD_MODE), route: 'admin-web session' },
         warn,
       );
-      authClients.set(key, authClient);
+      // ...and its brand: only this issuer's brand's tokens
+      const tenant = issuerTenant(issuer);
+      authClient = withTenantCheck(audience, () => tenant, warn);
+      clients.set(key, authClient);
     }
     return authClient;
   }

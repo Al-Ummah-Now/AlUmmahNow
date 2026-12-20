@@ -176,6 +176,8 @@ export const OPERATIONS = {
 	get_PlaylistUploadAddsStatus: { method: "GET", path: "/api/v1/playlists/upload-adds" },
 	get_PlaylistsList: { method: "GET", path: "/api/v1/playlists" },
 	get_PopularVideosSection: { method: "GET", path: "/api/v1/videos/sections/popular" },
+	get_PrayerCitiesGet: { method: "GET", path: "/api/v1/prayer-cities" },
+	get_PrayerCityGet: { method: "GET", path: "/api/v1/prayer-cities/lookup" },
 	get_PrayerTimesGet: { method: "GET", path: "/api/v1/prayer-times" },
 	get_PrivacyConsentGet: { method: "GET", path: "/api/v1/privacy/consent" },
 	get_PrivacyExport: { method: "GET", path: "/api/v1/privacy/export" },
@@ -4159,6 +4161,7 @@ export interface Operations {
 		body: never;
 		response: {
 			version: number;
+			enabled: boolean;
 			cityId: string | null;
 			calculationMethod: "auto" | number;
 			asrMethod: "standard" | "hanafi";
@@ -4170,6 +4173,7 @@ export interface Operations {
 				maghrib: number;
 				isha: number;
 			};
+			qiblaEnabled: boolean;
 			hijriEnabled: boolean;
 			hijriShiftDays: number;
 			ramadanMode: boolean;
@@ -5155,6 +5159,38 @@ export interface Operations {
 			};
 		};
 	};
+	/** GET /api/v1/prayer-cities — The city catalogue (anonymous) */
+	get_PrayerCitiesGet: {
+		path: never;
+		query: never;
+		headers: never;
+		body: never;
+		response: string;
+	};
+	/** GET /api/v1/prayer-cities/lookup — One catalogue city (anonymous) */
+	get_PrayerCityGet: {
+		path: never;
+		query: {
+			id: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			data: {
+				city: {
+					id: string;
+					name: string;
+					nameAr: string | null;
+					country: string;
+					timeZone: string;
+					latitude: number;
+					longitude: number;
+				};
+				defaultMethod: number;
+			};
+		};
+	};
 	/** GET /api/v1/prayer-times — Prayer times and Hijri dates for a city and month (anonymous) */
 	get_PrayerTimesGet: {
 		path: never;
@@ -5172,6 +5208,7 @@ export interface Operations {
 				city: {
 					id: string;
 					name: string;
+					nameAr: string | null;
 					country: string;
 					timeZone: string;
 					latitude: number;
@@ -12517,6 +12554,7 @@ export interface Operations {
 		headers: never;
 		body: {
 			version: number;
+			enabled?: boolean;
 			cityId?: string | null;
 			calculationMethod?: "auto" | number;
 			asrMethod?: "standard" | "hanafi";
@@ -12528,6 +12566,7 @@ export interface Operations {
 				maghrib?: number;
 				isha?: number;
 			};
+			qiblaEnabled?: boolean;
 			hijriEnabled?: boolean;
 			hijriShiftDays?: number;
 			ramadanMode?: boolean;
@@ -12535,6 +12574,7 @@ export interface Operations {
 		};
 		response: {
 			version: number;
+			enabled: boolean;
 			cityId: string | null;
 			calculationMethod: "auto" | number;
 			asrMethod: "standard" | "hanafi";
@@ -12546,6 +12586,7 @@ export interface Operations {
 				maghrib: number;
 				isha: number;
 			};
+			qiblaEnabled: boolean;
 			hijriEnabled: boolean;
 			hijriShiftDays: number;
 			ramadanMode: boolean;

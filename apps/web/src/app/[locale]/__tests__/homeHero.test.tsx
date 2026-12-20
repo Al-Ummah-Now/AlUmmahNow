@@ -10,6 +10,7 @@ import { getFeatured } from '@/lib/api/featured';
 
 let mockChannel: string | null = null;
 let mockSessionLoading = false;
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({
   useOptionalMultiAccount: () => ({ loading: mockSessionLoading, user: mockChannel ? { id: 'member', channel: { id: mockChannel } } : null }),
 }));
