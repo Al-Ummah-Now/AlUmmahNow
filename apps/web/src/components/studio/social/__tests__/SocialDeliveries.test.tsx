@@ -26,3 +26,22 @@ describe('SocialDeliveries, a cards post', () => {
     expect(screen.queryByTestId('social-delivery-partial')).toBeNull();
   });
 });
+
+describe('SocialDeliveries, a post to X waiting for the site cap', () => {
+  it('is just "Waiting": no reason, no word of a cap or a budget (owner rule 2026-12-20)', () => {
+    render(<SocialDeliveries channelId="c1" locale="en" onDeliveries={() => {}} deliveries={[{ ...base, status: 'queued' }]} />);
+    expect(screen.getByTestId('social-delivery')).toHaveTextContent(STUDIO_EN.social.deliveries.status.queued);
+    expect(screen.queryByTestId('social-delivery-reason')).toBeNull();
+    expect(screen.getByTestId('social-deliveries').textContent).not.toMatch(/cap|budget|used up|limit/i);
+  });
+
+  it('an older answer that still carries the cap reason shows no reason line', () => {
+    render(<SocialDeliveries channelId="c1" locale="en" onDeliveries={() => {}} deliveries={[{ ...base, status: 'blocked', error: 'x_budget_reached' }]} />);
+    expect(screen.queryByTestId('social-delivery-reason')).toBeNull();
+    expect(screen.getByTestId('social-deliveries').textContent).not.toMatch(/cap|budget|used up|next month/i);
+  });
+
+  it('the Studio strings have no X cap reason at all', () => {
+    expect(Object.keys(STUDIO_EN.social.deliveries.reasons)).not.toContain('x_budget_reached');
+  });
+});

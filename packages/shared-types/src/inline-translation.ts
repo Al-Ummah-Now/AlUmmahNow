@@ -38,6 +38,8 @@ export interface InlineTranslateResultItem {
   text: string;
   /** Quran quotations ({…}) found, with their reference */
   quran?: Array<{ range: string; label: string }>;
+  /** Quran outside {…} (bulk translation): not translated, `text` is '' */
+  refused?: 'quran';
   cached: boolean;
 }
 
@@ -58,8 +60,10 @@ export interface InternalTranslateRequest {
   /**
    * 'admin_field': a staff-set site field (L10N rule): Workers AI only, the site's wording rules
    * («مرئي/مرئيات»), the CMS glossary, and Quran text refused instead of masked.
+   * 'bulk': many videos at once, nobody read the texts first. {…} is kept as in the Translate
+   * button; a text with Quran outside {…} is refused.
    */
-  mode?: 'admin_field' | 'title_suggestion';
+  mode?: 'admin_field' | 'title_suggestion' | 'bulk';
 }
 
 export interface InternalTranslateResponse {

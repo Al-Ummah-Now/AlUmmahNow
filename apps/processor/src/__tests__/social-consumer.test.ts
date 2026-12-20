@@ -4,7 +4,7 @@
  * and only then flag the admin with a Retry. The fan-out and new community posts announce events.
  */
 import { MessageType, SOCIAL_LAST_ATTEMPT, socialRetryDelaySeconds } from '@al-ummah/shared-types';
-import { isSocialMessage, processSocialMessages, socialEventMessage } from '../social/consumer';
+import { isSocialMessage, processSocialMessages, runXCapWake, socialEventMessage } from '../social/consumer';
 import { MessageProcessor } from '../messageProcessor';
 
 const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), job: jest.fn() } as never;
@@ -111,13 +111,26 @@ describe('social consumer', () => {
     expect((reporter.posts[0] as { events: Array<{ action: { title: string } }> }).events[0].action.title).toBe('Channel webhook delivery failed');
   });
 
-  it('flags the spent X budget once a month, not per post', async () => {
-    const v = videos({ '/attempt': { outcome: 'blocked', error: 'x_budget_reached', flagAdmin: true } });
+  it('flags the spent X budget once a month, not per post; the post waits (no retry, no give-up)', async () => {
+    const v = videos({ '/attempt': { outcome: 'waiting', error: 'x_budget_reached', flagAdmin: true } });
     const m = msg(MessageType.SocialDelivery, { kind: 'post', deliveryId: 'sd_2' });
     await processSocialMessages([m], { ...base, VIDEOS: v } as never, undefined, logger);
     expect(m.ack).toHaveBeenCalled();
     const action = (reporter.posts[0] as { events: Array<{ action: { key: string } }> }).events[0].action;
     expect(action.key).toMatch(/^social-x-cap:\d{4}-\d{2}$/);
+    expect(m.retry).not.toHaveBeenCalled();
+  });
+
+  it('the hourly wake asks api-videos to send waiting X posts on; a failure flags the admin with a Retry', async () => {
+    const calls: string[] = [];
+    const ok = { fetch: async (url: RequestInfo) => (calls.push(String(url)), Response.json({ woken: 2, waiting: 5 })) };
+    await runXCapWake({ ...base, VIDEOS: ok } as never, undefined, logger);
+    expect(calls).toEqual(['https://videos.internal/internal/social/x-cap/wake']);
+    const down = { fetch: async () => new Response('no', { status: 503 }) };
+    await runXCapWake({ ...base, VIDEOS: down } as never, undefined, logger);
+    await new Promise((r) => setTimeout(r, 0));
+    const action = reporter.posts.flatMap((p) => (p as { events?: Array<{ action?: { key: string; retry?: { path: string } } }> }).events ?? []).map((e) => e.action).find((a) => a?.key === 'social-x-cap-wake')!;
+    expect(action.retry?.path).toBe('/internal/social/x-cap/wake');
   });
 
   it('treats an unreachable api-videos as retryable', async () => {

@@ -1,6 +1,7 @@
 import { runRetryFailedStep } from './retryFailed';
 import { runChannelDesignPublish, type DesignEnv } from '../channel-design/service';
 import { CAPTION_TITLE_JOB, runBulkCaptionTitles, type BulkCaptionTitleEnv } from '../translate/bulk-caption-titles';
+import { BULK_TRANSLATE_JOB, runBulkTranslate, type BulkTranslateEnv } from '../translate/bulk-translate';
 import { hasOnlyPlaceholderTitles, loadRetention, placeholderTitleSnapshot, RETENTION_PURGE_JOB, RETENTION_PURGE_JOB_STUCK_MS, RETENTION_PURGE_JOB_TARGET, retentionPurgeJobId, type RetentionBucket } from '@al-ummah/shared-types';
 import { isAdminIndexComplete } from './adminListIndexes';
 /**
@@ -2993,6 +2994,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'channel.transfer': (env, job) => runTransfer(env as AdminServiceEnv, job),
 	'video.move': (env, job) => runMove(env as AdminServiceEnv, job),
 	[CAPTION_TITLE_JOB]: (env, job) => runBulkCaptionTitles(env as BulkCaptionTitleEnv, job),
+	[BULK_TRANSLATE_JOB]: (env, job) => runBulkTranslate(env as BulkTranslateEnv, job),
 	'user.erase-media': (env, job) => runEraseMedia(env, job),
 	'video.purge': (env, job) => runVideoPurge(env as AdminServiceEnv, job),
 	'user.sync-holds': (env, job) => syncUserHolds(env as AdminServiceEnv, job),

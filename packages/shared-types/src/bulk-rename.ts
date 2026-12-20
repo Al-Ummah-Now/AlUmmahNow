@@ -57,7 +57,21 @@ export interface RemoveExtensionRule {
   kind: 'remove-extension';
 }
 
-export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule | RemoveExtensionRule;
+/** Reviewed translations from the other language, per subject id; a subject without one keeps its text. */
+export interface TranslateRule {
+  kind: 'translate';
+  texts: ReadonlyMap<string, string>;
+}
+
+/**
+ * Text typed into the wrong language's field: each field takes the other one's text. Give it to both
+ * languages, so what leaves one field is always in the other.
+ */
+export interface SwapRule {
+  kind: 'swap';
+}
+
+export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule | RemoveExtensionRule | TranslateRule | SwapRule;
 
 /** One video, or one queued file, to rename. */
 export interface RenameSubject {
@@ -75,6 +89,8 @@ export interface RenameSubject {
   uploadedAt?: string | Date | null;
   publishedAt?: string | Date | null;
   duration?: number | null;
+  /** Only these languages have a row (a translated video that is not in the selection) */
+  only?: readonly TitleLanguage[];
 }
 
 export interface RenameOptions {
@@ -110,6 +126,8 @@ export interface RenameRow {
    * after the colon). The video still takes its number.
    */
   skipped?: 'no_title';
+  /** The current text is clearly in the other language: it belongs in the other field */
+  wrongField?: true;
 }
 
 /** Problems that stop a row from being applied (a duplicate is only a warning). */
@@ -298,9 +316,43 @@ export function renameOne(subject: RenameSubject, language: TitleLanguage, rule:
       return changeCase(current, rule.mode, language);
     case 'remove-extension':
       return removeFileExtension(current);
+    case 'translate':
+      return rule.texts.get(subject.id) ?? current;
+    case 'swap':
+      return subject.title[language === 'en' ? 'ar' : 'en'] ?? '';
     default:
       return current;
   }
+}
+
+/** A text's script when it is clear: letters that are nearly all Arabic, or none of them. Links don't count. */
+function clearScript(text: string): TitleLanguage | null {
+  const words = text.split(/\s/).filter((w) => !w.includes('://') && !w.includes('@') && !w.startsWith('www.')).join(' ');
+  const letters = (words.match(/\p{L}/gu) ?? []).length;
+  const arabic = (words.match(/\p{Script=Arabic}/gu) ?? []).filter((c) => /\p{L}/u.test(c)).length;
+  if (letters < 2) return null;
+  if (arabic / letters >= 0.8) return 'ar';
+  return arabic === 0 && /\p{Script=Latin}/u.test(words) ? 'en' : null;
+}
+
+/**
+ * Whether the texts are clearly in each other's field: Arabic in the English one or the reverse, and
+ * the other field empty or wrong too. Two texts in the same language, or a mixed one, are not.
+ */
+export function inWrongField(texts: Partial<Record<TitleLanguage, string>>): boolean {
+  const en = (texts.en ?? '').trim();
+  const ar = (texts.ar ?? '').trim();
+  if (!en && !ar) return false;
+  return (!en || clearScript(en) === 'ar') && (!ar || clearScript(ar) === 'en');
+}
+
+/**
+ * The two language fields of a title or description, as the edit forms show them: the base text is the
+ * English one, unless there is no English and it only repeats the Arabic.
+ */
+export function languageFields(base: string | null | undefined, localized: Partial<Record<string, string>> | null | undefined): Record<TitleLanguage, string> {
+  const ar = localized?.ar ?? '';
+  return { en: localized?.en || (base && base !== ar ? base : ''), ar };
 }
 
 /** Duplicate check key: the same text ignoring case and surrounding spaces (nothing else). */
@@ -317,6 +369,8 @@ export function previewRename(subjects: readonly RenameSubject[], options: Renam
   const excluded = new Set(options.excluded ?? []);
   const max = options.maxLength ?? VIDEO_TITLE_MAX;
   const rows: RenameRow[] = [];
+  const swapped = new Set<RenameRow>();
+  const waiting = new Set<RenameRow>();
   for (const language of TITLE_LANGUAGES) {
     if (!options.languages.includes(language)) continue;
     const digits: DigitStyle = language === 'ar' ? options.arabicDigits ?? 'latin' : 'latin';
@@ -324,10 +378,12 @@ export function previewRename(subjects: readonly RenameSubject[], options: Renam
     // Every language counts the same included videos in the same order: one {n} per video
     let index = 0;
     for (const subject of subjects) {
+      if (subject.only && !subject.only.includes(language)) continue;
       const before = subject.title[language] ?? '';
+      const wrongField = rule.kind === 'swap' && before.trim() !== '' && inWrongField(subject.title) ? { wrongField: true as const } : {};
       const isExcluded = excluded.has(subject.id);
       if (isExcluded) {
-        rows.push({ id: subject.id, language, before, after: before, excluded: true, changed: false, problems: [] });
+        rows.push({ id: subject.id, language, before, after: before, excluded: true, changed: false, problems: [], ...wrongField });
         continue;
       }
       // A {title} pattern with no title in this language: left as it is (the video keeps its number)
@@ -337,15 +393,21 @@ export function previewRename(subjects: readonly RenameSubject[], options: Renam
         continue;
       }
       const after = renameOne(subject, language, rule, index++, digits);
-      rows.push({ id: subject.id, language, before, after, excluded: false, changed: after !== before, problems: [] });
+      rows.push({ id: subject.id, language, before, after, excluded: false, changed: after !== before, problems: [], ...wrongField });
+      // Nothing is written or lost by a swap, so neither an emptied field nor an old long text stops it
+      if (rule.kind === 'swap') swapped.add(rows[rows.length - 1]!);
+      // Not translated yet: the field stays as it is
+      if (rule.kind === 'translate' && !rule.texts.has(subject.id)) waiting.add(rows[rows.length - 1]!);
     }
   }
   // Problems are judged on the included rows only, per language
   const seen = new Map<string, number>();
   for (const row of rows) {
     if (row.excluded || row.skipped) continue;
-    if (row.after.trim() === '') row.problems.push('empty');
-    if (charCount(row.after) > max) row.problems.push('too_long');
+    if (!swapped.has(row) && !waiting.has(row)) {
+      if (row.after.trim() === '') row.problems.push('empty');
+      if (charCount(row.after) > max) row.problems.push('too_long');
+    }
     const key = `${row.language}\u0000${duplicateKey(row.after, row.language)}`;
     if (row.after.trim() !== '') seen.set(key, (seen.get(key) ?? 0) + 1);
   }
