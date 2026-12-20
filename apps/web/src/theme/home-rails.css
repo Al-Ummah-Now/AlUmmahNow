@@ -8,6 +8,8 @@
 
 /* Heading row: badge, title, a rule that fades from the theme's primary, "See all" */
 .hr-head{display:flex;align-items:center;gap:12px;margin-block-end:10px;min-width:0}
+.hr-heading{display:flex;flex-direction:column;min-width:0}
+.hr-sub{margin:2px 0 0;font-size:13px;line-height:1.5;color:var(--fanous-color-text-secondary)}
 .hr-badge{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:var(--r-md,10px);
   background:var(--m-primary,var(--fanous-color-primary));color:var(--fanous-color-on-primary);box-shadow:var(--m-primary-edge,none)}
 .hr-badge svg{width:18px;height:18px}
