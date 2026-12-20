@@ -156,11 +156,12 @@ test.describe('page tabs', () => {
     await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Invites');
   });
 
+  // One test per area and language: every area in one test outran the 90 s test time once more pages had tab bars
   for (const locale of ['en', 'ar'] as const) {
-    test(`TABS-05 every tab of every split area opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll, no table cut off`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await setPreferences(page, { locale, theme: 'dark' });
-      for (const { nav, tabs } of AREAS) {
+    for (const { area, nav, tabs } of AREAS) {
+      test(`TABS-05 every tab of ${area} opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll, no table cut off`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await setPreferences(page, { locale, theme: 'dark' });
         for (const path of tabs) {
           await page.goto(path);
           const strip = await ready(page, nav);
@@ -181,7 +182,7 @@ test.describe('page tabs', () => {
           if (boxes.length > 1) expect(locale === 'ar' ? boxes[0].left > boxes[1].left : boxes[0].left < boxes[1].left, `${path}: tab order follows the reading direction`).toBe(true);
           await expect(strip.locator('[aria-current="page"]')).toHaveCount(1);
         }
-      }
-    });
+      });
+    }
   }
 });
