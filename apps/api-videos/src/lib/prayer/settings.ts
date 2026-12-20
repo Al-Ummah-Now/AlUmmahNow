@@ -1,5 +1,5 @@
 /**
- * Admin settings for the prayer-time and Hijri proxy (wiki Epic 21 §3 and §6, story 21.1c): the
+ * Admin settings for prayer times and Hijri dates (wiki Epic 21 §3 and §6, story 21.1c): the
  * provider adapter, the Hijri source, the gate limits and per-country method overrides. Stored as
  * one JSON object in the global_settings bucket with an optimistic version; admin-api audits every
  * change. The Features page stays the only on/off control.
@@ -7,12 +7,14 @@
  * Reads are cached per isolate for a minute (a value, never a shared promise).
  */
 import { aladhanProvider, type PrayerProvider } from './aladhan';
+import { calculatedProvider } from './calculated';
 import { DEFAULT_GATE_LIMITS, type GateLimits } from './gate';
 import { isPrayerMethodId, type HijriSource } from './methods';
 import type { PrayerSettings } from './service';
 
 export const PRAYER_SETTINGS_KEY = 'settings/prayer.json';
-export const PRAYER_PROVIDERS = ['aladhan'] as const;
+/** 'calculated' works the times out in this Worker; 'aladhan' asks an outside service (its terms don't cover server caching) */
+export const PRAYER_PROVIDERS = ['calculated', 'aladhan'] as const;
 export type PrayerProviderId = (typeof PRAYER_PROVIDERS)[number];
 export const HIJRI_SOURCES = ['HJCoSA', 'UAQ'] as const;
 export const GATE_LIMIT_BOUNDS = { maxInFlight: { min: 1, max: 20 }, perSecond: { min: 1, max: 50 } } as const;
@@ -31,8 +33,8 @@ export interface PrayerAdminSettings {
 
 export const DEFAULT_PRAYER_ADMIN_SETTINGS: PrayerAdminSettings = {
 	version: 0,
-	provider: 'aladhan',
-	hijriSource: 'HJCoSA',
+	provider: 'calculated',
+	hijriSource: 'UAQ',
 	limits: { ...DEFAULT_GATE_LIMITS },
 	countryMethods: {},
 	updatedAt: null,
@@ -60,8 +62,8 @@ export function normalizeSettings(raw: unknown): PrayerAdminSettings {
 	}
 	return {
 		version: int(s.version, 0, Number.MAX_SAFE_INTEGER) ?? 0,
-		provider: (PRAYER_PROVIDERS as readonly string[]).includes(s.provider as string) ? (s.provider as PrayerProviderId) : 'aladhan',
-		hijriSource: (HIJRI_SOURCES as readonly string[]).includes(s.hijriSource as string) ? (s.hijriSource as HijriSource) : 'HJCoSA',
+		provider: (PRAYER_PROVIDERS as readonly string[]).includes(s.provider as string) ? (s.provider as PrayerProviderId) : 'calculated',
+		hijriSource: (HIJRI_SOURCES as readonly string[]).includes(s.hijriSource as string) ? (s.hijriSource as HijriSource) : 'UAQ',
 		limits: {
 			maxInFlight: int(s.limits?.maxInFlight, GATE_LIMIT_BOUNDS.maxInFlight.min, GATE_LIMIT_BOUNDS.maxInFlight.max) ?? DEFAULT_GATE_LIMITS.maxInFlight,
 			perSecond: int(s.limits?.perSecond, GATE_LIMIT_BOUNDS.perSecond.min, GATE_LIMIT_BOUNDS.perSecond.max) ?? DEFAULT_GATE_LIMITS.perSecond,
@@ -131,9 +133,11 @@ export async function writePrayerAdminSettings(env: { global_settings?: R2Bucket
 	return { previous, settings };
 }
 
-const PROVIDERS: Record<PrayerProviderId, (fetchImpl?: typeof fetch) => PrayerProvider> = { aladhan: (f) => aladhanProvider(f) };
+const PROVIDERS: Record<PrayerProviderId, (fetchImpl?: typeof fetch) => PrayerProvider> = { calculated: () => calculatedProvider, aladhan: (f) => aladhanProvider(f) };
 
 /** The service settings built from the admin settings. */
 export function toPrayerSettings(admin: PrayerAdminSettings, fetchImpl?: typeof fetch): PrayerSettings {
-	return { provider: PROVIDERS[admin.provider](fetchImpl), hijriSource: admin.hijriSource, limits: admin.limits };
+	const provider = PROVIDERS[admin.provider](fetchImpl);
+	// Our own calendar is Umm al-Qura; the other source exists only at the outside provider
+	return { provider, hijriSource: provider.computed ? 'UAQ' : admin.hijriSource, limits: admin.limits };
 }

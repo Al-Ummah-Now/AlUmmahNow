@@ -9,7 +9,22 @@
  *
  * The profile view (transformProfileToView) is an allowlist, so this never reaches public reads.
  */
+import { readFeatureSwitches, type FeatureKey } from '@al-ummah/shared-types';
+import { logger } from './logger';
 import R2Repository from './r2Repo';
+
+/** Any of these on makes the preferences and the city catalogue reachable (each needs some of them) */
+export const ISLAMIC_PREFERENCE_FEATURES: readonly FeatureKey[] = ['prayerTimes', 'qibla', 'hijriCalendar', 'ramadanMode'];
+
+export async function anyIslamicFeatureOn(env: unknown): Promise<boolean> {
+	try {
+		const { effective } = await readFeatureSwitches(env as never);
+		return ISLAMIC_PREFERENCE_FEATURES.some((key) => effective[key]);
+	} catch (error) {
+		logger.warn('[IslamicPreferences] Feature switches not read; treated as off', { error: error instanceof Error ? error.message : String(error) });
+		return false;
+	}
+}
 
 export const PRAYERS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
 export type Prayer = (typeof PRAYERS)[number];
@@ -21,11 +36,14 @@ export const CITY_ID_PATTERN = /^[1-9][0-9]{0,9}$/;
 export interface IslamicPreferences {
 	/** Bumped on every save; a write names the version it read (optimistic concurrency) */
 	version: number;
+	/** The viewer's master switch (owner 2026-12-20): off, no app shows any Islamic feature */
+	enabled: boolean;
 	cityId: string | null;
 	/** 'auto' = the city's country default, else a provider method id */
 	calculationMethod: 'auto' | number;
 	asrMethod: 'standard' | 'hanafi';
 	adjustmentsMinutes: Record<Prayer, number>;
+	qiblaEnabled: boolean;
 	hijriEnabled: boolean;
 	hijriShiftDays: number;
 	ramadanMode: boolean;
@@ -35,13 +53,16 @@ export interface IslamicPreferences {
 
 export const DEFAULT_ISLAMIC_PREFERENCES: IslamicPreferences = {
 	version: 0,
+	enabled: false,
 	cityId: null,
 	calculationMethod: 'auto',
 	asrMethod: 'standard',
 	adjustmentsMinutes: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
-	hijriEnabled: false,
+	// On under the master switch, so turning that on shows something at once
+	qiblaEnabled: true,
+	hijriEnabled: true,
 	hijriShiftDays: 0,
-	ramadanMode: false,
+	ramadanMode: true,
 	jumuahReminder: false,
 	updatedAt: null,
 };
@@ -63,13 +84,15 @@ export function islamicPreferencesOf(profile: { islamic?: Partial<IslamicPrefere
 	for (const prayer of PRAYERS) adjustments[prayer] = int(s.adjustmentsMinutes?.[prayer], -ADJUSTMENT_MAX_MINUTES, ADJUSTMENT_MAX_MINUTES, 0);
 	return {
 		version: int(s.version, 0, Number.MAX_SAFE_INTEGER, 0),
+		enabled: s.enabled === true,
 		cityId: typeof s.cityId === 'string' && CITY_ID_PATTERN.test(s.cityId) ? s.cityId : null,
 		calculationMethod: s.calculationMethod === 'auto' || s.calculationMethod === undefined ? 'auto' : int(s.calculationMethod, 0, 99, -1) >= 0 ? (s.calculationMethod as number) : 'auto',
 		asrMethod: s.asrMethod === 'hanafi' ? 'hanafi' : 'standard',
 		adjustmentsMinutes: adjustments,
-		hijriEnabled: s.hijriEnabled === true,
+		qiblaEnabled: s.qiblaEnabled !== false,
+		hijriEnabled: s.hijriEnabled !== false,
 		hijriShiftDays: int(s.hijriShiftDays, -HIJRI_SHIFT_MAX_DAYS, HIJRI_SHIFT_MAX_DAYS, 0),
-		ramadanMode: s.ramadanMode === true,
+		ramadanMode: s.ramadanMode !== false,
 		jumuahReminder: s.jumuahReminder === true,
 		updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : null,
 	};
