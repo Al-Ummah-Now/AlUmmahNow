@@ -8006,7 +8006,7 @@ const ar: Messages = {
     languageCap: 'أقصى عدد للغات الترجمة لكل مرئي',
     languageCapHint: 'يُترجَم المرئي آليًا إلى {n, plural, one {لغة واحدة} two {لغتين} few {# لغات} many {# لغة} other {# لغة}} على الأكثر، أيًّا كان الطالب: الاستوديو أو أداة الاستيراد أو الترجمة التلقائية.',
     perMTokens: '{input} لكل مليون رمز مدخل، و{output} للمخرج',
-    deeplPlanFree: 'المفتاح: {link}، ويمنح {allowance} حرف شهريًا بلا مقابل.',
+    deeplPlanFree: 'المفتاح: {link}، ويمنح {allowance, plural, one {حرفًا واحدًا} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}} شهريًا بلا مقابل.',
     deeplPlanFreeNoLimit: 'المفتاح: {link}، وله حصة شهرية من الأحرف بلا مقابل.',
     deeplPlanPro: 'المفتاح: {link}، بسعر ‏{price} لكل مليون حرف.',
     deeplPlanUnknown: 'المفتاح: {link}، وخطته غير معروفة. يكلّف DeepL API Pro ‏{price} لكل مليون حرف، ولـ DeepL API Free حصة شهرية بلا مقابل.',
