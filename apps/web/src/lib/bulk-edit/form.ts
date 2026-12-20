@@ -23,7 +23,7 @@ import {
 export type BulkField = 'title' | 'description' | 'category' | 'language' | 'visibility' | 'playlists' | 'tags' | 'schedule' | 'comments';
 export const BULK_FIELDS: readonly BulkField[] = ['title', 'description', 'category', 'language', 'visibility', 'playlists', 'tags', 'schedule', 'comments'];
 
-export type RenameMode = 'pattern' | 'replace' | 'affix' | 'case';
+export type RenameMode = 'pattern' | 'replace' | 'affix' | 'case' | 'remove-extension';
 export type ContentLanguage = 'en' | 'ar' | 'ur' | 'fr';
 export const CONTENT_LANGUAGES: readonly ContentLanguage[] = ['en', 'ar', 'ur', 'fr'];
 export type CommentSetting = 'on' | 'held' | 'off';
@@ -145,6 +145,8 @@ export function ruleOf(rename: RenameState, language: TitleLanguage = 'en'): Ren
       return { kind: 'replace', find: rule.find, replace: rule.replace, ignoreCase: rule.ignoreCase };
     case 'affix':
       return { kind: 'affix', prefix: rule.prefix, suffix: rule.suffix };
+    case 'remove-extension':
+      return { kind: 'remove-extension' };
     case 'case':
     default:
       return { kind: 'case', mode: rule.caseMode };

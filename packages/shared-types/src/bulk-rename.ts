@@ -52,7 +52,11 @@ export interface CaseRule {
   mode: CaseMode;
 }
 
-export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule;
+export interface RemoveExtensionRule {
+  kind: 'remove-extension';
+}
+
+export type RenameRule = PatternRule | ReplaceRule | AffixRule | CaseRule | RemoveExtensionRule;
 
 /** One video, or one queued file, to rename. */
 export interface RenameSubject {
@@ -126,6 +130,38 @@ export function toArabicIndicDigits(text: string): string {
 export function stripExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
   return dot > 0 ? filename.slice(0, dot) : filename;
+}
+
+/** Video and audio file extensions removed by the "Remove file extension" rule. */
+export const TITLE_FILE_EXTENSIONS = [
+  'mp4', 'mkv', 'mov', 'avi', 'webm', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', '3gp',
+  'mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'wma',
+] as const;
+
+const TITLE_FILE_EXTENSION_SET: ReadonlySet<string> = new Set(TITLE_FILE_EXTENSIONS);
+
+/**
+ * Removes trailing known video/audio file extensions (case-insensitive,
+ * including repeated known extensions like ".mp4.mp4") and optional spaces
+ * immediately around them. Leaves dots inside text ("Vol. 2", "1.5", "ج. ١"),
+ * unknown suffixes, and extension-only strings (".mp4") untouched.
+ */
+export function removeFileExtension(title: string): string {
+  let end = title.length;
+  while (end > 0) {
+    let extEnd = end;
+    while (extEnd > 0 && /\s/.test(title[extEnd - 1])) extEnd--;
+    const dot = title.lastIndexOf('.', extEnd - 1);
+    if (dot < 0) break;
+    const ext = title.slice(dot + 1, extEnd).toLowerCase();
+    if (!TITLE_FILE_EXTENSION_SET.has(ext)) break;
+    let beforeDot = dot;
+    while (beforeDot > 0 && /\s/.test(title[beforeDot - 1])) beforeDot--;
+    // Never turn an extension-only string (".mp4", ".mp4.mp4") into an empty title
+    if (beforeDot === 0) return title;
+    end = beforeDot;
+  }
+  return end === title.length ? title : title.slice(0, end);
 }
 
 /** {n} for the row at `index` among the included rows. */
@@ -213,7 +249,7 @@ function tokenValue(token: string, rule: PatternRule, subject: RenameSubject, la
 
 /** Whether a rule needs this language's current title to say anything. */
 export function needsTitle(rule: RenameRule): boolean {
-  return rule.kind === 'pattern' && rule.pattern.includes('{title}');
+  return (rule.kind === 'pattern' && rule.pattern.includes('{title}')) || rule.kind === 'remove-extension';
 }
 
 function escapeRegExp(text: string): string {
@@ -259,6 +295,8 @@ export function renameOne(subject: RenameSubject, language: TitleLanguage, rule:
       return `${rule.prefix ?? ''}${current}${rule.suffix ?? ''}`;
     case 'case':
       return changeCase(current, rule.mode, language);
+    case 'remove-extension':
+      return removeFileExtension(current);
     default:
       return current;
   }
@@ -361,6 +399,52 @@ export function renameSummary(rows: readonly RenameRow[]) {
     if (row.problems.includes('duplicate')) duplicates++;
   }
   return { applies, blocked, duplicates, unchanged, excluded, skipped };
+}
+
+/**
+ * Per-video (subject) counts for the preview summary alongside per-title counts.
+ * A video counts as changing when at least one of its chosen languages applies.
+ */
+export function renameSubjectSummary(rows: readonly RenameRow[]) {
+  const byId = new Map<string, RenameRow[]>();
+  for (const row of rows) {
+    const list = byId.get(row.id);
+    if (list) list.push(row);
+    else byId.set(row.id, [row]);
+  }
+  let videos = 0;
+  let unchangedVideos = 0;
+  let excludedVideos = 0;
+  let titles = 0;
+  let blocked = 0;
+  let duplicates = 0;
+  let skipped = 0;
+  for (const group of byId.values()) {
+    if (group.every((r) => r.excluded)) {
+      excludedVideos++;
+      continue;
+    }
+    let anyApplies = false;
+    let anyBlocked = false;
+    let anySkipped = false;
+    for (const row of group) {
+      if (row.excluded) continue;
+      if (row.skipped) {
+        skipped++;
+        anySkipped = true;
+      } else if (row.problems.some((p) => BLOCKING_PROBLEMS.includes(p))) {
+        blocked++;
+        anyBlocked = true;
+      } else if (row.changed) {
+        titles++;
+        anyApplies = true;
+      }
+      if (row.problems.includes('duplicate')) duplicates++;
+    }
+    if (anyApplies) videos++;
+    else if (!anyBlocked && !anySkipped) unchangedVideos++;
+  }
+  return { videos, titles, unchangedVideos, excludedVideos, blocked, duplicates, skipped };
 }
 
 // ---------------------------------------------------------------------------
