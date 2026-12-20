@@ -48,7 +48,7 @@ describe('DataTable column widths', () => {
     assert.doesNotMatch(src, /MonoId/);
     assert.doesNotMatch(src, /v\.title \|\| v\.id/);
   });
-  it('a title fades at the end of its own text in either UI: the element that fades has the title's own dir', () => {
+  it('a title fades at the end of its own text in either UI: the element that fades has the direction of the title', () => {
     const src = readFileSync(new URL('../src/app/(protected)/videos/VideosList.tsx', import.meta.url), 'utf8');
     const cell = src.match(/<span[^\n]*clamp-fade-2[^\n]*data-testid="video-title">[^\n]*/)?.[0] ?? '';
     assert.match(cell, /^<span dir=\{valueDirection\(titleOf\(v\)\)\} /);
