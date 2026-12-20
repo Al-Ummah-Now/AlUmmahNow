@@ -176,9 +176,9 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                 <tr {...stackTable.row}>
                   <th {...stackTable.columnheader} scope="col" className={thClass}>{t('errorsPage.colError')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colTrend')}</th>
-                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colStatus')}</th>
-                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
-                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-28 text-end`}>{t('errorsPage.colUsers')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colStatus')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass.replace('text-start', 'text-end')} md:w-20`}>{t('errorsPage.colEvents')}</th>
+                  <th {...stackTable.columnheader} scope="col" className={`${thClass.replace('text-start', 'text-end')} md:w-28`}>{t('errorsPage.colUsers')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
                   <th {...stackTable.columnheader} scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colRelease')}</th>
                 </tr>
@@ -193,7 +193,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   return (
                     <tr {...stackTable.row} key={g.id} className="hover:bg-surface-hover" data-testid="errors-row" data-group-id={g.id} data-status={g.status}>
                       <td {...stackTable.cell(t('errorsPage.colError'))} className="px-3 py-4 align-top">
-                        <CellValue value={localizedTitle} className="font-medium">
+                        <CellValue value={localizedTitle} className="aun-cell-two font-medium">
                           <Link href={`/errors/${encodeURIComponent(g.id)}`} className={linkClass} aria-label={t('errorsPage.openGroup', { message: localizedTitle })} data-testid="error-group-row">
                             <span dir={localizedTitle === title ? 'ltr' : 'auto'}>{localizedTitle}</span>
                           </Link>

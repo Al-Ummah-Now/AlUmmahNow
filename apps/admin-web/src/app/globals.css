@@ -778,11 +778,20 @@ td > .aun-cell,
   overflow-wrap: anywhere;
 }
 
-/* A date or a number never breaks inside itself ("Dec 2" / "0"), whatever the column's share */
-.aun-cell-text time {
+/* A message takes up to two lines, then the ellipsis */
+.aun-cell-two > .aun-cell-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A date, a number or a short word (`aun-cell-words`) never breaks inside itself ("Dec 2" / "0"), whatever the column's share */
+.aun-cell-text > time {
   white-space: nowrap;
 }
-#main-content td.tabular-nums .aun-cell-text {
+#main-content td.tabular-nums .aun-cell-text,
+#main-content .aun-cell-words > .aun-cell-text {
   overflow-wrap: normal;
 }
 /* Two values over each other in one cell: room for both copy buttons */
@@ -844,6 +853,7 @@ tr:hover .aun-copy,
 /* Below md the columns are not fixed: values wrap there too, in a stacked row or a table that still scrolls */
 @media (max-width: 767px) {
   .aun-fit .aun-cell-text {
+    display: block;
     white-space: normal;
     overflow-wrap: anywhere;
   }

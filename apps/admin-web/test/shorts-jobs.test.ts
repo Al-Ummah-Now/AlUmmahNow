@@ -235,7 +235,7 @@ describe('Shorts jobs view', () => {
     await r.unmount();
 
     const reader = await mount((m) => React.createElement(m.ShortsJobsTable, { kind: 'suggest', jobs: RUNS, canManage: false }));
-    assert.equal(reader.container.querySelectorAll('[data-testid="shorts-jobs-table"] button').length, 0);
+    assert.equal(reader.container.querySelectorAll('[data-testid="shorts-jobs-table"] button:not(.aun-copy)').length, 0, 'only the cells’ Copy buttons');
     await reader.unmount();
   });
 

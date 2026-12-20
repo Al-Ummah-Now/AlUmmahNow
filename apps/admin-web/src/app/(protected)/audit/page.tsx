@@ -121,7 +121,7 @@ export default async function AuditPage({ searchParams }: PageProps) {
                         </span>
                       )}
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-3 max-md:p-0 max-md:text-xs`}><CellValue value={t(`auditLog.areas.${e.area}` as MessageKey)} /></td>
+                    <td className={`${tdClass} whitespace-nowrap text-fg-muted max-md:order-3 max-md:p-0 max-md:text-xs`}><CellValue value={t(`auditLog.areas.${e.area}` as MessageKey)} className="aun-cell-words" /></td>
                     <td className={`${tdClass} md:min-w-[16rem] max-md:order-1 max-md:p-0`}>
                       <AuditWhat entry={e} names={names} t={t} showTarget locale={locale} tiers={tiers} />
                     </td>

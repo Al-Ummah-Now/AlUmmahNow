@@ -58,14 +58,14 @@ export function CopyButton({ value, testId }: { value: string; testId?: string }
   );
 }
 
-/** True while the element's text is wider than its box (cut by the ellipsis). */
+/** True while the element's text is larger than its box (cut by the ellipsis). */
 function useCut(dep: unknown) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [cut, setCut] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
