@@ -115,8 +115,11 @@ describe('caption jobs', () => {
 		const out = await ask(asEnv, { video: video({ review: { manifestKey: 'review/v1/3/manifest.json' } } as never) });
 		assert.ok('job' in out);
 		assert.equal(out.job.status, 'queued');
-		const msg = env.queue.sent[0] as { type: MessageType; payload: { audioManifestKey: string; nextChunk: number; prompt: string } };
+		const msg = env.queue.sent[0] as { type: MessageType; payload: { audioManifestKey: string; nextChunk: number; prompt: string; origin?: string } };
 		assert.equal(msg.type, MessageType.CaptionJob);
+		// A creator's own request: it goes before automatic and imported jobs for the caption budget
+		assert.equal(out.job.origin, 'person');
+		assert.equal(msg.payload.origin, 'person');
 		assert.equal(msg.payload.audioManifestKey, 'review/v1/3/manifest.json');
 		assert.equal(msg.payload.nextChunk, 0);
 		assert.equal(msg.payload.prompt, 'A talk');

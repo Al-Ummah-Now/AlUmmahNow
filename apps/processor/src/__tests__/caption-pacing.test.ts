@@ -65,7 +65,7 @@ describe('model pacing', () => {
 });
 
 describe('caption budget notice (hourly cron)', () => {
-  const searchDb = (jobs: { kind: string; updatedAt: string }[]) => ({
+  const searchDb = (jobs: { kind: string; updatedAt: string; person?: boolean; bulk?: boolean }[]) => ({
     prepare: jest.fn((sql: string) => ({
       bind: (midnight: string) => ({
         first: async () => {
@@ -74,6 +74,8 @@ describe('caption budget notice (hourly cron)', () => {
           return {
             n: jobs.length,
             translate: jobs.filter((job) => job.kind === 'translate').length,
+            people: jobs.filter((job) => job.person).length,
+            bulk: jobs.filter((job) => job.bulk).length,
             today: jobs.filter((job) => job.updatedAt >= midnight).length,
           };
         },
@@ -106,7 +108,7 @@ describe('caption budget notice (hourly cron)', () => {
   it('reports once per UTC budget day with the whole backlog, the reset time and a Check again retry', async () => {
     const jobs = [
       { kind: 'translate', updatedAt: '2026-12-01T13:10:00.000Z' },
-      { kind: 'transcribe', updatedAt: '2026-12-01T13:11:00.000Z' },
+      { kind: 'transcribe', updatedAt: '2026-12-01T13:11:00.000Z', person: true },
       // Waiting since yesterday: part of the backlog
       { kind: 'translate', updatedAt: '2026-11-30T20:00:00.000Z' },
     ];
@@ -123,8 +125,10 @@ describe('caption budget notice (hourly cron)', () => {
       retry: { kind: 'service', service: 'processor', path: CAPTION_BUDGET_CHECK_PATH, body: { day: '2026-12-01' } },
       retryLabel: 'Check again',
     });
-    expect(event.message).toMatch(/^3 caption jobs wait for the caption budget \(2 translation, 1 transcription\)\. The budget resets at 00:00 UTC \(7:00 PM ET\)/);
-    expect(event.extra).toMatchObject({ waiting: 3, translate: 2, transcribe: 1, waitingSinceReset: 2, resetAt: '2026-12-02T00:00:00.000Z' });
+    expect(event.message).toMatch(
+      /^3 caption jobs wait for the caption budget \(2 translation, 1 transcription\)\. Started by people: 1 \(0 in bulk runs\)\. Jobs started one at a time go first, then bulk runs, and automatic and imported jobs use at most 80% of the budget so the rest stays for people\. The budget resets at 00:00 UTC \(7:00 PM ET\)/,
+    );
+    expect(event.extra).toMatchObject({ waiting: 3, translate: 2, transcribe: 1, people: 1, bulk: 0, waitingSinceReset: 2, resetAt: '2026-12-02T00:00:00.000Z' });
   });
 
   it('keeps yesterday\'s item through the wake-up hour, then moves to today\'s', async () => {

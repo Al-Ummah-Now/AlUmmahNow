@@ -67,7 +67,10 @@ const job = (id: string, status: CaptionJobStatus, over: Partial<AdminCaptionJob
 });
 const JOBS = [
   job('q', 'queued'),
-  job('w', 'waiting_budget', { progress: { done: 2, total: 9 } }),
+  job('w', 'waiting_budget', { progress: { done: 2, total: 9 }, origin: 'import', requestedBy: 'usr_admin', waived: true }),
+  job('mine', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'person', requestedBy: 'usr_owner' }),
+  job('auto', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'auto', requestedBy: 'system:auto-captions', waived: true }),
+  job('run', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'bulk', requestedBy: 'usr_owner' }),
   job('t', 'transcribing', { kind: 'transcribe', language: 'ar', sourceLanguage: null, model: '@cf/openai/whisper-large-v3-turbo', progress: { done: 3, total: 7 }, costUsd: 0.0021 }),
   job('r', 'ready', { costUsd: 0.0123, attempts: 2 }),
   job('f', 'failed', { error: 'translation_failed', videoTitle: null }),
@@ -83,7 +86,14 @@ const VIEW = {
   resetsAt: RESET,
   spentTodayUsd: 3.41,
   chargedTodayUsd: 3.2,
+  waitingByKind: [
+    { kind: 'transcribe' as const, origin: 'person' as const, count: 1 },
+    { kind: 'transcribe' as const, origin: 'bulk' as const, count: 45 },
+    { kind: 'transcribe' as const, origin: 'auto' as const, count: 1 },
+    { kind: 'translate' as const, origin: 'import' as const, count: 730 },
+  ],
 };
+const NAMES = { usr_owner: 'Owner Name', usr_admin: 'Import Admin' };
 
 describe('Captions jobs view', () => {
   let dom: JSDOM;
@@ -118,7 +128,7 @@ describe('Captions jobs view', () => {
           I18nProvider as unknown as React.FC<Record<string, unknown>>,
           { locale, theme: 'dark' },
           React.createElement(CaptionJobsSummary, { view, canManage }),
-          React.createElement(CaptionJobsTable, { jobs: JOBS, resetsAt: RESET, canManage }),
+          React.createElement(CaptionJobsTable, { jobs: JOBS, names: NAMES, resetsAt: RESET, canManage }),
         ),
       ),
     );
@@ -153,6 +163,35 @@ describe('Captions jobs view', () => {
     await r.unmount();
   });
 
+  it('splits the waiting jobs by kind and who started them, says a person’s go first, links the budget settings, and names who started each job', async () => {
+    const r = await mount(false);
+    const groups = [...r.container.querySelectorAll<HTMLElement>('[data-testid="caption-jobs-waiting-group"]')];
+    assert.deepEqual(
+      groups.map((g) => g.textContent),
+      ['Transcription, one at a time, by people1', 'Transcription, bulk runs, by people45', 'Transcription, automatic1', 'Translation, admin import730'],
+    );
+    const split = r.q('caption-jobs-waiting-split')!;
+    assert.ok(split.textContent!.includes('Jobs people start one at a time go first, then bulk runs, with creators taking turns. Automatic and imported jobs go last and use at most 80% of the budget'));
+    // The related settings link: the budget section of Captions & translation, its anchor kept through sign-in
+    assert.equal(r.q('caption-jobs-budget-settings')!.getAttribute('href'), '/captions-settings?focus=caption-budget#caption-budget');
+    const started = (id: string) => r.q('caption-job-started-by', r.row(id))!;
+    assert.equal(started('mine').textContent, 'Started by Owner Name');
+    assert.equal(started('mine').querySelector('a')!.getAttribute('href'), '/users/usr_owner');
+    assert.equal(started('run').textContent, 'Started by Owner Name in a bulk run');
+    assert.equal(started('w').textContent, 'Imported by Import Admin');
+    assert.equal(started('auto').textContent, en.captionJobs.startedAuto);
+    assert.equal(started('auto').querySelector('a'), null);
+    await r.unmount();
+    // Arabic: Arabic digits and the percent sign in Arabic
+    const a = await mount(false, 'ar');
+    assert.equal(a.q('caption-job-started-by', a.row('run'))!.textContent, 'بدأها Owner Name مع عدة مرئيات');
+    const arGroups = [...a.container.querySelectorAll<HTMLElement>('[data-testid="caption-jobs-waiting-group"]')].map((g) => g.textContent);
+    assert.ok(arGroups[3]!.includes('٧٣٠'), arGroups[3]);
+    assert.ok(a.q('caption-jobs-waiting-split')!.textContent!.includes('٨٠'), 'Arabic digits in the share');
+    assert.ok(!/[0-9]/.test(a.q('caption-jobs-waiting-split')!.textContent!), 'no ASCII digits');
+    await a.unmount();
+  });
+
   it('with no daily limit (Captions & translation › Budget) the header shows the monthly cap and the reset on the first', async () => {
     const r = await mount(false, 'en', { ...VIEW, dailyShare: null, dailyCapUsd: 100 });
     assert.match(r.q('caption-jobs-cap')!.textContent!, new RegExp(en.captionJobs.monthlyCap));
@@ -166,7 +205,7 @@ describe('Captions jobs view', () => {
 
   it('Retry only on failed jobs, Cancel only on active ones; neither without creators:manage', async () => {
     const r = await mount(true);
-    for (const id of ['q', 'w', 't']) {
+    for (const id of ['q', 'w', 'mine', 't']) {
       assert.ok(r.q('caption-job-cancel', r.row(id)), `cancel on ${id}`);
       assert.equal(r.q('caption-job-retry', r.row(id)), null);
     }

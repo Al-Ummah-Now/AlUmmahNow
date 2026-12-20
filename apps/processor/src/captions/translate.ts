@@ -65,7 +65,8 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor } from '../moderation/pricing';
 import { liveBudget } from './budget-settings';
-import { captionTurnWaitSeconds, hasCaptionBudgetTurn, recordCaptionJobSpend } from './budget-order';
+import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, recordCaptionJobSpend } from './budget-order';
+import { claimCaptionSleep, recordCaptionSleep } from './budget-resume';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
@@ -166,6 +167,7 @@ const withoutWaits = (p: CaptionTranslatePayload): CaptionTranslatePayload => {
   const rest = { ...p };
   delete rest.rateLimitWaits;
   delete rest.budgetTurnWait;
+  delete rest.sleep;
   return rest;
 };
 
@@ -542,14 +544,17 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     const estimate = Math.max(primaryCost * 2, primaryCost + fallbackCost);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
-    const cap = budget.capNeurons;
+    // Single jobs, then bulk runs, then the rest, while the budget lasts; automatic and imported jobs
+    // stop below the share kept for people (budget-order.ts)
+    const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
+    const cap = captionBudgetCap(budget.capNeurons, order.limited);
     if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period)) {
-      // Budget already spent: go straight to waiting_budget without taking a model pace slot
+      // Budget already spent (for automatic and imported jobs: all but the people's share): straight to waiting_budget
+      // without taking a model pace slot
       await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
-    // Oldest videos first, while the budget lasts (budget-order.ts)
-    if (!(await hasCaptionBudgetTurn(env, p.jobId, cap, now, budget.period, logger))) {
+    if (!order.turn) {
       if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
     }
@@ -718,6 +723,15 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
     const attempts = message.attempts ?? 1;
     const startedAt = Date.now();
     try {
+      // A delayed message of a job that slept until the reset runs only if it is still the job's sleeper
+      // (budget-resume.ts): a wake sent the job on, or it finished. Checked before any budget is reserved.
+      if (p.sleep) {
+        if (!env.REVIEW_MEDIA || !(await claimCaptionSleep(env.REVIEW_MEDIA, p.jobId, p.sleep))) {
+          logger.info('[Captions] A woken or finished translation\'s old delayed message; nothing to do', { jobId: p.jobId });
+          message.ack();
+          continue;
+        }
+      }
       const outcome = await runTranslateStep(env, p, deps, logger, ctx);
       if (outcome.status === 'next' || outcome.status === 'waiting_budget' || outcome.status === 'paced') {
         if (!env.MESSAGE_QUEUE) throw new Retryable('MESSAGE_QUEUE binding missing');
@@ -728,7 +742,9 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
           await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), budgetTurnWait: true }), { delaySeconds: outcome.delaySeconds });
           logger.info('[Captions] Older videos spend the caption budget first; the translation waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         } else {
-          await env.MESSAGE_QUEUE.send(captionTranslateMessage(withoutWaits(p)), { delaySeconds: outcome.delaySeconds });
+          // Asleep until the reset: recorded, so an admin's larger budget can wake it sooner (budget-resume.ts)
+          const delayed = env.REVIEW_MEDIA ? await recordCaptionSleep(env.REVIEW_MEDIA, MessageType.CaptionTranslate, withoutWaits(p)) : withoutWaits(p);
+          await env.MESSAGE_QUEUE.send(captionTranslateMessage(delayed), { delaySeconds: outcome.delaySeconds });
           logger.info('[Captions] Caption budget spent; the translation waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         }
       } else if (outcome.status === 'ready') {
