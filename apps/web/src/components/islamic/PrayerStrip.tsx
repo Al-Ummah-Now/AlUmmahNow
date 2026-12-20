@@ -2,7 +2,7 @@
 
 /**
  * Home's prayer strip (wiki E21 §4 21.1; UNIFY §7): one line, prayer first, then how long until it
- * and the city: "Asr 2:47 PM · in 47 min · Cairo" / «العصر ٢:٤٧ م · بعد ٤٧ دقيقة · القاهرة». Only
+ * and the city: "Asr 2:47 PM · in 47 min · Cairo" / «العصر ٢:٤٧ م، بعد ٤٧ دقيقة، القاهرة». Only
  * with the viewer's switch on and a city chosen; it opens the prayer times page. Nothing renders
  * while the month is loading or unavailable.
  */
@@ -15,9 +15,14 @@ import { useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
 import { prayerTime, untilText } from './format';
 import '@/theme/islamic.css';
 
-/** The strip's own «·» (UNIFY §7 uses it in both languages); the line wraps only here */
+/** English «·» between parts; the line wraps only here */
 function Dot() {
   return <span className="isl-strip-dot" aria-hidden="true">·</span>;
+}
+
+/** Arabic uses «،» (UNIFY §7, §10), kept on its word so it never starts a wrapped line */
+function sep(lang: string) {
+  return lang === 'ar' ? '،' : '';
 }
 
 export function PrayerStrip() {
@@ -41,10 +46,10 @@ export function PrayerStrip() {
         <MoonStar />
       </span>
       <span className="isl-strip-main">
-        <strong>{nextText}</strong>
-        <Dot />
-        <span className="isl-strip-until">{until}</span>
-        <Dot />
+        <strong>{nextText}{sep(lang)}</strong>
+        {lang !== 'ar' && <Dot />}
+        <span className="isl-strip-until">{until}{sep(lang)}</span>
+        {lang !== 'ar' && <Dot />}
         <span className="isl-strip-city">{city}</span>
       </span>
       <ChevronRight className="isl-strip-chev" aria-hidden="true" />

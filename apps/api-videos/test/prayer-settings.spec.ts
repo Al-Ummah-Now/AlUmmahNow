@@ -22,11 +22,11 @@ describe('prayer settings', () => {
 		const s = await readPrayerAdminSettings({ global_settings: new MemoryBucket() } as never);
 		assert.equal(s.version, 0);
 		assert.equal(s.provider, 'aladhan');
-		assert.equal(s.hijriSource, 'HJCoSA');
+		assert.equal(s.hijriSource, 'UAQ');
 		assert.deepEqual(s.limits, { maxInFlight: 4, perSecond: 5 });
 		const bad = normalizeSettings({ provider: 'x', hijriSource: 'lunar', limits: { maxInFlight: 500, perSecond: 0 }, countryMethods: { EG: 6, xx: 3, SA: 4 } });
 		assert.equal(bad.provider, 'aladhan');
-		assert.equal(bad.hijriSource, 'HJCoSA');
+		assert.equal(bad.hijriSource, 'UAQ');
 		assert.deepEqual(bad.limits, { maxInFlight: 4, perSecond: 5 });
 		assert.deepEqual(bad.countryMethods, { SA: 4 });
 	});
@@ -62,8 +62,8 @@ describe('prayer settings', () => {
 
 	it('the internal admin routes read, write and purge one stored month', async () => {
 		const env = { global_settings: new MemoryBucket(), SEARCH_DB: new SqliteD1() as unknown as D1Database };
-		const key = prayerKey('aladhan', 'HJCoSA', 5, 'standard', '360630', '2026-11');
-		const hijri = hijriKey('aladhan', 'HJCoSA', '2026-11');
+		const key = prayerKey('aladhan', 'UAQ', 5, 'standard', '360630', '2026-11');
+		const hijri = hijriKey('aladhan', 'UAQ', '2026-11');
 		await env.global_settings.put(key, '{}');
 		await env.global_settings.put(hijri, '{}');
 		const req = (method: string, path: string, body?: unknown) =>

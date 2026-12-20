@@ -30,7 +30,7 @@ export interface PrayerSettings {
 }
 
 export function defaultPrayerSettings(fetchImpl?: typeof fetch): PrayerSettings {
-	return { provider: aladhanProvider(fetchImpl), hijriSource: 'HJCoSA', limits: DEFAULT_GATE_LIMITS };
+	return { provider: aladhanProvider(fetchImpl), hijriSource: 'UAQ', limits: DEFAULT_GATE_LIMITS };
 }
 
 interface Stored<T> {

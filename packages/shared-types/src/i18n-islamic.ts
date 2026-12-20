@@ -85,7 +85,7 @@ export interface IslamicTranslations {
   strip: {
     /** "{prayer} {time}" */
     next: string;
-    /** The whole line: "Asr 2:47 PM · in 47 min · Cairo" (UNIFY §7, «·» in Arabic too) */
+    /** The whole line: "Asr 2:47 PM · in 47 min · Cairo"; Arabic uses «،» (UNIFY §7, §10) */
     line: string;
     /** "in {duration}" */
     inDuration: string;
@@ -127,7 +127,7 @@ export interface IslamicTranslations {
   };
   ramadan: {
     title: string;
-    /** "Iftar {time} · Suhoor ends {time}" */
+    /** "Iftar {time} · Suhoor ends {time}"; Arabic uses «،» (UNIFY §9) */
     markers: string;
     iftar: string;
     suhoor: string;
@@ -274,7 +274,7 @@ const AR: IslamicTranslations = {
   hijriDate: '{date} هـ',
   strip: {
     next: '{prayer} {time}',
-    line: '{next} · {until} · {city}',
+    line: '{next}، {until}، {city}',
     inDuration: 'بعد {duration}',
     now: 'الآن',
     open: 'أوقات الصلاة',
@@ -304,7 +304,7 @@ const AR: IslamicTranslations = {
   },
   ramadan: {
     title: 'رمضان',
-    markers: '{iftar} · {suhoor}',
+    markers: '{iftar}، {suhoor}',
     iftar: 'الإفطار {time}',
     suhoor: 'ينتهي السحور {time}',
   },

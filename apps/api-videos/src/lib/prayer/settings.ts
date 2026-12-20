@@ -32,7 +32,7 @@ export interface PrayerAdminSettings {
 export const DEFAULT_PRAYER_ADMIN_SETTINGS: PrayerAdminSettings = {
 	version: 0,
 	provider: 'aladhan',
-	hijriSource: 'HJCoSA',
+	hijriSource: 'UAQ',
 	limits: { ...DEFAULT_GATE_LIMITS },
 	countryMethods: {},
 	updatedAt: null,
@@ -61,7 +61,7 @@ export function normalizeSettings(raw: unknown): PrayerAdminSettings {
 	return {
 		version: int(s.version, 0, Number.MAX_SAFE_INTEGER) ?? 0,
 		provider: (PRAYER_PROVIDERS as readonly string[]).includes(s.provider as string) ? (s.provider as PrayerProviderId) : 'aladhan',
-		hijriSource: (HIJRI_SOURCES as readonly string[]).includes(s.hijriSource as string) ? (s.hijriSource as HijriSource) : 'HJCoSA',
+		hijriSource: (HIJRI_SOURCES as readonly string[]).includes(s.hijriSource as string) ? (s.hijriSource as HijriSource) : 'UAQ',
 		limits: {
 			maxInFlight: int(s.limits?.maxInFlight, GATE_LIMIT_BOUNDS.maxInFlight.min, GATE_LIMIT_BOUNDS.maxInFlight.max) ?? DEFAULT_GATE_LIMITS.maxInFlight,
 			perSecond: int(s.limits?.perSecond, GATE_LIMIT_BOUNDS.perSecond.min, GATE_LIMIT_BOUNDS.perSecond.max) ?? DEFAULT_GATE_LIMITS.perSecond,
