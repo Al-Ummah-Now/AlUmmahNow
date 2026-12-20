@@ -65,7 +65,7 @@ describe('the tab registry', () => {
 
   it('moderators see Media pipeline as its Overview only; admins see every tab; hiding Invites leaves no strip', () => {
     assert.deepEqual(visibleSubPages('/media', moderator).map((p) => p.id), ['overview']);
-    assert.deepEqual(visibleSubPages('/media', admin).map((p) => p.id), ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'thumbnails', 'hdr', 'formats', 'stale-uploads', 'backfill']);
+    assert.deepEqual(visibleSubPages('/media', admin).map((p) => p.id), ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'playback-failures', 'thumbnails', 'hdr', 'formats', 'stale-uploads', 'backfill']);
     assert.deepEqual(visibleSubPages('/users', admin).map((p) => p.id), ['users', 'invites']);
     assert.deepEqual(visibleSubPages('/users', moderator).map((p) => p.id), ['users', 'invites']);
     assert.deepEqual(visibleSubPages('/users', { ...admin, invites: false }).map((p) => p.id), ['users']);
