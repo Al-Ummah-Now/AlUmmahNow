@@ -1,24 +1,20 @@
 /**
- * "Translate titles" in Studio's bulk edit: every selected video's Arabic title from its own English
- * one, or the reverse, with descriptions when asked.
+ * "Translate from the other language" in Studio's bulk edit, for one field in one language: every
+ * selected video's Arabic title from its own English one, for example.
  *
- *   choices → a queued run on the server → each video's source and machine translation, editable
- *   → Apply, which is the bulk edit's own save (batches, per-video results, Retry, Undo)
+ *   choices → a queued run on the server → editable machine translations in the field's preview
+ *   → the bulk edit's own confirm, save, results and Undo
  *
- * The run goes on when the panel is closed; its id is kept per channel so the review can be finished
- * later. A translation the site cannot make yet is only ever "Queued": no limit, budget or time is
- * named here (the reason is on the job in the admin).
+ * The run goes on when the panel is closed; its id is kept per channel, field and language so the
+ * review can be finished later. A translation the site cannot make yet is only ever "Queued": no
+ * limit, budget or time is named here (the reason is on the job in the admin).
  */
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Languages, RotateCcw } from 'lucide-react';
 import {
-  BULK_TRANSLATE_FIELDS,
   BULK_TRANSLATE_ROWS,
-  VIDEO_DESCRIPTION_MAX,
-  VIDEO_TITLE_MAX,
-  charCount,
   fillTemplate,
   formatCountNoun,
   otherTitleLanguage,
@@ -26,122 +22,133 @@ import {
   type BulkTranslateField,
   type BulkTranslateRow,
   type BulkTranslateRun,
-  type BulkTranslateState,
+  type RenameSubject,
   type TitleLanguage,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { bulkTranslate } from '@/lib/api/bulk-translate';
 import { bulkTranslateText } from '@/lib/bulk-translate-text';
-import type { BulkEditRequest } from '@/lib/bulk-edit/form';
+import type { TranslatedTexts } from '@/lib/bulk-edit/form';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
 import type { BulkPanelVideo } from './BulkEditPanel';
 
-const SHOWN = 50;
 const POLL_MS = 2000;
 const POLL_MAX_MS = 30_000;
-const MAX: Record<BulkTranslateField, number> = { title: VIDEO_TITLE_MAX, description: VIDEO_DESCRIPTION_MAX };
-const radio = 'inline-flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]';
-const tick = 'h-5 w-5 shrink-0 accent-[var(--fanous-color-primary)]';
+const radio = 'flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]';
+const dot = 'h-4 w-4 shrink-0 accent-[var(--fanous-color-primary)]';
 const muted = 'text-xs text-[var(--fanous-color-text-secondary)]';
-const storageKey = (channelId: string) => `studio-bulk-translate:${channelId}`;
-
-/** What is offered for review (a field that is settled without a translation has nothing to show). */
-const REVIEWED = new Set<BulkTranslateState | undefined>(['queued', 'ready', 'quran', 'failed']);
+const storageKey = (channelId: string, field: BulkTranslateField, to: TitleLanguage) => `studio-bulk-translate:${channelId}:${field}:${to}`;
 
 const stored = {
-  get: (channelId: string) => { try { return localStorage.getItem(storageKey(channelId)); } catch { return null; } },
-  set: (channelId: string, id: string | null) => {
+  get: (key: string) => { try { return localStorage.getItem(key); } catch { return null; } },
+  set: (key: string, id: string | null) => {
     try {
-      if (id) localStorage.setItem(storageKey(channelId), id);
-      else localStorage.removeItem(storageKey(channelId));
+      if (id) localStorage.setItem(key, id);
+      else localStorage.removeItem(key);
     } catch { /* private mode: the run just isn't offered again */ }
   },
 };
 
-interface Options {
-  /** The panel is open on "Translate titles" */
-  active: boolean;
-  channelId: string;
-  videos: BulkPanelVideo[];
-  onApply: (ids: string[], request: BulkEditRequest, channelId: string) => void;
+/** One video in the preview. */
+export interface TranslateCell {
+  state: 'pending' | 'has_text' | 'no_source' | 'queued' | 'review';
+  source: string;
+  /** What the translation takes the place of ('' when the field is empty) */
+  current: string;
+  value: string;
+  label: 'machine' | 'edited' | null;
+  note: string;
+  onChange: (value: string) => void;
 }
 
-/** The body and footer of the panel while it translates. */
-export function useBulkTranslate({ active, channelId, videos, onApply }: Options) {
+export interface BulkTranslateEngine extends TranslatedTexts {
+  field: BulkTranslateField;
+  to: TitleLanguage;
+  /** The choices, then the run's progress: shown in the field's column */
+  controls: React.ReactNode;
+  /** A run left unfinished on this channel */
+  earlier: React.ReactNode;
+  cell: (id: string) => TranslateCell;
+  nameOf: (id: string) => string | undefined;
+  /** These videos were saved */
+  applied: (ids: readonly string[]) => void;
+}
+
+interface Options {
+  field: BulkTranslateField;
+  to: TitleLanguage;
+  /** The panel is open and translation is offered */
+  open: boolean;
+  channelId: string;
+  videos: BulkPanelVideo[];
+  /** Videos left out of the preview: not translated */
+  excluded: readonly string[];
+  /** The unfinished run was opened: choose this field, language and way */
+  onResume: () => void;
+}
+
+export function useBulkTranslate({ field, to, open, channelId, videos, excluded, onResume }: Options): BulkTranslateEngine {
   const { lang } = useLanguage();
+  const ui: TitleLanguage = lang === 'ar' ? 'ar' : 'en';
   const text = bulkTranslateText(lang);
   const fill = (template: string, params: Record<string, string | number> = {}) => fillTemplate(lang, template, params);
   const { confirm, dialog } = useConfirm();
+  const from = otherTitleLanguage(to);
+  const key = storageKey(channelId, field, to);
 
-  const [from, setFrom] = useState<TitleLanguage>('en');
-  const [descriptions, setDescriptions] = useState(false);
   const [replace, setReplace] = useState(false);
   const [run, setRun] = useState<BulkTranslateRun | null>(null);
   const [earlier, setEarlier] = useState<BulkTranslateRun | null>(null);
   const [rows, setRows] = useState<Map<string, BulkTranslateRow>>(new Map());
-  const [edits, setEdits] = useState<Record<string, Partial<Record<BulkTranslateField, string>>>>({});
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [edits, setEdits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [showAll, setShowAll] = useState(false);
   const operation = useRef('');
   /** The run whose texts and edits are held, so leaving the review and coming back keeps them */
   const held = useRef<string | null>(null);
 
-  const open = useCallback((next: BulkTranslateRun | null) => {
+  const show = useCallback((next: BulkTranslateRun | null) => {
     setRun(next);
     setError(false);
     if (!next || next.id === held.current) return;
     held.current = next.id;
     setRows(new Map());
     setEdits({});
-    setExcluded(new Set());
-    setShowAll(false);
   }, []);
 
   // Opening the panel starts from the choices, and offers the run left unfinished on this channel
   useEffect(() => {
-    if (!active || !channelId) return;
+    if (!open || !channelId) return;
     let gone = false;
-    open(null);
+    held.current = null;
+    show(null);
     setEarlier(null);
     setReplace(false);
     operation.current = crypto.randomUUID();
-    const id = stored.get(channelId);
+    const id = stored.get(key);
     if (id) {
       void bulkTranslate({ action: 'status', channelId, jobId: id })
         .then(({ run: found }) => {
           if (gone) return;
           if (found && found.status !== 'cancelled') setEarlier(found);
-          else stored.set(channelId, null);
+          else stored.set(key, null);
         })
-        .catch((e: Error) => { if (e.message === 'job_not_found') stored.set(channelId, null); });
+        .catch((e: Error) => { if (e.message === 'job_not_found') stored.set(key, null); });
     }
     return () => { gone = true; };
-  }, [active, channelId, open]);
+  }, [open, channelId, key, show]);
 
-  /** The videos each field would be translated for, as the server decides it */
-  const eligible = useMemo(() => {
-    const wanted = (base: string | null | undefined, localized: BulkPanelVideo['titleLocalized']) => {
-      const value = textByLanguage(base, localized);
-      return !!value[from].trim() && (replace || !value[otherTitleLanguage(from)].trim());
-    };
-    return {
-      title: videos.filter((v) => wanted(v.title, v.titleLocalized)).map((v) => v.id),
-      description: descriptions ? videos.filter((v) => wanted(v.description, v.descriptionLocalized)).map((v) => v.id) : [],
-    };
-  }, [videos, from, replace, descriptions]);
-  const eligibleIds = videos.map((v) => v.id).filter((id) => eligible.title.includes(id) || eligible.description.includes(id));
-  const eligibleText = () => {
-    const titles = formatCountNoun(lang, eligible.title.length, 'title');
-    const texts = formatCountNoun(lang, eligible.description.length, 'description');
-    if (!eligibleIds.length) return text.none;
-    if (eligible.title.length && eligible.description.length) return fill(text.eligibleBoth, { titles, descriptions: texts });
-    return fill(text.eligible, { items: eligible.title.length ? titles : texts });
+  const texts = useMemo(() => new Map(videos.map((v) => [v.id, field === 'title' ? textByLanguage(v.title, v.titleLocalized) : textByLanguage(v.description, v.descriptionLocalized)])), [videos, field]);
+  const localState = (id: string): 'pending' | 'has_text' | 'no_source' => {
+    const own = texts.get(id);
+    if (!own?.[from].trim()) return 'no_source';
+    return own[to].trim() && !replace ? 'has_text' : 'pending';
   };
+  /** The videos it would be translated for, as the server decides it */
+  const eligible = videos.map((v) => v.id).filter((id) => !excluded.includes(id) && localState(id) === 'pending');
 
   const call = async (what: () => Promise<void>) => {
     setBusy(true);
@@ -157,27 +164,26 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
   };
 
   const start = () => call(async () => {
-    const ids = eligibleIds;
-    const { run: started } = await bulkTranslate({ action: 'start', channelId, operationId: operation.current, ids, from, descriptions, replace });
+    const { run: started } = await bulkTranslate({ action: 'start', channelId, operationId: operation.current, ids: eligible, from, fields: [field], replace });
     if (!started) throw new Error('no_run');
     operation.current = crypto.randomUUID();
     if (earlier && earlier.id !== started.id && earlier.status === 'working') void bulkTranslate({ action: 'cancel', channelId, jobId: earlier.id }).catch(() => undefined);
     setEarlier(null);
-    stored.set(channelId, started.id);
-    logger.info('[BulkTranslate] Started', { runId: started.id, videos: ids.length, from, descriptions, replace });
-    open(started);
+    stored.set(key, started.id);
+    logger.info('[BulkTranslate] Started', { runId: started.id, videos: eligible.length, field, to, replace });
+    show(started);
   });
 
   const discard = () => call(async () => {
     if (!earlier) return;
     if (earlier.status === 'working') await bulkTranslate({ action: 'cancel', channelId, jobId: earlier.id });
-    stored.set(channelId, null);
+    stored.set(key, null);
     setEarlier(null);
   });
 
   const retry = () => call(async () => {
     if (!run) return;
-    const failedIds = run.items.filter((i) => BULK_TRANSLATE_FIELDS.some((f) => i[f] === 'failed')).map((i) => i.videoId);
+    const failedIds = run.items.filter((i) => i[field] === 'failed').map((i) => i.videoId);
     const { run: again } = await bulkTranslate({ action: 'retry', channelId, jobId: run.id });
     if (!again) return;
     // Read again once they are translated
@@ -186,7 +192,7 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
   });
 
   // Progress: often while it moves, rarely while it waits
-  const runId = active ? run?.id : undefined;
+  const runId = open ? run?.id : undefined;
   const working = run?.status === 'working';
   useEffect(() => {
     if (!runId || !working) return;
@@ -213,10 +219,10 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
     return () => { gone = true; clearTimeout(timer); };
   }, [runId, working, channelId]);
 
-  // The texts, a page at a time, as soon as a video has nothing queued
+  // The texts, a page at a time, as soon as they are settled
   const missing = useMemo(() => (run?.items ?? [])
-    .filter((i) => !rows.has(i.videoId) && BULK_TRANSLATE_FIELDS.some((f) => REVIEWED.has(i[f]) && i[f] !== 'queued') && !BULK_TRANSLATE_FIELDS.some((f) => i[f] === 'queued'))
-    .slice(0, BULK_TRANSLATE_ROWS).map((i) => i.videoId).join(','), [run, rows]);
+    .filter((i) => !rows.has(i.videoId) && (i[field] === 'ready' || i[field] === 'quran' || i[field] === 'failed'))
+    .slice(0, BULK_TRANSLATE_ROWS).map((i) => i.videoId).join(','), [run, rows, field]);
   useEffect(() => {
     if (!runId || !missing) return;
     let gone = false;
@@ -226,7 +232,7 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
         if (gone) return;
         // One that is gone meanwhile has no texts; it is not asked for again
         const byId = new Map(read.map((r) => [r.videoId, r]));
-        setRows((r) => { const next = new Map(r); ids.forEach((id) => next.set(id, byId.get(id) ?? { videoId: id })); return next; });
+        setRows((r) => { const next = new Map(r); ids.forEach((id) => next.set(id, byId.get(id) ?? { videoId: id, name: { en: '', ar: '' } })); return next; });
       })
       .catch((e) => {
         if (gone) return;
@@ -237,41 +243,63 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
   }, [runId, missing, channelId, attempt]);
 
   // ---- What can be applied -------------------------------------------------
-  const valueOf = (id: string, field: BulkTranslateField) => edits[id]?.[field] ?? rows.get(id)?.[field]?.translation ?? '';
-  /** Filled or applied since: nothing left to do for this field */
-  const isDone = (row: BulkTranslateRow | undefined, field: BulkTranslateField) => {
-    const t = row?.[field];
-    return !!t && (run?.replace ? t.current.trim() === t.translation.trim() && !!t.translation : !!t.current.trim());
+  /** Filled or applied since: nothing left to do */
+  const isDone = (id: string) => {
+    const row = rows.get(id)?.[field];
+    return !!row && (run?.replace ? !!row.translation && row.current.trim() === row.translation.trim() : !!row.current.trim());
   };
-  const items = run?.items ?? [];
-  const review = items.map((item) => {
-    const row = rows.get(item.videoId);
-    const fields = BULK_TRANSLATE_FIELDS.filter((f) => REVIEWED.has(item[f]) && !isDone(row, f) && (item[f] === 'queued' || !row || !!row[f]));
-    const usable = fields.filter((f) => {
-      if (item[f] === 'queued' || !row?.[f]) return false;
-      const value = valueOf(item.videoId, f);
-      return !!value.trim() && charCount(value) <= MAX[f];
-    });
-    return { item, row, fields, usable };
-  }).filter((r) => r.fields.length > 0);
-  const toApply = review.filter((r) => r.usable.length > 0 && !excluded.has(r.item.videoId));
-  const queued = review.filter((r) => r.fields.some((f) => r.item[f] === 'queued')).length;
-  const failed = review.filter((r) => r.fields.some((f) => r.item[f] === 'failed')).length;
-  const skipped = items.length - review.length;
+  const review = (run?.items ?? []).filter((i) => {
+    const row = rows.get(i.videoId);
+    return i[field] === 'queued' || ((i[field] === 'ready' || i[field] === 'quran' || i[field] === 'failed') && (!row || (!!row[field] && !isDone(i.videoId))));
+  });
+  const reviewed = new Map(review.map((i) => [i.videoId, i[field]!]));
+  const count = (state: string) => review.filter((i) => i[field] === state).length;
+  const [queued, failed, quran, ready] = [count('queued'), count('failed'), count('quran'), count('ready')];
 
-  const apply = () => {
-    if (!run || !toApply.length) return;
-    const request: BulkEditRequest = { changes: {}, titles: {}, descriptions: {}, publishAt: {}, translation: { from: run.from, onlyEmpty: !run.replace } };
-    for (const { item, usable } of toApply) {
-      if (usable.includes('title')) request.titles[item.videoId] = { [run.to]: valueOf(item.videoId, 'title').trim() };
-      if (usable.includes('description')) request.descriptions![item.videoId] = { [run.to]: valueOf(item.videoId, 'description').trim() };
+  const translated = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const [id, row] of rows) {
+      const value = (edits[id] ?? row[field]?.translation ?? '').trim();
+      if (value && reviewed.has(id) && reviewed.get(id) !== 'queued') out.set(id, value);
     }
-    // Everything of the run is applied: nothing to come back to
-    if (toApply.length === review.length && !queued && !failed) stored.set(channelId, null);
-    // Read again next time: the videos' texts change now
+    return out;
+    // `reviewed` follows from run and rows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, edits, run, field]);
+
+  const extra = useMemo<RenameSubject[]>(() => {
+    const known = new Set(videos.map((v) => v.id));
+    return review.filter((i) => !known.has(i.videoId) && rows.get(i.videoId)?.[field])
+      .map((i) => ({ id: i.videoId, title: { [to]: rows.get(i.videoId)![field]!.current }, only: [to] }));
+    // `review` follows from run and rows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videos, rows, run, field, to]);
+
+  const cell = (id: string): TranslateCell => {
+    const onChange = (value: string) => setEdits((all) => ({ ...all, [id]: value }));
+    const own = texts.get(id);
+    const row = rows.get(id)?.[field];
+    const state = reviewed.get(id);
+    const base = { source: row?.source ?? own?.[from] ?? '', current: row?.current ?? own?.[to] ?? '', value: '', label: null, note: '', onChange };
+    if (!state) return { ...base, state: run && localState(id) === 'pending' && isDone(id) ? 'has_text' : localState(id) };
+    if (state === 'queued' || !row) return { ...base, state: 'queued' };
+    const value = edits[id] ?? row.translation;
+    return {
+      ...base,
+      state: 'review',
+      value,
+      label: value.trim() && row.translation ? (value === row.translation ? 'machine' : 'edited') : null,
+      note: value.trim() && value !== row.translation ? '' : state === 'quran' ? text.stateQuran : state === 'failed' ? text.stateFailed : row.translation ? '' : text.stateStale,
+    };
+  };
+
+  const applied = (ids: readonly string[]) => {
+    if (!run) return;
+    const saved = new Set(ids);
+    // Everything of the run is saved: nothing to come back to
+    if (review.every((i) => saved.has(i.videoId))) stored.set(key, null);
+    // Read again next time: the videos' texts changed
     held.current = null;
-    logger.info('[BulkTranslate] Applying', { runId: run.id, videos: toApply.length });
-    onApply(toApply.map((r) => r.item.videoId), request, channelId);
   };
 
   const chooseReplace = async () => {
@@ -279,157 +307,70 @@ export function useBulkTranslate({ active, channelId, videos, onApply }: Options
     setReplace(yes);
   };
 
-  const nameOf = (id: string) => {
-    const v = videos.find((x) => x.id === id);
-    return v?.titleLocalized?.[lang === 'ar' ? 'ar' : 'en'] || v?.title || rows.get(id)?.title?.source || id;
-  };
-
-  const errorNote = error && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]" data-testid="bulk-translate-error">{text.loadFailed}</p>;
-
-  const setup = (
-    <div className="space-y-4" data-testid="bulk-translate-setup">
-      <p className="text-sm text-[var(--fanous-color-text-secondary)]">{text.intro}</p>
-      {earlier && (
-        <div className="space-y-2 rounded-lg border border-[var(--fanous-color-primary)] p-3" data-testid="bulk-translate-earlier">
-          <p className="text-sm">{text.earlier}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="b b-primary b-sm" disabled={busy} onClick={() => open(earlier)} data-testid="bulk-translate-resume">{text.open}</button>
-            <button type="button" className="b b-secondary b-sm" disabled={busy} onClick={() => void discard()} data-testid="bulk-translate-discard">{text.discard}</button>
-          </div>
-        </div>
-      )}
-      <fieldset>
-        <legend className="text-sm font-semibold">{text.direction}</legend>
-        <div className="flex flex-wrap gap-x-6">
-          {([['en', text.fromEn], ['ar', text.fromAr]] as const).map(([value, label]) => (
-            <label key={value} className={radio}>
-              <input type="radio" name="bulk-translate-from" checked={from === value} onChange={() => setFrom(value)} className={tick} data-testid={`bulk-translate-from-${value}`} />
-              {label}
+  const id = `bulk-translate-${field}-${to}`;
+  const controls = (
+    <div className="space-y-3" data-testid={id} data-status={run?.status ?? ''}>
+      <p className={muted}>{text.translateHint[field][to]} {text.reviewHint}</p>
+      {!run ? (
+        <>
+          <fieldset>
+            <legend className="text-sm font-medium">{text.which}</legend>
+            <label className={radio}>
+              <input type="radio" name={`${id}-which`} checked={!replace} onChange={() => setReplace(false)} className={dot} data-testid={`${id}-only-empty`} />
+              {text.onlyEmpty}
             </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend className="text-sm font-semibold">{text.which}</legend>
-        <div className="flex flex-wrap gap-x-6">
-          <label className={radio}>
-            <input type="radio" name="bulk-translate-which" checked={!replace} onChange={() => setReplace(false)} className={tick} data-testid="bulk-translate-only-empty" />
-            {text.onlyEmpty}
-          </label>
-          <label className={radio}>
-            <input type="radio" name="bulk-translate-which" checked={replace} onChange={() => void chooseReplace()} className={tick} data-testid="bulk-translate-replace" />
-            {text.replace}
-          </label>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend className="text-sm font-semibold">{text.fields}</legend>
-        <label className={radio}>
-          <input type="checkbox" checked={descriptions} onChange={(e) => setDescriptions(e.target.checked)} className={tick} data-testid="bulk-translate-descriptions" />
-          {text.descriptions}
-        </label>
-      </fieldset>
-      <p className="text-sm font-medium" role="status" data-testid="bulk-translate-eligible" data-count={eligible.title.length} data-descriptions={eligible.description.length}>
-        {eligibleText()}
-      </p>
-      {errorNote}
-    </div>
-  );
-
-  const field = (id: string, name: BulkTranslateField, state: BulkTranslateState | undefined, row: BulkTranslateRow | undefined) => {
-    if (!run) return null;
-    const inputId = `bulk-translate-${name}-${id}`;
-    const source = row?.[name];
-    const value = valueOf(id, name);
-    const long = charCount(value) > MAX[name];
-    const edited = edits[id]?.[name] !== undefined && edits[id]?.[name] !== source?.translation;
-    const note = state === 'quran' ? text.stateQuran : state === 'failed' ? text.stateFailed : state === 'ready' && source && !source.translation ? text.stateStale : '';
-    const common = {
-      id: inputId,
-      value,
-      dir: run.to === 'ar' ? 'rtl' : 'ltr',
-      lang: run.to,
-      'aria-invalid': long || undefined,
-      'aria-describedby': note || long ? `${inputId}-note` : undefined,
-      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        const next = e.target.value;
-        setEdits((all) => ({ ...all, [id]: { ...all[id], [name]: next } }));
-      },
-      className: 'mt-1 block w-full min-h-11 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-2 text-sm text-[var(--fanous-color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]',
-      'data-testid': `bulk-translate-${name}`,
-    };
-    return (
-      <div key={name} className="min-w-0" data-testid={`bulk-translate-field-${name}`} data-state={state}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor={inputId} className="text-xs font-medium text-[var(--fanous-color-text-secondary)]">{text[name]}</label>
-          {state === 'queued'
-            ? <span className={muted} data-testid="bulk-translate-queued">{text.stateQueued}</span>
-            : value.trim() && source?.translation
-              ? <span className="inline-flex items-center gap-1 rounded-full border border-[var(--fanous-color-divider)] px-2 py-0.5 text-xs text-[var(--fanous-color-text-secondary)]" data-testid="bulk-translate-label"><Languages className="h-3 w-3" aria-hidden="true" />{edited ? text.edited : text.machine}</span>
-              : null}
-        </div>
-        {source && <p className={`mt-1 whitespace-pre-line break-words text-sm text-[var(--fanous-color-text-secondary)] ${name === 'description' ? 'max-h-24 overflow-auto' : ''}`} dir={run.from === 'ar' ? 'rtl' : 'ltr'} lang={run.from} data-testid={`bulk-translate-source-${name}`}>{source.source}</p>}
-        {state !== 'queued' && source && (name === 'title' ? <input type="text" {...common} /> : <textarea rows={3} {...common} />)}
-        {(note || long) && state !== 'queued' && (
-          <p id={`${inputId}-note`} className={`mt-1 text-xs ${long ? 'text-[var(--fanous-color-error-text)]' : 'text-[var(--fanous-color-text-secondary)]'}`} data-testid="bulk-translate-note">
-            {long ? fill(text.tooLong, { max: MAX[name] }) : note}
+            <label className={radio}>
+              <input type="radio" name={`${id}-which`} checked={replace} onChange={() => void chooseReplace()} className={dot} data-testid={`${id}-replace`} />
+              {text.replace}
+            </label>
+          </fieldset>
+          <p className="text-sm font-medium" role="status" data-testid={`${id}-eligible`} data-count={eligible.length}>
+            {eligible.length ? fill(text.eligible, { items: formatCountNoun(lang, eligible.length, field) }) : text.none}
           </p>
-        )}
-      </div>
-    );
-  };
-
-  const shown = showAll ? review : review.slice(0, SHOWN);
-  const results = run && (
-    <div className="space-y-4" data-testid="bulk-translate-run" data-status={run.status}>
-      <ul className="flex flex-wrap gap-2 text-xs" role="status" data-testid="bulk-translate-counts">
-        {([['ready', review.length - queued], ['queued', queued], ['failed', failed], ['skipped', skipped]] as const).filter(([, n]) => n > 0).map(([key, count]) => (
-          <li key={key} className="rounded-full border border-[var(--fanous-color-outline)] px-2 py-0.5" data-testid={`bulk-translate-count-${key}`} data-count={count}>{fill(text[key], { count })}</li>
-        ))}
-      </ul>
-      {queued > 0 && <p className={muted} data-testid="bulk-translate-queued-hint">{text.queuedHint}</p>}
-      {errorNote}
-      {(error || (run.status === 'failed' && failed > 0)) && <div className="flex flex-wrap gap-2">
-        {error && <button type="button" className="b b-secondary b-sm" onClick={() => { setError(false); setAttempt((n) => n + 1); }} data-testid="bulk-translate-reload">{text.tryAgain}</button>}
-        {run.status === 'failed' && failed > 0 && (
-          <button type="button" className="b b-secondary b-sm" disabled={busy} onClick={() => void retry()} data-testid="bulk-translate-retry"><RotateCcw aria-hidden="true" />{text.retryFailed}</button>
-        )}
-      </div>}
-      {review.length === 0 && <p className="text-sm" data-testid="bulk-translate-empty">{text.nothingLeft}</p>}
-      <ol className="space-y-3" data-testid="bulk-translate-list">
-        {shown.map(({ item, row, fields, usable }) => {
-          const id = item.videoId;
-          const waiting = !row && fields.every((f) => item[f] === 'queued');
-          return (
-            <li key={id} className="flex items-start gap-3 rounded-lg border border-[var(--fanous-color-divider)] p-3" data-testid="bulk-translate-row" data-id={id}>
-              <input type="checkbox" className={`mt-0.5 ${tick}`} disabled={!usable.length} checked={usable.length > 0 && !excluded.has(id)}
-                aria-label={fill(text.include, { title: nameOf(id) })}
-                onChange={(e) => setExcluded((set) => { const next = new Set(set); if (e.target.checked) next.delete(id); else next.add(id); return next; })}
-                data-testid="bulk-translate-include" />
-              <div className="min-w-0 flex-1 space-y-3">
-                {waiting && <p className="break-words text-sm"><bdi>{nameOf(id)}</bdi></p>}
-                {fields.map((f) => field(id, f, item[f], row))}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      {shown.length < review.length && <button type="button" className="b b-ghost b-sm" onClick={() => setShowAll(true)} data-testid="bulk-translate-show-all">{fill(text.showMore, { count: review.length })}</button>}
+          <button type="button" className="b b-secondary" disabled={busy || !eligible.length} onClick={() => void start()} data-testid={`${id}-start`}>
+            <Languages aria-hidden="true" />{busy ? text.starting : text.start}
+          </button>
+        </>
+      ) : (
+        <>
+          <ul className="flex flex-wrap gap-2 text-xs" role="status" data-testid={`${id}-counts`}>
+            {([['ready', ready], ['queued', queued], ['quran', quran], ['failed', failed]] as const).filter(([, n]) => n > 0).map(([name, n]) => (
+              <li key={name} className="rounded-full border border-[var(--fanous-color-outline)] px-2 py-0.5" data-testid={`${id}-count-${name}`} data-count={n}>{fill(text[name], { count: n })}</li>
+            ))}
+          </ul>
+          {queued > 0 && <p className={muted}>{text.queuedHint}</p>}
+          <div className="flex flex-wrap gap-2">
+            {error && <button type="button" className="b b-secondary b-sm" onClick={() => { setError(false); setAttempt((n) => n + 1); }} data-testid={`${id}-reload`}>{text.tryAgain}</button>}
+            {run.status === 'failed' && failed > 0 && (
+              <button type="button" className="b b-secondary b-sm" disabled={busy} onClick={() => void retry()} data-testid={`${id}-retry`}><RotateCcw aria-hidden="true" />{text.retryFailed}</button>
+            )}
+            <button type="button" className="b b-secondary b-sm" onClick={() => { setEarlier(run); show(null); }} data-testid={`${id}-again`}>{text.again}</button>
+          </div>
+        </>
+      )}
+      {error && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]" data-testid={`${id}-error`}>{text.loadFailed}</p>}
+      {dialog}
     </div>
   );
 
   return {
-    body: <>{results || setup}{dialog}</>,
-    /** Rendered at the end of the panel's footer, after its Cancel */
-    actions: run ? (
-      <>
-        <button type="button" className="b b-secondary" onClick={() => { setEarlier(run); open(null); }} data-testid="bulk-translate-back">{text.back}</button>
-        <button type="button" className="b b-primary" disabled={!toApply.length} onClick={apply} data-testid="bulk-translate-apply">{fill(text.apply, { count: toApply.length })}</button>
-      </>
-    ) : (
-      <button type="button" className="b b-primary" disabled={busy || !eligibleIds.length} onClick={() => void start()} data-testid="bulk-translate-start">
-        <Languages aria-hidden="true" />{busy ? text.starting : text.start}
-      </button>
+    field,
+    to,
+    texts: translated,
+    onlyEmpty: !run?.replace,
+    extra,
+    controls,
+    earlier: earlier && (
+      <div className="space-y-2 rounded-lg border border-[var(--fanous-color-primary)] p-3" data-testid={`${id}-earlier`}>
+        <p className="text-sm">{text.earlier[field][to]}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="b b-primary b-sm" disabled={busy} onClick={() => { show(earlier); setEarlier(null); onResume(); }} data-testid={`${id}-resume`}>{text.open}</button>
+          <button type="button" className="b b-secondary b-sm" disabled={busy} onClick={() => void discard()} data-testid={`${id}-discard`}>{text.discard}</button>
+        </div>
+      </div>
     ),
+    cell,
+    nameOf: (videoId) => { const name = rows.get(videoId)?.name; return name?.[ui] || name?.en || name?.ar || undefined; },
+    applied,
   };
 }

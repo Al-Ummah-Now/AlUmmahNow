@@ -1,5 +1,5 @@
 /**
- * "Translate titles" in Studio's bulk edit: each selected video's title (and description, when asked)
+ * "Translate from the other language" in Studio's bulk edit: each selected video's title or description
  * machine-translated from its own other language. One queued job per request (api-videos
  * lib/translate/bulk-translate.ts) makes the translations; the creator reviews them and the ordinary
  * bulk edit saves them (PATCH /api/videos/bulk), so nothing changes before Apply.
@@ -47,6 +47,8 @@ export interface BulkTranslateText {
 
 export interface BulkTranslateRow {
   videoId: string;
+  /** The video's titles, to show which video it is */
+  name: Record<TitleLanguage, string>;
   title?: BulkTranslateText;
   description?: BulkTranslateText;
 }
@@ -57,13 +59,13 @@ export interface BulkTranslateRun {
   status: 'working' | 'done' | 'failed' | 'cancelled';
   from: TitleLanguage;
   to: TitleLanguage;
-  descriptions: boolean;
+  fields: BulkTranslateField[];
   replace: boolean;
   items: BulkTranslateItem[];
 }
 
 export type BulkTranslateRequest =
-  | { action: 'start'; channelId: string; operationId: string; ids: string[]; from: TitleLanguage; descriptions: boolean; replace: boolean }
+  | { action: 'start'; channelId: string; operationId: string; ids: string[]; from: TitleLanguage; fields: BulkTranslateField[]; replace: boolean }
   | { action: 'status'; channelId: string; jobId: string }
   | { action: 'rows'; channelId: string; jobId: string; ids: string[] }
   | { action: 'retry'; channelId: string; jobId: string }

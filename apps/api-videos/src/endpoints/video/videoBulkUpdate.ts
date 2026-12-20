@@ -48,6 +48,7 @@ const MESSAGES = {
 	playlist_other_channel: "The playlist belongs to another channel",
 	playlist_full: "The playlist is full",
 	changed_since: "Changed since the edit; newer values kept",
+	text_changed: "The text changed since it was read",
 	nothing_to_undo: "Nothing to undo (expired or not edited)",
 	failed: "Update failed",
 } as const;
@@ -55,6 +56,7 @@ type FailureCode = keyof typeof MESSAGES;
 
 const tag = z.string().trim().min(1).max(MAX_TAG_LENGTH);
 const textEdit = z.object({ mode: z.enum(['append', 'prepend', 'replace']), text: z.string().max(5000) });
+const translated = z.object({ onlyEmpty: z.boolean() });
 const languageText = <T extends z.ZodTypeAny>(value: T) => z.object({ en: value.optional(), ar: value.optional() });
 
 const Changes = z.object({
@@ -174,7 +176,8 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 							perVideo: z.record(z.string(), z.object({
 								title: languageText(z.string().max(1000)).optional(),
 								description: languageText(z.string().max(5000)).optional(),
-								translation: z.object({ from: z.enum(['en', 'ar']), onlyEmpty: z.boolean() }).optional().describe("The texts are reviewed translations: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"),
+								translation: z.object({ title: languageText(translated).optional(), description: languageText(translated).optional() }).optional().describe("Which of the texts are reviewed translations from the other language: the source text is kept, and with onlyEmpty a video whose field was filled meanwhile is refused (changed_since)"),
+								swap: z.object({ title: z.literal(true).optional(), description: z.literal(true).optional() }).optional().describe("The two texts change places (typed into the wrong language's field). Send both languages as they should be; one may be empty. Refused (text_changed) when they are no longer the video's own two texts"),
 							})).optional(),
 						}),
 					},

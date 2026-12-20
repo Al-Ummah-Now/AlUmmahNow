@@ -1,5 +1,5 @@
 /**
- * "Translate titles" in Studio's bulk edit (shared-types bulk-translate.ts): one queued, resumable job
+ * "Translate from the other language" in Studio's bulk edit (shared-types bulk-translate.ts): one queued, resumable job
  * per request translates each video's title, and description when asked, from its own other language.
  *
  * - Nothing is written to a video. Each translation is kept beside the video's captions
@@ -41,7 +41,7 @@ export type BulkTranslateEnv = Omit<JobEnv & InlineTranslateEnv, 'subtitles'> & 
 export interface BulkTranslateParams {
 	ids: string[];
 	from: TitleLanguage;
-	descriptions: boolean;
+	fields: BulkTranslateField[];
 	replace: boolean;
 	/** An earlier run of this job failed: its Errors page item is open */
 	failedBefore?: true;
@@ -62,11 +62,10 @@ interface Work {
 }
 
 const paramsOf = (job: AdminJob) => job.params as unknown as BulkTranslateParams;
-const fieldsOf = (params: BulkTranslateParams): BulkTranslateField[] => (params.descriptions ? ['title', 'description'] : ['title']);
 const progressOf = (job: AdminJob): Progress[] => {
 	const params = paramsOf(job);
 	return (job.result?.items as Progress[] | undefined)
-		?? params.ids.map((videoId) => ({ videoId, title: 'queued', ...(params.descriptions ? { description: 'queued' as const } : {}) }));
+		?? params.ids.map((videoId) => ({ videoId, ...Object.fromEntries(params.fields.map((f) => [f, 'queued' as const])) }));
 };
 const savedKey = (videoId: string, to: TitleLanguage, field: BulkTranslateField) => `${videoId}/metadata-translations/${to}-${field}.json`;
 
@@ -104,12 +103,12 @@ export function bulkTranslateRun(job: AdminJob): BulkTranslateRun {
 		status: job.status === 'succeeded' ? 'done' : job.status === 'failed' || job.status === 'cancelled' ? job.status : 'working',
 		from: params.from,
 		to: otherTitleLanguage(params.from),
-		descriptions: params.descriptions,
+		fields: params.fields,
 		replace: params.replace,
 		items: progressOf(job).map(({ tries: _tries, ...item }) => {
 			const out: BulkTranslateItem = { ...item };
 			// A job stopped for good leaves nothing queued: what is left can be retried
-			if (job.status === 'failed') for (const field of fieldsOf(params)) if (out[field] === 'queued') out[field] = 'failed';
+			if (job.status === 'failed') for (const field of params.fields) if (out[field] === 'queued') out[field] = 'failed';
 			return out;
 		}),
 	};
@@ -125,8 +124,8 @@ export async function bulkTranslateRows(env: BulkTranslateEnv, job: AdminJob, id
 	const rows = await Promise.all(ids.filter((id) => mine.has(id)).map(async (videoId): Promise<BulkTranslateRow | null> => {
 		const video = await repo.getObject(videoId);
 		if (!(await mayEdit(video))) return null;
-		const row: BulkTranslateRow = { videoId };
-		for (const field of fieldsOf(params)) {
+		const row: BulkTranslateRow = { videoId, name: videoText(video!, 'title') };
+		for (const field of params.fields) {
 			const text = videoText(video!, field);
 			const source = text[params.from];
 			if (!source.trim()) continue;
@@ -227,7 +226,7 @@ function batches(work: Work[]): Work[][] {
 export async function runBulkTranslate(env: BulkTranslateEnv, job: AdminJob, now = new Date()): Promise<JobOutcome> {
 	if (!env.subtitles) throw new Error('subtitles bucket is not bound');
 	const params = paramsOf(job);
-	const fields = fieldsOf(params);
+	const { fields } = params;
 	const to = otherTitleLanguage(params.from);
 	const items = progressOf(job).map((item) => ({ ...item }));
 	const open = (item: Progress) => fields.some((f) => item[f] === 'queued');

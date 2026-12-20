@@ -7900,8 +7900,26 @@ export interface Operations {
 					ar?: string;
 				};
 				translation?: {
-					from: "en" | "ar";
-					onlyEmpty: boolean;
+					title?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+					description?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+				};
+				swap?: {
+					title?: true;
+					description?: true;
 				};
 			}>;
 		};
@@ -8149,7 +8167,7 @@ export interface Operations {
 			};
 		};
 	};
-	/** POST /api/v1/videos/bulk/translate — Translate many videos' titles and descriptions, to review */
+	/** POST /api/v1/videos/bulk/translate — Translate many videos' titles or descriptions, to review */
 	post_BulkTranslate: {
 		path: never;
 		query: never;
@@ -8160,7 +8178,7 @@ export interface Operations {
 			operationId: string;
 			ids: string[];
 			from: "en" | "ar";
-			descriptions?: boolean;
+			fields?: ("title" | "description")[];
 			replace?: boolean;
 		}) | ({
 			channelId: string;
@@ -8188,7 +8206,7 @@ export interface Operations {
 					status: "working" | "done" | "failed" | "cancelled";
 					from: "en" | "ar";
 					to: "en" | "ar";
-					descriptions: boolean;
+					fields: ("title" | "description")[];
 					replace: boolean;
 					items: ({
 						videoId: string;
@@ -8199,6 +8217,10 @@ export interface Operations {
 				};
 				rows?: ({
 					videoId: string;
+					name: {
+						en: string;
+						ar: string;
+					};
 					title?: {
 						source: string;
 						current: string;
@@ -11284,8 +11306,26 @@ export interface Operations {
 					ar?: string;
 				};
 				translation?: {
-					from: "en" | "ar";
-					onlyEmpty: boolean;
+					title?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+					description?: {
+						en?: {
+							onlyEmpty: boolean;
+						};
+						ar?: {
+							onlyEmpty: boolean;
+						};
+					};
+				};
+				swap?: {
+					title?: true;
+					description?: true;
 				};
 			}>;
 		};

@@ -668,7 +668,7 @@ export const ADMIN_JOB_KINDS = [
    */
   'video.replace-caption-titles',
   'playlist.add-videos',
-  // "Translate titles" in Studio's bulk edit, on one channel (api-videos lib/translate/bulk-translate.ts)
+  // "Translate from the other language" in Studio's bulk edit, on one channel (api-videos lib/translate/bulk-translate.ts)
   'video.translate-metadata',
   // Admin Tools import (wiki TOOLS-ADMIN TA-6): a file's sidecars (captions, chapters, thumbnail, playlist, publish date) onto its video
   'import.attach',

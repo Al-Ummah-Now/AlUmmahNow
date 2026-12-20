@@ -6,7 +6,7 @@
  * previous and new value of each field it touched, so an undo can put back
  * exactly those fields, and only while nobody changed them since.
  */
-import { applyTextEdit, charCount, otherTitleLanguage, textByLanguage, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
+import { applyTextEdit, charCount, languageFields, otherTitleLanguage, textByLanguage, TITLE_LANGUAGES, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
 import type { VideoVisibility } from '@al-ummah/shared-types';
 import { applyVisibilityInput } from './visibility';
 
@@ -40,13 +40,17 @@ export interface BulkVideoChanges {
   removePlaylists?: string[];
 }
 
+type TextField = 'title' | 'description';
+
 /** Values that differ per video (computed by the client's rename engine). */
 export interface PerVideoChanges {
   title?: Partial<Record<TitleLanguage, string>>;
   /** Replaces the description of that language */
   description?: Partial<Record<TitleLanguage, string>>;
-  /** The texts are reviewed translations from this language (Studio's "Translate titles") */
-  translation?: { from: TitleLanguage; onlyEmpty: boolean };
+  /** Which of the texts are reviewed translations from the other language */
+  translation?: Partial<Record<TextField, Partial<Record<TitleLanguage, { onlyEmpty: boolean }>>>>;
+  /** These texts change places: each language holds what the other one had ('' when it had nothing) */
+  swap?: Partial<Record<TextField, true>>;
 }
 
 /** The fields a bulk edit may touch, and so the fields an undo restores. */
@@ -85,7 +89,7 @@ interface Editable {
   isDraft?: boolean;
 }
 
-export type BulkEditError = 'scheduled' | 'too_many_tags' | 'title_empty' | 'title_too_long' | 'description_too_long' | 'changed_since';
+export type BulkEditError = 'scheduled' | 'too_many_tags' | 'title_empty' | 'title_too_long' | 'description_too_long' | 'changed_since' | 'text_changed';
 
 /** True when the request changes nothing. */
 export function isEmptyChange(changes: BulkVideoChanges, perVideo?: Record<string, PerVideoChanges>): boolean {
@@ -119,8 +123,10 @@ function dedupe(tags: string[], seen = new Set<string>()): string[] {
 }
 
 /** The English title as the edit form reads it (the legacy `title` is English). */
-const englishTitle = (v: Editable) => v.titleLocalized?.en || v.title || '';
-const englishDescription = (v: Editable) => v.descriptionLocalized?.en || v.description || '';
+const englishTitle = (v: Editable) => languageFields(v.title, v.titleLocalized).en;
+const englishDescription = (v: Editable) => languageFields(v.description, v.descriptionLocalized).en;
+
+const withoutEmpty = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).filter(([, text]) => text));
 
 /** Deep copy of the touched fields (undefined when the video has none). */
 export function pickFields<T extends Editable>(video: T, fields: readonly EditableField[]): Partial<Record<EditableField, unknown>> {
@@ -143,6 +149,7 @@ export function changedFields<T extends Editable>(before: T, after: T): Editable
  * - `too_many_tags`: the result would exceed MAX_TAGS
  * - `title_empty` / `title_too_long`, `description_too_long`
  * - `changed_since`: a translation meant for an empty field, which has text by now
+ * - `text_changed`: a swap of texts the video no longer has
  * Tag matching for removal ignores case; added tags keep their spelling and
  * are not duplicated. `fields` lists what actually changed.
  */
@@ -182,15 +189,19 @@ export function applyBulkChanges<T extends Editable>(
 
   // A translation: the text it was made from is kept under its own language (an Arabic title can sit
   // in the base field alone), and a field filled meanwhile is never overwritten unless asked
-  const { translation } = perVideo;
-  const kept = { title: {}, description: {} } as Record<'title' | 'description', Partial<Record<TitleLanguage, string>>>;
-  if (translation) {
-    for (const field of ['title', 'description'] as const) {
-      if (!perVideo[field]) continue;
+  const kept = { title: {}, description: {} } as Record<TextField, Partial<Record<TitleLanguage, string>>>;
+  for (const field of ['title', 'description'] as const) {
+    for (const to of TITLE_LANGUAGES) {
+      const translated = perVideo.translation?.[field]?.[to];
+      if (!translated || !perVideo[field]?.[to]) continue;
+      const from = otherTitleLanguage(to);
       const text = textByLanguage(video[field], video[`${field}Localized`]);
-      if (translation.onlyEmpty && text[otherTitleLanguage(translation.from)].trim()) return { ok: false, error: 'changed_since' };
-      if (text[translation.from].trim()) kept[field] = { [translation.from]: text[translation.from] };
+      if (translated.onlyEmpty && text[to].trim()) return { ok: false, error: 'changed_since' };
+      if (text[from].trim()) kept[field][from] = text[from];
     }
+    if (!perVideo.swap?.[field]) continue;
+    const now = languageFields(video[field], video[`${field}Localized`]);
+    if ((perVideo[field]?.en ?? '') !== now.ar || (perVideo[field]?.ar ?? '') !== now.en) return { ok: false, error: 'text_changed' };
   }
 
   // Titles: each language on its own; the legacy `title` follows English
@@ -199,11 +210,11 @@ export function applyBulkChanges<T extends Editable>(
     const localized = { ...(video.titleLocalized ?? {}), en: englishTitle(video), ...kept.title } as Record<string, string>;
     for (const [lang, value] of Object.entries(titles) as [TitleLanguage, string | undefined][]) {
       if (value === undefined) continue;
-      if (value.trim() === '') return { ok: false, error: 'title_empty' };
-      if (charCount(value) > VIDEO_TITLE_MAX) return { ok: false, error: 'title_too_long' };
+      if (value.trim() === '' && !perVideo.swap?.title) return { ok: false, error: 'title_empty' };
+      if (charCount(value) > VIDEO_TITLE_MAX && !perVideo.swap?.title) return { ok: false, error: 'title_too_long' };
       localized[lang] = value;
     }
-    next.titleLocalized = localized;
+    next.titleLocalized = withoutEmpty(localized);
     next.title = localized.en || localized.ar || video.title;
   }
 
@@ -217,10 +228,10 @@ export function applyBulkChanges<T extends Editable>(
     for (const [lang, edit] of Object.entries(edits) as [TitleLanguage, TextEdit | undefined][]) {
       if (!edit) continue;
       const value = applyTextEdit(lang === 'en' ? englishDescription(video) : localized[lang], edit);
-      if (charCount(value) > VIDEO_DESCRIPTION_MAX) return { ok: false, error: 'description_too_long' };
+      if (charCount(value) > VIDEO_DESCRIPTION_MAX && !perVideo.swap?.description) return { ok: false, error: 'description_too_long' };
       localized[lang] = value;
     }
-    next.descriptionLocalized = localized;
+    next.descriptionLocalized = perVideo.swap?.description ? withoutEmpty(localized) : localized;
     next.description = localized.en || localized.ar || '';
   }
 

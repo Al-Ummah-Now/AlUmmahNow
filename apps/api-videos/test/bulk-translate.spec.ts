@@ -1,5 +1,5 @@
 /**
- * POST /api/videos/bulk/translate ("Translate titles" in Studio's bulk edit): one idempotent queued job,
+ * POST /api/videos/bulk/translate ("Translate from the other language" in Studio's bulk edit): one idempotent queued job,
  * per-video states, waiting for the site's allowance, Retry of what failed, Quran refusals, roles; and
  * saving the reviewed texts through PATCH /api/videos/bulk with its undo. A fake processor: no AI.
  */
@@ -61,7 +61,7 @@ async function harness(userId = OWNER) {
 	};
 	const put = (id: string, video: Record<string, unknown>) => env.videos.put(id, JSON.stringify({ id, channelId: CHANNEL, userId: OWNER, ...video }));
 	const start = async (ids: string[], over: Partial<Extract<BulkTranslateRequest, { action: 'start' }>> = {}) =>
-		(await call({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids, from: 'en', descriptions: false, replace: false, ...over })).run!;
+		(await call({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids, from: 'en', fields: ['title'], replace: false, ...over })).run!;
 	const status = async (jobId: string) => (await call({ action: 'status', channelId: CHANNEL, jobId })).run!;
 	const rows = async (jobId: string, ids: string[]) => (await call({ action: 'rows', channelId: CHANNEL, jobId, ids })).rows!;
 	const read = (id: string) => JSON.parse(env.videos.store.get(id)!);
@@ -76,7 +76,7 @@ test("fills only empty Arabic titles from each video's own English title, and ch
 	await h.put('arabic', { title: 'درس في الصبر' });
 	await h.put('other', { title: 'Elsewhere', channelId: 'another-channel' });
 	const before = h.read('plain');
-	const command = { action: 'start' as const, channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['plain', 'has', 'arabic', 'other'], from: 'en' as const, descriptions: false, replace: false };
+	const command = { action: 'start' as const, channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['plain', 'has', 'arabic', 'other'], from: 'en' as const, fields: ['title'], replace: false };
 	const run = (await h.call(command)).run!;
 	assert.equal(run.status, 'working');
 	assert.deepEqual(run.items.map((i) => i.title), ['queued', 'queued', 'queued', 'queued']);
@@ -89,7 +89,7 @@ test("fills only empty Arabic titles from each video's own English title, and ch
 	assert.deepEqual(done.items, [
 		{ videoId: 'plain', title: 'ready' }, { videoId: 'has', title: 'has_target' }, { videoId: 'arabic', title: 'no_source' }, { videoId: 'other', unavailable: true },
 	]);
-	assert.deepEqual(await h.rows(run.id, ['plain', 'other', 'not-in-run']), [{ videoId: 'plain', title: { source: 'Patience', current: '', translation: 'ar:Patience' } }]);
+	assert.deepEqual(await h.rows(run.id, ['plain', 'other', 'not-in-run']), [{ videoId: 'plain', name: { en: 'Patience', ar: '' }, title: { source: 'Patience', current: '', translation: 'ar:Patience' } }]);
 	assert.deepEqual(h.read('plain'), before);
 	assert.equal(h.calls.length, 1);
 	assert.equal(h.calls[0]!.mode, 'bulk');
@@ -107,10 +107,21 @@ test("fills only empty Arabic titles from each video's own English title, and ch
 test('Arabic to English, with descriptions, replacing when asked', async () => {
 	const h = await harness();
 	await h.put('v', { title: 'Prayer', titleLocalized: { en: 'Prayer', ar: 'الصلاة' }, description: 'شرح مختصر' });
-	const run = await h.start(['v'], { from: 'ar', descriptions: true, replace: true });
+	const run = await h.start(['v'], { from: 'ar', fields: ['title', 'description'], replace: true });
 	await drainJobs(h.env);
 	assert.deepEqual((await h.status(run.id)).items, [{ videoId: 'v', title: 'ready', description: 'ready' }]);
-	assert.deepEqual(await h.rows(run.id, ['v']), [{ videoId: 'v', title: { source: 'الصلاة', current: 'Prayer', translation: 'en:الصلاة' }, description: { source: 'شرح مختصر', current: '', translation: 'en:شرح مختصر' } }]);
+	assert.deepEqual(await h.rows(run.id, ['v']), [{ videoId: 'v', name: { en: 'Prayer', ar: 'الصلاة' }, title: { source: 'الصلاة', current: 'Prayer', translation: 'en:الصلاة' }, description: { source: 'شرح مختصر', current: '', translation: 'en:شرح مختصر' } }]);
+});
+
+test('descriptions alone: the titles are neither translated nor listed', async () => {
+	const h = await harness();
+	await h.put('v', { title: 'Prayer', description: 'A short text' });
+	const run = await h.start(['v'], { fields: ['description'] });
+	assert.deepEqual(run.fields, ['description']);
+	await drainJobs(h.env);
+	assert.deepEqual((await h.status(run.id)).items, [{ videoId: 'v', description: 'ready' }]);
+	assert.deepEqual(h.calls.map((c) => c.field), ['description']);
+	assert.deepEqual(Object.keys((await h.rows(run.id, ['v']))[0]!).sort(), ['description', 'name', 'videoId']);
 });
 
 for (const [why, refuse, note] of [
@@ -206,13 +217,13 @@ test('needs video.edit on the channel, and a run is only its own creator’s', a
 	owner.env.SEARCH_DB = editor.env.SEARCH_DB;
 	assert.equal((await owner.request({ action: 'status', channelId: CHANNEL, jobId: run.id })).status, 404);
 	const moderator = await harness(MODERATOR);
-	assert.equal((await moderator.request({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['v'], from: 'en', descriptions: false, replace: false })).status, 403);
+	assert.equal((await moderator.request({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['v'], from: 'en', fields: ['title'], replace: false })).status, 403);
 });
 
 test('switched off: starting a run is refused as feature_off', async () => {
 	const h = await harness();
 	(h.env as { PROCESSOR?: unknown }).PROCESSOR = undefined;
-	const response = await h.request({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['v'], from: 'en', descriptions: false, replace: false });
+	const response = await h.request({ action: 'start', channelId: CHANNEL, operationId: crypto.randomUUID(), ids: ['v'], from: 'en', fields: ['title'], replace: false });
 	assert.equal(response.status, 404);
 });
 
@@ -220,7 +231,7 @@ test('reviewed translations are saved by the bulk edit, keep the source text, ne
 	const h = await harness();
 	await h.put('arabic', { title: 'درس في الصبر', description: 'وصف' });
 	await h.put('filled', { title: 'الصلاة', titleLocalized: { en: 'Typed meanwhile', ar: 'الصلاة' } });
-	const translation = { from: 'ar', onlyEmpty: true };
+	const translation = { title: { en: { onlyEmpty: true } }, description: { en: { onlyEmpty: true } } };
 	const body = { ids: ['arabic', 'filled'], operationId: 'be_translate_0001', perVideo: {
 		arabic: { title: { en: 'On patience' }, description: { en: 'A description' }, translation },
 		filled: { title: { en: 'Prayer' }, translation },

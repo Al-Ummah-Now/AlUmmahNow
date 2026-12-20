@@ -35,6 +35,8 @@ interface BilingualPairProps {
   /** For Translate: the text to translate from a language, and where to put the result */
   textOf?: (language: TitleLanguage) => string;
   onTranslated?: (language: TitleLanguage, text: string) => void;
+  /** Whether a column has the Translate button (always, unless the column says otherwise) */
+  translates?: (language: TitleLanguage) => boolean;
   /** What the texts are (title by default) and, in the video editor, the video they belong to */
   field?: InlineTranslateField;
   videoId?: string;
@@ -42,7 +44,7 @@ interface BilingualPairProps {
   testId?: string;
 }
 
-export function BilingualPair({ legend, labels, children, ticked, onTick, tickLabel, tickTestId, textOf, onTranslated, field, videoId, idPrefix, testId }: BilingualPairProps) {
+export function BilingualPair({ legend, labels, children, ticked, onTick, tickLabel, tickTestId, textOf, onTranslated, translates, field, videoId, idPrefix, testId }: BilingualPairProps) {
   const { t } = useLanguage();
   const ti = t.captions.inline;
   const translator = useTranslator();
@@ -117,7 +119,7 @@ export function BilingualPair({ legend, labels, children, ticked, onTick, tickLa
                 ) : (
                   <span className="text-sm font-semibold text-[var(--fanous-color-text-primary)]" id={heading}>{labels[language]}</span>
                 )}
-                {translator && textOf && onTranslated && on && (
+                {translator && textOf && onTranslated && on && (translates?.(language) ?? true) && (
                   <button
                     type="button"
                     // One pill in both states (#2581): ghost buttons are bare text

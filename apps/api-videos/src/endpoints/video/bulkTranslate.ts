@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BULK_TRANSLATE_JOB, BULK_TRANSLATE_LIMIT, BULK_TRANSLATE_ROWS, BULK_TRANSLATE_STATES, can, channelRoleOf } from '@al-ummah/shared-types';
+import { BULK_TRANSLATE_FIELDS, BULK_TRANSLATE_JOB, BULK_TRANSLATE_LIMIT, BULK_TRANSLATE_ROWS, BULK_TRANSLATE_STATES, can, channelRoleOf } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { cancelJob, createJob, getJob, retryJob } from '../../lib/admin/jobs';
@@ -20,7 +20,7 @@ const bodySchema = z.discriminatedUnion('action', [
 		operationId: z.string().uuid().describe('The same id answers with the same run'),
 		ids: z.array(id).min(1).max(BULK_TRANSLATE_LIMIT),
 		from: language.describe('Translate from this language into the other'),
-		descriptions: z.boolean().default(false),
+		fields: z.array(z.enum(BULK_TRANSLATE_FIELDS)).min(1).max(BULK_TRANSLATE_FIELDS.length).default(['title']),
 		replace: z.boolean().default(false).describe('Also translate where the other language already has text'),
 	}),
 	base.extend({ action: z.literal('status'), jobId }),
@@ -35,7 +35,7 @@ const run = z.object({
 	status: z.enum(['working', 'done', 'failed', 'cancelled']),
 	from: language,
 	to: language,
-	descriptions: z.boolean(),
+	fields: z.array(z.enum(BULK_TRANSLATE_FIELDS)),
 	replace: z.boolean(),
 	items: z.array(z.object({ videoId: id, unavailable: z.literal(true).optional(), title: state.optional(), description: state.optional() })),
 });
@@ -43,16 +43,16 @@ const run = z.object({
 export class BulkTranslate extends AuthenticatedRoute {
 	schema = {
 		tags: ['Videos'],
-		summary: "Translate many videos' titles and descriptions, to review",
+		summary: "Translate many videos' titles or descriptions, to review",
 		description:
-			"`start` queues machine translations of each video's own title (and description) into its other language, English or Arabic; `status` has the state per video and `rows` the texts to review. Nothing is saved on the videos: send the reviewed texts to `PATCH /api/videos/bulk`. Quran inside {…} is kept as written; a text with Quran outside {…} is not translated (`quran`). Needs `video.edit` on the channel.",
+			"`start` queues machine translations of each video's own title or description (`fields`) into its other language, English or Arabic; `status` has the state per video and `rows` the texts to review. Nothing is saved on the videos: send the reviewed texts to `PATCH /api/videos/bulk`. Quran inside {…} is kept as written; a text with Quran outside {…} is not translated (`quran`). Needs `video.edit` on the channel.",
 		request: { body: { content: { 'application/json': { schema: bodySchema } } } },
 		responses: {
 			200: {
 				description: 'The run, or the texts asked for',
 				content: { 'application/json': { schema: z.object({
 					success: z.literal(true),
-					result: z.object({ run: run.optional(), rows: z.array(z.object({ videoId: id, title: text.optional(), description: text.optional() })).optional() }),
+					result: z.object({ run: run.optional(), rows: z.array(z.object({ videoId: id, name: z.object({ en: z.string(), ar: z.string() }), title: text.optional(), description: text.optional() })).optional() }),
 				}) } },
 			},
 		},
@@ -68,7 +68,7 @@ export class BulkTranslate extends AuthenticatedRoute {
 
 		if (body.action === 'start') {
 			if (!inlineTranslateConfigured(env as never, await readCaptionSettings(env as never))) return featureOff(c, 'inlineTranslate');
-			const params: BulkTranslateParams = { ids: [...new Set(body.ids)], from: body.from, descriptions: body.descriptions, replace: body.replace };
+			const params: BulkTranslateParams = { ids: [...new Set(body.ids)], from: body.from, fields: BULK_TRANSLATE_FIELDS.filter((f) => body.fields.includes(f)), replace: body.replace };
 			const job = await createJob(env, {
 				id: await sha256Hex(JSON.stringify([BULK_TRANSLATE_JOB, channelId, actorId, body.operationId])),
 				kind: BULK_TRANSLATE_JOB, targetKind: 'channel', targetId: channelId, actorId, params: { ...params },
