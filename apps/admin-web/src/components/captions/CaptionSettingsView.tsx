@@ -576,7 +576,7 @@ function DeeplPlanLine({ bound }: { bound: boolean }) {
   const text =
     plan === 'free'
       ? allowance !== null
-        ? fillNodes(t('captionSettings.deeplPlanFree'), { link, allowance: <CompactCount value={allowance} beforeNoun /> })
+        ? fillNodes(t('captionSettings.deeplPlanFree'), { link, allowance: <CompactCount value={allowance} /> })
         : fillNodes(t('captionSettings.deeplPlanFreeNoLimit'), { link })
       : plan === 'pro'
         ? fillNodes(t('captionSettings.deeplPlanPro'), { link, price: usd(DEEPL_USD_PER_M_CHARS) })

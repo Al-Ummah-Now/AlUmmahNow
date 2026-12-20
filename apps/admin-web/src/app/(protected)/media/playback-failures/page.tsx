@@ -50,7 +50,7 @@ export default async function PlaybackFailureVideosPage({ searchParams }: { sear
     logger.error('[media] Failed to load the playback failures', { error: error instanceof Error ? error.message : String(error) });
     data = null;
   }
-  const days = formatNumber(PLAYBACK_FAILURE_DAYS, locale);
+  const days = PLAYBACK_FAILURE_DAYS;
   return (
     <HelpCard help="media.playback-failure-videos" className={cardClass} aria-labelledby="playback-videos-heading" data-testid="playback-failure-videos">
       <h2 id="playback-videos-heading" className="text-lg font-semibold text-fg">{t('playbackFailures.listTitle')}</h2>
@@ -67,7 +67,7 @@ export default async function PlaybackFailureVideosPage({ searchParams }: { sear
       ) : (
         <>
           <p className="mt-3 text-sm text-fg" data-testid="playback-videos-counts">
-            {t('playbackFailures.counts', { videos: formatNumber(data.counts.videos, locale), viewerAny: formatNumber(data.counts.viewerAny, locale), botOnly: formatNumber(data.counts.botOnly, locale) })}
+            {t('playbackFailures.counts', { videos: data.counts.videos, viewerAny: formatNumber(data.counts.viewerAny, locale), botOnly: formatNumber(data.counts.botOnly, locale) })}
           </p>
           {data.items.length === 0 ? (
             <p className="mt-3 text-sm text-fg-muted" data-testid="playback-videos-empty">{t(who === 'all' ? 'playbackFailures.listEmpty' : 'playbackFailures.listEmptyWho', { days })}</p>

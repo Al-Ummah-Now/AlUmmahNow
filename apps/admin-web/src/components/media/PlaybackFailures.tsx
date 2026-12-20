@@ -124,7 +124,7 @@ export function PlaybackSplit({ split, t, locale }: { split: PlaybackFailureSpli
   const part = (total: number, byStatus: Record<string, number>) => (total ? `${formatNumber(total, locale)} (${statusList(byStatus, locale, none, t('common.listSep'))})` : formatNumber(0, locale));
   return (
     <p className="text-sm text-fg" data-testid="playback-split" data-viewer={split.viewer.total} data-bot={split.bot.total}>
-      {t('playbackFailures.split', { viewer: part(split.viewer.total, split.viewer.byStatus), bot: part(split.bot.total, split.bot.byStatus), days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}
+      {t('playbackFailures.split', { viewer: part(split.viewer.total, split.viewer.byStatus), bot: part(split.bot.total, split.bot.byStatus), days: PLAYBACK_FAILURE_DAYS })}
       {split.unknown.total > 0 && `${t('common.sep')}${t('playbackFailures.unknownSplit', { unknown: part(split.unknown.total, split.unknown.byStatus) })}`}
     </p>
   );
@@ -137,7 +137,7 @@ export function PlaybackFailuresPanel({ videoId, view, t, locale }: { videoId: s
   return (
     <HelpCard as="div" help="errors.playback-failures" className="mt-3 space-y-3" data-testid="playback-failures">
       <PlaybackSplit split={view.split} t={t} locale={locale} />
-      {current ? <RequestResponse item={current} t={t} locale={locale} /> : <p className="text-sm text-fg-muted">{t('playbackFailures.empty', { days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}</p>}
+      {current ? <RequestResponse item={current} t={t} locale={locale} /> : <p className="text-sm text-fg-muted">{t('playbackFailures.empty', { days: PLAYBACK_FAILURE_DAYS })}</p>}
       {view.items.length > 0 && (
         <Link href={playbackFailuresHref(videoId)} className={linkClass} data-testid="playback-failures-history">
           {t('playbackFailures.history', { count: formatNumber(view.items.length, locale) })}
