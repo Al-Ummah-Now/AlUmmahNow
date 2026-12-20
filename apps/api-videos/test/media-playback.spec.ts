@@ -320,10 +320,13 @@ describe('GET /api/videos/:id/playback?exclude=…', () => {
 	it('every provider excluded: no sources, nothing to play (the player shows its error)', async () => {
 		const { env, get } = setup();
 		await writeDeliverySettings(env, { mode: 'r2' }, 'admin-1');
+		lines.length = 0;
 		const { status, body } = await get(`/api/videos/${ID}/playback?exclude=r2,bunny&reason=decode`);
 		assert.equal(status, 200);
 		assert.deepEqual(body.sources, []);
 		assert.equal(body.playUrl, undefined);
+		assert.ok(lines.some((l) => l.level === 'info' && l.msg === '[Media] Playback sources exhausted'));
+		assert.equal(lines.some((l) => l.level === 'warn' && l.msg === '[Media] Playback fell back'), false);
 	});
 
 	it('an exclude list of unknown providers is refused', async () => {

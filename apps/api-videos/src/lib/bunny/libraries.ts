@@ -91,10 +91,10 @@ export async function primaryBunnyLibrary(env: BunnyLibrariesEnv): Promise<Bunny
 	return (await bunnyLibraries(env))[0];
 }
 
-/** Host of a Bunny Stream CDN URL (https://vz-….b-cdn.net/…), else undefined */
+/** Host of a Bunny Stream CDN URL (https://vz-….b-cdn.net/…, including scheme-less legacy records), else undefined */
 export function bunnyHostOf(url: string | null | undefined): string | undefined {
 	if (!url) return undefined;
-	const match = /^https:\/\/([a-z0-9-]+\.b-cdn\.net)\//i.exec(url);
+	const match = /^(?:https?:\/\/|\/\/)?([a-z0-9-]+\.b-cdn\.net)\//i.exec(url.trim());
 	return match ? match[1].toLowerCase() : undefined;
 }
 

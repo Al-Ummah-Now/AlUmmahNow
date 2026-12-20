@@ -1,7 +1,7 @@
 import { privateAnswer } from '../../lib/private-answer';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS } from "@al-ummah/shared-types";
+import { MEDIA_PROVIDER_IDS, PLAYBACK_FALLBACK_REASONS, type ExecutionContextLike } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import { transformVideoToView } from "../../lib/transformations";
@@ -9,6 +9,7 @@ import R2Repository from "../../lib/r2Repo";
 import { logger } from "../../lib/logger";
 import { applyPlayback, choosePlayback, countFallback, logDecision, parseExclude, parseFallbackReason } from "../../lib/media/playback";
 import { countProviderFailure, reporterKey, reporterNetwork } from "../../lib/media/health";
+import { verifyUnplayablePlayback } from "../../lib/media/unplayable";
 import { getSecret } from "../../lib/env-helpers";
 import { videoReadAccess } from '../../lib/videoReadAccess';
 
@@ -72,6 +73,17 @@ export class VideoPlayback extends OptionalAuthRoute {
 		const failed = exclude[exclude.length - 1]!;
 		const choice = await choosePlayback(c.env as never, video as never, { exclude, reason, context: "fallback" });
 		logDecision(choice.decision);
+		// A health signal only when the provider really was offered for this video
+		const plausible = choice.decision.ready.includes(failed);
+		// When the only ready source failed with manifest_4xx, verify server-side (deduplicated)
+		// and surface confirmed missing/unplayable media to the admin Errors page instead of warning on every play
+		const shouldVerifyUnplayable = !choice.sources.length && reason === "manifest_4xx" && plausible;
+		let ctx: ExecutionContextLike | undefined;
+		try {
+			ctx = c.executionCtx;
+		} catch {
+			ctx = undefined;
+		}
 		// The answer is never refused (a player is waiting on it); only the count (D1 writes) is rate
 		// limited, per video and per client network (6 a minute each), so a client looping over videos
 		// or a burst on one video cannot turn into a write per request
@@ -85,23 +97,31 @@ export class VideoPlayback extends OptionalAuthRoute {
 				logger.warn("[playback] rate limiter unavailable", { error });
 			}
 		}
-		if (count) {
-			// A health signal only when the provider really was offered for this video
-			const plausible = choice.decision.ready.includes(failed);
-			const write = Promise.all([
-				countFallback(c.env as never, { day: new Date().toISOString().slice(0, 10), requested: failed, actual: choice.source, reason, column: "server_fallbacks" }),
-				plausible
-					? getSecret(c.env.MEDIA_SIGN_KEY, "MEDIA_SIGN_KEY")
+		if (count || shouldVerifyUnplayable) {
+			const tasks: Promise<unknown>[] = [];
+			if (count) {
+				tasks.push(
+					countFallback(c.env as never, { day: new Date().toISOString().slice(0, 10), requested: failed, actual: choice.source, reason, column: "server_fallbacks" }),
+				);
+				if (plausible) {
+					tasks.push(
+						getSecret(c.env.MEDIA_SIGN_KEY, "MEDIA_SIGN_KEY")
 							.then((key) => reporterKey(c.req.header("CF-Connecting-IP"), key))
 							.then((reporter) => (reporter ? countProviderFailure(c.env as never, failed, reporter) : undefined))
-							.catch((error) => logger.warn("[playback] Could not count a provider failure", { error: error instanceof Error ? error.message : String(error) }))
-					: undefined,
-			]);
-			try {
-				c.executionCtx.waitUntil(write);
-			} catch {
-				await write;
+							.catch((error) => logger.warn("[playback] Could not count a provider failure", { error: error instanceof Error ? error.message : String(error) })),
+					);
+				}
 			}
+			if (shouldVerifyUnplayable) {
+				tasks.push(
+					verifyUnplayablePlayback(c.env as never, ctx, video as never, failed).catch((error) =>
+						logger.warn("[playback] Could not verify unplayable manifest", { videoId: id, provider: failed, error: error instanceof Error ? error.message : String(error) }),
+					),
+				);
+			}
+			const work = Promise.all(tasks);
+			if (ctx) ctx.waitUntil(work);
+			else await work;
 		}
 
 		const view = applyPlayback(transformVideoToView(video), choice, video as never);

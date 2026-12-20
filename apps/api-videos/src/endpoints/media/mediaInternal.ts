@@ -43,6 +43,7 @@ import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
 import { readHealth, runHealthCheck } from '../../lib/media/health';
+import { checkAndRecoverUnplayableVideo } from '../../lib/media/unplayable';
 import { MediaSettingsError, readMediaSettings, saveMediaSettings } from '../../lib/media/settings';
 import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
@@ -520,6 +521,20 @@ export function createMediaInternalRouter() {
 		const snapshot = await runHealthCheck(c.env, ctx, new Date(), { force: true });
 		if (!snapshot) return c.json({ success: false, error: 'The health check failed; see the logs' }, 500);
 		return c.json({ success: true, result: snapshot });
+	});
+
+	app.post('/playback/check', async (c) => {
+		const parsed = z.object({ videoId: RecordId }).safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success || !isMediaVideoId(parsed.data.videoId)) return apiError(c, 400, 'bad_request');
+		let ctx: ExecutionContextLike | undefined;
+		try {
+			ctx = c.executionCtx;
+		} catch {
+			ctx = undefined;
+		}
+		const result = await checkAndRecoverUnplayableVideo(c.env as never, ctx, parsed.data.videoId);
+		if (result.status === 'not_found') return apiError(c, 404, 'not_found');
+		return c.json({ success: true, result });
 	});
 
 	return app;

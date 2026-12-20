@@ -985,7 +985,7 @@ export async function applyJobEvent(
 	if (ev.type === 'failed') await recordSourceFacts(env, ev);
 
 	if (ev.type === 'ready') {
-		resolveNeedsAction(env, ctx, needsActionKey(ev.videoId));
+		resolveNeedsAction(env, ctx, [needsActionKey(ev.videoId), `media-unplayable:${ev.videoId}`]);
 		// The old revision stays available to clients holding URLs from before cutover.
 		if (droppedGuid) await enqueueBunnyDelete(env.PROCESSING_CHECK_QUEUE, droppedGuid, 'source-changed-replaced');
 		if (retired) await queueRetiredRendition(env, saved, retired);

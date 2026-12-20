@@ -238,7 +238,9 @@ async function keepThumbnail(env: BackfillEnv, library: BunnyLibrary, video: Rem
 	const host = bunnyHostOf(url);
 	if (!url || !host || host !== library.host?.toLowerCase()) return null;
 	if (!env.MEDIA || !env.MEDIA_PUBLIC_HOST) throw new Error('The public media bucket is not configured; the thumbnail cannot be kept');
-	const path = new URL(unsignedBunnyUrl(url)).pathname.split('/').filter(Boolean);
+	const raw = unsignedBunnyUrl(url).trim();
+	const absolute = /^https?:\/\//i.test(raw) ? raw : raw.startsWith('//') ? `https:${raw}` : `https://${raw}`;
+	const path = new URL(absolute).pathname.split('/').filter(Boolean);
 	const file = path[0] === guid ? path.slice(1).join('/') : path.join('/');
 	const signed = await bunnyFileUrl(library, guid, file);
 	const res = await fetchImpl(signed!);

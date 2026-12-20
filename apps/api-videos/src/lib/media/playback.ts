@@ -157,7 +157,8 @@ export async function choosePlayback(
 }
 
 export function logDecision(d: PlaybackDecision): void {
-	if (d.excluded?.length || d.failed?.length) logger.warn('[Media] Playback fell back', { ...d });
+	if (d.failed?.length || (d.excluded?.length && d.chosen !== null)) logger.warn('[Media] Playback fell back', { ...d });
+	else if (d.excluded?.length) logger.info('[Media] Playback sources exhausted', { ...d });
 	else logger.info('[Media] Playback decision', { ...d });
 }
 

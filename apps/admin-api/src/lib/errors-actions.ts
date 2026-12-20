@@ -80,7 +80,7 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
   // failed is queued again (api-videos lib/shorts/suggestions.ts adminRetryShortSuggestionRun, lib/studio/shorts.ts
   // adminRetryShortExtraction; wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT); both say already_running on a second click.
   // Never a CSAM path: those retry from the case page, super admins only (docs/specs/CSAM-RESPONSE.md)
-  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/retry', '/internal/media/mp4/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync', SHORTS_RUN_RETRY_PATH, SHORTS_EXTRACT_RETRY_PATH] },
+  'api-videos': { binding: 'VIDEOS', paths: ['/internal/playlist-adds/retry', '/internal/captions/jobs/retry', '/internal/captions/auto', '/internal/media/health/check', '/internal/media/playback/check', '/internal/media/retry', '/internal/media/mp4/retry', '/internal/channel-comments/retry', '/internal/youtube-import/retry', '/internal/account-events/retry', '/internal/media/backfill/items/retry', '/internal/media/backfill/removals/retry', '/internal/social/deliveries/retry', '/internal/media/troubleshoot/retry-now', '/internal/media/troubleshoot/jobs/retry', '/internal/audio-tracks/retry', '/internal/billing/jobs/retry', '/internal/support/jobs/retry', '/internal/discovery/rank', '/internal/community/cards/retry', '/internal/admin/import/attach/retry', '/internal/admin/import/sources/retry', '/internal/admin/jobs/retry', '/internal/help/sync', SHORTS_RUN_RETRY_PATH, SHORTS_EXTRACT_RETRY_PATH] },
 };
 
 /**
@@ -98,7 +98,7 @@ export const SERVICE_RETRIES: Record<string, { binding: keyof AdminBindings; pat
 export function retrySitePermissions(spec: NeedsActionRetry | null): Permission[] {
   if (spec?.kind === 'builtin' && spec.handler === 'release-notes-index') return ['settings:manage'];
   if (spec?.kind !== 'service' || spec.service !== 'api-videos') return [];
-  if (spec.path === '/internal/media/retry' || spec.path === '/internal/media/mp4/retry') return ['media:manage'];
+  if (spec.path === '/internal/media/retry' || spec.path === '/internal/media/mp4/retry' || spec.path === '/internal/media/playback/check') return ['media:manage'];
   if (spec.path === '/internal/help/sync') return ['help:sync'];
   if (spec.path === '/internal/admin/jobs/retry') {
     const kind = (spec.body as { kind?: unknown } | undefined)?.kind;
@@ -417,6 +417,13 @@ export async function runRetry(env: AdminBindings, spec: NeedsActionRetry | null
       if (item?.queued) return { ok: true, status: 'resolved', result: 'MP4 remux queued' };
       if (item?.why === 'already has an MP4') return { ok: true, status: 'resolved', result: 'The video has its MP4 now' };
       return { ok: false, status: 'open', result: item?.why ?? 'Could not queue the MP4 remux' };
+    }
+    if (res.ok && spec.service === 'api-videos' && spec.path === '/internal/media/playback/check') {
+      const item = (await res.json<{ result?: { status?: string; provider?: string; libraryId?: number; reason?: string } }>()).result;
+      if (item?.status === 'playable') return { ok: true, status: 'resolved', result: `Manifest is playable again (${item.provider ?? 'media'})` };
+      if (item?.status === 'repaired') return { ok: true, status: 'resolved', result: `Repaired Bunny library link (${item.libraryId ?? 'legacy'}); video is playable again` };
+      if (item?.status === 'transcode_queued') return { ok: true, status: 'resolved', result: 'R2 transcode queued from kept original' };
+      return { ok: false, status: 'open', result: item?.reason ?? 'Video manifest is still unplayable' };
     }
     const text = (await res.text().catch(() => '')).slice(0, 200);
     if (res.ok) return { ok: true, status: 'resolved', result: `${spec.service} ${spec.path}: ${res.status}` };

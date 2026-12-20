@@ -631,6 +631,24 @@ describe('retry runner', () => {
       assert.equal((await runRetry(env({ VIDEOS: retry }), mp4, '1')).status, status);
     }
 
+    // An unplayable manifest check (api-videos lib/media/unplayable.ts): resolves when playable/repaired/queued, stays open when still unplayable
+    const playbackCheck = { kind: 'service', service: 'api-videos', path: '/internal/media/playback/check', body: { videoId: 'video-id' } } as const;
+    assert.ok(SERVICE_RETRIES['api-videos']!.paths.includes(playbackCheck.path));
+    assert.deepEqual(retrySitePermissions(playbackCheck), ['media:manage']);
+    for (const [result, status] of [
+      [{ status: 'playable', provider: 'r2' }, 'resolved'],
+      [{ status: 'repaired', provider: 'bunny', libraryId: 400189 }, 'resolved'],
+      [{ status: 'transcode_queued', jobId: 'job-1' }, 'resolved'],
+      [{ status: 'unplayable', provider: 'bunny', httpStatus: 404, reason: 'bunny manifest returned HTTP 404' }, 'open'],
+    ] as const) {
+      const retry = { fetch: async (url: string, init: RequestInit) => {
+        assert.equal(new URL(url).pathname, playbackCheck.path);
+        assert.deepEqual(JSON.parse(String(init.body)), { videoId: 'video-id' });
+        return Response.json({ success: true, result });
+      } } as unknown as Fetcher;
+      assert.equal((await runRetry(env({ VIDEOS: retry }), playbackCheck, '1')).status, status);
+    }
+
     const refused = await runRetry(env({ VIDEOS }), { kind: 'service', service: 'api-videos', path: '/internal/admin/videos/delete' }, '1');
     assert.equal(refused.ok, false);
     assert.equal(calls.length, 1);
