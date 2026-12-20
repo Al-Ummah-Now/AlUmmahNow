@@ -14,11 +14,18 @@ import { TagAutocomplete } from '@/components/ui/TagAutocomplete';
 import { PlaylistPicker } from '@/components/videoUpload/PlaylistPicker';
 import type { PlaylistWithVideos } from '@/lib/api/playlists';
 import type { NewPlaylistInput } from '@/lib/api/upload-playlists-client';
-import type { OrderKey, RenameSubject, TitleLanguage } from '@al-ummah/shared-types';
+import { fillTemplate, inWrongField, TITLE_LANGUAGES, type BulkTranslateField, type OrderKey, type RenameSubject, type TitleLanguage } from '@al-ummah/shared-types';
+import { bulkTranslateText } from '@/lib/bulk-translate-text';
 import {
   CONTENT_LANGUAGES,
+  descriptionPreview,
   fieldProblem,
   renamePreview,
+  swapsDescriptions,
+  swapsTitles,
+  toggleRow,
+  withDescriptionMode,
+  withTitleMode,
   type BulkField,
   type BulkFormState,
   type DescriptionState,
@@ -27,6 +34,7 @@ import { RenameFields, hintClass, inputClass, labelClass } from './RenameFields'
 import { RenamePreview } from './RenamePreview';
 import { CategoryAutocomplete } from './CategoryAutocomplete';
 import { BilingualPair } from './BilingualPair';
+import type { BulkTranslateEngine } from './BulkTranslate';
 
 export interface PlaylistSource {
   list: PlaylistWithVideos[];
@@ -50,10 +58,16 @@ interface BulkFieldsFormProps {
   orderKeys?: OrderKey[];
   /** Titles already on the channel ("Continue numbering after") */
   loadExistingTitles?: () => Promise<string[]>;
+  /**
+   * Existing videos: their descriptions (as subjects, in place of the titles), so the two languages can
+   * be swapped, and the translations where they are offered
+   */
+  perVideo?: { descriptions: RenameSubject[]; engines?: Record<BulkTranslateField, Record<TitleLanguage, BulkTranslateEngine>> };
 }
 
-export function BulkFieldsForm({ variant, form, onChange, subjects, fields, playlists, knownTags = [], selectedTags = [], hideTokens, orderKeys = ['list', 'title', 'filename', 'uploaded', 'published', 'duration'], loadExistingTitles }: BulkFieldsFormProps) {
-  const { t } = useLanguage();
+export function BulkFieldsForm({ variant, form, onChange, subjects, fields, playlists, knownTags = [], selectedTags = [], hideTokens, orderKeys = ['list', 'title', 'filename', 'uploaded', 'published', 'duration'], loadExistingTitles, perVideo }: BulkFieldsFormProps) {
+  const { t, lang: ui } = useLanguage();
+  const tt = bulkTranslateText(ui);
   const b = t.bulkEdit;
   const f = b.fields;
   const set = <K extends keyof BulkFormState>(key: K, v: BulkFormState[K]) => onChange({ ...form, [key]: v });
@@ -61,8 +75,11 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
   const tick = (field: BulkField, on: boolean) =>
     set('ticked', on ? Array.from(new Set([...form.ticked, field])) : form.ticked.filter((x) => x !== field));
 
+  const engines = perVideo?.engines;
   const titleTicked = form.ticked.includes('title');
-  const preview = useMemo(() => (titleTicked ? renamePreview(form, subjects) : []), [titleTicked, form, subjects]);
+  const preview = useMemo(() => (titleTicked ? renamePreview(form, subjects, engines) : []), [titleTicked, form, subjects, engines]);
+  const descriptionTicked = form.ticked.includes('description');
+  const descriptions = useMemo(() => (descriptionTicked && perVideo ? descriptionPreview(form, perVideo.descriptions, engines) : []), [descriptionTicked, form, perVideo, engines]);
 
   const names: Record<BulkField, string> = {
     title: f.title,
@@ -77,15 +94,35 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
   };
   const tickLabel = (field: BulkField) => (variant === 'edit' ? b.changeField : b.setField).replace('{field}', names[field]);
 
+  /** The same typed text for every video */
+  const typed = (lang: TitleLanguage) => form.description[lang].mode !== 'translate' && form.description[lang].mode !== 'swap';
+
   const setDescription = (lang: TitleLanguage, next: Partial<DescriptionState>) =>
     set('description', { ...form.description, [lang]: { ...form.description[lang], ...next } });
+
+  const misplaced = { title: perVideo ? subjects.filter((s) => inWrongField(s.title)).length : 0, description: perVideo?.descriptions.filter((s) => inWrongField(s.title)).length ?? 0 };
+  const swapHint = (field: BulkTranslateField) => (misplaced[field] ? fillTemplate(ui, tt.swapFound, { count: misplaced[field] }) : tt.swapNone);
+  const suggestSwap = (field: BulkTranslateField, swapping: boolean, onSwap: () => void) => misplaced[field] > 0 && !swapping && (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--fanous-color-outline)] p-3" data-testid={`bulk-${variant}-suggest-swap-${field}`} data-count={misplaced[field]}>
+      <p className="text-sm">{fillTemplate(ui, tt.suggest[field], { count: misplaced[field] })}</p>
+      <button type="button" className="b b-secondary b-sm" onClick={onSwap}>{tt.suggestAction}</button>
+    </div>
+  );
+  /** The engines of the languages being translated */
+  const translating = (field: BulkTranslateField) => {
+    const chosen = TITLE_LANGUAGES.filter((l) => (field === 'title' ? form.rename.languages.includes(l) && form.rename.rules[l].mode === 'translate' : form.description[l].enabled && form.description[l].mode === 'translate'));
+    return engines && chosen.length ? Object.fromEntries(chosen.map((l) => [l, engines[field][l]])) : undefined;
+  };
+  const nameOf = (id: string) => { const s = subjects.find((x) => x.id === id); return s && (s.title[ui === 'ar' ? 'ar' : 'en'] || s.title.en || s.title.ar); };
 
   const body = (field: BulkField): React.ReactNode => {
     switch (field) {
       case 'title':
         return (
           <div className="space-y-4">
-            <RenameFields value={form.rename} onChange={(rename) => set('rename', rename)} hideTokens={hideTokens} idPrefix={`bulk-${variant}-rename`} />
+            {suggestSwap('title', swapsTitles(form.rename), () => set('rename', withTitleMode(form.rename, 'en', 'swap')))}
+            <RenameFields value={form.rename} onChange={(rename) => set('rename', rename)} hideTokens={hideTokens} idPrefix={`bulk-${variant}-rename`}
+              perVideo={perVideo && { swapHint: swapHint('title'), ...(engines ? { translate: { en: engines.title.en.controls, ar: engines.title.ar.controls } } : {}) }} />
             <RenamePreview
               rows={preview}
               subjects={subjects}
@@ -93,6 +130,9 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
               onRenameChange={(rename) => set('rename', rename)}
               orderKeys={orderKeys}
               loadExistingTitles={loadExistingTitles}
+              reorder={!form.rename.languages.length || form.rename.languages.some((l) => form.rename.rules[l].mode !== 'translate' && form.rename.rules[l].mode !== 'swap')}
+              engines={translating('title')}
+              onToggle={(id, include) => set('rename', toggleRow(form.rename, swapsTitles(form.rename), subjects, id, include))}
               testId={`bulk-${variant}-preview`}
             />
           </div>
@@ -100,13 +140,17 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
       case 'description':
         // English and Arabic side by side, each with its own tick, way and text
         return (
+          <div className="space-y-4">
+          {suggestSwap('description', swapsDescriptions(form), () => onChange(withDescriptionMode(form, 'en', 'swap')))}
           <BilingualPair
             legend={f.description}
             labels={{ en: f.descriptionEn, ar: f.descriptionAr }}
             ticked={{ en: form.description.en.enabled, ar: form.description.ar.enabled }}
-            onTick={(lang, on) => setDescription(lang, { enabled: on })}
+            // A swap is of both languages: without one of them the other starts over
+            onTick={(lang, on) => (!on && form.description[lang].mode === 'swap' ? onChange(withDescriptionMode(form, lang === 'en' ? 'ar' : 'en', 'append')) : setDescription(lang, { enabled: on }))}
             tickTestId={(lang) => `bulk-${variant}-desc-${lang}-enabled`}
             textOf={(lang) => form.description[lang].text}
+            translates={perVideo ? (lang) => typed(lang) && typed(lang === 'en' ? 'ar' : 'en') && !!form.description[lang === 'en' ? 'ar' : 'en'].text.trim() : undefined}
             onTranslated={(lang, text) => setDescription(lang, { text })}
             field="description"
             idPrefix={`bulk-${variant}-desc-pair`}
@@ -119,16 +163,18 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
                 <>
                   {variant === 'edit' && (
                     <div className="flex flex-wrap gap-x-4" role="radiogroup" aria-label={`${f.descriptionMode} (${lang === 'en' ? f.descriptionEn : f.descriptionAr})`}>
-                      {(['append', 'prepend', 'replace'] as const).map((mode) => (
+                      {([['append', f.append], ['prepend', f.prepend], ['replace', f.replace], ...(engines ? [['translate', tt.modeTranslate] as const] : []), ...(perVideo ? [['swap', tt.modeSwap.description] as const] : [])] as const).map(([mode, label]) => (
                         <label key={mode} className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--fanous-color-text-primary)]">
-                          <input type="radio" name={`${id}-mode`} checked={d.mode === mode} onChange={() => setDescription(lang, { mode })}
+                          <input type="radio" name={`${id}-mode`} checked={d.mode === mode} onChange={() => onChange(withDescriptionMode(form, lang, mode))}
                             className="h-4 w-4 accent-[var(--fanous-color-primary)]" data-testid={`${id}-${mode}`} />
-                          {f[mode]}
+                          {label}
                         </label>
                       ))}
                     </div>
                   )}
-                  <textarea
+                  {d.mode === 'translate' && engines?.description[lang].controls}
+                  {d.mode === 'swap' && <p className={hintClass} data-testid={`${id}-swap-hint`}>{tt.swapHint} {swapHint('description')}</p>}
+                  {typed(lang) && <textarea
                     id={id}
                     aria-label={lang === 'en' ? f.descriptionEn : f.descriptionAr}
                     dir={lang === 'ar' ? 'rtl' : 'ltr'}
@@ -139,11 +185,27 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
                     onChange={(e) => setDescription(lang, { text: e.target.value })}
                     className={`${inputClass} py-2`}
                     data-testid={`${id}-text`}
-                  />
+                  />}
                 </>
               );
             }}
           </BilingualPair>
+          {perVideo && (swapsDescriptions(form) || translating('description')) && (
+            <RenamePreview
+              rows={descriptions}
+              subjects={perVideo.descriptions}
+              rename={form.rename}
+              onRenameChange={(rename) => set('rename', rename)}
+              orderKeys={orderKeys}
+              field="description"
+              reorder={false}
+              engines={translating('description')}
+              nameOf={nameOf}
+              onToggle={(id, include) => set('descriptionRows', toggleRow(form.descriptionRows, swapsDescriptions(form), perVideo.descriptions, id, include))}
+              testId={`bulk-${variant}-desc-preview`}
+            />
+          )}
+          </div>
         );
       case 'category':
         return (
@@ -266,7 +328,7 @@ export function BulkFieldsForm({ variant, form, onChange, subjects, fields, play
     <div className="space-y-3" data-testid={`bulk-${variant}-fields`}>
       {fields.map((field) => {
         const on = ticked(field);
-        const problem = on ? fieldProblem(form, field, field === 'title' ? preview : undefined) : '';
+        const problem = on ? fieldProblem(form, field, field === 'title' ? preview : undefined, field === 'description' && perVideo ? descriptions : undefined) : '';
         return (
           <section
             key={field}
