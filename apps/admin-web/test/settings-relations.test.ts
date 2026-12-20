@@ -129,10 +129,11 @@ describe('settings-relations registry integrity', () => {
   });
 
   it('matches the cross-agent contract for /captions-settings anchors and /costs filters', () => {
-    const captionAnchors = ['caption-budget', 'caption-transcription', 'caption-translation', 'caption-deepl'] as const;
-    for (const id of captionAnchors) {
+    // One route per tab since 2026-12-20 (test/caption-settings-tabs.test.ts checks each anchor is on its tab)
+    const captionAnchors = { 'caption-budget': '/captions-settings', 'caption-transcription': '/captions-settings/transcription', 'caption-translation': '/captions-settings/translation', 'caption-deepl': '/captions-settings/translation', 'caption-inline': '/captions-settings/titles' } as const;
+    for (const [id, route] of Object.entries(captionAnchors) as [keyof typeof captionAnchors, string][]) {
       const def = SETTINGS_REGISTRY[id];
-      assert.equal(def.route, '/captions-settings');
+      assert.equal(def.route, route);
       assert.equal(def.anchor, id);
       assert.equal(def.externalOwner, 'caption-settings');
     }

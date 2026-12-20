@@ -14,6 +14,7 @@ import { CAPTION_SETTING_PATHS, defaultCaptionSettings, type CaptionSettingSourc
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import type { CaptionSettingsView as View } from '../src/lib/api/captions';
+import { CAPTION_TABS, type CaptionTab } from '../src/app/(protected)/captions-settings/tabs';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -42,11 +43,13 @@ const view = (over: Partial<View> = {}): View => ({
   ...over,
 });
 
-async function render(v: View, locale: 'en' | 'ar' = 'en'): Promise<string> {
+/** Renders tabs of the page in one CaptionSettingsProvider (the area's layout keeps it): every tab by default */
+async function render(v: View, locale: 'en' | 'ar' = 'en', tabs: readonly CaptionTab[] = CAPTION_TABS, canManage = true): Promise<string> {
   const { I18nProvider } = await import('../src/i18n/I18nProvider');
-  const { CaptionSettingsView } = await import('../src/components/captions/CaptionSettingsView');
+  const { CaptionSettingsProvider, CaptionSettingsTab } = await import('../src/components/captions/CaptionSettingsView');
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(CaptionSettingsView, { view: v, canManage: true })) as never);
+  const page = React.createElement(CaptionSettingsProvider, { view: v, canManage }, ...tabs.map((tab) => React.createElement(CaptionSettingsTab, { key: tab, tab })));
+  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, page) as never);
 }
 /** The text of one element of the rendered page, read by a DOM parser */
 const text = (html: string, testId: string) => new JSDOM(html).window.document.querySelector(`[data-testid="${testId}"]`)?.textContent ?? null;

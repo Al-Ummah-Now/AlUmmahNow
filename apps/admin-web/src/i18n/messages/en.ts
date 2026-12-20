@@ -239,6 +239,7 @@ const en = {
     operations: { label: 'Operations sections', overview: 'Overview', abuse: 'Bot protection', jobs: 'Jobs', captionJobs: 'Captions jobs', shortsJobs: 'Shorts jobs', agents: 'Agents', indices: 'Indices' },
     costs: { label: 'Costs sections', overview: 'Overview', cloudflare: 'Cloudflare', trend: 'Trend and drivers', fixed: 'Fixed costs', alerts: 'Alerts', connections: 'Connections' },
     newsletter: { label: 'Newsletter sections' },
+    captions: { label: 'Captions & translation sections', budget: 'Budget & usage', transcription: 'Transcription', translation: 'Translation', titles: 'Titles & descriptions', quran: 'Quran editions', history: 'History' },
     users: { label: 'Users sections', invites: 'Invites' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
@@ -7779,6 +7780,10 @@ const en = {
     historyEntry: '{date}: {summary} by {actor}',
   },
   captionSettings: {
+    tabUnsaved: 'Unsaved changes',
+    tabProblem: 'Values to fix',
+    savesOtherTabs: 'Save also saves your unsaved changes on the other tabs.',
+    noAccess: 'Your role cannot open the caption settings.',
     title: 'Captions & translation',
     subtitle: 'Budgets and models for captions and machine translation, inline translation of titles and descriptions, and the Quran translation editions.',
     budgetTitle: 'Caption budget',
@@ -9722,6 +9727,7 @@ const en = {
       featuresAgeRules: 'Feature: Age rules',
       featuresQuietHours: 'Feature: Quiet hours',
       featuresAgentAccess: 'Feature: Agent access',
+      operationsCaptionJobs: 'Captions jobs',
       operationsShortsJobs: 'Shorts jobs',
       costsAiSpend: 'AI spend by feature',
       featuresShortsExtract: 'Feature: Make Shorts from videos',

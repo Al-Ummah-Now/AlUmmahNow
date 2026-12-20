@@ -226,7 +226,7 @@ export function flagDeeplFailure(env: ErrorReporterEnv, ctx: ExecutionContextLik
     message: copy.message,
     itemType: 'settings',
     itemId: 'deepl-key',
-    itemUrl: '/captions-settings#deepl-key',
+    itemUrl: '/captions-settings/translation#deepl-key',
     retry: { kind: 'builtin', handler: DEEPL_RETRY_HANDLER },
     retryLabel: 'Test the key again',
     extra: { status: error.status, code: error.code, ...extra },

@@ -67,7 +67,8 @@ test.describe('DeepL key (super admin)', () => {
 
   test('DEEPL-02 with no key the DeepL option links to the field; a malformed key never leaves the browser', async ({ page }) => {
     skipUnlessReady();
-    await page.goto('/captions-settings');
+    // The DeepL option and the key field share the Translation tab (one route per tab since 2026-12-20)
+    await page.goto('/captions-settings/translation');
     await expect(page.getByRole('heading', { level: 1, name: 'Captions & translation' })).toBeVisible();
     const link = page.getByTestId('deepl-no-key-link');
     await expect(link).toHaveText('DeepL API key');

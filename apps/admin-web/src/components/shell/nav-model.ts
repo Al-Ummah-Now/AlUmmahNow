@@ -242,6 +242,16 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },
     { id: 'subscribers', href: '/newsletter/subscribers', label: 'newsletter.tabs.subscribers' },
   ],
+  // Captions & translation (owner 2026-12-20: "why is this page not split into tabs?"): every admin reads it; the draft
+  // of the settings form lives in the area's layout, so moving between tabs keeps every edit
+  '/captions-settings': [
+    { id: 'budget', href: '/captions-settings', label: 'subPages.captions.budget' },
+    { id: 'transcription', href: '/captions-settings/transcription', label: 'subPages.captions.transcription' },
+    { id: 'translation', href: '/captions-settings/translation', label: 'subPages.captions.translation' },
+    { id: 'titles', href: '/captions-settings/titles', label: 'subPages.captions.titles' },
+    { id: 'quran', href: '/captions-settings/quran', label: 'subPages.captions.quran' },
+    { id: 'history', href: '/captions-settings/history', label: 'subPages.captions.history' },
+  ],
   '/users': [
     { id: 'users', href: '/users', label: 'nav.users' },
     { id: 'invites', href: '/users/invites', label: 'subPages.users.invites', requires: (a) => a.invites !== false },

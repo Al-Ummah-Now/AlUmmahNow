@@ -29,8 +29,8 @@ const app = (path: string) => new URL(`../src/app/(protected)${path}`, import.me
 const read = (path: string) => readFileSync(app(path), 'utf8');
 
 describe('the tab registry', () => {
-  it('splits Media pipeline, Analytics, Operations, Costs, Newsletter and Users; each area keeps one sidebar entry', () => {
-    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/costs', '/media', '/newsletter', '/operations', '/users']);
+  it('splits Media pipeline, Analytics, Operations, Costs, Newsletter, Users and Captions & translation; each area keeps one sidebar entry', () => {
+    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/captions-settings', '/costs', '/media', '/newsletter', '/operations', '/users']);
     for (const [area, pages] of Object.entries(SUB_PAGES)) {
       assert.equal(NAV_ITEMS.filter((i) => i.href === area).length, 1, `${area} is one sidebar entry`);
       assert.equal(pages[0].href, area, `${area}: the first tab is the area's own page`);

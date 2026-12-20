@@ -84,7 +84,7 @@ export const SETTING_IDS = [
   'platform-credentials',
   'platform-alert-recipients',
 
-  // Captions & translation (/captions-settings — CAPTION-SETTINGS agent)
+  // Captions & translation (/captions-settings and its tabs, split 2026-12-20 — CAPTION-SETTINGS agent)
   'caption-budget',
   'caption-transcription',
   'caption-translation',
@@ -148,6 +148,7 @@ export const SETTING_IDS = [
   'operations-abuse',
   'operations-agents',
   'operations-shorts-jobs',
+  'operations-caption-jobs',
 
   // Feature switches (/features)
   'features-catalog',
@@ -252,7 +253,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     access: 'super_admin',
   },
 
-  // --- Captions & translation (/captions-settings) --------------------------
+  // --- Captions & translation (/captions-settings, one route per tab since 2026-12-20) ---
   'caption-budget': {
     id: 'caption-budget',
     route: '/captions-settings',
@@ -264,7 +265,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'caption-transcription': {
     id: 'caption-transcription',
-    route: '/captions-settings',
+    route: '/captions-settings/transcription',
     anchor: 'caption-transcription',
     labelKey: 'relatedSettings.items.captionTranscription',
     pageLabelKey: 'nav.captionSettings',
@@ -273,7 +274,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'caption-translation': {
     id: 'caption-translation',
-    route: '/captions-settings',
+    route: '/captions-settings/translation',
     anchor: 'caption-translation',
     labelKey: 'relatedSettings.items.captionTranslation',
     pageLabelKey: 'nav.captionSettings',
@@ -282,7 +283,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'caption-deepl': {
     id: 'caption-deepl',
-    route: '/captions-settings',
+    route: '/captions-settings/translation',
     anchor: 'caption-deepl',
     labelKey: 'relatedSettings.items.captionDeepl',
     pageLabelKey: 'nav.captionSettings',
@@ -291,7 +292,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'caption-inline': {
     id: 'caption-inline',
-    route: '/captions-settings',
+    route: '/captions-settings/titles',
     anchor: 'caption-inline',
     labelKey: 'relatedSettings.items.captionInline',
     pageLabelKey: 'nav.captionSettings',
@@ -699,6 +700,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.operations',
     access: 'any_admin',
   },
+  // Captions jobs: the transcription and translation jobs these settings drive (every admin reads; Retry needs creators:manage)
+  'operations-caption-jobs': {
+    id: 'operations-caption-jobs',
+    route: '/operations/caption-jobs',
+    anchor: 'caption-jobs-summary',
+    labelKey: 'relatedSettings.items.operationsCaptionJobs',
+    pageLabelKey: 'nav.operations',
+    access: 'any_admin',
+  },
 
   // --- Feature switches (/features) -----------------------------------------
   'features-catalog': {
@@ -1058,6 +1068,9 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
 
   // Shorts jobs (wiki AUN-SHORTS-SUGGEST, AUN-SHORTS-EXTRACT): the jobs run only while their switches
   // are on, use the tiers' monthly allowances, and the suggestions' AI cost is a Costs › AI spend row
+  { from: 'operations-caption-jobs', to: 'caption-transcription', kind: 'depends_on' },
+  { from: 'operations-caption-jobs', to: 'caption-translation', kind: 'depends_on' },
+  { from: 'operations-caption-jobs', to: 'caption-budget', kind: 'shared_budget' },
   { from: 'operations-shorts-jobs', to: 'features-shorts-suggest', kind: 'depends_on' },
   { from: 'operations-shorts-jobs', to: 'features-shorts-suggest-auto', kind: 'depends_on' },
   { from: 'operations-shorts-jobs', to: 'features-shorts-extract', kind: 'depends_on' },

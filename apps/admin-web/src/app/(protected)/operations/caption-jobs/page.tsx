@@ -8,6 +8,7 @@ import { getI18n } from '@/i18n/server';
 import { DashboardLink } from '@/components/jobs-dashboard/DashboardLink';
 import { requireTab } from '@/lib/area-access';
 import { ErrorAlert } from '@/components/ui';
+import { RelatedSettings } from '@/components/settings';
 import { EmptyState, PageHeader } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { logger } from '@/lib/logger';
@@ -75,6 +76,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
       {view && view.jobs.length === 0 && <EmptyState>{t('captionJobs.empty')}</EmptyState>}
       {view && view.jobs.length > 0 && <CaptionJobsTable jobs={view.jobs} resetsAt={view.resetsAt} canManage={canManage} />}
       {view && <CaptionJobsPager filter={filter} cursor={cursor ?? null} nextCursor={view.nextCursor} />}
+      <RelatedSettings settingId="operations-caption-jobs" className="mt-8" />
     </div>
   );
 }

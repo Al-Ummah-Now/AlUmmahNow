@@ -236,6 +236,7 @@ const ar: Messages = {
     operations: { label: 'أقسام العمليات', overview: 'نظرة عامة', abuse: 'الحماية من الروبوتات', jobs: 'المهام', captionJobs: 'مهام الترجمة النصية', shortsJobs: 'مهام المقاطع القصيرة', agents: 'الوكلاء', indices: 'الفهارس' },
     costs: { label: 'أقسام التكاليف', overview: 'نظرة عامة', cloudflare: 'Cloudflare', trend: 'الاتجاه ومصادر التكلفة', fixed: 'التكاليف الثابتة', alerts: 'التنبيهات', connections: 'الاتصالات' },
     newsletter: { label: 'أقسام النشرة البريدية' },
+    captions: { label: 'أقسام الترجمة النصية والترجمة', budget: 'الميزانية والاستخدام', transcription: 'التفريغ', translation: 'الترجمة', titles: 'العناوين والأوصاف', quran: 'ترجمات القرآن', history: 'السجل' },
     users: { label: 'أقسام المستخدمين', invites: 'الدعوات' },
   },
   /** Media pipeline (/media): the area's header and its Overview tab */
@@ -7770,6 +7771,10 @@ const ar: Messages = {
     historyEntry: '{date}: {summary} بواسطة {actor}',
   },
   captionSettings: {
+    tabUnsaved: 'تغييرات غير محفوظة',
+    tabProblem: 'قيم تحتاج إلى تصحيح',
+    savesOtherTabs: 'يحفظ زر «حفظ» أيضًا تغييراتك غير المحفوظة في الأقسام الأخرى.',
+    noAccess: 'لا يتيح دورك فتح إعدادات الترجمة النصية.',
     title: 'الترجمة النصية والترجمة',
     subtitle: 'ميزانيات ونماذج الترجمة النصية والترجمة الآلية، والترجمة الفورية للعناوين والأوصاف، وترجمات القرآن المعتمدة.',
     budgetTitle: 'ميزانية الترجمة النصية',
@@ -9712,6 +9717,7 @@ const ar: Messages = {
       featuresAgeRules: 'ميزة: قواعد العمر',
       featuresQuietHours: 'ميزة: ساعات الهدوء',
       featuresAgentAccess: 'ميزة: وصول الوكلاء',
+      operationsCaptionJobs: 'مهام الترجمة النصية',
       operationsShortsJobs: 'مهام المقاطع القصيرة',
       costsAiSpend: 'إنفاق الذكاء الاصطناعي حسب الميزة',
       featuresShortsExtract: 'ميزة: صنع مقاطع قصيرة من المرئيات',

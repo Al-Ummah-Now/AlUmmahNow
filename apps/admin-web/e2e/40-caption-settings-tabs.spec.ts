@@ -1,0 +1,120 @@
+/**
+ * Captions & translation split into tabs (owner 2026-12-20: "why is this page not split into tabs?"): Budget & usage ·
+ * Transcription · Translation · Titles & descriptions · Quran editions · History, each its own route under the area's
+ * tab bar (components/PageTabs.tsx, like Costs and Newsletter).
+ * - each tab opens from its link; Back, Forward and a reload keep it;
+ * - links to a section of the old one-page address (`#deepl-key` from an Errors item, `?focus=caption-deepl` from
+ *   Related settings, the feature registry's `#inline`) open the tab that holds the section and focus it;
+ * - Related settings on Transcription link to Operations › Captions jobs;
+ * - an edit on one tab survives a trip to other tabs and carries the unsaved mark; a reload drops it.
+ * en and ar. It never saves, so it needs no shared state. The phone row (390 px, both languages) is TABS-05 in
+ * 32-page-tabs.spec.ts.
+ */
+import type { Page } from '@playwright/test';
+import { test, expect } from './support/fixtures';
+import { storageStatePath } from './support/env';
+import { expectDirection, setPreferences } from './support/ui';
+
+test.use({ storageState: storageStatePath('superadmin'), contextOptions: { reducedMotion: 'reduce' } });
+
+const TABS = ['budget', 'transcription', 'translation', 'titles', 'quran', 'history'] as const;
+type Tab = (typeof TABS)[number];
+const href = (tab: Tab) => (tab === 'budget' ? '/captions-settings' : `/captions-settings/${tab}`);
+
+async function expectTab(page: Page, tab: Tab) {
+  await expect(page).toHaveURL(new RegExp(`${href(tab).replace(/\//g, '\\/')}(\\?|#|$)`));
+  await expect(page.getByTestId('caption-settings')).toHaveAttribute('data-tab', tab);
+  const strip = page.getByTestId('captions-tabs');
+  await expect(strip).not.toHaveAttribute('data-measuring', /.*/);
+  await expect(strip.locator('[aria-current="page"]')).toHaveCount(1);
+}
+
+/** Press a tab, in the row or under More */
+async function pressTab(page: Page, tab: Tab) {
+  const inRow = page.getByTestId(`captions-tab-${tab}`);
+  if (await inRow.isVisible()) await inRow.click();
+  else {
+    await page.getByTestId('captions-tabs-more').click();
+    await page.getByTestId(`captions-tabs-menu-${tab}`).click();
+  }
+  await expectTab(page, tab);
+}
+
+for (const locale of ['en', 'ar'] as const) {
+  test.describe(`caption settings tabs (${locale})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await setPreferences(page, { locale, theme: 'dark' });
+    });
+
+    test(`CAPTABS-01 every tab is its own route; Back, Forward and a reload keep it (${locale})`, async ({ page }) => {
+      await page.goto('/captions-settings');
+      await expectTab(page, 'budget');
+      await expectDirection(page, locale);
+      await expect(page.getByTestId('captions-tabs')).toHaveRole('navigation');
+      await expect(page.getByTestId('caption-budget-headline')).toBeVisible();
+      await expect(page.getByTestId('translation-usage')).toBeVisible();
+      for (const tab of TABS.slice(1)) await pressTab(page, tab);
+      // Only the tab's own sections are on the page
+      await expect(page.getByTestId('caption-budget-headline')).toHaveCount(0);
+      await page.goBack();
+      await expectTab(page, 'quran');
+      await expect(page.getByTestId('quran-editions')).toBeVisible();
+      await page.goForward();
+      await expectTab(page, 'history');
+      await page.goto('/captions-settings/translation');
+      await page.reload();
+      await expectTab(page, 'translation');
+      await expect(page.getByTestId('deepl-key')).toBeVisible();
+      await expect(page.getByTestId('transcription-auto')).toHaveCount(0);
+    });
+
+    test(`CAPTABS-02 links to a section of the old one-page address open its tab and focus it (${locale})`, async ({ page }) => {
+      // An Errors page item the processor raised before the split
+      await page.goto('/captions-settings#deepl-key');
+      await expectTab(page, 'translation');
+      await expect(page).toHaveURL(/\/captions-settings\/translation\?focus=deepl-key#deepl-key$/);
+      await expect(page.locator('#deepl-key')).toBeFocused();
+      // A Related settings link from before the split (?focus= survives sign-in): sent on by the server
+      await page.goto('/captions-settings?focus=caption-deepl');
+      await expectTab(page, 'translation');
+      await expect(page.locator('#caption-deepl')).toBeFocused();
+      // The feature registry's older name for the titles section
+      await page.goto('/captions-settings#inline');
+      await expectTab(page, 'titles');
+      await expect(page.locator('#caption-inline')).toBeVisible();
+      // Sections of the first tab stay there
+      await page.goto('/captions-settings?focus=caption-budget#caption-budget');
+      await expectTab(page, 'budget');
+      await expect(page.locator('#caption-budget')).toBeFocused();
+      // Transcription links to Operations › Captions jobs (and its jobs page links back)
+      await page.goto('/captions-settings/transcription');
+      const jobs = page.getByTestId('related-settings-caption-transcription').locator('[data-testid="related-setting-link"][data-target="operations-caption-jobs"]');
+      await expect(jobs).toHaveAttribute('href', '/operations/caption-jobs?focus=caption-jobs-summary#caption-jobs-summary');
+      await jobs.click();
+      await expect(page).toHaveURL(/\/operations\/caption-jobs/);
+      await expect(page.getByTestId('related-settings-operations-caption-jobs').locator('[data-target="caption-transcription"]')).toHaveAttribute('href', '/captions-settings/transcription?focus=caption-transcription#caption-transcription');
+    });
+
+    test(`CAPTABS-03 an edit survives a trip to other tabs with the unsaved mark; nothing is saved (${locale})`, async ({ page }) => {
+      await page.goto('/captions-settings/transcription');
+      await expectTab(page, 'transcription');
+      const auto = page.getByTestId('transcription-auto');
+      const before = await auto.isChecked();
+      await expect(page.locator('[data-testid^="caption-settings-unsaved-"]')).toHaveCount(0);
+      await auto.click();
+      await expect(page.getByTestId('caption-settings-unsaved-transcription')).toBeVisible();
+      await pressTab(page, 'translation');
+      await expect(page.getByTestId('caption-settings-saves-other-tabs')).toBeVisible();
+      await pressTab(page, 'history');
+      await pressTab(page, 'transcription');
+      await expect(page.getByTestId('transcription-auto')).toBeChecked({ checked: !before });
+      await expect(page.getByTestId('caption-settings-unsaved-transcription')).toBeVisible();
+      // Never saved: a reload reads the stored settings again
+      await page.reload();
+      await expectTab(page, 'transcription');
+      await expect(page.getByTestId('transcription-auto')).toBeChecked({ checked: before });
+      await expect(page.locator('[data-testid^="caption-settings-unsaved-"]')).toHaveCount(0);
+    });
+  });
+}

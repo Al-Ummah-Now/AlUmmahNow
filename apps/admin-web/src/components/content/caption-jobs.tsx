@@ -21,6 +21,7 @@ import { languageName } from '@/app/(protected)/errors/ui';
 import { ActionFeedback, ConfirmDialog, useContentAction } from './actions';
 import { Chip, smallButtonClass, thClass, tdClass, wideOnly, tableWrapClass, type ChipTone } from './parts';
 import { HelpCard } from '@/components/help/HelpCard';
+import { SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import type { HelpId } from '@/lib/help/ids';
 
 /** How often the table re-reads while a job runs. */
@@ -69,7 +70,7 @@ export function CaptionJobsSummary({ view, canManage }: { view: CaptionJobsView;
     });
   };
   return (
-    <section aria-label={t('captionJobs.summaryLabel')} className="mb-6" data-testid="caption-jobs-summary">
+    <section id={settingAnchorId('operations-caption-jobs')} aria-label={t('captionJobs.summaryLabel')} className={`mb-6 ${SETTING_SECTION_CLASS}`} data-testid="caption-jobs-summary">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile help="operations.caption-spend" label={t('captionJobs.spentToday')} testId="caption-jobs-spent">
           {view.spentTodayUsd === null ? (
