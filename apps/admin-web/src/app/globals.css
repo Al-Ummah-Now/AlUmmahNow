@@ -790,8 +790,8 @@ td > .aun-cell,
 .aun-cell-text > time {
   white-space: nowrap;
 }
-#main-content td.tabular-nums .aun-cell-text,
-#main-content .aun-cell-words > .aun-cell-text {
+#main-content table td.tabular-nums .aun-cell > .aun-cell-text,
+#main-content table .aun-cell.aun-cell-words > .aun-cell-text {
   overflow-wrap: normal;
 }
 /* Two values over each other in one cell: room for both copy buttons */
