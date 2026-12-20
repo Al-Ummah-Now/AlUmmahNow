@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { islamicTranslations } from '@al-ummah/shared-types';
 import type { Profile } from '@/interfaces';
 import Link from '@/components/common/AppLink';
 import { fetchProfile } from '@/lib/api/profiles-client';
@@ -17,6 +18,7 @@ import { signedInDisplayName } from '@/lib/display-name';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useFeatures } from '@/hooks/useFeatures';
+import { useIslamic } from '@/lib/islamic/useIslamic';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SettingsTabNav, type SettingsTabItem } from '@/components/settings/SettingsTabNav';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
@@ -32,12 +34,14 @@ export type AccountSettingsSection =
   | 'tier'
   | 'billing'
   | 'privacy'
-  | 'blocked-channels';
+  | 'blocked-channels'
+  | 'islamic';
 
 export function useAccountSettingsTabs(): SettingsTabItem[] {
   const { t, lang } = useLanguage();
   const blockText = useViewerBlocksText();
   const { features } = useFeatures();
+  const islamic = useIslamic();
 
   const items: Array<SettingsTabItem | false> = [
     { key: 'account', label: t.inlineEdit.account, href: `/${lang}/settings` },
@@ -57,6 +61,7 @@ export function useAccountSettingsTabs(): SettingsTabItem[] {
     features.billing && { key: 'billing', label: t.billing.settings.title, href: `/${lang}/settings/billing` },
     { key: 'privacy', label: t.inlineEdit.privacy, href: `/${lang}/settings/privacy` },
     { key: 'blocked-channels', label: blockText.settingsTitle, href: `/${lang}/settings/blocked-channels` },
+    islamic.available && { key: 'islamic', label: islamicTranslations(lang).settings.title, href: `/${lang}/settings/islamic` },
   ];
 
   return items.filter((item): item is SettingsTabItem => Boolean(item));

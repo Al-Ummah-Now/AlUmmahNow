@@ -4,6 +4,8 @@
  *
  *   GET /api/prayer-times?city=<id>&month=YYYY-MM&method=<auto|id>&asr=<standard|hanafi>
  *   GET /api/hijri?month=YYYY-MM
+ *   GET /api/prayer-cities             the whole catalogue, searched on the device
+ *   GET /api/prayer-cities/lookup?id=  one city, for a device that only knows a saved id
  *
  * The routes never read auth state, cookies or the client's location: only these query values.
  * Answers are edge-cached (Cache API) and shared by everyone asking for the same key; minute
@@ -14,9 +16,11 @@
 import { z } from 'zod';
 import { PublicRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
-import { findCity } from '../../lib/prayer/cities';
+import { featureOff } from '../../lib/features';
+import { anyIslamicFeatureOn } from '../../lib/islamic-preferences';
+import { cityCatalogue, findCity, type PrayerCity } from '../../lib/prayer/cities';
 import { isPrayerMethodId, resolveMethod } from '../../lib/prayer/methods';
-import { allowedMonth, hijriMonth, prayerMonth, type PrayerSettings } from '../../lib/prayer/service';
+import { allowedHijriMonth, allowedMonth, hijriMonth, prayerMonth, type PrayerSettings } from '../../lib/prayer/service';
 import { readPrayerAdminSettings, toPrayerSettings } from '../../lib/prayer/settings';
 
 /** Browsers and the edge keep an answer a day, and may serve it a week longer while refreshing */
@@ -26,11 +30,33 @@ const STALE_CACHE_CONTROL = 'public, max-age=3600';
 export const PRAYER_CREDITS = {
 	provider: { name: 'AlAdhan / Islamic Network', url: 'https://aladhan.com/' },
 	hijri: {
+		/** Our own calendar: the published Umm al-Qura tables */
+		calculated: { name: { en: 'Umm al-Qura calendar', ar: 'تقويم أم القرى' }, url: null },
 		HJCoSA: { name: { en: 'High Judicial Council of Saudi Arabia', ar: 'المجلس الأعلى للقضاء في المملكة العربية السعودية' }, url: 'https://aladhan.com/islamic-calendar-api' },
 		UAQ: { name: { en: 'Umm al-Qura calendar', ar: 'تقويم أم القرى' }, url: 'https://aladhan.com/islamic-calendar-api' },
 	},
 	cities: { name: 'GeoNames', url: 'https://www.geonames.org/', license: 'CC BY 4.0' },
 } as const;
+
+/** Who to credit on screen: null for times we calculate (the calculation method is named instead) */
+function creditsOf(settings: PrayerSettings) {
+	return {
+		provider: settings.provider.computed ? null : PRAYER_CREDITS.provider,
+		hijri: settings.provider.computed ? PRAYER_CREDITS.hijri.calculated : PRAYER_CREDITS.hijri[settings.hijriSource],
+		cities: PRAYER_CREDITS.cities,
+	};
+}
+
+const CitySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	nameAr: z.string().nullable().describe('null when there is no known Arabic name: show `name`'),
+	country: z.string(),
+	timeZone: z.string(),
+	latitude: z.number(),
+	longitude: z.number(),
+});
+const cityView = (city: PrayerCity) => ({ id: city.id, name: city.name, nameAr: city.nameAr, country: city.country, timeZone: city.timeZone, latitude: city.latitude, longitude: city.longitude });
 
 /** The admin settings (lib/prayer/settings.ts) as service settings and country overrides; tests swap the provider. */
 let testFactory: (() => PrayerSettings) | null = null;
@@ -101,7 +127,7 @@ export class PrayerTimesGet extends PublicRoute {
 						schema: z.object({
 							success: z.literal(true),
 							data: z.object({
-								city: z.object({ id: z.string(), name: z.string(), country: z.string(), timeZone: z.string(), latitude: z.number(), longitude: z.number() }),
+								city: CitySchema,
 								month: z.string(),
 								method: z.number().int(),
 								asr: z.enum(['standard', 'hanafi']),
@@ -140,7 +166,7 @@ export class PrayerTimesGet extends PublicRoute {
 			{
 				success: true as const,
 				data: {
-					city: { id: city.id, name: city.name, country: city.country, timeZone: city.timeZone, latitude: city.latitude, longitude: city.longitude },
+					city: cityView(city),
 					month: query.month,
 					method,
 					asr: query.asr,
@@ -149,7 +175,7 @@ export class PrayerTimesGet extends PublicRoute {
 					stale: result.stale,
 					fetchedAt: result.fetchedAt,
 					days: result.days,
-					credits: { provider: PRAYER_CREDITS.provider, hijri: PRAYER_CREDITS.hijri[settings.hijriSource], cities: PRAYER_CREDITS.cities },
+					credits: creditsOf(settings),
 				},
 			},
 			200,
@@ -164,7 +190,7 @@ export class HijriMonthGet extends PublicRoute {
 	schema = {
 		tags: ['Prayer'],
 		summary: 'Hijri dates for a Gregorian month (anonymous)',
-		description: 'The same provider, gate and cache as prayer times, without a city. The device applies the viewer\'s Hijri shift and formats the numeric parts.',
+		description: 'Umm al-Qura dates, without a city. Any month from 1900 to 2076 (a video may be years old) while dates are calculated here. The device applies the viewer\'s Hijri shift and formats the numeric parts.',
 		request: { query: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }) },
 		responses: {
 			'200': { description: 'One row per day: date and Hijri day, month and year' },
@@ -175,8 +201,8 @@ export class HijriMonthGet extends PublicRoute {
 
 	async handle(c: AppContext) {
 		const { query } = await this.getValidatedData<typeof this.schema>();
-		if (!allowedMonth(query.month)) return apiError(c, 400, 'invalid_request', { field: 'month' });
 		const { settings } = await settingsFor(c);
+		if (!allowedHijriMonth(query.month, settings.provider)) return apiError(c, 400, 'invalid_request', { field: 'month' });
 		const key = cacheUrl(c, '/hijri', { p: settings.provider.id, h: settings.hijriSource, month: query.month });
 		const hit = await cached(key);
 		if (hit) return hit;
@@ -185,12 +211,64 @@ export class HijriMonthGet extends PublicRoute {
 		const response = c.json(
 			{
 				success: true as const,
-				data: { month: query.month, provider: settings.provider.id, hijriSource: settings.hijriSource, stale: result.stale, fetchedAt: result.fetchedAt, days: result.days, credits: { hijri: PRAYER_CREDITS.hijri[settings.hijriSource] } },
+				data: { month: query.month, provider: settings.provider.id, hijriSource: settings.hijriSource, stale: result.stale, fetchedAt: result.fetchedAt, days: result.days, credits: { hijri: creditsOf(settings).hijri } },
 			},
 			200,
 			{ 'Cache-Control': result.stale ? STALE_CACHE_CONTROL : CACHE_CONTROL },
 		);
 		if (!result.stale) store(c, key, response);
 		return response;
+	}
+}
+
+/** Cities change with a deploy: a day in browsers, longer at the edge while it refreshes */
+const CITIES_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=2592000';
+
+export class PrayerCitiesGet extends PublicRoute {
+	schema = {
+		tags: ['Prayer'],
+		summary: 'The city catalogue (anonymous)',
+		description:
+			'Every city of 15,000 people or more, as tab-separated lines, most people first: id, latitude, longitude, country, time zone, name, Arabic name (may be empty). Search it and find the nearest city on the device; what a person types and where they are never leave it. GeoNames, CC BY 4.0.',
+		responses: {
+			'200': { description: 'text/plain, about 1 MB compressed', content: { 'text/plain': { schema: z.string() } } },
+			'304': { description: 'The copy named by If-None-Match is current' },
+			'404': { description: 'feature_off' },
+		},
+	};
+
+	async handle(c: AppContext) {
+		if (!(await anyIslamicFeatureOn(c.env))) return featureOff(c, 'prayerTimes');
+		const { version, rows } = await cityCatalogue();
+		const etag = `"cities-${version}"`;
+		const headers = { 'Cache-Control': CITIES_CACHE_CONTROL, ETag: etag };
+		if (c.req.header('if-none-match')?.replace(/^W\//, '') === etag) return c.body(null, 304, headers);
+		return c.text(rows.slice(1), 200, headers);
+	}
+}
+
+export class PrayerCityGet extends PublicRoute {
+	schema = {
+		tags: ['Prayer'],
+		summary: 'One catalogue city (anonymous)',
+		description: "For a device that only knows a saved city id. `defaultMethod` is what `method=auto` uses there.",
+		request: { query: z.object({ id: z.string().regex(/^[1-9][0-9]{0,9}$/) }) },
+		responses: {
+			'200': {
+				description: 'The city',
+				content: { 'application/json': { schema: z.object({ success: z.literal(true), data: z.object({ city: CitySchema, defaultMethod: z.number().int() }) }) } },
+			},
+			'400': { description: 'Unknown city' },
+			'404': { description: 'feature_off' },
+		},
+	};
+
+	async handle(c: AppContext) {
+		if (!(await anyIslamicFeatureOn(c.env))) return featureOff(c, 'prayerTimes');
+		const { query } = await this.getValidatedData<typeof this.schema>();
+		const city = await findCity(query.id);
+		if (!city) return apiError(c, 400, 'invalid_request', { field: 'id' });
+		const { countryMethods } = await settingsFor(c);
+		return c.json({ success: true as const, data: { city: cityView(city), defaultMethod: resolveMethod('auto', city.country, countryMethods) } }, 200, { 'Cache-Control': STALE_CACHE_CONTROL });
 	}
 }

@@ -500,7 +500,25 @@ export class TusProxy {
     if (!Number.isSafeInteger(offset) || length > session.fileSize - offset) return c.json({ error: 'Chunk goes past Upload-Length' }, 400);
     const body = c.req.raw.body as ReadableStream<Uint8Array> | null;
     if (!body && length > 0) return c.json({ error: 'No request body' }, 400);
-    if (this.ownTargetFinished(record)) return c.json({ error: 'Upload already completed' }, 409);
+    if (this.ownTargetFinished(record)) {
+      // Failed before every byte arrived (the hourly sweep gave up waiting, or it was flagged for a re-upload): not
+      // complete, so not 409 "already completed", which a client can only ask HEAD about again. 410: every client
+      // (web, aun-core, Admin Tools) opens it again through initiate or resume, which sets it back to uploading on
+      // this same upload, from where the stored bytes end. The bytes of a failed video that has them all never change.
+      if (record.uploadStatus === 'failed') {
+        let stored: number;
+        try {
+          stored = await r2UploadOffset(this.env, session.videoId, uploadKey);
+        } catch (error) {
+          return this.transientRetry(c, uploadId, 'Upload storage unavailable, retry', 'originals_store_unavailable', {
+            uploadId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        if (stored < session.fileSize) return c.json({ error: 'Upload stopped before it was complete: open it again to go on', code: 'upload_stopped' }, 410);
+      }
+      return c.json({ error: 'Upload already completed' }, 409);
+    }
     // The part just before this offset proves the bytes before it (a HEAD); only when it is not there
     // (a resume, the short last chunk, a skipped or repeated offset) are the parts listed
     try {
