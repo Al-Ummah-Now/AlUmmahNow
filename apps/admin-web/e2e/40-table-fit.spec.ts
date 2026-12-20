@@ -51,10 +51,12 @@ test.describe('admin tables fit', () => {
     // The keyboard: a date has no copy button, so the date itself is the stop
     await expect(cell.locator('button')).toHaveCount(0);
     await page.mouse.move(0, 0);
+    await expect(tip).toHaveCount(0);
+    await expect(cell).toHaveAttribute('tabindex', '0');
     await cell.focus();
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Tab');
     await expect(tip).toContainText(full);
+    await page.keyboard.press('Shift+Tab');
+    await expect(tip.filter({ hasText: full })).toHaveCount(0);
   });
 
   test('FIT-03 Copy sits after an id without covering it, and copies the whole id', async ({ page, context, browserName }) => {
