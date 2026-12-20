@@ -406,7 +406,7 @@ describe('X: 4 images a post, the rest as replies', () => {
 	it('the cap covers the whole thread before anything is posted', async () => {
 		const { deliveryId } = await xReady(9, 0.22);
 		const net = fakeFetch(() => json({}, 599));
-		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'blocked', error: 'x_budget_reached', flagAdmin: true });
+		assert.deepEqual(await attemptPost(t.env, deliveryId, net.f), { outcome: 'waiting', error: 'x_budget_reached', flagAdmin: true });
 		assert.equal(net.calls.length, 0);
 	});
 });

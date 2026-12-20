@@ -99,7 +99,6 @@ export const SOCIAL_STUDIO_EN = {
     status: { queued: 'Waiting', sending: 'Posting', sent: 'Posted', failed: 'Failed', blocked: 'Paused', cancelled: 'Not posted' },
     reasons: {
       paused_by_admin: 'Posting to this network is paused by the site.',
-      x_budget_reached: 'This month’s posts to X are used up. It starts again next month.',
       no_longer_public: 'The item is no longer public.',
       reconnect_needed: 'The account needs to be reconnected.',
       video_too_long: 'The video is too long for this network. Post it as a link instead.',
@@ -287,7 +286,6 @@ export const SOCIAL_STUDIO_AR: SocialStudioTranslations = {
     status: { queued: 'في الانتظار', sending: 'جارٍ النشر', sent: 'نُشر', failed: 'فشل', blocked: 'متوقف مؤقتًا', cancelled: 'لم يُنشر' },
     reasons: {
       paused_by_admin: 'أوقف الموقع النشر على هذه الشبكة مؤقتًا.',
-      x_budget_reached: 'نفدت منشورات هذا الشهر على إكس. يُستأنف النشر الشهر القادم.',
       no_longer_public: 'لم يعد العنصر عامًا.',
       reconnect_needed: 'يحتاج الحساب إلى إعادة الربط.',
       video_too_long: 'المرئي أطول مما تقبله هذه الشبكة. انشره رابطًا بدلًا من ذلك.',
