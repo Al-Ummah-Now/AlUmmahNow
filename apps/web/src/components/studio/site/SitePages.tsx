@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import Link from '@/components/common/AppLink';
-import { suggestSiteSlug, type SitePageSummary, formatNumber } from '@al-ummah/shared-types';
+import { apiErrorMessage, suggestSiteSlug, TITLE_TOO_LONG, type SitePageSummary, formatNumber } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -45,7 +45,7 @@ export function SitePages({ channelId, locale }: { channelId: string; locale: st
       window.location.assign(`/${lang}/studio/${encodeURIComponent(channelId)}/site/pages/${r.data.page.id}`);
       return;
     }
-    setError((r.code && (p.errors as Record<string, string>)[r.code]) || p.errors.generic);
+    setError(r.code === TITLE_TOO_LONG ? apiErrorMessage(r.code, 400, lang) : (r.code && (p.errors as Record<string, string>)[r.code]) || p.errors.generic);
   };
 
   const titleOf = (x: SitePageSummary) => x.title[lang] || x.title.en || x.title.ar || `/${x.slug}/`;
@@ -59,7 +59,7 @@ export function SitePages({ channelId, locale }: { channelId: string; locale: st
         <ul className="divide-y divide-border rounded-md border border-border">
           {pages.map((x) => (
             <li key={x.id} className="flex flex-wrap items-center gap-3 p-3" data-testid="studio-site-page">
-              <span className="font-medium">{titleOf(x)}</span>
+              <span dir="auto" className="own-dir line-clamp-2 min-w-0 break-words font-medium">{titleOf(x)}</span>
               <bdi dir="ltr" className="text-muted-foreground font-mono text-xs">/{x.slug}/</bdi>
               <span className="text-xs rounded-full px-2 py-0.5 bg-[var(--fanous-color-surface-raised)]">{x.status === 'published' ? p.published : p.draft}</span>
               <Link className="ms-auto inline-flex min-h-11 items-center underline" href={`/${lang}/studio/${encodeURIComponent(channelId)}/site/pages/${x.id}`}>
@@ -76,8 +76,7 @@ export function SitePages({ channelId, locale }: { channelId: string; locale: st
             <Label htmlFor="site-page-title">{p.titleLabel}</Label>
             <Input
               id="site-page-title"
-              dir="auto"
-              maxLength={120}
+              dir={title ? 'auto' : undefined}
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);

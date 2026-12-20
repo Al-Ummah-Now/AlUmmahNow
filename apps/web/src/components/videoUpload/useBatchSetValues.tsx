@@ -17,7 +17,7 @@ import { editableRow, useBatchRowValues } from '@/hooks/useBatchRowValues';
 import type { BulkFormState } from '@/lib/bulk-edit/form';
 import { defaultsForNewFiles, initiateFields, reorderWithin, subjectOf, type QueueRowRef, type RowValues } from '@/lib/upload/set-values';
 import { loadChannelTitles } from '@/lib/bulk-edit/channel-titles';
-import { orderedSubjects, fillTemplate, formatNumber } from '@al-ummah/shared-types';
+import { apiErrorMessage, fillTemplate, formatNumber, orderedSubjects, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
 import type { PlaylistSource } from '@/components/bulkEdit/BulkFieldsForm';
 import { BatchSetValuesPanel, type SetScope } from './BatchSetValuesPanel';
@@ -164,7 +164,6 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
                 id={id}
                 dir={l === 'ar' ? 'rtl' : 'ltr'}
                 lang={l}
-                maxLength={100}
                 value={row.values[field]}
                 onChange={(e) => edit(file.id, field, { [field]: e.target.value })}
                 className={inputClass}
@@ -203,9 +202,9 @@ export function useBatchSetValues({ seed, files, channelId, channelName, playlis
           </div>
         </details>
         {state && (
-          <p role="status" className={`text-xs sm:col-span-2 ${state === 'failed' || state === 'terms' ? 'text-[var(--fanous-color-error-text)]' : 'text-[var(--fanous-color-text-secondary)]'}`}
+          <p role="status" className={`text-xs sm:col-span-2 ${state === 'failed' || state === 'terms' || state === 'title_too_long' ? 'text-[var(--fanous-color-error-text)]' : 'text-[var(--fanous-color-text-secondary)]'}`}
             data-testid="batch-file-values-save" data-state={state}>
-            {state === 'saving' ? b.rowSaving : state === 'saved' ? b.rowSaved : state === 'terms' ? t.creator.termsRequired : b.rowSaveFailed}
+            {state === 'saving' ? b.rowSaving : state === 'saved' ? b.rowSaved : state === 'terms' ? t.creator.termsRequired : state === 'title_too_long' ? apiErrorMessage(VIDEO_TITLE_TOO_LONG, 400, lang) : b.rowSaveFailed}
             {state === 'terms' && onReviewTerms && (
               <>
                 {' '}

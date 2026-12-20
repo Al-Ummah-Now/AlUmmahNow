@@ -274,6 +274,8 @@ export interface JobRow {
 	/** translate: 'published' when the source is the published track (TA-20, search migration 0072); NULL = the draft */
 	source_kind?: string | null;
 	replace_draft: number;
+	/** The language is a first guess: Whisper names it on the first chunk (search migration 0171) */
+	detect_language?: number;
 	provider: string;
 	model: string;
 	status: CaptionJobStatus;
@@ -305,6 +307,7 @@ export const toJob = (r: JobRow): CaptionJob => ({
 	sourceVersion: r.source_version === null || r.source_version === undefined ? null : Number(r.source_version),
 	source: r.kind === 'translate' ? (r.source_kind === 'published' ? 'published' : 'draft') : null,
 	replace: Number(r.replace_draft) === 1,
+	...(Number(r.detect_language) === 1 ? { detectLanguage: true as const } : {}),
 	provider: r.provider,
 	model: r.model,
 	status: (CAPTION_JOB_STATUSES as readonly string[]).includes(r.status) ? r.status : 'failed',
@@ -347,7 +350,7 @@ export async function reviewAudioManifest(env: CaptionJobsEnv, video: object): P
 	return found ? key : null;
 }
 
-const videoDurationSeconds = (video: VideoObject): number | null => {
+export const videoDurationSeconds = (video: VideoObject): number | null => {
 	const d = video.duration ?? (video as { r2?: { result?: { source?: { durationSeconds?: number } } } }).r2?.result?.source?.durationSeconds;
 	return typeof d === 'number' && d > 0 ? d : null;
 };
@@ -357,7 +360,8 @@ export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
 
 function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undefined, settings: CaptionSettings, now: Date): { id: string; type: MessageType; payload: CaptionJobPayload; timestamp: number } {
 	// Automatic transcription with "auto-detect": Whisper names the language on the first chunk (processor job.ts)
-	const detectLanguage = job.requestedBy === AUTO_CAPTIONS_REQUESTER && settings.transcription.sourceLanguage === 'auto';
+	// and so does a job started with no language chosen (a bulk run)
+	const detectLanguage = job.detectLanguage === true || (job.requestedBy === AUTO_CAPTIONS_REQUESTER && settings.transcription.sourceLanguage === 'auto');
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
@@ -468,6 +472,10 @@ export async function requestCaptionJob(
 		replace: boolean;
 		/** Automatic transcription (AUTO_CAPTIONS_REQUESTER): no caption minutes; the platform's caption budget pays */
 		waive?: boolean;
+		/** `language` is only a first guess; Whisper names the language spoken on the first chunk */
+		detect?: boolean;
+		/** Whose tier and grants pay, when it is not `userId`'s own standing on the channel (an admin's bulk run: the channel owner's) */
+		payer?: Parameters<typeof captionSubject>[1];
 	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
@@ -485,7 +493,7 @@ export async function requestCaptionJob(
 	if (!duration) throw new CaptionJobHttpError(409, 'video_not_ready');
 	if (!input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
 
-	const subject = input.waive ? null : await captionSubject(db(env), { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
+	const subject = input.waive ? null : await captionSubject(db(env), input.payer ?? { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
 	const minutes = captionMinutesFor(duration, 1);
 	const jobId = crypto.randomUUID();
 	if (subject) {
@@ -496,10 +504,10 @@ export async function requestCaptionJob(
 	const at = now.toISOString();
 	const inserted = await db(env)
 		.prepare(
-			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, 'queued', ?, ?, 1, ?, ?)`,
+			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, attempts, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, 1, ?, ?)`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, at, at)
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job
@@ -786,23 +794,31 @@ export async function onAudioReport(env: CaptionJobsEnv, jobId: string, report: 
 	return done;
 }
 
-/** The processor's progress; 409 once the job is no longer active (cancelled: the processor stops). */
 /**
- * An automatic transcription's detected language (the processor reports it with the first chunk's
- * progress). The job takes it when captions are offered in it and the video has no draft or other
- * job in it; otherwise the job is cancelled (false: the processor stops). Nobody paid for it.
+ * A job's detected language (the processor reports it with the first chunk's progress): an automatic
+ * transcription, or one started with no language chosen. The job takes it when captions are offered
+ * in it and the video has no draft or other job in it; otherwise it stops (false: the processor stops
+ * too) and what it reserved comes back. In a language captions are not offered in, a person's job fails
+ * with the reason; an automatic one is only cancelled.
  */
 export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, language: string, now = new Date()): Promise<boolean> {
 	const row = await readRow(env, jobId);
 	if (!row || !isCaptionJobActive(row.status) || row.kind !== 'transcribe') return false;
 	if (row.language === language) return true;
 	const stop = async (why: string) => {
-		logger.info('[CaptionJobs] Automatic transcription stopped after language detection', { jobId, videoId: row.video_id, detected: language, why });
+		logger.info('[CaptionJobs] Transcription stopped after language detection', { jobId, videoId: row.video_id, detected: language, why });
 		await cancelJob(env, row.video_id, jobId, now).catch(() => undefined);
 		return false;
 	};
-	if (row.requested_by !== AUTO_CAPTIONS_REQUESTER) return stop('not_automatic');
-	if (!CAPTION_LANGUAGE_CODES.includes(language)) return stop('unsupported_language');
+	const automatic = row.requested_by === AUTO_CAPTIONS_REQUESTER;
+	if (!automatic && Number(row.detect_language) !== 1) return stop('not_automatic');
+	if (!CAPTION_LANGUAGE_CODES.includes(language)) {
+		if (automatic) return stop('unsupported_language');
+		logger.info('[CaptionJobs] The language spoken is not offered', { jobId, videoId: row.video_id, detected: language });
+		// The video's own state, not a fault: nothing to flag (as for a video with no speech)
+		await finishJob(env, jobId, { outcome: 'failed', error: 'language_unsupported' }, undefined, now);
+		return false;
+	}
 	if (!Number(row.replace_draft) && (await subtitleObject(env, captionDraftKey(row.video_id, language)))) return stop('draft_exists');
 	const key = await sha256(`${row.video_id}|transcribe|${language}|${row.provider}`);
 	try {
@@ -819,6 +835,7 @@ export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, 
 	return true;
 }
 
+/** The processor's progress; false once the job is no longer active (cancelled: the processor stops). */
 export async function onProgress(env: CaptionJobsEnv, jobId: string, p: { status: CaptionJobStatus; done?: number; total?: number; language?: string }, now = new Date()): Promise<boolean> {
 	if (!['waiting_budget', 'transcribing', 'translating', 'postprocessing'].includes(p.status)) throw new CaptionJobHttpError(400, 'invalid_status');
 	const changed = await db(env)

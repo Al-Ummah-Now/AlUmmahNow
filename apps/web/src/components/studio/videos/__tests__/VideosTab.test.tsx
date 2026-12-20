@@ -55,6 +55,10 @@ jest.mock('../BulkDialogs', () => ({
   BulkScheduleDialog: ({ open, onDone }: { open: boolean; onDone: (result: unknown) => void }) =>
     open ? <button onClick={() => onDone({ entitlement: 'studio.bulkSchedule', limit: null, current: null })}>refused</button> : null,
 }));
+jest.mock('../BulkTranscribeDialog', () => ({
+  BulkTranscribeDialog: ({ open, videoIds, onClose, onFeatureOff }: { open: boolean; videoIds: string[] | null; onClose: () => void; onFeatureOff: () => void }) =>
+    open ? <div data-testid="transcribe-dialog" data-videos={videoIds?.join(',') ?? 'channel'}><button onClick={onClose}>close</button><button onClick={onFeatureOff}>off</button></div> : null,
+}));
 jest.mock('@/components/calendar/ViewSwitcher', () => ({ ViewSwitcher: () => <div data-testid="view-switcher" /> }));
 jest.mock('@/components/calendar/CalendarControls', () => ({ CalendarControls: () => null }));
 jest.mock('@/components/calendar/utils/dateFormatters', () => ({ navigateNext: jest.fn(), navigatePrevious: jest.fn() }));
@@ -75,7 +79,7 @@ async function openSheet() {
   return screen.findByTestId('studio-videos-filter-sheet');
 }
 
-function renderTab(role: 'owner' | 'editor' = 'owner') {
+function renderTab(role: 'owner' | 'editor' | 'moderator' = 'owner') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}><VideosTab locale="en" channelId="c1" role={role} /></QueryClientProvider>);
 }
@@ -103,6 +107,68 @@ describe('VideosTab', () => {
     await waitFor(() => expect(within(sheet).getByTestId('studio-sheet-status-published')).toHaveTextContent('Published (2)'));
     expect(within(sheet).getByTestId('studio-sheet-status-drafts')).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByTestId('studio-sheet-status-all')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('Transcribe shows while transcription is on, to roles that edit videos', async () => {
+    const { unmount } = renderTab();
+    await screen.findAllByTestId('studio-video-row');
+    expect(screen.queryByTestId('studio-transcribe')).toBeNull();
+    unmount();
+    mockFeatures = { captionsTranscribe: true };
+    const moderator = renderTab('moderator');
+    await screen.findAllByTestId('studio-video-row');
+    expect(screen.queryByTestId('studio-transcribe')).toBeNull();
+    moderator.unmount();
+    renderTab('editor');
+    fireEvent.click(await screen.findByTestId('studio-transcribe'));
+    fireEvent.click(within(screen.getByTestId('transcribe-dialog')).getByText('off'));
+    expect(screen.queryByTestId('transcribe-dialog')).toBeNull();
+    expect(mockRefreshFeatures).toHaveBeenCalledWith('c1');
+  });
+
+  it('Transcribe covers the channel, the selection, or one row from its menu', async () => {
+    mockFeatures = { captionsTranscribe: true };
+    renderTab();
+    const rows = await screen.findAllByTestId('studio-video-row');
+    const dialog = () => screen.getByTestId('transcribe-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+    expect(dialog()).toHaveAttribute('data-videos', 'channel');
+    fireEvent.click(within(dialog()).getByText('close'));
+    fireEvent.click(within(rows[0]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
+    expect(dialog()).toHaveAttribute('data-videos', 'a');
+    fireEvent.click(within(dialog()).getByText('close'));
+    fireEvent.keyDown(within(rows[0]).getByTestId('studio-video-actions'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Transcribe' }));
+    expect(dialog()).toHaveAttribute('data-videos', 'a');
+  });
+
+  it('the action bar keeps its icons in one order; those that need a selection say so and do nothing without one', async () => {
+    mockFeatures = { captionsTranscribe: true, bulkSchedule: true };
+    renderTab();
+    const rows = await screen.findAllByTestId('studio-video-row');
+    const bar = screen.getByRole('group', { name: STUDIO_EN.videos.bulk.toolbar });
+    const names = () => within(bar).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+    const order = ['Edit', 'Transcribe', 'Add to playlist', 'Schedule', 'Replace titles with suggestions', 'Delete'];
+    expect(names()).toEqual(order);
+    expect(bar.textContent).not.toMatch(/Edit|Transcribe/);
+    const remove = within(bar).getByRole('button', { name: 'Delete' });
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    expect(remove).toHaveAccessibleDescription('Select videos first');
+    fireEvent.click(remove);
+    expect(screen.queryByTestId('studio-confirm-delete')).toBeNull();
+    fireEvent.click(within(rows[0]).getByRole('checkbox'));
+    expect(names()).toEqual([...order, 'Clear selection']);
+    expect(remove).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('the link from a video’s Subtitles section opens it, and closing drops the parameter', async () => {
+    search = 'status=published&transcribe=1';
+    mockFeatures = { captionsTranscribe: true };
+    renderTab();
+    fireEvent.click(within(await screen.findByTestId('transcribe-dialog')).getByText('close'));
+    expect(screen.queryByTestId('transcribe-dialog')).toBeNull();
+    expect(replace).toHaveBeenCalledWith('/en/studio/c1/content/videos?status=published', { scroll: false });
   });
 
   it('the search box shows a short placeholder that never clips, and keeps the full name', async () => {
@@ -440,7 +506,7 @@ describe('VideosTab', () => {
     fireEvent.click(await screen.findByTestId('studio-select-all-matching'));
     await waitFor(() => expect(screen.getByTestId('studio-bulk-bar')).toHaveTextContent('70 selected'));
     expect(list).toHaveBeenLastCalledWith('c1', expect.objectContaining({ cursor: 'p2' }));
-    expect(screen.getByTestId('studio-bulk-delete')).toBeDisabled();
+    expect(screen.getByTestId('studio-bulk-delete')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('studio-bulk-other-limit')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('studio-bulk-edit'));
     expect((await screen.findByTestId('bulk-edit-panel')).textContent?.split(',')).toHaveLength(70);

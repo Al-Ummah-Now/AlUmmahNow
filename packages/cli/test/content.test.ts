@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { CHAPTER_TITLE_MAX } from '@al-ummah/shared-types';
 import { writeConfig } from '../src/config';
 import { parseChapters, parseTime } from '../src/commands/content';
 import { main } from '../src/main';
@@ -70,6 +71,12 @@ describe('time and chapter text', () => {
 			{ start: 90, title: 'Part two' },
 		]);
 		assert.deepEqual(parseChapters('0:00 Opening\nnot a time'), { badLine: 2 });
+	});
+
+	it('a long chapter title is kept whole; one over the cap names its line, never cut', () => {
+		const title = 'x'.repeat(CHAPTER_TITLE_MAX);
+		assert.deepEqual(parseChapters(`0:00 ${title}`), [{ start: 0, title }]);
+		assert.deepEqual(parseChapters(`0:00 Opening\n1:30 ${title}x`), { badLine: 2, tooLong: true });
 	});
 });
 

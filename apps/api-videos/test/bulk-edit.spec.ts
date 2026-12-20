@@ -86,7 +86,7 @@ describe('applyBulkChanges: titles, descriptions, fields', () => {
 
 	it('refuses empty and too-long titles', () => {
 		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: '  ' } }), { ok: false, error: 'title_empty' });
-		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: 'x'.repeat(101) } }), { ok: false, error: 'title_too_long' });
+		assert.deepEqual(applyBulkChanges({ title: 'A' }, {}, now, { title: { en: 'x'.repeat(1001) } }), { ok: false, error: 'title_too_long' });
 	});
 
 	it('appends, prepends and replaces descriptions per language', () => {
@@ -158,12 +158,21 @@ describe('PATCH /api/videos/bulk', () => {
 			a: videoFixture({ id: 'a', title: 'a' }),
 			b: videoFixture({ id: 'b', title: 'b' }),
 		});
-		const body = (await (await patch(w, 'owner', { ids: ['a', 'b'], perVideo: { a: { title: { en: 'Lesson 1', ar: 'درس ١' } }, b: { title: { en: 'x'.repeat(101) } } } })).json()) as any;
+		const body = (await (await patch(w, 'owner', { ids: ['a', 'b'], perVideo: { a: { title: { en: 'Lesson 1', ar: 'درس ١' } }, b: { title: { en: 'x'.repeat(1001) } } } })).json()) as any;
 		const r = byId(body);
 		assert.equal(r.a.success, true);
 		assert.equal(r.b.code, 'title_too_long');
 		assert.deepEqual(w.videos.read('a').titleLocalized, { en: 'Lesson 1', ar: 'درس ١' });
 		assert.equal(w.videos.read('b').title, 'b');
+	});
+
+	it('takes a 150-character title in English and Arabic, whole', async () => {
+		const w = world({ a: videoFixture({ id: 'a', title: 'a' }) });
+		const title = { en: 'Lesson '.repeat(22).slice(0, 149) + '.', ar: 'الدرس '.repeat(25).slice(0, 149) + '.' };
+		assert.deepEqual([title.en.length, title.ar.length], [150, 150]);
+		const body = (await (await patch(w, 'owner', { ids: ['a'], perVideo: { a: { title } } })).json()) as any;
+		assert.equal(byId(body).a.success, true);
+		assert.deepEqual(w.videos.read('a').titleLocalized, title);
 	});
 
 	it('is safe to retry with the same operation id (an append happens once)', async () => {

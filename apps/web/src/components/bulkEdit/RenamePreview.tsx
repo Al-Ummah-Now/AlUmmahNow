@@ -40,13 +40,13 @@ import {
   sortIds,
   VIDEO_DESCRIPTION_MAX,
   VIDEO_TITLE_MAX,
+  formatCountNoun,
   type BulkTranslateField,
   type OrderKey,
   type RenameRow,
   type RenameSubject,
   type TitleLanguage,
   fillTemplate,
-  formatCountNoun,
   formatNumber,
 } from '@al-ummah/shared-types';
 import { numberedPatterns, type RenameState } from '@/lib/bulk-edit/form';
@@ -396,7 +396,7 @@ function SortableRow({ id, index, total, rows, title, testId, fmt, Arrow, proble
           if (engine) return <TranslatedCell key={row.language} row={row} engine={engine} name={title} label={labelOf(row.language)} testId={testId} problemText={problemText} />;
           const blocked = row.problems.some((p) => p !== 'duplicate');
           return (
-            <div key={row.language} className="grid grid-cols-1 gap-x-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" data-testid={`${testId}-cell`} data-language={row.language} data-problems={row.problems.join(' ')} data-skipped={row.skipped ?? ''}>
+            <div key={row.language} className="grid grid-cols-1 content-start gap-x-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" data-testid={`${testId}-cell`} data-language={row.language} data-problems={row.problems.join(' ')} data-skipped={row.skipped ?? ''}>
               <span className="text-xs text-[var(--fanous-color-text-secondary)] lg:col-span-3">{labelOf(row.language)}</span>
               <span className={`break-words text-sm text-[var(--fanous-color-text-secondary)]${long}`} dir={dirOf(row.language)} lang={row.language}>
                 {row.before ? renderPreviewTitle(row.before, row.language) : <bdi>{r.emptyValue}</bdi>}

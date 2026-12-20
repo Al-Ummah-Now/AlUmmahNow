@@ -578,6 +578,12 @@ export async function siteDomainsFor(env: FeaturesEnv, channelId: string): Promi
 	return saasConfigured(env);
 }
 
+/** Transcription is switched on and set up, whoever's plan pays (the videos admin's bulk run; a run already under way). */
+export async function transcriptionOn(env: FeaturesEnv): Promise<boolean> {
+	if (!(await featureGate(env, 'captionsTranscribe').catch(() => ({ on: true as const }))).on) return false;
+	return transcribeConfigured(env, await readCaptionSettings(env));
+}
+
 /**
  * Transcription or caption translation for work on a video owned by `channelOwnerId`: configured
  * here, and the owner's plan has caption minutes at all (running out is a quota, answered 402).

@@ -147,9 +147,9 @@ export function StudioTimeline({ channelId, videoId, videoTitle, project, playhe
               aria-pressed={shown?.id === clip.id}
               onDragStart={(event) => event.dataTransfer.setData('text/plain', clip.id)}
               onClick={() => { setSelected(clip.id); seek(clip.timelineStartMs); }}
-              className="absolute inset-y-1 truncate rounded border border-border bg-background px-2 text-xs font-medium text-foreground aria-pressed:border-[var(--aun-btn-filled-bg)]"
+              className="absolute inset-y-1 overflow-hidden rounded border border-border bg-background px-2 text-xs font-medium text-foreground aria-pressed:border-[var(--aun-btn-filled-bg)]"
               style={{ left: `${clip.timelineStartMs / duration * 100}%`, width: `${studioClipDuration(clip) / duration * 100}%` }}
-            ><bdi>{sourceTitle(clip)}</bdi></button>
+            ><bdi className="block truncate">{sourceTitle(clip)}</bdi></button>
           ))}
           {duration > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-[var(--aun-btn-filled-bg)]" style={{ left: `${Math.min(playhead, duration) / duration * 100}%` }} />}
         </div>

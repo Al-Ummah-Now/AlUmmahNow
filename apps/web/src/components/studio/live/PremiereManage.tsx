@@ -70,7 +70,7 @@ export function PremiereManage({ locale, channelId, stream: first, offers }: { l
   const videoHref = stream.premiereVideoId ? `/${locale}/studio/${encodeURIComponent(channelId)}/content/videos/${encodeURIComponent(stream.premiereVideoId)}/edit` : null;
   return (
     <div data-testid="studio-premiere" data-status={stream.status}>
-      <h1 className="mb-4 text-xl font-semibold text-foreground" dir="auto">{stream.title}</h1>
+      <h1 className="mb-4 break-words text-xl font-semibold text-foreground" dir="auto">{stream.title}</h1>
       <section aria-labelledby={`${id}-status`} className="mb-6 rounded-lg border border-border bg-card p-4">
         <h2 id={`${id}-status`} className="mb-2 text-base font-semibold text-foreground">{t.studio.live.goLive.status}</h2>
         <div className="flex flex-wrap items-center gap-2">

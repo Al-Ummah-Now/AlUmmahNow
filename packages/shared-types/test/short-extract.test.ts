@@ -56,7 +56,7 @@ test('a request refuses ranges outside the bounds, on endSec', () => {
 
 test('a request is strict: title required and bounded, unknown keys and bad ids refused', () => {
   assert.equal(shortExtractRequestSchema.safeParse({ ...base, title: '   ' }).success, false);
-  assert.equal(shortExtractRequestSchema.safeParse({ ...base, title: 'x'.repeat(101) }).success, false);
+  assert.equal(shortExtractRequestSchema.safeParse({ ...base, title: 'x'.repeat(1001) }).success, false);
   assert.equal(shortExtractRequestSchema.parse({ ...base, title: '  الصبر  ' }).title, 'الصبر');
   assert.equal(shortExtractRequestSchema.safeParse({ ...base, extra: 1 }).success, false);
   assert.equal(shortExtractRequestSchema.safeParse({ ...base, visibility: 'scheduled' }).success, false);

@@ -226,7 +226,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
             data-testid="library-playlist"
           >
             <ListVideo className="mb-2 h-6 w-6 text-gray-500" aria-hidden="true" />
-            <p className="line-clamp-2 text-sm font-medium text-gray-900 dark:text-white">{p.name || (p as { title?: string }).title}</p>
+            <p dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-gray-900 dark:text-white">{p.name || (p as { title?: string }).title}</p>
             <p className="text-xs text-gray-500">{formatVideoCount(p.videos?.length ?? 0, lang)}</p>
           </Link>
         )}

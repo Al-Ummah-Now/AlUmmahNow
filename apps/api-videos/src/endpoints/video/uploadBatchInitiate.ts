@@ -24,13 +24,14 @@ import { requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { logger } from '../../lib/logger';
 import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
 import { baseName, UPLOAD_BATCH_FILES_CEILING, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
+import { videoTitleText } from '../../lib/videoTitle';
 import { uploadVisibility } from '../../lib/visibility';
 
 // The ceiling; a tier may allow fewer per batch (maxBatchFiles, checked in middleware/upload-limits.ts)
 const MAX_BATCH_SIZE = UPLOAD_BATCH_FILES_CEILING;
 
 const BatchVideoSchema = z.object({
-	title: Str({ description: "Video title" }),
+	title: videoTitleText("Video title"),
 	description: Str({ description: "Video description" }).optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
 	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
@@ -38,7 +39,7 @@ const BatchVideoSchema = z.object({
 	isPublic: z.boolean().optional(),
 	visibility: z.enum(VIDEO_VISIBILITIES).optional().describe("public | unlisted | private (wins over isPublic; a draft is always private)"),
 	tags: z.string().optional().describe("Comma-separated tags"),
-	titleLocalized: z.object({ en: z.string().max(1000).optional(), ar: z.string().max(1000).optional() }).optional().describe("Titles per language (set for all / per file on the upload page)"),
+	titleLocalized: z.object({ en: videoTitleText().optional(), ar: videoTitleText().optional() }).optional().describe("Titles per language (set for all / per file on the upload page)"),
 	descriptionLocalized: z.object({ en: z.string().max(5000).optional(), ar: z.string().max(5000).optional() }).optional().describe("Descriptions per language"),
 	language: z.enum(['en', 'ar', 'ur', 'fr']).optional().describe("Primary language of the video"),
 	commentSettings: z.enum(['on', 'held', 'off']).optional().describe("Comments: on, held for review, or off"),

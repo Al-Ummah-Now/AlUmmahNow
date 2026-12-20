@@ -12,6 +12,7 @@
  * private, scheduled or removed). Every page is listed in both languages, each its own canonical
  * with an en/ar pair and x-default English (D-SEO-1).
  */
+import { shortVideoTitle } from '@al-ummah/shared-types';
 import { watchFallbackDescription } from './structured-data';
 
 export const SITEMAP_KINDS = ['videos', 'channels', 'playlists', 'posts'] as const;
@@ -109,7 +110,7 @@ export function videosSitemapXml(origin: string, videos: SitemapVideo[]): string
         return [
           '<video:video>',
           `<video:thumbnail_loc>${xml(`${origin}/thumb/${encodeURIComponent(v.id)}.jpg`)}</video:thumbnail_loc>`,
-          `<video:title>${clean(title.slice(0, 100))}</video:title>`,
+          `<video:title>${clean(shortVideoTitle(title, 100))}</video:title>`,
           `<video:description>${clean(description)}</video:description>`,
           contentLoc(v.contentUrl),
           `<video:player_loc>${xml(`${origin}/embed/v/${encodeURIComponent(v.id)}`)}</video:player_loc>`,

@@ -4,7 +4,9 @@
  * attemptWebhook once per delivery attempt and retries with backoff; the last failure flags the admin.
  *
  * Rules applied at send time, never at plan time: the content must still be public, the account active, the
- * network and the platform switched on, and an X post must fit the month's cap.
+ * network and the platform switched on, and an X post must fit the month's cap. One that does not stays
+ * queued and waits (owner rule 2026-12-20: people never see site caps or limits; the reason is the admin's):
+ * wakeXCapDeliveries sends it again once the cap has room.
  */
 import {
 	MessageType,
@@ -35,6 +37,7 @@ import {
 	listTemplates,
 	readAccount,
 	readPlatformSettings,
+	readSpend,
 	readWebhook,
 	releaseSpend,
 	reserveSpend,
@@ -92,7 +95,7 @@ export async function planEvent(env: SocialEnv, channelId: string, event: Social
 		env,
 		wantedRules.map((r) => {
 			const a = accounts!.find((x) => x.id === r.account_id)!;
-			return { channel_id: channelId, account_id: a.id, network: a.network, event, entity_id: entityId, entity_title: content.title.en.slice(0, 200), format: r.format, include_link: r.include_link };
+			return { channel_id: channelId, account_id: a.id, network: a.network, event, entity_id: entityId, entity_title: content.title.en, format: r.format, include_link: r.include_link };
 		}),
 		now,
 	);
@@ -228,6 +231,44 @@ async function adapterFor(env: SocialEnv, network: SocialNetwork): Promise<Adapt
 
 const short = (s: string) => s.slice(0, 500);
 
+/** The stored reason of an X post waiting for room under the month's cap (admin-only; Studio never shows it) */
+export const X_CAP_WAITING = 'x_budget_reached';
+/** X posts sent on per wake at most: a raised cap never floods the queue */
+export const X_CAP_WAKE_PAGE = 50;
+
+/**
+ * Sends X posts waiting for the month's cap on again once it has room for a post: the processor's hourly cron (a
+ * new month) and a raised cap in the admin's Social settings. Also takes posts held 'blocked' by the cap before
+ * they waited queued. `minAgeMs` skips posts that just met the cap (the hourly run), so a full cap wakes nothing
+ * twice. The post that has waited longest since its last try goes first: link posts, held from 90% of the cap, go
+ * to the back after each try and never keep posts without a link behind them waiting. Idempotent: a duplicate
+ * message finds the delivery claimed (claimDelivery) and does nothing.
+ */
+export async function wakeXCapDeliveries(env: SocialEnv, opts: { minAgeMs?: number; now?: number } = {}): Promise<{ woken: number; waiting: number }> {
+	const now = opts.now ?? Date.now();
+	const db = socialDb(env);
+	const where = `network = 'x' AND status IN ('queued', 'blocked') AND last_error = ?`;
+	const count = await db.prepare(`SELECT COUNT(*) AS n FROM social_deliveries WHERE ${where}`).bind(X_CAP_WAITING).first<{ n: number }>();
+	const waiting = Number(count?.n ?? 0);
+	if (!waiting) return { woken: 0, waiting };
+	const settings = await readPlatformSettings(env);
+	const cap = Math.round(settings.xMonthlyCapUsd * 1_000_000);
+	if ((await readSpend(env, 'x')).costMicros + X_POST_COST_MICROS > cap) return { woken: 0, waiting };
+	const rows = await db
+		.prepare(`SELECT id FROM social_deliveries WHERE ${where} AND updated_at <= ? ORDER BY updated_at, created_at, id LIMIT ?`)
+		.bind(X_CAP_WAITING, now - (opts.minAgeMs ?? 0), X_CAP_WAKE_PAGE)
+		.all<{ id: string }>();
+	let woken = 0;
+	for (const { id } of rows.results ?? []) {
+		const r = await db.prepare(`UPDATE social_deliveries SET status = 'queued', updated_at = ? WHERE id = ? AND ${where}`).bind(now, id, X_CAP_WAITING).run();
+		if (!changes(r)) continue;
+		await enqueueDelivery(env, 'post', id);
+		woken++;
+	}
+	if (woken) logger.info('[Social] X posts waiting for the cap sent on', { woken, waiting });
+	return { woken, waiting };
+}
+
 /** One attempt at one post. */
 export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof fetch = fetch): Promise<SocialAttemptResult> {
 	const d = await claimDelivery(env, deliveryId);
@@ -273,8 +314,9 @@ export async function attemptPost(env: SocialEnv, deliveryId: string, f: typeof 
 			const cap = Math.round(settings.xMonthlyCapUsd * 1_000_000);
 			const limit = cost >= X_LINK_POST_COST_MICROS ? Math.floor(cap * 0.9) : cap;
 			if (!(await reserveSpend(env, 'x', cost, cap, limit, undefined, posts - already))) {
-				await finishDelivery(env, d.id, { status: 'blocked', error: 'x_budget_reached' });
-				return { outcome: 'blocked', error: 'x_budget_reached', flagAdmin: true };
+				// Waits, queued: the creator sees "Waiting"; the cap and the reason are on the admin's Jobs and Errors pages
+				await finishDelivery(env, d.id, { status: 'queued', error: X_CAP_WAITING });
+				return { outcome: 'waiting', error: X_CAP_WAITING, flagAdmin: true };
 			}
 			reserved = cost;
 		}

@@ -34,11 +34,13 @@ import { prepareImportUpload, recordImportUpload, youtubeItemClaimKey, YtHttpErr
 import { confirmYoutubeImportItem } from "../../middleware/upload-limits";
 import { applySchedule, announceSchedule, scheduleDateProblem } from "../../lib/videoSchedule";
 import { contentFlagFields } from "@al-ummah/shared-types";
+import { flagOverlongImportTitle, videoTitleMap, videoTitleText } from "../../lib/videoTitle";
+import { executionCtxOf } from "../../lib/channelComments";
 import { contentFlagRefusal } from "../../lib/contentFlags";
 
 /** The initiate's JSON body (also the admin import's, wiki TOOLS-ADMIN TA-5, without youtubeImport). */
 export const InitiateBodySchema = z.object({
-	title: Str({ description: "Video title" }),
+	title: videoTitleText("Video title"),
 	description: Str({ description: "Video description" }).optional(),
 	fileSize: Num({ description: "File size in bytes", required: true }),
 	durationSeconds: z.number().positive().optional().describe("Length the client measured, in seconds; checked against the tier's upload limits when sent"),
@@ -49,7 +51,7 @@ export const InitiateBodySchema = z.object({
 	tags: z.string().optional().describe("Comma-separated tags"),
 	// The web uploader sends these; they were stripped by the schema, so the
 	// Arabic title/description and the category chosen on upload were lost
-	titleLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language titles, e.g. {en, ar}"),
+	titleLocalized: videoTitleMap().optional().describe("Multi-language titles, e.g. {en, ar}"),
 	descriptionLocalized: z.record(z.string(), z.string()).optional().describe("Multi-language descriptions, e.g. {en, ar}"),
 	category: z.string().regex(CATEGORY_SLUG_PATTERN).optional().describe("Video category"),
 	format: z.enum(['short', 'video', 'auto']).optional().describe("Upload as a Short or as a video; 'auto' (default) detects it from length and shape"),
@@ -480,6 +482,8 @@ export async function initiateUpload(c: AppContext, who: UploadWho, input: Initi
 				}
 			}
 		}
+		// An import's title was not typed here: kept whole, and flagged for an admin when it is over the cap
+		if (imported || who.adminImport) flagOverlongImportTitle(c.env, executionCtxOf(c), videoId, { title, titleLocalized });
 		// The import item is bound to the video this initiate ends with
 		if (imported) {
 			if (!(await recordImportUpload(c.env as unknown as YtEnv, imported, videoId))) {

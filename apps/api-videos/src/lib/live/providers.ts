@@ -12,7 +12,7 @@
  *   RTMP/SRT need Cloudflare Spectrum → Workers `connect()` (private beta);
  *   see REPORT.md.
  */
-import type { LiveIngest, LiveProviderId } from '@al-ummah/shared-types';
+import { shortVideoTitle, type LiveIngest, type LiveProviderId } from '@al-ummah/shared-types';
 import { getSecret } from '../env-helpers';
 import { BunnyStreamClient } from '../bunny/stream';
 import { uploadCollection } from '../channelCollection';
@@ -277,7 +277,8 @@ export const bunnyAdapter: LiveProviderAdapter = {
 			});
 		}
 		const created = await bunnyCall<BunnyLiveStream>(env, 'POST', '/live', {
-			title: input.title.slice(0, 200),
+			// Only Bunny's own copy is short; the stream keeps its whole title
+			title: shortVideoTitle(input.title),
 			recordVod: input.recordVod,
 			dvrEnabled: false,
 			...(collectionId ? { collectionId } : {}),

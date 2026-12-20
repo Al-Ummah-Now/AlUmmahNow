@@ -313,7 +313,15 @@ export async function saveTemplate(env: SocialDbEnv, channelId: string, t: Socia
 
 // --- deliveries ----------------------------------------------------------------------------------
 
+/** A post's stored reason the creator never sees: the site's monthly X cap (owner rule 2026-12-20, no site caps or limits shown) */
+const CAP_REASONS: ReadonlySet<string> = new Set(['x_budget_reached']);
+
+/**
+ * A delivery as its channel (Studio) sees it. A post waiting for the site's X cap is just "Waiting", with no reason,
+ * also one held 'blocked' by the cap before posts waited queued; the cap and the reason are the admin's.
+ */
 export function deliveryView(d: DeliveryRow, account?: Pick<AccountRow, 'handle'>): SocialDeliveryView {
+	const capped = !!d.last_error && CAP_REASONS.has(d.last_error);
 	return {
 		id: d.id,
 		accountId: d.account_id,
@@ -323,9 +331,9 @@ export function deliveryView(d: DeliveryRow, account?: Pick<AccountRow, 'handle'
 		entityId: d.entity_id,
 		...(d.entity_title ? { entityTitle: d.entity_title } : {}),
 		format: d.format,
-		status: d.status,
+		status: capped ? 'queued' : d.status,
 		attempts: d.attempts,
-		...(d.last_error ? { error: d.last_error } : {}),
+		...(d.last_error && !capped ? { error: d.last_error } : {}),
 		...(d.remote_url ? { remoteUrl: d.remote_url } : {}),
 		createdAt: iso(d.created_at)!,
 		updatedAt: iso(d.updated_at)!,

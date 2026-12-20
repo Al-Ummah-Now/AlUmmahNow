@@ -116,3 +116,14 @@ test('Cancel is offered where the source has one', () => {
   assert.equal(jobMayCancel(head('caption', 'failed', {})), false);
   assert.equal(jobMayCancel(head('social_post', 'queued', {})), false);
 });
+
+test('an X post waiting for the month cap is "waiting" with its reason for the admin (Studio only says "Waiting")', () => {
+  const waiting = row('social_post', 'sd1', { channel_id: 'c1', network: 'x', status: 'queued', last_error: 'x_budget_reached' });
+  assert.equal(waiting.state, 'waiting');
+  assert.equal(waiting.reason, 'x_budget_reached');
+  // Held 'blocked' by the cap before posts waited queued: the same
+  assert.equal(row('social_post', 'sd2', { channel_id: 'c1', network: 'x', status: 'blocked', last_error: 'x_budget_reached' }).state, 'waiting');
+  // A plain queued post and an admin pause are as before
+  assert.equal(row('social_post', 'sd3', { channel_id: 'c1', network: 'x', status: 'queued' }).state, 'queued');
+  assert.equal(row('social_post', 'sd4', { channel_id: 'c1', network: 'x', status: 'blocked', last_error: 'paused_by_admin' }).state, 'failed');
+});

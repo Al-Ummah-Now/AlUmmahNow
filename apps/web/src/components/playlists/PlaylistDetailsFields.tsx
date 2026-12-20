@@ -10,6 +10,8 @@
 import React from 'react';
 import { Lock, Globe, Hand, ArrowDownUp, Link2 } from 'lucide-react';
 import {
+  apiErrorMessage,
+  playlistTextTooLong,
   PLAYLIST_SORT_FIELDS,
   type PlaylistSortDirection,
   type PlaylistSortField,
@@ -53,8 +55,11 @@ export function detailsVisibility(value: Pick<PlaylistDetailsValue, 'isPublic' |
   return value.isUnlisted ? 'unlisted' : 'private';
 }
 
-export const PLAYLIST_TITLE_MAX = 150;
-export const PLAYLIST_DESCRIPTION_MAX = 5000;
+/** The message for a name or description over its cap (the API refuses it too, never cutting it), else null. */
+export function detailsTooLong(value: Pick<PlaylistDetailsValue, 'titleEn' | 'titleAr' | 'descriptionEn' | 'descriptionAr'>, lang: string): string | null {
+  const code = playlistTextTooLong({ titles: [value.titleEn, value.titleAr], descriptions: [value.descriptionEn, value.descriptionAr] });
+  return code && apiErrorMessage(code, 400, lang === 'ar' ? 'ar' : 'en');
+}
 
 interface Props {
   value: PlaylistDetailsValue;
@@ -199,7 +204,6 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
             id={`${idPrefix}-title-${language}`}
             type="text"
             value={language === 'en' ? value.titleEn : value.titleAr}
-            maxLength={PLAYLIST_TITLE_MAX}
             disabled={disabled}
             onChange={(e) => set(language === 'en' ? { titleEn: e.target.value } : { titleAr: e.target.value })}
             placeholder={namePlaceholder(language)}
@@ -229,7 +233,6 @@ export default function PlaylistDetailsFields({ value, onChange, idPrefix, compa
               id={`${idPrefix}-description-${language}`}
               value={language === 'en' ? value.descriptionEn : value.descriptionAr}
               rows={3}
-              maxLength={PLAYLIST_DESCRIPTION_MAX}
               disabled={disabled}
               onChange={(e) => set(language === 'en' ? { descriptionEn: e.target.value } : { descriptionAr: e.target.value })}
               placeholder={descriptionPlaceholder(language)}
