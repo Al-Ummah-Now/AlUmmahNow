@@ -9,6 +9,7 @@ import VideosPage from '../HomePageClient';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
 
 let mockLang: 'en' | 'ar' = 'en';
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
