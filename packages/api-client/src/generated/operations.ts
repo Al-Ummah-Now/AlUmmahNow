@@ -377,6 +377,7 @@ export const OPERATIONS = {
 	post_VideoBulkUpdate: { method: "POST", path: "/api/v1/videos/bulk-update" },
 	post_VideoCreate: { method: "POST", path: "/api/v1/videos" },
 	post_VideoDownloadCreate: { method: "POST", path: "/api/v1/videos/{id}/downloads" },
+	post_VideoPlaybackReport: { method: "POST", path: "/api/v1/videos/{id}/playback" },
 	post_VideoPremiereCreate: { method: "POST", path: "/api/v1/videos/{id}/premiere" },
 	post_VideoQoe: { method: "POST", path: "/api/v1/videos/{id}/qoe" },
 	post_VideoRestore: { method: "POST", path: "/api/v1/videos/{id}/restore" },
@@ -6993,6 +6994,7 @@ export interface Operations {
 		query: {
 			exclude: string;
 			reason?: string;
+			status?: number;
 		};
 		headers: never;
 		body: never;
@@ -11384,6 +11386,37 @@ export interface Operations {
 				bytes?: number;
 				rung: string;
 			};
+		};
+	};
+	/** POST /api/v1/videos/{id}/playback — Report a failed source, with its request and response, and get what to play next */
+	post_VideoPlaybackReport: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			exclude: string;
+			reason?: string;
+			status?: number | null;
+			capture?: {
+				at?: string;
+				request?: Record<string, unknown>;
+				response?: Record<string, unknown>;
+			};
+		};
+		response: {
+			id: string;
+			playUrl?: string;
+			thumbnailUrl?: string;
+			delivery: {
+				source: "bunny" | "r2";
+			};
+			sources: ({
+				provider: "bunny" | "r2";
+				src: string;
+				type: "application/x-mpegURL";
+			})[];
 		};
 	};
 	/** POST /api/v1/videos/{id}/premiere — Schedule a premiere */
