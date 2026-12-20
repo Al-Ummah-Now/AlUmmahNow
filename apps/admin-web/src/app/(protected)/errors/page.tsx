@@ -179,7 +179,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
                   <th scope="col" className={`${thClass} md:w-20 text-end`}>{t('errorsPage.colEvents')}</th>
                   <th scope="col" className={`${thClass} md:w-16 text-end`}>{t('errorsPage.colUsers')}</th>
                   <th scope="col" className={`${thClass} ${col.date}`}>{t('errorsPage.colSeen')}</th>
-                  <th scope="col" className={`${thClass} md:w-28`}>{t('errorsPage.colRelease')}</th>
+                  <th scope="col" className={`${thClass} md:w-36`}>{t('errorsPage.colRelease')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

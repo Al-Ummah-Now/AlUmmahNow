@@ -95,7 +95,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                 <tr {...stackTable.row}>
                   <th scope="col" className={`${thClass} md:w-[24%]`}>{t('moderation.colType')}</th>
                   <th scope="col" className={thClass}>{t('moderation.colReason')}</th>
-                  <th scope="col" className={`${thClass} ${col.status}`}>{t('moderation.colStatus')}</th>
+                  <th scope="col" className={`${thClass} ${col.short}`}>{t('moderation.colStatus')}</th>
                   <th scope="col" className={`${thClass} ${col.date}`}>{t('moderation.colDate')}</th>
                   <th scope="col" className={`${thClass} md:w-24`}>{t('moderation.colActions')}</th>
                 </tr>

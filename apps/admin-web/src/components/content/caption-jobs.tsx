@@ -174,7 +174,7 @@ function JobRow({ job, resetsAt, canManage, action, onCancelAsk }: { job: AdminC
       </td>
       <td {...stackTable.cell(t('captionJobs.colJob'))} className={`${tdClass} text-sm`}>
         {/* "Transcription · Arabic · workers-ai": the model id is in the tooltip and the copy */}
-        <CellValue value={jobLine.full} short={jobLine.short} className="block font-medium text-fg" testId="caption-job-kind" />
+        <CellValue value={jobLine.full} short={jobLine.short} className="aun-cell-wrap block font-medium text-fg" testId="caption-job-kind" />
         {job.kind === 'translate' && job.sourceLanguage && <span className="block text-xs text-fg-muted">{t('captionJobs.fromLanguage', { language: languageName(job.sourceLanguage, locale) })}</span>}
       </td>
       <td {...stackTable.cell(t('captionJobs.colStatus'))} className={`${tdClass} text-sm`}>

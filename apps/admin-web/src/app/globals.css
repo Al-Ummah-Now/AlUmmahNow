@@ -772,6 +772,12 @@ td > .aun-cell,
   unicode-bidi: isolate;
 }
 
+/* A short compound value ("Transcription · Arabic · workers-ai") takes a second line instead of an ellipsis */
+.aun-cell-wrap > .aun-cell-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* The copy button: on row hover and focus; always on a touch screen. 24px target (WCAG 2.5.8). */
 .aun-copy {
   position: absolute;

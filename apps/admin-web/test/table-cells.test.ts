@@ -10,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
-import { compoundValue, middleEllipsis, shortOf, shortUrl } from '../src/lib/list/cells';
+import { compoundValue, middleEllipsis, shortOf, shortUrl, valueDirection } from '../src/lib/list/cells';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 
@@ -33,6 +33,15 @@ describe('short forms', () => {
     assert.equal(shortOf('id', 'short_id'), 'short_id');
     assert.equal(shortUrl('https://cdn.example.com/videos/2026/12/master.m3u8'), 'cdn.example.com/…/master.m3u8');
     assert.equal(shortOf('text', 'A long title that the cell cuts with its own ellipsis'), 'A long title that the cell cuts with its own ellipsis');
+  });
+});
+
+describe('value direction', () => {
+  it('follows the first letter, so an ellipsis cuts the end of an Arabic value and not its beginning', () => {
+    assert.equal(valueDirection('عبد الرحمن الحسيني'), 'rtl');
+    assert.equal(valueDirection('٣ – «شرح» Part 2'), 'rtl');
+    assert.equal(valueDirection('Friday reminder – تذكير'), 'ltr');
+    assert.equal(valueDirection('2026-12-20'), 'ltr');
   });
 });
 

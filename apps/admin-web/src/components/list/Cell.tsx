@@ -20,7 +20,7 @@ import { useTimeZone } from '@/components/LocalTime';
 import { numberFormat } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatShortDate, formatUtc } from '@/i18n/translate';
-import { shortOf, type CellKind } from '@/lib/list/cells';
+import { shortOf, valueDirection, type CellKind } from '@/lib/list/cells';
 import { copyText, showCopiedToast } from '@/lib/list/copy';
 import { logger } from '@/lib/logger-client';
 
@@ -87,7 +87,7 @@ interface CellShellProps {
   copyTestId?: string;
   className?: string;
   textClassName?: string;
-  dir?: 'ltr' | 'rtl' | 'auto';
+  dir?: 'ltr' | 'rtl';
   children: React.ReactNode;
 }
 
@@ -163,7 +163,7 @@ export function CellValue({ value, kind = 'text', short, children, mono = false,
       copyTestId={copyTestId}
       className={className}
       textClassName={mono || kind === 'id' || kind === 'path' ? 'font-mono' : ''}
-      dir={technical ? 'ltr' : 'auto'}
+      dir={technical ? 'ltr' : valueDirection(full)}
     >
       {children ?? shown}
     </CellShell>

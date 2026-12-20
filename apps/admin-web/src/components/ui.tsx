@@ -30,7 +30,7 @@ const chipClasses: Record<ReportStatus, string> = {
  * link to the admin help (owner rule 2026-12-09: every tag has a tooltip).
  */
 export function StatusChip({ status, label, large = false, help }: { status: ReportStatus; label: string; large?: boolean; help?: HelpId }) {
-  const className = `${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium ${chipClasses[status] ?? chipClasses.dismissed}`;
+  const className = `${large ? 'px-3 py-1' : 'px-2 py-1 text-sm'} rounded font-medium whitespace-nowrap ${chipClasses[status] ?? chipClasses.dismissed}`;
   if (help) {
     return (
       <Tip help={help} className={className} data-testid="status-chip" data-status={status}>

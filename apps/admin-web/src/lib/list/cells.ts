@@ -52,6 +52,16 @@ export function compoundValue(locale: string, parts: ReadonlyArray<string | null
   return { short: joinMeta(locale, kept.length ? kept : present.slice(0, 1), '·'), full: joinMeta(locale, present, '·') };
 }
 
+/**
+ * The direction of a value by its first letter. `dir="auto"` does not look inside a <bdi> or a child with its
+ * own `dir` (a link around a name), so an Arabic value there counted as left to right and lost its beginning
+ * to the ellipsis instead of its end.
+ */
+export function valueDirection(value: string): 'ltr' | 'rtl' {
+  const letter = value.match(/\p{L}/u)?.[0];
+  return letter && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(letter) ? 'rtl' : 'ltr';
+}
+
 export type CellKind = 'text' | 'id' | 'url' | 'email' | 'path';
 
 /** The short form of one value of a kind (text and emails stay whole: the cell's end ellipsis cuts them when narrow). */
