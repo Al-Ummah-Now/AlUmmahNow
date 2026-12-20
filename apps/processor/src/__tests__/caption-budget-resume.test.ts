@@ -62,7 +62,7 @@ function setup() {
   resetLiveBudgetCache();
   const SEARCH_DB = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   SEARCH_DB.raw.exec(
-    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT)",
+    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT '', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0)",
   );
   SEARCH_DB.raw.exec(readFileSync(join(__dirname, '../../../api-videos/migrations/search/0176_caption_budget_resumes.sql'), 'utf8'));
   SEARCH_DB.raw.exec('CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)');
@@ -74,10 +74,10 @@ function setup() {
   const env = { SEARCH_DB, REPORTS_DB, REVIEW_MEDIA, MESSAGE_QUEUE };
   let minute = 0;
   /** A waiting job, asleep until the reset with its next message recorded (as job.ts / translate.ts do) */
-  const sleeping = async (id: string, row: { kind: 'transcribe' | 'translate'; origin: string | null; requestedBy?: string; waived?: 0 | 1 }) => {
+  const sleeping = async (id: string, row: { kind: 'transcribe' | 'translate'; origin: string | null; requestedBy?: string; waived?: 0 | 1; bulkOf?: string }) => {
     SEARCH_DB.raw
-      .prepare('INSERT INTO caption_jobs (id, video_id, status, created_at, requested_by, kind, waived, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, `v-${id}`, 'waiting_budget', new Date(Date.parse('2026-12-01T00:00:00Z') + minute++ * 60_000).toISOString(), row.requestedBy ?? 'usr_admin', row.kind, row.waived ?? 1, row.origin);
+      .prepare('INSERT INTO caption_jobs (id, video_id, status, created_at, requested_by, kind, waived, origin, bulk_run, subject_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, `v-${id}`, 'waiting_budget', new Date(Date.parse('2026-12-01T00:00:00Z') + minute++ * 60_000).toISOString(), row.requestedBy ?? 'usr_admin', row.kind, row.waived ?? 1, row.origin, row.bulkOf ? 1 : 0, row.bulkOf ?? '');
     return recordCaptionSleep(REVIEW_MEDIA, MessageType.CaptionJob, payload(id, { requestedBy: row.requestedBy ?? 'usr_admin' }), NOW);
   };
   return { env, sent, sleeping, SEARCH_DB, REPORTS_DB, REVIEW_MEDIA };
@@ -115,6 +115,25 @@ describe('waking caption jobs asleep until the budget reset', () => {
     s.sent.length = 0;
     expect(await resumeWaitingCaptionJobs(s.env, logger, NOW)).toMatchObject({ woken: 0, more: false });
     expect(s.sent).toHaveLength(0);
+  });
+
+  it('wakes single jobs, then bulk runs in turn between creators, then the rest; bulk runs use the share automatic and imported jobs cannot', async () => {
+    const seed = async () => {
+      const s = setup();
+      await s.sleeping('imp', IMPORT);
+      const run = (id: string, creator: string) => s.sleeping(id, { kind: 'transcribe', origin: 'person', requestedBy: 'usr_admin', waived: 0, bulkOf: creator });
+      for (let i = 0; i < 3; i++) await run(`a${i}`, 'usr_a');
+      for (let i = 0; i < 2; i++) await run(`b${i}`, 'usr_b');
+      await s.sleeping('single', { kind: 'translate', origin: 'person', requestedBy: 'usr_c', waived: 0 });
+      return s;
+    };
+    const s = await seed();
+    await resumeWaitingCaptionJobs(s.env, logger, NOW);
+    expect(s.sent.map((m) => m.message.payload.jobId)).toEqual(['single', 'a0', 'b0', 'a1', 'b1', 'a2', 'imp']);
+    const t = await seed();
+    expect(await reserveBudget(t.REPORTS_DB, CAP, captionBudgetCap(CAP, true), NOW, 'captions')).toBe(true);
+    expect(await resumeWaitingCaptionJobs(t.env, logger, NOW)).toMatchObject({ woken: 6, more: false });
+    expect(t.sent.map((m) => m.message.payload.jobId)).not.toContain('imp');
   });
 
   it('queues the next round while sleepers are left', async () => {

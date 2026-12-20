@@ -11,7 +11,7 @@
  *
  * Waking (MessageType.CaptionBudgetResume, sent by api-videos when the caption settings add budget, or
  * by the Errors page's Retry): the waiting jobs in priority order, a person's transcriptions, then a
- * person's translations, then automatic and imported jobs, at most CAPTION_RESUME_PAGE a round and only
+ * person's translations, then bulk runs in turn between creators, then automatic and imported jobs, at most CAPTION_RESUME_PAGE a round and only
  * while that job's budget (budget-order.ts captionBudgetCap) is not spent. Each is claimed by a
  * conditional write of its waiting file (etag), then its message is sent now. While sleepers are left
  * and the budget lasts, the next round follows in CAPTION_RESUME_ROUND_SECONDS; a job that still does
@@ -37,7 +37,7 @@ import {
   type ExecutionContextLike,
 } from '@al-ummah/shared-types';
 import { isBudgetSpent } from '../moderation/budget';
-import { captionBudgetCap, isBulkCaptionJob } from './budget-order';
+import { captionBudgetCap, captionQueueLevelSql, isReserveLimited } from './budget-order';
 import { liveBudget } from './budget-settings';
 
 /** Jobs woken per round at most: a budget for a few jobs never floods the queue with hundreds */
@@ -140,15 +140,15 @@ export interface CaptionResumeOutcome {
 export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pick<Logger, 'warn' | 'info'>, now = Date.now()): Promise<CaptionResumeOutcome> {
   if (!env.SEARCH_DB || !env.REVIEW_MEDIA || !env.MESSAGE_QUEUE) throw new Error('SEARCH_DB, REVIEW_MEDIA or MESSAGE_QUEUE not bound');
   const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: 0 }, now, logger);
-  const spent = async (bulk: boolean) => isBudgetSpent(env.REPORTS_DB, captionBudgetCap(budget.capNeurons, bulk), now, CAPTIONS_FEATURE, budget.period);
+  const spent = async (limited: boolean) => isBudgetSpent(env.REPORTS_DB, captionBudgetCap(budget.capNeurons, limited), now, CAPTIONS_FEATURE, budget.period);
   const count = await env.SEARCH_DB.prepare("SELECT COUNT(*) AS n FROM caption_jobs WHERE status = 'waiting_budget'").first<{ n: number }>();
   const total = Number(count?.n ?? 0);
   if (await spent(false)) return { woken: 0, waiting: total, more: false, stopped: 'budget_spent' };
-  const bulkOpen = !(await spent(true));
-  // A person's transcriptions, a person's translations, then automatic and imported jobs; oldest first
+  const limitedOpen = !(await spent(true));
+  // The queue's levels (budget-order.ts), transcriptions before translations in each, oldest first
   const rows = await env.SEARCH_DB.prepare(
     `SELECT j.id, ${captionJobOriginSql('j')} AS origin FROM caption_jobs j WHERE j.status = 'waiting_budget'
-     ORDER BY CASE ${captionJobOriginSql('j')} WHEN 'person' THEN 0 ELSE 1 END, CASE j.kind WHEN 'transcribe' THEN 0 ELSE 1 END, j.created_at, j.id
+     ORDER BY ${captionQueueLevelSql('j')}, CASE j.kind WHEN 'transcribe' THEN 0 ELSE 1 END, j.created_at, j.id
      LIMIT ?`,
   )
     .bind(CAPTION_RESUME_SCAN)
@@ -159,9 +159,9 @@ export async function resumeWaitingCaptionJobs(env: CaptionResumeEnv, logger: Pi
   let woken = 0;
   let sleepersLeft = false;
   for (const row of waiting) {
-    // Ordered by origin: once a bulk job meets a spent bulk share, every later one would too
-    if (isBulkCaptionJob(row.origin) && !bulkOpen) {
-      logger.info('[Captions] Woke caption jobs waiting for the budget; the bulk share is spent', { woken });
+    // The last level: once one of its jobs meets its spent share, every later one would too
+    if (isReserveLimited(row.origin) && !limitedOpen) {
+      logger.info('[Captions] Woke caption jobs waiting for the budget; the share of automatic and imported jobs is spent', { woken });
       return { woken, waiting: total, more: false, ...(woken ? {} : { stopped: 'budget_spent' as const }) };
     }
     const read = await readWaiting(env.REVIEW_MEDIA, row.id);

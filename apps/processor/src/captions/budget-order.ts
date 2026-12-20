@@ -1,13 +1,16 @@
 /**
- * A person's jobs first, then oldest first: who may spend the caption budget now.
+ * Three levels, then oldest first: who may spend the caption budget now (shared-types CaptionJobOrigin).
  *
- * People before bulk: a job someone started (origin `person`, shared-types CaptionJobOrigin) goes
- * before every automatic or imported one, and those may reserve only (1 - CAPTION_PERSON_RESERVE_SHARE)
- * of the period's cap (captionBudgetCap). A backlog of hundreds of imported translations used to take
- * the whole day's budget every day from the reset on, so a transcription a person started waited
- * behind it for days. Now
- * the person's job takes the first lane when the budget opens, and the reserved share keeps budget for
- * a person who asks later in the day. Nothing goes over the cap: the reserve is part of it.
+ * 1. A job a person started by itself.
+ * 2. Bulk runs a person started over several videos or a whole channel. They may use the whole cap,
+ *    but any waiting job of level 1 goes before them, and creators take turns: each creator's next job
+ *    comes before anyone's second, and the creator whose bulk job finished longest ago goes first. So
+ *    one creator's run over hundreds of videos never holds up another creator's.
+ * 3. Automatic and imported jobs. They may reserve only (1 - CAPTION_PERSON_RESERVE_SHARE) of the
+ *    period's cap (captionBudgetCap). A backlog of hundreds of imported translations used to take the
+ *    whole day's budget every day from the reset on, so a transcription a person started waited behind
+ *    it for days. The reserved share keeps budget for a person who asks later in the day. Nothing goes
+ *    over the cap: the reserve is part of it.
  *
  * Without an order, every waiting job wakes after the reset and takes one step, so the day's
  * budget is spread over hundreds of jobs and no video finishes (an import of 1,178 translations:
@@ -25,7 +28,7 @@
  * best effort: when it cannot be read the job spends, it never stalls.
  */
 import type { Logger } from '@al-ummah/logger';
-import { AUTO_CAPTIONS_REQUESTER, CAPTION_PERSON_RESERVE_SHARE, captionJobOriginSql, captionJobRankSql, type CaptionJobOrigin, type D1Database } from '@al-ummah/shared-types';
+import { AUTO_CAPTIONS_REQUESTER, CAPTION_JOB_ORIGINS, CAPTION_PERSON_RESERVE_SHARE, captionJobOriginSql, captionJobRankSql, type CaptionJobOrigin, type D1Database } from '@al-ummah/shared-types';
 import type { BudgetPeriod } from '../moderation/budget';
 
 /** Jobs that may spend at once, oldest videos first */
@@ -53,14 +56,26 @@ function periodRange(now: number, period: BudgetPeriod): [string, string] {
   return [day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)), day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))];
 }
 
-/** Bulk work (automatic captions, the importer's translations): everything but a person's job. */
-export const isBulkCaptionJob = (origin: CaptionJobOrigin) => origin !== 'person';
+/** Automatic captions and the importer's translations: the only jobs that stop below the share kept for people. */
+export const isReserveLimited = (origin: CaptionJobOrigin) => origin === 'auto' || origin === 'import';
 
-/** The cap a job may reserve up to: the whole cap for a person's job, less the person reserve for bulk ones. */
-export function captionBudgetCap(capNeurons: number, bulk: boolean): number;
-export function captionBudgetCap(capNeurons: number | null, bulk: boolean): number | null;
-export function captionBudgetCap(capNeurons: number | null, bulk: boolean): number | null {
-  return capNeurons === null || !bulk ? capNeurons : capNeurons * (1 - CAPTION_PERSON_RESERVE_SHARE);
+/**
+ * SQL ORDER BY terms of the queue's levels and, within bulk runs, of the creators' turns (see the file
+ * comment). `t` is the alias of caption_jobs in a query over the jobs in line. The creator is
+ * `subject_id`, the channel owner who pays, whoever pressed Start.
+ */
+export const captionQueueLevelSql = (t: string): string => {
+  const rank = captionJobRankSql(t);
+  return `${rank},
+       CASE WHEN ${t}.bulk_run = 1 THEN ROW_NUMBER() OVER (PARTITION BY ${t}.bulk_run, ${t}.subject_id ORDER BY ${t}.created_at, ${t}.id) ELSE 0 END,
+       CASE WHEN ${t}.bulk_run = 1 THEN COALESCE((SELECT MAX(d.finished_at) FROM caption_jobs d WHERE d.bulk_run = 1 AND d.subject_id = ${t}.subject_id AND d.status IN ('ready', 'failed')), '') ELSE '' END`;
+};
+
+/** The cap a job may reserve up to: the whole cap for a person's job (bulk runs too), less the share kept for people for the rest. */
+export function captionBudgetCap(capNeurons: number, limited: boolean): number;
+export function captionBudgetCap(capNeurons: number | null, limited: boolean): number | null;
+export function captionBudgetCap(capNeurons: number | null, limited: boolean): number | null {
+  return capNeurons === null || !limited ? capNeurons : capNeurons * (1 - CAPTION_PERSON_RESERVE_SHARE);
 }
 
 /** The origin a message carries; an older message without one: automatic by its requester, else a person. */
@@ -73,7 +88,7 @@ export interface CaptionBudgetTurn {
   /** Who started it, from its row (older rows are classified, captionJobOriginSql); the payload's when unreadable */
   origin: CaptionJobOrigin;
   /** Automatic or imported: reserves up to captionBudgetCap(cap, true) */
-  bulk: boolean;
+  limited: boolean;
 }
 
 /** Whether this job may spend the caption budget now, and under which cap (see the file comment). */
@@ -87,14 +102,14 @@ export async function captionBudgetTurn(
 ): Promise<CaptionBudgetTurn> {
   const jobId = job.jobId;
   let origin = payloadOrigin(job);
-  const result = (turn: boolean): CaptionBudgetTurn => ({ turn, origin, bulk: isBulkCaptionJob(origin) });
+  const result = (turn: boolean): CaptionBudgetTurn => ({ turn, origin, limited: isReserveLimited(origin) });
   if (!env.SEARCH_DB) return result(true);
   try {
     // The row's origin wins: older messages of imported translations carry none
     const own = await env.SEARCH_DB.prepare(`SELECT status, ${captionJobOriginSql('j')} AS origin FROM caption_jobs j WHERE j.id = ?`)
       .bind(jobId)
       .first<{ status: string; origin: string }>();
-    if (own?.origin === 'person' || own?.origin === 'auto' || own?.origin === 'import') origin = own.origin;
+    if (own && (CAPTION_JOB_ORIGINS as readonly string[]).includes(own.origin)) origin = own.origin as CaptionJobOrigin;
     if (capNeurons === null) return result(true);
     // Not (or no longer) a spending row: it spends as before (the progress report stops a cancelled job)
     if (!own || !(SPENDING as readonly string[]).includes(own.status)) return result(true);
@@ -106,11 +121,11 @@ export async function captionBudgetTurn(
       .bind(from, to, capNeurons * CAPTION_JOB_FAIR_SHARE)
       .all<{ feature: string }>();
     const yielded = new Set((spentShare.results ?? []).map((r) => r.feature.slice(JOB_FEATURE_PREFIX.length)));
-    // Queue order: a person's jobs first, then the video's first caption job (its translations come
+    // Queue order: the level (and the creator's turn in it), then the video's first caption job (its translations come
     // after its transcription), then the job's own age
     const ahead = await env.SEARCH_DB.prepare(
       `SELECT j.id FROM caption_jobs j WHERE j.status IN (${SPENDING.map(() => '?').join(', ')})
-       ORDER BY ${captionJobRankSql('j')}, (SELECT MIN(f.created_at) FROM caption_jobs f WHERE f.video_id = j.video_id), j.created_at, j.id
+       ORDER BY ${captionQueueLevelSql('j')}, (SELECT MIN(f.created_at) FROM caption_jobs f WHERE f.video_id = j.video_id), j.created_at, j.id
        LIMIT ?`,
     )
       .bind(...SPENDING, CAPTION_BUDGET_LANES + yielded.size)
