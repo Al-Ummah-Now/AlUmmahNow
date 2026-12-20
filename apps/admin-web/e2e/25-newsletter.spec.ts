@@ -43,6 +43,8 @@ test.describe('newsletter', () => {
   test('NEWSLETTER-02 write a draft in en + ar, save, reopen, delete; Send waits for both languages', async ({ page }) => {
     await page.goto('/newsletter');
     await expect(page.getByRole('heading', { level: 1, name: 'Newsletter' })).toBeVisible();
+    await page.getByTestId('newsletter-new').click();
+    await page.waitForURL(/\/newsletter\?issue=new$/);
     const editor = page.getByTestId('newsletter-editor');
     // Typing before hydration is lost when React takes over the controlled fields (#1459)
     await waitForHydration(editor.getByLabel('Subject (English)'));

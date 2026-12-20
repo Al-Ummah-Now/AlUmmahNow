@@ -1,5 +1,6 @@
 'use client';
 
+import { PageSave } from '@/components/common/PageSave';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -168,6 +169,13 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
     </span>
   );
 
+  const leaveButton = role !== 'owner' && me && (
+    <button type="button" onClick={() => setConfirm({ kind: 'leave', member: me })} disabled={busy === me.userId}
+      className={`${BUTTON} b-danger`} data-testid="team-leave">
+      {tr.leave}
+    </button>
+  );
+
   return (
     <div className="space-y-6" data-testid="channel-team">
       {message && (
@@ -184,47 +192,6 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
             <TabsTrigger value="activity" data-testid="team-tab-activity">{tr.tabActivity}</TabsTrigger>
           </TabsList>
           <TabsContent value="team" className="space-y-6">
-              {can(role, 'members.manage') && (
-                <form onSubmit={onInvite} className={CARD} data-testid="team-add-form" aria-describedby={message ? ids.status : undefined}>
-                  <h2 className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.inviteTitle}</h2>
-                  {/* Top-aligned, so both labels share one baseline (bottom alignment put "Role" 8px lower: the search
-                      field is taller than the select); the button drops by one label line to sit beside the fields */}
-                  <div className="grid gap-4 sm:grid-cols-[1fr_auto_auto] sm:items-start">
-                    <div>
-                      <label htmlFor={ids.handle} className="mb-1 block text-sm font-medium text-[var(--fanous-color-text-secondary)]">{tr.inviteLabel}</label>
-                      <Autocomplete
-                        inputId={ids.handle}
-                        value={handle}
-                        onValueChange={(next) => setHandle(next.replace(/\s/g, ''))}
-                        load={loadPeople}
-                        loadKey={channelId}
-                        minChars={2}
-                        onSelect={(option) => setHandle(`@${option.value as string}`)}
-                        hideNoMatches
-                        listLabel={tr.inviteLabel}
-                        testId="team-add-handle"
-                        optionTestId={() => 'team-add-suggestion'}
-                        inputProps={{ dir: 'ltr', placeholder: tr.invitePlaceholder, autoCapitalize: 'off', autoComplete: 'off', inputMode: 'email', maxLength: 254, disabled: busy === 'invite' }}
-                        inputClassName={FIELD}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={ids.role} className="mb-1 block text-sm font-medium text-[var(--fanous-color-text-secondary)]">{tr.roleLabel}</label>
-                      <ThemedSelectField id={ids.role} value={newRole} onChange={(e) => setNewRole(e.target.value as ChannelMemberRole)}
-                        disabled={busy === 'invite'} className={FIELD} data-testid="team-add-role">
-                        {grantable.map((r) => <option key={r} value={r}>{tr.roles[r]}</option>)}
-                      </ThemedSelectField>
-                    </div>
-                    <button type="submit" disabled={!handle.trim() || busy === 'invite'} aria-busy={busy === 'invite'}
-                      className={`${BUTTON} bg-brand text-on-brand hover:bg-brand-hover sm:mt-6`} data-testid="team-add-submit">
-                      {busy === 'invite' ? tr.inviting : tr.invite}
-                    </button>
-                  </div>
-                  <p className="mt-3 text-sm text-[var(--fanous-color-text-secondary)] dark:text-[var(--fanous-color-text-muted)]">{tr.roleHelp[newRole]}</p>
-                  {team && <p className="mt-1 text-xs text-[var(--fanous-color-text-muted)]">{tr.limit.replace('{count}', formatNumber(locale, team.maxMembers))}</p>}
-                </form>
-              )}
-
               <section className={CARD} aria-labelledby="team-list-title">
                 <h2 id="team-list-title" className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.team}</h2>
                 {!canView && me && (
@@ -313,12 +280,57 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
                   </ul>
                 </section>
               )}
+              {leaveButton}
+              {/* Inviting is this tab's one form: it ends the page (owner 2026-12-20) */}
+              {can(role, 'members.manage') && (
+                <form onSubmit={onInvite} className={CARD} data-testid="team-add-form" aria-describedby={message ? ids.status : undefined}>
+                  <h2 className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.inviteTitle}</h2>
+                  {/* Top-aligned, so both labels share one baseline (bottom alignment put "Role" 8px lower: the search
+                      field is taller than the select) */}
+                  <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-start">
+                    <div>
+                      <label htmlFor={ids.handle} className="mb-1 block text-sm font-medium text-[var(--fanous-color-text-secondary)]">{tr.inviteLabel}</label>
+                      <Autocomplete
+                        inputId={ids.handle}
+                        value={handle}
+                        onValueChange={(next) => setHandle(next.replace(/\s/g, ''))}
+                        load={loadPeople}
+                        loadKey={channelId}
+                        minChars={2}
+                        onSelect={(option) => setHandle(`@${option.value as string}`)}
+                        hideNoMatches
+                        listLabel={tr.inviteLabel}
+                        testId="team-add-handle"
+                        optionTestId={() => 'team-add-suggestion'}
+                        inputProps={{ dir: 'ltr', placeholder: tr.invitePlaceholder, autoCapitalize: 'off', autoComplete: 'off', inputMode: 'email', maxLength: 254, disabled: busy === 'invite' }}
+                        inputClassName={FIELD}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={ids.role} className="mb-1 block text-sm font-medium text-[var(--fanous-color-text-secondary)]">{tr.roleLabel}</label>
+                      <ThemedSelectField id={ids.role} value={newRole} onChange={(e) => setNewRole(e.target.value as ChannelMemberRole)}
+                        disabled={busy === 'invite'} className={FIELD} data-testid="team-add-role">
+                        {grantable.map((r) => <option key={r} value={r}>{tr.roles[r]}</option>)}
+                      </ThemedSelectField>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-sm text-[var(--fanous-color-text-secondary)] dark:text-[var(--fanous-color-text-muted)]">{tr.roleHelp[newRole]}</p>
+                  {team && <p className="mt-1 text-xs text-[var(--fanous-color-text-muted)]">{tr.limit.replace('{count}', formatNumber(locale, team.maxMembers))}</p>}
+                  <PageSave className="mt-4">
+                    <button type="submit" disabled={!handle.trim() || busy === 'invite'} aria-busy={busy === 'invite'}
+                      className={`${BUTTON} bg-brand text-on-brand hover:bg-brand-hover`} data-testid="team-add-submit">
+                      {busy === 'invite' ? tr.inviting : tr.invite}
+                    </button>
+                  </PageSave>
+                </form>
+              )}
           </TabsContent>
           <TabsContent value="activity">
             <TeamActivity channelId={channelId} />
           </TabsContent>
         </Tabs>
       ) : (
+        <>
           <section className={CARD} aria-labelledby="team-list-title">
             <h2 id="team-list-title" className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.team}</h2>
             {!canView && me && (
@@ -380,13 +392,8 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
               </>
             )}
           </section>
-      )}
-
-      {role !== 'owner' && me && (
-        <button type="button" onClick={() => setConfirm({ kind: 'leave', member: me })} disabled={busy === me.userId}
-          className={`${BUTTON} b-danger`} data-testid="team-leave">
-          {tr.leave}
-        </button>
+          {leaveButton}
+        </>
       )}
 
       <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>

@@ -11,7 +11,7 @@ import { UserName } from '@/components/audit/UserName';
 import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { FormDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 
@@ -34,7 +34,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
   const target = parseDenyTarget(kind, value);
   const invalid = touched && !target;
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent, close: () => void) {
     e.preventDefault();
     setTouched(true);
     if (!target) return;
@@ -42,6 +42,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
       setValue('');
       setReason('');
       setTouched(false);
+      close();
     }
   }
 
@@ -97,8 +98,10 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
         </div>
       )}
       {canManage && (
-        <HelpCard as="form" help="operations.agent-blocks" onSubmit={submit} noValidate className="mt-6 flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-form`} data-testid="agent-block-form">
-          <h3 id={`${ids}-form`} className="text-base font-semibold text-fg">{t('agents.blockTitle')}</h3>
+        <div className="mt-4">
+        <FormDialog label={t('agents.blockTitle')} title={t('agents.blockTitle')} testId="agent-block">
+        {(close) => (
+        <form onSubmit={(e) => void submit(e, close)} noValidate className="flex flex-col gap-3" aria-label={t('agents.blockTitle')} data-testid="agent-block-form">
           <fieldset className="flex flex-wrap gap-4">
             <legend className="sr-only">{t('agents.blockKind')}</legend>
             {(['client', 'domain'] as const).map((k) => (
@@ -108,7 +111,7 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
               </label>
             ))}
           </fieldset>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3">
             <label className="flex flex-col gap-1 text-sm text-fg-muted">
               <span className="text-fg font-medium">{t(kind === 'client' ? 'agents.clientId' : 'agents.domain')}</span>
               <input
@@ -137,12 +140,16 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
               <span className="text-xs">{t('agents.blockReasonHelp')}</span>
             </label>
           </div>
-          <div className="flex justify-end">
+          <PageSave className="!mt-2">
+            {error && <ErrorAlert testId="agent-block-error">{error}</ErrorAlert>}
             <button type="submit" disabled={busy !== null} className={dangerButtonClass} data-testid="agent-block-submit">
               {t('agents.block')}
             </button>
-          </div>
-        </HelpCard>
+          </PageSave>
+        </form>
+        )}
+        </FormDialog>
+        </div>
       )}
       <RelatedSettings settingId="operations-agents" />
     </HelpCard>

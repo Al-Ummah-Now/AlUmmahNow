@@ -4,6 +4,7 @@ import { logger } from '@/lib/logger-client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PostStatus, PostType, PostVisibility, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { StudioBackLink } from '@/components/studio/StudioBackLink';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -392,22 +393,7 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
             {editing ? t.studio.posts.editHeading : t.community.newPost}
           </h2>
         </div>
-        {/* Drafts are not supported by the API (posts are published or scheduled), so only Publish (or Schedule) is offered */}
-        <div className="flex flex-wrap gap-2">
-          {editing && isScheduled && (
-            <Button variant="outline" onClick={() => void handleSave(true)} disabled={loading} className="min-h-11" data-testid="edit-post-publish-now">
-              {t.community.publishNow}
-            </Button>
-          )}
-          <Button onClick={editing ? () => void handleSave() : handlePublish} disabled={loading} className="min-h-11" data-testid={editing ? 'post-save' : 'post-publish'}>
-            {loading && <Loader2 aria-hidden="true" className="me-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}
-            {editing ? t.studio.posts.save : schedule.later ? t.community.schedule : t.studio.postForm.publish}
-          </Button>
-        </div>
       </div>
-      {editing && error && (
-        <p role="alert" className="mb-4 text-sm text-[var(--fanous-color-error-text)]" data-testid="post-save-error">{error}</p>
-      )}
 
       <div>
         <div className="grid grid-cols-1 gap-6 md:gap-8 lg:grid-cols-3">
@@ -612,6 +598,21 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
           </div>}
         </div>
       </div>
+      {editing && error && (
+        <p role="alert" className="mb-4 text-sm text-[var(--fanous-color-error-text)]" data-testid="post-save-error">{error}</p>
+      )}
+      {/* Drafts are not supported by the API (posts are published or scheduled), so only Publish (or Schedule) is offered */}
+      <PageSave bar className="mt-6 justify-end">
+          {editing && isScheduled && (
+            <Button variant="outline" onClick={() => void handleSave(true)} disabled={loading} className="min-h-11" data-testid="edit-post-publish-now">
+              {t.community.publishNow}
+            </Button>
+          )}
+          <Button onClick={editing ? () => void handleSave() : handlePublish} disabled={loading} className="min-h-11" data-testid={editing ? 'post-save' : 'post-publish'}>
+            {loading && <Loader2 aria-hidden="true" className="me-2 h-4 w-4 animate-spin motion-reduce:animate-none" />}
+            {editing ? t.studio.posts.save : schedule.later ? t.community.schedule : t.studio.postForm.publish}
+          </Button>
+      </PageSave>
     </div>
   );
 }

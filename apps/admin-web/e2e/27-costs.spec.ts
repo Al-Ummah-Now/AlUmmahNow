@@ -159,10 +159,12 @@ test.describe('costs (super admin)', () => {
       if (carried.includes(resendKey) || carried.includes(bunnyKey)) sent.push(`${r.method()} ${r.url()}`);
     });
     await page.getByTestId('costs-connection-resend-input').fill(resendKey);
-    await page.getByTestId('costs-connection-resend-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-connection-resend-key-error')).toHaveText('Resend keys start with re_.');
+    // Save takes the cards in page order and stops at the first refused one: one malformed key at a time
+    await page.getByTestId('costs-connection-resend-input').fill('');
     await page.getByTestId('costs-connection-bunny-input').fill(bunnyKey);
-    await page.getByTestId('costs-connection-bunny-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-connection-bunny-key-error')).toContainText('20 to 400 characters');
     expect(sent, 'no malformed key left the browser').toEqual([]);
     const after = await dashboard();
@@ -176,7 +178,7 @@ test.describe('costs (super admin)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/costs/alerts');
     await expect(strip).not.toHaveAttribute('data-measuring', /.*/);
-    await expect(strip.locator('[data-testid^="costs-tab-"]')).toHaveText(['Overview', 'Cloudflare', 'Trend and drivers', 'Fixed costs', 'Alerts', 'Connections']);
+    await expect(strip.locator('[data-testid^="costs-tab-"]')).toHaveText(['Overview', 'Cloudflare', 'Trend and drivers', 'Fixed costs', 'Alerts', 'Connections', 'Rates']);
     await expect(page.getByTestId('costs-tab-alerts')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('costs-my-alerts')).toBeVisible();
     await expect(page.getByTestId('costs-thresholds')).toBeVisible();
@@ -185,10 +187,8 @@ test.describe('costs (super admin)', () => {
     await page.getByTestId('costs-tab-connections').click();
     await page.waitForURL(/\/costs\/connections$/);
     await expect(page.getByTestId('costs-connections')).toBeVisible();
-    // Keys first, then the rates every estimate uses
-    const keys = await page.getByTestId('costs-connections').boundingBox();
-    const rates = await page.getByTestId('costs-rates').boundingBox();
-    expect(rates!.y).toBeGreaterThan(keys!.y + keys!.height - 1);
+    // The rates every estimate uses have their own tab and Save (owner, 2026-12-20)
+    await expect(page.getByTestId('costs-rates')).toHaveCount(0);
     await expect(page.getByTestId('costs-thresholds')).toHaveCount(0);
     await expect(page.getByTestId('costs-my-alerts')).toHaveCount(0);
 
@@ -205,16 +205,22 @@ test.describe('costs (super admin)', () => {
     await expect(page.getByTestId('costs-tab-connections')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByTestId('costs-connections')).toBeVisible();
     await page.goto('/costs/settings#rates');
-    await page.waitForURL(/\/costs\/connections#rates$/);
+    await page.waitForURL(/\/costs\/rates#rates$/);
     await expect(page.getByTestId('costs-rates')).toBeVisible();
     await page.goto('/costs/settings?focus=connection-cloudflare#connection-cloudflare');
     await page.waitForURL(/\/costs\/connections\?focus=connection-cloudflare#connection-cloudflare$/);
     await expect(page.getByTestId('costs-connection-cloudflare')).toBeVisible();
+    // The rates were on Connections until 2026-12-20
+    await page.goto('/costs/connections#rates');
+    await page.waitForURL(/\/costs\/rates\?focus=rates#rates$/);
+    await page.goto('/costs/connections?focus=rates');
+    await page.waitForURL(/\/costs\/rates\?focus=rates$/);
+    await expect(page.getByTestId('costs-rates')).toBeVisible();
     // The old one-page anchors too
     await page.goto('/costs#thresholds');
     await page.waitForURL(/\/costs\/alerts#thresholds$/);
     await page.goto('/costs#rates');
-    await page.waitForURL(/\/costs\/connections#rates$/);
+    await page.waitForURL(/\/costs\/rates#rates$/);
   });
 
   test('COSTS-04 opt into the weekly digest and back out, kept after a reload', async ({ page }) => {
@@ -223,11 +229,11 @@ test.describe('costs (super admin)', () => {
     const digest = page.getByTestId('costs-kind-digest');
     if (await digest.isChecked()) {
       await digest.uncheck();
-      await page.getByTestId('costs-alerts-save').click();
+      await page.getByTestId('page-save').click();
       await expect(page.getByTestId('costs-alerts-feedback-ok')).toBeVisible();
     }
     await digest.check();
-    await page.getByTestId('costs-alerts-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-alerts-feedback-ok')).toHaveText('Your alert emails are saved.');
     await expect(page.getByTestId('costs-alerts-email')).toBeVisible();
     await page.reload();
@@ -235,7 +241,7 @@ test.describe('costs (super admin)', () => {
     expect((await dashboard()).result!.me.kinds).toContain('digest');
 
     await page.getByTestId('costs-kind-digest').uncheck();
-    await page.getByTestId('costs-alerts-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-alerts-feedback-ok')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('costs-kind-digest')).not.toBeChecked();
@@ -252,12 +258,12 @@ test.describe('costs (super admin)', () => {
     await expect(budget).toHaveValue(beforeInput);
 
     await budget.fill('0');
-    await page.getByTestId('costs-thresholds-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-threshold-budgetUsd-error')).toHaveText('Enter a number from 50 to 5,000.');
     expect((await dashboard()).result!.settings.budgetUsd).toBe(before);
 
     await budget.fill(String(changed));
-    await page.getByTestId('costs-thresholds-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-thresholds-feedback-ok')).toHaveText('Alert settings saved.');
     await page.reload();
     await expect(page.getByTestId('costs-threshold-budgetUsd')).toHaveValue(String(changed));
@@ -270,7 +276,7 @@ test.describe('costs (super admin)', () => {
     expect((await dashboard()).result!.settings.budgetUsd).toBe(changed);
 
     await page.getByTestId('costs-threshold-budgetUsd').fill(beforeInput);
-    await page.getByTestId('costs-thresholds-save').click();
+    await page.getByTestId('page-save').click();
     await expect(page.getByTestId('costs-thresholds-feedback-ok')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('costs-threshold-budgetUsd')).toHaveValue(beforeInput);
@@ -396,14 +402,17 @@ test.describe('costs (super admin)', () => {
     await expectDirection(page, 'ar');
     await expect(page.getByRole('heading', { level: 1, name: 'التكاليف' })).toBeVisible();
     // Every tab fits the phone and reads right to left
-    for (const tab of ['', '/cloudflare', '/trend', '/fixed', '/databases', '/alerts', '/connections']) {
+    for (const tab of ['', '/cloudflare', '/trend', '/fixed', '/databases', '/alerts', '/connections', '/rates']) {
       if (tab) await page.goto(`/costs${tab}`);
       await expectDirection(page, 'ar');
       expect(await horizontalOverflow(page), `/costs${tab} (ar)`).toBeLessThanOrEqual(0);
     }
+    await page.goto('/costs/connections');
     await expect(page.getByTestId('costs-connections').getByRole('heading', { level: 2 })).toHaveText('الاتصالات');
-    await expect(page.getByTestId('costs-rates')).toBeVisible();
     await expectNoAxeViolations(page, '/costs/connections (ar)');
+    await page.goto('/costs/rates');
+    await expect(page.getByTestId('costs-rates')).toBeVisible();
+    await expectNoAxeViolations(page, '/costs/rates (ar)');
     await page.goto('/costs/alerts');
     await expect(page.getByTestId('costs-tab-alerts')).toHaveText('التنبيهات');
     await expect(page.getByTestId('costs-thresholds')).toBeVisible();

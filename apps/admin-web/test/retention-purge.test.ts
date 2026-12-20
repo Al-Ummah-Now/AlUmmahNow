@@ -30,7 +30,7 @@ import ar from '../src/i18n/messages/ar';
 
 const SOURCE = readFileSync(new URL('../src/app/(protected)/platform-settings/RetentionPurges.tsx', import.meta.url), 'utf8');
 const SETTING = readFileSync(new URL('../src/app/(protected)/platform-settings/RetentionSetting.tsx', import.meta.url), 'utf8');
-const PAGE = readFileSync(new URL('../src/app/(protected)/platform-settings/page.tsx', import.meta.url), 'utf8');
+const PAGE = readFileSync(new URL('../src/app/(protected)/platform-settings/retention/page.tsx', import.meta.url), 'utf8');
 
 function run(over: Partial<RetentionPurgeRun> = {}): RetentionPurgeRun {
   return {
@@ -137,7 +137,7 @@ describe('purge now: the card', () => {
   it('sits in the Retention card and is loaded with it', () => {
     assert.match(SETTING, /\{purges && <RetentionPurges \{\.\.\.purges\} \/>\}/);
     assert.match(PAGE, /readRetentionPurges\(\)/);
-    assert.match(PAGE, /purges=\{\{ initial: purges, canRun: isSuperAdmin\(session\?\.user\.role\), read: readRetentionPurges, start: startRetentionPurge \}\}/);
+    assert.match(PAGE, /purges=\{\{ initial: purges\?\.ok \? purges\.data : null, canRun: isSuperAdmin\(session\?\.user\.role\), read: readRetentionPurges, start: startRetentionPurge \}\}/);
   });
 });
 
@@ -229,7 +229,7 @@ describe('purge now: second review fixes', () => {
 describe('purge now: jobs list', () => {
   it('names the videos job and opens Platform settings › Retention', () => {
     assert.equal(JOB_KIND_LABEL['retention.purge-deleted'], 'adminJobs.kinds.retentionPurgeDeleted');
-    assert.match(jobTargetHref({ kind: 'retention.purge-deleted', targetKind: 'video', targetId: 'retention-purge' }), /^\/platform-settings\?focus=[^#]+#/);
+    assert.match(jobTargetHref({ kind: 'retention.purge-deleted', targetKind: 'video', targetId: 'retention-purge' }), /^\/platform-settings\/retention\?focus=[^#]+#/);
   });
 });
 

@@ -1,18 +1,18 @@
 'use client';
 
-import { useEffect, useId, useState, type ComponentProps } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import { localizeDigits, parseDigits, type RetentionSettings, type RetentionView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatNumber } from '@/i18n/translate';
 import { ConfirmDialog } from '@/components/content/actions';
-import { ErrorAlert, cardClass, fieldClass, fieldInvalidClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, fieldInvalidClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { SettingLabel } from '@/components/help/HelpTip';
 import { RetentionPurges } from './RetentionPurges';
@@ -49,8 +49,8 @@ export function RetentionSetting({
   const router = useRouter();
   const ids = useId();
   const canEdit = view.canEdit === true;
-  const [restoreText, setRestoreText] = useState(localizeDigits(locale, view.softDeleteDays));
-  const [errorText, setErrorText] = useState(localizeDigits(locale, view.errorDays));
+  const [restoreText, setRestoreText] = useDraft('retention', 'restore', localizeDigits(locale, view.softDeleteDays));
+  const [errorText, setErrorText] = useDraft('retention', 'errors', localizeDigits(locale, view.errorDays));
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,12 @@ export function RetentionSetting({
   const [statusCopyRetry, setStatusCopyRetry] = useState<RetentionSettings | null>(null);
 
   // A saved value (router.refresh) or a language switch: the fields show it in the page's digits
+  // (not on the first run: the tab may have opened with edits kept from before)
+  const shown = useRef(`${view.softDeleteDays},${view.errorDays}`);
   useEffect(() => {
+    const now = `${view.softDeleteDays},${view.errorDays}`;
+    if (shown.current === now) return;
+    shown.current = now;
     setRestoreText(localizeDigits(locale, view.softDeleteDays));
     setErrorText(localizeDigits(locale, view.errorDays));
   }, [view.softDeleteDays, view.errorDays]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,28 +93,23 @@ export function RetentionSetting({
     setNotice(null);
   };
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEdit) return;
+  /** null: shortening asks first, and saves from its dialog */
+  async function submit(): Promise<boolean | null> {
     setAttempted(true);
     if (!check.ok) {
       setError(rangeError);
       // The first wrong field gets the focus, its error read with it
       document.getElementById(`${ids}-${check.field === 'softDeleteDays' ? 'restore' : 'errors'}`)?.focus();
-      return;
-    }
-    if (unchanged) {
-      if (statusCopyRetry) void save(statusCopyRetry);
-      return;
+      return false;
     }
     if (shortening.length) {
       setConfirming(shortening);
-      return;
+      return null;
     }
-    void save(check.value);
+    return save(check.value);
   }
 
-  async function save(value: { softDeleteDays: number; errorDays: number }) {
+  async function save(value: { softDeleteDays: number; errorDays: number }): Promise<boolean> {
     setBusy(true);
     clear();
     try {
@@ -119,16 +119,18 @@ export function RetentionSetting({
         setError(
           result.status === 401 ? t('errors.notAuthenticated') : result.status === 503 ? t('platformSettings.retentionUnavailable') : t('platformSettings.retentionSaveFailed'),
         );
-        return;
+        return false;
       }
       setAttempted(false);
       const statusMirrored = (result.data as { statusMirrored?: boolean } | undefined)?.statusMirrored;
       setStatusCopyRetry(statusMirrored === false ? { softDeleteDays: value.softDeleteDays, errorDays: value.errorDays } : null);
       setNotice(statusMirrored === false ? t('platformSettings.retentionStatusCopyFailed') : t('platformSettings.retentionSaved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Retention save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('platformSettings.retentionSaveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -167,7 +169,7 @@ export function RetentionSetting({
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('platformSettings.retentionSubtitle')}</p>
 
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <SettingsForm id="retention" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={submit}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-restore`} helpId="platform.retention.restoreDays">
@@ -248,11 +250,7 @@ export function RetentionSetting({
             : t('platformSettings.neverChanged')}
         </p>
 
-        {canEdit ? (
-          <button type="submit" className={primaryButtonClass} disabled={busy || unchanged} data-testid="retention-save">
-            {busy ? t('platformSettings.saving') : t('platformSettings.save')}
-          </button>
-        ) : (
+        {!canEdit && (
           <p className="text-sm text-fg-muted" data-testid="retention-read-only">
             {t('platformSettings.retentionReadOnly')}
           </p>
@@ -272,7 +270,7 @@ export function RetentionSetting({
             {t('platformSettings.retentionStatusCopyRetry')}
           </button>
         )}
-      </form>
+      </SettingsForm>
 
       <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>
       {history.length === 0 ? (

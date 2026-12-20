@@ -709,3 +709,15 @@ html.dark .help-pic-light,
 html:not(.dark) .help-pic-dark {
   display: none;
 }
+
+/*
+ * A form card that fills an editor dialog (FormDialog.tsx) has no border of its own, so its "!" would sit on the
+ * first field: it goes in the dialog's title row, beside the close button.
+ */
+.aun-editor-dialog > .aun-help-card:not(.border) { position: static; }
+.aun-editor-dialog > .aun-help-card:not(.border) > .aun-card-help { inset-block-start: 23px; inset-inline-end: 64px; }
+.aun-editor-dialog > .aun-help-card:not(.border) > .aun-card-help + * { padding-inline-end: 0; }
+.aun-editor-dialog:has(> .aun-help-card:not(.border)) > .aun-editor-dialog-head > h2 { padding-inline-end: 34px; }
+@media (min-width: 640px) {
+  .aun-editor-dialog > .aun-help-card:not(.border) > .aun-card-help { inset-block-start: 27px; inset-inline-end: 68px; }
+}

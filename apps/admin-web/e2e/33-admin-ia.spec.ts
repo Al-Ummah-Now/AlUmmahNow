@@ -44,7 +44,7 @@ const MOVED: [from: string, to: string][] = [
   ['/costs/settings?focus=thresholds', '/costs/alerts?focus=thresholds'],
   ['/costs/settings?focus=connections', '/costs/connections?focus=connections'],
   ['/costs/settings?focus=connection-cloudflare_old', '/costs/connections?focus=connection-cloudflare_old'],
-  ['/costs/settings?focus=rates', '/costs/connections?focus=rates'],
+  ['/costs/settings?focus=rates', '/costs/rates?focus=rates'],
 ];
 
 async function hop(request: APIRequestContext, from: string) {

@@ -6,6 +6,7 @@
 import './support/next-navigation-stub';
 import Module from 'node:module';
 import { readFileSync } from 'node:fs';
+import { dialogMethods } from './support/dom';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -98,6 +99,7 @@ describe('bilingual admin forms in a DOM', () => {
       Object.defineProperty(g, k, { value: (dom.window as unknown as Record<string, unknown>)[k], configurable: true, writable: true });
     }
     g.IS_REACT_ACT_ENVIRONMENT = true;
+    dialogMethods(dom);
   });
 
   after(() => dom.window.close());
@@ -162,6 +164,7 @@ describe('bilingual admin forms in a DOM', () => {
       }),
     );
 
+    await click(m.q('channel-edit-open'));
     const nameEn = m.q('channel-edit-name') as HTMLInputElement;
     const nameAr = m.q('channel-edit-name-ar') as HTMLInputElement;
     const descEn = m.q('channel-edit-description') as HTMLTextAreaElement;
@@ -181,7 +184,7 @@ describe('bilingual admin forms in a DOM', () => {
       assert.deepEqual([...m.container.querySelectorAll(`label[for="${file.id}"]`)].map((l) => l.textContent), [kind === 'avatar' ? 'Avatar' : 'Cover', 'Choose an image']);
     }
 
-    const form = m.container.querySelector('[data-testid="channel-edit"] form');
+    const form = m.container.querySelector('[data-testid="channel-edit-dialog"] form');
 
     // Blank Arabic name → blocked client-side
     await type(nameEn, 'New Name');
@@ -291,6 +294,7 @@ describe('bilingual admin forms in a DOM', () => {
     };
     const m = await mount(await videoActions(video));
     try {
+      await click(m.q('video-edit-open'));
       const save = m.q('video-edit-save') as HTMLButtonElement;
       const form = save.form;
       await type(m.q('video-edit-title'), 'Edited');
@@ -311,9 +315,12 @@ describe('bilingual admin forms in a DOM', () => {
       assert.deepEqual(recorded.updateVideo, [['encoding', { titleLocalized: { en: 'Edited', ar: 'عنوان' } }]]);
 
       await m.render(await videoActions({ ...refreshed, title: 'Edited', titleLocalized: { en: 'Edited', ar: 'عنوان' } }));
+      // Saved: the dialog closed; it opens again with what is stored now
+      assert.equal(m.q('video-edit-dialog'), null);
+      await click(m.q('video-edit-open'));
       assert.equal((m.q('video-edit-description-ar') as HTMLTextAreaElement).value, 'نبذة');
       assert.equal((m.q('video-edit-title') as HTMLInputElement).value, 'Edited');
-      assert.equal(save.disabled, true);
+      assert.equal((m.q('video-edit-save') as HTMLButtonElement).disabled, true);
     } finally {
       await m.unmount();
     }
@@ -323,6 +330,7 @@ describe('bilingual admin forms in a DOM', () => {
     recorded.updateVideo.length = 0;
     const m = await mount(await videoActions({ title: 'دروس' }));
     try {
+      await click(m.q('video-edit-open'));
       await type(m.q('video-edit-title-ar'), 'دروس جديدة');
       const save = m.q('video-edit-save') as HTMLButtonElement;
       await m.render(await videoActions({ title: 'دروس جديدة' }));
@@ -342,6 +350,7 @@ describe('bilingual admin forms in a DOM', () => {
     const base = { id: 'vis1', title: 'Original', description: 'Old desc', isPublic: false };
     const m = await mount(await videoActions(base));
     try {
+      await click(m.q('video-edit-open'));
       await type(m.q('video-edit-title'), 'Original ');
       const save = m.q('video-edit-save') as HTMLButtonElement;
       assert.equal(save.disabled, true, 'trailing space alone does not enable Save');
@@ -368,6 +377,7 @@ describe('bilingual admin forms in a DOM', () => {
     const open = async (text: Record<string, unknown>, locale: 'en' | 'ar' = 'en') => {
       E.log.length = 0;
       const m = await mount(await E.element(text), locale);
+      await click(m.q(`${E.form}-open`));
       const input = (id: string) => m.q(id) as HTMLInputElement;
       return {
         ...m,
@@ -375,7 +385,7 @@ describe('bilingual admin forms in a DOM', () => {
         ar: () => input(`${E.main}-ar`),
         descEn: () => input(E.description),
         descAr: () => input(`${E.description}-ar`),
-        save: () => submitForm(m.container.querySelector(`[data-testid="${E.form}"] form`)),
+        save: () => submitForm(m.container.querySelector(`[data-testid="${E.form}-dialog"] form`)),
         sent: () => E.log.map(([, body]) => body),
       };
     };
@@ -403,6 +413,7 @@ describe('bilingual admin forms in a DOM', () => {
       await m.save();
       assert.deepEqual(m.sent(), [{ [E.keys.plain]: 'دروس جديدة' }]);
       await m.render(await E.element({ [E.keys.plain]: 'دروس جديدة', description: 'نبذة' }));
+      await click(m.q(`${E.form}-open`));
       assert.equal(m.ar().value, 'دروس جديدة');
       await type(m.en(), 'New lessons');
       await m.save();

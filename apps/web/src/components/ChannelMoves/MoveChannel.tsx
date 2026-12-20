@@ -6,6 +6,7 @@
  * back as another account is told it isn't their channel, and nothing has changed. An open offer shows
  * with Withdraw instead of the form.
  */
+import { PageSave } from '@/components/common/PageSave';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { formatDate, formatNumber, stripBidiControls } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
@@ -296,9 +297,9 @@ function MoveForm({ channelId, handle, locale, onSent, onNotYours }: { channelId
         {error?.signIn && <a href={loginRoutePath(movePath(locale, channelId), locale, 'login')} className={PRIMARY} data-testid="move-reauth">{m.signIn.button}</a>}
       </Message>
 
-      <div className="flex justify-end">
+      <PageSave className="justify-end">
         <button type="submit" disabled={!receiver || !matches || busy} aria-busy={busy} className={PRIMARY} data-testid="move-send">{busy ? f.sending : f.send}</button>
-      </div>
+      </PageSave>
     </form>
   );
 }

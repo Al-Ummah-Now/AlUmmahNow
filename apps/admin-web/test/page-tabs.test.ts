@@ -29,8 +29,8 @@ const app = (path: string) => new URL(`../src/app/(protected)${path}`, import.me
 const read = (path: string) => readFileSync(app(path), 'utf8');
 
 describe('the tab registry', () => {
-  it('splits Media pipeline, Analytics, Operations, Costs, Newsletter, Users and Captions & translation; each area keeps one sidebar entry', () => {
-    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/captions-settings', '/costs', '/media', '/newsletter', '/operations', '/users']);
+  it('splits every area with more than one page, or more than one Save, into tabs; each area keeps one sidebar entry', () => {
+    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/captions-settings', '/costs', '/discovery', '/live-streaming', '/media', '/newsletter', '/operations', '/platform-settings', '/social', '/status', '/users']);
     for (const [area, pages] of Object.entries(SUB_PAGES)) {
       assert.equal(NAV_ITEMS.filter((i) => i.href === area).length, 1, `${area} is one sidebar entry`);
       assert.equal(pages[0].href, area, `${area}: the first tab is the area's own page`);
@@ -59,7 +59,7 @@ describe('the tab registry', () => {
         assert.doesNotMatch(ta(p.label), /فيديو/);
       }
     }
-    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter', 'users'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
+    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter', 'users', 'platform', 'discovery', 'live', 'social', 'status'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
     assert.doesNotMatch(JSON.stringify(ar.subPages), /فيديو/);
   });
 
@@ -72,17 +72,17 @@ describe('the tab registry', () => {
     assert.deepEqual(visibleSubPages('/nowhere', admin), []);
   });
 
-  it('Costs: Alerts for every admin who reads costs; Connections (keys and rates, ops:manage) for super admins only', () => {
+  it('Costs: Alerts for every admin who reads costs; Connections and Rates (ops:manage) for super admins only', () => {
     assert.deepEqual(visibleSubPages('/costs', admin).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts']);
-    assert.deepEqual(visibleSubPages('/costs', { ...admin, superAdmin: true }).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections']);
+    assert.deepEqual(visibleSubPages('/costs', { ...admin, superAdmin: true }).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections', 'rates']);
     assert.deepEqual(visibleSubPages('/costs', navAccessFor('admin')).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts']);
-    assert.deepEqual(visibleSubPages('/costs', navAccessFor('super_admin')).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections']);
+    assert.deepEqual(visibleSubPages('/costs', navAccessFor('super_admin')).map((p) => p.id), ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections', 'rates']);
     // The page checks the same tab, so an admin's link to Connections lands on their first Costs tab, not a hollow page
     assert.match(read('/costs/connections/page.tsx'), /requireTab\('\/costs', 'connections'\)/);
     assert.match(read('/costs/connections/page.tsx'), /d\?\.canManage &&/);
-    // Keys first, then the rates
-    const page = read('/costs/connections/page.tsx');
-    assert.ok(page.indexOf('<CostConnections') < page.indexOf('<CostRatesForm'), 'connections before rates');
+    // One Save per page (owner 2026-12-20): the rates have their own tab
+    assert.doesNotMatch(read('/costs/connections/page.tsx'), /<CostRatesForm/);
+    assert.match(read('/costs/rates/page.tsx'), /requireTab\('\/costs', 'rates'\)/);
     assert.ok(!existsSync(new URL('../src/app/(protected)/costs/settings', import.meta.url)), 'no /costs/settings page: middleware moves it');
   });
 
@@ -156,10 +156,10 @@ describe('old links', () => {
     for (const [id, file] of [['connections', 'CostConnections'], ['thresholds', 'CostAlertForms'], ['rates', 'CostRatesForm']]) assert.match(read(`/costs/${file}.tsx`), new RegExp(`id="${id}"`));
   });
 
-  it('the old "Alerts and connections" tab: on Alerts, a hash of a section now on Connections opens Connections', () => {
+  it('the old "Alerts and connections" tab: on Alerts, a hash of a section now on Connections or Rates opens that tab', () => {
     // middleware.ts sends /costs/settings to /costs/alerts and the browser keeps the hash
     assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#connections'), '/costs/connections#connections');
-    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#rates'), '/costs/connections#rates');
+    assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#rates'), '/costs/rates#rates');
     assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#connection-cloudflare_old'), '/costs/connections#connection-cloudflare_old');
     // #thresholds and #my-alerts are on Alerts itself: no hop
     assert.equal(costsHashTarget(ALERTS_HASH_TABS, '#thresholds'), null);

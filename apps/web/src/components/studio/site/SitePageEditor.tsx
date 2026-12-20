@@ -20,6 +20,7 @@ import {
   type SitePageUpdate,
   formatDateTime,
 } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -322,24 +323,23 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         )}
       </section>
 
-      <div className="bg-background sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border py-3">
-        <Button type="button" onClick={() => save()} disabled={!dirty || !!problem || busy !== null} data-testid="studio-site-page-save">
-          {busy === 'save' ? p.saving : p.save}
-        </Button>
+      {previewUrl && (
+        <iframe title={p.preview} src={previewUrl} className="h-[70vh] w-full rounded-md border border-border" sandbox="allow-scripts allow-same-origin allow-popups" />
+      )}
+      {dialog}
+      <PageSave bar>
+        <p role="status" aria-live="polite" className={`me-auto text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
+          {problem ? (p.errors as Record<string, string>)[problem] : status?.text}
+        </p>
         <Button type="button" variant="outline" disabled={!!problem || busy !== null} onClick={() => save({ status: page.status === 'published' ? 'draft' : 'published' })} data-testid="studio-site-page-publish">
           {page.status === 'published' ? p.unpublish : p.publish}
         </Button>
         <Button type="button" variant="outline" disabled={busy !== null} onClick={preview}>{p.preview}</Button>
         <Button type="button" variant="ghost" disabled={busy !== null} onClick={remove} data-testid="studio-site-page-delete">{p.delete}</Button>
-        <p role="status" aria-live="polite" className={`text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-page-message">
-          {problem ? (p.errors as Record<string, string>)[problem] : status?.text}
-        </p>
-      </div>
-
-      {previewUrl && (
-        <iframe title={p.preview} src={previewUrl} className="h-[70vh] w-full rounded-md border border-border" sandbox="allow-scripts allow-same-origin allow-popups" />
-      )}
-      {dialog}
+        <Button type="button" onClick={() => save()} disabled={!dirty || !!problem || busy !== null} data-testid="studio-site-page-save">
+          {busy === 'save' ? p.saving : p.save}
+        </Button>
+      </PageSave>
     </div>
   );
 }

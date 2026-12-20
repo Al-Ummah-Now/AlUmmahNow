@@ -6,7 +6,7 @@ import type { DiscoveryAdminState, PinLiveStatus } from '@al-ummah/shared-types'
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, formatNumber, type MessageKey } from '@/i18n/translate';
 import Link from '@/components/AppLink';
-import { settingAnchorId } from '@/components/settings';
+import { EditorDialog, settingHref } from '@/components/settings';
 import { cardClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -127,7 +127,6 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
   const done = (saved: unknown) => { setEditing(null); if (saved) { onNotice(t('discovery.unified.saved')); refresh(); } };
   return <HelpCard help="discovery.pins" data-help="discovery.pins" className={`relative space-y-4 text-start ${cardClass}`} aria-labelledby="unified-pins-title">
     <h2 id="unified-pins-title" className="text-xl font-semibold">{t('discovery.unified.title')}</h2>
-    {initial.canManage && <PinForm categories={initial.categories} onPinned={(_, where) => { onNotice(t('discovery.unified.added', { place: where })); refresh(); }} onError={onError} />}
     {!initial.featured && <p role="alert">{t('discovery.loadError')}</p>}
     {initial.featured && rows.length === 0 && <p>{t('discovery.unified.empty')}</p>}
     <ul className="space-y-2">{rows.map(row => {
@@ -145,18 +144,22 @@ export function UnifiedPins({ initial, onError, onNotice }: { initial: Discovery
         {row.pin.note && <p>{row.pin.note}</p>}
         {opponents.beats.length > 0 && <p>{t('discovery.unified.wins', { names: opponents.beats.map(id => names.get(id) ?? t('discovery.pins.missing')).join(locale === 'ar' ? '، ' : ', ') })}</p>}
         {opponents.beatenBy.map(b => <p key={b.pinId}>{t('discovery.unified.beatenBy', { name: names.get(b.pinId) ?? t('discovery.pins.missing'), why: t(`discovery.unified.why.${b.why}`) })}</p>)}
-        {initial.canManage && (editing === row.id ? (
-          row.source === 'featured' ? <EditFeaturedPin pin={row.pin} onDone={done} onError={onError} /> : <EditPin pin={row.pin} onDone={done} onError={onError} />
-        ) : <div className="flex flex-wrap gap-2">
+        {editing === row.id && (
+          <EditorDialog title={t('discovery.unified.editNamed', { name: name(row.pin) })} testId="unified-pin-edit" onClose={() => setEditing(null)}>
+            {row.source === 'featured' ? <EditFeaturedPin pin={row.pin} onDone={done} onError={onError} /> : <EditPin pin={row.pin} onDone={done} onError={onError} />}
+          </EditorDialog>
+        )}
+        {initial.canManage && (<div className="flex flex-wrap gap-2">
           {fix === 'openVideo' && <Link className={smallButton} href={`/videos/${encodeURIComponent(row.videoId)}`}>{t('discovery.unified.fixes.openVideo')}</Link>}
-          {fix === 'turnOnRow' && <a className={smallButton} href={`#${settingAnchorId('discovery-home-rails')}`}>{t('discovery.unified.fixes.turnOnRow')}</a>}
-          {fix === 'allow' && <a className={smallButton} href="#discovery-exclusions-title">{t('discovery.unified.fixes.allow')}</a>}
-          {fix === 'rankNow' && <a className={smallButton} href="#discovery-status-title">{t('discovery.unified.fixes.rankNow')}</a>}
+          {fix === 'turnOnRow' && <Link className={smallButton} href={settingHref('discovery-home-rails')}>{t('discovery.unified.fixes.turnOnRow')}</Link>}
+          {fix === 'allow' && <Link className={smallButton} href="/discovery/exclusions">{t('discovery.unified.fixes.allow')}</Link>}
+          {fix === 'rankNow' && <Link className={smallButton} href="/discovery/home">{t('discovery.unified.fixes.rankNow')}</Link>}
           {opponents.beatenBy.length > 0 && <button type="button" className={smallButton} disabled={busy || pending} onClick={() => change(row, true)}>{t('discovery.unified.makeWin')}</button>}
           <button type="button" className={smallButton} disabled={busy || pending} onClick={() => setEditing(row.id)} aria-label={t('discovery.unified.editNamed', { name: name(row.pin) })}>{t(fix === 'changeSlot' || fix === 'changeAudience' ? `discovery.unified.fixes.${fix}` : 'discovery.unified.edit')}</button>
           <button type="button" className={smallButton} disabled={busy || pending} onClick={() => change(row, false)} aria-label={t('discovery.unified.removeNamed', { name: name(row.pin) })}>{t('discovery.unified.remove')}</button>
         </div>)}
       </li>;
     })}</ul>
+    {initial.canManage && <PinForm categories={initial.categories} onPinned={(_, where) => { onNotice(t('discovery.unified.added', { place: where })); refresh(); }} onError={onError} />}
   </HelpCard>;
 }

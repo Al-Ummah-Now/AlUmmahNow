@@ -11,6 +11,7 @@
  */
 import crypto from 'node:crypto';
 import type { Page } from '@playwright/test';
+import { belowSave, saveFrames } from '../../web/e2e/release/save-ends-page-rule';
 import { test, expect } from './support/fixtures';
 import { adminApi } from './support/api';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK, accounts } from './support/env';
@@ -133,7 +134,6 @@ test.describe('contact inbox', () => {
     await expect(page.getByTestId('contact-message')).toHaveAttribute('data-read', 'true');
 
     await pickOption(page.getByTestId('contact-status-select'), 'in_progress');
-    await page.getByTestId('contact-save-status').click();
     await expect(page.getByTestId('contact-message')).toHaveAttribute('data-status', 'in_progress');
 
     // The picker lists every account that can handle messages (the run's admin and super admin,
@@ -148,12 +148,27 @@ test.describe('contact inbox', () => {
       .poll(async () => (await adminApi<{ message: { assignee_email: string | null } }>(`/api/contact/messages/${encodeURIComponent(m2)}`)).body.result?.message.assignee_email)
       .toBe(superadmin);
     await expect(page.getByTestId('contact-assignee')).not.toHaveText(/^\s*$/);
-    await expect(page.getByTestId('contact-assignee')).not.toContainText('usr_');
+    // Its id is only in the name's tooltip
+    await expect(page.getByTestId('contact-assignee')).not.toContainText('usr_', { useInnerText: true });
 
     await page.goto(`/contact/${encodeURIComponent(m3)}`);
     await expect(page.getByTestId('contact-spam-reason')).toHaveAttribute('data-reason', 'content');
     await expect(page.getByTestId('contact-bot-verdict')).toHaveAttribute('data-verdict', 'off');
     await expect(page.getByTestId('contact-reply-body')).toBeDisabled();
+  });
+
+  test('INBOX-05 a message opens with its actions above the message and nothing below a Save (owner 2026-12-20), en and ar', async ({ page }) => {
+    const shots = process.env.SAVE_ENDS_PAGE_REVIEW_SHOTS;
+    for (const locale of ['en', 'ar'] as const) {
+      for (const [layout, viewport] of [['desktop', { width: 1440, height: 960 }], ['phone', { width: 390, height: 844 }]] as const) {
+        await page.setViewportSize(viewport);
+        await setPreferences(page, { locale, theme: 'dark' });
+        await page.goto(`/contact/${encodeURIComponent(m2)}`);
+        await expect(page.getByTestId('contact-message')).toBeVisible();
+        expect((await belowSave(page)).problems, `${locale} ${layout}`).toEqual([]);
+        if (shots) await saveFrames(page, shots, `admin-contact-message-${locale}-${layout}`);
+      }
+    }
   });
 
   test('INBOX-03 bulk: select, mark read, set status, delete with Undo', async ({ page }) => {

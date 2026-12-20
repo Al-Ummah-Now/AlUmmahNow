@@ -586,7 +586,7 @@ export function DesignTab({ channelId, channelName = '' }: { channelId: string; 
         </div>
       </div>
 
-      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:bottom-0" data-testid="design-bar">
+      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background/95 px-4 py-3 backdrop-blur lg:bottom-0" data-save-bar="" data-testid="design-bar">
         <p className="min-w-0 text-sm text-muted-foreground" role="status" aria-live="polite" data-testid="design-status">{publishing ? text.publishing : status}</p>
         {publishError && <p role="alert" className="w-full text-sm text-[var(--fanous-color-error-text)] sm:w-auto" data-testid="design-publish-error">{publishError}</p>}
         <div className="flex items-center gap-2">

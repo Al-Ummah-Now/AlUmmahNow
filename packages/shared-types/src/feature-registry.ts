@@ -194,7 +194,7 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'off',
     requires: ['upload'],
     userFeatureKeys: ['youtubeImport'],
-    setupHref: '/platform-settings',
+    setupHref: '/platform-settings/integrations#youtube-import',
     legacy: 'youtubeImport.enabled',
     jobs: ['youtube_import'],
     offline: 'lastKnownElseHidden',

@@ -16,6 +16,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 export interface CaptionGrantControlsProps {
   userId: string;
@@ -42,6 +43,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
   const [scope, setScope] = useState<CaptionGrantScope>('month');
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
       return;
     }
     setStatus({ kind: 'ok', text: t('captionMinutes.granted') });
+    setOpen(false);
     setReason('');
     setTouched(false);
     router.refresh();
@@ -112,8 +115,25 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
       </div>
 
       {canManage ? (
-        <HelpCard as="form" help="tiers.grant" onSubmit={submit} noValidate className="flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-grant`} data-testid="caption-grant-form">
-          <h3 id={`${ids}-grant`} className="text-base font-semibold text-fg">{t('captionMinutes.grantTitle')}</h3>
+        <button
+          type="button"
+          className={`${smallButtonClass} self-start`}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setStatus(null);
+            setTouched(false);
+            setOpen(true);
+          }}
+          data-testid="caption-grant-open"
+        >
+          {t('captionMinutes.grantTitle')}
+        </button>
+      ) : (
+        <p className="text-sm text-fg-muted">{t('captionMinutes.noAccess')}</p>
+      )}
+      {open && (
+        <EditorDialog title={t('captionMinutes.grantTitle')} testId="caption-grant" onClose={() => setOpen(false)}>
+        <HelpCard as="form" help="tiers.grant" onSubmit={submit} noValidate className="flex flex-col gap-3" aria-label={t('captionMinutes.grantTitle')} data-testid="caption-grant-form">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm text-fg-muted">
               <span className="text-fg font-medium">{t('captionMinutes.minutes')}</span>
@@ -158,14 +178,14 @@ export function CaptionGrantControls({ userId, usage, grants, ledger = [], canMa
             <span id={`${ids}-reason-help`} className="text-xs">{t('captionMinutes.reasonHelp')}</span>
             {touched && reasonError && <span id={`${ids}-reason-error`} className="text-xs text-danger-fg">{t('captionMinutes.errorReason')}</span>}
           </label>
-          <div>
+          <PageSave>
+            {status?.kind === 'error' && <p role="alert" className="text-sm text-danger-fg">{status.text}</p>}
             <button type="submit" className={confirmButtonClass} disabled={busy} data-testid="caption-grant-submit">
               {busy ? t('captionMinutes.granting') : t('captionMinutes.grant')}
             </button>
-          </div>
+          </PageSave>
         </HelpCard>
-      ) : (
-        <p className="text-sm text-fg-muted">{t('captionMinutes.noAccess')}</p>
+        </EditorDialog>
       )}
 
       <p role="status" aria-live="polite" className={`text-sm min-h-5 ${status?.kind === 'error' ? 'text-danger-fg' : 'text-fg'}`} data-testid="caption-grant-status">

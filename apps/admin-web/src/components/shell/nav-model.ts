@@ -235,8 +235,9 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'trend', href: '/costs/trend', label: 'subPages.costs.trend' },
     { id: 'fixed', href: '/costs/fixed', label: 'subPages.costs.fixed' },
     { id: 'alerts', href: '/costs/alerts', label: 'subPages.costs.alerts' },
-    // The collector's keys and the rates every estimate uses: super admins only (ops:manage), so nobody else sees the tab
+    // The collector's keys, and the plans and rates every estimate uses: super admins only (ops:manage), so nobody else sees the tabs
     { id: 'connections', href: '/costs/connections', label: 'subPages.costs.connections', requires: (a) => a.superAdmin === true },
+    { id: 'rates', href: '/costs/rates', label: 'subPages.costs.rates', requires: (a) => a.superAdmin === true },
   ],
   '/newsletter': [
     { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },
@@ -252,6 +253,46 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'titles', href: '/captions-settings/titles', label: 'subPages.captions.titles' },
     { id: 'quran', href: '/captions-settings/quran', label: 'subPages.captions.quran' },
     { id: 'history', href: '/captions-settings/history', label: 'subPages.captions.history' },
+  ],
+  // Platform settings (owner 2026-12-20: a Save is the end of its page): one Save per tab
+  '/platform-settings': [
+    { id: 'limits', href: '/platform-settings', label: 'subPages.platform.limits' },
+    { id: 'retention', href: '/platform-settings/retention', label: 'subPages.platform.retention' },
+    { id: 'notifications', href: '/platform-settings/notifications', label: 'subPages.platform.notifications' },
+    // Moving from YouTube (admin-api needs media:manage to read it) and Qaf (super admins)
+    { id: 'integrations', href: '/platform-settings/integrations', label: 'subPages.platform.integrations', requires: (a) => a.media },
+    { id: 'credentials', href: '/platform-settings/credentials', label: 'subPages.platform.credentials', requires: (a) => a.superAdmin === true },
+  ],
+  // Discovery (owner 2026-12-20): each tab's add form is its last thing
+  '/discovery': [
+    { id: 'pins', href: '/discovery', label: 'subPages.discovery.pins' },
+    { id: 'featured', href: '/discovery/featured', label: 'subPages.discovery.featured' },
+    { id: 'home', href: '/discovery/home', label: 'subPages.discovery.home' },
+    { id: 'channels', href: '/discovery/channels', label: 'subPages.discovery.channels' },
+    { id: 'exclusions', href: '/discovery/exclusions', label: 'subPages.discovery.exclusions' },
+    { id: 'history', href: '/discovery/history', label: 'subPages.discovery.history' },
+  ],
+  // Live streaming: the settings on one tab, the lists on their own
+  '/live-streaming': [
+    { id: 'settings', href: '/live-streaming', label: 'subPages.live.settings' },
+    { id: 'overrides', href: '/live-streaming/overrides', label: 'subPages.live.overrides' },
+    { id: 'sessions', href: '/live-streaming/sessions', label: 'subPages.live.sessions' },
+    { id: 'comparison', href: '/live-streaming/comparison', label: 'subPages.live.comparison' },
+    { id: 'history', href: '/live-streaming/history', label: 'subPages.live.history' },
+  ],
+  '/social': [
+    { id: 'settings', href: '/social', label: 'subPages.social.settings' },
+    { id: 'credentials', href: '/social/credentials', label: 'subPages.social.credentials' },
+    { id: 'accounts', href: '/social/accounts', label: 'subPages.social.accounts' },
+    { id: 'activity', href: '/social/activity', label: 'subPages.social.activity' },
+    { id: 'history', href: '/social/history', label: 'subPages.social.history' },
+  ],
+  '/status': [
+    { id: 'incidents', href: '/status', label: 'subPages.status.incidents', requires: (a) => a.ops },
+    { id: 'new', href: '/status/new', label: 'subPages.status.new', requires: (a) => a.ops },
+    { id: 'checks', href: '/status/checks', label: 'subPages.status.checks', requires: (a) => a.ops },
+    { id: 'subscriptions', href: '/status/subscriptions', label: 'subPages.status.subscriptions', requires: (a) => a.ops },
+    { id: 'webhooks', href: '/status/webhooks', label: 'subPages.status.webhooks', requires: (a) => a.ops },
   ],
   '/users': [
     { id: 'users', href: '/users', label: 'nav.users' },

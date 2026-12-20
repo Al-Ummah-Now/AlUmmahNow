@@ -56,8 +56,6 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
       if (!live) return;
       if (res.ok) {
         setEditions(res.data.editions);
-        // A newly added language starts on its first edition
-        setPicked((p) => (res.data.editions.some((e) => e.id === p) ? p : (res.data.editions[0]?.id ?? p)));
       }
       else setUnavailable(true);
     });
@@ -76,6 +74,7 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
     const res = await action();
     setBusy(false);
     if (!res.ok) {
+      setPicked(row.id);
       setNote({ text: res.error === 'quran_unavailable' ? cs.unavailable : cs.failed, error: true });
       if (res.status >= 500 && res.status !== 503) reportError(new Error(`channel quran edition failed: ${res.error}`), { shown: true, status: res.status, extra: { channelId, language: row.language } });
       return;
@@ -115,11 +114,17 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
               className={SELECT}
               value={picked}
               disabled={!editions || busy}
-              onChange={(e) => setPicked(Number(e.target.value))}
+              onChange={(e) => {
+                // Saved as it is picked: the page's own Save is for the profile
+                const id = Number(e.target.value);
+                if (!id || id === row.id) return;
+                setPicked(id);
+                void run(() => setChannelQuranEdition(channelId, row.language, id));
+              }}
               aria-describedby={`${ids}-lang`}
               data-testid={`channel-quran-${row.language}-select`}
             >
-              {!editions && <option value={row.id}>{row.name}</option>}
+              {(!editions || !editions.some((e) => e.id === row.id)) && <option value={row.id}>{row.name || cs.edition}</option>}
               {editions?.map((e) => (
                 <option key={e.id} value={e.id}>
                   {editionLabel(e)}
@@ -127,10 +132,7 @@ function EditionRow({ channelId, row, onChange }: { channelId: string; row: Chan
               ))}
             </select>
             <div className="flex shrink-0 gap-2">
-              <button type="button" className="b b-primary b-sm min-h-11" disabled={busy || !editions || picked === row.id} onClick={() => void run(() => setChannelQuranEdition(channelId, row.language, picked))} data-testid={`channel-quran-${row.language}-save`}>
-                {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {cs.save}
-              </button>
+              {busy && <Loader2 className="size-4 animate-spin self-center" aria-hidden="true" />}
               {row.source === 'channel' && (
                 <button type="button" className="b b-ghost b-sm min-h-11 whitespace-nowrap" disabled={busy} onClick={() => void run(() => resetChannelQuranEdition(channelId, row.language))} data-testid={`channel-quran-${row.language}-reset`}>
                   {cs.reset}

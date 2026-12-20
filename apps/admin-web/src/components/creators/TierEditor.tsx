@@ -10,7 +10,7 @@ import { formatCount, formatNumber, type MessageKey } from '@/i18n/translate';
 import Link from '@/components/AppLink';
 import { cardClass, fieldClass, linkClass } from '@/components/ui';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
-import { Chip, dangerButtonClass } from '@/components/content/parts';
+import { Chip, dangerButtonClass, smallButtonClass } from '@/components/content/parts';
 import { pendingFor, type PendingRequest, type PendingRequests } from '@/lib/workflows';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
@@ -21,6 +21,7 @@ import { SentForApproval, WaitingForApproval } from '@/components/workflows/Sent
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { NumberField } from '@/components/forms/NumberField';
 
+import { EditorDialog, FormDialog, PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 type Message = { kind: 'ok' | 'error'; text: string } | null;
 
@@ -132,8 +133,8 @@ class HiddenFailure extends Error {
   }
 }
 
-/** One tier's limits, editable by admins (creators:manage); saved through admin-api with an audit row. */
-function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, create = false, isDefault = false, pendingRequest }: { pendingRequest?: PendingRequest; tier?: CreatorTier; users: number; invites?: number; canManage: boolean; actions: TierActions; create?: boolean; isDefault?: boolean }) {
+/** One tier's limits, editable by admins (creators:manage); saved through admin-api with an audit row. Shown in a dialog, so its Save is the end of it. */
+function TierForm({ tier, users, invites = 0, canManage: mayManage, actions, create = false, isDefault = false, pendingRequest, onDone }: { /** Saved, created or deleted: closes the dialog and says it on the page */ onDone: (text: string) => void; pendingRequest?: PendingRequest; tier?: CreatorTier; users: number; invites?: number; canManage: boolean; actions: TierActions; create?: boolean; isDefault?: boolean }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
   const ids = useId();
@@ -158,6 +159,7 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
     // Nothing changed yet: the form goes back to the stored tier (a new one is kept in the request)
     setForm(tierToForm(tier));
     setTouched(false);
+    router.refresh();
   }
 
   async function run(action: () => Promise<GovernedResult<unknown>>, ok: string) {
@@ -178,12 +180,8 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
       setMessage({ kind: 'error', text: t(tierActionMessage(result)) });
       return;
     }
-    setMessage({ kind: 'ok', text: ok });
-    if (create) {
-      setForm(tierToForm());
-      setTouched(false);
-    }
     router.refresh();
+    onDone(ok);
   }
 
   const help = (field: TierField) => `${ids}-${field}-help`;
@@ -236,13 +234,13 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
     </label>
   );
 
-  const saved = tier ?? null;
   const valid = Object.keys(errors).length === 0;
 
   return (
     <HelpCard as="form" help="tiers.editor"
       noValidate
-      className={`${cardClass} flex flex-col gap-4`}
+      className="flex flex-col gap-4"
+      aria-label={create ? t('creators.tierAdd') : tier && tierLabel(tier, locale)}
       data-testid={`tier-card-${key}`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -254,9 +252,6 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
     >
       {/* Why the card is read only, before its fields */}
       {mayManage && pendingRequest && !sent && <WaitingForApproval requestId={pendingRequest} testId={`tier-${key}-waiting`} />}
-      {!create && saved && (
-        <p className="text-sm text-fg-muted" data-testid={`tier-${key}-effect`}>{tierEffect(saved, t, locale)}</p>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1 text-sm">
           <label className="flex items-center gap-2 text-fg pt-6">
@@ -324,11 +319,13 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           {flag('requestable', t('creators.tierRequestable'), false, `${ids}-requestable-help`)}
           <span id={`${ids}-requestable-help`} className="ps-6 text-xs text-fg-muted" data-testid={`tier-${key}-requestable-help`}>{t('creators.helpRequestable')}</span>
         </div>
-        {/* Hidden (owner, 2026-11-19): a new tier sets it with Create; an existing tier switches at once, with Undo */}
-        <div className="flex flex-col gap-1 text-sm">
-          {create || !tier ? flag('hidden', t('creators.tierHidden'), false, `${ids}-hidden-help`) : <HiddenSwitch tier={tier} canManage={canManage} isDefault={isDefault} save={actions.save} describedBy={`${ids}-hidden-help`} onSent={onSent} />}
-          <span id={`${ids}-hidden-help`} className="ps-6 text-xs text-fg-muted" data-testid={`tier-${key}-hidden-help`}>{t(isDefault ? 'creators.helpHiddenDefault' : 'creators.helpHidden')}</span>
-        </div>
+        {/* Hidden (owner, 2026-11-19): a new tier sets it with Create; an existing tier switches it on its card */}
+        {create && (
+          <div className="flex flex-col gap-1 text-sm">
+            {flag('hidden', t('creators.tierHidden'), false, `${ids}-hidden-help`)}
+            <span id={`${ids}-hidden-help`} className="ps-6 text-xs text-fg-muted" data-testid={`tier-${key}-hidden-help`}>{t('creators.helpHidden')}</span>
+          </div>
+        )}
         {/* Rank is set by reordering the Rank list above (drag or move up/down), not typed here */}
       </div>
       {!form.unlimited && (
@@ -542,12 +539,30 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
           </span>
         </div>
       )}
+      {sent && <SentForApproval requestId={sent} testId={`tier-${key}-sent`} />}
+      <p role="status" aria-live="polite" className="text-sm min-h-5" data-testid={`tier-${key}-status`}>
+        {message && <span className={message.kind === 'ok' ? 'text-success-fg' : 'text-danger-fg'}>{message.text}</span>}
+      </p>
+      {!create && tier && (
+        <TierChangeDialog
+          open={pending !== null}
+          title={pending === 'delete' ? t('creators.tierDeleteTitle', { name: tierLabel(tier, locale) }) : t('creators.tierSaveTitle', { name: tierLabel(tier, locale) })}
+          body={pending === 'delete' ? t('creators.tierDeleteBody') : `${(users === 1 ? t('creators.tierSaveBodyOne') : t('creators.tierSaveBody', { count: n(users) }))} ${tierEffect(form, t, locale)}`}
+          confirmLabel={pending === 'delete' ? t('creators.tierDelete') : t('creators.tierSave')}
+          danger={pending === 'delete'}
+          testId={`tier-${key}-confirm`}
+          onCancel={() => setPending(null)}
+          onConfirm={() =>
+            void (pending === 'delete'
+              ? run(() => actions.remove(tier.id), t('creators.tierDeleted'))
+              // Hidden has its own switch (saved at once): Save keeps the stored value, never the form's stale copy
+              : run(() => actions.save({ ...tierFormPayload(form), hidden: tier?.hidden ?? form.hidden }, false), t('creators.tierSaved')))
+          }
+        />
+      )}
       {canManage && (
-        // Footer: Save / Create tier at the end edge; Delete and why it is blocked before it
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <button type="submit" className={`${confirmButtonClass} order-last`} disabled={busy} data-testid={`tier-${key}-save`}>
-            {busy ? t('creators.saving') : create ? t('creators.tierCreate') : t('creators.tierSave')}
-          </button>
+        // Save / Create tier last, at the end edge; Delete and why it is blocked before it
+        <PageSave row className="justify-end">
           {!create && tier && !SHIPPED.has(tier.id) && (
             <button
               type="button"
@@ -582,28 +597,53 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
               )}
             </span>
           )}
-        </div>
+          <button type="submit" className={`${confirmButtonClass}`} disabled={busy} data-testid={`tier-${key}-save`}>
+            {busy ? t('creators.saving') : create ? t('creators.tierCreate') : t('creators.tierSave')}
+          </button>
+        </PageSave>
       )}
-      {sent && <SentForApproval requestId={sent} testId={`tier-${key}-sent`} />}
-      <p role="status" aria-live="polite" className="text-sm min-h-5" data-testid={`tier-${key}-status`}>
-        {message && <span className={message.kind === 'ok' ? 'text-success-fg' : 'text-danger-fg'}>{message.text}</span>}
-      </p>
-      {!create && tier && (
-        <TierChangeDialog
-          open={pending !== null}
-          title={pending === 'delete' ? t('creators.tierDeleteTitle', { name: tierLabel(tier, locale) }) : t('creators.tierSaveTitle', { name: tierLabel(tier, locale) })}
-          body={pending === 'delete' ? t('creators.tierDeleteBody') : `${(users === 1 ? t('creators.tierSaveBodyOne') : t('creators.tierSaveBody', { count: n(users) }))} ${tierEffect(form, t, locale)}`}
-          confirmLabel={pending === 'delete' ? t('creators.tierDelete') : t('creators.tierSave')}
-          danger={pending === 'delete'}
-          testId={`tier-${key}-confirm`}
-          onCancel={() => setPending(null)}
-          onConfirm={() =>
-            void (pending === 'delete'
-              ? run(() => actions.remove(tier.id), t('creators.tierDeleted'))
-              // Hidden has its own switch (saved at once): Save keeps the stored value, never the form's stale copy
-              : run(() => actions.save({ ...tierFormPayload(form), hidden: tier?.hidden ?? form.hidden }, false), t('creators.tierSaved')))
-          }
+    </HelpCard>
+  );
+}
+
+/** One tier on the page: what it allows, and the button that opens its limits in a dialog. */
+function TierCard(props: Omit<React.ComponentProps<typeof TierForm>, 'onDone' | 'create'>) {
+  const { tier, canManage, pendingRequest, isDefault = false, actions } = props;
+  const router = useRouter();
+  const { t, locale } = useLanguage();
+  const ids = useId();
+  const [sent, send] = useSentRequest(pendingRequest);
+  const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (!tier) return null;
+  return (
+    <HelpCard help="tiers.editor" className={`${cardClass} flex flex-col items-start gap-3`} data-testid={`tier-summary-${tier.id}`}>
+      <p className="text-sm text-fg-muted" data-testid={`tier-${tier.id}-effect`}>{tierEffect(tier, t, locale)}</p>
+      {canManage && pendingRequest && !sent && <WaitingForApproval requestId={pendingRequest} testId={`tier-${tier.id}-summary-waiting`} />}
+      {sent && <SentForApproval requestId={sent} testId={`tier-${tier.id}-summary-sent`} />}
+      {/* Switches at once, with Undo in a toast: on the page, because a toast cannot be reached under an open dialog */}
+      <div className="flex flex-col gap-1 text-sm">
+        <HiddenSwitch
+          tier={tier}
+          canManage={canManage && !pendingRequest && !sent}
+          isDefault={isDefault}
+          save={actions.save}
+          describedBy={`${ids}-hidden-help`}
+          onSent={(requestId) => {
+            send(requestId);
+            router.refresh();
+          }}
         />
+        <span id={`${ids}-hidden-help`} className="ps-6 text-xs text-fg-muted" data-testid={`tier-${tier.id}-hidden-help`}>{t(isDefault ? 'creators.helpHiddenDefault' : 'creators.helpHidden')}</span>
+      </div>
+      <p role="status" aria-live="polite" className="text-sm text-success-fg empty:hidden" data-testid={`tier-${tier.id}-notice`}>{notice}</p>
+      <button type="button" className={smallButtonClass} aria-haspopup="dialog" onClick={() => { setNotice(null); setOpen(true); }} data-testid={`tier-${tier.id}-open`}>
+        {t(canManage ? 'creators.tierEdit' : 'creators.tierView')}
+      </button>
+      {open && (
+        <EditorDialog title={tierLabel(tier, locale)} testId={`tier-${tier.id}`} wide onClose={() => setOpen(false)}>
+          <TierForm {...props} canManage={canManage && !sent} onDone={(text) => { setOpen(false); setNotice(text); }} />
+        </EditorDialog>
       )}
     </HelpCard>
   );
@@ -611,6 +651,7 @@ function TierCard({ tier, users, invites = 0, canManage: mayManage, actions, cre
 
 export function TierEditor({ tiers, counts, invites = {}, defaultTierId, canManage, actions, pending = {} }: { /** Open change requests by target (creator-tier:<id>, creator-tiers:setDefault) */ pending?: PendingRequests; tiers: CreatorTier[]; counts: Record<string, number>; invites?: Record<string, number>; defaultTierId?: string; canManage: boolean; actions: TierActions }) {
   const { t, locale } = useLanguage();
+  const [created, setCreated] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-6">
       {tiers.map((tier) => (
@@ -639,10 +680,12 @@ export function TierEditor({ tiers, counts, invites = {}, defaultTierId, canMana
         </section>
       ))}
       {canManage && (
-        <section aria-labelledby="tier-add">
-          <h2 id="tier-add" className="mb-2 text-lg font-semibold text-fg">{t('creators.tierAdd')}</h2>
-          <TierCard users={0} canManage={canManage} actions={actions} create />
-        </section>
+        <div className="flex flex-wrap items-center gap-3">
+          <FormDialog label={t('creators.tierAdd')} title={t('creators.tierAdd')} testId="tier-new" wide>
+            {(close) => <TierForm users={0} canManage={canManage} actions={actions} create onDone={(text) => { close(); setCreated(text); }} />}
+          </FormDialog>
+          <p role="status" aria-live="polite" className="text-sm text-success-fg" data-testid="tier-new-notice">{created}</p>
+        </div>
       )}
     </div>
   );

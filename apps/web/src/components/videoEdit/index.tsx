@@ -11,6 +11,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Plus, FileText, Edit3, ArrowLeft } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { useLeaveGuard } from '@/hooks/useLeaveGuard';
 import { captionTitleText } from '@/lib/caption-title-text';
@@ -33,7 +34,7 @@ import ThumbnailSelector from './ThumbnailSelector';
 import AudioTracksPanel from './audio/AudioTracksPanel';
 import { CaptionTitleSuggestion } from './CaptionTitleSuggestion';
 import SubtitleUploadSection from './SubtitleUploadSection';
-import ChapterEditor from './ChapterEditor';
+import ChapterEditor, { type ChapterEditorHandle } from './ChapterEditor';
 import ChapterUpload from './ChapterUpload';
 import { HeldForPremiere } from './HeldForPremiere';
 import ScheduleSection from './ScheduleSection';
@@ -100,7 +101,11 @@ export default function VideoEdit({
   // The channel's own tags, suggested as you type a new one
   const knownTags = useChannelTags([video.channelId || channelId]);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [detailsChanged, setDetailsChanged] = useState(false);
+  // Open chapter edits are saved by the page's one Save, with the rest
+  const [chaptersChanged, setChaptersChanged] = useState(false);
+  const chapterEditor = useRef<ChapterEditorHandle>(null);
+  const hasUnsavedChanges = detailsChanged || chaptersChanged;
   const acceptedSuggestion = useRef(false);
   const suggestionText = captionTitleText(lang);
   const allowLeaving = useRef(false);
@@ -264,7 +269,7 @@ export default function VideoEdit({
       confirmsAiCategory ||
       haveTagsChanged(original.tags, formData.tags);
 
-    setHasUnsavedChanges(hasChanges);
+    setDetailsChanged(hasChanges);
   }, [formData, video, confirmsAiCategory, allowDownloadsChanged]);
 
   const handleInputChange = (field: keyof EditFormData, value: string | boolean) => {
@@ -303,6 +308,11 @@ export default function VideoEdit({
     }));
   };
 
+  const closeChapters = () => {
+    setChapterMode('none');
+    setChaptersChanged(false);
+  };
+
   const handleSave = async () => {
     terms.clear();
     setError(null);
@@ -314,9 +324,27 @@ export default function VideoEdit({
       return;
     }
 
+    const editedChapters = chaptersChanged ? (chapterEditor.current?.take() ?? null) : null;
+    if (chaptersChanged && !editedChapters) return;
+
     setIsSaving(true);
 
     try {
+      if (editedChapters) {
+        const saved = await updateChapters(video.id, editedChapters, 'manual');
+        if (!saved?.success) {
+          logger.error('[VideoEdit] Chapters not saved', { videoId: video.id, error: saved?.error });
+          setError(t.errors.genericError);
+          return;
+        }
+        setChapters(editedChapters);
+        closeChapters();
+        if (!detailsChanged) {
+          setSuccess(t.video.updateSuccess ?? null);
+          return;
+        }
+      }
+
       const updateData = {
         ...(acceptedSuggestion.current ? { expectedPlaceholderTitle: placeholderTitleSnapshot(video) } : {}),
         titleLocalized: {
@@ -350,7 +378,7 @@ export default function VideoEdit({
         acceptedSuggestion.current = false;
         setSuccess(t.video.updateSuccess ?? null);
         setAllowDownloadsDirty(false);
-        setHasUnsavedChanges(false);
+        setDetailsChanged(false);
         onSave?.(result.result.video);
       } else if (result?.code === 'terms_required') {
         setError(t.creator.termsRequired);
@@ -442,19 +470,10 @@ export default function VideoEdit({
       {leaveDialog}
       {terms.dialog}
       {studio ? (
-        <div className="sticky top-14 z-30 -mx-4 space-y-2 border-b border-border bg-background px-4 py-2 sm:top-16 md:-mx-6 md:px-6" data-testid="studio-edit-actions">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <Button type="button" onClick={handleCancel} disabled={isSaving} variant="ghost" className="min-h-11!" data-testid="video-edit-cancel">
-              <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
-              {t.studio.editor.back}
-            </Button>
-            <Button type="button" onClick={handleSave} disabled={isSaving || !hasUnsavedChanges} className="order-1 min-h-11!" data-testid="video-edit-save">
-              {isSaving ? t.video.saving : t.common.save}
-            </Button>
-            {hasUnsavedChanges && <div className="order-2 basis-full sm:order-none sm:ms-auto sm:basis-auto">{unsaved}</div>}
-          </div>
-          {feedback}
-        </div>
+        <Button type="button" onClick={handleCancel} disabled={isSaving} variant="ghost" className="-ms-3 min-h-11!" data-testid="video-edit-cancel">
+          <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
+          {t.studio.editor.back}
+        </Button>
       ) : (
         <div className="flex items-center justify-between border-b p-6 dark:border-gray-700">
           <h2 className="text-2xl font-bold dark:text-white">{t.video.editVideoDetails}</h2>
@@ -789,29 +808,14 @@ export default function VideoEdit({
 
           {/* Manual Chapter Editor */}
           {chapterMode === 'manual' && (
-            <div className="border dark:border-gray-600 rounded-lg p-4">
-              <ChapterEditor
-                videoId={video.id}
-                videoDuration={video.duration || 0}
-                initialChapters={chapters}
-                onSave={async (newChapters) => {
-                  try {
-                    const result = await updateChapters(video.id, newChapters, 'manual');
-                    if (result?.success) {
-                      setChapters(newChapters);
-                      setSuccess(t.video.chaptersParsed ?? null);
-                      setChapterMode('none');
-                    } else {
-                      setError(result?.error || t.errors.genericError);
-                    }
-                  } catch (err) {
-                    logger.error('Error saving chapters:', err);
-                    setError(t.errors.genericError);
-                  }
-                }}
-                onCancel={() => setChapterMode('none')}
-              />
-            </div>
+            <ChapterEditor
+              ref={chapterEditor}
+              videoDuration={video.duration || 0}
+              initialChapters={chapters}
+              onDirtyChange={setChaptersChanged}
+              onCancel={closeChapters}
+              className="rounded-lg border p-4 dark:border-gray-600"
+            />
           )}
 
           {/* Chapter Upload */}
@@ -866,27 +870,36 @@ export default function VideoEdit({
         </div>
 
         {children}
-        {!studio && feedback}
-        {!studio && <div className="flex gap-3 pt-4 border-t dark:border-gray-700">
-          <button
-            type="button"
-            data-testid="video-edit-save"
-            onClick={handleSave}
-            disabled={isSaving || !hasUnsavedChanges}
-            className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
-          >
-            {isSaving ? t.video.saving : t.video.saveChanges}
-          </button>
-          <button
-            type="button"
-            data-testid="video-edit-cancel"
-            onClick={handleCancel}
-            disabled={isSaving}
-            className="px-6 py-3 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white font-medium"
-          >
-            {t.common.cancel}
-          </button>
-        </div>}
+        {studio ? (
+          <PageSave bar className="justify-end" testId="studio-edit-actions">
+            <div className="me-auto min-w-0 space-y-1">{unsaved}{feedback}</div>
+            <Button type="button" onClick={handleSave} disabled={isSaving || !hasUnsavedChanges} className="min-h-11!" data-testid="video-edit-save">
+              {isSaving ? t.video.saving : t.common.save}
+            </Button>
+          </PageSave>
+        ) : (
+          <PageSave className="border-t pt-4 dark:border-gray-700">
+            <div className="basis-full empty:hidden">{feedback}</div>
+            <button
+              type="button"
+              data-testid="video-edit-cancel"
+              onClick={handleCancel}
+              disabled={isSaving}
+              className="px-6 py-3 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white font-medium"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              data-testid="video-edit-save"
+              onClick={handleSave}
+              disabled={isSaving || !hasUnsavedChanges}
+              className="flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
+            >
+              {isSaving ? t.video.saving : t.video.saveChanges}
+            </button>
+          </PageSave>
+        )}
       </div>
     </div>
   );

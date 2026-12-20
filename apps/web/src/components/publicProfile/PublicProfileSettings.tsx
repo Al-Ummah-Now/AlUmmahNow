@@ -9,6 +9,7 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import Link from '@/components/common/AppLink';
+import { PageSave } from '@/components/common/PageSave';
 import { Switch } from '@/components/common/Switch';
 import { fillTemplate, publicProfileTranslations } from '@al-ummah/shared-types';
 import { HANDLE_MAX_LENGTH, localHandleProblem } from '@/lib/channel-url';
@@ -254,15 +255,7 @@ export function PublicProfileSettings({ locale }: { locale: string }) {
           <p className="mt-3 text-sm text-[var(--fanous-color-text-muted)]">{t.showHelp}</p>
         </section>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <button
-            type="submit"
-            disabled={!canSave}
-            className="pps-save rounded-full bg-[var(--fanous-color-primary)] px-6 py-2 font-semibold text-[var(--fanous-color-on-primary)] hover:bg-[var(--fanous-color-primary-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:bg-[var(--fanous-color-primary-disabled)] disabled:text-[var(--fanous-color-on-primary-disabled)]"
-            data-testid="public-profile-save"
-          >
-            {saving ? t.saving : t.save}
-          </button>
+        <PageSave className="gap-4">
           {savedHandle && (
             <Link href={userProfilePath(locale, savedHandle)} className="font-medium text-[var(--fanous-color-link)] underline-offset-2 hover:underline" data-testid="public-profile-view-link">
               {t.viewProfile}
@@ -272,7 +265,15 @@ export function PublicProfileSettings({ locale }: { locale: string }) {
             {result === 'saved' && <span className="text-[var(--fanous-color-success-text)]">{t.saved}</span>}
             {result === 'failed' && <span className="text-[var(--fanous-color-error-text)]">{t.saveFailed}</span>}
           </span>
-        </div>
+          <button
+            type="submit"
+            disabled={!canSave}
+            className="pps-save rounded-full bg-[var(--fanous-color-primary)] px-6 py-2 font-semibold text-[var(--fanous-color-on-primary)] hover:bg-[var(--fanous-color-primary-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] disabled:bg-[var(--fanous-color-primary-disabled)] disabled:text-[var(--fanous-color-on-primary-disabled)]"
+            data-testid="public-profile-save"
+          >
+            {saving ? t.saving : t.save}
+          </button>
+        </PageSave>
       </form>
     </div>
   );

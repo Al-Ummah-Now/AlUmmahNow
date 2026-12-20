@@ -93,16 +93,18 @@ test.describe('video providers', () => {
     await expect(page.getByTestId('media-tab-providers')).toHaveAttribute('aria-current', 'page');
     const form = page.getByTestId('providers-settings');
     await expect(form).toBeVisible();
-    const save = page.getByTestId('providers-save');
+    const save = page.getByTestId('page-save');
     await expect(save, 'nothing to save yet').toBeDisabled();
 
-    // Every provider off: the problems are listed and nothing can be saved
+    // Every provider off: the problems are listed, and Save says to fix them first and stores nothing
     await page.getByTestId('providers-bunny-enabled').uncheck();
     await page.getByTestId('providers-r2-enabled').uncheck();
     const problems = page.getByTestId('providers-problems');
     await expect(problems).toBeVisible();
     await expect(problems.locator('[data-problem="no_provider_enabled"]')).toBeVisible();
-    await expect(save).toBeDisabled();
+    await save.click();
+    await expect(page.getByTestId('page-save-error')).toBeVisible();
+    expect(Object.values((await providerSettings()).providers).some((p) => p.enabled), 'the stored settings keep a provider').toBe(true);
     await page.getByTestId('providers-reset').click();
     await expect(problems).toHaveCount(0);
 

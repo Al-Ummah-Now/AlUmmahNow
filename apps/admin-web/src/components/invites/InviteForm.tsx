@@ -6,6 +6,7 @@
  * new ones (name, optional @handle) and existing ones chosen with the channel
  * picker (moved to the invited user with a transfer job).
  */
+import { PageSave } from '@/components/settings';
 import { useId, useState } from 'react';
 import Link from '@/components/AppLink';
 import type { AdminSuggestion } from '@al-ummah/shared-types';
@@ -325,13 +326,15 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
         </SectionCard>
       )}
 
-      <ActionFeedback error={error} message={message} />
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={primaryButtonClass} disabled={!!busy || blocked || !isEmailAddress(email.trim().toLowerCase())} data-testid="invite-submit">
-          {busy ? t('content.working') : t('invites.submit')}
-        </button>
-        <EmailLanguageChoice value={locale} onChange={setLocale} disabled={!!busy} testId="invite-locale" />
-      </div>
+      <PageSave>
+        <ActionFeedback error={error} message={message} />
+        <div className="flex flex-wrap items-center gap-3">
+          <EmailLanguageChoice value={locale} onChange={setLocale} disabled={!!busy} testId="invite-locale" />
+          <button type="submit" className={primaryButtonClass} disabled={!!busy || blocked || !isEmailAddress(email.trim().toLowerCase())} data-testid="invite-submit">
+            {busy ? t('content.working') : t('invites.submit')}
+          </button>
+        </div>
+      </PageSave>
     </form>
   );
 }

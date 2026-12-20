@@ -356,7 +356,7 @@ export async function endOverTierLimit(env: LiveEnv, now = Date.now()): Promise<
 				message: `Session ${s.id} (${s.provider}) was ended at its creator tier limit (${why}), but stopping it at the provider failed (${after.error}). Stop it on the Live streaming page.`,
 				itemType: 'live_session',
 				itemId: s.id,
-				itemUrl: '/live-streaming',
+				itemUrl: '/live-streaming/sessions',
 				extra: { sessionId: s.id, streamId: s.stream_id, provider: s.provider, why, error: after.error },
 			});
 		}

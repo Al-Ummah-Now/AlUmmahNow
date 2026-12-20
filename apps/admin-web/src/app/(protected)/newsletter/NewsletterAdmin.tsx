@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/content/actions';
 import { cardClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { createNewsletterIssue, deleteNewsletterIssue, deleteNewsletterSubscriber, saveNewsletterIssue, sendNewsletterIssue } from '@/lib/api/newsletter';
 import type { NewsletterIssueContent } from '@/lib/api/newsletter-types';
@@ -70,7 +71,7 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
   );
 
   return (
-    <HelpCard help="newsletter.editor" className={`${cardClass} mb-6`} aria-labelledby={`${id}-title`} data-testid="newsletter-editor">
+    <HelpCard help="newsletter.editor" className={cardClass} aria-labelledby={`${id}-title`} data-testid="newsletter-editor">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{issue ? t('newsletter.editTitle') : t('newsletter.newTitle')}</h2>
       {/* The action row sits outside the form: ConfirmButton's dialog is a form of its own */}
       <form
@@ -84,22 +85,11 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
         {pair('subject')}
         {pair('body')}
       </form>
-      <div className="space-y-4">
+      <PageSave>
+        {!complete && <p className="text-sm text-fg-muted" data-testid="newsletter-incomplete">{t('newsletter.bothLanguages')}</p>}
+        {complete && confirmed === 0 && <p className="text-sm text-fg-muted" data-testid="newsletter-no-subscribers">{t('newsletter.noConfirmed')}</p>}
+        <ActionFeedback error={error} message={message} testId="newsletter-feedback" />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" form={`${id}-form`} className={secondaryButtonClass} disabled={busy !== null || !dirty} data-testid="newsletter-save">
-            {busy === 'save' ? t('content.working') : t('newsletter.saveDraft')}
-          </button>
-          <ConfirmButton
-            label={t('newsletter.send')}
-            title={t('newsletter.sendTitle')}
-            body={t('newsletter.sendBody', { count: confirmed })}
-            confirmLabel={t('newsletter.sendConfirm', { count: confirmed })}
-            buttonClassName={`${primaryButtonClass} !py-3`}
-            busy={busy === 'send'}
-            disabled={busy !== null || !complete || confirmed === 0}
-            onConfirm={send}
-            testId="newsletter-send"
-          />
           {issue && (
             <ConfirmButton
               label={t('newsletter.deleteDraft')}
@@ -116,11 +106,22 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
               testId="newsletter-delete"
             />
           )}
+          <ConfirmButton
+            label={t('newsletter.send')}
+            title={t('newsletter.sendTitle')}
+            body={t('newsletter.sendBody', { count: confirmed })}
+            confirmLabel={t('newsletter.sendConfirm', { count: confirmed })}
+            buttonClassName={`${primaryButtonClass} !py-3`}
+            busy={busy === 'send'}
+            disabled={busy !== null || !complete || confirmed === 0}
+            onConfirm={send}
+            testId="newsletter-send"
+          />
+          <button type="submit" form={`${id}-form`} className={secondaryButtonClass} disabled={busy !== null || !dirty} data-testid="newsletter-save">
+            {busy === 'save' ? t('content.working') : t('newsletter.saveDraft')}
+          </button>
         </div>
-        {!complete && <p className="text-sm text-fg-muted" data-testid="newsletter-incomplete">{t('newsletter.bothLanguages')}</p>}
-        {complete && confirmed === 0 && <p className="text-sm text-fg-muted" data-testid="newsletter-no-subscribers">{t('newsletter.noConfirmed')}</p>}
-        <ActionFeedback error={error} message={message} testId="newsletter-feedback" />
-      </div>
+      </PageSave>
     </HelpCard>
   );
 }

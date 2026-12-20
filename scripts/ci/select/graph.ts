@@ -155,6 +155,8 @@ export const NODES: NodeDef[] = [
       'apps/*/{jest,vitest}.config.{js,ts,mjs,cjs}',
       'apps/*/jest.setup.{js,ts}',
       'packages/*/{jest,vitest}.config.{js,ts,mjs,cjs}',
+      // Page rules the apps' unit tests load ("a page ends at its Save")
+      'scripts/ui/**',
     ],
   },
 

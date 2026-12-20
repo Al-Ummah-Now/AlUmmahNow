@@ -33,6 +33,7 @@ import { formatDate } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { PageSave } from '@/components/settings';
 const subTitle = 'text-base font-semibold text-fg';
 
 export interface TranscodeTroubleshootingProps {
@@ -625,34 +626,10 @@ function TokenCard({ token, canSetToken, t, locale, onChanged }: { token: Troubl
           <p className="text-sm text-fg-muted">{t('transcodeTroubleshoot.tokenNeverTested')}</p>
         )
       )}
-      {error && <ErrorAlert testId="troubleshoot-token-error">{error}</ErrorAlert>}
-      <p role="status" className="text-sm text-fg empty:hidden" data-testid="troubleshoot-token-notice">{notice}</p>
       {canSetToken ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (value.trim()) void run('save');
-            }}
-          >
-            <label className="flex flex-col gap-1 text-sm text-fg-muted">
-              {t('transcodeTroubleshoot.tokenField')}
-              <input
-                type="password"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                className={`${fieldClass} font-mono w-full sm:w-80`}
-                dir="ltr"
-                autoComplete="off"
-                spellCheck={false}
-                data-testid="troubleshoot-token-input"
-              />
-            </label>
-            <button type="submit" className={smallButtonClass} disabled={busy !== null || !value.trim()} data-testid="troubleshoot-token-save">
-              {busy === 'save' ? t('transcodeTroubleshoot.tokenSaving') : token.set ? t('transcodeTroubleshoot.tokenReplace') : t('transcodeTroubleshoot.tokenSave')}
-            </button>
-          </form>
+        <>
+          {token.set && (
+            <div className="flex flex-wrap items-end gap-3">
           {token.set && !token.unreadable && (
             <button type="button" className={smallButtonClass} disabled={busy !== null} onClick={() => void run('test')} data-testid="troubleshoot-token-test-again">
               {busy === 'test' ? t('transcodeTroubleshoot.tokenTesting') : t('transcodeTroubleshoot.tokenTest')}
@@ -671,7 +648,36 @@ function TokenCard({ token, canSetToken, t, locale, onChanged }: { token: Troubl
               onConfirm={() => run('remove')}
             />
           )}
-        </div>
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (value.trim()) void run('save');
+            }}
+          >
+            <label className="flex flex-col gap-1 text-sm text-fg-muted">
+              {t('transcodeTroubleshoot.tokenField')}
+              <input
+                type="password"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className={`${fieldClass} font-mono w-full sm:w-80`}
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                data-testid="troubleshoot-token-input"
+              />
+            </label>
+            <PageSave className="!mt-4">
+              {error && <ErrorAlert testId="troubleshoot-token-error">{error}</ErrorAlert>}
+              <p role="status" className="text-sm text-fg empty:hidden" data-testid="troubleshoot-token-notice">{notice}</p>
+              <button type="submit" className={smallButtonClass} disabled={busy !== null || !value.trim()} data-testid="troubleshoot-token-save">
+              {busy === 'save' ? t('transcodeTroubleshoot.tokenSaving') : token.set ? t('transcodeTroubleshoot.tokenReplace') : t('transcodeTroubleshoot.tokenSave')}
+            </button>
+            </PageSave>
+          </form>
+        </>
       ) : (
         <p className="text-sm text-fg-muted" data-testid="troubleshoot-token-super-only">{t('transcodeTroubleshoot.tokenSuperOnly')}</p>
       )}

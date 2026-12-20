@@ -83,9 +83,9 @@ describe('ChannelTranslationSettings', () => {
     render(<ChannelTranslationSettings channelId="c1" />);
     const select = await screen.findByTestId('channel-quran-en-select');
     await waitFor(() => expect(select).not.toBeDisabled());
-    fireEvent.change(select, { target: { value: '85' } });
+    // Saved as it is picked: the page has one Save, the profile's
     await act(async () => {
-      fireEvent.click(screen.getByTestId('channel-quran-en-save'));
+      fireEvent.change(select, { target: { value: '85' } });
     });
     expect(api.setChannelQuranEdition).toHaveBeenCalledWith('c1', 'en', 85);
     expect(screen.getByTestId('channel-quran-en')).toHaveAttribute('data-source', 'channel');

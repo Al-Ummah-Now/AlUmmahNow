@@ -21,6 +21,7 @@
  * picker starting from the videos chosen in Video Management).
  */
 
+import { PageSave } from '@/components/common/PageSave';
 import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { PlaylistBulkAddResult } from '@al-ummah/shared-types';
@@ -162,7 +163,7 @@ export default function CreatePlaylistForm({ channelId, initialVideos, fixedVide
         </div>
       )}
 
-      <div className="flex flex-wrap justify-end gap-2">
+      <PageSave className="justify-end gap-2">
         {onCancel && (
           <button type="button" className="b b-secondary" onClick={onCancel} disabled={saving}>
             {cancelLabel ?? t.playlist.upload.cancel}
@@ -171,7 +172,7 @@ export default function CreatePlaylistForm({ channelId, initialVideos, fixedVide
         <button type="submit" className="b b-primary" disabled={saving} data-testid="create-playlist-submit">
           {submitLabel}
         </button>
-      </div>
+      </PageSave>
     </form>
   );
 }

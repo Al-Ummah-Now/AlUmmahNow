@@ -16,6 +16,7 @@ import { sinkEmail, target } from './targets';
 import { apiFetch, completeRegistration, createProfile, signUpOnWeb, type WebUser, submitPasswordSignIn } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { fetchRetry } from './net';
+import { belowSave, dialogFrame, saveFrames } from './save-ends-page-rule';
 
 
 // Signs users in through the auth server: traces would hold the password and code
@@ -175,6 +176,37 @@ async function confirm(page: Page, testId: string, opts: { reason?: string; type
   if (await error.first().isVisible()) throw new Error(`${testId} failed: ${await error.first().innerText()}`);
 }
 
+/**
+ * Owner rule (2026-12-20): a Save is the end of its page. The item's page has no Save of its own (each action acts at
+ * once) and its editor, a dialog, ends at its Save. With SAVE_ENDS_PAGE_REVIEW_SHOTS set: frames, en and ar, desktop
+ * and phone, dark.
+ */
+async function expectSaveLast(page: Page, path: string, actionsTestId: string, editor: string): Promise<void> {
+  const shots = process.env.SAVE_ENDS_PAGE_REVIEW_SHOTS;
+  const before = page.viewportSize();
+  const looks = shots ? (['en', 'ar'] as const).flatMap((locale) => ([['desktop', 1440, 960], ['phone', 390, 844]] as const).map(([layout, width, height]) => ({ locale, layout, width, height }))) : [null];
+  for (const look of looks) {
+    if (look) {
+      await page.context().addCookies([{ name: 'admin_locale', value: look.locale, url: target().adminWeb }, { name: 'admin_theme', value: 'dark', url: target().adminWeb }]);
+      await page.setViewportSize(look);
+    }
+    await openDetail(page, path, actionsTestId);
+    expect.soft((await belowSave(page)).problems, path).toEqual([]);
+    const name = look && `admin-${editor}-${look.locale}-${look.layout}`;
+    if (name) await saveFrames(page, shots!, name);
+    await page.getByTestId(`${editor}-open`).click();
+    await expect(page.getByTestId(`${editor}-dialog`)).toBeVisible();
+    expect.soft(await belowSave(page, 'dialog'), `${path} ${editor}`).toEqual({ saves: 1, problems: [] });
+    if (name) await dialogFrame(page, shots!, name);
+    await page.getByTestId(`${editor}-close`).click();
+  }
+  if (shots) {
+    await page.context().addCookies([{ name: 'admin_locale', value: 'en', url: target().adminWeb }]);
+    if (before) await page.setViewportSize(before);
+    await openDetail(page, path, actionsTestId);
+  }
+}
+
 test.describe('Release: admin content management', () => {
   test.describe.configure({ retries: 0 });
 
@@ -211,15 +243,19 @@ test.describe('Release: admin content management', () => {
       const nameAr = `قناة اختبار الإصدار ${tag}`;
       const description = `Edited by the admin E2E ${tag}`;
       const descriptionAr = `وصف اختبار الإصدار ${tag}`;
+      await page.getByTestId('channel-edit-open').click();
       await page.getByTestId('channel-edit-name-ar').fill(nameAr);
       await page.getByTestId('channel-edit-description').fill(description);
       await page.getByTestId('channel-edit-description-ar').fill(descriptionAr);
       await page.getByTestId('channel-edit-save').click();
       await expect(page.getByTestId('content-action-message')).toBeVisible();
       await openDetail(page, channelPath, 'channel-actions');
+      await page.getByTestId('channel-edit-open').click();
       await expect(page.getByTestId('channel-edit-name-ar')).toHaveValue(nameAr);
       await expect(page.getByTestId('channel-edit-description')).toHaveValue(description);
       await expect(page.getByTestId('channel-edit-description-ar')).toHaveValue(descriptionAr);
+      await page.getByTestId('channel-edit-close').click();
+      await expectSaveLast(page, channelPath, 'channel-actions', 'channel-edit');
 
       // Suspend: hidden publicly at once, the cascade to its videos runs as a job
       expect(await publicStatus(`/api/channels/${channelId}`), 'public channel before suspend').toBe(200);
@@ -242,12 +278,16 @@ test.describe('Release: admin content management', () => {
       await expect(page.getByTestId('video-detail')).toBeVisible();
       const newTitle = `${videoTitle} (edited)`;
       const newTitleAr = `مرئي اختبار الإصدار ${tag}`;
+      await page.getByTestId('video-edit-open').click();
       await page.getByTestId('video-edit-title').fill(newTitle);
       await page.getByTestId('video-edit-title-ar').fill(newTitleAr);
       await page.getByTestId('video-edit-save').click();
       await expect(page.getByTestId('video-title')).toHaveText(newTitle, { timeout: 30000 });
       await openDetail(page, `/videos/${encodeURIComponent(videoId)}`, 'video-actions');
+      await page.getByTestId('video-edit-open').click();
       await expect(page.getByTestId('video-edit-title-ar')).toHaveValue(newTitleAr);
+      await page.getByTestId('video-edit-close').click();
+      await expectSaveLast(page, `/videos/${encodeURIComponent(videoId)}`, 'video-actions', 'video-edit');
       // A soft delete: the page re-reads the video and shows it as deleted (its action panel, with the
       // short-lived success message, is dropped for a deleted video), with the way to restore it
       await confirm(page, 'video-delete', {

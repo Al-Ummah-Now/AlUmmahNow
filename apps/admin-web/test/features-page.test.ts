@@ -147,7 +147,7 @@ describe('Features page model: acting', () => {
     assert.equal(sentencePart('يحتاج إلى ميزانية شهرية للترجمة.'), 'يحتاج إلى ميزانية شهرية للترجمة');
     assert.equal(sentencePart('  '), null);
     const notes = featureNotes(item('youtubeImport', { ready: false, setupNote: { en: 'No Google client yet.', ar: 'لم يُضف عميل Google بعد.' } }), 'en');
-    assert.deepEqual(notes.find((n) => n.kind === 'needsSetup'), { kind: 'needsSetup', note: 'No Google client yet', href: '/platform-settings' });
+    assert.deepEqual(notes.find((n) => n.kind === 'needsSetup'), { kind: 'needsSetup', note: 'No Google client yet', href: '/platform-settings/integrations#youtube-import' });
   });
 
   it('the precondition sentence is the reason in the page language, else the page\'s own fallback, never the bare server text', () => {

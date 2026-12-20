@@ -10,7 +10,7 @@ import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/compone
 import { logger } from '@/lib/logger-client';
 import { NumberField } from '@/components/forms/NumberField';
 import { PolicyGroups } from './PolicyGroups';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
 type Policy = Partial<ModerationCategoryPolicy>;
@@ -87,7 +87,6 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
   return (
     <div className="space-y-6">
       {readOnly && <p className="text-fg-muted" data-testid="ai-config-readonly">{t('ai.readOnly')}</p>}
-      {error && <ErrorAlert testId="ai-config-save-error">{error}</ErrorAlert>}
 
       <HelpCard help="moderation.ai-caps" id={settingAnchorId('ai-moderation-caps')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`}>
         {toggle('ai-enabled-toggle', t('ai.killSwitch'), t('ai.killSwitchHint'), enabled, setEnabled)}
@@ -112,7 +111,9 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
       </HelpCard>
 
       {!readOnly && (
-        <div className="flex items-center gap-4">
+        <PageSave>
+          {error && <ErrorAlert testId="ai-config-save-error">{error}</ErrorAlert>}
+          <div className="flex items-center gap-4">
           <button type="button" onClick={save} disabled={busy} aria-busy={busy} className={primaryButtonClass} data-testid="ai-config-save">
             {busy ? t('ai.working') : t('ai.save')}
           </button>
@@ -120,7 +121,8 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
           {!saved && Object.keys(changed).length > 0 && (
             <span className="text-fg-muted" data-testid="ai-config-unsaved">{t('ai.unsaved', { count: Object.keys(changed).length })}</span>
           )}
-        </div>
+          </div>
+        </PageSave>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { getMediaProviders, getOriginalsRetention, getTranscodeLimit } from '@/lib/api/admin';
 import { requireTab } from '@/lib/area-access';
 import { getI18n } from '@/i18n/server';
+import { SettingsPage } from '@/components/settings';
 import { ErrorAlert } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { ProviderSettings } from './ProviderSettings';
@@ -14,7 +15,7 @@ const TITLE_ID = 'media-providers-title';
  * Media pipeline › Providers (docs/media-delivery/PROVIDERS.md): which providers take uploads (with per-channel
  * overrides) and serve playback, health thresholds and thumbnails. The measurements are the Delivery tab beside it.
  * Media:manage only. Cloudflare R2's settings (max concurrent transcodes and how long upload originals are kept, R2Settings.tsx) sit under the provider
- * settings.
+ * settings. One Save for all of them, last.
  */
 export default async function MediaProvidersPage() {
   if (!(await requireTab('/media', 'providers'))) return null;
@@ -38,6 +39,7 @@ export default async function MediaProvidersPage() {
         <p className="text-fg-muted text-sm mt-1">{t('mediaProviders.intro')}</p>
       </div>
 
+      <SettingsPage tab="providers" canSave={!!providers || limit.ok || retention.ok} className="">
       {providers ? (
         <ProviderSettings view={providers} labelledBy={TITLE_ID} />
       ) : (
@@ -46,6 +48,7 @@ export default async function MediaProvidersPage() {
 
       {/* Cloudflare R2's own settings (max concurrent transcodes); the Overview's live figure links here */}
       <R2Settings initial={limit.ok ? limit.data : null} retention={retention.ok ? retention.data : null} />
+      </SettingsPage>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 /** The settings of one stream or premiere, changed on its own page (wiki E17). The chat's apply at once. */
 import { useId, useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { LiveApiError, saveChatSettings, updateStream, type LiveStreamRow } from '@/lib/live/api';
@@ -59,10 +60,10 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       <form className="grid gap-4" onSubmit={(e) => void submit(e)} noValidate>
         {timed && <StartFields value={start} onChange={setStart} required={premiere} />}
         <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />
-        <div className="flex flex-wrap items-center gap-3">
+        <PageSave>
+          <p role="status" className={`text-sm empty:hidden ${notice?.bad ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-live-settings-notice">{notice?.text ?? ''}</p>
           <Button type="submit" variant="outline" disabled={busy} className="min-h-11" data-testid="studio-live-save">{busy ? text.saving : text.save}</Button>
-          <p role="status" className={`text-sm ${notice?.bad ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-live-settings-notice">{notice?.text ?? ''}</p>
-        </div>
+        </PageSave>
       </form>
     </section>
   );

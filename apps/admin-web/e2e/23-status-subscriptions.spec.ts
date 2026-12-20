@@ -105,9 +105,10 @@ test.describe('status page subscriptions', () => {
     await expect(pub.getByRole('heading', { level: 1 })).toHaveText('تم اشتراكك');
 
     // The admin adds a webhook: the signing secret is shown once
-    await page.goto('/status');
-    const card = page.getByTestId('status-subscriptions');
-    await expect(card.getByTestId('status-subs-active')).toBeVisible();
+    await page.goto('/status/subscriptions');
+    await expect(page.getByTestId('status-subs-active')).toBeVisible();
+    await page.getByTestId('status-tab-webhooks').click();
+    const card = page.getByTestId('status-webhooks-card');
     await card.getByTestId('status-webhook-name').fill(HOOK_NAME);
     await card.getByTestId('status-webhook-url').fill(HOOK_URL);
     await card.getByTestId('status-webhook-add').click();
@@ -145,10 +146,11 @@ test.describe('status page subscriptions', () => {
     // The admin sees the notification delivered to both
     await expect
       .poll(async () => {
-        await page.goto('/status');
+        await page.goto('/status/subscriptions');
         return Number(await page.getByTestId('status-notification-row').filter({ hasText: TITLE_EN }).first().getAttribute('data-sent'));
       }, { timeout: 30_000 })
       .toBeGreaterThanOrEqual(2);
+    await page.goto('/status/webhooks');
     await expect(page.getByTestId('status-webhook-row').filter({ hasText: HOOK_NAME }).getByTestId('status-webhook-last')).toHaveText('Delivered');
 
     // Unsubscribe from the email's link: the page asks, the button deletes; the links stop working

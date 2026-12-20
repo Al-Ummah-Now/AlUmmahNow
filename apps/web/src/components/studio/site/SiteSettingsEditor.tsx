@@ -18,6 +18,7 @@ import {
   type SiteSettingsUpdate,
   formatNumber,
 } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import Link from '@/components/common/AppLink';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,8 @@ import { safeHostname, safeHttpUrl, safeImageUrl } from '@/lib/security/safe-inp
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 interface Props {
+  /** Sections that act on their own (pages, domains): above the Save, which ends the page */
+  children?: React.ReactNode;
   locale: string;
   channelId: string;
   channelName: string;
@@ -63,7 +66,7 @@ function newNavId(items: SiteNavItem[]): string {
   return `item-${i}`;
 }
 
-export function SiteSettingsEditor({ locale, channelId, channelName, initial }: Props) {
+export function SiteSettingsEditor({ locale, channelId, channelName, initial, children }: Props) {
   const { t } = useLanguage();
   const s = t.studio.site;
   const [saved, setSaved] = useState(initial);
@@ -351,20 +354,7 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial }: 
         </Button>
       </section>
 
-      <div className="bg-background sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-border py-3">
-        <Button type="button" onClick={save} disabled={!dirty || !!problem || busy !== null} data-testid="studio-site-save">
-          {busy === 'save' ? s.saving : s.save}
-        </Button>
-        <Button type="button" variant="outline" onClick={preview} disabled={!!problem || busy !== null} data-testid="studio-site-preview">
-          {s.preview}
-        </Button>
-        <p role="status" aria-live="polite" className={`text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-message">
-          {problem ? (s.errors as Record<string, string>)[problem] : status?.text}
-          {status?.conflict && (
-            <Button type="button" variant="link" onClick={() => window.location.reload()}>{s.reload}</Button>
-          )}
-        </p>
-      </div>
+      {children}
 
       {previewUrl && (
         <section aria-labelledby="site-preview-h" className="space-y-2">
@@ -373,6 +363,20 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial }: 
           <iframe title={s.previewTitle} src={previewUrl} className="h-[70vh] w-full rounded-md border border-border" sandbox="allow-scripts allow-same-origin allow-popups" data-testid="studio-site-preview-frame" />
         </section>
       )}
+      <PageSave bar>
+        <p role="status" aria-live="polite" className={`me-auto text-sm ${status?.tone === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} data-testid="studio-site-message">
+          {problem ? (s.errors as Record<string, string>)[problem] : status?.text}
+          {status?.conflict && (
+            <Button type="button" variant="link" onClick={() => window.location.reload()}>{s.reload}</Button>
+          )}
+        </p>
+        <Button type="button" variant="outline" onClick={preview} disabled={!!problem || busy !== null} data-testid="studio-site-preview">
+          {s.preview}
+        </Button>
+        <Button type="button" onClick={save} disabled={!dirty || !!problem || busy !== null} data-testid="studio-site-save">
+          {busy === 'save' ? s.saving : s.save}
+        </Button>
+      </PageSave>
     </div>
   );
 }
