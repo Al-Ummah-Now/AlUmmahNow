@@ -5,7 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SqliteD1 } from './search-sqlite-d1';
-import { handlePlaybackFailureMessage, listPlaybackFailures, playbackReporter, recordPlaybackFailure, splitMessage, PLAYBACK_FAILURES_PER_VIDEO, PLAYBACK_FAILURES_RETENTION_MS, type PlaybackFailureMessage } from '../src/lib/media/playback-failures';
+import { handlePlaybackFailureMessage, listPlaybackFailures, listPlaybackFailureVideos, playbackReporter, recordPlaybackFailure, splitMessage, PLAYBACK_FAILURES_PER_VIDEO, PLAYBACK_FAILURES_RETENTION_MS, type PlaybackFailureMessage } from '../src/lib/media/playback-failures';
 
 const VIDEO = '0b0622bc-077e-4243-b407-4958483b28a3';
 const NOW = Date.parse('2026-12-20T12:00:00Z');
@@ -81,8 +81,8 @@ describe('handlePlaybackFailureMessage', () => {
 	beforeEach(() => {
 		ctx = makeEnv();
 	});
-	const report = async (client: 'viewer' | 'bot', status: number | null, at = NOW, capture?: unknown) => {
-		await recordPlaybackFailure(ctx.env, { videoId: VIDEO, provider: 'bunny', reason: 'manifest_4xx', status, now: at, capture, reporter: { client, surface: client === 'bot' ? 'bot' : 'web' } });
+	const report = async (client: 'viewer' | 'bot', status: number | null, at = NOW, capture?: unknown, videoId = VIDEO) => {
+		await recordPlaybackFailure(ctx.env, { videoId, provider: 'bunny', reason: 'manifest_4xx', status, now: at, capture, reporter: { client, surface: client === 'bot' ? 'bot' : 'web' } });
 		const m = message(ctx.sent.at(-1));
 		await handlePlaybackFailureMessage(ctx.env, undefined, m, at, ctx.fetchImpl);
 		await flush();
@@ -120,6 +120,36 @@ describe('handlePlaybackFailureMessage', () => {
 		const { items } = await listPlaybackFailures(ctx.env, VIDEO);
 		assert.equal(items.length, 1);
 		assert.equal(items[0]!.response.status, 404);
+	});
+
+	it('the 30-day counts stay exact past the 20 kept rows, and a redelivered message adds nothing', async () => {
+		for (let i = 0; i < PLAYBACK_FAILURES_PER_VIDEO + 5; i++) await report('bot', 403, NOW + i);
+		const again = message(ctx.sent.at(-1));
+		await handlePlaybackFailureMessage(ctx.env, undefined, again, NOW + 30, ctx.fetchImpl);
+		assert.equal(again.acked, true);
+		const { split } = await listPlaybackFailures(ctx.env, VIDEO, PLAYBACK_FAILURES_PER_VIDEO, NOW + 60);
+		assert.deepEqual(split.bot, { total: PLAYBACK_FAILURES_PER_VIDEO + 5, byStatus: { '403': PLAYBACK_FAILURES_PER_VIDEO + 5 } });
+	});
+
+	it('lists videos real viewers hit first; bot-only videos are listed too (quiet), with titles and exact totals', async () => {
+		const BOT_ONLY = '1c1733cd-188f-4354-c518-5a6959594c4b';
+		const db = ctx.env.SEARCH_DB as unknown as { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
+		await db.prepare(`INSERT INTO content_ownership (kind, id, title) VALUES ('video', ?1, ?2)`).bind(VIDEO, 'Tafsir of Surah Al-Kahf, part 1').run();
+		await report('bot', 403, NOW, undefined, BOT_ONLY);
+		await report('bot', null, NOW + 2000, undefined, BOT_ONLY);
+		await report('bot', 403, NOW + 500);
+		await report('viewer', 404, NOW + 1000);
+		const all = await listPlaybackFailureVideos(ctx.env, 'all', NOW + 5000);
+		assert.deepEqual(all.items.map((i) => i.videoId), [VIDEO, BOT_ONLY]);
+		assert.equal(all.items[0]!.title, 'Tafsir of Surah Al-Kahf, part 1');
+		assert.deepEqual(all.items[0]!.split.viewer, { total: 1, byStatus: { '404': 1 } });
+		assert.deepEqual(all.items[1]!.split.bot, { total: 2, byStatus: { '403': 1, none: 1 } });
+		assert.equal(all.items[1]!.title, null);
+		assert.deepEqual(all.counts, { videos: 2, viewerAny: 1, botOnly: 1 });
+		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'bot-only', NOW + 5000)).items.map((i) => i.videoId), [BOT_ONLY]);
+		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'viewer', NOW + 5000)).items.map((i) => i.videoId), [VIDEO]);
+		// 30 days on, nothing is listed
+		assert.equal((await listPlaybackFailureVideos(ctx.env, 'all', NOW + PLAYBACK_FAILURES_RETENTION_MS + 86_400_000)).items.length, 0);
 	});
 
 	it('a storage failure is retried by the queue (then the DLQ flags the admin)', async () => {

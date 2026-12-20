@@ -130,7 +130,9 @@ always), a bot or crawler, or unknown. The record goes through `PROCESSING_CHECK
 into D1 `playback_failures` (newest 20 per video, 30 days). Only real viewers' failures raise the
 Errors item `media-playback-failed:<videoId>`; bot-only failures are stored and listed but stay quiet.
 The item shows "Real viewers: N (403 ×N) · Bots: M", the latest attempt's request and response, and
-links to `/media/playback-failures/<videoId>` (every kept attempt).
+links to `/media/playback-failures/<videoId>` (every kept attempt). Media › Playback failures lists
+every video with failures (bot-only ones marked Quiet). The client contract for every player (fields,
+redaction, classification inputs) is [PLAYBACK-FAILURE-CONTRACT.md](./PLAYBACK-FAILURE-CONTRACT.md).
 
 ## Health
 

@@ -359,6 +359,8 @@ export const HELP_REGISTRY = {
     'sync-preview': card,
     troubleshooting: card,
     'hdr-check': card,
+    'playback-failure-videos': card,
+    'playback-quiet': badge,
     'hdr-now': badge,
     'mp4-missing': card,
     providers: card,

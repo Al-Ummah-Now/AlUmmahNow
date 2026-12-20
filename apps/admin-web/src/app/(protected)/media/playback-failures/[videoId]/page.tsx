@@ -1,6 +1,4 @@
 import { notFound } from 'next/navigation';
-import { getAdminSession } from '@/lib/auth';
-import { canManageMedia } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
@@ -8,6 +6,8 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { BackLink } from '@/components/content/parts';
 import { PLAYBACK_FAILURE_DAYS, PlaybackSplit, RequestResponse } from '@/components/media/PlaybackFailures';
 import { tryPlaybackFailures } from '@/lib/api/playback-failures';
+import { TruncatedName } from '@/components/TruncatedName';
+import { requireTab } from '@/lib/area-access';
 import { PLAYBACK_FAILURES_PER_VIDEO_MAX } from '@/lib/playback-failures';
 
 export const dynamic = 'force-dynamic';
@@ -20,19 +20,20 @@ const VIDEO_ID = /^[A-Za-z0-9-]{8,64}$/;
  */
 export default async function PlaybackFailuresPage({ params }: { params: Promise<{ videoId: string }> }) {
   const { videoId } = await params;
+  if (!(await requireTab('/media', 'playback-failures'))) return null;
   const { t, locale } = await getI18n();
-  const session = await getAdminSession();
-  if (!canManageMedia(session?.user.role)) return <ErrorAlert testId="playback-failures-no-access">{t('playbackFailures.noAccess')}</ErrorAlert>;
   if (!VIDEO_ID.test(videoId)) notFound();
   const view = await tryPlaybackFailures(videoId);
   return (
     <div className="space-y-4" data-testid="playback-failures-page">
-      <BackLink href="/errors" label={t('playbackFailures.back')} />
+      <BackLink href="/media/playback-failures" label={t('playbackFailures.backToList')} />
       <HelpCard help="errors.playback-failures" className={cardClass} aria-labelledby="playback-failures-heading">
         <h2 id="playback-failures-heading" className="text-lg font-semibold text-fg">{t('playbackFailures.title')}</h2>
-        <p className="mt-1 text-sm text-fg-muted">
-          {t('playbackFailures.video')}: <bdi dir="ltr" className="font-mono">{videoId}</bdi>
-        </p>
+        {view?.title && <p className="mt-1 font-medium text-fg" dir="auto" data-testid="playback-failures-title">{view.title}</p>}
+        <div className="mt-1 flex min-w-0 items-baseline gap-1 text-sm text-fg-muted">
+          <span className="shrink-0">{t('playbackFailures.video')}:</span>
+          <span className="min-w-0 flex-1 font-mono text-xs"><TruncatedName name={videoId} /></span>
+        </div>
         <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.intro', { max: formatNumber(PLAYBACK_FAILURES_PER_VIDEO_MAX, locale), days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}</p>
         <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.quiet')}</p>
         {!view ? (

@@ -14,11 +14,13 @@ import { formatNumber, translateDynamic, type Translator } from '@/i18n/translat
 import type { Locale } from '@/i18n/config';
 import { linkClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
+import { LongValue } from './LongValue';
 import type { PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 
 export interface PlaybackFailuresView {
   split: PlaybackFailureSplit;
   items: PlaybackFailureRecord[];
+  title?: string | null;
 }
 
 /** The Errors item key of a playback failure (api-videos lib/media/playback-failures.ts) */
@@ -34,7 +36,7 @@ export const playbackFailuresHref = (videoId: string) => `/media/playback-failur
 export function statusList(byStatus: Record<string, number>, locale: Locale, noStatus: string): string {
   return Object.entries(byStatus)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([status, n]) => `${status === 'none' ? noStatus : status} ×${formatNumber(n, locale)}`)
+    .map(([status, n]) => `${status === 'none' ? noStatus : formatNumber(Number(status), locale)} ×${formatNumber(n, locale)}`)
     .join(', ');
 }
 
@@ -45,7 +47,7 @@ export function currentAttempt(items: PlaybackFailureRecord[]): PlaybackFailureR
 
 function Row({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
-    <div className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-2" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]" data-testid={testId}>
       <dt className="text-fg-muted">{label}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
@@ -76,12 +78,12 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
           <h4 className="mb-2 text-sm font-semibold text-fg">{t('playbackFailures.request')}</h4>
           <dl className="space-y-1 text-sm">
             <Row label={t('playbackFailures.address')} testId="playback-request-url">
-              <Code>{request.method} {request.url}</Code>
+              <LongValue value={`${request.method} ${request.url}`} label={t('playbackFailures.address')} testId="playback-url" />
             </Row>
-            {request.refererOrigin && <Row label={t('playbackFailures.referer')}><Code>{request.refererOrigin}</Code></Row>}
-            {request.origin && <Row label={t('playbackFailures.origin')}><Code>{request.origin}</Code></Row>}
+            {request.refererOrigin && <Row label={t('playbackFailures.referer')}><LongValue value={request.refererOrigin} label={t('playbackFailures.referer')} /></Row>}
+            {request.origin && <Row label={t('playbackFailures.origin')}><LongValue value={request.origin} label={t('playbackFailures.origin')} /></Row>}
             {request.range && <Row label={t('playbackFailures.range')}><Code>{request.range}</Code></Row>}
-            {request.userAgent && <Row label={t('playbackFailures.userAgent')}><Code>{request.userAgent}</Code></Row>}
+            {request.userAgent && <Row label={t('playbackFailures.userAgent')}><LongValue value={request.userAgent} label={t('playbackFailures.userAgent')} testId="playback-user-agent" /></Row>}
             <Row label={t('playbackFailures.provider')}><Code>{item.provider} {item.reason}</Code></Row>
           </dl>
         </section>
@@ -94,9 +96,9 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
             {typeof response.timingMs === 'number' && <Row label={t('playbackFailures.timing')}>{t('playbackFailures.ms', { ms: formatNumber(response.timingMs, locale) })}</Row>}
             <Row label={t('playbackFailures.headers')}>
               {headers.length ? (
-                <ul className="space-y-0.5">
+                <ul className="min-w-0 space-y-0.5">
                   {headers.map(([name, value]) => (
-                    <li key={name}><Code>{name}: {value}</Code></li>
+                    <li key={name}><LongValue value={`${name}: ${value}`} label={name} testId="playback-header" /></li>
                   ))}
                 </ul>
               ) : (

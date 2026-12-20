@@ -23,6 +23,8 @@
  *   PUT  /videos/:id/override { override | null }  pin one video's playback providers (audited, key
  *                           media:video:<id>); 400 { problems } when it would leave the video unplayable
  *
+ *   GET  /playback-failures?who=all|viewer|bot-only  videos with playback failures in the last 30 days, real
+ *                           viewers first; bot-only videos are listed here and raise no Errors item
  *   GET  /playback-failures/:videoId  the video's playback failures (last 30 days, newest 20) with who
  *                           saw them (viewer / bot) and what the CDN answered: request and response
  *   GET  /transcode-limit   concurrent R2 transcodes range (autoscaled min–max): the setting, what is
@@ -134,6 +136,14 @@ app.get('/summary', async (c) => {
   const only = c.req.query('only') === 'live' ? 'live' : undefined;
   const result = await callVideosInternal(c.env, '/internal/media/summary', { query: { days: String(days), only } });
   return c.json({ success: true, result });
+});
+
+app.get('/playback-failures', async (c) => {
+  const who = c.req.query('who') ?? 'all';
+  if (!['all', 'viewer', 'bot-only'].includes(who)) return apiError(c, 400, 'bad_request');
+  const result = await callVideosInternal<{ items?: { videoId: string }[] }>(c.env, '/internal/media/playback/failures', { query: { who } });
+  // A video under a takedown is listed for super admins only (as on every media list)
+  return c.json({ success: true, result: { ...result, items: await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, result.items ?? [], (i) => i.videoId) } });
 });
 
 app.get('/playback-failures/:videoId', async (c) => {

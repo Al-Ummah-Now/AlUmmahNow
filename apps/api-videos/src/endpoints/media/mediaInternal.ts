@@ -43,7 +43,7 @@ import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
 import { readHealth, runHealthCheck } from '../../lib/media/health';
-import { listPlaybackFailures } from '../../lib/media/playback-failures';
+import { listPlaybackFailures, listPlaybackFailureVideos, PLAYBACK_FAILURE_WHO, type PlaybackFailureWho } from '../../lib/media/playback-failures';
 import { MediaSettingsError, readMediaSettings, saveMediaSettings } from '../../lib/media/settings';
 import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
@@ -340,6 +340,13 @@ export function createMediaInternalRouter() {
 		const parsed = z.object({ video: VideoId.optional() }).safeParse(c.req.query());
 		if (!parsed.success) return apiError(c, 400, 'bad_request');
 		return c.json({ success: true, result: await readTroubleshootJobs(c.env as TroubleshootEnv, Date.now(), parsed.data.video) });
+	});
+
+	// Videos with playback failures in the last 30 days, real viewers first (?who=all|viewer|bot-only)
+	app.get('/playback/failures', async (c) => {
+		const who = (c.req.query('who') ?? 'all') as PlaybackFailureWho;
+		if (!PLAYBACK_FAILURE_WHO.includes(who)) return apiError(c, 400, 'invalid_request', { error: 'who must be all, viewer or bot-only' });
+		return c.json({ success: true, result: await listPlaybackFailureVideos(c.env as never, who) });
 	});
 
 	// Playback failures of one video with who saw them, newest first (lib/media/playback-failures.ts)

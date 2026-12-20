@@ -156,6 +156,10 @@ export async function handlePlaybackFailureMessage(env: PlaybackFailureEnv, ctx:
 	try {
 		const capture = m.capture ? scrubPlaybackCapture(m.capture, m.receivedAt) : null;
 		await env.SEARCH_DB.batch([
+			// The 30-day counts, once per report: a redelivered message finds its row and adds nothing
+			env.SEARCH_DB.prepare(
+				`INSERT INTO playback_failure_daily (video_id, day, client, status, n, last_at) SELECT ?2, ?3, ?4, ?5, 1, ?6 WHERE NOT EXISTS (SELECT 1 FROM playback_failures WHERE id = ?1) ON CONFLICT (video_id, day, client, status) DO UPDATE SET n = n + 1, last_at = max(last_at, excluded.last_at)`,
+			).bind(m.id, m.videoId, dayOf(m.receivedAt), m.client, m.status ?? 0, m.receivedAt),
 			env.SEARCH_DB.prepare(
 				`INSERT OR IGNORE INTO playback_failures (id, video_id, received_at, provider, reason, status, client, surface, app, app_version, capture) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
 			).bind(m.id, m.videoId, m.receivedAt, m.provider, m.reason, m.status, m.client, m.surface, m.app ?? null, m.appVersion ?? null, capture ? JSON.stringify(capture) : null),
@@ -165,9 +169,10 @@ export async function handlePlaybackFailureMessage(env: PlaybackFailureEnv, ctx:
 			).bind(m.videoId, PLAYBACK_FAILURES_PER_VIDEO),
 			// 30 days, every video
 			env.SEARCH_DB.prepare(`DELETE FROM playback_failures WHERE received_at < ?1`).bind(now - PLAYBACK_FAILURES_RETENTION_MS),
+			env.SEARCH_DB.prepare(`DELETE FROM playback_failure_daily WHERE day < ?1`).bind(firstDay(now)),
 		]);
 		if (m.client === 'viewer') {
-			const split = await playbackFailureSplit(env, m.videoId);
+			const split = await playbackFailureSplit(env, m.videoId, now);
 			reportNeedsAction('api-videos', env, ctx, {
 				key: playbackFailureKey(m.videoId),
 				source: 'other',
@@ -199,20 +204,92 @@ export async function handlePlaybackFailureMessage(env: PlaybackFailureEnv, ctx:
 	}
 }
 
-/** A video's failures in the last 30 days by who saw them and by status. */
+/** The UTC day of a time, "2026-12-20" */
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** The first day still counted: 30 days back, today included */
+const firstDay = (now: number) => dayOf(now - PLAYBACK_FAILURES_RETENTION_MS + 24 * 3600_000);
+const countRow = (r: { client: string; status: number; n: number }) => ({ client: r.client, status: r.status === 0 ? null : r.status, n: r.n });
+
+/** A video's failures in the last 30 days by who saw them and by status (exact: the daily counts). */
 export async function playbackFailureSplit(env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>, videoId: string, now = Date.now()): Promise<PlaybackFailureSplit> {
 	if (!env.SEARCH_DB) return splitPlaybackFailures([]);
 	const rows = await env.SEARCH_DB.prepare(
-		`SELECT client, status, COUNT(*) AS n FROM playback_failures WHERE video_id = ?1 AND received_at >= ?2 GROUP BY client, status`,
+		`SELECT client, status, SUM(n) AS n FROM playback_failure_daily WHERE video_id = ?1 AND day >= ?2 GROUP BY client, status`,
 	)
-		.bind(videoId, now - PLAYBACK_FAILURES_RETENTION_MS)
-		.all<{ client: string; status: number | null; n: number }>();
-	return splitPlaybackFailures(rows.results ?? []);
+		.bind(videoId, firstDay(now))
+		.all<{ client: string; status: number; n: number }>();
+	return splitPlaybackFailures((rows.results ?? []).map(countRow));
+}
+
+/** Which videos the admin list shows: any, those real viewers hit, or those only bots and unknown clients hit */
+export const PLAYBACK_FAILURE_WHO = ['all', 'viewer', 'bot-only'] as const;
+export type PlaybackFailureWho = (typeof PLAYBACK_FAILURE_WHO)[number];
+export const PLAYBACK_FAILURE_VIDEOS_MAX = 100;
+
+export interface PlaybackFailureVideo {
+	videoId: string;
+	title: string | null;
+	split: PlaybackFailureSplit;
+	lastAt: string;
+}
+
+/**
+ * Videos with playback failures in the last 30 days (Media › Playback failures): real-viewer videos
+ * first, then by the latest failure. Bot-only videos are listed here and nowhere else (they raise no
+ * item). Counts are { viewer-any, bot-only } over every video, not just the page.
+ */
+export async function listPlaybackFailureVideos(
+	env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>,
+	who: PlaybackFailureWho = 'all',
+	now = Date.now(),
+	limit = PLAYBACK_FAILURE_VIDEOS_MAX,
+): Promise<{ items: PlaybackFailureVideo[]; counts: { videos: number; viewerAny: number; botOnly: number }; at: string }> {
+	const at = new Date(now).toISOString();
+	if (!env.SEARCH_DB) return { items: [], counts: { videos: 0, viewerAny: 0, botOnly: 0 }, at };
+	const since = firstDay(now);
+	const having = who === 'viewer' ? 'HAVING viewer > 0' : who === 'bot-only' ? 'HAVING viewer = 0' : '';
+	const [videos, counts] = await env.SEARCH_DB.batch([
+		env.SEARCH_DB.prepare(
+			`SELECT d.video_id AS video_id, SUM(CASE WHEN d.client = 'viewer' THEN d.n ELSE 0 END) AS viewer, MAX(d.last_at) AS last_at, (SELECT o.title FROM content_ownership o WHERE o.kind = 'video' AND o.id = d.video_id) AS title FROM playback_failure_daily d WHERE d.day >= ?1 GROUP BY d.video_id ${having} ORDER BY (viewer > 0) DESC, last_at DESC, d.video_id LIMIT ?2`,
+		).bind(since, Math.max(1, Math.min(limit, PLAYBACK_FAILURE_VIDEOS_MAX))),
+		env.SEARCH_DB.prepare(
+			`SELECT COUNT(*) AS videos, COALESCE(SUM(viewer > 0), 0) AS viewer_any, COALESCE(SUM(viewer = 0), 0) AS bot_only FROM (SELECT video_id, SUM(CASE WHEN client = 'viewer' THEN n ELSE 0 END) AS viewer FROM playback_failure_daily WHERE day >= ?1 GROUP BY video_id)`,
+		).bind(since),
+	]);
+	const rows = (videos.results ?? []) as { video_id: string; viewer: number; last_at: number; title: string | null }[];
+	const total = ((counts.results ?? [])[0] ?? {}) as { videos?: number; viewer_any?: number; bot_only?: number };
+	const splits = new Map<string, { client: string; status: number; n: number }[]>();
+	if (rows.length) {
+		const ids = rows.map((r) => r.video_id);
+		const detail = await env.SEARCH_DB.prepare(
+			`SELECT video_id, client, status, SUM(n) AS n FROM playback_failure_daily WHERE day >= ?1 AND video_id IN (SELECT value FROM json_each(?2)) GROUP BY video_id, client, status`,
+		)
+			.bind(since, JSON.stringify(ids))
+			.all<{ video_id: string; client: string; status: number; n: number }>();
+		for (const r of detail.results ?? []) splits.set(r.video_id, [...(splits.get(r.video_id) ?? []), r]);
+	}
+	return {
+		items: rows.map((r) => ({
+			videoId: r.video_id,
+			title: r.title ?? null,
+			split: splitPlaybackFailures((splits.get(r.video_id) ?? []).map(countRow)),
+			lastAt: new Date(r.last_at).toISOString(),
+		})),
+		counts: { videos: total.videos ?? 0, viewerAny: total.viewer_any ?? 0, botOnly: total.bot_only ?? 0 },
+		at,
+	};
+}
+
+/** A video's title, for the history page (null when the index has none) */
+export async function playbackFailureTitle(env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>, videoId: string): Promise<string | null> {
+	if (!env.SEARCH_DB) return null;
+	const row = await env.SEARCH_DB.prepare(`SELECT title FROM content_ownership WHERE kind = 'video' AND id = ?1`).bind(videoId).first<{ title: string | null }>();
+	return row?.title ?? null;
 }
 
 /** The stored failures of a video, newest first (admin: the current attempt and its history). */
-export async function listPlaybackFailures(env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>, videoId: string, limit = PLAYBACK_FAILURES_PER_VIDEO): Promise<{ split: PlaybackFailureSplit; items: PlaybackFailureRecord[] }> {
-	if (!env.SEARCH_DB) return { split: splitPlaybackFailures([]), items: [] };
+export async function listPlaybackFailures(env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>, videoId: string, limit = PLAYBACK_FAILURES_PER_VIDEO, now = Date.now()): Promise<{ split: PlaybackFailureSplit; items: PlaybackFailureRecord[]; title: string | null }> {
+	if (!env.SEARCH_DB) return { split: splitPlaybackFailures([]), items: [], title: null };
 	const rows = await env.SEARCH_DB.prepare(
 		`SELECT id, video_id, received_at, provider, reason, status, client, surface, app, app_version, capture FROM playback_failures WHERE video_id = ?1 ORDER BY received_at DESC, id DESC LIMIT ?2`,
 	)
@@ -241,5 +318,5 @@ export async function listPlaybackFailures(env: Pick<PlaybackFailureEnv, 'SEARCH
 			response: capture?.response ?? { status: r.status, headers: {}, ...(r.status === null ? { opaque: true } : {}) },
 		};
 	});
-	return { split: await playbackFailureSplit(env, videoId), items };
+	return { split: await playbackFailureSplit(env, videoId, now), items, title: await playbackFailureTitle(env, videoId) };
 }

@@ -231,6 +231,7 @@ CREATE TABLE media_provider_health (provider TEXT NOT NULL, minute TEXT NOT NULL
 CREATE TABLE media_provider_refs (provider TEXT NOT NULL, ref TEXT NOT NULL, video_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (provider, ref));
 CREATE TABLE media_r2_verified (video_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, rev TEXT NOT NULL, library_id INTEGER, channel_id TEXT, verified_at TEXT NOT NULL, checks TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE metadata_translations (video_id TEXT NOT NULL, lang TEXT NOT NULL, source_hash TEXT NOT NULL, title TEXT NOT NULL, description TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (video_id, lang)) WITHOUT ROWID;
+CREATE TABLE playback_failure_daily (video_id TEXT NOT NULL, day TEXT NOT NULL, client TEXT NOT NULL, status INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, last_at INTEGER NOT NULL, PRIMARY KEY (video_id, day, client, status)) WITHOUT ROWID;
 CREATE TABLE playback_failures (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, received_at INTEGER NOT NULL, provider TEXT NOT NULL, reason TEXT NOT NULL, status INTEGER, client TEXT NOT NULL, surface TEXT NOT NULL, app TEXT, app_version TEXT, capture TEXT);
 CREATE TABLE playback_fallback_daily (day TEXT NOT NULL, requested TEXT NOT NULL, actual TEXT NOT NULL, reason TEXT NOT NULL, server_fallbacks INTEGER NOT NULL DEFAULT 0, qoe_sessions INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, requested, actual, reason));
 CREATE TABLE playback_qoe_daily (day TEXT NOT NULL, provider TEXT NOT NULL, device TEXT NOT NULL, country TEXT NOT NULL, sessions INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL DEFAULT 0, startup_ms_sum INTEGER NOT NULL DEFAULT 0, rebuffers INTEGER NOT NULL DEFAULT 0, rebuffer_ms INTEGER NOT NULL DEFAULT 0, watch_ms INTEGER NOT NULL DEFAULT 0, kbps_watch_s REAL NOT NULL DEFAULT 0, peak_kbps_sum INTEGER NOT NULL DEFAULT 0, switches INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, fallbacks INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, provider, device, country));
@@ -534,6 +535,7 @@ CREATE INDEX idx_media_originals_due ON media_originals (deleted_at, completed_a
 CREATE INDEX idx_media_originals_sweep ON media_originals (completed_at, video_id) WHERE deleted_at IS NULL AND keep IS NULL;
 CREATE INDEX idx_media_provider_refs_video ON media_provider_refs (video_id);
 CREATE INDEX idx_media_r2_verified_library ON media_r2_verified (library_id, video_id);
+CREATE INDEX idx_playback_failure_daily_day ON playback_failure_daily (day);
 CREATE INDEX idx_playback_failures_received ON playback_failures (received_at);
 CREATE INDEX idx_playback_failures_video ON playback_failures (video_id, received_at DESC);
 CREATE INDEX idx_playlist_suggest_groups_channel ON playlist_suggest_groups (channel_id, member_count DESC, id);

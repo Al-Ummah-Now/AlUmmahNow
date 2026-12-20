@@ -460,8 +460,13 @@ export async function getVideoFailures(ids: string[]): Promise<ActionResult<{ it
   return { ok: true, data: { items } };
 }
 
+/** Videos with playback failures in the last 30 days, real viewers first; bot-only ones are listed here only */
+export async function getPlaybackFailureVideos(who: 'all' | 'viewer' | 'bot-only'): Promise<ActionResult<{ items: { videoId: string; title: string | null; split: PlaybackFailureSplit; lastAt: string }[]; counts: { videos: number; viewerAny: number; botOnly: number }; at: string }>> {
+  return readResult(`/api/media/playback-failures?who=${encodeURIComponent(who)}`);
+}
+
 /** One video's playback failures: who saw them and each attempt's request and response (newest 20, 30 days) */
-export async function getPlaybackFailures(videoId: string): Promise<ActionResult<{ split: PlaybackFailureSplit; items: PlaybackFailureRecord[] }>> {
+export async function getPlaybackFailures(videoId: string): Promise<ActionResult<{ split: PlaybackFailureSplit; items: PlaybackFailureRecord[]; title?: string | null }>> {
   return readResult(`/api/media/playback-failures/${encodeURIComponent(videoId)}`);
 }
 
