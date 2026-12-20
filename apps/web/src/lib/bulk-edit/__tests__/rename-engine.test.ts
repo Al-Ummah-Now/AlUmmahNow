@@ -64,6 +64,12 @@ describe('swapping English and Arabic', () => {
     ['nothing', {}, false],
   ])('%s', (_name, title, wrong) => expect(inWrongField(title)).toBe(wrong));
 
+  it('stays fast on a long text without spaces', () => {
+    const started = performance.now();
+    inWrongField({ en: '!'.repeat(200_000) });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('reads the base text as English unless it only repeats the Arabic', () => {
     expect(languageFields('Prayer', undefined)).toEqual({ en: 'Prayer', ar: '' });
     expect(languageFields('الصلاة', { ar: 'الصلاة' })).toEqual({ en: '', ar: 'الصلاة' });

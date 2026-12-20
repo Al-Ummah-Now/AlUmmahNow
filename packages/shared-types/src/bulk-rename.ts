@@ -327,7 +327,7 @@ export function renameOne(subject: RenameSubject, language: TitleLanguage, rule:
 
 /** A text's script when it is clear: letters that are nearly all Arabic, or none of them. Links don't count. */
 function clearScript(text: string): TitleLanguage | null {
-  const words = text.replace(/\S+:\/\/\S+|\S+@\S+|www\.\S+/g, '');
+  const words = text.split(/\s/).filter((w) => !w.includes('://') && !w.includes('@') && !w.startsWith('www.')).join(' ');
   const letters = (words.match(/\p{L}/gu) ?? []).length;
   const arabic = (words.match(/\p{Script=Arabic}/gu) ?? []).filter((c) => /\p{L}/u.test(c)).length;
   if (letters < 2) return null;
