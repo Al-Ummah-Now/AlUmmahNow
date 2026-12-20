@@ -172,6 +172,7 @@ export function ChannelAboutInlineFields({ value, onChange, editable, dirty }: C
                       <input
                         type="text"
                         value={link.title}
+                        dir={link.title ? 'auto' : undefined}
                         aria-label={`${t.channel.linkTitle} ${n}`}
                         placeholder={t.channel.linkTitle}
                         onChange={(e) => setLink(index, { title: e.target.value })}

@@ -22,3 +22,12 @@ it('a long chapter title is saved whole; one over the cap is refused with a clea
   expect(onSave).toHaveBeenCalledWith([expect.objectContaining({ title: 'x'.repeat(1000) })]);
   expect(screen.queryByTestId('chapter-title-error')).not.toBeInTheDocument();
 });
+
+it('a typed title takes its own direction, so it shows from its first word in either UI; an empty one keeps the page’s', () => {
+  render(<ChapterEditor videoId="v" videoDuration={60} onSave={jest.fn()} />);
+  const title = screen.getByTestId('chapter-title');
+  fireEvent.change(title, { target: { value: 'Introduction' } });
+  expect(title).toHaveAttribute('dir', 'auto');
+  fireEvent.change(title, { target: { value: '' } });
+  expect(title).not.toHaveAttribute('dir');
+});

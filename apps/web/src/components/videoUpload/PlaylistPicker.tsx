@@ -233,6 +233,7 @@ export function PlaylistPicker({
                   id={`${base}-name`}
                   type="text"
                   value={title}
+                  dir={title ? 'auto' : undefined}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={t.playlist.namePlaceholder}
                   className={field}
@@ -266,6 +267,7 @@ export function PlaylistPicker({
                 <textarea
                   id={`${base}-description`}
                   value={description}
+                  dir={description ? 'auto' : undefined}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={t.playlist.descriptionPlaceholder}
                   rows={2}

@@ -280,6 +280,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
           <input
             data-testid="short-title"
             value={title}
+            dir={title ? 'auto' : undefined}
             required
             onChange={(event) => setTitle(event.target.value)}
             className="h-11 rounded-md border border-input bg-background px-3 text-sm font-normal"
@@ -290,6 +291,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
           <textarea
             data-testid="short-description"
             value={description}
+            dir={description ? 'auto' : undefined}
             maxLength={SHORT_EXTRACT_DESCRIPTION_MAX}
             rows={3}
             onChange={(event) => setDescription(event.target.value)}

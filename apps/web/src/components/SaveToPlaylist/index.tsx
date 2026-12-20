@@ -321,6 +321,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
                   id={`new-playlist-${videoId}`}
                   type="text"
                   value={newTitle}
+                  dir={newTitle ? 'auto' : undefined}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder={t.playlist.namePlaceholder}
                   className="w-full px-3 py-2 text-sm border dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"

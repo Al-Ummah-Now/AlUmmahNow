@@ -381,6 +381,7 @@ export default function ChapterEditor({
                     data-testid="chapter-title"
                     type="text"
                     value={chapter.title}
+                    dir={chapter.title ? 'auto' : undefined}
                     onChange={(e) => updateChapterTitle(chapter.id, e.target.value)}
                     placeholder={t.video.chapterTitle}
                     aria-invalid={Boolean(titleErrors[chapter.id])}
