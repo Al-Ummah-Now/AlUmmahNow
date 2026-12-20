@@ -275,6 +275,7 @@ export const EXTRA_EDGES: EdgeDef[] = [
   // Files the local stack scripts load
   { from: 'shared-types:stack', to: 'global:local-stack', why: 'scripts/local-stack/run-teardown.ts → queue.ts; scripts/release/seed-translations.ts → i18n-static/{en,ar}.ts' },
   { from: 'scripts:release-shared', to: 'global:local-stack', why: 'scripts/local-stack/boot.ts → scripts/release/jsonc.ts' },
+  { from: 'tenancy', to: 'global:local-stack', why: 'scripts/release/seed-translations.ts → packages/tenancy (the brand of the seeded texts)' },
 ];
 
 export const SUITES: Record<string, SuiteDef> = {
