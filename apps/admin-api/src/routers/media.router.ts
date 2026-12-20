@@ -141,14 +141,27 @@ app.get('/summary', async (c) => {
 app.get('/playback-failures', async (c) => {
   const who = c.req.query('who') ?? 'all';
   if (!['all', 'viewer', 'bot-only'].includes(who)) return apiError(c, 400, 'bad_request');
-  const result = await callVideosInternal<{ items?: { videoId: string }[] }>(c.env, '/internal/media/playback/failures', { query: { who } });
-  // A video under a takedown is listed for super admins only (as on every media list)
-  return c.json({ success: true, result: { ...result, items: await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, result.items ?? [], (i) => i.videoId) } });
+  type Row = { videoId: string; split?: { viewer?: { total?: number } } };
+  const result = await callVideosInternal<{ items?: Row[]; counts?: { videos: number; viewerAny: number; botOnly: number } }>(c.env, '/internal/media/playback/failures', { query: { who } });
+  // A video under a takedown is listed for super admins only (as on every media list), and is left
+  // out of the counts too
+  const all = result.items ?? [];
+  const items = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, all, (i) => i.videoId);
+  const shown = new Set(items.map((i) => i.videoId));
+  const hidden = all.filter((i) => !shown.has(i.videoId));
+  const counts = result.counts && {
+    videos: Math.max(0, result.counts.videos - hidden.length),
+    viewerAny: Math.max(0, result.counts.viewerAny - hidden.filter((i) => (i.split?.viewer?.total ?? 0) > 0).length),
+    botOnly: Math.max(0, result.counts.botOnly - hidden.filter((i) => (i.split?.viewer?.total ?? 0) === 0).length),
+  };
+  return c.json({ success: true, result: { ...result, items, ...(counts ? { counts } : {}) } });
 });
 
 app.get('/playback-failures/:videoId', async (c) => {
   const id = c.req.param('videoId');
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return apiError(c, 400, 'bad_request');
+  // A video under a takedown: super admins only, as on the list
+  if (!(await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, [id], (x) => x)).length) return apiError(c, 404, 'not_found');
   const result = await callVideosInternal(c.env, `/internal/media/playback/failures/${encodeURIComponent(id)}`);
   return c.json({ success: true, result });
 });
