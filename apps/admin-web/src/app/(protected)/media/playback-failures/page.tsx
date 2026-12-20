@@ -27,7 +27,7 @@ function Count({ part, t, locale }: { part: PlaybackFailureSplit['viewer']; t: T
   return (
     <span>
       <span className="font-medium tabular-nums">{formatNumber(part.total, locale)}</span>{' '}
-      <span className="text-fg-muted">({statusList(part.byStatus, locale, t('playbackFailures.noStatus'))})</span>
+      <span className="text-fg-muted">({statusList(part.byStatus, locale, t('playbackFailures.noStatus'), t('common.listSep'))})</span>
     </span>
   );
 }

@@ -29,6 +29,15 @@ async function ready(page: Page, nav: string) {
   return strip;
 }
 
+/** Opens a tab from the row, or from More when it does not fit (which tabs fit depends on the machine's fonts) */
+async function openTab(page: Page, nav: string, prefix: string, id: string) {
+  await ready(page, nav);
+  const inRow = page.getByTestId(`${prefix}${id}`);
+  if (await inRow.isVisible()) return inRow.click();
+  await page.getByTestId(`${nav}-more`).click();
+  await page.getByTestId(`${nav}-menu-${id}`).click();
+}
+
 test.describe('page tabs', () => {
   test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
 
@@ -52,9 +61,7 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('delivery-live')).toHaveCount(0);
     await expect(page.getByTestId('transcode-troubleshooting')).toHaveCount(0);
 
-    // HDR does not fit in the row at 1280 px: it is under More, and sits in the row once it is the current tab
-    await page.getByTestId('media-tabs-more').click();
-    await page.getByTestId('media-tabs-menu-hdr').click();
+    await openTab(page, 'media-tabs', 'media-tab-', 'hdr');
     await page.waitForURL(/\/media\/hdr$/);
     await expect(page.getByTestId('hdr-check')).toBeVisible();
     await expect(page.getByTestId('media-processing')).toHaveCount(0);

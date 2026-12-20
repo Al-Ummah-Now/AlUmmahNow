@@ -25,7 +25,8 @@ const split = { viewer: { total: 2, byStatus: { '403': 2 } }, bot: { total: 14, 
 
 describe('playback failures', () => {
   it('lists statuses most seen first; the latest real viewer attempt comes first', () => {
-    assert.equal(statusList({ '404': 1, '403': 3, none: 1 }, 'en', 'no status'), '403 ×3, 404 ×1, no status ×1');
+    assert.equal(statusList({ '404': 1, '403': 3, none: 1 }, 'en', 'no status', ', '), '403 ×3, 404 ×1, no status ×1');
+    assert.equal(statusList({ '403': 12, none: 2 }, 'ar', 'بلا حالة', '، '), '٤٠٣ ×١٢، بلا حالة ×٢');
     const items = [rec({ id: 'b' }), rec({ id: 'v', client: 'viewer', surface: 'web' }), rec({ id: 'v2', client: 'viewer' })];
     assert.equal(currentAttempt(items)?.id, 'v');
     assert.equal(currentAttempt([rec({ id: 'b' })])?.id, 'b');

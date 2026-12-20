@@ -33,11 +33,11 @@ const BODY_KB = 2;
 export const playbackFailuresHref = (videoId: string) => `/media/playback-failures/${encodeURIComponent(videoId)}`;
 
 /** "403 ×2, 404 ×1" (statuses most seen first; "no status" for opaque answers). Pure. */
-export function statusList(byStatus: Record<string, number>, locale: Locale, noStatus: string): string {
+export function statusList(byStatus: Record<string, number>, locale: Locale, noStatus: string, sep: string): string {
   return Object.entries(byStatus)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([status, n]) => `${status === 'none' ? noStatus : formatNumber(Number(status), locale)} ×${formatNumber(n, locale)}`)
-    .join(', ');
+    .join(sep);
 }
 
 /** The attempt to show first: the newest real viewer's, else the newest. Pure. */
@@ -121,7 +121,7 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
 /** Who saw it: "Real viewers: 2 failures (403 ×2) · Bots: 14" */
 export function PlaybackSplit({ split, t, locale }: { split: PlaybackFailureSplit; t: Translator; locale: Locale }) {
   const none = t('playbackFailures.noStatus');
-  const part = (total: number, byStatus: Record<string, number>) => (total ? `${formatNumber(total, locale)} (${statusList(byStatus, locale, none)})` : formatNumber(0, locale));
+  const part = (total: number, byStatus: Record<string, number>) => (total ? `${formatNumber(total, locale)} (${statusList(byStatus, locale, none, t('common.listSep'))})` : formatNumber(0, locale));
   return (
     <p className="text-sm text-fg" data-testid="playback-split" data-viewer={split.viewer.total} data-bot={split.bot.total}>
       {t('playbackFailures.split', { viewer: part(split.viewer.total, split.viewer.byStatus), bot: part(split.bot.total, split.bot.byStatus), days: formatNumber(PLAYBACK_FAILURE_DAYS, locale) })}
