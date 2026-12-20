@@ -3,8 +3,11 @@
 /**
  * The prayer times page (wiki E21 §4 21.1): today's five prayers and sunrise in the chosen city,
  * the next one highlighted with its countdown, the Hijri date, the method and the provider's
- * credit, and the Qibla bearing. Errors stay inline: never made-up times, never alert().
+ * credit, and the Qibla bearing. A live compass is offered only on a device with a coarse pointer
+ * (phone, tablet); desktop and TV show the number only. Errors stay inline: never made-up times, never alert().
  */
+import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { notFound } from 'next/navigation';
 import { Compass, ExternalLink, MapPin, MoonStar, Settings2 } from 'lucide-react';
 import {
@@ -18,11 +21,16 @@ import Link from '@/components/common/AppLink';
 import { MetaSep } from '@/components/ui/MetaSep';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
-import { cityName } from '@/lib/islamic/cities';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { cityName, type PrayerCity } from '@/lib/islamic/cities';
+import { askForCompass } from '@/lib/islamic/compass';
+import { magneticDeclination } from '@/lib/islamic/magnetic';
 import { qiblaBearing } from '@/lib/islamic/qibla';
 import { SHOWN_TIMES, useHijriFor, useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
 import { prayerTime, untilText } from './format';
 import '@/theme/islamic.css';
+
+const QiblaCompass = dynamic(() => import('./QiblaCompass').then((m) => m.QiblaCompass), { ssr: false });
 
 export function PrayerTimesPage() {
   const { lang, dir } = useLanguage();
@@ -134,15 +142,23 @@ export function PrayerTimesPage() {
             )}
           </section>
         )}
-        {islamic.qibla && city && <QiblaCard bearing={qiblaBearing(city.latitude, city.longitude)} />}
+        {islamic.qibla && city && <QiblaCard city={city} />}
       </div>
     </div>
   );
 }
 
-function QiblaCard({ bearing }: { bearing: number }) {
+function QiblaCard({ city }: { city: PrayerCity }) {
   const { lang } = useLanguage();
   const t = islamicTranslations(lang);
+  const bearing = qiblaBearing(city.latitude, city.longitude);
+  const handheld = useMediaQuery('(pointer: coarse)');
+  const [compass, setCompass] = useState<{ blocked: boolean; declination: number } | null>(null);
+  // Motion access can only be asked for from the tap itself (iOS)
+  const showCompass = async () => {
+    const allowed = await askForCompass();
+    setCompass({ blocked: !allowed, declination: magneticDeclination(city.latitude, city.longitude, new Date()) });
+  };
   return (
     <section className="c isl-qibla" aria-labelledby="isl-qibla" data-testid="qibla-card">
       <h2 id="isl-qibla" className="isl-card-title">{t.card.qiblaTitle}</h2>
@@ -153,6 +169,13 @@ function QiblaCard({ bearing }: { bearing: number }) {
         <div className="min-w-0">
           <p className="isl-bearing" data-testid="qibla-bearing">{formatQiblaBearing(lang, bearing)}</p>
           <p className="isl-qibla-how">{t.card.qiblaHow}</p>
+          {handheld && (
+            <button type="button" className="b b-secondary b-sm mt-3" onClick={showCompass} data-testid="qibla-compass">
+              <Compass aria-hidden="true" />
+              {t.card.showCompass}
+            </button>
+          )}
+          {compass && <QiblaCompass bearing={bearing} declination={compass.declination} city={cityName(city, lang)} blocked={compass.blocked} onClose={() => setCompass(null)} />}
         </div>
       </div>
     </section>

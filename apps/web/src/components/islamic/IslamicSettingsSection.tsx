@@ -9,6 +9,7 @@
 import { useId } from 'react';
 import { MoonStar } from 'lucide-react';
 import {
+  FIVE_PRAYERS,
   HIJRI_SHIFTS,
   PRAYER_METHOD_CHOICES,
   fillTemplate,
@@ -127,6 +128,26 @@ export function IslamicSettingsSection() {
                     data-asr={a}
                   >
                     {a === 'standard' ? s.asrStandard : s.asrHanafi}
+                  </button>
+                ))}
+              </div>
+            </li>
+          )}
+
+          {prayerOn && (
+            <li className="py-3" data-testid="islamic-row-reminders">
+              <p id={`${uid}-rem`} className="text-sm font-medium text-[var(--fanous-color-text-primary)]">{s.reminders}</p>
+              <p id={`${uid}-rem-desc`} className="text-xs text-[var(--fanous-color-text-secondary)]">{s.remindersDescription}</p>
+              <div className="isl-chips" role="group" aria-labelledby={`${uid}-rem`} aria-describedby={`${uid}-rem-desc`}>
+                {FIVE_PRAYERS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className="chip"
+                    aria-pressed={prefs.reminders[p]}
+                    onClick={() => updateIslamicPrefs({ reminders: { ...prefs.reminders, [p]: !prefs.reminders[p] } })}
+                  >
+                    {t.prayers[p]}
                   </button>
                 ))}
               </div>

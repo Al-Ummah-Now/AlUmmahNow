@@ -29,6 +29,7 @@ The settings row "Islamic features" shows while any of the four admin switches i
 | `ramadanMode` | boolean | `true` | same |
 | `adjustmentsMinutes`, `jumuahReminder` | | zeros, `false` | stored, no screen yet: do not use |
 | pause at prayer time | boolean | `false` | **device only, never sent** |
+| reminders | a boolean for each of the five prayers | all `false` | **device only, never sent** |
 
 `GET /api/profile/islamic` (bearer token) answers the fields above with `version` and `updatedAt`. `PUT` takes `version` and only the fields that changed. If another device saved meanwhile it answers `409` with the stored settings in `current`: take `current.version`, send your change again once.
 
@@ -134,12 +135,22 @@ On the device, from the city's coordinates to the Kaaba (21.4225, 39.8262), in d
 
 `atan2(sin(Δλ), cos(φ) · tan(φK) − sin(φ) · cos(Δλ))`, then add 360 and take the remainder by 360.
 
+### Compass
+
+- A phone's compass reads from **magnetic** north. Add the city's declination (east is positive) to get true north: Cairo about +4.8°, New York about -12.5° in December 2026. Check first what your system gives: iOS has both `magneticHeading` and `trueHeading`; on the web, `webkitCompassHeading` and Android's absolute orientation are magnetic. Never add it twice.
+- Work the declination out on the device: World Magnetic Model 2025, at sea level, on today's date (`apps/web/src/lib/islamic/magnetic.ts`). NOAA's 100 published values are in the vectors. The model is valid until the end of 2029, then its table must be replaced.
+- **Facing** begins within 5° and is kept until 8°. The words "Turn right 40 degrees" go in steps of five.
+- Accuracy worse than 25°, or unknown to the sensor: ask for the figure eight. No reading in 2.5 seconds: say there is no compass and give the number.
+- Offer it only on a phone or tablet, and read the sensor only while it is open.
+
 ## 6. Screens
 
 - **Settings → Islamic features:** master switch, then city, calculation method, Asr, pause, Qibla, Hijri date (and its adjustment), Ramadan mode.
 - **Home strip:** prayer and time, how long until it, city. Opens the prayer page.
 - **Prayer page:** six times, the next one marked, the Hijri date, the method, the Qibla number.
-- **Ramadan section on Home:** in month 9 of the viewer's Hijri date (after their adjustment), or on the dates of a published Ramadan season. The next iftar (Maghrib) and the next end of suhoor (Fajr), then the season's videos if any.
+- **Compass:** full screen, from "Show compass" beside the Qibla number.
+- **Reminder:** 10 minutes before each chosen prayer, once, on screen for 30 seconds or until closed. It covers no video, pauses nothing and plays no sound. The website shows it only while a page is open and in view.
+- **Ramadan section on Home:** in month 9 of the viewer's Hijri date (after their adjustment), or on the dates of a published Ramadan season. The next iftar (Maghrib) and the next end of suhoor (Fajr), then the season's videos if any. In the last hour before Maghrib, "Iftar in 25 min" stands above that line.
 - **Pause at prayer time:** pauses once, within ten minutes of a prayer's time beginning. "Resume later" keeps it paused and leaves a Resume button. "Keep watching" continues. It never resumes by itself and plays no sound.
 - **Hijri date on a video:** after the full date, not on cards.
 
@@ -166,6 +177,14 @@ The full set is `packages/shared-types/src/i18n-islamic.ts`. Use the same words 
 | Ramadan | Ramadan mode | وضع رمضان |
 | Strip | Asr 2:47 PM · in 47 min · Cairo | العصر ٢:٤٧ م، بعد ٤٧ دقيقة، القاهرة |
 | Qibla number | 136° from true north | ١٣٦ درجة من الشمال الحقيقي |
+| Compass button | Show compass | إظهار البوصلة |
+| Compass | Turn right 40 degrees / Turn left 40 degrees | استدر يمينًا ٤٠ درجة / استدر يسارًا ٤٠ درجة |
+| Facing | You’re facing the Qibla | أنت الآن باتجاه القبلة |
+| Low accuracy | Move your phone in a figure eight | حرّك هاتفك في حلقتين متصلتين كما في الرسم |
+| No sensor | This phone has no compass | لا توجد بوصلة في هذا الهاتف |
+| Reminders | Prayer reminders | تذكير بالصلاة |
+| Reminder | Maghrib in 10 minutes / 5:01 PM, Cairo | المغرب بعد ١٠ دقائق / ٥:٠١ م، القاهرة |
+| Before iftar | Iftar in 25 min | الإفطار بعد ٢٥ دقيقة |
 | Over a video | Time for Maghrib | حان وقت المغرب |
 | Its buttons | Resume later / Keep watching | أكمل لاحقًا / متابعة المشاهدة |
 | After it | Resume | استئناف |
@@ -174,3 +193,14 @@ The full set is `packages/shared-types/src/i18n-islamic.ts`. Use the same words 
 | Not available | Prayer times can’t be loaded right now. Try again later. | تعذّر تحميل مواقيت الصلاة الآن. حاول لاحقًا. |
 
 Arabic uses Arabic-Indic digits, «،» between parts (never "·"), and the word «درجة» (a degree sign beside Arabic digits reads as «٥»).
+
+## 8. Not built: reminders as system notifications
+
+Push can deliver a message to a browser or app, but these parts are missing:
+
+1. **The choices on the server.** Reminders live on the device. The server would need each person's prayers, city, method and Asr in a table it can search by time (a migration), and the person's agreement to keep them there.
+2. **A job that finds who is due** every minute. Live reminders have one per stream; nothing does it per city and person.
+3. **A kind of push that is not kept.** Every push today also adds a row to the notification list, and waits up to 24 hours for a device that is off. A prayer reminder must leave no row and expire at the prayer.
+4. **A message key** with its words in every app, and a decision on quiet hours.
+
+Apps that can schedule notifications on the device (Android, iOS, Mac, Windows) need none of this: they can schedule the day's reminders themselves.

@@ -17,3 +17,7 @@ function minutesText(lang: string, ms: number): string {
   return formatDurationWords(lang, Math.ceil(ms / 60_000) * 60, { unitDisplay: lang === 'ar' ? 'long' : 'short', units: 2 });
 }
 
+/** "Iftar in 25 min", «الإفطار بعد ٢٥ دقيقة» */
+export function iftarText(lang: string, ms: number): string {
+  return fillTemplate(lang, islamicTranslations(lang).ramadan.iftarIn, { duration: minutesText(lang, ms) });
+}

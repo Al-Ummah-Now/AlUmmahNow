@@ -2,7 +2,7 @@
 
 /**
  * Home's Ramadan section (wiki E21 §4 21.2): the day's iftar (Maghrib) and the end of suhoor (the
- * next Fajr), and the season's videos when an admin has published one. Only with Ramadan mode on, and
+ * next Fajr), "Iftar in 25 min" in the last hour, and the season's videos when an admin has published one. Only with Ramadan mode on, and
  * only in Ramadan: month 9 of the viewer's Hijri date (with their own day or two), or the dates of a
  * published Ramadan season.
  */
@@ -17,9 +17,11 @@ import { getApiUrl } from '@/lib/runtime-config';
 import { dayKey } from '@/lib/islamic/prayer-api';
 import { useHijriFor, useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';
 import { detectBrowserTimeZone } from '@/lib/notifications/prayer-quiet-windows';
-import { prayerTime } from './format';
+import { iftarText, prayerTime } from './format';
 
 const RAMADAN = 9;
+/** The live line shows in the last hour before Maghrib */
+const IFTAR_SOON_MS = 60 * 60_000;
 
 interface Season {
   kind: 'ramadan' | 'dhul_hijjah' | 'other';
@@ -69,6 +71,8 @@ export function RamadanRail() {
         suhoor: fillTemplate(lang, t.ramadan.suhoor, { time: prayerTime(lang, fajr.at, city.timeZone) }),
       })
     : null;
+  const untilIftar = maghrib && now !== null ? maghrib.at - now : null;
+  const soon = markers !== null && untilIftar !== null && untilIftar <= IFTAR_SOON_MS;
   const videos = filter(season?.videos ?? [], (v) => ({ channelId: v.channelId }));
   if (!markers && videos.length === 0) return null;
 
@@ -80,7 +84,7 @@ export function RamadanRail() {
         index={0}
         icon={MoonStar}
         href={null}
-        subtitle={markers}
+        subtitle={soon ? <><strong className="isl-iftar-live" data-testid="iftar-live">{iftarText(lang, untilIftar)}</strong>{markers}</> : markers}
         testId="ramadan-rail"
       />
     </div>

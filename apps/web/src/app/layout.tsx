@@ -24,6 +24,7 @@ import "@/theme/fawanees.css";
 import backdrops from "@/theme/demo-backdrops.json";
 import Navigation from "@/components/navigation";
 import AuthProvider from "@/components/AuthProvider";
+import { PrayerReminderLoader } from '@/components/islamic/PrayerReminderLoader';
 import InlineTranslatorRegistrar from "@/components/translate/InlineTranslatorRegistrar";
 import { WebSocketProvider } from "@/lib/websocket/WebSocketProvider";
 import { NotificationCenter } from "@/components/notifications/NotificationCenter";
@@ -297,6 +298,9 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
 
                           {/* Real-time notification center */}
                           <NotificationCenter />
+
+                          {/* Prayer reminder, 10 minutes before (wiki E21): only for the prayers the viewer chose */}
+                          <PrayerReminderLoader />
 
                           {/* Cookie / tracking consent (GDPR, Story 1.3) */}
                           <ConsentBanner initialVisible={consentPending} />
