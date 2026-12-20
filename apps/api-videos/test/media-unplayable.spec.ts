@@ -211,8 +211,9 @@ describe('exhausted manifest_4xx verification and admin Errors surfacing', () =>
 				errorsBodies.push(JSON.parse(String(init?.body)));
 				return new Response('{}', { status: 200 });
 			}
-			if (url.includes(NEW_HOST)) return new Response('', { status: 404 });
-			if (url.includes(OLD_HOST)) return new Response('', { status: 200 });
+			const parsed = new URL(url);
+			if (parsed.hostname === NEW_HOST) return new Response('', { status: 404 });
+			if (parsed.hostname === OLD_HOST) return new Response('', { status: 200 });
 			return new Response('', { status: 404 });
 		}) as typeof fetch;
 		const video = JSON.parse(videos.store.get(ID)!);
