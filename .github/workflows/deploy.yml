@@ -131,6 +131,9 @@ jobs:
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
 
+      - name: A brand's name and domains come from its tenant
+        run: pnpm check:brand-names
+
       - name: Tenants stay apart (every binding classified, the plain env only in entry files, brands.json current)
         run: |
           pnpm check:tenancy
