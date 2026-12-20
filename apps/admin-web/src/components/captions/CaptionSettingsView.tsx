@@ -607,8 +607,8 @@ function HistorySection() {
                 <li key={a.id}>
                   {fillNodes(t('captionSettings.historyEntry'), { date: <LocalTime value={a.createdAt} withTime />, actor: <UserName id={a.actorId} showEmail={false} /> })}
                   {changes?.length ? (
-                    <span className="block text-xs" dir="ltr">
-                      <code>{changes.map((c) => c.path).join(', ')}</code>
+                    <span className="block text-xs">
+                      <code dir="ltr">{changes.map((c) => c.path).join(', ')}</code>
                     </span>
                   ) : null}
                 </li>
