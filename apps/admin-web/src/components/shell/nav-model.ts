@@ -198,6 +198,8 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'troubleshooting', href: '/media/troubleshooting', label: 'subPages.media.troubleshooting', requires: (a) => a.media },
     { id: 'delivery', href: '/media/delivery', label: 'subPages.media.delivery', requires: (a) => a.media },
     { id: 'providers', href: '/media/providers', label: 'subPages.media.providers', requires: (a) => a.media },
+    // Playback failures (owner 2026-12-20): videos players could not play, real viewers against bots, request and response
+    { id: 'playback-failures', href: '/media/playback-failures', label: 'subPages.media.playbackFailures', requires: (a) => a.media },
     { id: 'thumbnails', href: '/media/thumbnails', label: 'subPages.media.thumbnails', requires: (a) => a.processing },
     { id: 'hdr', href: '/media/hdr', label: 'subPages.media.hdr', requires: (a) => a.media },
     // "Make missing MP4s (most viewed first)": super admins only (admin-api /api/media/mp4-missing)
@@ -241,6 +243,17 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
   '/newsletter': [
     { id: 'issues', href: '/newsletter', label: 'newsletter.tabs.issues' },
     { id: 'subscribers', href: '/newsletter/subscribers', label: 'newsletter.tabs.subscribers' },
+  ],
+  // Captions & translation (owner 2026-12-20: "why is this page not split into tabs?"): every admin reads it; the draft
+  // of the settings form lives in the area's layout, so moving between tabs keeps every edit
+  '/captions-settings': [
+    { id: 'budget', href: '/captions-settings', label: 'subPages.captions.budget' },
+    { id: 'transcription', href: '/captions-settings/transcription', label: 'subPages.captions.transcription' },
+    { id: 'translation', href: '/captions-settings/translation', label: 'subPages.captions.translation' },
+    { id: 'deepl-key', href: '/captions-settings/deepl-key', label: 'subPages.captions.deeplKey' },
+    { id: 'titles', href: '/captions-settings/titles', label: 'subPages.captions.titles' },
+    { id: 'quran', href: '/captions-settings/quran', label: 'subPages.captions.quran' },
+    { id: 'history', href: '/captions-settings/history', label: 'subPages.captions.history' },
   ],
   '/users': [
     { id: 'users', href: '/users', label: 'nav.users' },

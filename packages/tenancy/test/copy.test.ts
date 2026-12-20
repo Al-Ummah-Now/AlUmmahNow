@@ -36,11 +36,11 @@ test('should fill a table once per brand, its functions included', () => {
 test('should read the brand from env and refuse an unknown tenant', () => {
   const remove = registerTestTenant(testTenant());
   assert.equal(brandOfEnv({}), ours);
-  assert.equal(brandOfEnv({ TENANT_ID: 'testbrand' }).name.en, 'Test Brand');
+  assert.equal(brandOfEnv({ [Symbol.for('aun.tenant')]: 'testbrand' }).name.en, 'Test Brand');
   assert.equal(brandOriginOfEnv({ ENVIRONMENT: 'staging' }, 'web'), 'https://videos.stage.alummahnow.net');
-  assert.equal(brandOriginOfEnv({ TENANT_ID: 'testbrand' }, 'www'), null);
+  assert.equal(brandOriginOfEnv({ [Symbol.for('aun.tenant')]: 'testbrand' }, 'www'), null);
   remove();
-  assert.throws(() => brandOfEnv({ TENANT_ID: 'testbrand' }), /Unknown tenant/);
+  assert.throws(() => brandOfEnv({ [Symbol.for('aun.tenant')]: 'testbrand' }), /Unknown tenant/);
 });
 
 test('should put the brand in text a shared migration seeded', () => {

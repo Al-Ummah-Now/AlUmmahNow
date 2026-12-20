@@ -9,6 +9,7 @@
  * daily aggregate counters (no id, IP or user agent kept), sent in the background.
  */
 import { withLogging } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import {
   isCrawlerUserAgent,
   parseShortLinkPath,
@@ -184,4 +185,4 @@ const fetchHandler = withErrorReporting<Env, ExecutionContext>('short-links', (r
   ownHostsOfEnv,
 );
 
-export default withLogging({ fetch: fetchHandler });
+export default withTenancy(withLogging({ fetch: fetchHandler }));

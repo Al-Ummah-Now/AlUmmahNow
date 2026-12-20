@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveViewers, MAX_PER_NET, MAX_VIEWERS, VIEWER_TTL_MS, isViewerId } from '../src/live-viewers.ts';
 import { WebSocketDurableObject } from '../src/websocket.ts';
-import app from '../src/index.ts';
+import { app } from '../src/index.ts';
 import { FakeNamespace, installWorkerGlobals, restoreWorkerGlobals } from './fakes.ts';
 
 const T0 = Date.parse('2026-11-14T20:00:00.000Z');

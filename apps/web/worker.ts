@@ -16,6 +16,7 @@ import openNext from './.open-next/worker.js';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
 import { configureLogging, SLOW_MS, type LoggingEnv } from '@al-ummah/logger';
 import { runWithSteps, stepSummary } from '@al-ummah/shared-types/request-steps';
+import { installTenantProcessEnv, withTenancy } from '@al-ummah/tenancy/worker';
 import { skewRequest, type SkewHopEnv } from './src/lib/version-skew/skew-hop';
 import { logger } from './src/lib/logger-server';
 import { asServiceUnavailable } from './src/lib/seo/unavailable';
@@ -46,10 +47,7 @@ const BACKGROUND_SLOW_MS: Record<string, number> = {
 const STATIC_PATH = /^\/(_next\/(static|image)|favicon|robots\.txt|sitemap|manifest|sw\.js|icons?\/|images?\/|fonts?\/)|\.(js|css|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|txt|xml|json)$/;
 
 const worker: Handler = {
-  async fetch(incoming, env, ctx) {
-    // A preview URL answers only the hop the current version signed (src/lib/version-skew/skew-hop.ts)
-    const request = await skewRequest(incoming, env as SkewHopEnv);
-    if (!request) return new Response('Misdirected Request', { status: 421 });
+  async fetch(request, env, ctx) {
     // Malformed URIs, scanner probes, and broken non-API multipart POSTs before Next runs
     const rejected = await rejectMalformedRequest(request);
     if (rejected) return rejected;
@@ -86,4 +84,10 @@ const released: Handler = {
   fetch: async (request, env, ctx) => withReleaseCheck(request, env, await worker.fetch(request, env, ctx)),
 };
 
-export default released;
+export default withTenancy(released, {
+  async incoming(request, env) {
+    installTenantProcessEnv(env);
+    // A preview URL answers only the hop the current version signed (src/lib/version-skew/skew-hop.ts)
+    return skewRequest(request, env as SkewHopEnv);
+  },
+});

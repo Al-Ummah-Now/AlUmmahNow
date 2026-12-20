@@ -296,12 +296,21 @@ export class RetentionError extends Error {
   }
 }
 
-/** The stored document; throws when there is no bucket or it cannot be read (the settings page answers 503). */
-export async function readRetentionStrict(bucket: RetentionBucket | undefined, now = Date.now()): Promise<RetentionDoc | null> {
+/**
+ * The stored document; throws when there is no bucket or it cannot be read (the settings page answers 503).
+ * `platform` is the bucket the Errors window comes from: that window is one for all tenants, the other is the
+ * tenant's own (wiki AUN-TENANTS 3.6). The same bucket for Al Ummah Now.
+ */
+export async function readRetentionStrict(bucket: RetentionBucket | undefined, now = Date.now(), platform = bucket): Promise<RetentionDoc | null> {
   if (!bucket) throw new Error('The settings bucket is not bound here');
   const version = cacheVersion;
   const obj = await bucket.get(RETENTION_SETTINGS_KEY);
-  const doc = obj ? parseRetentionDoc(await obj.json()) : null;
+  let doc = obj ? parseRetentionDoc(await obj.json()) : null;
+  if (platform && platform !== bucket) {
+    const theirs = await platform.get(RETENTION_SETTINGS_KEY);
+    const errors = (theirs ? parseRetentionDoc(await theirs.json()) : null)?.errors;
+    if (doc || errors) doc = { ...(doc ?? { ...defaultWindows(), updatedAt: null, updatedBy: null }), errors: errors ?? defaultWindows().errors };
+  }
   if (version === cacheVersion) cached = { at: now, doc };
   return doc;
 }
@@ -312,11 +321,11 @@ export async function readRetentionStrict(bucket: RetentionBucket | undefined, n
  * error keeps the last value read here (else the defaults) without caching it, so the next call reads again.
  * Retention never blocks a request or a cleanup.
  */
-export async function loadRetention(bucket: RetentionBucket | undefined, now = Date.now(), fresh = false): Promise<RetentionView> {
+export async function loadRetention(bucket: RetentionBucket | undefined, now = Date.now(), fresh = false, platform = bucket): Promise<RetentionView> {
   if (!fresh && cached && now - cached.at < RETENTION_CACHE_MS) return retentionView(cached.doc, now);
   if (!bucket) return retentionView(cached?.doc ?? null, now);
   try {
-    return retentionView(await readRetentionStrict(bucket, now), now);
+    return retentionView(await readRetentionStrict(bucket, now, platform), now);
   } catch {
     return retentionView(cached?.doc ?? null, now);
   }

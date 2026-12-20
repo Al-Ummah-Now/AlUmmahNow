@@ -276,7 +276,7 @@ export const LIBRARY_AR: LibraryTranslations = {
   emptyLiked: 'ستظهر هنا المرئيات التي تعجبك',
   emptyPlaylists: 'ستظهر هنا قوائم التشغيل التي تنشئها',
   emptySavedPosts: 'ستظهر هنا منشورات المجتمع التي تحفظها',
-  videosCount: '{count} من المرئيات',
+  videosCount: '{count, plural, one {مرئي واحد} two {مرئيان} few {# مرئيات} many {# مرئيًا} other {# مرئي}}',
   loadMore: 'تحميل المزيد',
   loadError: 'تعذّر تحميل هذا القسم',
   retry: 'إعادة المحاولة',

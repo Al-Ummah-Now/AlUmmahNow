@@ -58,7 +58,8 @@ describe('request form', () => {
   it('checks name and about lengths like the server', () => {
     expect(validateRequestForm({ name: 'Yusuf', about: 'I record the Friday khutbah every week.' }, f)).toEqual({});
     expect(validateRequestForm({ name: ' Y ', about: 'short' }, f)).toEqual({ name: 'Enter your name (2 to 100 characters)', about: 'Write at least 20 characters' });
-    expect(validateRequestForm({ name: 'Yusuf', about: 'x'.repeat(1001) }, f).about).toBe('Keep it under 1000 characters');
+    expect(validateRequestForm({ name: 'Yusuf', about: 'x'.repeat(1001) }, f).about).toBe('Keep it under 1,000 characters');
+    expect(validateRequestForm({ name: 'ي', about: 'قصير' }, AR_TRANSLATIONS.upgrade.form, 'ar')).toEqual({ name: 'أدخل اسمك (من ٢ إلى ١٠٠ حرف)', about: 'اكتب ٢٠ حرفًا على الأقل' });
     expect(validateRequestForm({ name: 'يوسف', about: 'أدير قناة صغيرة لمسجد الحي وأسجّل الخطب.' }, AR_TRANSLATIONS.upgrade.form)).toEqual({});
   });
 

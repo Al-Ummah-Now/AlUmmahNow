@@ -16,8 +16,11 @@ import { passkeyMiddleware } from "./middleware/passkeys";
 import { registerStepUpRoutes } from "./middleware/step-up-routes";
 import { loggingMiddleware, markErrorLogged } from "./middleware/logging";
 import { withLogging } from "@al-ummah/logger";
+import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
+import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { robotsTxtResponse, withNoIndex } from "./lib/crawlers";
 import { logger } from './lib/logger';
+import { loadTenantRetention } from './lib/tenant-retention';
 import { registerAllRouters } from './routers';
 import { publicSiteThemeRoute } from './lib/siteSettings';
 import { mobileAppsEnvironment, readMobileApps } from './lib/mobileApps';
@@ -129,7 +132,7 @@ app.use('*', errorEnvelope);
 // Platform settings → Retention: restore windows and error retention read synchronously below
 // (purgeAfter, cleanups); one R2 read per isolate every 30 s, defaults when it can't be read
 app.use('*', async (c, next) => {
-  await loadRetention((c.env as { global_settings?: RetentionBucket }).global_settings);
+  await loadTenantRetention(c.env);
   await next();
 });
 
@@ -439,7 +442,7 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   // Both only queue the work (lib/jobs-dashboard/queue.ts)
   ctx.waitUntil(scheduleJobReads(env, controller.cron === '17 3 * * *').catch((error) => logger.error('[Jobs] Reads not scheduled', { error: String(error) })));
   // Fresh: every cleanup uses the window saved now, not one this isolate read earlier
-  await loadRetention(env.global_settings as RetentionBucket, Date.now(), true);
+  await loadTenantRetention(env, Date.now(), true);
   if (controller.cron === '17 3 * * *') {
     ctx.waitUntil(purgeAdminNotifications(env, controller.scheduledTime).catch((error) => logger.error('[AdminNotifications] Retention failed', { error: String(error) })));
     // Errors page data past the error window, as a purge run admins watch (Platform settings → Retention, lib/retention-purge.ts)
@@ -497,23 +500,26 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
         .then((purged) => { if (purged > 0) logger.info('[Reports] Purged E2E reports', { purged }); })
         .catch((error) => logger.error('[Reports] E2E report purge failed', { error: String(error) })),
     );
-    ctx.waitUntil(
-      syncCostAlerts(env as never, errorsPipelineSink(env), new Date(controller.scheduledTime), costAlertNotifier(env as never))
-        .then(() => undefined)
-        .catch((error) => logger.error('[OpsCost] Spend alert check failed', { error: String(error) })),
-    );
-    // D1 capacity emails (wiki AUN-D1-SCALING D1-1): each open capacity alert once per opted-in admin
-    ctx.waitUntil(
-      queueCapacityEmails(env as never, new Date(controller.scheduledTime))
-        .then((queued) => { if (queued) logger.info('[Costs] Capacity emails queued', { queued }); })
-        .catch((error) => logger.error('[Costs] Capacity emails failed', { error: String(error) })),
-    );
-    // Weekly cost digest to the admins who opted in (COST-1), on the Costs page's weekday and hour
-    ctx.waitUntil(
-      runWeeklyDigest(env as never, new Date(controller.scheduledTime))
-        .then((queued) => { if (queued) logger.info('[Costs] Weekly digest queued', { queued }); })
-        .catch((error) => logger.error('[Costs] Weekly digest failed', { error: String(error) })),
-    );
+    // The platform's costs (COSTS_DB) are one for all tenants: their mail goes out once, to Al Ummah Now's admins
+    if (tenantIdOf(env) === DEFAULT_TENANT_ID) {
+      ctx.waitUntil(
+        syncCostAlerts(env as never, errorsPipelineSink(env), new Date(controller.scheduledTime), costAlertNotifier(env as never))
+          .then(() => undefined)
+          .catch((error) => logger.error('[OpsCost] Spend alert check failed', { error: String(error) })),
+      );
+      // D1 capacity emails (wiki AUN-D1-SCALING D1-1): each open capacity alert once per opted-in admin
+      ctx.waitUntil(
+        queueCapacityEmails(env as never, new Date(controller.scheduledTime))
+          .then((queued) => { if (queued) logger.info('[Costs] Capacity emails queued', { queued }); })
+          .catch((error) => logger.error('[Costs] Capacity emails failed', { error: String(error) })),
+      );
+      // Weekly cost digest to the admins who opted in (COST-1), on the Costs page's weekday and hour
+      ctx.waitUntil(
+        runWeeklyDigest(env as never, new Date(controller.scheduledTime))
+          .then((queued) => { if (queued) logger.info('[Costs] Weekly digest queued', { queued }); })
+          .catch((error) => logger.error('[Costs] Weekly digest failed', { error: String(error) })),
+      );
+    }
   }
   // CSAM evidence past its retention (never before the report + retention days, never under a hold)
   if (isCsamRetentionTick(controller.scheduledTime)) {
@@ -573,7 +579,7 @@ function jobSourcesOf(queue: string): JobSourceDb[] {
 async function handleQueueBatch(batch: { queue: string; messages: readonly QueueMessageLike<ContactMailJob>[] }, env: AdminBindings): Promise<void> {
   if (isJobsQueue(batch.queue)) return consumeJobs(batch, env);
   if (isReleaseNotesQueue(batch.queue)) return consumeReleaseNotes(batch as unknown as Parameters<typeof consumeReleaseNotes>[0], env);
-  await loadRetention(env.global_settings as RetentionBucket); // the error ingest's stale-version rule
+  await loadTenantRetention(env); // the error ingest's stale-version rule
   if (/(^|-)contact-mail(-|$)/.test(batch.queue)) return contactMailConsumer(batch, env);
   if (/(^|-)status-notify(-|$)/.test(batch.queue)) return statusNotifyConsumer(batch, env);
   if (/^auth-moderation-requests(-|$)/.test(batch.queue)) return handleAuthRequestBatch(batch as unknown as MessageBatch<AuthRequestMessage>, env);
@@ -589,5 +595,5 @@ const fetchHandler: typeof app.fetch = (request, env, ctx) =>
     runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 
-export default withLogging({ fetch: fetchHandler, scheduled, queue });
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }));
 export { app };

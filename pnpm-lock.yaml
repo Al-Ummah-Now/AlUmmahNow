@@ -271,6 +271,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261209.1

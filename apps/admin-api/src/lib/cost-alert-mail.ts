@@ -12,7 +12,7 @@ import { addAdminNotifications } from './admin-notifications';
  * - Failures worth retrying back off like contact mail; a final failure marks the row failed and
  *   is flagged on the Errors page with Retry ("cost-alert-email" in lib/errors-actions.ts).
  */
-import { COST_DIGEST_TIME_ZONE, type CfMeterKey, formatDate, formatInteger, formatMoney, formatNumber, formatPercent, newErrorRef, scrubEvent, type CostAlertKind } from '@al-ummah/shared-types';
+import { COST_DIGEST_TIME_ZONE, type CfMeterKey, formatCountNoun, formatDate, formatInteger, formatMoney, formatNumber, formatPercent, newErrorRef, scrubEvent, type CostAlertKind } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { envTag, sendContactEmail, type RenderedEmail } from './contact-email';
 import { renderEmail, type EmailDoc } from './email/layout';
@@ -126,7 +126,7 @@ const COPY = {
     capacityAccount: 'All D1 databases on the account',
     capacityValue: 'Now',
     capacityThreshold: 'Alert at',
-    capacityDays: (n: string) => `${n} days`,
+    capacityDays: (n: number) => formatCountNoun('en', n, 'day', { zeroAsNumber: true }),
     capacityNext: 'The Databases section of the Costs page shows every database and what to do next.',
     spent: 'Spent this month',
     budget: 'Monthly budget',
@@ -138,12 +138,12 @@ const COPY = {
     day: 'Day',
     cost: 'Cost that day',
     baseline: `Average day before`,
-    lastWeek: (n: string) => `Last ${n} days`,
-    weekBefore: (n: string) => `The ${n} days before`,
+    lastWeek: (n: number) => `Last ${formatCountNoun('en', n, 'day')}`,
+    weekBefore: (n: number) => `The ${formatCountNoun('en', n, 'day')} before`,
     openAlerts: 'Open cost alerts',
     byProduct: 'Biggest products this month',
     byEnv: 'By environment this month',
-    movers: (n: string) => `Biggest changes over the last ${n} days`,
+    movers: (n: number) => `Biggest changes over the last ${formatCountNoun('en', n, 'day')}`,
     envTotal: (env: string) => `${env} total`,
     estimate: 'Estimates at list prices; your bill may differ.',
     cta: 'Open Costs',
@@ -182,7 +182,7 @@ const COPY = {
     capacityAccount: 'كل قواعد بيانات D1 في الحساب',
     capacityValue: 'الآن',
     capacityThreshold: 'التنبيه عند',
-    capacityDays: (n: string) => `${n} يومًا`,
+    capacityDays: (n: number) => formatCountNoun('ar', n, 'day', { zeroAsNumber: true }),
     capacityNext: 'يعرض قسم قواعد البيانات في صفحة التكاليف كل قاعدة بيانات وما يجب فعله بعد ذلك.',
     spent: 'المُنفق هذا الشهر',
     budget: 'الميزانية الشهرية',
@@ -194,12 +194,12 @@ const COPY = {
     day: 'اليوم',
     cost: 'تكلفة ذلك اليوم',
     baseline: 'متوسط اليوم قبلها',
-    lastWeek: (n: string) => `آخر ${n} أيام`,
-    weekBefore: (_n: string) => 'الأيام السبعة التي قبلها',
+    lastWeek: (n: number) => `آخر ${formatCountNoun('ar', n, 'day', { grammaticalCase: 'genitive' })}`,
+    weekBefore: (_n: number) => 'الأيام السبعة التي قبلها',
     openAlerts: 'تنبيهات التكلفة المفتوحة',
     byProduct: 'أكبر المنتجات هذا الشهر',
     byEnv: 'حسب البيئة هذا الشهر',
-    movers: (n: string) => `أكبر التغيّرات في آخر ${n} أيام`,
+    movers: (n: number) => `أكبر التغيّرات في آخر ${formatCountNoun('ar', n, 'day', { grammaticalCase: 'genitive' })}`,
     envTotal: (env: string) => `إجمالي ${env}`,
     estimate: 'تقديرات بأسعار القائمة؛ وقد تختلف فاتورتك.',
     cta: 'افتح صفحة التكاليف',
@@ -276,7 +276,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
   } else if (p.type === 'capacity') {
     const what = p.name || s.capacityAccount;
     const show = (v: number | null) =>
-      v === null ? '—' : p.metric === 'storage_days_to_70' ? s.capacityDays(formatNumber(l, Math.round(v))) : formatPercent(l, v);
+      v === null ? '—' : p.metric === 'storage_days_to_70' ? s.capacityDays(Math.round(v)) : formatPercent(l, v);
     subject = s.capacitySubject(what);
     heading = s.capacityHeading;
     blocks.push({
@@ -290,7 +290,7 @@ export function renderCostEmail(input: CostEmailInput): RenderedEmail {
     });
     blocks.push({ kind: 'p', text: s.capacityNext });
   } else {
-    const days = formatNumber(l, WEEK_DAYS);
+    const days = WEEK_DAYS;
     subject = s.digestSubject(isoLabel(p.week, l));
     heading = s.digestHeading;
     blocks.push({ kind: 'facts', rows: [[s.spent, money(p.mtd, l)], [s.budget, p.cap === null ? s.budgetUnset : money(p.cap, l)], [s.projected, money(p.projected, l)], [s.lastWeek(days), money(p.lastWeek, l)], [s.weekBefore(days), money(p.weekBefore, l)], [s.openAlerts, formatInteger(l, p.openAlerts)]] });

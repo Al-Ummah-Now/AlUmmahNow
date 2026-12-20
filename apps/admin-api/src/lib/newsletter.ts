@@ -9,7 +9,7 @@
  * never changes anything); the one-click POST goes to the same unsubscribe URL.
  */
 import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
-import { formatNumber } from '@al-ummah/shared-types';
+import { formatCountNoun } from '@al-ummah/shared-types';
 import { brandSiteUrl, renderEmail, type EmailBlock, type EmailDoc, type EmailLocale } from './email/layout';
 import { envTag, type RenderedEmail } from './contact-email';
 import { isValidEmail } from './contact';
@@ -125,7 +125,7 @@ const COPY = {
     confirmHeading: 'Confirm your subscription',
     confirmPreheader: 'One click and you will start getting the newsletter.',
     confirmIntro: 'Someone, hopefully you, asked to get the {brand} newsletter at this address.',
-    confirmNext: (days: string) => `Confirm to start getting it. The link works for ${days} days.`,
+    confirmNext: (days: number) => `Confirm to start getting it. The link works for ${formatCountNoun('en', days, 'day')}.`,
     confirmCta: 'Confirm subscription',
     confirmIgnore: "If you didn't ask for this, ignore this email and you won't be subscribed.",
     confirmReason: 'You received this email because this address was entered in the newsletter form on {brandSite}.',
@@ -139,7 +139,7 @@ const COPY = {
     confirmHeading: 'أكّد اشتراكك',
     confirmPreheader: 'بنقرة واحدة تبدأ باستلام النشرة البريدية.',
     confirmIntro: 'طلب أحدهم، ونرجو أن تكون أنت، استلام النشرة البريدية {lBrand} على هذا العنوان.',
-    confirmNext: (days: string) => `أكّد لتبدأ باستلامها. يعمل الرابط لمدة ${days} أيام.`,
+    confirmNext: (days: number) => `أكّد لتبدأ باستلامها. يعمل الرابط لمدة ${formatCountNoun('ar', days, 'day', { grammaticalCase: 'genitive' })}.`,
     confirmCta: 'تأكيد الاشتراك',
     confirmIgnore: 'إن لم تطلب ذلك فتجاهل هذه الرسالة ولن يتم اشتراكك.',
     confirmReason: 'وصلتك هذه الرسالة لأن هذا العنوان أُدخل في نموذج النشرة البريدية على {brandSite}.',
@@ -160,7 +160,7 @@ export function renderConfirmEmail(input: { brand: Brand; to: string; locale: Ne
     heading: s.confirmHeading,
     blocks: [
       { kind: 'p', text: s.confirmIntro },
-      { kind: 'p', text: s.confirmNext(formatNumber(input.locale, NEWSLETTER_LIMITS.confirmDays)) },
+      { kind: 'p', text: s.confirmNext(NEWSLETTER_LIMITS.confirmDays) },
     ],
     cta: { label: s.confirmCta, url: confirmUrl(input.site, input.locale, input.token) },
     after: [{ kind: 'small', text: s.confirmIgnore }],

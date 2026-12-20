@@ -5,6 +5,7 @@ import { erasureRetryDelaySeconds } from './contact/erase';
 const ERASURE_TYPES: readonly number[] = [MessageType.UserDataErased, MessageType.ContactDataErase, MessageType.ArchiveTitlesErase];
 import { MessageProcessor } from './messageProcessor';
 import type { createLogger } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
@@ -464,7 +465,7 @@ export async function runScheduled(env: QueueEnvironment, now = Date.now()): Pro
   }
 }
 
-export default {
+export default withTenancy({
   async scheduled(controller: { cron?: string } | undefined, env: QueueEnvironment, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
     if (controller?.cron === ROLLUP_IMPORT_CRON) {
       ctx.waitUntil(runRollupImport(env));
@@ -496,7 +497,7 @@ export default {
   },
 
   fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx), ownHostsOfEnv),
-};
+});
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */
 export function jobSourcesOf(batch: { queue?: string; messages: readonly { body: unknown }[] }): JobSourceDb[] {

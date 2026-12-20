@@ -15,7 +15,8 @@ import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
-import { brandOfEnv } from '@al-ummah/tenancy';
+import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
@@ -79,6 +80,19 @@ export class Transcoder extends Container<Env> {
 	// The watchdog's /status call every minute keeps a working container awake
 	override sleepAfter = '5m';
 	override enableInternet = false;
+
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx as never, tenantObjectEnv(ctx, env));
+	}
+
+	/** The handlers below run with the plain env, outside this object: a brand's job carries its tenant in their params. */
+	override setOutboundByHosts<Params = unknown>(hosts: Record<string, string | { method: string; params?: Params }>): Promise<void> {
+		const tenant = tenantIdOf(this.env);
+		if (tenant === DEFAULT_TENANT_ID) return super.setOutboundByHosts(hosts as never);
+		return super.setOutboundByHosts(Object.fromEntries(
+			Object.entries(hosts).map(([host, to]) => [host, typeof to === 'string' ? { method: to, params: { tenant } } : { ...to, params: { ...to.params, tenant } }]),
+		) as never);
+	}
 
 	// Registered after the class (see the end of this file): a static class field would shadow
 	// Container's static setter (ES2022 define semantics) and the handlers would never register.
@@ -1102,5 +1116,15 @@ export class Transcoder extends Container<Env> {
 	}
 }
 
+type AnyHandler = (req: Request, env: Env, ctx: OutboundHandlerContext<{ tenant?: string }>) => Promise<Response>;
+
+/** A handler run for its job's tenant (setOutboundByHosts). Without one the job is Al Ummah Now's. */
+const tenantHandler = (handler: AnyHandler): AnyHandler => (req, env, ctx) => {
+	const tenant = ctx.params?.tenant ?? DEFAULT_TENANT_ID;
+	return runWithTenant(tenant, () => handler(req, tenantEnv(env, tenant), ctx));
+};
+
 // Through Container's static setter, which registers them by name for setOutboundByHosts
-Transcoder.outboundHandlers = Transcoder.handlers as never;
+Transcoder.outboundHandlers = Object.fromEntries(
+	Object.entries(Transcoder.handlers).map(([name, handler]) => [name, tenantHandler(handler as never)]),
+) as never;

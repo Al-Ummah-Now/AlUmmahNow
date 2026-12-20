@@ -25,6 +25,9 @@ export const MADE_UP_TENANT: Tenant = {
 /** Adds the made-up tenant to the registry; returns its removal. */
 export const registerMadeUpTenant = (): (() => void) => registerTestTenant(MADE_UP_TENANT);
 
+/** An env as the made-up tenant's requests get it. */
+export const madeUpEnv = <E extends object>(env: E = {} as E): E => ({ ...env, [Symbol.for('aun.tenant')]: MADE_UP_TENANT.id });
+
 const OURS = /.{0,40}(?:al[\s_-]?ummah[\s_-]?now|alummahnow|لأمة\sالآن).{0,40}/giu;
 
 /** Where a text still names Al Ummah Now or one of its domains, with a little around it. */

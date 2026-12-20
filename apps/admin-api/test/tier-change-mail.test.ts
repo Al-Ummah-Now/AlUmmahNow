@@ -104,7 +104,7 @@ describe('tier-change email', () => {
     const ar = renderTierChangeEmail({ brand: brandOf(), to: 'a@b.c', name: 'يوسف', locale: 'ar', change: { ...CHANGE, reason: 'subscription' }, origin: 'https://alummahnow.net' });
     assert.equal(ar.subject, 'أصبحت فئتك صانع محتوى');
     assert.match(ar.text, /من مجاني إلى صانع محتوى\. غيّرها اشتراكك\./);
-    assert.match(ar.text, /حتى ٢٠ مرئي يوميًا/);
+    assert.match(ar.text, /حتى ٢٠ مرئيًا يوميًا/);
     assert.match(ar.html, /dir="rtl"/);
     assert.doesNotMatch(en.text, /[؀-ۿ]/, 'one language per email');
   });

@@ -16,6 +16,7 @@
  */
 import { withLogging } from '@al-ummah/logger';
 import { brandOfEnv, brandOriginOfEnv } from '@al-ummah/tenancy';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { atomFeed, rssFeed } from './feed';
 import type { Locale } from './i18n';
 import { logger } from './logger';
@@ -209,4 +210,5 @@ async function fetchHandler(request: Request, env: Env, ctx: ExecutionContext): 
   }
 }
 
-export default withLogging({ fetch: fetchHandler, scheduled });
+// The status page covers the whole platform, not one brand
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled }), { platform: true });

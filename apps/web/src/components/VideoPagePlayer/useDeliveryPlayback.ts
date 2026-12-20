@@ -21,6 +21,7 @@ import { deviceClass, fallbackReasonFor, playbackList, playbackSourcesOf, source
 import { QoeTracker, sendQoeBeacon } from "@/lib/video/qoe";
 import { fetchFallbackPlayback } from "@/lib/api/videos";
 import { hasPlaybackTech } from "@/lib/video/playback-support";
+import { lastManifestFailure } from "@/lib/video/manifest-capture";
 
 export const HLS = 'application/x-mpegURL';
 /** A stall this long counts as a failure and moves to the next source */
@@ -197,7 +198,9 @@ export function useDeliveryPlayback(
       clearStall();
       const at = player.currentTime() || 0;
       // Every failure is reported (provider health); the answer is only needed when the list ran out
-      const answer = fetchFallback(videoId, reason, anonymous, [...failed]).catch(() => null);
+      // With it, what the CDN answered for this source's playlist, if VHS saw it fail (redacted)
+      const capture = reason === 'manifest_4xx' || reason === 'manifest_5xx' || reason === 'network' || reason === 'cors' ? lastManifestFailure(current.src) : null;
+      const answer = fetchFallback(videoId, reason, anonymous, [...failed], capture).catch(() => null);
       const next = sources[index + 1];
       if (next) {
         index += 1;

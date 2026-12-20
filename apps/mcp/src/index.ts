@@ -14,6 +14,7 @@
  * videos API token (RFC 8693) and every call goes through api-videos' agent gate.
  */
 import { withLogging } from '@al-ummah/logger';
+import { withTenancy } from '@al-ummah/tenancy/worker';
 import { withErrorReporting } from '@al-ummah/shared-types';
 import { protectedResourceMetadata } from './auth/challenge';
 import { CALLBACK_PATH, NOTICE_PATH, handleConnect } from './connect';
@@ -51,4 +52,4 @@ export async function route(request: Request, env: Env, deps: HandlerDeps = {}):
 
 const fetchHandler = withErrorReporting<Env, ExecutionContext>('mcp', (request, env) => route(request, env), ownHostsOfEnv);
 
-export default withLogging({ fetch: fetchHandler });
+export default withTenancy(withLogging({ fetch: fetchHandler }));

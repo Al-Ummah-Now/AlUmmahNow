@@ -67,7 +67,7 @@ export const CHANNEL_MOVES_EN: ChannelMovesTranslations = {
     everything: 'They become the owner of the channel, its videos (private ones too), playlists and posts.',
     access: 'You lose access to the channel. The new owner can add you to its team again.',
     live: 'Live stream keys are replaced.',
-    once: 'The channel can’t be moved by its owner again for {days} days.',
+    once: 'The channel can’t be moved by its owner again for {days, plural, one {# day} other {# days}}.',
   },
   signIn: {
     title: 'Sign in again first',
@@ -152,7 +152,7 @@ export const CHANNEL_MOVES_AR: ChannelMovesTranslations = {
     everything: 'تنتقل إلى المالك الجديد ملكية القناة ومرئياتها، حتى الخاصة، وقوائم تشغيلها ومنشوراتها.',
     access: 'تفقد الوصول إلى القناة. يستطيع المالك الجديد إضافتك إلى فريقها من جديد.',
     live: 'تُستبدل مفاتيح البث المباشر.',
-    once: 'لا يستطيع المالك نقل القناة مرة أخرى قبل {days} يومًا.',
+    once: 'لا يستطيع المالك نقل القناة مرة أخرى قبل {days, plural, one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}.',
   },
   signIn: {
     title: 'سجّل الدخول مرة أخرى أولًا',

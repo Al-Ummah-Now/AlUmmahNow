@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { API_ERROR_CATALOGUE, buildErrorEnvelope, type ApiErrorLang } from '@al-ummah/shared-types';
 import { authHostsOf, brandOf, brandOfEnv, brandText, rebrandDocument } from '@al-ummah/tenancy';
-import { alUmmahNowIn, MADE_UP_TENANT, registerMadeUpTenant } from '@al-ummah/tenancy/testing';
+import { alUmmahNowIn, madeUpEnv, MADE_UP_TENANT, registerMadeUpTenant } from '@al-ummah/tenancy/testing';
 import { GetTranslationsEndpoint } from '../src/endpoints/i18n/translationsGet';
 import { SyncTranslationsEndpoint } from '../src/endpoints/i18n/translationsSync';
 import { agentResourceFor } from '../src/lib/agents/token';
@@ -22,7 +22,7 @@ import { siteZone } from '../src/lib/sites/store';
 import { writeFreezeResponse } from '../src/lib/write-freeze';
 import { MemoryBucket, buildApp } from './helpers';
 
-const THEIRS = { TENANT_ID: MADE_UP_TENANT.id };
+const THEIRS = madeUpEnv();
 const contract: object = JSON.parse(readFileSync(new URL('../openapi/v1.json', import.meta.url), 'utf8'));
 const UNFILLED = /\{[a-zA-Z]?[bB]rand\w*\}/;
 const clean = (value: unknown, what: string) => {

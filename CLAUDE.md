@@ -21,9 +21,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 12. **mcp** - Agent connector: remote MCP server (mcp.alummahnow.net/mcp) for AI assistants and the `aun` CLI
 13. **log-service** - Local-development-only HTTP log aggregator (not deployed)
 
-**Packages (5):**
+**Packages (6):**
 - `@al-ummah/shared-types` - Shared TypeScript types used by all apps
 - `@al-ummah/logger` - Shared logging utility (console + file output)
+- `@al-ummah/tenancy` - The brands (tenants): registry, hosts, `brands.json`, and each Worker's env per tenant
 - `@al-ummah/mcp-log-server` - MCP server for watching logs via AI tools
 - `@al-ummah/api-client` - Typed api-videos client generated from the OpenAPI contract (MCP server, `aun` CLI)
 - `@al-ummah/cli` - `aun`, the command line: Studio from a terminal or an agent, and the `aun mcp` stdio bridge
@@ -236,6 +237,8 @@ Users never see raw errors, and failures that need a person go to the videos adm
 
 **Arabic word for "video"**: always «مرئي» (plural «مرئيات», definite «المرئي / المرئيات», dual «مرئيان / مرئيين»), never «فيديو / فيديوهات / مقاطع الفيديو». Counts: «مرئي واحد»، «مرئيان»، «٣ مرئيات»، «١١ مرئيًا»، «١٠٠ مرئي», or «{count} من المرئيات» when the string has no plural forms. «مقطع قصير / المقاطع القصيرة» stays for Shorts, and «مقطع» stays for live-stream segments. See the wiki page "Arabic glossary".
 
+**Arabic counted nouns**: a number never sits in front of a hard-coded noun («أطول من {max} حرفًا» is wrong at ١٠٠). In a message, use a plural select that fills every form: `{max, plural, one {حرف واحد} two {حرفين} few {# أحرف} many {# حرفًا} other {# حرف}}` (filled by `fillTemplate` / admin-web `t()`; pick the case the sentence needs: «حرفًا واحدًا» after a verb, «حرفين» after a preposition). In code, use `formatCountNoun(locale, n, noun, { grammaticalCase })` from `@al-ummah/shared-types` (add nouns to `count-nouns.ts`, never a new helper). `pnpm check:arabic-count-nouns` fails CI on a placeholder or written number before a counted noun; true exceptions go in `scripts/ci/arabic-count-nouns-allowlist.txt` with a reason.
+
 **UI copy tone (en + ar)**: Al Ummah Now is a content-sharing site, not a lectures library. Describe it the way YouTube's interface does: videos, Shorts, live streams, posts, playlists, channels, creators, viewers, the community; verbs watch, upload, share, subscribe (never "follow" a channel), save, explore, go live. Never describe the platform as lessons, lectures, courses, a library, "beneficial knowledge" or "keep learning" («دروس، محاضرات، مكتبة، العلم النافع، واصل التعلّم»), and no entertainment or hype words either. A creator's own titles and the content categories keep their words. Keep "Islamic" factual (SEO descriptions, Community Guidelines rules). Full rules with examples: wiki page "Copy Tone Guide".
 
 #### Server-Side i18n (API Responses)
@@ -388,6 +391,7 @@ al-ummah-now/
 ├── packages/
 │   ├── shared-types/     Shared TypeScript types (@al-ummah/shared-types)
 │   ├── logger/           Shared logging utility (@al-ummah/logger)
+│   ├── tenancy/          Brands (tenants) and each Worker's env per tenant (@al-ummah/tenancy)
 │   ├── mcp-log-server/   MCP server for log watching (@al-ummah/mcp-log-server)
 │   ├── api-client/       Typed api-videos client (@al-ummah/api-client)
 │   └── cli/              aun, the command line and aun mcp bridge (@al-ummah/cli)
@@ -406,6 +410,7 @@ al-ummah-now/
 pnpm install                              # Install all dependencies (1-2 min)
 pnpm --filter @al-ummah/shared-types build # Build shared types (required first)
 pnpm --filter @al-ummah/logger build      # Build shared logger (required first)
+pnpm --filter @al-ummah/tenancy build     # Build tenancy (required first)
 ```
 
 ### Development
@@ -580,6 +585,11 @@ cd apps/processor && pnpm lint:fix
 - `@al-ummah/logger` — structured logging with console + HTTP transport to log-service
 - Used by all apps (api-videos, admin-api, admin-web, scheduler, websocket-server, processor)
 - Must be built before other apps: `pnpm --filter @al-ummah/logger build`
+
+**packages/tenancy** - Tenants: one brand each, `default` is Al Ummah Now (wiki AUN-TENANTS)
+- A Worker's entry file exports its handlers through `withTenancy`; a Durable Object takes its env from `tenantObjectEnv(ctx, env)`. All other code uses the `env` it is given, which is already the tenant's
+- Every new binding, var or secret goes in `packages/tenancy/src/worker/bindings.ts`, as the tenant's own or platform-wide with a reason. A platform-wide key inside a tenant's store goes in `PLATFORM_KEYS`. `pnpm check:tenancy` fails otherwise
+- Must be built before other apps: `pnpm --filter @al-ummah/tenancy build`
 
 **packages/mcp-log-server** - MCP log server
 - `@al-ummah/mcp-log-server` — MCP server that exposes log-watching tools to AI agents

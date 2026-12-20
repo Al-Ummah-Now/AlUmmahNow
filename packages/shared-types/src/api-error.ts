@@ -273,7 +273,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   server_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   internal_error: { action: 'retry', en: 'Something on our side failed. We’ve been told, so please try again in a moment.', ar: 'حدث خطأ من جهتنا وأُبلغنا به. يُرجى المحاولة بعد قليل.' },
   // Agent access (wiki AUN-AGENTS §7.2). {limit} is filled from the body's `limit`, in the answer's language
-  agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit} agent writes. Try again tomorrow.', ar: 'وصلت إلى الحد اليومي لعمليات الوكلاء وهو {limit} عملية. حاول مرة أخرى غدًا.' },
+  agent_quota_daily: { action: 'retry', en: 'You’ve reached today’s limit of {limit} agent writes. Try again tomorrow.', ar: 'بلغت الحد اليومي لعمليات الوكلاء {limit}. حاول مرة أخرى غدًا.' },
   agent_access_denied: { action: 'none', en: 'Your plan doesn’t include agent access. Use Studio instead.', ar: 'لا تشمل خطتك وصول الوكلاء. استخدم الاستوديو بدلًا من ذلك.' },
   agent_client_blocked: { action: 'none', en: 'This app has been blocked by {brand}.', ar: 'حظرت {brand} هذا التطبيق.' },
   insufficient_scope: { action: 'sign_in', en: 'This app wasn’t given permission for that. Connect it again and allow it.', ar: 'لم يُمنح هذا التطبيق صلاحية لذلك. اربطه مرة أخرى واسمح له بها.' },

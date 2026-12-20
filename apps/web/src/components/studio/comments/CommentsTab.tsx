@@ -1,7 +1,7 @@
 'use client';
 
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
-import { numberFormat as localeNumberFormat, formatInteger } from '@al-ummah/shared-types';
+import { numberFormat as localeNumberFormat, fillTemplate, formatInteger } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { filterToggle } from '@/lib/studio/filter-state';
 import { Ban, Check, Heart, MessageSquareReply, MoreVertical, Pin, RotateCcw, ShieldAlert, X } from 'lucide-react';
@@ -287,7 +287,7 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
             <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void moveOut('restore', selectedComments)} data-testid="studio-comments-bulk-restore">{text.actions.restore}</Button>
           )}
           <Button variant="ghost" className="min-h-11" onClick={() => setSelected(new Set())}>{text.bulk.clear}</Button>
-          {selected.size >= MAX_COMMENT_SELECTION && <span className="text-sm text-muted-foreground">{text.bulk.limit.replace('{max}', numberFormat.format(MAX_COMMENT_SELECTION))}</span>}
+          {selected.size >= MAX_COMMENT_SELECTION && <span className="text-sm text-muted-foreground">{fillTemplate(locale, text.bulk.limit, { max: MAX_COMMENT_SELECTION })}</span>}
         </div>
       )}
 

@@ -6,7 +6,8 @@
  * Worker (best effort: a failed mirror is logged, shown to the admin and retried by the next save,
  * even an unchanged one; the Worker keeps its previous copy until then).
  */
-import { brandOfEnv } from '@al-ummah/tenancy';
+import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import {
   ALERT_RECIPIENTS_CACHE_MS,
   ALERT_RECIPIENTS_SETTINGS_KEY,
@@ -85,10 +86,12 @@ export async function writeAlertRecipients(
   now = new Date(),
 ): Promise<AlertRecipientsWrite> {
   const db = env.REPORTS_DB;
+  // The status page is the platform's: its mail goes to Al Ummah Now's list, never another brand's
+  const statusDb = tenantIdOf(env) === DEFAULT_TENANT_ID ? env.STATUS_DB : undefined;
   const current = await readAlertRecipientsState(db, brandOfEnv(env).email.support, true);
   const next = JSON.stringify(value);
   if (current.saved && JSON.stringify(current.recipients) === next) {
-    return { changed: false, statusMirrored: await mirrorStatusRecipients(env.STATUS_DB, current.recipients.status, current.updatedAt ?? now.toISOString()) };
+    return { changed: false, statusMirrored: await mirrorStatusRecipients(statusDb, current.recipients.status, current.updatedAt ?? now.toISOString()) };
   }
   const at = now.toISOString();
   await db.batch([
@@ -97,7 +100,7 @@ export async function writeAlertRecipients(
   ]);
   cacheVersion += 1;
   cache = { at: Date.now(), state: copyState({ recipients: value, saved: true, updatedBy: actorId, updatedAt: at }) };
-  return { changed: true, statusMirrored: await mirrorStatusRecipients(env.STATUS_DB, value.status, at) };
+  return { changed: true, statusMirrored: await mirrorStatusRecipients(statusDb, value.status, at) };
 }
 
 /** The status Worker's copy (STATUS_DB status_settings). Never throws. */

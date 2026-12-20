@@ -23,7 +23,7 @@ import {
   STATUS_COMPONENTS,
   STATUS_CONFIRM_DAYS,
   STATUS_LABELS,
-  formatNumber,
+  formatCountNoun,
   STATUS_NOTIFY_VERSION,
   STATUS_WEBHOOK_HEADERS,
   isPublicStatusComponent,
@@ -261,7 +261,7 @@ const COPY = {
     confirmPreheader: 'Confirm to get an email when an incident or maintenance is posted.',
     confirmBody: 'You asked to get {brand} status updates at this address: an email when an incident or scheduled maintenance is posted, and with each update until it is resolved.',
     confirmCta: 'Confirm subscription',
-    confirmIgnore: (days: string) => `If you did not ask for this, ignore this email. We will not send anything else, and the address is deleted after ${days} days.`,
+    confirmIgnore: (days: number) => `If you did not ask for this, ignore this email. We will not send anything else, and the address is deleted after ${formatCountNoun('en', days, 'day')}.`,
     confirmReason: 'You received this email because this address was entered on the {brand} status page.',
   },
   ar: {
@@ -281,7 +281,7 @@ const COPY = {
     confirmPreheader: 'أكّد لتصلك رسالة حين تُنشر حادثة أو صيانة.',
     confirmBody: 'طلبتَ أن تصلك تحديثات حالة خدمات {brand} على هذا البريد: رسالة حين تُنشر حادثة أو صيانة مجدولة، ومع كل تحديث لها حتى تُحلّ.',
     confirmCta: 'تأكيد الاشتراك',
-    confirmIgnore: (days: string) => `إن لم تطلب ذلك فتجاهل هذه الرسالة. لن نرسل إليك شيئًا آخر، وسيُحذف البريد بعد ${days} أيام.`,
+    confirmIgnore: (days: number) => `إن لم تطلب ذلك فتجاهل هذه الرسالة. لن نرسل إليك شيئًا آخر، وسيُحذف البريد بعد ${formatCountNoun('ar', days, 'day', { grammaticalCase: 'genitive' })}.`,
     confirmReason: 'وصلتك هذه الرسالة لأن هذا البريد أُدخل في صفحة حالة خدمات {brand}.',
   },
 } as const;
@@ -335,7 +335,7 @@ export function renderConfirmEmail(input: { brand: Brand; to: string; locale: Lo
     heading: s.confirmHeading,
     blocks: [{ kind: 'p', text: s.confirmBody }],
     cta: { label: s.confirmCta, url: `${input.base}${lp(input.locale)}/subscribe/confirm?t=${encodeURIComponent(input.token)}` },
-    after: [{ kind: 'small', text: s.confirmIgnore(formatNumber(input.locale, STATUS_CONFIRM_DAYS)) }],
+    after: [{ kind: 'small', text: s.confirmIgnore(STATUS_CONFIRM_DAYS) }],
     signoff: s.sign,
     reason: s.confirmReason,
   };

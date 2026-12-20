@@ -16,6 +16,7 @@ import { keepSeekBarOnPlayhead } from '@/lib/video/seek-bar-sync';
 import { keepBarTappableWhileItFades } from '@/lib/video/bar-fade';
 import { setupTouchSeekGate } from '@/lib/video/touch-seek-gate';
 import { formatLevel, videojsTimeFormatter } from '@/lib/video/player-time';
+import { installManifestWatch } from './manifest-capture';
 
 
 
@@ -115,6 +116,9 @@ export const VIDEO_JS_OPTIONS: Partial<PlayerOptions> = {
  *   sources: [{ src: 'video.m3u8', type: 'application/x-mpegURL' }]
  * });
  */
+/** Failed playlist requests are kept (redacted) for the fallback report; once per page */
+if (typeof window !== 'undefined') installManifestWatch(videojs as unknown as Parameters<typeof installManifestWatch>[0]);
+
 export function createVideoPlayer(
   element: HTMLVideoElement,
   options: PlayerOptions

@@ -18,10 +18,10 @@ describe('X-Release-Check wiring', () => {
 		it(`${app}: the default export answers through withReleaseCheck, last`, () => {
 			const source = read(entry);
 			if (entry.endsWith('worker.ts')) {
-				assert.match(source, /const released: Handler = \{[^}]*fetch: async \(request, env, ctx\) => withReleaseCheck\(request, env, await worker\.fetch\(request, env, ctx\)\),\n\};\n\nexport default released;\n$/);
+				assert.match(source, /const released: Handler = \{[^}]*fetch: async \(request, env, ctx\) => withReleaseCheck\(request, env, await worker\.fetch\(request, env, ctx\)\),\n\};\n\nexport default withTenancy\(released, \{\n/);
 			} else {
-				const exported = source.slice(source.indexOf('export default {'));
-				const body = exported.slice(0, exported.indexOf('\n};'));
+				const exported = source.slice(source.indexOf('export default withTenancy({'));
+				const body = exported.slice(0, exported.indexOf('\n});'));
 				assert.deepEqual([...body.matchAll(/\breturn (.+);/g)].map((m) => m[1]), ['withReleaseCheck(request, env, response)']);
 			}
 		});

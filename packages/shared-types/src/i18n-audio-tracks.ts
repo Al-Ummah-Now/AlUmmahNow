@@ -160,7 +160,7 @@ export const AUDIO_TRACKS_AR: AudioTracksTranslations = {
   title: 'المسارات الصوتية',
   hint: 'أضف دبلجة أو تعليقًا أو وصفًا صوتيًا. يختار المشاهدون المسار من إعدادات المشغل.',
   used: 'المسموح: {allowedTracks}، المستخدم: {used}',
-  usedUnlimited: 'أُضيف {used} من المسارات الصوتية',
+  usedUnlimited: 'أُضيف {used, plural, one {مسار صوتي واحد} two {مساران صوتيان} few {# مسارات صوتية} many {# مسارًا صوتيًا} other {# مسار صوتي}}',
   add: 'إضافة مسار صوتي',
   limitReached: 'بلغت الحد ({allowed} لكل مرئي).',
   notReady: 'يمكنك إضافة مسارات صوتية بعد انتهاء معالجة المرئي.',

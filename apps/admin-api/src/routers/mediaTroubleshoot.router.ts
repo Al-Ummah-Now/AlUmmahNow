@@ -18,6 +18,8 @@
  * 2 + queues 3 (list + 2 GraphQL); cached 20 s per isolate. Logs: 2 Observability queries, only
  * when asked for.
  */
+import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { platformStore, tenantIdOf } from '@al-ummah/tenancy/worker';
 import { Hono, type Context } from 'hono';
 import { TROUBLESHOOT_FILTER, TROUBLESHOOT_LOG_HOURS, type TroubleshootJobs, type TroubleshootLogs, type TroubleshootStatus } from '@al-ummah/shared-types';
 import { hasPermission, normalizeRoles } from '../lib/roles';
@@ -39,6 +41,8 @@ export const STATUS_CACHE_MS = 20_000;
 
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
+/** A token of the platform's one Cloudflare account: every brand reads it, Al Ummah Now's admin sets it */
+const tokenDb = (c: C) => platformStore(c.env, 'REPORTS_DB');
 const isSuperAdmin = (c: C) => hasPermission(normalizeRoles(c.get('auth')?.roles), 'ops:manage');
 const bad = (c: C, code: string, error: string) => c.json({ success: false, code, error }, 400);
 
@@ -46,7 +50,7 @@ const bad = (c: C, code: string, error: string) => c.json({ success: false, code
 export const deps = { fetch: ((...args: Parameters<typeof fetch>) => fetch(...args)) as typeof fetch };
 
 async function cfContext(c: C): Promise<{ ctx: CfContext | null; tokenState: TroubleshootStatus['token'] }> {
-  const { view, token } = await readToken(c.env.REPORTS_DB as never, c.env.INTERNAL_API_KEY as never);
+  const { view, token } = await readToken(tokenDb(c) as never, c.env.INTERNAL_API_KEY as never);
   if (!view.set) return { ctx: null, tokenState: 'missing' };
   if (!token || !c.env.CLOUDFLARE_ACCOUNT_ID) return { ctx: null, tokenState: 'unreadable' };
   return { ctx: { token, accountId: c.env.CLOUDFLARE_ACCOUNT_ID, fetchImpl: deps.fetch }, tokenState: 'ok' };
@@ -111,7 +115,7 @@ app.get('/', async (c) => {
     queues,
     waiting: live ? { queued: live.queued, oldestQueuedAt: live.oldestQueuedAt, oldestQueuedSeconds: live.oldestQueuedSeconds } : null,
   };
-  const token = (await readToken(c.env.REPORTS_DB as never, c.env.INTERNAL_API_KEY as never)).view;
+  const token = (await readToken(tokenDb(c) as never, c.env.INTERNAL_API_KEY as never)).view;
   return c.json({ success: true, result: { jobs, status, token } });
 });
 
@@ -160,12 +164,12 @@ async function action(c: C, kind: 'retry-now' | 'cancel') {
 app.post('/jobs/:videoId/retry-now', (c) => action(c, 'retry-now'));
 app.post('/jobs/:videoId/cancel', (c) => action(c, 'cancel'));
 
-app.get('/token', async (c) => c.json({ success: true, result: { token: (await readToken(c.env.REPORTS_DB as never, c.env.INTERNAL_API_KEY as never)).view } }));
+app.get('/token', async (c) => c.json({ success: true, result: { token: (await readToken(tokenDb(c) as never, c.env.INTERNAL_API_KEY as never)).view } }));
 
 const superOnly = (c: C) => c.json({ success: false, code: 'forbidden', error: 'Only a super admin can change the Cloudflare token' }, 403);
 
 app.put('/token', async (c) => {
-  if (!isSuperAdmin(c)) return superOnly(c);
+  if (!isSuperAdmin(c) || tenantIdOf(c.env) !== DEFAULT_TENANT_ID) return superOnly(c);
   const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
   const problem = tokenProblem(body?.token);
   if (problem) return bad(c, problem, 'That does not look like a Cloudflare API token');
@@ -173,7 +177,7 @@ app.put('/token', async (c) => {
   if (!c.env.CLOUDFLARE_ACCOUNT_ID) return c.json({ success: false, code: 'no_account', error: 'CLOUDFLARE_ACCOUNT_ID is not set' }, 500);
   const test = await testToken({ token: value, accountId: c.env.CLOUDFLARE_ACCOUNT_ID, fetchImpl: deps.fetch }, mediaNames(c.env.ENVIRONMENT));
   try {
-    const view = await saveToken(c.env.REPORTS_DB as never, c.env.INTERNAL_API_KEY as never, value, actorOf(c), test, new Date(), c.get('auth')?.email || actorOf(c));
+    const view = await saveToken(tokenDb(c) as never, c.env.INTERNAL_API_KEY as never, value, actorOf(c), test, new Date(), c.get('auth')?.email || actorOf(c));
     clearStatusCache();
     logger.info('[MediaTroubleshoot] Token set', { actorId: actorOf(c), ok: test.ok });
     return c.json({ success: true, result: { token: view, test } });
@@ -184,18 +188,18 @@ app.put('/token', async (c) => {
 });
 
 app.post('/token/test', async (c) => {
-  if (!isSuperAdmin(c)) return superOnly(c);
+  if (!isSuperAdmin(c) || tenantIdOf(c.env) !== DEFAULT_TENANT_ID) return superOnly(c);
   const { ctx, tokenState } = await cfContext(c);
   if (!ctx) return c.json({ success: false, code: tokenState === 'unreadable' ? 'unreadable' : 'missing', error: 'No readable token is set' }, 409);
   const test = await testToken(ctx, mediaNames(c.env.ENVIRONMENT));
-  await storeTest(c.env.REPORTS_DB as never, actorOf(c), test);
+  await storeTest(tokenDb(c) as never, actorOf(c), test);
   clearStatusCache();
-  return c.json({ success: true, result: { token: (await readToken(c.env.REPORTS_DB as never, c.env.INTERNAL_API_KEY as never)).view, test } });
+  return c.json({ success: true, result: { token: (await readToken(tokenDb(c) as never, c.env.INTERNAL_API_KEY as never)).view, test } });
 });
 
 app.delete('/token', async (c) => {
-  if (!isSuperAdmin(c)) return superOnly(c);
-  const removed = await removeToken(c.env.REPORTS_DB as never, actorOf(c));
+  if (!isSuperAdmin(c) || tenantIdOf(c.env) !== DEFAULT_TENANT_ID) return superOnly(c);
+  const removed = await removeToken(tokenDb(c) as never, actorOf(c));
   clearStatusCache();
   return c.json({ success: true, result: { removed } });
 });

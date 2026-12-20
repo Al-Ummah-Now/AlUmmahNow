@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from '@/components/common/AppLink';
-import { can, formatInteger, type ChannelRole } from '@al-ummah/shared-types';
+import { can, fillTemplate, type ChannelRole } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { DeleteChannelDialog, type DeletableChannel } from '@/components/channelManagement/DeleteChannelDialog';
 import { useCreatorAccess } from '@/hooks/useCreatorAccess';
@@ -56,9 +56,7 @@ export function GeneralTab({ locale, role, channel, canMove = false }: { locale:
   else if (!creator.access.tier) limits = text.limitsNone;
   else if (!creator.access.limits) limits = text.limitsUnlimited;
   else {
-    const sentence = text.limitsTier
-      .replace('{perHour}', formatInteger(locale, creator.access.limits.perHour))
-      .replace('{perDay}', formatInteger(locale, creator.access.limits.perDay));
+    const sentence = fillTemplate(locale, text.limitsTier, { perHour: creator.access.limits.perHour, perDay: creator.access.limits.perDay });
     // The tier's own Arabic name in Arabic («صانع محتوى», as the tier page says); the admin's name otherwise,
     // isolated so a Latin name keeps its own direction in Arabic
     const { tier } = creator.access;

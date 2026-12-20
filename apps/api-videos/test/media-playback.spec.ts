@@ -15,7 +15,7 @@ import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/set
 import { clearHealthCache, HEALTH_KEY } from '../src/lib/media/health';
 import { applyPlayback, choosePlayback, parseExclude, withPlayback } from '../src/lib/media/playback';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
-import { VideoPlayback } from '../src/endpoints/video/videoPlayback';
+import { VideoPlayback, VideoPlaybackReport } from '../src/endpoints/video/videoPlayback';
 import { errorHandler } from '../src/middleware/error-handler';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, videoFixture } from './helpers';
@@ -58,6 +58,7 @@ function setup(video: Record<string, unknown> = {}) {
 		MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net',
 		bunny_hostname: BUNNY_HOST,
 		SEARCH_DB: db,
+		PROCESSING_CHECK_QUEUE: { sent: [] as any[], send: async function (m: unknown) { this.sent.push(m); } },
 	};
 	const app = new Hono();
 	app.onError(errorHandler);
@@ -66,11 +67,16 @@ function setup(video: Record<string, unknown> = {}) {
 	const router = fromHono(app);
 	router.get('/api/videos/:id', VideoFetch);
 	router.get('/api/videos/:id/playback', VideoPlayback);
+	router.post('/api/videos/:id/playback', VideoPlaybackReport);
+	const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => {
+		const res = await app.request(path, { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.7', 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }, env as never);
+		return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+	};
 	const get = async (path: string) => {
 		const res = await app.request(path, { method: 'GET', headers: { 'CF-Connecting-IP': '203.0.113.7' } }, env as never);
 		return { status: res.status, cache: res.headers.get('cache-control'), body: (await res.json()) as Record<string, unknown> };
 	};
-	return { env: env as never, raw: env, db, get };
+	return { env: env as never, raw: env, db, get, post, queued: env.PROCESSING_CHECK_QUEUE.sent };
 }
 
 /** Every string anywhere in a body that looks like a playlist URL */
@@ -366,5 +372,39 @@ describe('GET /api/videos/:id/playback?exclude=…', () => {
 		assert.deepEqual(parseExclude('r2, bunny,r2'), ['r2', 'bunny']);
 		assert.deepEqual(parseExclude(['bunny', 'nope']), ['bunny']);
 		assert.deepEqual(parseExclude(undefined), []);
+	});
+});
+
+describe('playback failure reports keep who sent them and what the CDN answered', () => {
+	beforeEach(() => clearDeliverySettingsCache());
+
+	it('GET with status (native apps): queued with the status and the caller', async () => {
+		const { get, queued } = setup();
+		const { status } = await get(`/api/videos/${ID}/playback?exclude=bunny&reason=manifest_4xx&status=403`);
+		assert.equal(status, 200);
+		assert.equal(queued.length, 1);
+		assert.equal(queued[0].kind, 'playback-failure');
+		assert.equal(queued[0].status, 403);
+		assert.equal(queued[0].provider, 'bunny');
+	});
+
+	it('POST (the web): the browser user agent decides bot or viewer, the capture is stored without its signature', async () => {
+		const { post, queued } = setup();
+		const signed = `https://${BUNNY_HOST}/bcdn_token=SECRETSIG&expires=1999999999&token_path=%2F${ID}%2F/${ID}/playlist.m3u8`;
+		const capture = { at: new Date().toISOString(), request: { method: 'GET', url: signed, userAgent: 'Googlebot/2.1' }, response: { status: 403, statusText: 'Forbidden', headers: { server: 'BunnyCDN' }, body: '<html>403</html>' } };
+		const bot = await post(`/api/videos/${ID}/playback`, { exclude: 'bunny', reason: 'manifest_4xx', capture }, { 'X-AUN-Viewer-UA': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' });
+		assert.equal(bot.status, 200);
+		const viewer = await post(`/api/videos/${ID}/playback`, { exclude: 'bunny', reason: 'manifest_4xx', capture }, { 'X-AUN-Viewer-UA': 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36' });
+		assert.equal(viewer.status, 200);
+		assert.deepEqual(queued.map((q: any) => q.client), ['bot', 'viewer']);
+		assert.equal(queued[0].capture.response.status, 403);
+		assert.ok(!JSON.stringify(queued).includes('SECRETSIG'));
+		assert.ok(!JSON.stringify(queued).includes('203.0.113.7'), 'no client address');
+	});
+
+	it('a provider the video was never offered is not stored', async () => {
+		const { get, queued } = setup({ r2: undefined });
+		await get(`/api/videos/${ID}/playback?exclude=r2&reason=manifest_4xx&status=404`);
+		assert.equal(queued.length, 0);
 	});
 });

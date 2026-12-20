@@ -35,6 +35,6 @@ describe('newsletter admin page', () => {
     for (const k of ['not_draft', 'queue_unavailable'] as const) assert.ok(en.content.errors[k] && ar.content.errors[k], k);
     for (const s of ['confirmed', 'pending', 'unsubscribed'] as const) assert.ok(ar.newsletter.statuses[s], s);
     assert.match(en.newsletter.sendBody, /\{count\}/);
-    assert.match(ar.newsletter.sendBody, /\{count\}/);
+    assert.match(ar.newsletter.sendBody, /\{count, plural,/);
   });
 });
