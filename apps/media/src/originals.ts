@@ -2,12 +2,12 @@
  * The upload as we kept it (al-ummah-now-media-originals; docs/media-delivery/ORIGINALS.md), served to
  * the container's Range requests by virtual concatenation of the per-PATCH parts. Nothing is copied.
  */
-import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOriginalRange, withStorageRetry, type OriginalManifest, type OriginalPart } from '@al-ummah/shared-types';
+import { originalManifestKey, originalPrefix, partsCover, partsFromKeys, planOriginalRange, withStorageRetry, type OriginalManifest, type OriginalPart, tenantMap } from '@al-ummah/shared-types';
 import { log, type Env } from './env';
 
 /** Parts by upload (a finished upload's parts never change; a re-upload is another upload id). */
 type OriginalIndex = { uploadId: string; size: number; parts: OriginalPart[] };
-const index = new Map<string, OriginalIndex>();
+const index = tenantMap<string, OriginalIndex>();
 
 /** The original's parts, or null when there is no complete original (then Bunny is the source). */
 export async function originalIndex(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: string, uploadId?: string): Promise<OriginalIndex | null> {

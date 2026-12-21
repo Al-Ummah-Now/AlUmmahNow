@@ -7,7 +7,7 @@
  * encoder settings. `providerMove` (set by an admin) applies to the next
  * session; a session that is live is never moved.
  */
-import { isReviewCleared, type LiveProviderId } from '@al-ummah/shared-types';
+import { isReviewCleared, type LiveProviderId, tenantMap } from '@al-ummah/shared-types';
 import { ownerOfRecord } from '../channelAccess';
 import { NonVideoRepository } from '../r2Repo';
 import { logger } from '../logger';
@@ -111,7 +111,7 @@ export async function streamEnd(env: StreamsEnv, stream: LiveStreamRecord, reaso
 	return { stream: record ?? stream, session: ended };
 }
 
-const lastPoll = new Map<string, number>();
+const lastPoll = tenantMap<string, number>();
 
 /** Public/owner state; polls Bunny at most every 5 s per session per isolate. */
 export async function streamState(env: StreamsEnv, stream: LiveStreamRecord, now = Date.now()) {

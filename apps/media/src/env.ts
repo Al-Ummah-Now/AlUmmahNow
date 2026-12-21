@@ -1,7 +1,7 @@
 import type { Transcoder } from './transcoder';
 import type { TranscodeSlots } from './slots';
 import type { CaptionAudioJobMessage, StudioRenderJob, TranscodeJobMessage } from '@al-ummah/shared-types';
-import { constantTimeEqual } from '@al-ummah/shared-types';
+import { constantTimeEqual, tenantMap } from '@al-ummah/shared-types';
 
 export interface SecretBinding {
 	get(): Promise<string>;
@@ -36,7 +36,7 @@ export interface Env {
 	CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
 }
 
-const cache = new Map<string, { at: number; value: string }>();
+const cache = tenantMap<string, { at: number; value: string }>();
 
 /** Secrets Store value (cached 5 min per isolate) or a plain string in local dev. */
 export async function secret(binding: SecretBinding | string | undefined, name: string): Promise<string> {

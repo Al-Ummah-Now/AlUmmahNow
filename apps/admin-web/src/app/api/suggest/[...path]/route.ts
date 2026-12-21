@@ -11,7 +11,7 @@ import { ADMIN_SUGGEST_KINDS } from '@al-ummah/shared-types';
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const session = await getAdminSession();
@@ -24,8 +24,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
   const url = new URL(request.url);
   const target =
     path.length === 2
-      ? `${ADMIN_API_URL}/api/suggest/${kind}/${encodeURIComponent(id)}`
-      : `${ADMIN_API_URL}/api/suggest/${kind}?${new URLSearchParams({
+      ? `${adminApiUrl()}/api/suggest/${kind}/${encodeURIComponent(id)}`
+      : `${adminApiUrl()}/api/suggest/${kind}?${new URLSearchParams({
           q: (url.searchParams.get('q') ?? '').slice(0, 200),
           // An empty q: a picker's page before anything is typed (cursor: the page after the loaded ones)
           ...(url.searchParams.get('cursor') ? { cursor: url.searchParams.get('cursor')!.slice(0, 2000) } : {}),

@@ -7,10 +7,11 @@
  * from the profile, so deleting the user's videos data does not lift it.
  */
 import type { SearchDb, VideosBan } from '@al-ummah/shared-types';
+import { tenantMap } from '@al-ummah/shared-types';
 
 /** Each isolate remembers lookups briefly: one D1 read per user per window, not per request. */
 export const BAN_CACHE_MS = 15_000;
-const cache = new Map<string, { ban: VideosBan | null; at: number }>();
+const cache = tenantMap<string, { ban: VideosBan | null; at: number }>();
 
 interface BanRow {
 	user_id: string;

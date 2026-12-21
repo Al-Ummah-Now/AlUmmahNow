@@ -54,3 +54,21 @@ test('an answer wins at once, the default included', async () => {
   answer({ theme: 'fawanees' });
   assert.deepEqual(await getSiteTheme(), fawanees);
 });
+
+test('the last theme is each brand\'s own: a brand whose read fails never gets another brand\'s theme', async () => {
+  const { registerTestTenant } = await import('@al-ummah/tenancy');
+  const { runWithTenant } = await import('@al-ummah/tenancy/worker');
+  // By address: the type check covers this app's own files only
+  const { testTenant } = (await import(new URL('../../../packages/tenancy/test/fixture.ts', import.meta.url).href)) as { testTenant(): import('@al-ummah/tenancy').Tenant };
+  const remove = registerTestTenant(testTenant());
+  try {
+    runWithTenant('testbrand', resetSiteThemeCache);
+    answer(pkg);
+    assert.deepEqual(await runWithTenant('default', getSiteTheme), { id: 'eid-lights', css });
+    answer({}, 503);
+    assert.deepEqual(await runWithTenant('testbrand', getSiteTheme), fawanees);
+    assert.deepEqual(await runWithTenant('default', getSiteTheme), { id: 'eid-lights', css });
+  } finally {
+    remove();
+  }
+});

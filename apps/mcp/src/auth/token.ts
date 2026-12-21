@@ -6,7 +6,7 @@
  */
 import { clearClientCache, createClient } from '@al-ummah-now/openauth/client';
 import { createSubjects } from '@al-ummah-now/openauth/subject';
-import { AGENT_SCOPE_ROUTES, isTokenOfTenant, withCrossRequestRetry } from '@al-ummah/shared-types';
+import { AGENT_SCOPE_ROUTES, isTokenOfTenant, perTenant, withCrossRequestRetry } from '@al-ummah/shared-types';
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { z } from 'zod';
 import type { Env } from '../env';
@@ -44,11 +44,11 @@ export type TokenCheck = { ok: true; principal: Principal } | { ok: false; reaso
 
 type Verifier = (token: string) => Promise<{ ok: true; userId: string; email?: string } | { ok: false }>;
 
-let cached: { issuer: string; verify: Verifier } | null = null;
+const cached = perTenant<{ issuer: string; verify: Verifier } | null>(() => null);
 
 /** openauth verification for this issuer (keys cached per isolate by openauth). */
 function verifierFor(issuer: string): Verifier {
-	if (cached?.issuer === issuer) return cached.verify;
+	if (cached.value?.issuer === issuer) return cached.value.verify;
 	const client = withCrossRequestRetry(createClient({ clientID: 'aun-mcp', issuer }), clearClientCache);
 	const verify: Verifier = async (token) => {
 		const result = await client.verify(subjects, token);
@@ -58,13 +58,13 @@ function verifierFor(issuer: string): Verifier {
 		}
 		return { ok: false };
 	};
-	cached = { issuer, verify };
+	cached.value = { issuer, verify };
 	return verify;
 }
 
 /** Tests only: replace signature verification. */
 export function __setVerifierForTests(issuer: string, verify: Verifier | null): void {
-	cached = verify ? { issuer, verify } : null;
+	cached.value = verify ? { issuer, verify } : null;
 }
 
 /**

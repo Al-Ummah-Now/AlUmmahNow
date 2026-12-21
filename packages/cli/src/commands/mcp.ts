@@ -5,7 +5,7 @@
 import { browserLogin } from '../auth/login';
 import { accountFor } from '../store/index';
 import { CLIENT_HEADER_VALUE, CliError, type Context } from '../context';
-import { ENVS } from '../envs';
+import { knownEnv } from '../envs';
 import { writeConfig } from '../config';
 import { Bridge, type LocalToolSource } from '../mcp/bridge';
 
@@ -23,18 +23,18 @@ export async function mcp(ctx: Context): Promise<void> {
 		if (!(error instanceof CliError) || !ctx.io.interactive) throw error;
 		// At a terminal: sign in for agents now, then serve
 		const env = ctx.envName;
-		const signedIn = await browserLogin(ctx.io, { env, kind: 'mcp', lang: ctx.lang });
+		const signedIn = await browserLogin(ctx.io, { tenantId: ctx.tenantId, env, kind: 'mcp', lang: ctx.lang });
 		const store = await ctx.store();
-		await store.set(accountFor(ctx.profileName, 'mcp'), JSON.stringify(signedIn)).catch((e: unknown) => {
+		await store.set(accountFor(ctx.profileKey, 'mcp'), JSON.stringify(signedIn)).catch((e: unknown) => {
 			throw ctx.storeError(e);
 		});
 		if (!ctx.profile) {
-			ctx.config.profiles[ctx.profileName] = { env };
+			ctx.config.profiles[ctx.profileKey] = { env };
 			await writeConfig(ctx.io, ctx.config);
 		}
 		session = await ctx.session('mcp');
 	}
-	const url = ENVS[session.session().env].mcp;
+	const url = knownEnv(session.session().env, ctx.tenantId).mcp;
 	ctx.io.debug(ctx.t('mcp_ready', { url }));
 	const bridge = new Bridge(ctx.io, { url, token: () => session.token(), lang: ctx.lang, client: CLIENT_HEADER_VALUE, sources: localToolSources() });
 	await bridge.serve(ctx.io.stdinLines());

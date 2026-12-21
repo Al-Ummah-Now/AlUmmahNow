@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { logger } from '../logger';
 import { bunnyApi, bunnyLibraryForVideo, type BunnyLibrariesEnv, type LibraryHints } from './libraries';
+import { tenantMap } from '@al-ummah/shared-types';
 
 /**
  * Generate a TUS authorization signature for Bunny.net video uploads
@@ -339,7 +340,7 @@ export async function deleteTusProxySession(kv: KVNamespace, userId: string, tus
 interface SecretLike { text?(): Promise<string>; get?(): Promise<string> }
 
 /** Library and Bunny GUID of recent uploads (neither ever changes): one record read per video and isolate, not per TUS chunk */
-const uploadLibraries = new Map<string, { libraryId: number; guid: string }>();
+const uploadLibraries = tenantMap<string, { libraryId: number; guid: string }>();
 function rememberUploadLibrary(videoId: string, libraryId: number, guid: string): void {
   if (uploadLibraries.size >= 500) uploadLibraries.delete(uploadLibraries.keys().next().value as string);
   uploadLibraries.set(videoId, { libraryId, guid });

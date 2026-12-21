@@ -2,7 +2,7 @@
  * A Worker's handlers, each run for the right tenant with that tenant's env (wiki AUN-TENANTS 3.3):
  * requests by host, queue batches split by tenant, schedules once per active tenant.
  */
-import { tenantForHost } from '../hosts.ts';
+import { normalizeHost, tenantForHost } from '../hosts.ts';
 import { activeTenants, DEFAULT_TENANT_ID, findTenant } from '../registry.ts';
 import { reloadSavedSettings, savedSettingsFromPublic, savedSettingsOf } from '../saved.ts';
 import { readSavedTenantSettings, type SavedTenantSettings, type TenantSettingsDb } from '../settings.ts';
@@ -10,6 +10,7 @@ import type { Tenant, TenantId } from '../types.ts';
 import { runWithTenant } from './context.ts';
 import { TENANT_HEADER, tenantEnv } from './env.ts';
 import { splitBatch, type QueueBatchLike } from './messages.ts';
+import { pausedResponse } from './paused-page.ts';
 
 /** Hosts Workers use to call each other over a service binding. Nobody outside can reach them, so only here is X-AUN-Tenant believed. */
 export const INTERNAL_HOSTS: readonly string[] = ['videos.internal', 'processor.internal', 'media.internal', 'scheduler.internal'];
@@ -26,10 +27,31 @@ export interface TenancyOptions {
    */
   incoming?(request: Request, env: never): Promise<Request | null>;
   /**
+   * Whether this request may still use a paused brand's admin (its `admin` and `adminApi` hosts): true for a
+   * platform admin. Runs for the brand, with its env. Without it a paused brand's admin answers 503 like the rest.
+   */
+  pausedAccess?(request: Request, env: never): Promise<boolean>;
+  /**
    * Reads the tenant's saved brand settings with its env (settings.ts), so `brandOfEnv` has them (saved.ts).
    * The first read in an isolate is waited for; later ones, about once a minute, run behind the work.
    */
   brandSettings?(env: never, tenantId: TenantId): Promise<SavedTenantSettings>;
+}
+
+/** The hosts of a tenant's admin, in every environment. */
+const adminHosts = (tenant: Tenant): string[] =>
+  Object.values(tenant.brand.domains).flatMap((hosts) => [hosts.admin, hosts.adminApi]).filter((host): host is string => !!host);
+
+/** A platform admin may still open a paused brand's admin (wiki AUN-TENANTS 4); a CORS preflight carries no sign-in, so it passes. */
+async function mayOpenPaused(request: Request, tenant: Tenant, env: unknown, options: TenancyOptions): Promise<boolean> {
+  if (!options.pausedAccess || !adminHosts(tenant).includes(normalizeHost(new URL(request.url).hostname))) return false;
+  if (request.method === 'OPTIONS') return true;
+  try {
+    return await runWithTenant(tenant.id, () => options.pausedAccess!(request, tenantEnv(env, tenant.id) as never));
+  } catch (error) {
+    log('[Tenancy] Could not tell whether a paused brand\'s admin may open', { tenant: tenant.id, error: String(error) });
+    return false;
+  }
 }
 
 const HANDLERS = ['fetch', 'queue', 'scheduled'];
@@ -99,7 +121,7 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
       }
       if (options.platform) return run('fetch', DEFAULT_TENANT_ID, internal ? request : withoutTenantHeader(request), env, ctx);
       if (internal) return run('fetch', tenant.id, request, env, ctx);
-      if (tenant.status === 'paused') return new Response('Service Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '3600' } });
+      if (tenant.status === 'paused' && !(await mayOpenPaused(request, tenant, env, options))) return pausedResponse(request, tenant);
       return run('fetch', tenant.id, withoutTenantHeader(request), env, ctx);
     };
   }

@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The failed manifest request and the CDN's answer, as the player saw them (owner 2026-12-20:
  * "always record the request and response"). VHS's onResponse hook sees every playlist request; the

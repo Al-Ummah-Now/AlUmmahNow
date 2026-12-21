@@ -154,6 +154,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   // A channel or video card's version (?v=, the pictures it shows): a new version is a new edge-cache entry
   const version = parsed.kind === 'i' ? null : search.get('v');
   const query = [version && CARD_VERSION.test(version) ? `v=${version}` : '', rtl ? 'lang=ar' : ''].filter(Boolean).join('&');
+  // tenant-safe cache: keys are public URLs, so the host tells brands apart
   const cacheKey = new Request(new URL(`/og/${parsed.kind}/${parsed.id}.jpg${query ? `?${query}` : ''}`, request.url).toString());
   // A pre-render (the processor, after a channel changed) skips this colo's copy: it is there to fill R2
   const warm = request.headers.get('x-share-card-warm') === '1';

@@ -22,6 +22,7 @@ import { cityCatalogue, findCity, type PrayerCity } from '../../lib/prayer/citie
 import { isPrayerMethodId, resolveMethod } from '../../lib/prayer/methods';
 import { allowedHijriMonth, allowedMonth, hijriMonth, prayerMonth, type PrayerSettings } from '../../lib/prayer/service';
 import { readPrayerAdminSettings, toPrayerSettings } from '../../lib/prayer/settings';
+import { tenantCacheKey } from '@al-ummah/shared-types';
 
 /** Browsers and the edge keep an answer a day, and may serve it a week longer while refreshing */
 const CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
@@ -59,6 +60,7 @@ const CitySchema = z.object({
 const cityView = (city: PrayerCity) => ({ id: city.id, name: city.name, nameAr: city.nameAr, country: city.country, timeZone: city.timeZone, latitude: city.latitude, longitude: city.longitude });
 
 /** The admin settings (lib/prayer/settings.ts) as service settings and country overrides; tests swap the provider. */
+// tenant-safe: set by tests only
 let testFactory: (() => PrayerSettings) | null = null;
 export function setPrayerSettingsForTests(factory: (() => PrayerSettings) | null): void {
 	testFactory = factory;
@@ -76,7 +78,7 @@ function edgeCache(): Cache | undefined {
 /** Normalized cache URL: the same key whatever order or extra parameters the client sent */
 function cacheUrl(c: AppContext, path: string, params: Record<string, string>): string {
 	const url = new URL(c.req.url);
-	return `${url.origin}/__prayer-cache${path}?${new URLSearchParams(params)}`;
+	return tenantCacheKey(`${url.origin}/__prayer-cache${path}?${new URLSearchParams(params)}`);
 }
 
 async function cached(url: string): Promise<Response | null> {

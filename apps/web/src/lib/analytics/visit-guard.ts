@@ -24,6 +24,7 @@
  *   non-routable synthetic host (`https://site-visit.cache.internal/v1/...`), with TTLs
  *   strictly < 24h and clamped to 00:00 UTC. Never stores or awaits cross-request Promises.
  */
+import { perTenant, tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 export const VISIT_PACE_WINDOW_MS = 60_000;
 /** External/direct top-level HTML loads per minute above which a source is treated as automated. */
@@ -36,6 +37,7 @@ const SECRET_RETRY_BACKOFF_MS = 30_000;
 /** Maximum distinct source hashes kept in one Worker isolate's memory for the current UTC day. */
 const MAX_ISOLATE_SOURCES = 5_000;
 const PACE_CACHE_TTL_SECONDS = 120;
+// tenant-safe cache: every key below has the visitor's host in it
 const CACHE_ORIGIN = 'https://site-visit.cache.internal';
 const DAY_SALT_LABEL = 'aun site-visit-day-salt v1';
 const encoder = new TextEncoder();
@@ -85,16 +87,16 @@ interface CachedSecretEntry {
 }
 
 // Keep at most 2 UTC days in memory so midnight stragglers neither wipe nor re-rotate day D+1's key
-const dailyKeys = new Map<string, DailyKeyEntry>();
-let cachedSecret: CachedSecretEntry | null = null;
-let trackedDay = '';
-const sources = new Map<string, SourceState>();
+const dailyKeys = tenantMap<string, DailyKeyEntry>();
+const cachedSecret = perTenant<CachedSecretEntry | null>(() => null);
+const trackedDay = perTenant(() => '');
+const sources = tenantMap<string, SourceState>();
 
 /** Clears isolate-local state (for unit tests). */
 export function resetVisitGuardForTests(): void {
   dailyKeys.clear();
-  cachedSecret = null;
-  trackedDay = '';
+  cachedSecret.value = null;
+  trackedDay.value = '';
   sources.clear();
 }
 
@@ -141,27 +143,27 @@ async function fetchWorkerSecret(): Promise<string | null> {
  * cross-isolate Cache API dedup.
  */
 async function resolveSecret(now: number, fetcher: () => Promise<string | null>): Promise<string | null> {
-  if (cachedSecret && now < cachedSecret.expiresAt) {
-    return cachedSecret.value;
+  if (cachedSecret.value && now < cachedSecret.value.expiresAt) {
+    return cachedSecret.value.value;
   }
   try {
     const value = (await fetcher()) || null;
     if (value) {
-      cachedSecret = { value, expiresAt: now + SECRET_CACHE_TTL_MS };
+      cachedSecret.value = { value, expiresAt: now + SECRET_CACHE_TTL_MS };
       return value;
     }
-    if (cachedSecret?.value) {
-      cachedSecret = { value: cachedSecret.value, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
-      return cachedSecret.value;
+    if (cachedSecret.value?.value) {
+      cachedSecret.value = { value: cachedSecret.value.value, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
+      return cachedSecret.value.value;
     }
-    cachedSecret = { value: null, expiresAt: now + SECRET_CACHE_TTL_MS };
+    cachedSecret.value = { value: null, expiresAt: now + SECRET_CACHE_TTL_MS };
     return null;
   } catch {
-    if (cachedSecret?.value) {
-      cachedSecret = { value: cachedSecret.value, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
-      return cachedSecret.value;
+    if (cachedSecret.value?.value) {
+      cachedSecret.value = { value: cachedSecret.value.value, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
+      return cachedSecret.value.value;
     }
-    cachedSecret = { value: null, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
+    cachedSecret.value = { value: null, expiresAt: now + SECRET_RETRY_BACKOFF_MS };
     return null;
   }
 }
@@ -286,12 +288,12 @@ async function evaluateHash(
   cache: VisitGuardCache | undefined,
 ): Promise<VisitGuardVerdict> {
   // Advance trackedDay monotonically: never wipe day D+1's entries if a day D straggler settles late
-  if (day > trackedDay) {
-    trackedDay = day;
+  if (day > trackedDay.value) {
+    trackedDay.value = day;
     sources.clear();
   }
 
-  const isCurrentDay = day === trackedDay;
+  const isCurrentDay = day === trackedDay.value;
   const dailyUrl = `${CACHE_ORIGIN}/v1/${host}/day/${day}/${hash}`;
   const minuteBucket = Math.floor(now / VISIT_PACE_WINDOW_MS);
   const ttlToMidnight = secondsUntilUtcMidnight(now);

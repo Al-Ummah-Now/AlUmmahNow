@@ -11,6 +11,7 @@ import { calculatedProvider } from './calculated';
 import { DEFAULT_GATE_LIMITS, type GateLimits } from './gate';
 import { isPrayerMethodId, type HijriSource } from './methods';
 import type { PrayerSettings } from './service';
+import { perTenant } from '@al-ummah/shared-types';
 
 export const PRAYER_SETTINGS_KEY = 'settings/prayer.json';
 /** 'calculated' works the times out in this Worker; 'aladhan' asks an outside service (its terms don't cover server caching) */
@@ -74,19 +75,19 @@ export function normalizeSettings(raw: unknown): PrayerAdminSettings {
 	};
 }
 
-let cached: { at: number; value: PrayerAdminSettings } | null = null;
+const cached = perTenant<{ at: number; value: PrayerAdminSettings } | null>(() => null);
 
 export async function readPrayerAdminSettings(env: { global_settings?: R2Bucket }, opts: { fresh?: boolean; now?: number } = {}): Promise<PrayerAdminSettings> {
 	const now = opts.now ?? Date.now();
-	if (!opts.fresh && cached && now - cached.at < CACHE_MS) return cached.value;
+	if (!opts.fresh && cached.value && now - cached.value.at < CACHE_MS) return cached.value.value;
 	const object = await env.global_settings?.get(PRAYER_SETTINGS_KEY).catch(() => null);
 	const value = normalizeSettings(object ? await object.json().catch(() => null) : null);
-	cached = { at: now, value };
+	cached.value = { at: now, value };
 	return value;
 }
 
 export function forgetPrayerSettingsCache(): void {
-	cached = null;
+	cached.value = null;
 }
 
 export interface PrayerSettingsInput {
@@ -129,7 +130,7 @@ export async function writePrayerAdminSettings(env: { global_settings?: R2Bucket
 		updatedBy: actorId,
 	};
 	await env.global_settings.put(PRAYER_SETTINGS_KEY, JSON.stringify(settings), { httpMetadata: { contentType: 'application/json' } });
-	cached = null;
+	cached.value = null;
 	return { previous, settings };
 }
 

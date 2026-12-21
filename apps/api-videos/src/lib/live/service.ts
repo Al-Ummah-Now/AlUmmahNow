@@ -406,6 +406,7 @@ export async function endOverTierLimit(env: LiveEnv, now = Date.now()): Promise<
 }
 
 /** Hook set by the API layer so an idle end also ends the stream record (lib/live/streams.ts). */
+// tenant-safe: code, registered at start
 let onSessionEnded: ((env: LiveEnv, session: LiveSessionRow) => Promise<void>) | null = null;
 export function setOnSessionEnded(fn: typeof onSessionEnded): void {
 	onSessionEnded = fn;

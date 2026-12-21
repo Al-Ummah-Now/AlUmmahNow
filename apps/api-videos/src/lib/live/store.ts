@@ -15,20 +15,21 @@ import {
 	type LiveProviderUsage,
 	type LiveRoutingSettings,
 	type LiveSessionStatus,
+	perTenant,
 } from '@al-ummah/shared-types';
 
 export const SETTINGS_TTL_MS = 15_000;
 const ROUTING_KEY = 'routing';
 
-let cached: { db: D1Database; at: number; value: LiveRoutingSettings } | null = null;
+const cached = perTenant<{ db: D1Database; at: number; value: LiveRoutingSettings } | null>(() => null);
 
 /** Drops this isolate's cached settings (tests, and after a write). */
 export function forgetLiveRouting(): void {
-	cached = null;
+	cached.value = null;
 }
 
 export async function readLiveRouting(db: D1Database, now = Date.now()): Promise<LiveRoutingSettings> {
-	if (cached && cached.db === db && now - cached.at < SETTINGS_TTL_MS) return cached.value;
+	if (cached.value && cached.value.db === db && now - cached.value.at < SETTINGS_TTL_MS) return cached.value.value;
 	const row = await db.prepare('SELECT value, updated_by, updated_at FROM live_settings WHERE key = ?').bind(ROUTING_KEY).first<{ value: string; updated_by: string | null; updated_at: string | null }>();
 	let value = DEFAULT_LIVE_ROUTING;
 	if (row) {
@@ -40,7 +41,7 @@ export async function readLiveRouting(db: D1Database, now = Date.now()): Promise
 		}
 		value = { ...normaliseLiveRouting(parsed), updatedAt: row.updated_at, updatedBy: row.updated_by };
 	}
-	cached = { db, at: now, value };
+	cached.value = { db, at: now, value };
 	return value;
 }
 

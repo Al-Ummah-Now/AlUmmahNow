@@ -49,6 +49,7 @@ const NAMELESS = { id: 'u-nameless', name: null };
 const NOW = Date.UTC(2026, 10, 22, 15, 40);
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
+// tenant-safe: used by the screenshot stub only
 const states = new Map<string, StubState>();
 
 function seed(scenario: Scenario): StubState {

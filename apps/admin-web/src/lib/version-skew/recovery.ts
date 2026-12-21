@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Version-skew recovery (a deploy while a page is open).
  *

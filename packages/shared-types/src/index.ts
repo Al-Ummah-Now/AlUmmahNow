@@ -266,3 +266,5 @@ export * from './discovery-visibility';
 export * from './web-version';
 
 export * from './jobs-dashboard/index.ts';
+
+export * from './per-tenant.ts';

@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The web app's error reporter: every client-side error path ends here and
  * reaches the admin Errors page (docs/features/error-reporting.md).

@@ -8,6 +8,7 @@
  * them. Without a map (local builds, maps not uploaded) the raw stack is kept.
  */
 import type { StackFrame } from '@al-ummah/shared-types';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface SourceMapBucket {
   get(key: string): Promise<{ text(): Promise<string> } | null>;
@@ -135,7 +136,7 @@ export function sourceMapKey(app: string, release: string, file: string): string
 }
 
 /** Small per-isolate cache: a release's maps are reused across many events. */
-const cache = new Map<string, ParsedSourceMap | null>();
+const cache = tenantMap<string, ParsedSourceMap | null>();
 const CACHE_MAX = 12;
 const MAX_MAP_BYTES = 25 * 1024 * 1024;
 

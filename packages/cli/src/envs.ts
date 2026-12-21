@@ -2,6 +2,8 @@
  * The environments `aun` can sign in to. Each has one Auth server and two resources (RFC 8707): the
  * videos API, which `aun` itself calls, and the agent connector (MCP), which `aun mcp` bridges to.
  */
+import { DEFAULT_TENANT_ID, getTenant, type TenantId } from '@al-ummah/tenancy';
+
 export type EnvName = 'production' | 'stage' | 'qa';
 
 export interface EnvConfig {
@@ -13,11 +15,18 @@ export interface EnvConfig {
 	mcp: string;
 }
 
-export const ENVS: Record<EnvName, EnvConfig> = {
-	production: { name: 'production', issuer: 'https://auth.alummahnow.net', api: 'https://videos.api.alummahnow.net', mcp: 'https://mcp.alummahnow.net/mcp' },
-	stage: { name: 'stage', issuer: 'https://auth.stage.alummahnow.net', api: 'https://videos.api.stage.alummahnow.net', mcp: 'https://mcp.stage.alummahnow.net/mcp' },
-	qa: { name: 'qa', issuer: 'https://auth.qa.alummahnow.net', api: 'https://videos.api.qa.alummahnow.net', mcp: 'https://mcp.qa.alummahnow.net/mcp' },
-};
+/** A brand's environment, from its hosts in the tenant registry. Null when the brand has no such app there. */
+export function envOf(name: EnvName, tenantId: TenantId = DEFAULT_TENANT_ID): EnvConfig | null {
+	const { auth, api, mcp } = getTenant(tenantId).brand.domains[name];
+	return auth && api && mcp ? { name, issuer: `https://${auth}`, api: `https://${api}`, mcp: `https://${mcp}/mcp` } : null;
+}
+
+/** The same, where the profile was made for it. */
+export function knownEnv(name: EnvName, tenantId?: TenantId): EnvConfig {
+	const env = envOf(name, tenantId);
+	if (!env) throw new Error(`${tenantId ?? DEFAULT_TENANT_ID} has no ${name} environment`);
+	return env;
+}
 
 /** The public PKCE client registered at Auth for `aun` (AlUmmahNowAuth migration 0058), the same id everywhere. */
 export const CLI_CLIENT_ID = 'aun-cli';

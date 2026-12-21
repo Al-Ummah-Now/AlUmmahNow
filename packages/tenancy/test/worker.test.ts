@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { registerTestTenant } from '../src/index.ts';
-import { currentTenantId, installTenantProcessEnv, otherTenantEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
+import { currentTenantId, installTenantProcessEnv, objectRunsForTenant, otherTenantEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
 import { testTenant } from './fixture.ts';
 
 const T = 'testbrand';
@@ -213,6 +213,67 @@ describe('requests', () => {
     assert.deepEqual(await ask('https://videos.internal/', T), [200, T, T]);
   });
 
+  it('shows visitors of a paused brand a "back soon" page in their language, and everything else the bare 503', async () => {
+    remove();
+    remove = registerTestTenant(testTenant('paused'));
+    const answer = async (url: string, headers: Record<string, string> = {}, method = 'GET') => {
+      const res = await worker.fetch(new Request(url, { headers, method }), plainEnv(), {});
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('Cache-Control'), 'no-store');
+      return { text: await res.text(), language: res.headers.get('Content-Language') };
+    };
+    const html = { Accept: 'text/html,*/*;q=0.8' };
+    const english = await answer('https://testbrand.test/', html);
+    assert.equal(english.language, 'en');
+    assert.match(english.text, /lang="en" dir="ltr".*Test Brand.*Back soon.*href="\/ar"/);
+    const arabic = await answer('https://testbrand.test/ar/watch/1', { ...html, 'Accept-Language': 'en' });
+    assert.match(arabic.text, /lang="ar" dir="rtl".*علامة اختبار.*سنعود قريبًا.*href="\/en"/);
+    assert.equal((await answer('https://testbrand.test/', { ...html, 'Accept-Language': 'fr-FR, ar;q=0.8, en;q=0.5' })).language, 'ar');
+    assert.equal((await answer('https://testbrand.test/', html, 'HEAD')).text, '');
+    // The brand's look, and nothing to fetch
+    assert.match(english.text, /--bg:#eef4f8;--text:#10202c;--accent:#0b5c8c.*prefers-color-scheme:dark.*--bg:#0c1a24/);
+    assert.match(english.text, /<p class="name">Test Brand<\/p>/, 'no mark: the name');
+    assert.doesNotMatch(english.text, /(?:src|href)="(?:https?:)?\/\/|url\(/);
+    for (const [url, headers, method] of [['https://testbrand.test/app.js', {}, 'GET'], ['https://testbrand.test/', html, 'POST'], ['https://api.testbrand.test/api/videos', html, 'GET']] as const) {
+      assert.equal((await answer(url, headers, method)).text, 'Service Unavailable');
+    }
+  });
+
+  it('a paused brand\'s admin stays open to platform admins only; everyone else gets the 503', async () => {
+    remove();
+    remove = registerTestTenant(testTenant('paused'));
+    const asked: (string | null)[] = [];
+    const admin = withTenancy({ fetch: async (_r: Request, env: unknown, _ctx: unknown) => new Response(`${currentTenantId()} ${tenantIdOf(env)}`) }, {
+      pausedAccess: async (request, env) => {
+        asked.push(`${currentTenantId()} ${tenantIdOf(env)}`);
+        if (request.headers.has('X-Broken')) throw new Error('keys unavailable');
+        return request.headers.get('Authorization') === 'Bearer platform-admin';
+      },
+    });
+    const answer = async (url: string, headers: Record<string, string> = {}, method = 'GET') => {
+      const res = await admin.fetch(new Request(url, { headers, method }), plainEnv(), {});
+      return [res.status, await res.text()];
+    };
+    const platformAdmin = { Authorization: 'Bearer platform-admin' };
+    for (const host of ['admin.testbrand.test', 'admin-api.testbrand.test']) {
+      assert.deepEqual(await answer(`https://${host}/`, platformAdmin), [200, `${T} ${T}`], host);
+      assert.deepEqual(await answer(`https://${host}/`, { Authorization: 'Bearer brand-admin' }), [503, 'Service Unavailable'], host);
+      assert.deepEqual(await answer(`https://${host}/`), [503, 'Service Unavailable'], host);
+      assert.deepEqual(await answer(`https://${host}/`, { ...platformAdmin, 'X-Broken': '1' }), [503, 'Service Unavailable'], `${host}: unknown is no`);
+    }
+    // A browser that isn't a platform admin's sees the "back soon" page on the admin site
+    const [status, page] = await answer('https://admin.testbrand.test/', { Accept: 'text/html' });
+    assert.equal(status, 503);
+    assert.match(String(page), /Back soon/);
+    // A CORS preflight carries no sign-in; the request after it is checked
+    assert.equal((await answer('https://admin-api.testbrand.test/api/x', {}, 'OPTIONS'))[0], 200);
+    // The site and its API stay closed, even to a platform admin
+    for (const host of ['testbrand.test', 'api.testbrand.test']) assert.equal((await answer(`https://${host}/`, platformAdmin))[0], 503);
+    assert.ok(asked.every((who) => who === `${T} ${T}`), 'asked for the brand, with its env');
+    // Without the option a paused admin is closed to everyone
+    assert.deepEqual(await (async () => { const res = await worker.fetch(new Request('https://admin.testbrand.test/', { headers: platformAdmin }), plainEnv(), {}); return res.status; })(), 503);
+  });
+
   it('lets the entry rewrite or refuse the request first', async () => {
     const next = withTenancy({ fetch: async (_r: Request, env: unknown, _ctx: unknown) => new Response(tenantIdOf(env)) }, {
       incoming: async (request) => (request.url.includes('bad') ? null : new Request('https://testbrand.test/')),
@@ -292,6 +353,30 @@ describe('Durable Objects', () => {
     const first = object('aun-t/testbrand/views:1');
     assert.equal(tenantIdOf(tenantObjectEnv(first, plainEnv())), T);
     assert.equal(tenantIdOf(tenantObjectEnv(object(undefined, first.kv), plainEnv())), T);
+  });
+
+  it('run every method for their tenant, the runtime\'s calls to a base class too', async () => {
+    const seen: string[] = [];
+    const hook = () => (globalThis as { [key: symbol]: (() => string | null) | undefined })[Symbol.for('aun.currentTenant')]?.();
+    class Base {
+      env: unknown;
+      constructor(env: unknown) { this.env = env; }
+      async alarm() { await Promise.resolve(); seen.push(`alarm ${currentTenantId()}`); }
+    }
+    class Counter extends Base {
+      get size() { return 1; }
+      async add(n: number) { await Promise.resolve(); seen.push(`add ${currentTenantId()} ${hook()}`); return this.double(n); }
+      private double(n: number) { return n * 2; }
+    }
+    objectRunsForTenant(Counter);
+    const mine = new Counter(tenantEnv(plainEnv(), T));
+    const theirs = new Counter(plainEnv());
+    assert.deepEqual(await Promise.all([mine.add(2), theirs.add(3)]), [4, 6]);
+    await mine.alarm();
+    assert.equal(mine.size, 1);
+    assert.deepEqual(seen.sort(), ['add default default', `add ${T} ${T}`, `alarm ${T}`]);
+    await new Base(tenantEnv(plainEnv(), T)).alarm();
+    assert.equal(seen.at(-1), 'alarm null', 'the base class itself is left alone');
   });
 
   it("store nothing for Al Ummah Now's, with a name or without", () => {

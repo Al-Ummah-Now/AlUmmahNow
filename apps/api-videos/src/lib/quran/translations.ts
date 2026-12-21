@@ -15,7 +15,7 @@
  *   meanwhile get null and show the reference with its quran.com link.
  *   Tests and E2E never call the real QF: they pass `fetchImpl`; the client refuses otherwise.
  */
-import { DEFAULT_QURAN_TRANSLATIONS, cleanQfTranslation, qfBackoffMs, qfRetryAfterMs, type QuranTranslationEdition } from '@al-ummah/shared-types';
+import { DEFAULT_QURAN_TRANSLATIONS, cleanQfTranslation, qfBackoffMs, qfRetryAfterMs, type QuranTranslationEdition, perTenant, tenantCacheKey } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
@@ -49,32 +49,32 @@ const under = (e: Pick<QfTranslationEnv, 'NODE_ENV' | 'CI' | 'E2E_ENV'>) => e.NO
 
 // Only the settled token is shared: a pending fetch belongs to the request that started it
 // (Workers' handle_cross_request_promise_resolution), so concurrent requests each fetch one.
-let token: { value: string; until: number } | null = null;
+const token = perTenant<{ value: string; until: number } | null>(() => null);
 
 /** Rate limited by QF: no call before `until`; `strikes` consecutive 429s so far. */
-let backoff: { until: number; strikes: number } = { until: 0, strikes: 0 };
+const backoff = perTenant<{ until: number; strikes: number }>(() => ({ until: 0, strikes: 0 }));
 
 /** Drops the cached token and any 429 backoff (tests). */
 export function resetQfToken(): void {
-	token = null;
-	backoff = { until: 0, strikes: 0 };
+	token.value = null;
+	backoff.value = { until: 0, strikes: 0 };
 }
 
 /** When the isolate may call QF again (0 = now); tests and logs. */
-export const qfBackoffUntil = () => backoff.until;
+export const qfBackoffUntil = () => backoff.value.until;
 
 /** The token endpoint answered 429 (already recorded in `backoff`). */
 class QfRateLimited extends Error {}
 
 function rateLimited(res: Response, where: string, now = Date.now()): void {
 	const retryAfterMs = qfRetryAfterMs(res.headers.get('retry-after'), now);
-	const strikes = backoff.strikes + 1;
-	backoff = { until: now + qfBackoffMs(strikes, retryAfterMs), strikes };
-	logger.warn('[Quran] QF answered 429; backing off', { where, strikes, retryAfterMs, waitMs: backoff.until - now });
+	const strikes = backoff.value.strikes + 1;
+	backoff.value = { until: now + qfBackoffMs(strikes, retryAfterMs), strikes };
+	logger.warn('[Quran] QF answered 429; backing off', { where, strikes, retryAfterMs, waitMs: backoff.value.until - now });
 }
 
 async function getToken(env: QfTranslationEnv, f: typeof fetch, force: boolean): Promise<string> {
-	if (!force && token && token.until > Date.now()) return token.value;
+	if (!force && token.value && token.value.until > Date.now()) return token.value.value;
 	return (async () => {
 		const id = await secret(env.QF_CLIENT_ID);
 		const key = await secret(env.QF_CLIENT_SECRET);
@@ -94,8 +94,8 @@ async function getToken(env: QfTranslationEnv, f: typeof fetch, force: boolean):
 		if (!body?.access_token) throw new Error('QF token response had no access_token');
 		// Renew 10 minutes early
 		const life = Math.max(60, (body.expires_in ?? 3600) - 600) * 1000;
-		token = { value: body.access_token, until: Date.now() + life };
-		return token.value;
+		token.value = { value: body.access_token, until: Date.now() + life };
+		return token.value.value;
 	})();
 }
 
@@ -104,8 +104,8 @@ export async function qfGet<T>(env: QfTranslationEnv, path: string, fetchImpl?: 
 	if (!fetchImpl && under(env)) throw new Error('[Quran] Refusing to call Quran Foundation from a test, CI or E2E run: pass a fixture fetch');
 	const f = fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
 	const base = `${(env.QF_API_HOST || 'https://apis.quran.foundation').replace(/\/$/, '')}/content`;
-	if (Date.now() < backoff.until) {
-		logger.debug('[Quran] QF backoff in effect; not calling', { path: path.split('?')[0], untilMs: backoff.until });
+	if (Date.now() < backoff.value.until) {
+		logger.debug('[Quran] QF backoff in effect; not calling', { path: path.split('?')[0], untilMs: backoff.value.until });
 		return null;
 	}
 	try {
@@ -117,7 +117,7 @@ export async function qfGet<T>(env: QfTranslationEnv, path: string, fetchImpl?: 
 			rateLimited(res, path.split('?')[0]!);
 			return null;
 		}
-		backoff = { until: 0, strikes: 0 };
+		backoff.value = { until: 0, strikes: 0 };
 		if (!res.ok) {
 			logger.warn('[Quran] QF answered an error', { path: path.split('?')[0], status: res.status });
 			return null;
@@ -138,7 +138,7 @@ const edgeCache = (): EdgeCache | null => (globalThis as { caches?: { default?: 
 
 async function cached<T>(key: string, ttl: number, load: () => Promise<T | null>): Promise<T | null> {
 	const cache = edgeCache();
-	const req = new Request(`https://qf-cache.internal/${key}`);
+	const req = new Request(tenantCacheKey(`https://qf-cache.internal/${key}`));
 	if (cache) {
 		const hit = await cache.match(req).catch(() => undefined);
 		if (hit) return (await hit.json()) as T;

@@ -13,18 +13,18 @@
  * from them into training, fine-tuning or evaluation of an ML/AI model (the review classifier and
  * ASR included). Tests use the synthetic fixtures in src/__tests__/fixtures.
  */
-import { QURAN_CURRENT_KEY, QuranIndex, formatQuranRange, matchQuran, quranCopyFresh, quranIndexKey, type AsrWord, type QuranCurrent, type QuranIndexFile } from '@al-ummah/shared-types';
+import { QURAN_CURRENT_KEY, QuranIndex, formatQuranRange, matchQuran, quranCopyFresh, quranIndexKey, type AsrWord, type QuranCurrent, type QuranIndexFile, perTenant } from '@al-ummah/shared-types';
 import type { QuranMatcher, QuranSpan } from '../review/pipeline';
 
 interface TextBucket {
   get(key: string): Promise<{ text(): Promise<string> } | null>;
 }
 
-let cached: { version: string; index: QuranIndex } | null = null;
+const cached = perTenant<{ version: string; index: QuranIndex } | null>(() => null);
 
 /** Test hook. */
 export function clearQuranIndexCache(): void {
-  cached = null;
+  cached.value = null;
 }
 
 /** The current index, or null when there is no fresh copy. Cached per isolate by version. */
@@ -34,11 +34,11 @@ export async function loadQuranIndex(bucket: TextBucket | undefined, now = Date.
   if (!pointer) return null;
   const current = JSON.parse(await pointer.text()) as QuranCurrent;
   if (!quranCopyFresh(current, now)) return null;
-  if (cached?.version === current.version) return cached.index;
+  if (cached.value?.version === current.version) return cached.value.index;
   const file = await bucket.get(quranIndexKey(current.version));
   if (!file) return null;
   const index = new QuranIndex(JSON.parse(await file.text()) as QuranIndexFile);
-  cached = { version: current.version, index };
+  cached.value = { version: current.version, index };
   return index;
 }
 

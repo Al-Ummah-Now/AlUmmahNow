@@ -5,6 +5,7 @@
  */
 import { DEFAULT_SITE_THEME, isBuiltInSiteTheme, resolveSiteTheme, type PublicSiteTheme } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger';
+import { perTenant } from '@al-ummah/shared-types/per-tenant';
 
 /** How long a change may take to reach the admin. */
 const TTL_SECONDS = 30;
@@ -47,20 +48,20 @@ async function packageCss(url: string, id: string): Promise<string | null> {
   }
 }
 
-let lastGood: { theme: ActiveSiteTheme; at: number } | null = null;
+const lastGood = perTenant<{ theme: ActiveSiteTheme; at: number } | null>(() => null);
 
 /** Forgets the isolate's last theme (tests). */
 export function resetSiteThemeCache(): void {
-  lastGood = null;
+  lastGood.value = null;
 }
 
 function good(theme: ActiveSiteTheme): ActiveSiteTheme {
-  lastGood = { theme, at: Date.now() };
+  lastGood.value = { theme, at: Date.now() };
   return theme;
 }
 
 /** A read that did not answer with a theme that can render: the last one, else the default. */
-const unanswered = (): ActiveSiteTheme => (lastGood && Date.now() - lastGood.at < LAST_GOOD_MS ? lastGood.theme : fallback);
+const unanswered = (): ActiveSiteTheme => (lastGood.value && Date.now() - lastGood.value.at < LAST_GOOD_MS ? lastGood.value.theme : fallback);
 
 /** Any failure renders this isolate's last theme, else the default; the admin never waits on this for long. */
 export async function getSiteTheme(): Promise<ActiveSiteTheme> {

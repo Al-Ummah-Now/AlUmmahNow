@@ -136,6 +136,7 @@ export async function readAllShards<T>(
 
 const READY_TTL_MS = 30_000;
 const NOT_READY_TTL_MS = 10_000;
+// tenant-safe: kept by namespace, and each tenant has its own view of it
 const readiness = new WeakMap<ShardNamespace, { shards: number; ready: boolean; until: number }>();
 
 /**

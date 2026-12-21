@@ -36,6 +36,7 @@
  */
 
 import type { SessionData, UserSession } from './session-manager';
+import { tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 /** Refresh when the access token expires within this window. */
 export const REFRESH_AHEAD_MS = 2 * 60 * 1000;
@@ -203,8 +204,8 @@ export function mergeSessionTokens(latest: SessionData | null | undefined, mine:
 // In-isolate rotation memory and single-flight
 // ---------------------------------------------------------------------------
 
-const rotations = new Map<string, { userId: string; tokens: RotatedTokens; at: number }>();
-const inflight = new Map<string, { until: number; outcome?: RefreshOutcome }>();
+const rotations = tenantMap<string, { userId: string; tokens: RotatedTokens; at: number }>();
+const inflight = tenantMap<string, { until: number; outcome?: RefreshOutcome }>();
 const ROTATION_LEASE_MS = 10_000;
 /**
  * How long a concurrent caller waits for the refresh another request of this

@@ -3,28 +3,28 @@
  * processor's Content Sync job (`quran/current.json` → `quran/text/<version>/<surah>.json`).
  * A copy older than 7 days is never served (QF terms): callers get null and show references only.
  */
-import { QURAN_CURRENT_KEY, QURAN_MAX_STALE_MS, quranCopyFresh, quranIndexKey, quranPassage, quranTextKey, type QuranCurrent, type QuranIndexFile, type QuranRange, type QuranSurahFile } from '@al-ummah/shared-types';
+import { QURAN_CURRENT_KEY, QURAN_MAX_STALE_MS, quranCopyFresh, quranIndexKey, quranPassage, quranTextKey, type QuranCurrent, type QuranIndexFile, type QuranRange, type QuranSurahFile, perTenant, tenantMap } from '@al-ummah/shared-types';
 
 type Bucket = { get(key: string): Promise<{ json<T>(): Promise<T> } | null> };
 
 const POINTER_TTL_MS = 5 * 60_000;
 const MAX_SURAHS = 24;
-let pointer: { at: number; value: QuranCurrent | null } | null = null;
-const surahs = new Map<string, QuranSurahFile>();
+const pointer = perTenant<{ at: number; value: QuranCurrent | null } | null>(() => null);
+const surahs = tenantMap<string, QuranSurahFile>();
 
 /** Test hook: forget the cached pointer and surahs. */
 export function clearQuranCopyCache(): void {
-  pointer = null;
+  pointer.value = null;
   surahs.clear();
 }
 
 export async function readQuranCurrent(bucket: Bucket | undefined, now = Date.now()): Promise<QuranCurrent | null> {
   if (!bucket) return null;
-  if (!pointer || now - pointer.at > POINTER_TTL_MS) {
+  if (!pointer.value || now - pointer.value.at > POINTER_TTL_MS) {
     const obj = await bucket.get(QURAN_CURRENT_KEY);
-    pointer = { at: now, value: obj ? await obj.json<QuranCurrent>() : null };
+    pointer.value = { at: now, value: obj ? await obj.json<QuranCurrent>() : null };
   }
-  return pointer.value && quranCopyFresh(pointer.value, now) ? pointer.value : null;
+  return pointer.value.value && quranCopyFresh(pointer.value.value, now) ? pointer.value.value : null;
 }
 
 export async function readQuranSurah(bucket: Bucket | undefined, surah: number, now = Date.now()): Promise<{ current: QuranCurrent; file: QuranSurahFile } | null> {

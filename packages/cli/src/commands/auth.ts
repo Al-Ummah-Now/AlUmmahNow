@@ -7,7 +7,7 @@ import { browserLogin, deviceLogin, LoginError } from '../auth/login';
 import { claimsOf, parseSession, TokenEndpointError } from '../auth/session';
 import { writeConfig } from '../config';
 import { CliError, describeError, type Context } from '../context';
-import { CLI_CLIENT_ID, ENVS, envNamed, type ResourceKind } from '../envs';
+import { CLI_CLIENT_ID, envNamed, envOf, knownEnv, type ResourceKind } from '../envs';
 import { accountFor } from '../store/index';
 
 const KINDS: readonly ResourceKind[] = ['api', 'mcp'];
@@ -18,7 +18,9 @@ export async function login(ctx: Context): Promise<void> {
 	const envArg = ctx.args.str('env') ?? ctx.io.env.AUN_ENV;
 	const env = envArg === undefined ? ctx.envName : envNamed(envArg);
 	if (!env) throw new UsageError(ctx.t('bad_env', { env: envArg ?? '' }));
+	if (!envOf(env, ctx.tenantId)) throw new UsageError(ctx.t('bad_env', { env }));
 	const scope = ctx.args.str('scope');
+	const brandFlag = ctx.args.str('brand');
 	ctx.args.done();
 
 	// The store first: no point signing in when the result cannot be kept
@@ -31,13 +33,13 @@ export async function login(ctx: Context): Promise<void> {
 			process.on('SIGINT', onSignal);
 			process.on('SIGTERM', onSignal);
 			try {
-				session = await deviceLogin(ctx.io, { env, kind, scope, lang: ctx.lang, signal: ac.signal });
+				session = await deviceLogin(ctx.io, { tenantId: ctx.tenantId, env, kind, scope, lang: ctx.lang, signal: ac.signal });
 			} finally {
 				process.off('SIGINT', onSignal);
 				process.off('SIGTERM', onSignal);
 			}
 		} else {
-			session = await browserLogin(ctx.io, { env, kind, scope, lang: ctx.lang });
+			session = await browserLogin(ctx.io, { tenantId: ctx.tenantId, env, kind, scope, lang: ctx.lang });
 		}
 	} catch (error) {
 		if (error instanceof LoginError) {
@@ -53,13 +55,15 @@ export async function login(ctx: Context): Promise<void> {
 		throw error;
 	}
 	try {
-		await store.set(accountFor(ctx.profileName, kind), JSON.stringify(session));
+		await store.set(accountFor(ctx.profileKey, kind), JSON.stringify(session));
 		// A profile belongs to one environment: a sign-in elsewhere replaces the other one
 		const previous = ctx.profile;
 		if (previous && previous.env !== env) {
-			for (const other of KINDS) if (other !== kind) await store.delete(accountFor(ctx.profileName, other));
+			for (const other of KINDS) if (other !== kind) await store.delete(accountFor(ctx.profileKey, other));
 		}
-		ctx.config.profiles[ctx.profileName] = { env, ...(previous?.env === env && previous.channel ? { channel: previous.channel } : {}) };
+		ctx.config.profiles[ctx.profileKey] = { env, ...(previous?.env === env && previous.channel ? { channel: previous.channel } : {}) };
+		// The next commands stay on the brand chosen here
+		if (brandFlag) ctx.config.brand = ctx.tenantId;
 		await writeConfig(ctx.io, ctx.config);
 	} catch (error) {
 		throw ctx.storeError(error);
@@ -91,13 +95,13 @@ export async function logout(ctx: Context): Promise<void> {
 	let any = false;
 	try {
 		for (const kind of kinds) {
-			const account = accountFor(ctx.profileName, kind);
+			const account = accountFor(ctx.profileKey, kind);
 			const session = parseSession(await store.get(account));
-			if (session?.refresh_token) await revoke(ctx, ENVS[session.env].issuer, session.refresh_token);
+			if (session?.refresh_token) await revoke(ctx, knownEnv(session.env, session.tenant).issuer, session.refresh_token);
 			if (await store.delete(account)) any = true;
 		}
 		if (kinds.length === KINDS.length && ctx.profile) {
-			delete ctx.config.profiles[ctx.profileName];
+			delete ctx.config.profiles[ctx.profileKey];
 			await writeConfig(ctx.io, ctx.config);
 		}
 	} catch (error) {
@@ -122,12 +126,13 @@ export async function whoami(ctx: Context): Promise<void> {
 		ctx.io.debug(`channels: ${describeError(error, ctx.lang)}`);
 	}
 	const store = await ctx.store();
-	const mcp = parseSession(await store.get(accountFor(ctx.profileName, 'mcp')).catch(() => null));
+	const mcp = parseSession(await store.get(accountFor(ctx.profileKey, 'mcp')).catch(() => null));
 	const scopes = (s.scope || claims.scope || '').split(/\s+/).filter(Boolean);
 	const who = s.user?.email ?? s.user?.id ?? '';
 	ctx.print(
 		{
 			profile: ctx.profileName,
+			...(ctx.brandShown() ? { brand: ctx.tenantId } : {}),
 			env: s.env,
 			user: s.user ?? null,
 			scopes,
@@ -137,6 +142,7 @@ export async function whoami(ctx: Context): Promise<void> {
 		() =>
 			[
 				ctx.t('whoami_user', { who }),
+				...(ctx.brandShown() ? [ctx.t('whoami_brand', { brand: ctx.brandShown() })] : []),
 				ctx.t('whoami_env', { env: s.env, profile: ctx.profileName }),
 				ctx.t('whoami_scopes', { scopes: scopes.join(' ') }),
 				...(channels ? [ctx.t('whoami_channels', { count: channels.length })] : []),

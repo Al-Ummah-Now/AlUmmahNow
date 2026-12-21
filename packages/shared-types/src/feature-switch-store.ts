@@ -20,6 +20,7 @@ import {
   type FeatureKey,
   type FeatureSwitches,
 } from './feature-registry';
+import { perTenant } from './per-tenant.ts';
 
 export interface SwitchRow {
   key: FeatureKey;
@@ -51,11 +52,11 @@ interface Db {
 
 export const SWITCHES_TTL_MS = 30_000;
 
-let memo: { db: unknown; at: number; rows: ReadonlyMap<FeatureKey, SwitchRow> } | null = null;
+const memo = perTenant<{ db: unknown; at: number; rows: ReadonlyMap<FeatureKey, SwitchRow> } | null>(() => null);
 
 /** Drops this isolate's memo (after a write here, and in tests). */
 export function forgetFeatureSwitches(): void {
-  memo = null;
+  memo.value = null;
 }
 
 const isMissingTable = (error: unknown) => /no such table/i.test(error instanceof Error ? error.message : String(error));
@@ -96,9 +97,9 @@ export async function readSwitchRows(env: SwitchesEnv, opts: { fresh?: boolean; 
   const db = env.SEARCH_DB as Db | undefined;
   if (!db) return new Map();
   const now = opts.now ?? Date.now();
-  if (!opts.fresh && memo && memo.db === db && now - memo.at < SWITCHES_TTL_MS) return memo.rows;
+  if (!opts.fresh && memo.value && memo.value.db === db && now - memo.value.at < SWITCHES_TTL_MS) return memo.value.rows;
   const rows = await loadRows(db);
-  memo = { db, at: now, rows };
+  memo.value = { db, at: now, rows };
   return rows;
 }
 

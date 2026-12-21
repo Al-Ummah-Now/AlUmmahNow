@@ -9,6 +9,7 @@
  * scholar sites, Islamic seasons, featured pins, status incidents and webhooks, and a creator's
  * deleted videos in Studio. Revoked invites are not in it: Auth deletes them after a fixed 30 days.
  */
+import { perTenant } from './per-tenant.ts';
 
 /** Days a soft-deleted item stays restorable when nothing is set (owner rule 2026-11-10). */
 export const SOFT_DELETE_RETENTION_DAYS = 30;
@@ -285,9 +286,9 @@ export interface RetentionBucket {
   put?(key: string, value: string, options?: unknown): Promise<unknown>;
 }
 
-let cached: { at: number; doc: RetentionDoc | null } | null = null;
+const cached = perTenant<{ at: number; doc: RetentionDoc | null } | null>(() => null);
 /** Bumped by every save here: a read that started before a save never caches over what the save wrote. */
-let cacheVersion = 0;
+const cacheVersion = perTenant(() => 0);
 
 export class RetentionError extends Error {
   constructor(readonly field: keyof RetentionSettings) {
@@ -303,7 +304,7 @@ export class RetentionError extends Error {
  */
 export async function readRetentionStrict(bucket: RetentionBucket | undefined, now = Date.now(), platform = bucket): Promise<RetentionDoc | null> {
   if (!bucket) throw new Error('The settings bucket is not bound here');
-  const version = cacheVersion;
+  const version = cacheVersion.value;
   const obj = await bucket.get(RETENTION_SETTINGS_KEY);
   let doc = obj ? parseRetentionDoc(await obj.json()) : null;
   if (platform && platform !== bucket) {
@@ -311,7 +312,7 @@ export async function readRetentionStrict(bucket: RetentionBucket | undefined, n
     const errors = (theirs ? parseRetentionDoc(await theirs.json()) : null)?.errors;
     if (doc || errors) doc = { ...(doc ?? { ...defaultWindows(), updatedAt: null, updatedBy: null }), errors: errors ?? defaultWindows().errors };
   }
-  if (version === cacheVersion) cached = { at: now, doc };
+  if (version === cacheVersion.value) cached.value = { at: now, doc };
   return doc;
 }
 
@@ -322,18 +323,18 @@ export async function readRetentionStrict(bucket: RetentionBucket | undefined, n
  * Retention never blocks a request or a cleanup.
  */
 export async function loadRetention(bucket: RetentionBucket | undefined, now = Date.now(), fresh = false, platform = bucket): Promise<RetentionView> {
-  if (!fresh && cached && now - cached.at < RETENTION_CACHE_MS) return retentionView(cached.doc, now);
-  if (!bucket) return retentionView(cached?.doc ?? null, now);
+  if (!fresh && cached.value && now - cached.value.at < RETENTION_CACHE_MS) return retentionView(cached.value.doc, now);
+  if (!bucket) return retentionView(cached.value?.doc ?? null, now);
   try {
     return retentionView(await readRetentionStrict(bucket, now, platform), now);
   } catch {
-    return retentionView(cached?.doc ?? null, now);
+    return retentionView(cached.value?.doc ?? null, now);
   }
 }
 
 /** The soft-delete window from the last value read here (the default 30 days before any read). */
 export function softDeleteWindow(): RetentionWindow {
-  return cached?.doc?.softDelete ?? plainWindow(RETENTION_DEFAULTS.softDeleteDays);
+  return cached.value?.doc?.softDelete ?? plainWindow(RETENTION_DEFAULTS.softDeleteDays);
 }
 
 /** Days an item deleted now stays restorable: the configured window (from the last value read here). */
@@ -358,7 +359,7 @@ export function isSoftDeleteDue(deletedAt: string, now: number = Date.now()): bo
 
 /** Days the Errors page keeps its data now (the longer old window during a transition), from the last value read here. */
 export function effectiveErrorDays(now: number = Date.now()): number {
-  return effectiveDays(cached?.doc?.errors ?? plainWindow(RETENTION_DEFAULTS.errorDays), now);
+  return effectiveDays(cached.value?.doc?.errors ?? plainWindow(RETENTION_DEFAULTS.errorDays), now);
 }
 
 /**
@@ -383,8 +384,8 @@ export async function saveRetention(
     updatedBy: actorId,
   };
   await bucket.put(RETENTION_SETTINGS_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
-  cacheVersion++;
-  cached = { at: now, doc };
+  cacheVersion.value++;
+  cached.value = { at: now, doc };
   return { doc, view: retentionView(doc, now) };
 }
 
@@ -393,8 +394,8 @@ export const STATUS_RETENTION_KEY = 'retention-soft-delete';
 
 /** Tests only. */
 export function clearRetentionCache(): void {
-  cached = null;
-  cacheVersion++;
+  cached.value = null;
+  cacheVersion.value++;
 }
 
 /** deletedAt + its restore window (the one in force when it was deleted), as an ISO string. */

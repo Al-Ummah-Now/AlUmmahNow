@@ -3,7 +3,7 @@
  * the videos with no ready R2 rendition, the bytes Bunny stores, and the likely and ceiling cost of moving all of
  * them. Read-only; a run's own estimate (each video's real size) replaces these figures before Start.
  */
-import { backfillCostAt, ceilingBasis, type BackfillOverview } from '@al-ummah/shared-types';
+import { backfillCostAt, ceilingBasis, type BackfillOverview, perTenant } from '@al-ummah/shared-types';
 import { bunnyStoredBytes, type CostEnv } from '../costs';
 import { measuredBasis } from './estimate';
 import { BACKFILL_PRICES } from './store';
@@ -11,7 +11,7 @@ import type { BackfillEnv } from './types';
 
 /** Bunny's listing pages through every video of each library: kept for a few minutes per isolate. */
 const BUNNY_TTL_MS = 10 * 60_000;
-let bunnyCache: { at: number; bytes: number | null } | null = null;
+const bunnyCache = perTenant<{ at: number; bytes: number | null } | null>(() => null);
 
 export async function backfillOverview(env: BackfillEnv, now = Date.now(), readBunny: (env: CostEnv) => Promise<number | undefined> = bunnyStoredBytes): Promise<BackfillOverview> {
 	const db = env.SEARCH_DB!;
@@ -28,11 +28,11 @@ export async function backfillOverview(env: BackfillEnv, now = Date.now(), readB
 	const videos = Number(row?.n) || 0;
 	const secs = Number(row?.secs) || 0;
 	const allSecs = Number(row?.allSecs) || 0;
-	if (!bunnyCache || now - bunnyCache.at > BUNNY_TTL_MS) {
+	if (!bunnyCache.value || now - bunnyCache.value.at > BUNNY_TTL_MS) {
 		const bytes = await readBunny(env as unknown as CostEnv).catch(() => undefined);
-		bunnyCache = { at: now, bytes: bytes ?? null };
+		bunnyCache.value = { at: now, bytes: bytes ?? null };
 	}
-	const stored = bunnyCache.bytes;
+	const stored = bunnyCache.value.bytes;
 	const basis = await measuredBasis(db);
 	// Copies: the missing videos' share (by duration) of what Bunny stores, likely; all of it at the ceiling.
 	// Bunny's bytes include its own encodes, so both are at most what is copied.
@@ -53,5 +53,5 @@ export async function backfillOverview(env: BackfillEnv, now = Date.now(), readB
 
 /** Tests: forget the cached Bunny bytes. */
 export function resetOverviewCache(): void {
-	bunnyCache = null;
+	bunnyCache.value = null;
 }

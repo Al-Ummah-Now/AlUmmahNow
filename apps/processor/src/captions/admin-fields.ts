@@ -29,6 +29,7 @@ import {
   type InternalTranslateResponse,
   type MaskedCue,
   type QuranIndex,
+  perTenant,
 } from '@al-ummah/shared-types';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { budgetSpentText, liveBudget } from './budget-settings';
@@ -54,18 +55,18 @@ const toArabicDigits = (s: string) => s.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦
 // ---------------------------------------------------------------------------
 
 type GlossaryEntry = { source: string; target: string };
-let glossaryCache: { key: string; at: number; entries: GlossaryEntry[] } | null = null;
+const glossaryCache = perTenant<{ key: string; at: number; entries: GlossaryEntry[] } | null>(() => null);
 const GLOSSARY_TTL_MS = 5 * 60_000;
 
 export function resetGlossaryCache(): void {
-  glossaryCache = null;
+  glossaryCache.value = null;
 }
 
 export async function cmsGlossary(env: AdminFieldEnv, from: string, to: string, logger: Logger, fetcher: typeof fetch = fetch, now = Date.now()): Promise<GlossaryEntry[]> {
   const base = env.CMS_INTERNAL_URL?.replace(/\/+$/, '');
   if (!base) return [];
   const key = `${base}|${from}|${to}`;
-  if (glossaryCache && glossaryCache.key === key && now - glossaryCache.at < GLOSSARY_TTL_MS) return glossaryCache.entries;
+  if (glossaryCache.value && glossaryCache.value.key === key && now - glossaryCache.value.at < GLOSSARY_TTL_MS) return glossaryCache.value.entries;
   let entries: GlossaryEntry[] = [];
   try {
     const apiKey = await getApiKey(env.INTERNAL_API_KEY as never);
@@ -82,7 +83,7 @@ export async function cmsGlossary(env: AdminFieldEnv, from: string, to: string, 
   } catch (error) {
     logger.warn('[Translate] CMS glossary unreachable; translating without it', { error: error instanceof Error ? error.message : String(error) });
   }
-  glossaryCache = { key, at: now, entries };
+  glossaryCache.value = { key, at: now, entries };
   return entries;
 }
 

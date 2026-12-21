@@ -18,6 +18,7 @@
  * check `u:` and `s:` in parallel (never `t:`). KV errors fail open: tokens remain
  * signature-checked and short-lived.
  */
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface RevocationEntry {
 	v: number;
@@ -47,7 +48,7 @@ export const CACHE_MS = 10_000;
 export const KV_CACHE_TTL_S = 30;
 const MAX_CACHED = 5_000;
 
-const cache = new Map<string, { entry: RevocationEntry | null; until: number }>();
+const cache = tenantMap<string, { entry: RevocationEntry | null; until: number }>();
 
 export function isRevoked(entry: RevocationEntry | null | undefined, token: Omit<TokenTimes, 'userId' | 'sid' | 'token'>): boolean {
 	if (!entry) return false;

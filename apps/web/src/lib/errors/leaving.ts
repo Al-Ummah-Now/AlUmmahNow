@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Is the browser leaving this page for another document (a link, location.assign, a reload)?
  *

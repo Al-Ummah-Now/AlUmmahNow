@@ -74,6 +74,7 @@ import {
 	ingestTargets,
 	type VideoMediaProviders,
 	studioFailureKind,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { queueReviewScan, reviewExtractionFor } from '../review/scan';
 import { getSecret } from '../env-helpers';
@@ -1942,7 +1943,7 @@ export function mediaJobEvent(video: Pick<MediaVideo, 'id' | 'r2'>): AdminLiveEv
 }
 
 const LIVE_EVERY_MS = 5_000;
-let lastLiveAt = 0;
+const lastLiveAt = perTenant(() => 0);
 
 /** Transcoding now / queued / the oldest wait, from media_jobs (one query). */
 export async function mediaLiveEvent(env: MediaLiveEnv, now = Date.now()): Promise<AdminLiveEvent | null> {
@@ -1975,8 +1976,8 @@ export function pushMediaLive(env: MediaLiveEnv, ctx: ExecutionContextLike | und
 		if (job && (video as { csamTakedown?: unknown }).csamTakedown) await publishAdminLiveFor(env as never, 'media', true, job);
 		else if (job) events.push(job);
 		const now = Date.now();
-		if (now - lastLiveAt >= LIVE_EVERY_MS) {
-			lastLiveAt = now;
+		if (now - lastLiveAt.value >= LIVE_EVERY_MS) {
+			lastLiveAt.value = now;
 			const live = await mediaLiveEvent(env, now).catch(() => null);
 			if (live) events.push(live);
 		}

@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Quran Foundation's short credit in the web player (QF 2026-11-23: "Next to the captions, a short
  * credit such as 'Source: Quran Foundation', linked to https://quran.foundation/, is enough").

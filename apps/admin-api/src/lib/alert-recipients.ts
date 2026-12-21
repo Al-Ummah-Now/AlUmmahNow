@@ -15,6 +15,7 @@ import {
   STATUS_ALERT_RECIPIENTS_KEY,
   type AlertRecipientKind,
   type AlertRecipients,
+  perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { auditOriginJson } from './request-origin';
@@ -28,13 +29,13 @@ export interface AlertRecipientsState {
   updatedAt: string | null;
 }
 
-let cache: { at: number; state: AlertRecipientsState } | null = null;
+const cache = perTenant<{ at: number; state: AlertRecipientsState } | null>(() => null);
 // Bumped by every write and clear: a read that started before one never puts its older answer in the cache
-let cacheVersion = 0;
+const cacheVersion = perTenant(() => 0);
 
 export function clearAlertRecipientsCache(): void {
-  cache = null;
-  cacheVersion += 1;
+  cache.value = null;
+  cacheVersion.value += 1;
 }
 
 const defaultState = (supportInbox: string): AlertRecipientsState => ({ recipients: parseAlertRecipients(null, supportInbox), saved: false, updatedBy: null, updatedAt: null });
@@ -49,8 +50,8 @@ const copyState = (state: AlertRecipientsState): AlertRecipientsState => ({
 export async function readAlertRecipientsState(db: D1Database | undefined, supportInbox: string, fresh = false): Promise<AlertRecipientsState> {
   // No database (tests, a Worker without the binding): the defaults, never cached
   if (!db) return defaultState(supportInbox);
-  if (!fresh && cache && Date.now() - cache.at < ALERT_RECIPIENTS_CACHE_MS) return copyState(cache.state);
-  const version = cacheVersion;
+  if (!fresh && cache.value && Date.now() - cache.value.at < ALERT_RECIPIENTS_CACHE_MS) return copyState(cache.value.state);
+  const version = cacheVersion.value;
   let state = defaultState(supportInbox);
   try {
     const row = await db.prepare('SELECT value, updated_by, updated_at FROM site_settings WHERE key = ?').bind(ALERT_RECIPIENTS_SETTINGS_KEY).first<{ value: string; updated_by: string; updated_at: string }>();
@@ -59,7 +60,7 @@ export async function readAlertRecipientsState(db: D1Database | undefined, suppo
     logger.warn('[AlertRecipients] Could not read the setting; using the defaults', { error: error instanceof Error ? error.message : String(error) });
     return state;
   }
-  if (version === cacheVersion) cache = { at: Date.now(), state: copyState(state) };
+  if (version === cacheVersion.value) cache.value = { at: Date.now(), state: copyState(state) };
   return state;
 }
 
@@ -98,8 +99,8 @@ export async function writeAlertRecipients(
     db.prepare('INSERT INTO site_settings_log (id, key, old_value, new_value, actor_id, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), ALERT_RECIPIENTS_SETTINGS_KEY, JSON.stringify(current.recipients), next, actorId, at, auditOriginJson()),
     db.prepare('INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at').bind(ALERT_RECIPIENTS_SETTINGS_KEY, next, actorId, at),
   ]);
-  cacheVersion += 1;
-  cache = { at: Date.now(), state: copyState({ recipients: value, saved: true, updatedBy: actorId, updatedAt: at }) };
+  cacheVersion.value += 1;
+  cache.value = { at: Date.now(), state: copyState({ recipients: value, saved: true, updatedBy: actorId, updatedAt: at }) };
   return { changed: true, statusMirrored: await mirrorStatusRecipients(statusDb, value.status, at) };
 }
 

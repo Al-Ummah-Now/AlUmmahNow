@@ -10,7 +10,7 @@
  * sites Worker makes every minute repairs an entry that a failed sync left wrong (publicSiteForHost).
  * The sitemaps and GET /api/sites/by-channel/:id read the index (one object, memoised per isolate).
  */
-import { primarySiteHost, type PublicSiteLink, type SiteLocale, type SiteSettings } from '@al-ummah/shared-types';
+import { primarySiteHost, type PublicSiteLink, type SiteLocale, type SiteSettings, perTenant } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { CHANNEL_ID, siteEnvironment, siteZone, type SitesEnv } from './store';
 
@@ -35,11 +35,11 @@ export interface SiteCanonicalChannels {
 	videos: string[];
 }
 
-let memo: { at: number; index: SiteCanonicalIndex } | null = null;
+const memo = perTenant<{ at: number; index: SiteCanonicalIndex } | null>(() => null);
 
 /** Tests: forget the memoised index. */
 export function resetSiteCanonicalMemo(): void {
-	memo = null;
+	memo.value = null;
 }
 
 /** What a site's settings put in the index: an entry for a live site, nothing otherwise. */
@@ -61,9 +61,9 @@ async function readIndex(env: SitesEnv): Promise<{ index: SiteCanonicalIndex; et
 
 /** The index, memoised for a minute per isolate (a site going live shows within one cache cycle, §4.4). */
 export async function siteCanonicalIndex(env: SitesEnv, now = Date.now()): Promise<SiteCanonicalIndex> {
-	if (memo && now - memo.at < MEMO_MS) return memo.index;
+	if (memo.value && now - memo.value.at < MEMO_MS) return memo.value.index;
 	const { index } = await readIndex(env);
-	memo = { at: now, index };
+	memo.value = { at: now, index };
 	return index;
 }
 
@@ -86,7 +86,7 @@ export async function syncSiteCanonical(env: SitesEnv, settings: SiteSettings): 
 				httpMetadata: { contentType: 'application/json' },
 			});
 			if (written) {
-				memo = null;
+				memo.value = null;
 				return true;
 			}
 		} catch (error) {

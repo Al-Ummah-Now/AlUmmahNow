@@ -1,6 +1,7 @@
 import {
 	studioExportFileKey, studioExportLogoKey, studioExportSpecKey, studioExportSpecSchema,
 	studioTitleDirection, studioTitleLines, studioTitleSide, studioOriginalKey, studioSourceKey, type StudioRenderJob, type StudioSourceChoice,
+	tenantMap,
 } from '@al-ummah/shared-types';
 /**
  * One FFmpeg container per video (Durable Object named by the video id), so a
@@ -16,7 +17,7 @@ import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
 import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
-import { runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
+import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, probedSourceSeconds, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
@@ -31,7 +32,7 @@ import { CAPTION_AUDIO_DELIVERY_MS, captionAudioStep } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
-const chosenSource = new Map<string, string>();
+const chosenSource = tenantMap<string, string>();
 
 type ContainerEvent =
 	| { type: 'started'; jobId: string; source?: { durationSeconds?: unknown } }
@@ -1189,6 +1190,8 @@ export class Transcoder extends Container<Env> {
 		if (left.length && job?.status !== 'running') await this.schedule(5 * WATCHDOG_SECONDS, 'watchdog');
 	}
 }
+
+objectRunsForTenant(Transcoder);
 
 type AnyHandler = (req: Request, env: Env, ctx: OutboundHandlerContext<{ tenant?: string }>) => Promise<Response>;
 

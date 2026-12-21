@@ -86,6 +86,7 @@ export interface LoggingEnv {
   NEXTJS_ENV?: unknown;
 }
 
+// tenant-safe: follows the environment, which is the same for every brand
 let globalLevel: LogLevel | null = null;
 
 /**
@@ -133,6 +134,7 @@ export interface LogEntry {
 }
 
 export type LogSink = (entry: LogEntry, original: unknown) => void;
+// tenant-safe: code, registered at start
 let sink: LogSink | null = null;
 
 /**
@@ -149,15 +151,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** The tenant (brand) at work, set by @al-ummah/tenancy/worker. Null outside a Worker's handlers. */
+const CURRENT_TENANT = Symbol.for('aun.currentTenant');
+
 /** Builds the single structured entry for one log call. */
 export function buildEntry(level: LogLevel, app: string, message: string, data?: unknown): LogEntry {
   const entry: LogEntry = { level, app, msg: redactString(String(message)) };
+  const tenant = (globalThis as { [CURRENT_TENANT]?: () => string | null })[CURRENT_TENANT]?.();
+  if (tenant) entry.tenant = tenant;
   if (data === undefined) return entry;
   const safe = redact(data);
   if (data instanceof Error) entry.error = safe;
   else if (isPlainObject(safe)) {
     for (const [k, v] of Object.entries(safe)) {
-      if (k === 'level' || k === 'app' || k === 'msg') entry[`data_${k}`] = v;
+      if (k === 'level' || k === 'app' || k === 'msg' || (k === 'tenant' && tenant)) entry[`data_${k}`] = v;
       else entry[k] = v;
     }
   } else entry.data = safe;

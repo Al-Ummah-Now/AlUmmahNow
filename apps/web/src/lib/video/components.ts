@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Video.js controls added by the production player (docs/specs/VIDEO-PLAYER.md section 4):
  * next, captions toggle, settings, theatre and the live badge, plus SVG icons for the built-in

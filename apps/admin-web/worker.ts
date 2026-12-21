@@ -27,6 +27,7 @@ import { appAssociationResponse } from './src/lib/well-known/app-association';
 import { markStaticFile } from './src/lib/http/static-file';
 import { rejectMalformedRequest } from './src/lib/http/malformed-request';
 import { withWholeBody } from './src/lib/http/whole-body';
+import { pausedAccess } from './src/lib/paused-access';
 
 interface Handler {
   fetch(request: Request, env: unknown, ctx: unknown): Promise<Response>;
@@ -92,4 +93,6 @@ export default withTenancy(released, {
     // A preview URL answers only the hop the current version signed (src/lib/version-skew/skew-hop.ts)
     return skewRequest(request, env as SkewHopEnv);
   },
+  // Who may still open a paused brand here (wiki AUN-TENANTS 4)
+  pausedAccess,
 });

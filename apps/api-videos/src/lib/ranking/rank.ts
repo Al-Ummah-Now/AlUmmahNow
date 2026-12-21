@@ -444,6 +444,7 @@ function candidates(inputs: RankInputs, options: BuildOptions): RankVideo[] {
 	);
 }
 
+// tenant-safe: kept by the list it indexes
 const byIdCache = new WeakMap<readonly RankVideo[], ReadonlyMap<string, RankVideo>>();
 
 /** Every listed video by id (one map per run's library). */

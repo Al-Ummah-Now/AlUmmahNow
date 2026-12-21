@@ -14,7 +14,7 @@ import { getAdminSessionState } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { MAX_BODY_BYTES, MAX_QUERY_LENGTH, isAllowedContentPath, upstreamContentPath } from '@/lib/api/content-proxy';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 const json = (status: number, body: Record<string, unknown>) =>
   Response.json({ success: false, ...body }, { status, headers: { 'cache-control': 'no-store' } });
@@ -45,7 +45,7 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
     if (body.length > MAX_BODY_BYTES) return json(413, { code: 'too_large', error: 'Body too large' });
   }
 
-  const target = `${ADMIN_API_URL}${upstreamContentPath(path, url.search)}`;
+  const target = `${adminApiUrl()}${upstreamContentPath(path, url.search)}`;
   const started = Date.now();
   try {
     const upstream = await fetch(target, {

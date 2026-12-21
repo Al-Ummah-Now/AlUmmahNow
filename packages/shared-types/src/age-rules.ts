@@ -6,6 +6,7 @@
  * channels need the account minimum (ACCOUNT_MINIMUM_AGE, Auth's own), which is never a setting.
  */
 import { SWITCHES_TTL_MS } from './feature-switch-store';
+import { perTenant } from './per-tenant.ts';
 
 export const AGE_RULE_KEYS = ['liveChat', 'support', 'ageRestricted'] as const;
 export type AgeRuleKey = (typeof AGE_RULE_KEYS)[number];
@@ -60,11 +61,11 @@ const dbOf = (env: AgeRulesEnv): Db => {
   return env.SEARCH_DB as Db;
 };
 
-let memo: { db: unknown; at: number; row: AgeRulesRow | null } | null = null;
+const memo = perTenant<{ db: unknown; at: number; row: AgeRulesRow | null } | null>(() => null);
 
 /** Drops this isolate's memo (after a write here, and in tests). */
 export function forgetAgeRules(): void {
-  memo = null;
+  memo.value = null;
 }
 
 /**
@@ -74,7 +75,7 @@ export function forgetAgeRules(): void {
 export async function readAgeRules(env: AgeRulesEnv, opts: { fresh?: boolean; now?: number } = {}): Promise<AgeRulesRow | null> {
   const db = dbOf(env);
   const now = opts.now ?? Date.now();
-  if (!opts.fresh && memo && memo.db === db && now - memo.at < SWITCHES_TTL_MS) return memo.row;
+  if (!opts.fresh && memo.value && memo.value.db === db && now - memo.value.at < SWITCHES_TTL_MS) return memo.value.row;
   const stored = await db
     .prepare('SELECT json, version, updated_by, updated_at FROM age_rules WHERE id = 1')
     .first<{ json: string; version: number; updated_by: string; updated_at: string }>();
@@ -84,7 +85,7 @@ export async function readAgeRules(env: AgeRulesEnv, opts: { fresh?: boolean; no
     if (!numbers) throw new Error('The stored age numbers are not valid');
     row = { numbers, version: stored.version, updatedBy: stored.updated_by, updatedAt: stored.updated_at };
   }
-  memo = { db, at: now, row };
+  memo.value = { db, at: now, row };
   return row;
 }
 

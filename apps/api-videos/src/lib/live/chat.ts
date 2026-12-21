@@ -20,6 +20,7 @@ import {
 	type LiveChatMessage,
 	type LiveChatSettings,
 	type LiveStreamVisibility,
+	tenantMap,
 } from '@al-ummah/shared-types';
 import { roleOnRecord, type ChannelAccessEnv } from '../channelAccess';
 import { cachedBan } from '../admin/bans';
@@ -293,7 +294,7 @@ export function postingOpen(stream: ChatStream, now: number): boolean {
 }
 
 const TIER_MEMO_MS = 60_000;
-const tierMemo = new Map<string, { at: number; allowed: boolean }>();
+const tierMemo = tenantMap<string, { at: number; allowed: boolean }>();
 /** Tests: forget the tiers remembered in this isolate. */
 export const forgetChatTiers = () => tierMemo.clear();
 

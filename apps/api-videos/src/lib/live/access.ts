@@ -16,7 +16,7 @@
  * playlists keep it. The two kinds have their own scope and their own MAC domain: `m.<expiry>.<mac>` and
  * `r.<expiry>.<mac>`, the second bound to the review.
  */
-import { isLiveVodWithheld } from '@al-ummah/shared-types';
+import { isLiveVodWithheld, tenantMap } from '@al-ummah/shared-types';
 import { getSecret } from '../env-helpers';
 import { purgeCdn } from '../media/r2-delivery';
 import type { LiveEnv } from './providers';
@@ -119,11 +119,11 @@ export interface SessionState {
 
 const CLOSED: SessionState = { access: 'none', reviewIds: [] };
 type Entry = { at: number; state: SessionState };
-const entries = new Map<string, Entry>();
-const readingUntil = new Map<string, number>();
+const entries = tenantMap<string, Entry>();
+const readingUntil = tenantMap<string, number>();
 const READ_LEASE_MS = 200;
 /** A session's stream never changes. */
-const streamOf = new Map<string, string>();
+const streamOf = tenantMap<string, string>();
 
 /** For tests: every isolate starts empty. */
 export function forgetLiveAccess(): void {

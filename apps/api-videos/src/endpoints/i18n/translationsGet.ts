@@ -34,6 +34,7 @@ const STATIC_TRANSLATIONS = { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS } as cons
 /** The repo's text as this brand's site says it. */
 const staticTranslations = (locale: SupportedLanguage, brand: Brand) => brandCopy(STATIC_TRANSLATIONS[locale], brand, locale);
 
+// tenant-safe: keyed by each brand's own copy of the built-in texts
 const staticFingerprints = new WeakMap<object, string>();
 
 function normalizeEtag(tag: string): string {

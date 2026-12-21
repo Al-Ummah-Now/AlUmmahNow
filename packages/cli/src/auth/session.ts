@@ -8,12 +8,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { configDir } from '../config';
-import { CLI_CLIENT_ID, ENVS, resourceOf, type EnvName, type ResourceKind } from '../envs';
+import { DEFAULT_TENANT_ID, findTenant, type TenantId } from '@al-ummah/tenancy';
+import { CLI_CLIENT_ID, envOf, knownEnv, resourceOf, type EnvName, type ResourceKind } from '../envs';
 import type { Io } from '../io';
 import { accountFor, type CredentialStore } from '../store/index';
 
 export interface StoredSession {
 	v: 1;
+	/** The brand; none: Al Ummah Now */
+	tenant?: TenantId;
 	env: EnvName;
 	resource: string;
 	access_token: string;
@@ -92,13 +95,14 @@ export async function postToken(io: Pick<Io, 'fetch'>, issuer: string, form: Rec
 	return body as TokenResponse;
 }
 
-export function sessionFrom(env: EnvName, kind: ResourceKind, tokens: TokenResponse, now: number, previous?: StoredSession): StoredSession {
+export function sessionFrom(env: EnvName, kind: ResourceKind, tokens: TokenResponse, now: number, previous?: StoredSession, tenantId: TenantId = previous?.tenant ?? DEFAULT_TENANT_ID): StoredSession {
 	const claims = claimsOf(tokens.access_token);
 	const expiresIn = tokens.expires_in ?? (claims.exp ? claims.exp - Math.floor(now / 1000) : 900);
 	return {
 		v: 1,
+		...(tenantId === DEFAULT_TENANT_ID ? {} : { tenant: tenantId }),
 		env,
-		resource: resourceOf(ENVS[env], kind),
+		resource: resourceOf(knownEnv(env, tenantId), kind),
 		access_token: tokens.access_token,
 		...(tokens.refresh_token ? { refresh_token: tokens.refresh_token } : previous?.refresh_token ? { refresh_token: previous.refresh_token } : {}),
 		expires_at: now + expiresIn * 1000,
@@ -111,7 +115,9 @@ export function parseSession(raw: string | null): StoredSession | null {
 	if (!raw) return null;
 	try {
 		const s = JSON.parse(raw) as StoredSession;
-		return s.v === 1 && typeof s.access_token === 'string' && s.env in ENVS ? s : null;
+		const tenantId = s.tenant ?? DEFAULT_TENANT_ID;
+		const known = ['production', 'stage', 'qa'].includes(s.env) && findTenant(tenantId) && envOf(s.env, tenantId);
+		return s.v === 1 && typeof s.access_token === 'string' && known ? s : null;
 	} catch {
 		return null;
 	}
@@ -152,7 +158,7 @@ export interface SessionHandle {
 	session(): StoredSession;
 }
 
-/** The profile's sign-in for `kind`, kept fresh. Throws SignInNeeded when there is none or it ended. */
+/** The sign-in for `kind` of a profile (its profileKey), kept fresh. Throws SignInNeeded when there is none or it ended. */
 export async function openSession(io: Io, store: CredentialStore, profile: string, kind: ResourceKind): Promise<SessionHandle> {
 	const account = accountFor(profile, kind);
 	let current = parseSession(await store.get(account));
@@ -167,7 +173,7 @@ export async function openSession(io: Io, store: CredentialStore, profile: strin
 			if (!latest.refresh_token) throw new SignInNeeded('ended', kind);
 			let tokens: TokenResponse;
 			try {
-				tokens = await postToken(io, ENVS[latest.env].issuer, {
+				tokens = await postToken(io, knownEnv(latest.env, latest.tenant).issuer, {
 					grant_type: 'refresh_token',
 					refresh_token: latest.refresh_token,
 					client_id: CLI_CLIENT_ID,

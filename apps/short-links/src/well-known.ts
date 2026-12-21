@@ -9,6 +9,7 @@
  * Team ID / SHA-256 fingerprints are configured in Videos Admin → Settings → Mobile apps.
  * Cached 60 s per isolate, with a 10-minute last-good fallback across transient admin-api outages.
  */
+import { tenantMap } from '@al-ummah/shared-types';
 
 export const AASA_PATH = '/.well-known/apple-app-site-association';
 export const LEGACY_AASA_PATH = '/apple-app-site-association';
@@ -26,7 +27,7 @@ interface Kept {
   at: number;
 }
 
-const kept = new Map<string, Kept>();
+const kept = tenantMap<string, Kept>();
 
 export function resetShortLinksWellKnownCache(): void {
   kept.clear();

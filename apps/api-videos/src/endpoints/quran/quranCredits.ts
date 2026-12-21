@@ -12,7 +12,7 @@
  * be reached).
  */
 import { z } from 'zod';
-import { DEFAULT_QURAN_TRANSLATIONS, QURAN_ATTRIBUTION, QURAN_CREDIT, QURAN_FOUNDATION_URL, readFeatureSwitches, type QuranTranslationEdition } from '@al-ummah/shared-types';
+import { DEFAULT_QURAN_TRANSLATIONS, QURAN_ATTRIBUTION, QURAN_CREDIT, QURAN_FOUNDATION_URL, readFeatureSwitches, type QuranTranslationEdition, perTenant, tenantCacheKey } from '@al-ummah/shared-types';
 import { PublicRoute, type AppContext } from '../../base';
 import { listTranslationEditions } from '../../lib/quran/translations';
 import { quranEditionsConfigured, quranTextAvailable } from '../../lib/features';
@@ -55,7 +55,7 @@ const CREDITS_ROWS_EDGE_TTL_S = 3600;
 const CREDITS_ROWS_ISOLATE_TTL_MS = 5 * 60_000;
 
 // Settled per-isolate cache keyed by D1 instance so concurrent/test DBs never share stale rows
-let isolateRowsCache: { db: D1Database; at: number; rows: Row[] } | null = null;
+const isolateRowsCache = perTenant<{ db: D1Database; at: number; rows: Row[] } | null>(() => null);
 
 /**
  * Drops the cached edition picks in this isolate and the local colo's Cache API entry after a
@@ -65,23 +65,23 @@ let isolateRowsCache: { db: D1Database; at: number; rows: Row[] } | null = null;
  * (CREDITS_ROWS_EDGE_TTL_S, matching the endpoint's public Cache-Control: max-age=3600).
  */
 export async function invalidateQuranCreditsCache(): Promise<void> {
-	isolateRowsCache = null;
+	isolateRowsCache.value = null;
 	const cache = edgeCache();
-	if (cache) await cache.delete(new Request(CREDITS_ROWS_CACHE_URL)).catch(() => undefined);
+	if (cache) await cache.delete(new Request(tenantCacheKey(CREDITS_ROWS_CACHE_URL))).catch(() => undefined);
 }
 
 async function readEditionRows(d1: D1Database, now = Date.now()): Promise<Row[]> {
-	if (isolateRowsCache && isolateRowsCache.db === d1 && now - isolateRowsCache.at < CREDITS_ROWS_ISOLATE_TTL_MS) {
-		return isolateRowsCache.rows;
+	if (isolateRowsCache.value && isolateRowsCache.value.db === d1 && now - isolateRowsCache.value.at < CREDITS_ROWS_ISOLATE_TTL_MS) {
+		return isolateRowsCache.value.rows;
 	}
 	const cache = edgeCache();
-	const req = cache ? new Request(CREDITS_ROWS_CACHE_URL) : null;
+	const req = cache ? new Request(tenantCacheKey(CREDITS_ROWS_CACHE_URL)) : null;
 	if (cache && req) {
 		const hit = await cache.match(req).catch(() => undefined);
 		if (hit) {
 			const cached = (await hit.json().catch(() => null)) as Row[] | null;
 			if (Array.isArray(cached)) {
-				isolateRowsCache = { db: d1, at: now, rows: cached };
+				isolateRowsCache.value = { db: d1, at: now, rows: cached };
 				return cached;
 			}
 		}
@@ -92,7 +92,7 @@ async function readEditionRows(d1: D1Database, now = Date.now()): Promise<Row[]>
 		d1.prepare('SELECT DISTINCT lang, qf_translation_id, name FROM channel_quran_translations').all<Row>(),
 	]);
 	const rows = [...(platform.results ?? []), ...(channels.results ?? [])];
-	isolateRowsCache = { db: d1, at: now, rows };
+	isolateRowsCache.value = { db: d1, at: now, rows };
 	if (cache && req) {
 		await cache
 			.put(req, new Response(JSON.stringify(rows), { headers: { 'content-type': 'application/json', 'cache-control': `public, s-maxage=${CREDITS_ROWS_EDGE_TTL_S}` } }))

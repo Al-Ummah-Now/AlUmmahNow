@@ -84,6 +84,7 @@ export interface Problem {
   minimum?: { code: string; params: Record<string, string> };
 }
 
+// tenant-safe: only makes IDs differ
 let seq = 0;
 /** A fresh local id. */
 export const draftId = (prefix: string) => `${prefix}-${++seq}`;

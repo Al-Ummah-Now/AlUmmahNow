@@ -12,6 +12,7 @@
  * so middleware and server bundles see new revocations as soon as KV does.
  * Never logs raw tokens or secrets.
  */
+import { tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 export interface RevocationEntry {
   v: number;
@@ -44,7 +45,7 @@ const SESSION_REVOCATION_TTL_S = 400 * 24 * 60 * 60;
 const SINGLE_SIGN_OUT_MAX_TTL_S = 30 * 60;
 const MIN_KV_TTL_S = 60;
 
-const cache = new Map<string, { entry: RevocationEntry | null; until: number }>();
+const cache = tenantMap<string, { entry: RevocationEntry | null; until: number }>();
 
 export function isRevoked(entry: RevocationEntry | null | undefined, token: Omit<TokenTimes, 'userId' | 'sid' | 'token'>): boolean {
   if (!entry) return false;

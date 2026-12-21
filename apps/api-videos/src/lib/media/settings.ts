@@ -22,6 +22,7 @@ import {
 	type DeliverySettings,
 	type MediaSettings,
 	type SettingsProblem,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { edgeCacheUrl, putEdgeCache, readEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -36,10 +37,10 @@ type SettingsEnv = { global_settings?: R2Bucket; VIDEOS_API_URL?: string };
 /** The colo's copy, keyed on this API's own origin: qa, stage and production share one zone and differ in settings. None without the origin (local, tests). */
 const coloUrl = (env: SettingsEnv) => (env.VIDEOS_API_URL ? edgeCacheUrl(env.VIDEOS_API_URL, `media/${SETTINGS_KEY}`) : null);
 
-let cache: { expiresAt: number; value: MediaSettings } | null = null;
+const cache = perTenant<{ expiresAt: number; value: MediaSettings } | null>(() => null);
 
 export function clearMediaSettingsCache(): void {
-	cache = null;
+	cache.value = null;
 }
 
 export class MediaSettingsError extends Error {
@@ -50,7 +51,7 @@ export class MediaSettingsError extends Error {
 }
 
 export async function readMediaSettings(env: SettingsEnv, fresh = false): Promise<MediaSettings> {
-	if (!fresh && cache && Date.now() < cache.expiresAt) return cache.value;
+	if (!fresh && cache.value && Date.now() < cache.value.expiresAt) return cache.value.value;
 	const defaults = normaliseMediaSettings(null);
 	try {
 		// A fresh read (admin, the health pass) asks R2, and shares what it learns
@@ -64,21 +65,21 @@ export async function readMediaSettings(env: SettingsEnv, fresh = false): Promis
 			});
 		// Only an answer from R2 (or the colo's copy of one) is shared: a failed read's defaults stay this isolate's
 		if (shared === null && colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
-		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
+		cache.value = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 		return value;
 	} catch (error) {
 		// Editors must never merge a change into fallback settings.
 		if (fresh) throw error;
 		// Another read or save may have populated the cache during the retries.
-		if (cache && Date.now() < cache.expiresAt) return cache.value;
+		if (cache.value && Date.now() < cache.value.expiresAt) return cache.value.value;
 		const details = { error: error instanceof Error ? error.message : String(error) };
 		if (isTransientStorageError(error)) {
-			const value = cache?.value ?? defaults;
-			cache = { expiresAt: Date.now() + SETTINGS_RETRY_TTL_MS, value };
+			const value = cache.value?.value ?? defaults;
+			cache.value = { expiresAt: Date.now() + SETTINGS_RETRY_TTL_MS, value };
 			logger.warn('[Media] Provider settings temporarily unavailable', details);
 			return value;
 		}
-		cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value: defaults };
+		cache.value = { expiresAt: Date.now() + SETTINGS_TTL_MS, value: defaults };
 		logger.error('[Media] Could not read provider settings', details);
 		return defaults;
 	}
@@ -96,7 +97,7 @@ export async function saveMediaSettings(env: SettingsEnv, next: unknown, actorId
 	const legacy = legacyFromSettings(value);
 	const stored = { ...value, mode: legacy.mode, r2Percent: legacy.r2Percent, assign: legacy.assign, transcode: legacy.transcode };
 	await env.global_settings.put(SETTINGS_KEY, JSON.stringify(stored), { httpMetadata: { contentType: 'application/json' } });
-	cache = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
+	cache.value = { expiresAt: Date.now() + SETTINGS_TTL_MS, value };
 	const colo = coloUrl(env);
 	if (colo) await putEdgeCache(colo, value, SETTINGS_TTL_SECONDS);
 	logger.warn('[Media] Provider settings changed', {

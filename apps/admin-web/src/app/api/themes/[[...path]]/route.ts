@@ -6,7 +6,7 @@
 import { getAdminSession } from '@/lib/auth';
 import { proxyThemeRequest } from '@/lib/theme-proxy';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 async function forward(request: Request, { params }: { params: Promise<{ path?: string[] }> }): Promise<Response> {
   const session = await getAdminSession();
@@ -14,7 +14,7 @@ async function forward(request: Request, { params }: { params: Promise<{ path?: 
   const { path = [] } = await params;
   if (path.some((segment) => segment === '..' || segment === '.')) return Response.json({ success: false, error: 'Bad path' }, { status: 400 });
   const url = new URL(request.url);
-  const target = `${ADMIN_API_URL}/api/themes${path.length ? `/${path.map(encodeURIComponent).join('/')}` : ''}${url.search}`;
+  const target = `${adminApiUrl()}/api/themes${path.length ? `/${path.map(encodeURIComponent).join('/')}` : ''}${url.search}`;
   return proxyThemeRequest(request, target, session.accessToken);
 }
 

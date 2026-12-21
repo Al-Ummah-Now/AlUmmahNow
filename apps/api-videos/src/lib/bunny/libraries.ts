@@ -48,6 +48,7 @@ export interface LibraryHints {
 	thumbnailUrl?: string | null;
 }
 
+// tenant-safe: kept by env, and each tenant has its own
 const cache = new WeakMap<object, BunnyLibrary[]>();
 
 async function load(env: BunnyLibrariesEnv): Promise<BunnyLibrary[]> {

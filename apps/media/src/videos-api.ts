@@ -13,6 +13,7 @@
  */
 import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
+import { tenantMap } from '@al-ummah/shared-types';
 
 const ORIGIN = 'https://videos.internal';
 
@@ -23,7 +24,7 @@ async function call(env: Env, path: string, init: RequestInit = {}): Promise<Res
 	return env.VIDEOS.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }));
 }
 
-const sources = new Map<string, { at: number; urls: string[] }>();
+const sources = tenantMap<string, { at: number; urls: string[] }>();
 const SOURCE_TTL_MS = 30 * 60 * 1000;
 
 /** Signed source candidates (original first, then MP4 fallbacks), cached 30 min per isolate (signatures live 6 h). */

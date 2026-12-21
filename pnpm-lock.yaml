@@ -863,6 +863,9 @@ importers:
       '@al-ummah/shared-types':
         specifier: workspace:*
         version: link:../shared-types
+      '@al-ummah/tenancy':
+        specifier: workspace:*
+        version: link:../tenancy
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.1

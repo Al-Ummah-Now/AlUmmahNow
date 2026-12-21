@@ -7,13 +7,14 @@
  *   printing the code and verification link to stderr and polling /token until approved.
  *
  * Both flows name one resource (RFC 8707): the videos API, or with --mcp the agent connector.
- * The person sees Al Ummah Now's consent screen and can narrow the scopes there.
+ * The person sees the brand's consent screen and can narrow the scopes there.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { t, type Lang } from '../copy';
-import { CLI_CLIENT_ID, ENVS, resourceOf, type EnvName, type ResourceKind } from '../envs';
+import type { TenantId } from '@al-ummah/tenancy';
+import { CLI_CLIENT_ID, knownEnv, resourceOf, type EnvName, type ResourceKind } from '../envs';
 import type { Io } from '../io';
 import { pkcePair, postToken, sessionFrom, type StoredSession, type TokenResponse } from './session';
 
@@ -38,8 +39,9 @@ export function authorizeUrl(
 	env: EnvName,
 	kind: ResourceKind,
 	params: { redirectUri: string; state: string; challenge: string; scope: string; lang: Lang },
+	tenantId?: TenantId,
 ): string {
-	const url = new URL('/authorize', ENVS[env].issuer);
+	const url = new URL('/authorize', knownEnv(env, tenantId).issuer);
 	url.search = new URLSearchParams({
 		response_type: 'code',
 		client_id: CLI_CLIENT_ID,
@@ -48,7 +50,7 @@ export function authorizeUrl(
 		code_challenge: params.challenge,
 		code_challenge_method: 'S256',
 		scope: params.scope,
-		resource: resourceOf(ENVS[env], kind),
+		resource: resourceOf(knownEnv(env, tenantId), kind),
 		ui_locales: params.lang,
 	}).toString();
 	return url.toString();
@@ -107,6 +109,8 @@ async function listen(lang: Lang): Promise<{ redirectUri: string; next: Promise<
 }
 
 export interface LoginOptions {
+	/** The brand; none: Al Ummah Now */
+	tenantId?: TenantId;
 	env: EnvName;
 	kind: ResourceKind;
 	scope?: string;
@@ -125,7 +129,7 @@ export async function browserLogin(io: Io, options: LoginOptions): Promise<Store
 			challenge,
 			scope: options.scope?.trim() || DEFAULT_SCOPES,
 			lang: options.lang,
-		});
+		}, options.tenantId);
 		// The URL is printed as well: the browser may not open (SSH session, no desktop)
 		io.err(t(options.lang, 'open_browser', { url }));
 		await io.openUrl(url);
@@ -139,17 +143,17 @@ export async function browserLogin(io: Io, options: LoginOptions): Promise<Store
 		if (cb.state !== state) throw new LoginError('state');
 		if (cb.error || !cb.code) throw new LoginError('refused', cb.errorDescription || cb.error || '');
 
-		const tokens = await postToken(io, ENVS[options.env].issuer, {
+		const tokens = await postToken(io, knownEnv(options.env, options.tenantId).issuer, {
 			grant_type: 'authorization_code',
 			code: cb.code,
 			redirect_uri: server.redirectUri,
 			client_id: CLI_CLIENT_ID,
 			code_verifier: verifier,
-			resource: resourceOf(ENVS[options.env], options.kind),
+			resource: resourceOf(knownEnv(options.env, options.tenantId), options.kind),
 		}).catch((error: Error) => {
 			throw new LoginError('token', error.message);
 		});
-		return sessionFrom(options.env, options.kind, tokens, io.now());
+		return sessionFrom(options.env, options.kind, tokens, io.now(), undefined, options.tenantId);
 	} finally {
 		server.close();
 	}
@@ -163,7 +167,7 @@ export interface DiscoveredDeviceEndpoints {
 export interface DeviceLoginOptions extends LoginOptions {
 	signal?: AbortSignal;
 	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-	/** Overrides ENVS[env].issuer (used by tests talking to a local mock server). */
+	/** Overrides the environment's issuer (used by tests talking to a local mock server). */
 	issuer?: string;
 }
 
@@ -277,8 +281,8 @@ export async function discoverDeviceEndpoints(
 export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<StoredSession> {
 	if (options.signal?.aborted) throw new LoginError('cancelled');
 
-	const issuer = options.issuer ?? ENVS[options.env].issuer;
-	const resource = resourceOf(ENVS[options.env], options.kind);
+	const issuer = options.issuer ?? knownEnv(options.env, options.tenantId).issuer;
+	const resource = resourceOf(knownEnv(options.env, options.tenantId), options.kind);
 	const scope = options.scope?.trim() || DEFAULT_SCOPES;
 	const endpoints = await discoverDeviceEndpoints(io, issuer, options.signal);
 
@@ -381,7 +385,7 @@ export async function deviceLogin(io: Io, options: DeviceLoginOptions): Promise<
 		if (options.signal?.aborted) throw new LoginError('cancelled');
 
 		if (pollRes.ok && typeof pollJson.access_token === 'string') {
-			return sessionFrom(options.env, options.kind, pollJson as TokenResponse, io.now());
+			return sessionFrom(options.env, options.kind, pollJson as TokenResponse, io.now(), undefined, options.tenantId);
 		}
 		if (pollJson.error === 'authorization_pending') continue;
 		if (pollJson.error === 'slow_down') {

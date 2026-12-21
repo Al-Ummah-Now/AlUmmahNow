@@ -3,7 +3,7 @@ import { REPORT_ENTITY_TYPES } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger';
 import { csamDownloadRedirect } from '@/app/(protected)/moderation/csam/model';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 const ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 export async function reportEvidenceResponse(request: Request, { type, itemId }: { type: string; itemId: string }, readSession: () => Promise<{ accessToken: string } | null>): Promise<Response> {
@@ -14,7 +14,7 @@ export async function reportEvidenceResponse(request: Request, { type, itemId }:
   if (!session) return Response.redirect(new URL(`/login?return=${encodeURIComponent(back)}`, request.url), 303);
   let upstream: Response;
   try {
-    upstream = await fetch(`${ADMIN_API_URL}/api/csam/report-evidence/${encodeURIComponent(type)}/${encodeURIComponent(itemId)}`, {
+    upstream = await fetch(`${adminApiUrl()}/api/csam/report-evidence/${encodeURIComponent(type)}/${encodeURIComponent(itemId)}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
       cache: 'no-store',
       signal: request.signal,

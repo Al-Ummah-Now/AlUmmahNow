@@ -23,6 +23,7 @@ import {
 	type VideoObject,
 	dailyAllowanceUsd,
 	type CaptionBudgetSpec,
+	tenantCacheKey,
 } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { logger } from '../logger';
@@ -87,7 +88,7 @@ export const edgeCache = (): EdgeCache | null => {
  * answer made with one creator's context is never served to another request.
  */
 export const cacheKey = async (from: string, to: string, provider: string, field: string, context: string, text: string) =>
-	`https://translate.cache.internal/${CACHE_VERSION}/${from}/${to}/${provider}/${field}/${await sha256Hex(context)}/${await sha256Hex(text)}`;
+	tenantCacheKey(`https://translate.cache.internal/${CACHE_VERSION}/${from}/${to}/${provider}/${field}/${await sha256Hex(context)}/${await sha256Hex(text)}`);
 
 export async function cached(keys: string[]): Promise<Array<{ text: string; quran?: Array<{ range: string; label: string }> } | null>> {
 	const cache = edgeCache();
@@ -413,7 +414,7 @@ export async function viewerTranslation(env: ViewerTranslationEnv, video: VideoO
 	if (row && row.source_hash === hash) return { translation: { lang, from, title: row.title, description: row.description, provider: row.provider }, pending: false };
 
 	// Queued once per video, language and source text for a while (edge marker), never per view
-	const marker = `https://translate.cache.internal/pending/${video.id}/${lang}/${hash}`;
+	const marker = tenantCacheKey(`https://translate.cache.internal/pending/${video.id}/${lang}/${hash}`);
 	const cache = edgeCache();
 	if (cache && (await cache.match(marker).catch(() => undefined))) return { translation: null, pending: true };
 	if (!env.queue) return none;

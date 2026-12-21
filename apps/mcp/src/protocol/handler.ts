@@ -71,6 +71,7 @@ export interface HandlerDeps extends ExchangeDeps {
 	now?: () => number;
 }
 
+// tenant-safe: the tools are code
 let defaultRegistry: Registry | null = null;
 const registryOf = (deps: HandlerDeps) => deps.registry ?? (defaultRegistry ??= buildRegistry());
 

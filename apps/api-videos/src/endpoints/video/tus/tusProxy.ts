@@ -17,8 +17,8 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { configureLogging } from '@al-ummah/logger';
-import { tenantObjectEnv } from '@al-ummah/tenancy/worker';
-import { can, withDiscoveryVisibilityWrites, isTransientStorageError, requestIdOf } from '@al-ummah/shared-types';
+import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
+import { can, withDiscoveryVisibilityWrites, isTransientStorageError, requestIdOf, tenantMap } from '@al-ummah/shared-types';
 import { breadcrumb, noteUpstream } from '@al-ummah/shared-types/error-trail';
 import { roleOnRecord } from '../../../lib/channelAccess';
 import { markExpectedRetry } from '../../../middleware/logging';
@@ -139,7 +139,7 @@ export function parseTusUploadId(uploadId: string): { sessionId: string; videoId
  */
 const SESSION_CACHE_MAX = 500;
 const SESSION_CACHE_MS = 10 * 60 * 1000;
-const sessionCache = new Map<string, { session: TusUploadSession; at: number }>();
+const sessionCache = tenantMap<string, { session: TusUploadSession; at: number }>();
 
 function cacheSession(sessionId: string, session: TusUploadSession): void {
   if (sessionCache.size >= SESSION_CACHE_MAX) {
@@ -1215,10 +1215,12 @@ const TUS_GATE_USER = 'X-Tus-Gate-User';
 export class TusUploadGate {
   private busy = false;
   private readonly router = new Hono();
+  /** Its tenant's */
+  readonly env: ConstructorParameters<typeof TusProxy>[0];
 
   constructor(private readonly state: DurableObjectState, env: ConstructorParameters<typeof TusProxy>[0]) {
     configureLogging(env);
-    env = withDiscoveryVisibilityWrites(tenantObjectEnv(state, env));
+    env = this.env = withDiscoveryVisibilityWrites(tenantObjectEnv(state, env));
     this.router.all('*', async (c) => {
       const userId = c.req.header(TUS_GATE_USER);
       if (!userId) return apiError(c, 403, 'forbidden');
@@ -1251,6 +1253,8 @@ export class TusUploadGate {
     return response;
   }
 }
+
+objectRunsForTenant(TusUploadGate);
 
 /** Wait before asking the gate again after a lost connection (HEAD only: it has no body to resend). */
 export const GATE_HEAD_RETRY_DELAYS_MS = [200] as const;

@@ -387,6 +387,7 @@ export async function expireInvites(db: D1Database, now = new Date(), limit = 50
 // Activity log
 // ---------------------------------------------------------------------------
 
+// tenant-safe: only makes IDs differ
 let auditSeq = 0;
 
 /**

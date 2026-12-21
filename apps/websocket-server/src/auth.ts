@@ -11,7 +11,7 @@
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { logger } from './lib/logger';
-import { audienceMode, checkAudience, isAdminLiveChannel, isTokenOfTenant, tokenTenantOf } from '@al-ummah/shared-types';
+import { audienceMode, checkAudience, isAdminLiveChannel, isTokenOfTenant, tenantMap, tokenTenantOf } from '@al-ummah/shared-types';
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { clientIdOf, isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
 import { authHostsOf, brandOfEnv } from '@al-ummah/tenancy';
@@ -68,7 +68,7 @@ export function isDevelopment(env: AuthEnv): boolean {
   return env.ENVIRONMENT === 'development';
 }
 
-const jwksByIssuer = new Map<string, JWTVerifyGetKey>();
+const jwksByIssuer = tenantMap<string, JWTVerifyGetKey>();
 
 function remoteJwks(issuer: string): JWTVerifyGetKey {
   let jwks = jwksByIssuer.get(issuer);

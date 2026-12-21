@@ -6,7 +6,7 @@ import { parseErrorRef } from '@al-ummah/shared-types';
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 export async function GET(request: Request, { params }: { params: Promise<{ ref: string }> }): Promise<Response> {
   const session = await getAdminSession();
@@ -17,7 +17,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ ref:
   const download = new URL(request.url).searchParams.get('download') === '1';
   const query = new URLSearchParams({ format: 'text', ...(download ? { download: '1' } : {}) });
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}/api/errors/diagnostics/${encodeURIComponent(ref)}?${query}`, {
+    const upstream = await fetch(`${adminApiUrl()}/api/errors/diagnostics/${encodeURIComponent(ref)}?${query}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
       cache: 'no-store',
       signal: request.signal,

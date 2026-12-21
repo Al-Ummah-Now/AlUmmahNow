@@ -134,6 +134,7 @@ export function isMinuteInWindow(minute: number, startMinute: number, endMinute:
   return minute >= startMinute || minute < endMinute;
 }
 
+// tenant-safe: the runtime's formatters
 const tzFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getTzHourMinuteFormatter(timezone: string): Intl.DateTimeFormat {

@@ -51,6 +51,7 @@ const BusyResponseSchema = z.object({
 });
 
 /** Busy answers of this isolate: the first and every 20th are logged. */
+// tenant-safe: only decides which log lines are written
 let busyAnswers = 0;
 
 export class UpdateWatchProgress extends AuthenticatedRoute {

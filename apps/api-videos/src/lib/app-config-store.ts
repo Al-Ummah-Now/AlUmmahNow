@@ -10,6 +10,7 @@ export const APP_CONFIG_KEYS = APP_CONFIG_DOCUMENT_KEYS;
 export type AppConfigKey = AppConfigDocumentKey;
 
 const ISOLATE_TTL_MS = 60_000;
+// tenant-safe: kept by binding, and each tenant has its own view of it
 const caches = new WeakMap<KVNamespace, Map<string, { at: number; value: unknown }>>();
 
 /** Raw document from KV (null when missing); cached for 60 s per isolate. */

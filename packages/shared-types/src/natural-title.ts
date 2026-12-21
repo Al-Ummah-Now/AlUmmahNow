@@ -142,10 +142,13 @@ function arabicNumber(w: readonly string[], i: number): [number, number] | null 
   return below;
 }
 
+// tenant-safe: filled below, then only read
 const EN_UNITS = new Map<string, number>();
 ['one first', 'two second', 'three third', 'four fourth', 'five fifth', 'six sixth', 'seven seventh', 'eight eighth', 'nine ninth'].forEach((pair, i) => words(pair, i + 1, EN_UNITS));
+// tenant-safe: as EN_UNITS
 const EN_TEENS = new Map<string, number>();
 ['ten tenth', 'eleven eleventh', 'twelve twelfth', 'thirteen thirteenth', 'fourteen fourteenth', 'fifteen fifteenth', 'sixteen sixteenth', 'seventeen seventeenth', 'eighteen eighteenth', 'nineteen nineteenth'].forEach((pair, i) => words(pair, i + 10, EN_TEENS));
+// tenant-safe: as EN_UNITS
 const EN_TENS = new Map<string, number>();
 ['twenty twentieth', 'thirty thirtieth', 'forty fortieth', 'fifty fiftieth', 'sixty sixtieth', 'seventy seventieth', 'eighty eightieth', 'ninety ninetieth'].forEach((pair, i) => words(pair, (i + 2) * 10, EN_TENS));
 const EN_HUNDRED = new Set(['hundred', 'hundredth']);
@@ -222,6 +225,7 @@ export function naturalTitleKey(title: string): string {
   return (out + text.slice(cursor)).replace(SLASHES, ' ');
 }
 
+// tenant-safe: the runtime's collators
 const collators = new Map<string, Intl.Collator>();
 function collator(locale: string): Intl.Collator {
   let c = collators.get(locale);

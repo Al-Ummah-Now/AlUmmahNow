@@ -49,6 +49,7 @@ export function isVisible(tool: ToolDef, principal: Pick<Principal, 'scopes'>): 
 	return tool.alwaysListed === true || tool.scopes.some((s) => principal.scopes.has(s));
 }
 
+// tenant-safe: the tools are code
 const schemaCache = new WeakMap<ToolDef, Record<string, unknown>>();
 
 /** The tool's input as JSON Schema 2020-12 (what callers send, defaults optional). */

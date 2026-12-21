@@ -18,7 +18,7 @@
  * registered native client, only while that platform's check is on, and only for the account that
  * first used it (acceptProof).
  */
-import { parseMobileAppsSettings, publicAttestationConfig, resolvePlayIntegrityKey, type MobileAppsEnvironment, type MobileAppsSettings, type PublicAttestationConfig } from '@al-ummah/shared-types';
+import { parseMobileAppsSettings, publicAttestationConfig, resolvePlayIntegrityKey, type MobileAppsEnvironment, type MobileAppsSettings, type PublicAttestationConfig, perTenant } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { verifyAppleAssertion, verifyAppleAttestation, type AttestedKey } from './apple';
 import { verifyPlayIntegrity } from './android';
@@ -51,17 +51,17 @@ export function settingsEnvironment(value: string | undefined): MobileAppsEnviro
   return 'local';
 }
 
-let settingsCache: { at: number; settings: MobileAppsSettings } | null = null;
+const settingsCache = perTenant<{ at: number; settings: MobileAppsSettings } | null>(() => null);
 
 /** Forget the isolate's settings (tests). */
 export function resetAttestationSettings(): void {
-  settingsCache = null;
+  settingsCache.value = null;
 }
 
 /** The Mobile apps settings; a failed read keeps the last good copy for 10 min, else the defaults (attestation off). */
 export async function loadMobileAppsSettings(env: AttestationEnv, fetcher: Fetch = fetch, now = Date.now()): Promise<MobileAppsSettings> {
   const environment = settingsEnvironment(env.ENVIRONMENT);
-  if (settingsCache && now - settingsCache.at < SETTINGS_FRESH_MS) return settingsCache.settings;
+  if (settingsCache.value && now - settingsCache.value.at < SETTINGS_FRESH_MS) return settingsCache.value.settings;
   const base = (env.ADMIN_API_URL ?? '').replace(/\/$/, '');
   if (base) {
     try {
@@ -69,7 +69,7 @@ export async function loadMobileAppsSettings(env: AttestationEnv, fetcher: Fetch
       if (response.ok) {
         const body = (await response.json()) as { settings?: unknown };
         const settings = parseMobileAppsSettings(body.settings, environment, brandOfEnv(env).apps);
-        settingsCache = { at: now, settings };
+        settingsCache.value = { at: now, settings };
         return settings;
       }
       logger.warn('[attestation] Mobile apps settings read failed', { status: response.status });
@@ -77,7 +77,7 @@ export async function loadMobileAppsSettings(env: AttestationEnv, fetcher: Fetch
       logger.warn('[attestation] Mobile apps settings read failed', { error: error instanceof Error ? error.message : String(error) });
     }
   }
-  if (settingsCache && now - settingsCache.at < SETTINGS_LAST_GOOD_MS) return settingsCache.settings;
+  if (settingsCache.value && now - settingsCache.value.at < SETTINGS_LAST_GOOD_MS) return settingsCache.value.settings;
   return parseMobileAppsSettings(null, environment, brandOfEnv(env).apps);
 }
 

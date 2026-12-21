@@ -140,6 +140,20 @@ describe('Logger', () => {
     });
   });
 
+  describe('tenant', () => {
+    const key = Symbol.for('aun.currentTenant');
+    const scope = globalThis as { [key: symbol]: unknown };
+    afterEach(() => { delete scope[key]; });
+
+    it('names the tenant at work on every line, and only inside a handler', () => {
+      expect(buildEntry('info', 'app', 'outside', { tenant: 'x' })).toEqual({ level: 'info', app: 'app', msg: 'outside', tenant: 'x' });
+      scope[key] = () => null;
+      expect(buildEntry('info', 'app', 'at load')).not.toHaveProperty('tenant');
+      scope[key] = () => 'testbrand';
+      expect(buildEntry('info', 'app', 'inside', { tenant: 'x' })).toMatchObject({ tenant: 'testbrand', data_tenant: 'x' });
+    });
+  });
+
   describe('request and job summaries', () => {
     it('healthy request is info: emitted at stage, dropped in production', () => {
       const logger = createLogger('api', { fileLogging: false });

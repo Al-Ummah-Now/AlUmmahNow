@@ -64,6 +64,7 @@ export class WorkflowError extends Error {
 // Executors
 // ---------------------------------------------------------------------------------------------------
 
+// tenant-safe: code, registered at start
 const executors = new Map<WorkflowActionType, WorkflowExecutor<any, any>>();
 
 export function registerWorkflowExecutor<P, R>(executor: WorkflowExecutor<P, R>): void {

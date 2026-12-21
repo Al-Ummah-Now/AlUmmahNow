@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Firefox's own Picture-in-Picture toggle (docs/specs/VIDEO-PLAYER.md section 5, Layers).
  *

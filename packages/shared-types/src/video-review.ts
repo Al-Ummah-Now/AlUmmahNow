@@ -12,6 +12,7 @@
  */
 
 import { withStorageRetry } from './storage-retry';
+import { perTenant } from './per-tenant.ts';
 
 // ---------------------------------------------------------------------------
 // State on the video record
@@ -465,11 +466,11 @@ export interface ReviewSettingsBucket {
 }
 
 const SETTINGS_CACHE_MS = 30_000;
-let settingsCache: { at: number; value: VideoReviewSettings } | null = null;
+const settingsCache = perTenant<{ at: number; value: VideoReviewSettings } | null>(() => null);
 
 /** Clears the in-memory copy (tests; a write in this isolate clears it too). */
 export function clearVideoReviewSettingsCache(): void {
-  settingsCache = null;
+  settingsCache.value = null;
 }
 
 /**
@@ -477,7 +478,7 @@ export function clearVideoReviewSettingsCache(): void {
  * read. Cached for 30 s per isolate: a mode switch reaches every worker within half a minute.
  */
 export async function readVideoReviewSettings(bucket: ReviewSettingsBucket | undefined | null, fresh = false): Promise<VideoReviewSettings> {
-  if (!fresh && settingsCache && Date.now() - settingsCache.at < SETTINGS_CACHE_MS) return settingsCache.value;
+  if (!fresh && settingsCache.value && Date.now() - settingsCache.value.at < SETTINGS_CACHE_MS) return settingsCache.value.value;
   let value = DEFAULT_VIDEO_REVIEW_SETTINGS;
   if (bucket) {
     try {
@@ -488,7 +489,7 @@ export async function readVideoReviewSettings(bucket: ReviewSettingsBucket | und
       value = DEFAULT_VIDEO_REVIEW_SETTINGS;
     }
   }
-  settingsCache = { at: Date.now(), value };
+  settingsCache.value = { at: Date.now(), value };
   return value;
 }
 
@@ -509,7 +510,7 @@ export async function writeVideoReviewSettings(
     updatedBy: actorId,
   });
   await bucket.put(VIDEO_REVIEW_SETTINGS_KEY, JSON.stringify(value), { httpMetadata: { contentType: 'application/json' } });
-  settingsCache = { at: Date.now(), value };
+  settingsCache.value = { at: Date.now(), value };
   return value;
 }
 
@@ -563,11 +564,11 @@ export function creatorReviewView(review: Partial<VideoReviewState> | null | und
 /** The live queue time creators see when a video is held (VR6): admin-api writes it every 5 minutes. */
 export const VIDEO_REVIEW_QUEUE_KEY = 'video-review/queue.json';
 
-let queueCache: { at: number; value: number | null } | null = null;
+const queueCache = perTenant<{ at: number; value: number | null } | null>(() => null);
 
 /** Median minutes a held video waits for a person lately; null when unknown. Cached for a minute. */
 export async function readReviewQueueMinutes(bucket: ReviewSettingsBucket | undefined | null): Promise<number | null> {
-  if (queueCache && Date.now() - queueCache.at < 60_000) return queueCache.value;
+  if (queueCache.value && Date.now() - queueCache.value.at < 60_000) return queueCache.value.value;
   let value: number | null = null;
   try {
     const object = await bucket?.get(VIDEO_REVIEW_QUEUE_KEY);
@@ -576,14 +577,14 @@ export async function readReviewQueueMinutes(bucket: ReviewSettingsBucket | unde
   } catch {
     value = null;
   }
-  queueCache = { at: Date.now(), value };
+  queueCache.value = { at: Date.now(), value };
   return value;
 }
 
 export async function writeReviewQueueMinutes(bucket: ReviewSettingsBucket, queueMinutes: number | null, now = new Date()): Promise<void> {
   const snapshot = JSON.stringify({ queueMinutes, at: now.toISOString() });
   await withStorageRetry('put', () => bucket.put(VIDEO_REVIEW_QUEUE_KEY, snapshot, { httpMetadata: { contentType: 'application/json' } }));
-  queueCache = null;
+  queueCache.value = null;
 }
 
 // ---------------------------------------------------------------------------

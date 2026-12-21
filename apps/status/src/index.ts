@@ -175,6 +175,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext): Promis
   if (request.method === 'POST') return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
 
   const cache = (caches as unknown as { default: Cache }).default;
+  // tenant-safe cache: one status page for the platform
   const cacheKey = new Request(url.toString(), { method: 'GET' });
   const hit = await cache.match(cacheKey);
   if (hit) return hit;

@@ -589,6 +589,8 @@ cd apps/processor && pnpm lint:fix
 **packages/tenancy** - Tenants: one brand each, `default` is Al Ummah Now (wiki AUN-TENANTS)
 - A Worker's entry file exports its handlers through `withTenancy`; a Durable Object takes its env from `tenantObjectEnv(ctx, env)`. All other code uses the `env` it is given, which is already the tenant's
 - Every new binding, var or secret goes in `packages/tenancy/src/worker/bindings.ts`, as the tenant's own or platform-wide with a reason. A platform-wide key inside a tenant's store goes in `PLATFORM_KEYS`. `pnpm check:tenancy` fails otherwise
+- A value a module remembers between requests is shared by every brand in the isolate: keep it in `perTenant(() => initial)` or `tenantMap()` (`@al-ummah/shared-types`), or mark it `// tenant-safe: <reason>`. An HTTP cache key goes through `tenantCacheKey(url)`. A Durable Object class is followed by `objectRunsForTenant(Class)`. Read `process.env` inside a function, not while the module loads. `pnpm check:tenancy` checks these too
+- A made-up second brand for tests: `registerTestTenant(testTenant())` (`packages/tenancy/test/fixture.ts`)
 - Must be built before other apps: `pnpm --filter @al-ummah/tenancy build`
 
 **packages/mcp-log-server** - MCP log server

@@ -25,18 +25,19 @@ import {
 	type CommunityUploadLimitsView,
 	type EdgeRateLimitsDoc,
 	type EdgeRateLimitsView,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export type PlatformLimitsEnv = { global_settings?: R2Bucket };
 
 type Cached<T> = { at: number; value: T } | null;
-let rateCache: Cached<EdgeRateLimitsDoc | null> = null;
-let communityCache: Cached<CommunityUploadLimitsDoc | null> = null;
+const rateCache = perTenant<Cached<EdgeRateLimitsDoc | null>>(() => null);
+const communityCache = perTenant<Cached<CommunityUploadLimitsDoc | null>>(() => null);
 
 export function clearPlatformLimitsCache(): void {
-	rateCache = null;
-	communityCache = null;
+	rateCache.value = null;
+	communityCache.value = null;
 }
 
 export class PlatformLimitsError extends Error {
@@ -68,23 +69,23 @@ async function readJson(env: PlatformLimitsEnv, key: string, fresh: boolean): Pr
 }
 
 async function rateDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Promise<EdgeRateLimitsDoc | null> {
-	if (!fresh && rateCache && now - rateCache.at < PLATFORM_LIMITS_CACHE_MS) return rateCache.value;
+	if (!fresh && rateCache.value && now - rateCache.value.at < PLATFORM_LIMITS_CACHE_MS) return rateCache.value.value;
 	const read = await readJson(env, EDGE_RATE_LIMITS_KEY, fresh);
 	if (read === READ_FAILED) return null;
 	const raw = read as Partial<EdgeRateLimitsDoc> | null;
 	const value: EdgeRateLimitsDoc | null = raw && typeof raw === 'object'
 		? { limits: normaliseEdgeRateLimits(raw.limits), updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null, updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null }
 		: null;
-	rateCache = { at: now, value };
+	rateCache.value = { at: now, value };
 	return value;
 }
 
 async function communityDoc(env: PlatformLimitsEnv, fresh: boolean, now: number): Promise<CommunityUploadLimitsDoc | null> {
-	if (!fresh && communityCache && now - communityCache.at < PLATFORM_LIMITS_CACHE_MS) return communityCache.value;
+	if (!fresh && communityCache.value && now - communityCache.value.at < PLATFORM_LIMITS_CACHE_MS) return communityCache.value.value;
 	const read = await readJson(env, COMMUNITY_UPLOAD_LIMITS_KEY, fresh);
 	if (read === READ_FAILED) return null;
 	const value = parseCommunityUploadLimitsDoc(read);
-	communityCache = { at: now, value };
+	communityCache.value = { at: now, value };
 	return value;
 }
 
@@ -104,7 +105,7 @@ export async function saveEdgeRateLimits(env: PlatformLimitsEnv, limits: unknown
 	if (problem) throw new PlatformLimitsError(problem.problem, problem.name);
 	const doc: EdgeRateLimitsDoc = { limits: normaliseEdgeRateLimits(limits), updatedAt: new Date(now).toISOString(), updatedBy: actorId };
 	await env.global_settings.put(EDGE_RATE_LIMITS_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
-	rateCache = { at: now, value: doc };
+	rateCache.value = { at: now, value: doc };
 	logger.warn('[PlatformLimits] Rate limits changed', { actorId, limits: doc.limits });
 	return edgeRateLimitsView(doc);
 }
@@ -124,7 +125,7 @@ export async function saveCommunityUploadLimits(env: PlatformLimitsEnv, value: {
 	if (problem) throw new PlatformLimitsError('out_of_range', problem.field);
 	const doc: CommunityUploadLimitsDoc = { imageMb: value.imageMb as number, gifMb: value.gifMb as number, updatedAt: new Date(now).toISOString(), updatedBy: actorId };
 	await env.global_settings.put(COMMUNITY_UPLOAD_LIMITS_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
-	communityCache = { at: now, value: doc };
+	communityCache.value = { at: now, value: doc };
 	logger.warn('[PlatformLimits] Community upload limits changed', { actorId, imageMb: doc.imageMb, gifMb: doc.gifMb });
 	return communityUploadLimitsView(doc);
 }

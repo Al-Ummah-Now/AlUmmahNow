@@ -18,6 +18,7 @@
 import { VIDEO_CATEGORIES, type CategoryDefinition } from './upload-defaults';
 import type { SearchDb } from './search/store';
 import { buildIndexText } from './search/normalize';
+import { perTenant } from './per-tenant.ts';
 
 /** A category slug: lower-case letters, digits and underscores, starting with a letter. */
 export const CATEGORY_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
@@ -86,49 +87,49 @@ export function rowToEntry(row: VideoCategoryRow): VideoCategoryEntry {
   };
 }
 
-let registry: VideoCategoryEntry[] = DEFAULT_VIDEO_CATEGORY_ENTRIES;
-let byValue = new Map(registry.map((c) => [c.value, c]));
-let loadedAt = 0;
+const registry = perTenant<VideoCategoryEntry[]>(() => DEFAULT_VIDEO_CATEGORY_ENTRIES);
+const byValue = perTenant(() => new Map(registry.value.map((c) => [c.value, c])));
+const loadedAt = perTenant(() => 0);
 /**
  * A refresh is running in this isolate. Only a flag: Workers refuse to settle a
  * promise in a request other than the one that created it
  * (handle_cross_request_promise_resolution), so a request never awaits another
  * request's read (prod 2026-11-18: 500s on /api/videos/:id, /api/profile, ...).
  */
-let refreshing = false;
+const refreshing = perTenant(() => false);
 
 /** Replace the in-memory list (the loader, an admin write in this isolate, tests). */
 export function setVideoCategories(list: VideoCategoryEntry[], now = Date.now()): void {
-  registry = list.length ? sortEntries(list) : DEFAULT_VIDEO_CATEGORY_ENTRIES;
-  byValue = new Map(registry.map((c) => [c.value, c]));
-  loadedAt = now;
+  registry.value = list.length ? sortEntries(list) : DEFAULT_VIDEO_CATEGORY_ENTRIES;
+  byValue.value = new Map(registry.value.map((c) => [c.value, c]));
+  loadedAt.value = now;
 }
 
 /** Forget the cached list: the next `loadVideoCategories` reads D1 (after an admin change; tests). */
 export function invalidateVideoCategories(): void {
-  loadedAt = 0;
-  refreshing = false;
+  loadedAt.value = 0;
+  refreshing.value = false;
 }
 
 /** Back to the built-in list (tests). */
 export function resetVideoCategories(): void {
-  registry = DEFAULT_VIDEO_CATEGORY_ENTRIES;
-  byValue = new Map(registry.map((c) => [c.value, c]));
+  registry.value = DEFAULT_VIDEO_CATEGORY_ENTRIES;
+  byValue.value = new Map(registry.value.map((c) => [c.value, c]));
   invalidateVideoCategories();
 }
 
 /** Every category this isolate knows, retired included, in display order. */
 export function getVideoCategories(): VideoCategoryEntry[] {
-  return registry;
+  return registry.value;
 }
 
 /** The categories people can pick, in display order. */
 export function getActiveVideoCategories(): VideoCategoryEntry[] {
-  return registry.filter((c) => !c.retired);
+  return registry.value.filter((c) => !c.retired);
 }
 
 export function findVideoCategory(value: unknown): VideoCategoryEntry | undefined {
-  return typeof value === 'string' ? byValue.get(value) : undefined;
+  return typeof value === 'string' ? byValue.value.get(value) : undefined;
 }
 
 /** A category's label in a language; a retired category keeps its label. Null for an unknown value. */
@@ -143,7 +144,7 @@ export function videoCategoryLabel(value: unknown, lang: string): string | null 
  * category it already has (a retired one is kept, never re-picked).
  */
 export function categoryAssignability(value: string, current?: string | null): 'ok' | 'unknown' | 'retired' {
-  const found = byValue.get(value);
+  const found = byValue.value.get(value);
   if (!found) return 'unknown';
   if (found.retired && value !== current) return 'retired';
   return 'ok';
@@ -159,11 +160,11 @@ export async function loadVideoCategories(
   options: { now?: number; force?: boolean } = {},
 ): Promise<VideoCategoryEntry[]> {
   const now = options.now ?? Date.now();
-  if (!db) return registry;
-  if (!options.force && loadedAt && now - loadedAt < VIDEO_CATEGORY_CACHE_TTL_MS) return registry;
+  if (!db) return registry.value;
+  if (!options.force && loadedAt.value && now - loadedAt.value < VIDEO_CATEGORY_CACHE_TTL_MS) return registry.value;
   // Another request is refreshing a list this isolate already has: use that list now
-  if (refreshing && loadedAt && !options.force) return registry;
-  refreshing = true;
+  if (refreshing.value && loadedAt.value && !options.force) return registry.value;
+  refreshing.value = true;
   try {
     const { results } = await db
       .prepare('SELECT value, label_en, label_ar, hint, position, retired FROM video_categories ORDER BY position, value')
@@ -172,11 +173,11 @@ export async function loadVideoCategories(
     setVideoCategories(rows.length ? rows.map(rowToEntry) : DEFAULT_VIDEO_CATEGORY_ENTRIES, now);
   } catch {
     // Keep the last good list; try again in 10 s rather than on every request
-    loadedAt = now - VIDEO_CATEGORY_CACHE_TTL_MS + 10_000;
+    loadedAt.value = now - VIDEO_CATEGORY_CACHE_TTL_MS + 10_000;
   } finally {
-    refreshing = false;
+    refreshing.value = false;
   }
-  return registry;
+  return registry.value;
 }
 
 /**

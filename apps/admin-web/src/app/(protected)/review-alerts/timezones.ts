@@ -121,6 +121,7 @@ export function zoneOffset(timeZone: string, at: Date = new Date()): { label: st
 }
 
 /** Zone id → ISO region, from Intl.Locale's time zones per region (Chrome, Safari; empty elsewhere). */
+// tenant-safe: the runtime's time zones
 let regionsByZone: Map<string, string> | null = null;
 function zoneRegions(): Map<string, string> {
   if (regionsByZone) return regionsByZone;
@@ -170,6 +171,7 @@ export function zoneOption(locale: string, id: string, at: Date = new Date(), re
   };
 }
 
+// tenant-safe: the runtime's time zones
 const cache = new Map<string, ZoneOption[]>();
 
 /** Every zone for `locale`, by offset then city. Built once per language. */

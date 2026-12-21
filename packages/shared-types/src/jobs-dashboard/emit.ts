@@ -8,6 +8,7 @@
  * Neither ever throws or delays the work it reports on.
  */
 import type { JobEvent, JobSnapshot, JobSourceDb } from './model.ts';
+import { tenantMap } from '../per-tenant.ts';
 
 export type JobsQueueMessage =
   | { v: 1; type: 'poke'; db: JobSourceDb }
@@ -32,7 +33,7 @@ export const JOBS_POKE_DELAY_SECONDS = 2;
 export const JOBS_POKE_WINDOW_MS = 1500;
 
 /** Times only, never the promise: one Workers request must not wait on another's I/O */
-const lastPoke = new Map<JobSourceDb, number>();
+const lastPoke = tenantMap<JobSourceDb, number>();
 const senderOf = (env: JobsQueueEnv): Sender | null => {
   const q = env?.JOBS_QUEUE as Sender | undefined;
   return q && typeof q.send === 'function' ? q : null;

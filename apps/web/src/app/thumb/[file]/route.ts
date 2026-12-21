@@ -42,6 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
 
   const width = thumbWidth(new URL(request.url).searchParams.get('w'));
   const cache = edgeCache();
+  // tenant-safe cache: keys are public URLs, so the host tells brands apart
   const cacheKey = new Request(new URL(`/thumb/${videoId}.jpg${width ? `?w=${width}` : ''}`, request.url).toString());
   const cached = await cache?.match(cacheKey).catch(() => undefined);
   if (cached) return cached;

@@ -11,11 +11,11 @@
  * once on every isolate. A new deletion reaches the isolate that recorded it at
  * once, and others within NOT_PENDING_CACHE_MS.
  */
-import { purgeAfterOf, type SearchDb } from '@al-ummah/shared-types';
+import { purgeAfterOf, type SearchDb, tenantMap } from '@al-ummah/shared-types';
 
 export const NOT_PENDING_CACHE_MS = 15_000;
 const MAX_ENTRIES = 5000;
-const notPending = new Map<string, number>();
+const notPending = tenantMap<string, number>();
 
 export interface PendingUserDeletion {
 	deletedAt: string;

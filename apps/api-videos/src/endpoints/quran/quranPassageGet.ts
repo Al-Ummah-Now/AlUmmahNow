@@ -3,7 +3,7 @@
  * text of a Quran range from our Quran Foundation copy, with its attribution and quran.com link.
  * Used by Studio's caption editor and the Quran passage card. Public and cacheable.
  */
-import { featureGate } from '@al-ummah/shared-types';
+import { featureGate, perTenant } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import { QURAN_ATTRIBUTION, QURAN_CREDIT, QURAN_FOUNDATION_URL, formatQuranRange, parseQuranRange, quranAyahLabel, quranComUrl, type QuranRange } from '@al-ummah/shared-types';
 import { PublicRoute } from '../../base';
@@ -17,10 +17,10 @@ import { logger } from '../../lib/logger';
  * server error: the Quran text is hidden (GET /api/me/features `quranText`), this answers 404
  * feature_off, and one warning per isolate says so.
  */
-let warnedUnavailable = false;
+const warnedUnavailable = perTenant(() => false);
 function textUnavailable(c: AppContext) {
-	if (!warnedUnavailable) {
-		warnedUnavailable = true;
+	if (!warnedUnavailable.value) {
+		warnedUnavailable.value = true;
 		logger.warn('[Quran] No fresh Quran Foundation copy: the passage API answers feature_off until a sync succeeds');
 	}
 	return featureOff(c);
@@ -28,7 +28,7 @@ function textUnavailable(c: AppContext) {
 
 /** Test hook */
 export function resetQuranUnavailableWarning(): void {
-	warnedUnavailable = false;
+	warnedUnavailable.value = false;
 }
 
 const SHORT_RANGE = /^(\d{1,3}):(\d{1,3})(?:-(\d{1,3}))?$/;

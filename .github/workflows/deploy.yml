@@ -60,6 +60,13 @@ jobs:
         timeout-minutes: 3
 
       # The check and its tests read TypeScript's parser: here after the install, not in the release checks (no install)
+      - name: Tenants stay apart (every binding classified, the plain env only in entry files, brands.json current)
+        run: |
+          pnpm test:tenancy-check
+          pnpm check:tenancy
+          node --experimental-strip-types packages/tenancy/scripts/generate-brands.ts --check
+        timeout-minutes: 2
+
       - name: A brand's name and domains come from its tenant
         run: |
           pnpm test:brand-names
@@ -137,11 +144,6 @@ jobs:
 
       - name: API errors go through apiError (the error envelope's catalogue)
         run: pnpm check:error-bodies
-
-      - name: Tenants stay apart (every binding classified, the plain env only in entry files, brands.json current)
-        run: |
-          pnpm check:tenancy
-          node --experimental-strip-types packages/tenancy/scripts/generate-brands.ts --check
 
       - name: Wrangler config check
         run: pnpm check:config

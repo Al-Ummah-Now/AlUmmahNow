@@ -10,7 +10,7 @@
  *   - Play recognises the app (installed from Play, our signing key),
  *   - the device meets device integrity.
  */
-import { PLAY_INTEGRITY_SCOPE, mintGoogleAccessToken } from '@al-ummah/shared-types';
+import { PLAY_INTEGRITY_SCOPE, mintGoogleAccessToken, perTenant } from '@al-ummah/shared-types';
 import { hex, sha256 } from './encoding';
 
 export type AndroidFailure =
@@ -32,11 +32,11 @@ interface ServiceAccount {
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-let accessToken: { email: string; token: string; expiresAt: number } | null = null;
+const accessToken = perTenant<{ email: string; token: string; expiresAt: number } | null>(() => null);
 
 /** Forget the cached Google access token (tests). */
 export function resetPlayIntegrityToken(): void {
-  accessToken = null;
+  accessToken.value = null;
 }
 
 export function parseServiceAccount(json: string | undefined): ServiceAccount | null {
@@ -52,10 +52,10 @@ export function parseServiceAccount(json: string | undefined): ServiceAccount | 
 
 /** A Google access token for the account, minted once and kept until a minute before it expires. */
 async function googleAccessToken(account: ServiceAccount, fetcher: Fetch, now: number): Promise<string | null> {
-  if (accessToken && accessToken.email === account.client_email && accessToken.expiresAt - 60_000 > now) return accessToken.token;
+  if (accessToken.value && accessToken.value.email === account.client_email && accessToken.value.expiresAt - 60_000 > now) return accessToken.value.token;
   const minted = await mintGoogleAccessToken(account, PLAY_INTEGRITY_SCOPE, fetcher as typeof fetch, now);
   if (!minted.ok) return null;
-  accessToken = { email: account.client_email, token: minted.token, expiresAt: minted.expiresAt };
+  accessToken.value = { email: account.client_email, token: minted.token, expiresAt: minted.expiresAt };
   return minted.token;
 }
 

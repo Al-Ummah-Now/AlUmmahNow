@@ -7,5 +7,5 @@ export { currentTenantId, runWithTenant } from './context.ts';
 export { INTERNAL_HOSTS, savedSettingsFromAdminApi, savedSettingsFromSearchDb, withTenancy, type TenancyOptions } from './entry.ts';
 export { otherTenantEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf } from './env.ts';
 export { tenantKey, tenantOfKey, tenantPrefix } from './keys.ts';
-export { tenantObjectEnv } from './objects.ts';
+export { objectRunsForTenant, tenantObjectEnv } from './objects.ts';
 export { installTenantProcessEnv } from './process-env.ts';

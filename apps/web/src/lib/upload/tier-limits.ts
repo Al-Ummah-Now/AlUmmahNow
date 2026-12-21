@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The upload limits of the signed-in account's tier (#1429; admin Tiers page): the largest file,
  * the longest video and the files one batch may start. Read from /api/me/creator; the server checks
