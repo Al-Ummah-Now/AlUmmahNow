@@ -83,14 +83,16 @@ describe('on-device transcript → caption draft', () => {
 		}
 	});
 
-	it('limits: segment count, segment length, total length, 24 hours', () => {
+	it('limits: only a segment\'s own length; any count, total length and time (owner 2026-12-20)', () => {
 		const L = ON_DEVICE_TRANSCRIPT_LIMITS;
-		const many = Array.from({ length: L.maxSegments + 1 }, (_, i) => ({ startMs: i, endMs: i + 1, text: 'a' }));
-		assert.deepEqual(validateOnDeviceTranscript(many), { ok: false, error: 'too_many_segments' });
 		assert.equal((validateOnDeviceTranscript([{ startMs: 0, endMs: 1, text: 'x'.repeat(L.maxSegmentChars + 1) }]) as any).error, 'invalid_segment');
-		assert.equal((validateOnDeviceTranscript([{ startMs: 0, endMs: L.maxEndMs + 1, text: 'a' }]) as any).error, 'invalid_segment');
-		const long = Array.from({ length: 1001 }, (_, i) => ({ startMs: i * 10, endMs: i * 10 + 5, text: 'x'.repeat(L.maxSegmentChars) }));
-		assert.deepEqual(validateOnDeviceTranscript(long), { ok: false, error: 'too_long' });
+		// 30 hours of speech: 27,000 segments, 2.7 million characters, past 24 hours
+		const long = Array.from({ length: 27_000 }, (_, i) => ({ startMs: i * 4000, endMs: i * 4000 + 3900, text: 'x'.repeat(100) }));
+		const ok = validateOnDeviceTranscript(long) as any;
+		assert.equal(ok.ok, true);
+		assert.equal(ok.segments.length, 27_000);
+		assert.equal(ok.segments.at(-1).endMs, 26_999 * 4000 + 3900);
+		assert.equal((validateOnDeviceTranscript([{ startMs: 0, endMs: Number.MAX_SAFE_INTEGER + 2, text: 'a' }]) as any).error, 'invalid_segment');
 	});
 
 	it('a span matched on the device is a reference with no words (QF terms)', () => {

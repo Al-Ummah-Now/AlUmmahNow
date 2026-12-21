@@ -852,11 +852,13 @@ export async function applyJobEvent(
 	let retired: RetiredR2Rendition | undefined;
 	let transition: 'ready' | 'failed' | null = null;
 	let droppedGuid: string | undefined;
+	let touchJob = false;
 	const saved = await repo(env).updateObject(ev.videoId, (video) => {
 		why = undefined;
 		transition = null;
 		retired = undefined;
 		droppedGuid = undefined;
+		touchJob = false;
 		const r2 = video.r2;
 		if (!r2 || r2.jobId !== ev.jobId) {
 			why = 'stale job';
@@ -881,6 +883,10 @@ export async function applyJobEvent(
 		} else if (ev.type === 'progress') {
 			r2.status = 'transcoding';
 			r2.progress = ev.progress;
+			// Word from the job (the sweep's stuck check); media_jobs is touched with it now and then (below)
+			const at = Number.isFinite(Date.parse(ev.at)) ? ev.at : new Date().toISOString();
+			touchJob = progressTouchDue(r2.progressAt, at);
+			r2.progressAt = at;
 			if (rungs) r2.rungs = rungs;
 		} else if (ev.type === 'ready') {
 			if (!ev.result) {
@@ -893,6 +899,7 @@ export async function applyJobEvent(
 			r2.rungs = ev.result.rungs.map((r) => ({ name: r.name, state: 'done' as const }));
 			delete r2.error;
 			delete r2.progress;
+			delete r2.progressAt;
 			if (video.studioMedia?.pending?.jobId === ev.jobId) {
 				video.studioMedia = {
 					active: video.studioMedia.pending.choice,
@@ -981,7 +988,7 @@ export async function applyJobEvent(
 	}
 	// Live admin view (admin:media, docs/admin/LIVE_OPS.md): this job, then the transcoder figures
 	pushMediaLive(env, ctx, saved);
-	if (ev.type !== 'progress') await recordJob(env, saved);
+	if (ev.type !== 'progress' || touchJob) await recordJob(env, saved);
 	if (ev.type === 'failed') await recordSourceFacts(env, ev);
 
 	if (ev.type === 'ready') {
@@ -1665,6 +1672,21 @@ export async function handleMediaRenditionBatch(
 const STUCK_QUEUED_MS = 60 * 60 * 1000;
 const STUCK_TRANSCODING_MS = 6 * 60 * 60 * 1000;
 /**
+ * A progress event rewrites media_jobs (its updated_at, which the sweep's query reads) at most this often:
+ * well inside STUCK_TRANSCODING_MS, so a long attempt that keeps reporting is never a sweep candidate.
+ */
+export const PROGRESS_TOUCH_MS = 60 * 60 * 1000;
+export function progressTouchDue(previous: string | undefined, at: string): boolean {
+	const before = previous ? Date.parse(previous) : Number.NaN;
+	return !Number.isFinite(before) || Date.parse(at) - before >= PROGRESS_TOUCH_MS;
+}
+/** The last word from a transcoding job: its latest progress, else when it started (else was queued). */
+export function lastWordAt(r2: Pick<VideoR2State, 'startedAt' | 'queuedAt' | 'progressAt'>): number {
+	const started = Date.parse(r2.startedAt ?? r2.queuedAt);
+	const progress = r2.progressAt ? Date.parse(r2.progressAt) : Number.NaN;
+	return Number.isFinite(progress) && !(progress < started) ? progress : started;
+}
+/**
  * Re-queues of one stuck job before it is failed instead (stalled). Each needs the job to sit an hour queued or six
  * hours transcoding without word, so a job that keeps dying (a container that crashes, a lost message) fails after
  * about 3 hours queued or 18 transcoding, shows Failed everywhere with Retry, instead of Queued forever.
@@ -1679,7 +1701,7 @@ export function sweepVerdict(video: MediaVideo, now: number, slotsFull = false):
 	const r2 = video.r2;
 	if (!r2 || video.isDeleted) return null;
 	const stuck = (r2.status === 'queued' && !slotsFull && now - Date.parse(r2.queuedAt) > STUCK_QUEUED_MS)
-		|| (r2.status === 'transcoding' && now - Date.parse(r2.startedAt ?? r2.queuedAt) > STUCK_TRANSCODING_MS);
+		|| (r2.status === 'transcoding' && now - lastWordAt(r2) > STUCK_TRANSCODING_MS);
 	if (stuck) return (r2.sweeps ?? 0) >= MAX_SWEEP_REQUEUES ? 'fail' : 'requeue';
 	if (accessDrift(video)) return 'move';
 	return null;
@@ -1692,8 +1714,8 @@ export function sweepVerdict(video: MediaVideo, now: number, slotsFull = false):
  */
 export function stuckJobNotice(video: Pick<MediaVideo, 'id' | 'r2'>, now: number) {
 	const r2 = video.r2!;
-	const since = r2.status === 'transcoding' ? (r2.startedAt ?? r2.queuedAt) : r2.queuedAt;
-	const minutes = Math.max(0, Math.round((now - Date.parse(since)) / 60_000));
+	const since = r2.status === 'transcoding' ? lastWordAt(r2) : Date.parse(r2.queuedAt);
+	const minutes = Math.max(0, Math.round((now - since) / 60_000));
 	return {
 		key: needsActionKey(video.id),
 		source: 'processing' as const,
@@ -1737,7 +1759,7 @@ export async function sweepMedia(env: MediaEnv, jobs: SweepCandidate[], now = Da
 			// Queued again MAX_SWEEP_REQUEUES times and stuck again: failed, the way a job that gave up fails (the
 			// video too when this was its only copy; the Errors page item has Transcode again)
 			const r2 = video.r2!;
-			const minutes = Math.max(0, Math.round((now - Date.parse(r2.status === 'transcoding' ? (r2.startedAt ?? r2.queuedAt) : r2.queuedAt)) / 60_000));
+			const minutes = Math.max(0, Math.round((now - (r2.status === 'transcoding' ? lastWordAt(r2) : Date.parse(r2.queuedAt))) / 60_000));
 			const error = `stalled: no word from the transcoder for ${minutes} min while ${r2.status}, after ${r2.sweeps ?? 0} automatic re-queues`;
 			const at = new Date(now).toISOString();
 			const applied = await applyJobEvent(env as MediaEnv & ErrorReporterEnv, ctx, {
