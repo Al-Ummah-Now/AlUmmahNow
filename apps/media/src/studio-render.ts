@@ -73,7 +73,7 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 		if (!slot.granted) return repeat(msg, env);
 		const stub = stubFor(instance);
 		const result = await stub.renderStudioExport(msg.body);
-		if (result === 'running') return repeat(msg, env);
+		if (result === 'running' || result === 'capacity_full') return repeat(msg, env);
 		if (result === 'failed') {
 			await failStudioRender(msg, env, instance, failureKey, 'Render restart limit reached', ctx);
 		} else {

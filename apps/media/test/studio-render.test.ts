@@ -88,3 +88,29 @@ test('a current poll heartbeats before waiting for a slot or running and stops t
 	await handleStudioRender(msg, env);
 	assert.deepEqual(events, ['stop current', 'release', 'ack']);
 });
+
+test('capacity_full from renderStudioExport postpones via TRANSCODE_QUEUE without burning retries or failing', async () => {
+	const body: StudioRenderJob = { kind: 'studio_export', videoId: 'video', exportId: crypto.randomUUID(), runId: crypto.randomUUID() };
+	const events: string[] = [];
+	const msg = {
+		body,
+		attempts: 4,
+		ack() { events.push('ack'); },
+		retry() { assert.fail('capacity_full should requeue via TRANSCODE_QUEUE, not msg.retry'); },
+	} as unknown as Message<StudioRenderJob>;
+	const env = {
+		MEDIA_PRIVATE: {
+			async head() { return null; },
+			async get() { return { etag: 'claim', async json() { return { runId: body.runId }; } }; },
+			async put(key: string) { events.push(`put:${key.includes('failed') ? 'failed' : 'heartbeat'}`); },
+		},
+		TRANSCODE_QUEUE: { async send() { events.push('requeue'); } },
+		TRANSCODE_SLOTS: { idFromName: (name: string) => name, get: () => ({ async acquire() { return { granted: true }; }, async release() { events.push('release'); } }) },
+		TRANSCODER: {
+			idFromName: (name: string) => name,
+			get: () => ({ async renderStudioExport() { events.push('render'); return 'capacity_full'; } }),
+		},
+	} as unknown as Env;
+	await handleStudioRender(msg, env);
+	assert.deepEqual(events, ['put:heartbeat', 'render', 'requeue', 'ack']);
+});

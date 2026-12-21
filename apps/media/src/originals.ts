@@ -53,8 +53,25 @@ export function parseRange(header: string | null, size: number): { start: number
 	return start <= end && start < size ? { start, end } : null;
 }
 
-export function logOriginalFailure(rangeRead: boolean, signal: AbortSignal | undefined, stage: 'manifest' | 'part' | 'stream') {
-	const clientAborted = signal?.aborted === true;
+/** True when an error during streaming indicates the HTTP client disconnected (e.g. FFmpeg Range seek). */
+export function isClientDisconnectError(error: unknown, depth = 0): boolean {
+	if (!error || depth > 3) return false;
+	if (typeof error === 'object' && 'name' in error && (error as { name?: unknown }).name === 'AbortError') return true;
+	const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+	if (/network connection lost/i.test(message)) return true;
+	if (typeof error === 'object' && 'cause' in error && (error as { cause?: unknown }).cause) {
+		return isClientDisconnectError((error as { cause?: unknown }).cause, depth + 1);
+	}
+	return false;
+}
+
+export function logOriginalFailure(
+	rangeRead: boolean,
+	signal: AbortSignal | undefined,
+	stage: 'manifest' | 'part' | 'stream',
+	error?: unknown,
+) {
+	const clientAborted = signal?.aborted === true || (stage === 'stream' && isClientDisconnectError(error));
 	log[stage === 'stream' && clientAborted ? 'warn' : 'error']('[Transcoder] Kept original read failed', { rangeRead, clientAborted, stage });
 }
 
@@ -96,7 +113,7 @@ export async function serveOriginal(env: Pick<Env, 'MEDIA_ORIGINALS'>, videoId: 
 			signal?.removeEventListener('abort', onAbort);
 			if (stage !== 'stream' || !failureLogged) {
 				failureLogged = true;
-				logOriginalFailure(rangeHeader !== null, signal, stage);
+				logOriginalFailure(rangeHeader !== null, signal, stage, error);
 			}
 			await writable.abort(error).catch(() => undefined);
 		}
