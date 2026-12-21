@@ -773,7 +773,12 @@ export default function CustomVideoPlayer({
         // Shorts: a portrait video gets a portrait frame. Safari's native HLS can report no
         // dimensions at loadedmetadata and fills them in later with the media resize event.
         const extendedForAspect = player as ExtendedPlayer;
-        const updateAspect = () => setPortrait(extendedForAspect.videoHeight() > extendedForAspect.videoWidth());
+        // Until the size is known the frame keeps the shape it started with.
+        const updateAspect = () => {
+          const width = extendedForAspect.videoWidth();
+          const height = extendedForAspect.videoHeight();
+          if (width > 0 && height > 0) setPortrait(height > width);
+        };
         player.on('loadedmetadata', updateAspect);
         player.on('resize', updateAspect);
         if (extendedForAspect.readyState() >= 1) updateAspect();
