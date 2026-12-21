@@ -757,6 +757,31 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
   });
 
   describe('The frame before the video size is known', () => {
+    it('has its portrait height before the first paint', () => {
+      const originalObserver = global.ResizeObserver;
+      global.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 360, height: 0 } as DOMRect);
+      let atCommit: string | undefined;
+      // A parent's layout effect runs after its children's and before the browser paints
+      function Page() {
+        React.useLayoutEffect(() => {
+          atCommit = document.querySelector<HTMLElement>('.custom-video-player')?.style.height;
+        }, []);
+        return <CustomVideoPlayer {...defaultProps} initialPortrait />;
+      }
+      try {
+        render(<Page />);
+        expect(atCommit).toBe('640px');
+      } finally {
+        rect.mockRestore();
+        global.ResizeObserver = originalObserver;
+      }
+    });
+
     it('keeps a vertical video portrait while the browser reports 0x0, and follows the real size after', async () => {
       const listeners = new Map<string, Array<() => void>>();
       const el = document.createElement('div');

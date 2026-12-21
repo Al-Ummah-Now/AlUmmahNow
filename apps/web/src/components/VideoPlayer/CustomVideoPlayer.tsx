@@ -1181,9 +1181,10 @@ export default function CustomVideoPlayer({
   /**
    * Whole-pixel frame (docs/specs/VIDEO-PLAYER.md section 3): a 16:9 box often has a fractional
    * height, which antialiases the bottom edge differently from the top. The frame's height is
-   * set from its width and rounded.
+   * set from its width and rounded. A layout effect: after the paint, a Short would show one frame
+   * in a 16:9 box and push the page under it down.
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame || typeof ResizeObserver === 'undefined') return undefined;
     const fit = () => {
