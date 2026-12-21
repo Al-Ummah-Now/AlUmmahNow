@@ -1,3 +1,4 @@
+import { can, channelRoleOf } from "@al-ummah/shared-types";
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { Channel, ResponseError } from "../../lib/types";
@@ -100,11 +101,11 @@ export class SubscriptionCreate extends AuthenticatedRoute {
 				return c.json({ success: false, error: "Cannot subscribe to your own channel" }, 400);
 			}
 
-			// With a channel active, a member subscribes as that channel (one of their own, never
-			// someone else's); without one, as themselves, like an account-level subscription
+			// With a channel active, a member subscribes as that channel (one they own or hold
+			// channel.speak on, matching channelIdMiddleware); without one, as themselves.
 			if (channelId) {
 				const subscriberChannel = await repository.getObject(channelId);
-				if (!subscriberChannel || subscriberChannel.userId !== userId) {
+				if (!subscriberChannel || !can(channelRoleOf(subscriberChannel as never, userId), 'channel.speak')) {
 					return c.json({ success: false, error: "You can only subscribe as one of your own channels" }, 403);
 				}
 			}
