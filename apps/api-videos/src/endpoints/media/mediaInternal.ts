@@ -12,6 +12,8 @@
  *   GET  /internal/media/mp4-missing       the latest "Make missing MP4s" run with its outcomes (lib/media/mp4-missing.ts), or null
  *   POST /internal/media/mp4-missing       { actorId } → starts one; started: false while one runs (safe to press twice)
  *   GET  /internal/media/jobs?status=&ids=&limit=&offset=  recent jobs (media_jobs), or the jobs of these videos
+ *   GET  /internal/media/playback/failures?who=&limit=&offset=  videos with playback failures; POST with { hide }
+ *                                          leaves out videos the reader may not see, before paging and from the counts
  *   GET  /internal/media/summary?days=     time to playable and cost inputs per source, plus `live`
  *                                          (transcoding now, waiting, max concurrent, oldest wait);
  *                                          ?only=live returns just `live` (the Delivery page polls it)
@@ -43,7 +45,7 @@ import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
 import { readHealth, runHealthCheck } from '../../lib/media/health';
-import { listPlaybackFailures, listPlaybackFailureVideos, PLAYBACK_FAILURE_VIDEOS_MAX, PLAYBACK_FAILURE_WHO, type PlaybackFailureWho } from '../../lib/media/playback-failures';
+import { listPlaybackFailures, listPlaybackFailureVideos, PLAYBACK_FAILURE_VIDEOS_MAX, PLAYBACK_FAILURE_WHO } from '../../lib/media/playback-failures';
 import { MediaSettingsError, readMediaSettings, saveMediaSettings } from '../../lib/media/settings';
 import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
@@ -182,6 +184,18 @@ const LegacyDelivery = Actor.extend({
 	mode: z.enum(['bunny', 'r2', 'split']).optional(), r2Percent: z.number().min(0).max(100).optional(),
 	assign: z.enum(['video', 'view']).optional(), transcode: z.boolean().optional(),
 });
+
+/** A page of the playback failures list; limit and offset as numbers (a body) or digits (a query) */
+const PageNumber = (max: number) => z.number().int().or(IntegerQuery).pipe(z.number().int().min(0).max(max));
+const PlaybackFailurePage = z.object({
+	who: z.enum(PLAYBACK_FAILURE_WHO).optional(),
+	limit: PageNumber(PLAYBACK_FAILURE_VIDEOS_MAX).pipe(z.number().min(1)).optional(),
+	offset: PageNumber(1_000_000).optional(),
+});
+type PlaybackFailurePage = z.infer<typeof PlaybackFailurePage>;
+
+/** Most videos one playback failures list may leave out (POST) */
+export const PLAYBACK_FAILURE_HIDE_MAX = 10_000;
 
 export function createMediaInternalRouter() {
 	const app = new Hono<{ Bindings: Env }>();
@@ -345,18 +359,23 @@ export function createMediaInternalRouter() {
 		return c.json({ success: true, result: await readTroubleshootJobs(c.env as TroubleshootEnv, Date.now(), parsed.data.video) });
 	});
 
-	// Videos with playback failures in the last 30 days, real viewers first (?who=all|viewer|bot-only)
+	// Videos with playback failures in the last 30 days, real viewers first (?who=all|viewer|bot-only&limit=&offset=).
+	// POST { who?, limit?, offset?, hide } for a reader who may not see some videos: they are left out before
+	// the page is cut and from the counts (a body: the list has no length limit a URL would have).
+	const failureVideos = (c: { env: unknown; json: (b: unknown) => Response }, q: PlaybackFailurePage, hide: readonly string[] = []) =>
+		listPlaybackFailureVideos(c.env as never, q.who ?? 'all', Date.now(), q.limit, q.offset, hide).then((result) => c.json({ success: true, result }));
 	app.get('/playback/failures', async (c) => {
-		const who = (c.req.query('who') ?? 'all') as PlaybackFailureWho;
-		if (!PLAYBACK_FAILURE_WHO.includes(who)) return apiError(c, 400, 'invalid_request', { error: 'who must be all, viewer or bot-only' });
-		const page = z
-			.object({
-				limit: IntegerQuery.pipe(z.number().int().min(1).max(PLAYBACK_FAILURE_VIDEOS_MAX)).optional(),
-				offset: IntegerQuery.pipe(z.number().int().min(0).max(1_000_000)).optional(),
-			})
-			.safeParse({ limit: c.req.query('limit'), offset: c.req.query('offset') });
-		if (!page.success) return apiError(c, 400, 'invalid_request', { error: `limit must be 1-${PLAYBACK_FAILURE_VIDEOS_MAX} and offset 0 or more` });
-		return c.json({ success: true, result: await listPlaybackFailureVideos(c.env as never, who, Date.now(), page.data.limit, page.data.offset) });
+		const parsed = PlaybackFailurePage.safeParse(c.req.query());
+		if (!parsed.success) return apiError(c, 400, 'invalid_request', { error: `who must be all, viewer or bot-only; limit 1-${PLAYBACK_FAILURE_VIDEOS_MAX}; offset 0 or more` });
+		return failureVideos(c, parsed.data);
+	});
+	app.post('/playback/failures', async (c) => {
+		const body: unknown = await c.req.json().catch(() => null);
+		const hide = (body as { hide?: unknown } | null)?.hide;
+		if (Array.isArray(hide) && hide.length > PLAYBACK_FAILURE_HIDE_MAX) return apiError(c, 413, 'too_many', { error: 'Too many video ids' });
+		const parsed = PlaybackFailurePage.extend({ hide: z.array(z.string().regex(/^[A-Za-z0-9-]{8,64}$/)) }).safeParse(body);
+		if (!parsed.success) return apiError(c, 400, 'invalid_request', { error: 'Invalid filters or video ids' });
+		return failureVideos(c, parsed.data, parsed.data.hide);
 	});
 
 	// Playback failures of one video with who saw them, newest first (lib/media/playback-failures.ts)

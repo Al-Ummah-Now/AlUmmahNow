@@ -103,21 +103,30 @@ describe('/api/media', () => {
     assert.equal(calls[1].path, '/internal/media/playback/failures?who=viewer&limit=25&offset=50');
   });
 
-  it('playback failures: a video under a takedown is listed, counted and opened for super admins only', async () => {
+  it('playback failures: a video under a takedown is left out before the page is cut and from the counts, except for super admins', async () => {
     const taken = 'aaaaaaaa-1111-2222-3333-444444444444';
     const items = [
       { videoId: ID, title: 'Lesson', split: { viewer: { total: 1 } }, lastAt: 'x' },
       { videoId: taken, title: 'Held', split: { viewer: { total: 0 } }, lastAt: 'x' },
     ];
-    for (const [roles, ids, counts, detail] of [
-      [['admin'], [ID], { videos: 1, viewerAny: 1, botOnly: 0 }, 404],
-      [['super_admin'], [ID, taken], { videos: 2, viewerAny: 1, botOnly: 1 }, 200],
+    // api-videos answers as it would: without the hidden videos, counted without them
+    const answer = (_path: string, method: string, body: any) => {
+      const hide = new Set<string>(method === 'POST' ? body.hide : []);
+      const shown = items.filter((i) => !hide.has(i.videoId));
+      return ok({ items: shown, counts: { videos: shown.length, viewerAny: shown.filter((i) => i.split.viewer.total > 0).length, botOnly: shown.filter((i) => i.split.viewer.total === 0).length }, at: 'x' });
+    };
+    for (const [roles, ids, counts, detail, call] of [
+      [['admin'], [ID], { videos: 1, viewerAny: 1, botOnly: 0 }, 404, { method: 'POST', body: { who: 'viewer', limit: '10', offset: '20', hide: [taken] } }],
+      [['super_admin'], [ID, taken], { videos: 2, viewerAny: 1, botOnly: 1 }, 200, { method: 'GET', body: null }],
     ] as const) {
-      const s = setup([...roles], () => ok({ items, counts: { videos: 2, viewerAny: 1, botOnly: 1 }, split: {}, at: 'x' }));
+      const s = setup([...roles], answer);
       await s.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', ?)").bind(taken).run();
-      const list = (await (await s.req('/api/media/playback-failures')).json()) as any;
+      const list = (await (await s.req('/api/media/playback-failures?who=viewer&limit=10&offset=20')).json()) as any;
       assert.deepEqual(list.result.items.map((i: { videoId: string }) => i.videoId), ids, roles[0]);
       assert.deepEqual(list.result.counts, counts, `${roles[0]} counts`);
+      assert.equal(s.calls[0].method, call.method, `${roles[0]} method`);
+      assert.deepEqual(s.calls[0].body, call.body, `${roles[0]} body`);
+      if (call.method === 'GET') assert.equal(s.calls[0].path, '/internal/media/playback/failures?who=viewer&limit=10&offset=20');
       assert.equal((await s.req(`/api/media/playback-failures/${taken}`)).status, detail, `${roles[0]} detail`);
     }
   });

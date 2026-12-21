@@ -5,6 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SqliteD1 } from './search-sqlite-d1';
+import { createMediaInternalRouter, PLAYBACK_FAILURE_HIDE_MAX } from '../src/endpoints/media/mediaInternal';
 import { handlePlaybackFailureMessage, listPlaybackFailures, listPlaybackFailureVideos, playbackReporter, recordPlaybackFailure, splitMessage, PLAYBACK_FAILURES_PER_VIDEO, PLAYBACK_FAILURES_RETENTION_MS, type PlaybackFailureMessage } from '../src/lib/media/playback-failures';
 
 const VIDEO = '00000000-0000-4000-8000-000000000001';
@@ -153,8 +154,33 @@ describe('handlePlaybackFailureMessage', () => {
 		assert.deepEqual(second.items.map((i) => i.videoId), [BOT_ONLY]);
 		assert.deepEqual(second.counts, { videos: 2, viewerAny: 1, botOnly: 1 });
 		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'all', NOW + 5000, 1, 2)).items, []);
+		// A video the reader may not see is left out before the page is cut, and from the counts
+		const hidden = await listPlaybackFailureVideos(ctx.env, 'all', NOW + 5000, 1, 0, [VIDEO]);
+		assert.deepEqual(hidden.items.map((i) => i.videoId), [BOT_ONLY]);
+		assert.deepEqual(hidden.counts, { videos: 1, viewerAny: 0, botOnly: 1 });
 		// 30 days on, nothing is listed
 		assert.equal((await listPlaybackFailureVideos(ctx.env, 'all', NOW + PLAYBACK_FAILURES_RETENTION_MS + 86_400_000)).items.length, 0);
+	});
+
+	it('the list route: GET pages, POST leaves out the videos the reader may not see; bad filters and too many ids are refused', async () => {
+		const BOT_ONLY = '00000000-0000-4000-8000-000000000003';
+		const now = Date.now();
+		await report('viewer', 403, now, undefined, VIDEO);
+		await report('bot', 403, now + 1, undefined, BOT_ONLY);
+		const app = createMediaInternalRouter();
+		const read = async (res: Response) => ((await res.json()) as { result: { items: { videoId: string }[]; counts: unknown } }).result;
+		const page2 = await read(await app.request('/playback/failures?limit=1&offset=1', {}, ctx.env));
+		assert.deepEqual(page2.items.map((i) => i.videoId), [BOT_ONLY]);
+		const post = (body: unknown) => app.request('/playback/failures', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }, ctx.env);
+		const shown = await read(await post({ who: 'all', limit: 1, offset: 0, hide: [VIDEO] }));
+		assert.deepEqual(shown.items.map((i) => i.videoId), [BOT_ONLY]);
+		assert.deepEqual(shown.counts, { videos: 1, viewerAny: 0, botOnly: 1 });
+		// Digits as admin-api forwards them from its query
+		assert.deepEqual((await read(await post({ who: 'viewer', limit: '10', offset: '0', hide: [BOT_ONLY] }))).items.map((i) => i.videoId), [VIDEO]);
+		assert.equal((await app.request('/playback/failures?limit=101', {}, ctx.env)).status, 400);
+		assert.equal((await app.request('/playback/failures?who=everyone', {}, ctx.env)).status, 400);
+		assert.equal((await post({ hide: ['not a video id!'] })).status, 400);
+		assert.equal((await post({ hide: Array.from({ length: PLAYBACK_FAILURE_HIDE_MAX + 1 }, (_, i) => `video-${String(i).padStart(6, '0')}`) })).status, 413);
 	});
 
 	it('a storage failure is retried by the queue (then the DLQ flags the admin)', async () => {
