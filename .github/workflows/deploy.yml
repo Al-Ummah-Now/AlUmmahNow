@@ -269,7 +269,7 @@ jobs:
   validate-api:
     needs: build-shared-packages
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -302,8 +302,9 @@ jobs:
 
       - name: API unit tests
         run: pnpm --filter @al-ummah/api-videos test:unit
-        # The suite grows with every feature: ~180 s on 2026-11-23, ~355 s on 2026-11-28, when 6 min killed green runs
-        timeout-minutes: 12
+        # The suite grows with every feature: ~180 s on 2026-11-23, ~355 s on 2026-11-28, when 6 min killed green runs;
+        # ~450-490 s on 2026-12-20, when slow runners took 721 s and 12 min killed green runs
+        timeout-minutes: 20
 
       - name: Validate API deployment
         run: |
