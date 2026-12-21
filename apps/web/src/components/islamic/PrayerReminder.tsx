@@ -33,7 +33,7 @@ export function PrayerReminder() {
   const { next } = usePrayerToday(enabled, city, prefs, now);
   const [shown, setShown] = useState<{ prayer: FivePrayer; at: number } | null>(null);
   const [held, setHeld] = useState(false);
-  const [, setFullscreen] = useState<Element | null>(null);
+  const [fullscreen, setFullscreen] = useState<Element | null>(null);
 
   useEffect(() => {
     if (!enabled || !city || !next || now === null) return;
@@ -61,6 +61,7 @@ export function PrayerReminder() {
   // BodyPortal picks the fullscreen element when it renders: render again when that changes
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement);
+    onChange();
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
@@ -71,6 +72,7 @@ export function PrayerReminder() {
     <BodyPortal>
       <div
         className="toast isl-reminder"
+        data-fullscreen={fullscreen ? '' : undefined}
         dir={dir}
         data-testid="prayer-reminder"
         onMouseEnter={() => setHeld(true)}
