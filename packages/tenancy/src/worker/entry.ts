@@ -57,6 +57,16 @@ function withoutTenantHeader(request: Request): Request {
   return new Request(request, { headers });
 }
 
+/** Content-hashed Next.js chunks never read brand settings; skip /public/brand on cold chunk bursts. */
+function isStaticChunkRequest(name: string, first: unknown): boolean {
+  if (name !== 'fetch' || !(first instanceof Request)) return false;
+  try {
+    return new URL(first.url).pathname.startsWith('/_next/static/');
+  } catch {
+    return false;
+  }
+}
+
 export function withTenancy<T extends object>(handlers: T, options: TenancyOptions = {}): T {
   const all = handlers as { [name: string]: Handler | undefined };
   const out: Record<string, unknown> = {};
@@ -68,7 +78,10 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
     runWithTenant(tenantId, () => {
       const view = tenantEnv(env, tenantId);
       const call = () => all[name]!.call(handlers, first as never, view as never, ctx as never);
-      const reading = options.brandSettings && !options.platform ? reloadSavedSettings(tenantId, () => options.brandSettings!(view as never, tenantId)) : null;
+      const reading =
+        options.brandSettings && !options.platform && !isStaticChunkRequest(name, first)
+          ? reloadSavedSettings(tenantId, () => options.brandSettings!(view as never, tenantId))
+          : null;
       if (!reading) return call();
       if (savedSettingsOf(tenantId) === undefined) return reading.then(call);
       (ctx as { waitUntil?(p: Promise<unknown>): void } | null)?.waitUntil?.(reading);
