@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { originalManifestKey, originalPartKey, partsCover, partsFromKeys, planOriginalRange } from '@al-ummah/shared-types';
-import { parseRange, serveOriginal } from '../src/originals';
+import { isClientDisconnectError, logOriginalFailure, parseRange, serveOriginal } from '../src/originals';
 import { log } from '../src/env';
 import { handleSourceRequest } from '../src/source-handler';
 
@@ -164,6 +164,54 @@ describe('serving a kept original', () => {
 		controller.abort();
 		assert.equal(warn.mock.callCount(), 0);
 		assert.equal(error.mock.callCount(), 0);
+	});
+	for (const [label, disconnectError] of [
+		['Network connection lost.', new Error('Network connection lost.')],
+		['AbortError', new DOMException('The operation was aborted.', 'AbortError')],
+	] as const) {
+		it(`classifies a mid-stream ${label} as clientAborted warn even when signal.aborted is false`, async (t) => {
+			const controller = new AbortController();
+			const warn = t.mock.method(log, 'warn', () => {});
+			const error = t.mock.method(log, 'error', () => {});
+			const store = bucket(objects);
+			const get = store.get;
+			store.get = async (key, opts) => {
+				const part = await get(key, opts);
+				if (part && opts?.range) {
+					part.body = new ReadableStream({
+						start(c) { c.enqueue(new Uint8Array([1])); },
+						pull(c) { c.error(disconnectError); },
+					});
+				}
+				return part;
+			};
+			const response = await serveOriginal({ MEDIA_ORIGINALS: store as never }, VID, 'bytes=0-2', 'up1', controller.signal);
+			await assert.rejects(response!.text());
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(controller.signal.aborted, false);
+			assert.equal(warn.mock.callCount(), 1);
+			assert.equal(error.mock.callCount(), 0);
+			assert.deepEqual(warn.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: true, stage: 'stream' });
+		});
+	}
+	it('still logs Network connection lost during part or manifest reads as error (not clientAborted)', async (t) => {
+		const controller = new AbortController();
+		const warn = t.mock.method(log, 'warn', () => {});
+		const error = t.mock.method(log, 'error', () => {});
+		logOriginalFailure(true, controller.signal, 'part', new Error('Network connection lost.'));
+		logOriginalFailure(true, controller.signal, 'manifest', new Error('Network connection lost.'));
+		assert.equal(warn.mock.callCount(), 0);
+		assert.equal(error.mock.callCount(), 2);
+		assert.deepEqual(error.mock.calls[0]?.arguments[1], { rangeRead: true, clientAborted: false, stage: 'part' });
+		assert.deepEqual(error.mock.calls[1]?.arguments[1], { rangeRead: true, clientAborted: false, stage: 'manifest' });
+	});
+	it('recognizes client disconnect errors including wrapped causes, and rejects storage errors', () => {
+		assert.equal(isClientDisconnectError(new Error('Network connection lost.')), true);
+		assert.equal(isClientDisconnectError(new DOMException('aborted', 'AbortError')), true);
+		assert.equal(isClientDisconnectError(new Error('pipe failed', { cause: new Error('Network connection lost.') })), true);
+		assert.equal(isClientDisconnectError(new Error('get: We encountered an internal error. (10001)')), false);
+		assert.equal(isClientDisconnectError(new Error('R2 body failed')), false);
+		assert.equal(isClientDisconnectError(null), false);
 	});
 	it('streams a range across parts with the right headers', async () => {
 		const res = await serveOriginal({ MEDIA_ORIGINALS: bucket(objects) as never }, VID, 'bytes=4-11');

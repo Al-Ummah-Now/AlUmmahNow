@@ -28,6 +28,7 @@ import { LEASE_MS, slotsOf } from './slot-state';
 import { studioClipSource, studioRenderDecision } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
 import { CAPTION_AUDIO_DELIVERY_MS, captionAudioStep } from './caption-audio';
+import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = new Map<string, string>();
@@ -45,6 +46,10 @@ type FailureParts = Partial<TranscodeFailure>;
 export type Mp4Outcome = { outcome: 'ready' | 'busy' } | { outcome: 'failed'; error: string; fatal: boolean };
 /** A caption audio delivery: as Mp4Outcome, or `more` (time is up; send the job on from `fromChunk`). */
 export type CaptionAudioOutcome = Mp4Outcome | { outcome: 'more'; fromChunk: number; durationSeconds?: number };
+/** What a thumbnail choices job did inside the DO (structured so retryable start failures do not throw uncaught jsrpc errors). */
+export type ThumbnailChoicesOutcome = { outcome: 'ready'; files: string[] } | { outcome: 'busy' } | { outcome: 'failed'; error: string };
+/** Queue entry result of startJob: structured failure avoids uncaught jsrpc errors when container capacity is full. */
+export type StartJobOutcome = 'started' | 'duplicate' | 'superseded' | 'relaunched' | { outcome: 'failed'; error: string };
 
 /** Delete every object under a prefix (a failed attempt's leftovers). */
 export async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<number> {
@@ -288,8 +293,27 @@ export class Transcoder extends Container<Env> {
 		await this.ctx.storage.put('job', job);
 	}
 
+	/** Start the backing container with gentler polling and bounded backoff on transient capacity errors. */
+	private async startContainer(operation: string, opts: Pick<StartContainerRetryOptions, 'maxAttempts'> = {}): Promise<void> {
+		await startContainerWithRetry(
+			(cancellationOptions) => this.startAndWaitForPorts({ cancellationOptions }),
+			{
+				...opts,
+				onRetry: ({ attempt, maxAttempts, delayMs, error }) => {
+					log.warn('[Transcoder] Container capacity busy; retrying start', {
+						operation,
+						attempt,
+						maxAttempts,
+						delayMs,
+						error: errorText(error).slice(0, 200),
+					});
+				},
+			},
+		);
+	}
+
 	/** Queue consumer entry. Idempotent per job id (a lost launch of the same job starts again). */
-	async startJob(msg: TranscodeJobMessage): Promise<'started' | 'duplicate' | 'superseded' | 'relaunched'> {
+	async startJob(msg: TranscodeJobMessage): Promise<StartJobOutcome> {
 		const current = await this.job();
 		const action = onMessage(current, msg, Date.now());
 		if (action === 'duplicate') {
@@ -324,7 +348,7 @@ export class Transcoder extends Container<Env> {
 			await this.ctx.storage.delete('job');
 			await this.destroy().catch(() => undefined);
 			await this.freeSlot(job);
-			throw error;
+			return { outcome: 'failed', error: errorText(error).slice(0, 300) };
 		}
 		return action === 'supersede' ? 'superseded' : action === 'relaunch' ? 'relaunched' : 'started';
 	}
@@ -340,7 +364,7 @@ export class Transcoder extends Container<Env> {
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
 			...(job.prebuilt ? { 'staging.internal': { method: 'staging', params: { prefix: job.prebuilt.prefix, rungs: job.prebuilt.rungs.join(',') } } } : {}),
 		});
-		await this.startAndWaitForPorts();
+		await this.startContainer('transcode');
 		const ready = Date.now();
 		const res = await this.containerFetch('http://container/jobs', {
 			method: 'POST',
@@ -569,7 +593,7 @@ export class Transcoder extends Container<Env> {
 	}
 
 	override onError(error: unknown): unknown {
-		log.error('[Transcoder] Container error', { error: errorText(error) });
+		log[isContainerCapacityError(error) ? 'warn' : 'error']('[Transcoder] Container error', { error: errorText(error) });
 		throw error;
 	}
 
@@ -591,7 +615,7 @@ export class Transcoder extends Container<Env> {
 				'rendition.internal': { method: 'rendition', params: { prefix } },
 				'mp4.internal': { method: 'mp4', params: { prefix, videoId: msg.videoId } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('remux_mp4');
 			const res = await this.containerFetch('http://container/remux', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
@@ -619,12 +643,18 @@ export class Transcoder extends Container<Env> {
 			await this.setOutboundByHosts(rendition ? {
 				'rendition.internal': { method: 'rendition', params: { prefix: mediaPrefix(rendition.access, videoId, rendition.rev) } },
 			} : { 'source.internal': { method: 'source', params: { videoId } } });
-			await this.startAndWaitForPorts();
+			await this.startContainer('duplicate_frames', { maxAttempts: 2 });
 			const answer = await this.containerFetch('http://container/duplicate-frames', {
 				method: 'POST', headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ durationSeconds, rung: rendition?.rung }),
 			});
 			return Response.json(await answer.json(), { status: answer.status });
+		} catch (error) {
+			if (isContainerCapacityError(error)) {
+				log.warn('[Transcoder] Duplicate frames deferred: container capacity full', { videoId, error: errorText(error).slice(0, 200) });
+				return Response.json({ error: 'capacity_full' }, { status: 503, headers: { 'retry-after': '15' } });
+			}
+			throw error;
 		} finally {
 			this.extractingChoices = false;
 			await this.stop().catch(() => undefined);
@@ -633,8 +663,8 @@ export class Transcoder extends Container<Env> {
 
 	private extractingChoices = false;
 
-	async extractThumbnailChoices(job: ThumbnailChoicesJob): Promise<string[] | null> {
-		if (this.extractingChoices) return null;
+	async extractThumbnailChoices(job: ThumbnailChoicesJob): Promise<ThumbnailChoicesOutcome> {
+		if (this.extractingChoices) return { outcome: 'busy' };
 		this.extractingChoices = true;
 		const source = mediaPrefix(job.access, job.videoId, job.rev);
 		const prefix = mediaPrefix('priv', job.videoId, thumbnailChoicesBackfillRev(job.jobId));
@@ -643,16 +673,18 @@ export class Transcoder extends Container<Env> {
 				'rendition.internal': { method: 'rendition', params: { prefix: source } },
 				'choices.internal': { method: 'choices', params: { prefix } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('thumbnail_choices');
 			const res = await this.containerFetch('http://container/thumbnail-choices', {
 				method: 'POST', headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ ...job, prefix }),
 			});
-			if (res.status === 409) return null;
+			if (res.status === 409) return { outcome: 'busy' };
 			const body = await res.json<{ files?: string[]; error?: string }>().catch((): { files?: string[]; error?: string } => ({}));
 			const files = body.files?.filter((file) => THUMBNAIL_CHOICE_FILE.test(file)) ?? [];
 			if (!res.ok || new Set(files).size !== THUMBNAIL_CHOICE_COUNT) throw new Error(body.error || `Thumbnail choices HTTP ${res.status}`);
-			return files;
+			return { outcome: 'ready', files };
+		} catch (error) {
+			return { outcome: 'failed', error: errorText(error).slice(0, 300) };
 		} finally {
 			await this.stop().catch(() => undefined);
 			this.extractingChoices = false;
@@ -674,7 +706,7 @@ export class Transcoder extends Container<Env> {
 				'vod.internal': { method: 'vod', params: { base: source.base } },
 				'review.internal': { method: 'review', params: { prefix: reviewPrefix } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('live_review');
 			const res = await this.containerFetch('http://container/review', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
@@ -714,7 +746,7 @@ export class Transcoder extends Container<Env> {
 				'source.internal': { method: 'source', params: { videoId: msg.videoId } },
 				'review.internal': { method: 'review', params: { prefix: msg.out } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('caption_audio');
 			for (;;) {
 				const res = await this.containerFetch('http://container/audio', {
 					method: 'POST',
@@ -771,7 +803,7 @@ export class Transcoder extends Container<Env> {
 					: { 'source.internal': { method: 'source', params: { videoId: msg.videoId } } }),
 				'review.internal': { method: 'review', params: { prefix: msg.out } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('audio_profile');
 			const res = await this.containerFetch('http://container/audio-profile', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
@@ -807,7 +839,7 @@ export class Transcoder extends Container<Env> {
 		let result: SelfTestResult;
 		let detail = '';
 		try {
-			await this.startAndWaitForPorts();
+			await this.startContainer('selftest', { maxAttempts: 1 });
 			const res = await this.containerFetch('http://container/status');
 			const body = (await res.json().catch(() => null)) as { status?: string } | null;
 			const ok = res.ok && body?.status === 'idle';
@@ -834,7 +866,7 @@ export class Transcoder extends Container<Env> {
 	private studioExportDestroyed = false;
 
 	/** One container per Studio render run. Duplicate queue deliveries try again on their next poll. */
-	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed' | 'capacity_full'> {
 		if (this.studioExportCancelled) return 'ready';
 		const now = Date.now();
 		if (this.studioRenderUntil > now) return 'running';
@@ -863,7 +895,7 @@ export class Transcoder extends Container<Env> {
 		}
 	}
 
-	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed'> {
+	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed' | 'capacity_full'> {
 		if (this.studioExportCancelled) return 'ready';
 		const output = studioExportFileKey(videoId, exportId);
 		if (await this.env.MEDIA_PRIVATE.head(output)) return 'ready';
@@ -871,7 +903,15 @@ export class Transcoder extends Container<Env> {
 		if (!object) return 'failed';
 		const spec = studioExportSpecSchema.parse(await object.json());
 		if (spec.runId !== runId || this.studioExportCancelled) return 'ready';
-		await this.startAndWaitForPorts();
+		try {
+			await this.startContainer('studio_export', { maxAttempts: 2 });
+		} catch (error) {
+			if (isContainerCapacityError(error)) {
+				log.warn('[Studio export] Container capacity full; will retry', { videoId, exportId, error: errorText(error).slice(0, 200) });
+				return 'capacity_full';
+			}
+			throw error;
+		}
 		if (this.studioExportCancelled) return 'ready';
 		const status = await this.containerFetch('http://container/studio-export');
 		if (!status.ok) throw new Error('Could not read the Studio render state');
@@ -934,7 +974,7 @@ export class Transcoder extends Container<Env> {
 				'audioout.internal': { method: 'audioout', params: { key: out } },
 				...(msg.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: msg.reviewPrefix } } } : {}),
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('audio_track');
 			const res = await this.containerFetch('http://container/audio-track', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
@@ -969,7 +1009,7 @@ export class Transcoder extends Container<Env> {
 		let result: Mp4Outcome;
 		try {
 			await this.setOutboundByHosts({ 'source.internal': { method: 'source', params: { videoId: msg.videoId } } });
-			await this.startAndWaitForPorts();
+			await this.startContainer('audio_probe');
 			const res = await this.containerFetch('http://container/audio-probe', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
@@ -1003,7 +1043,7 @@ export class Transcoder extends Container<Env> {
 				'trackin.internal': { method: 'trackin', params: { videoId: msg.videoId, trackIds: msg.tracks.map((t) => t.id).filter((id) => id !== 'orig') } },
 				'pkg.internal': { method: 'pkg', params: { prefix } },
 			});
-			await this.startAndWaitForPorts();
+			await this.startContainer('audio_package');
 			const res = await this.containerFetch('http://container/audio-package', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },

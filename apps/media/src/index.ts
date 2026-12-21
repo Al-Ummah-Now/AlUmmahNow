@@ -98,9 +98,10 @@ async function handleThumbnailChoices(msg: Message<ThumbnailChoicesJob>, env: En
 		const job = await activeThumbnailChoicesJob(env, msg.body);
 		if (job) {
 			const stub = env.TRANSCODER.get(env.TRANSCODER.idFromName(`choices:${job.jobId}`));
-			const files = await stub.extractThumbnailChoices(job);
-			if (!files) throw new Error('Thumbnail choices container is busy');
-			await reportThumbnailChoices(env, { job, files });
+			const result = await stub.extractThumbnailChoices(job);
+			if (result.outcome === 'busy') throw new Error('Thumbnail choices container is busy');
+			if (result.outcome === 'failed') throw new Error(result.error);
+			await reportThumbnailChoices(env, { job, files: result.files });
 		}
 		msg.ack();
 	} catch (error) {
@@ -229,47 +230,53 @@ export async function handleTranscodeStart(msg: Message<TranscodeJobMessage>, en
 	const job = msg.body;
 	// The admin's max concurrent transcodes: no free slot, the job waits its turn (dispatch.ts)
 	if (!(await gateTranscode(msg, env))) return;
+	let startError: string | null = null;
 	try {
-		await env.TRANSCODER.get(env.TRANSCODER.idFromName(job.videoId)).startJob(job);
-		msg.ack();
-		return;
+		const started = await env.TRANSCODER.get(env.TRANSCODER.idFromName(job.videoId)).startJob(job);
+		if (typeof started === 'object' && started.outcome === 'failed') {
+			startError = started.error;
+		} else {
+			msg.ack();
+			return;
+		}
 	} catch (error) {
-		const text = errorText(error).slice(0, 300);
-		const reason = startFailureReason(text);
-		const next = startRetry(msg.attempts);
-		// The admin's troubleshooting panel: delivery n of max, the next try and why (never fails the consumer)
-		try {
-			await env.TRANSCODER.get(env.TRANSCODER.idFromName(job.videoId)).noteStartFailure(job.jobId, text, msg.attempts);
-		} catch (noteError) {
-			log.warn('[MediaQueue] Could not note the failed start', { videoId: job.videoId, error: errorText(noteError) });
-		}
-		if (!next.giveUp) {
-			log.warn('[MediaQueue] Could not start job; retrying', { videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, delaySeconds: next.delaySeconds, reason, error: text });
-			msg.retry({ delaySeconds: next.delaySeconds });
-			return;
-		}
-		log.error('[MediaQueue] Job never started; giving up', { videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, reason, error: text });
-		const at = new Date().toISOString();
-		try {
-			await reportEvent(env, {
-				videoId: job.videoId,
-				jobId: job.jobId,
-				type: 'failed',
-				at,
-				attempt: 0,
-				final: true,
-				error: `${reason}: ${text}`,
-				instanceType: env.TRANSCODER_INSTANCE ?? 'standard-4',
-				failure: { stage: 'start', error: `${reason}: ${text}`, attempt: 0, elapsedMs: 0, at, stopReason: `never started after ${msg.attempts} deliveries` },
-			});
-		} catch (reportError) {
-			// api-videos unreachable: let the queue keep it (DLQ after max_retries); the sweep re-queues it
-			log.warn('[MediaQueue] Could not report the job that never started', { videoId: job.videoId, error: errorText(reportError) });
-			msg.retry({ delaySeconds: 300 });
-			return;
-		}
-		msg.ack();
+		startError = errorText(error).slice(0, 300);
 	}
+	const text = startError.slice(0, 300);
+	const reason = startFailureReason(text);
+	const next = startRetry(msg.attempts);
+	// The admin's troubleshooting panel: delivery n of max, the next try and why (never fails the consumer)
+	try {
+		await env.TRANSCODER.get(env.TRANSCODER.idFromName(job.videoId)).noteStartFailure(job.jobId, text, msg.attempts);
+	} catch (noteError) {
+		log.warn('[MediaQueue] Could not note the failed start', { videoId: job.videoId, error: errorText(noteError) });
+	}
+	if (!next.giveUp) {
+		log.warn('[MediaQueue] Could not start job; retrying', { videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, delaySeconds: next.delaySeconds, reason, error: text });
+		msg.retry({ delaySeconds: next.delaySeconds });
+		return;
+	}
+	log.error('[MediaQueue] Job never started; giving up', { videoId: job.videoId, jobId: job.jobId, attempts: msg.attempts, reason, error: text });
+	const at = new Date().toISOString();
+	try {
+		await reportEvent(env, {
+			videoId: job.videoId,
+			jobId: job.jobId,
+			type: 'failed',
+			at,
+			attempt: 0,
+			final: true,
+			error: `${reason}: ${text}`,
+			instanceType: env.TRANSCODER_INSTANCE ?? 'standard-4',
+			failure: { stage: 'start', error: `${reason}: ${text}`, attempt: 0, elapsedMs: 0, at, stopReason: `never started after ${msg.attempts} deliveries` },
+		});
+	} catch (reportError) {
+		// api-videos unreachable: let the queue keep it (DLQ after max_retries); the sweep re-queues it
+		log.warn('[MediaQueue] Could not report the job that never started', { videoId: job.videoId, error: errorText(reportError) });
+		msg.retry({ delaySeconds: 300 });
+		return;
+	}
+	msg.ack();
 }
 
 /**

@@ -34,7 +34,7 @@ export async function handleSourceRequest(
 		try {
 			return (await serve(env, videoId, range, uploadId, req.signal)) ?? new Response('original_unavailable', { status: 503 });
 		} catch (error) {
-			logOriginalFailure(true, req.signal, 'manifest');
+			logOriginalFailure(true, req.signal, 'manifest', error);
 			return new Response('original_unavailable', { status: isTransientStorageError(error) ? 503 : 500 });
 		}
 	}
