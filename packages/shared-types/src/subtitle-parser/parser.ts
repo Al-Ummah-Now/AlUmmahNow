@@ -9,8 +9,8 @@ const zeroDurationRepaired = new WeakSet<SubtitleCue>();
 
 /** Maximum duration of a single spoken cue (10 minutes, aligned with CAPTION_LIMITS.cueMaxMs). */
 export const MAX_CUE_DURATION_MS = 600_000;
-/** Maximum track timestamp for spacer cues and zero-duration cue repair (24 hours, aligned with CAPTION_LIMITS.maxMs). */
-const MAX_TRACK_TIME_MS = 24 * 60 * 60 * 1000;
+/** A track has no length limit: any timestamp that stays an exact whole number of ms is accepted. */
+const MAX_TRACK_TIME_MS = Number.MAX_SAFE_INTEGER;
 
 /** Record the 1-based cue position from the original file without adding enumerable properties to SubtitleCue. */
 export function recordCueOrdinal(cue: SubtitleCue, ordinal: number): SubtitleCue {
@@ -28,7 +28,7 @@ export function markZeroDurationRepaired(cue: SubtitleCue): void {
   zeroDurationRepaired.add(cue);
 }
 
-/** True when a cue has a finite, non-negative, equal start and end timestamp strictly below 24 h (so +1 ms stays <= 24 h and round-trips). */
+/** True when a cue has a finite, non-negative, equal start and end timestamp that stays exact after +1 ms (no track length limit). */
 export function isZeroDurationValidPoint(cue: SubtitleCue): boolean {
   if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
   const startMs = Math.round(cue.startTime * 1000);
@@ -36,7 +36,7 @@ export function isZeroDurationValidPoint(cue: SubtitleCue): boolean {
   return startMs >= 0 && endMs === startMs && startMs < MAX_TRACK_TIME_MS;
 }
 
-/** True when a skipped empty/formatting-only spacer cue has finite, non-negative, non-reversed timing up to 24 h. */
+/** True when a skipped empty/formatting-only spacer cue has finite, non-negative, non-reversed timing (any track length). */
 export function isValidSpacerTiming(cue: SubtitleCue): boolean {
   if (!Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) return false;
   const startMs = Math.round(cue.startTime * 1000);
@@ -81,7 +81,7 @@ export function normalizeCueDigits(value: string): string {
  * @returns Time in seconds
  */
 export function parseTimestamp(timestamp: string): number {
-  const match = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(normalizeCueDigits(timestamp.trim()));
+  const match = /^(?:(\d+):)?([0-5]\d):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(normalizeCueDigits(timestamp.trim()));
   if (!match) throw new Error(`Invalid timestamp format: ${timestamp}`);
   return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3])
     + Number((match[4] ?? '').padEnd(3, '0')) / 1000;

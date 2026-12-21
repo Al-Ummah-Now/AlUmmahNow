@@ -201,7 +201,7 @@ export class SubtitlesUpload extends AuthenticatedRoute {
         },
       });
     } catch (error: any) {
-      // The file is the problem (over 1 MB, not .vtt/.srt/.sbv, invalid cues): the person can fix it
+      // The file is the problem (over 16 MB, not .vtt/.srt/.sbv, invalid cues): the person can fix it
       if (error instanceof SubtitleFileError) {
         return error.code === 'captions_too_large'
           ? apiError(c, 400, 'captions_too_large')

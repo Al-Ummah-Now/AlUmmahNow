@@ -130,24 +130,52 @@ export class DeepLTranslator implements Translator {
     const toXml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/⟦(Q\d+)⟧/g, '<q id="$1"/>');
     const fromXml = (t: string) => t.replace(/<q id="(Q\d+)"\s*\/>/g, '⟦$1⟧').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     const texts = batch.items.map((i) => toXml(i.text));
-    const res = await this.fetchImpl(`${deeplApiBase(this.key)}/v2/translate`, {
-      method: 'POST',
-      headers: { authorization: `DeepL-Auth-Key ${this.key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: texts,
-        source_lang: from.split('-')[0]!.toUpperCase(),
-        target_lang: deeplTarget(to),
-        tag_handling: 'xml',
-        ignore_tags: ['q'],
-        ...(ctx.title || ctx.channel ? { context: [ctx.channel, ctx.title].filter(Boolean).join(' — ').slice(0, 500) } : {}),
-      }),
-    });
-    if (!res.ok) throw new DeeplError(res.status);
-    const body = (await res.json().catch(() => null)) as { translations?: Array<{ text?: string }> } | null;
-    usage.push({ model: 'deepl-pro', inputUnits: texts.reduce((n, t) => n + t.length, 0), outputUnits: 0 });
-    if (!body?.translations || body.translations.length !== batch.items.length) return null;
-    return batch.items.map((item, i) => ({ id: item.id, text: fromXml(body.translations![i]!.text ?? '') }));
+    const context = ctx.title || ctx.channel ? { context: [ctx.channel, ctx.title].filter(Boolean).join(' — ').slice(0, 500) } : {};
+    // DeepL takes at most 50 texts and 128 KiB per request: a batch of many short cues goes in groups
+    const out: string[] = [];
+    for (const group of deeplGroups(texts)) {
+      const res = await this.fetchImpl(`${deeplApiBase(this.key)}/v2/translate`, {
+        method: 'POST',
+        headers: { authorization: `DeepL-Auth-Key ${this.key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text: group,
+          source_lang: from.split('-')[0]!.toUpperCase(),
+          target_lang: deeplTarget(to),
+          tag_handling: 'xml',
+          ignore_tags: ['q'],
+          ...context,
+        }),
+      });
+      if (!res.ok) throw new DeeplError(res.status);
+      const body = (await res.json().catch(() => null)) as { translations?: Array<{ text?: string }> } | null;
+      usage.push({ model: 'deepl-pro', inputUnits: group.reduce((n, t) => n + t.length, 0), outputUnits: 0 });
+      if (!body?.translations || body.translations.length !== group.length) return null;
+      for (const t of body.translations) out.push(fromXml(t.text ?? ''));
+    }
+    return batch.items.map((item, i) => ({ id: item.id, text: out[i]! }));
   }
+}
+
+/** DeepL's limits per request (texts and request size; the body is kept well under 128 KiB). */
+export const DEEPL_MAX_TEXTS = 50;
+export const DEEPL_MAX_REQUEST_CHARS = 30_000;
+
+/** The texts in request-sized groups, in order: ≤ DEEPL_MAX_TEXTS each and ≤ DEEPL_MAX_REQUEST_CHARS (a longer single text goes alone). */
+export function deeplGroups(texts: string[]): string[][] {
+  const groups: string[][] = [];
+  let current: string[] = [];
+  let chars = 0;
+  for (const text of texts) {
+    if (current.length && (current.length >= DEEPL_MAX_TEXTS || chars + text.length > DEEPL_MAX_REQUEST_CHARS)) {
+      groups.push(current);
+      current = [];
+      chars = 0;
+    }
+    current.push(text);
+    chars += text.length;
+  }
+  if (current.length) groups.push(current);
+  return groups;
 }
 
 /** Deterministic target-script text per item, tokens kept in order (tests and the local stack). */
