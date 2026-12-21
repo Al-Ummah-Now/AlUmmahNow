@@ -501,6 +501,75 @@ app.get('/channels/:id/move-offers', async (c) => {
   need(c, 'channels:transfer');
   return ok(c, await videos<{ offers: AdminChannelMoveOffer[] }>(c, `/channels/${encodeURIComponent(c.req.param('id'))}/move-offers`));
 });
+
+// Channel team management (admin-web /channels/:id): view team (all admins) and add/update/remove
+// channel admins, editors & moderators directly (channels:manage, audited).
+app.get('/channels/:id/team', async (c) => ok(c, await videos(c, `/channels/${encodeURIComponent(c.req.param('id'))}/team`)));
+
+app.get('/channels/:id/team/candidates', async (c) => {
+  need(c, 'channels:manage');
+  const channelId = c.req.param('id');
+  const { q = '', exclude } = c.req.query();
+  const found = await videos<{ items: Array<{ id: string }> }>(c, '/users/search', {
+    query: { q, channelId, ...(exclude ? { exclude } : {}) },
+  });
+  return ok(c, Array.isArray(found?.items) ? { ...found, items: await withStaff(c, await withInvites(c, found.items)) } : found);
+});
+
+app.post('/channels/:id/team/members', async (c) => {
+  need(c, 'channels:manage');
+  const id = c.req.param('id');
+  const input = await body(c);
+  const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
+  const role = typeof input.role === 'string' ? input.role.trim() : '';
+  if (!userId) return apiError(c, 400, 'invalid_user', { error: 'userId is required' });
+  if (!['admin', 'editor', 'moderator'].includes(role)) return apiError(c, 400, 'invalid_role', { error: 'role must be admin, editor, or moderator' });
+  return ok(
+    c,
+    await audited(c, { kind: 'channel', id, action: 'team-add', details: { userId, role } }, () =>
+      videos(c, `/channels/${encodeURIComponent(id)}/team/members`, { method: 'POST', json: { userId, role } }),
+    ),
+  );
+});
+
+app.put('/channels/:id/team/members/:userId', async (c) => {
+  need(c, 'channels:manage');
+  const id = c.req.param('id');
+  const userId = c.req.param('userId');
+  const input = await body(c);
+  const role = typeof input.role === 'string' ? input.role.trim() : '';
+  if (!['admin', 'editor', 'moderator'].includes(role)) return apiError(c, 400, 'invalid_role', { error: 'role must be admin, editor, or moderator' });
+  return ok(
+    c,
+    await audited(c, { kind: 'channel', id, action: 'team-role', details: { userId, role } }, () =>
+      videos(c, `/channels/${encodeURIComponent(id)}/team/members/${encodeURIComponent(userId)}`, { method: 'PUT', json: { role } }),
+    ),
+  );
+});
+
+app.delete('/channels/:id/team/members/:userId', async (c) => {
+  need(c, 'channels:manage');
+  const id = c.req.param('id');
+  const userId = c.req.param('userId');
+  return ok(
+    c,
+    await audited(c, { kind: 'channel', id, action: 'team-remove', details: { userId } }, () =>
+      videos(c, `/channels/${encodeURIComponent(id)}/team/members/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+    ),
+  );
+});
+
+app.delete('/channels/:id/team/invites/:inviteId', async (c) => {
+  need(c, 'channels:manage');
+  const id = c.req.param('id');
+  const inviteId = c.req.param('inviteId');
+  return ok(
+    c,
+    await audited(c, { kind: 'channel', id, action: 'team-invite-cancel', details: { inviteId } }, () =>
+      videos(c, `/channels/${encodeURIComponent(id)}/team/invites/${encodeURIComponent(inviteId)}`, { method: 'DELETE' }),
+    ),
+  );
+});
 app.post('/channels/:id/move-offers/:offerId/stop', async (c) => {
   need(c, 'channels:transfer');
   const id = c.req.param('id');

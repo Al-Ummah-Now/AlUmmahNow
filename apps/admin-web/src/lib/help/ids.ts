@@ -328,6 +328,8 @@ export const HELP_REGISTRY = {
     handles: card,
     'move-offers': card,
     transfer: card,
+    team: card,
+    'team-role': badge,
   },
   playlists: {
     visibility: badge,

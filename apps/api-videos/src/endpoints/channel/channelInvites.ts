@@ -58,6 +58,7 @@ import {
 import { memberChannelRoles } from "../../lib/search/ownership";
 import { MembersResponse, NO_STORE, changeMembers, fail, loadLiveChannel, profileSummary, teamState } from "./channelMembers";
 import { channelParams } from '../../lib/channelName';
+import { queueInviteMail } from '../../lib/channelInviteMail';
 
 const MemberRoleEnum = z.enum(CHANNEL_MEMBER_ROLES as [ChannelMemberRole, ...ChannelMemberRole[]]);
 
@@ -166,6 +167,8 @@ export class ChannelInviteCreate extends AuthenticatedRoute {
 				entityId: channel.id,
 				dedupeKey: `channel-invite:${invite.id}`,
 			});
+		} else if (inviteeEmail) {
+			await queueInviteMail(c.env as never, invite.id);
 		}
 		logger.debug('[ChannelInvites] Invitation sent', { channelId: channel.id, actorId, inviteId: invite.id, role, by: inviteeUserId ? 'handle' : 'email' });
 		return c.json({ success: true, data: await teamState(c, channel, actorId) }, 200, NO_STORE);

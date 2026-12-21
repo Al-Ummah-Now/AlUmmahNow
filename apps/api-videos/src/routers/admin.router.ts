@@ -18,6 +18,8 @@ import { TranslateHttpError, type InlineTranslateEnv } from '../lib/translate/in
 import { MoveError, stopMoveOffer } from '../lib/channelMoves';
 import { channelMoveOffers } from '../lib/admin/moveOffers';
 import { readMoveMail, recordMoveMail } from '../lib/channelMoveMail';
+import { readInviteMail } from '../lib/channelInviteMail';
+import { adminAddChannelMember, adminCancelChannelInvite, adminChannelTeam, adminRemoveChannelMember, adminUpdateChannelMemberRole } from '../lib/admin/channelTeam';
 import { DEFAULT_TIER_ID, isRetentionPurgeRunId, isTransientStorageError, STORAGE_BUSY_RETRY_AFTER_S } from '@al-ummah/shared-types';
 import { readTierChange, recordTierChange, recordTierChangeEmail } from '../lib/tierChanges';
 import { readRequestsAllowed, setRequestsAllowed, upgradeMode } from '../lib/upgradeMode';
@@ -446,6 +448,31 @@ app.post('/channels/:id/handle/take', async (c) => {
 	return ok(c, await admin.takeOfficialHandle(c.env, c.req.param('id'), handle, actor(c)));
 });
 app.get('/channels/:id/move-offers', async (c) => ok(c, await channelMoveOffers(c.env as never, c.req.param('id'))));
+const execCtxOf = (c: { executionCtx?: { waitUntil(p: Promise<unknown>): void } }) => {
+	try {
+		return c.executionCtx;
+	} catch {
+		return undefined;
+	}
+};
+app.get('/channels/:id/team', async (c) => ok(c, await adminChannelTeam(c.env, c.req.param('id'))));
+app.post('/channels/:id/team/members', async (c) => {
+	const input = parse(z.object({ userId: z.string().trim().min(1).max(200), role: z.enum(['admin', 'editor', 'moderator']) }), await body(c));
+	if (!USER_ID.test(input.userId)) throw new admin.AdminError(400, 'invalid_user');
+	return ok(c, await adminAddChannelMember(c.env, execCtxOf(c), c.req.param('id'), actor(c), input.userId, input.role));
+});
+app.put('/channels/:id/team/members/:userId', async (c) => {
+	const userId = c.req.param('userId');
+	if (!USER_ID.test(userId)) throw new admin.AdminError(400, 'invalid_user');
+	const input = parse(z.object({ role: z.enum(['admin', 'editor', 'moderator']) }), await body(c));
+	return ok(c, await adminUpdateChannelMemberRole(c.env, execCtxOf(c), c.req.param('id'), actor(c), userId, input.role));
+});
+app.delete('/channels/:id/team/members/:userId', async (c) => {
+	const userId = c.req.param('userId');
+	if (!USER_ID.test(userId)) throw new admin.AdminError(400, 'invalid_user');
+	return ok(c, await adminRemoveChannelMember(c.env, execCtxOf(c), c.req.param('id'), actor(c), userId));
+});
+app.delete('/channels/:id/team/invites/:inviteId', async (c) => ok(c, await adminCancelChannelInvite(c.env, execCtxOf(c), c.req.param('id'), actor(c), c.req.param('inviteId'))));
 // An admin stops an owner's open channel offer (wiki AUN-CHANNEL-CLAIM §5, CC-D1)
 app.post('/channels/:id/move-offers/:offerId/stop', async (c) => {
 	try {
@@ -1179,6 +1206,8 @@ app.post('/tier-requests/:id/decide', async (c) => {
 });
 // Channel move emails (lib/channelMoveMail.ts): what one says now, read by the email job
 app.get('/channel-move-mails/:event/:id', async (c) => ok(c, await readMoveMail(c.env as never, c.req.param('event'), c.req.param('id'))));
+// Channel team email invitations (lib/channelInviteMail.ts)
+app.get('/channel-invite-mails/:id', async (c) => ok(c, await readInviteMail(c.env as never, c.req.param('id'))));
 const MoveMailDelivery = z.object({ status: z.enum(['sent', 'sunk', 'disabled', 'no_address', 'failed']) }).strict();
 app.post('/channel-move-mails/:event/:id/delivery', async (c) => {
 	const { status } = parse(MoveMailDelivery, await body(c));
