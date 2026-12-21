@@ -20,6 +20,7 @@
     }
   },
   "include": [
+    "../web/e2e/release/save-ends-page-rule.ts",
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",

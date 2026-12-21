@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import { slugFromLabel } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { createVideoCategory, reorderVideoCategories, updateVideoCategory } from '@/lib/api/categories';
 import type { VideoCategoryAdminList, VideoCategoryAdminView, VideoCategoryHistoryEntry } from '@/lib/api/category-types';
@@ -23,7 +23,7 @@ import { missingItems } from '@/lib/localized';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { EditorDialog, FormDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 type Fields = Partial<Record<'value' | 'labelEn' | 'labelAr' | 'hint', string>>;
 type Result = { ok: true } | { ok: false; status: number; error: string; code?: string; fields?: Record<string, string> };
@@ -137,7 +137,23 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
       {error && <ErrorAlert testId="categories-error">{error}</ErrorAlert>}
       {!canManage && <p className="text-fg-muted" data-testid="categories-read-only">{t('videoCategories.readOnly')}</p>}
 
-      {canManage && <AddCategory limits={initial.limits} existing={categories.map((c) => c.value)} onAdded={(c) => setCategories((list) => [...list, c])} />}
+      {canManage && (
+        <div>
+          <FormDialog label={t('videoCategories.addTitle')} title={t('videoCategories.addTitle')} testId="category-add" buttonClassName={primaryButtonClass} wide>
+            {(close) => (
+              <AddCategory
+                limits={initial.limits}
+                existing={categories.map((c) => c.value)}
+                onAdded={(c) => {
+                  setCategories((list) => [...list, c]);
+                  setAnnounce(t('videoCategories.added', { name: nameOf(c) }));
+                  close();
+                }}
+              />
+            )}
+          </FormDialog>
+        </div>
+      )}
 
       <HelpCard help="categories.list" id={settingAnchorId('categories-list')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby="categories-list-title">
         <h2 id="categories-list-title" className="text-xl font-semibold text-fg">{t('videoCategories.listTitle')}</h2>
@@ -169,9 +185,11 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
                 void move(i, e.key === 'ArrowUp' ? -1 : 1);
               }}
             >
-              {editing === c.value ? (
-                <EditCategory category={c} limits={initial.limits} onDone={(next) => { if (next) setCategories((list) => list.map((x) => (x.value === next.value ? { ...x, ...next } : x))); setEditing(null); }} />
-              ) : (
+              {editing === c.value && (
+                <EditorDialog title={t('videoCategories.editNamed', { name: nameOf(c) })} testId="category-edit" wide onClose={() => setEditing(null)}>
+                  <EditCategory category={c} limits={initial.limits} onDone={(next) => { if (next) setCategories((list) => list.map((x) => (x.value === next.value ? { ...x, ...next } : x))); setEditing(null); }} />
+                </EditorDialog>
+              )}
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-fg-muted text-sm tabular-nums w-8 text-center" aria-hidden="true">{formatNumber(i + 1, locale)}</span>
                   <div className="flex-1 min-w-48">
@@ -211,7 +229,6 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
                     </div>
                   )}
                 </div>
-              )}
             </li>
           ))}
         </ol>
@@ -234,14 +251,12 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
   const [hint, setHint] = useState('');
   const [fields, setFields] = useState<Fields>({});
   const [error, setError] = useState('');
-  const [done, setDone] = useState('');
   const [busy, setBusy] = useState(false);
   const slug = valueTouched ? value : slugFromLabel(labelEn);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    setDone('');
     const local: Fields = {};
     if (!labelEn.trim()) local.labelEn = 'required';
     if (!labelAr.trim()) local.labelAr = 'required';
@@ -259,12 +274,6 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
         return;
       }
       onAdded(r.data.category);
-      setDone(t('videoCategories.added', { name: r.data.category.label.en }));
-      setLabelEn('');
-      setLabelAr('');
-      setValue('');
-      setValueTouched(false);
-      setHint('');
       router.refresh();
     } catch (e2) {
       reportError(e2, { shown: true, extra: { action: 'create' } });
@@ -282,9 +291,7 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
   const described = (name: keyof Fields, help?: string) => [fields[name] ? `${id}-${name}-error` : '', help ?? ''].filter(Boolean).join(' ') || undefined;
 
   return (
-    <HelpCard help="categories.add" className={cardClass} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className="text-xl font-semibold text-fg">{t('videoCategories.addTitle')}</h2>
-      <form onSubmit={submit} noValidate className="mt-4 grid gap-4 md:grid-cols-2" data-testid="category-add-form">
+    <HelpCard as="form" help="categories.add" onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2" aria-label={t('videoCategories.addTitle')} data-testid="category-add-form">
         <div className="md:col-span-2">
           <LocalizedFieldPair
             id={`${id}-label`}
@@ -327,14 +334,12 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
           <span id={`${id}-hint-help`} className="text-xs text-fg-muted">{t('videoCategories.hintHelp')}</span>
           {fieldError('hint')}
         </label>
-        <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+        <PageSave className="md:col-span-2">
+          {error && <ErrorAlert testId="category-add-error">{error}</ErrorAlert>}
           <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-add-submit">
             {busy ? t('videoCategories.saving') : t('videoCategories.add')}
           </button>
-          <p role="status" aria-live="polite" className="text-sm text-success-fg" data-testid="category-add-done">{done}</p>
-        </div>
-        {error && <div className="md:col-span-2"><ErrorAlert testId="category-add-error">{error}</ErrorAlert></div>}
-      </form>
+        </PageSave>
     </HelpCard>
   );
 }
@@ -408,11 +413,10 @@ function EditCategory({ category, limits, onDone }: { category: VideoCategoryAdm
       <p className="text-xs text-fg-muted md:col-span-2">
         {t('videoCategories.valueFixed')} <code dir="ltr" className="font-mono">{category.value}</code>
       </p>
-      <div className="flex flex-wrap gap-3 md:col-span-2">
+      <PageSave className="md:col-span-2">
+        {error && <ErrorAlert testId="category-edit-error">{error}</ErrorAlert>}
         <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-edit-save">{busy ? t('videoCategories.saving') : t('videoCategories.save')}</button>
-        <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => onDone(null)} data-testid="category-edit-cancel">{t('videoCategories.cancel')}</button>
-      </div>
-      {error && <div className="md:col-span-2"><ErrorAlert testId="category-edit-error">{error}</ErrorAlert></div>}
+      </PageSave>
     </form>
   );
 }

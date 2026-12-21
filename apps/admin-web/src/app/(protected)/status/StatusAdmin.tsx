@@ -23,6 +23,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
+import { FormDialog, PageSave } from '@/components/settings';
 type Kind = 'incident' | 'maintenance';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 
@@ -111,7 +112,7 @@ export function NewIncidentForm() {
   }
 
   return (
-    <HelpCard help="status.new" className={`${cardClass} mb-6`} aria-labelledby="status-new-title" data-testid="status-new">
+    <HelpCard help="status.new" className={cardClass} aria-labelledby="status-new-title" data-testid="status-new">
       <h2 id="status-new-title" className="text-lg font-semibold text-fg mb-3">{t('statusPage.new.title')}</h2>
       <form onSubmit={submit} className="space-y-4" data-testid="status-new-form">
         <fieldset>
@@ -169,24 +170,26 @@ export function NewIncidentForm() {
             ))}
           </div>
         </fieldset>
-        <ActionFeedback error={error} message={message} testId="status-new-feedback" />
-        <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="status-new-submit">
-          {busy === 'create' ? t('content.working') : t(kind === 'incident' ? 'statusPage.new.postIncident' : 'statusPage.new.schedule')}
-        </button>
+        <PageSave>
+          <ActionFeedback error={error} message={message} testId="status-new-feedback" />
+                <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="status-new-submit">
+            {busy === 'create' ? t('content.working') : t(kind === 'incident' ? 'statusPage.new.postIncident' : 'statusPage.new.schedule')}
+          </button>
+        </PageSave>
       </form>
     </HelpCard>
   );
 }
 
-function UpdateForm({ incident }: { incident: StatusIncident }) {
+/** In its dialog on the incident's card; closes when the update is posted. */
+function UpdateForm({ incident, onDone }: { incident: StatusIncident; onDone: () => void }) {
   const { t } = useLanguage();
-  const { run, busy, error, message } = useContentAction();
+  const { run, busy, error } = useContentAction();
   const [bodyPair, setBodyPair] = useState<LocalizedPair>({ en: '', ar: '' });
   const statuses = incident.kind === 'maintenance' ? MAINTENANCE_STATUSES : INCIDENT_STATUSES;
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget;
-    const d = new FormData(form);
+    const d = new FormData(e.currentTarget);
     const done = await run(
       `update:${incident.id}`,
       () =>
@@ -198,14 +201,10 @@ function UpdateForm({ incident }: { incident: StatusIncident }) {
         }),
       { success: t('statusPage.updated') },
     );
-    if (done) {
-      form.reset();
-      setBodyPair({ en: '', ar: '' });
-    }
+    if (done) onDone();
   }
   return (
-    <form onSubmit={submit} className="mt-4 space-y-3 border-t border-border pt-4" data-testid={`status-update-form-${incident.id}`}>
-      <h4 className="font-medium text-fg">{t('statusPage.update.title')}</h4>
+    <form onSubmit={submit} className="space-y-3" data-testid={`status-update-form-${incident.id}`}>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div>
           <label htmlFor={`st-${incident.id}`} className={labelClass}>{t('statusPage.new.status')}</label>
@@ -223,7 +222,7 @@ function UpdateForm({ incident }: { incident: StatusIncident }) {
         )}
       </div>
       <TextPair prefix="upd" kind="body" label={t('statusPage.new.fieldMessage')} max={STATUS_TEXT_LIMITS.body} multiline testId="status-update-body" value={bodyPair} onChange={setBodyPair} disabled={busy !== null} />
-      <ActionFeedback error={error} message={message} />
+      <ActionFeedback error={error} message={null} />
       <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="status-update-submit">
         {busy ? t('content.working') : t('statusPage.update.post')}
       </button>
@@ -273,7 +272,13 @@ export function IncidentCard({ incident, open }: { incident: StatusIncident; ope
           </li>
         ))}
       </ol>
-      {open && <UpdateForm incident={incident} />}
+      {open && (
+        <div className="mt-4">
+          <FormDialog label={t('statusPage.update.title')} title={t('statusPage.update.title')} testId={`status-update-${incident.id}`}>
+            {(close) => <UpdateForm incident={incident} onDone={close} />}
+          </FormDialog>
+        </div>
+      )}
     </HelpCard>
   );
 }

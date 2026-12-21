@@ -30,6 +30,7 @@ import {
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate, type MessageKey } from '@/i18n/translate';
 import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { PageSave } from '@/components/settings';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { DateTimeField } from '@/components/DateField';
@@ -552,9 +553,9 @@ function NeverList({
             {t('discovery.featured.never.reason')}
             <input className={fieldClass} value={reason} maxLength={DISCOVERY_NOTE_MAX} onChange={(e) => setReason(e.target.value)} data-testid="featured-never-add-reason" />
           </label>
-          <div className="md:col-span-2">
+          <PageSave className="!mt-0 md:col-span-2">
             <button type="submit" className={primaryButtonClass} disabled={!!busy} data-testid="featured-never-add-submit">{t('discovery.featured.never.add')}</button>
-          </div>
+          </PageSave>
         </HelpCard>
       )}
     </div>

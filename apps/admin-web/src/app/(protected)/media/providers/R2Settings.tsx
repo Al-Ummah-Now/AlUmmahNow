@@ -6,7 +6,7 @@ import { numberFormat, TRANSCODE_LIMIT_FLOOR, type OriginalsRetentionView, type 
 import { setTranscodeLimit } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { deliveryFormats } from '../format';
@@ -15,7 +15,7 @@ import { OriginalsRetentionForm } from './OriginalsRetentionForm';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings } from '@/components/settings';
+import { RelatedSettings, SettingsForm } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
   min_range: 'mediaDelivery.limitErrorMin',
@@ -77,15 +77,14 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
     return result.data;
   };
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (): Promise<boolean> => {
     const checked = checkRangeInput(minText, maxText, ceiling, view);
     if (!checked.ok) {
       setError({
         text: checked.error === 'unchanged' ? t('mediaDelivery.limitUnchanged') : t(ERROR_KEY[checked.error], { floor: floorText, ceiling: ceilingText }),
         field: checked.field,
       });
-      return;
+      return false;
     }
     setError(null);
     setSaving(true);
@@ -97,14 +96,18 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
         message: (saved) => t('mediaDelivery.limitSaved', range(saved)),
         undoneMessage: t('mediaDelivery.limitUndone', range(before)),
       });
+      return true;
     } catch (err) {
       reportError(err, { shown: true, extra: { what: 'transcode-limit' } });
       setError({ text: t('mediaDelivery.limitErrorSave'), field: null });
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
+  const now = checkRangeInput(minText, maxText, ceiling, view);
+  const dirty = now.ok || now.error !== 'unchanged';
   const describedBy = (field: 'min' | 'max') => `${ids.help} ${ids.cost}${error && (error.field === field || error.field === null) ? ` ${ids.error}` : ''}`;
   const field = (which: 'min' | 'max', label: MessageKey, value: string, set: (v: string) => void) => (
     <div>
@@ -141,13 +144,10 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
       <div data-testid="delivery-limit">
         <p className="text-fg-muted text-sm mb-2">{t('mediaDelivery.limitIntro')}</p>
         <p className="text-fg-muted text-sm mb-4" data-testid="delivery-limit-billing">{t('mediaDelivery.limitBilling')}</p>
-        <form onSubmit={save} noValidate className="flex flex-wrap items-end gap-3" data-testid="delivery-limit-form">
+        <SettingsForm id="media-r2-limit" dirty={dirty} busy={saving} onSave={save} className="flex flex-wrap items-end gap-3" testId="delivery-limit-form">
           {field('min', 'mediaDelivery.limitMinLabel', minText, setMinText)}
           {field('max', 'mediaDelivery.limitMaxLabel', maxText, setMaxText)}
-          <button type="submit" className={primaryButtonClass} disabled={saving} aria-busy={saving || undefined} data-testid="delivery-limit-save">
-            {saving ? t('mediaDelivery.limitSaving') : t('mediaDelivery.limitSave')}
-          </button>
-        </form>
+        </SettingsForm>
         {error && (
           <p id={ids.error} role="alert" className="mt-2 text-sm text-danger-fg" data-testid="delivery-limit-error" data-field={error.field ?? ''}>{error.text}</p>
         )}

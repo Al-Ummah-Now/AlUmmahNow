@@ -76,6 +76,7 @@ export function UnsavedChangesBar({
           !fill && 'lg:px-3'
         )}
         dir={dir}
+        data-save-bar=""
         data-fill={fill ? 'true' : undefined}
       >
         {/* Page background round the bar (its 8px margins and rounded corners): nothing that scrolls under it shows

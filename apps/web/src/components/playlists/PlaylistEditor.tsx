@@ -41,6 +41,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, ExternalLink, Film, GripVertical, ListPlus, X } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import type { PlaylistBulkAddResult, PlaylistManageItem } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import {
@@ -641,7 +642,7 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         {/* Details */}
-        <form onSubmit={saveDetails} className="c space-y-5" aria-labelledby="playlist-details-heading" noValidate data-testid="playlist-details-form">
+        <form id="playlist-details-form" onSubmit={saveDetails} className="c space-y-5" aria-labelledby="playlist-details-heading" noValidate data-testid="playlist-details-form">
           <h2 id="playlist-details-heading" className={`text-lg font-semibold ${TEXT}`}>{p.details}</h2>
           <PlaylistDetailsFields value={details} onChange={(next) => setDetails({ ...next, sortMode: details.sortMode, sortField: details.sortField, sortDirection: details.sortDirection })} idPrefix="playlist-edit" hideSort disabled={savingDetails} />
 
@@ -669,11 +670,6 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
               </div>
             )}
           </fieldset>
-
-          <StatusLine status={detailsStatus} />
-          <button type="submit" className="b b-primary w-full" disabled={savingDetails} data-testid="playlist-details-save">
-            {savingDetails ? t.common.saving : t.common.save}
-          </button>
         </form>
 
         {/* Order and videos */}
@@ -764,6 +760,12 @@ export default function PlaylistEditor({ channelId, playlistId, initialJobId }: 
           )}
         </section>
       </div>
+      <PageSave bar className="justify-end">
+        <StatusLine status={detailsStatus} />
+        <button type="submit" form="playlist-details-form" className="b b-primary" disabled={savingDetails} data-testid="playlist-details-save">
+          {savingDetails ? t.common.saving : t.common.save}
+        </button>
+      </PageSave>
     </div>
   );
 }

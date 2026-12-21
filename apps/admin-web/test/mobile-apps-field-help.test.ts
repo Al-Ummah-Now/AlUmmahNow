@@ -14,6 +14,7 @@ import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { defaultMobileAppsSettings } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
@@ -118,6 +119,10 @@ describe('Mobile apps: a "?" for every field', () => {
   it('every help id of the page has a label and short text in both languages, and a guide section', () => {
     const ids = new Set<string>();
     for (const tab of SETTINGS_TABS) for (const c of panel('en', tab).querySelectorAll(CONTROLS)) ids.add(c.getAttribute('data-help')!);
+    // The Play Integrity key is pasted in a dialog (a page has one Save), so its field is not in the panel
+    const keyPanel = readFileSync(new URL('../src/app/(protected)/mobile-apps/PlayIntegrityKeyPanel.tsx', import.meta.url), 'utf8');
+    assert.match(keyPanel, /data-help="mobile\.android\.playIntegrityKey"/);
+    ids.add('mobile.android.playIntegrityKey');
     const en = tipsFor('en', 'mobile-apps');
     const ar = tipsFor('ar', 'mobile-apps');
     const guide = { en: helpArea('en', 'mobile-apps'), ar: helpArea('ar', 'mobile-apps') };

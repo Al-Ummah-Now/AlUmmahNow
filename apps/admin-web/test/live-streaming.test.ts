@@ -214,25 +214,27 @@ describe('live streaming: page render', () => {
       usage: { bunny: { active: 0, monthSpendUsd: 0, available: false }, selfhosted: { active: 2, monthSpendUsd: 1.5, available: true } },
       overrides: [{ channelId: 'ch_1', channelName: 'Test channel', provider: 'bunny' as const, note: null, updatedBy: 'a', updatedAt: '2026-11-11T00:00:00Z' }],
     };
-    const render = (locale: 'en' | 'ar', canManage: boolean) => {
+    const render = (locale: 'en' | 'ar', canManage: boolean, tab: 'settings' | 'overrides') => {
       // Casts as in confirm-dialog.test.ts: the linked install has two @types/react
       const child = React.createElement(LiveStreamingView as never, {
         initial: { view, active: [], recent: [], comparison: null, audit: [] },
         loadFailed: false,
         range: { from: '2026-11-01', to: '2026-11-11', tests: false },
         canManage,
+        tab,
       } as never);
       return renderToStaticMarkup(React.createElement(I18nProvider as never, { locale, theme: 'light' } as never, child) as never);
     };
-    const html = render('en', true);
+    const html = render('en', true, 'settings');
     assert.ok(html.includes(fillTemplate('en', en.live.appliesNote)));
     assert.ok(html.includes(en.live.provider.unavailableBunny));
     assert.ok(!html.includes('role="alert"'), 'nothing shows as an error');
-    assert.ok(html.includes('data-testid="live-override-add"'));
-    assert.ok(html.includes('Test channel'));
-    const moderator = render('ar', false);
+    const overrides = render('en', true, 'overrides');
+    assert.ok(overrides.includes('data-testid="live-override-add"'));
+    assert.ok(overrides.includes('Test channel'));
+    const moderator = render('ar', false, 'settings');
     assert.ok(moderator.includes(fillTemplate('ar', ar.live.appliesNote)));
     assert.ok(moderator.includes(ar.live.readOnly));
-    assert.ok(!moderator.includes('data-testid="live-override-add"'), 'no change controls for a moderator');
+    assert.ok(!render('ar', false, 'overrides').includes('data-testid="live-override-add"'), 'no change controls for a moderator');
   });
 });

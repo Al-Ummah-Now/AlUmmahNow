@@ -157,7 +157,7 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
   const swatchFg = (fg: string) => (fg in (derived.design.tokens[mode] ?? {}) ? (derived.design.tokens[mode] as unknown as Record<string, string>)[fg] : c.role(fg)) ?? c.text;
 
   return (
-    <figure className="m-0 space-y-2" data-testid={`design-preview-${mode}`} data-mode={mode}>
+    <figure className="m-0 min-w-0 space-y-2" data-testid={`design-preview-${mode}`} data-mode={mode}>
       <figcaption className="text-sm font-medium text-foreground">{mode === 'light' ? text.previewLight : text.previewDark}</figcaption>
       <div
         className="relative isolate overflow-hidden rounded-xl border"

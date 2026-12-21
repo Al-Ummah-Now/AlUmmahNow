@@ -18,6 +18,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Sep } from '@/components/Sep';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { FormDialog, PageSave } from '@/components/settings';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
 
 /** Copies a value; when the clipboard is refused the field is focused for a manual copy. */
@@ -67,8 +68,7 @@ export function IntakeForm({ initialText = '' }: { initialText?: string }) {
   }
 
   return (
-    <HelpCard help="moderation.csam-intake" className={`${cardClass} mb-6 border-danger-border`} aria-labelledby={`${id}-title`} data-testid="csam-intake">
-      <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-1">{t('csamPage.intake.title')}</h2>
+    <HelpCard help="moderation.csam-intake" className={`${cardClass} border-danger-border`} aria-label={t('csamPage.intake.title')} data-testid="csam-intake">
       <p className="text-sm text-fg-muted mb-2">{t('csamPage.intake.note')}</p>
       <p className="text-sm text-fg-muted mb-3" data-testid="csam-intake-shapes">{t('csamPage.intake.shapes')}</p>
       <form onSubmit={submit} className="space-y-3">
@@ -76,13 +76,8 @@ export function IntakeForm({ initialText = '' }: { initialText?: string }) {
           <label htmlFor={`${id}-text`} className={labelClass}>{t('csamPage.intake.label')}</label>
           <textarea id={`${id}-text`} name="text" defaultValue={initialText} required rows={5} maxLength={256 * 1024} dir="ltr" className={`${fieldClass} w-full font-mono text-sm`} data-testid="csam-intake-text" />
         </div>
-        <ActionFeedback error={error} message={null} testId="csam-intake-feedback" />
-        <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="csam-intake-submit">
-          {busy ? t('content.working') : t('csamPage.intake.submit')}
-        </button>
-      </form>
       {result && (
-        <div className="mt-4 text-sm space-y-1" aria-live="polite" data-testid="csam-intake-result">
+        <div className="text-sm space-y-1" aria-live="polite" data-testid="csam-intake-result">
           {result.cases.length === 0 && result.existing.length === 0 && <p className="text-fg-muted">{t('csamPage.intake.none')}</p>}
           {result.cases.length > 0 && (
             <div>
@@ -113,7 +108,26 @@ export function IntakeForm({ initialText = '' }: { initialText?: string }) {
           )}
         </div>
       )}
+        <PageSave>
+        <ActionFeedback error={error} message={null} testId="csam-intake-feedback" />
+        <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="csam-intake-submit">
+          {busy ? t('content.working') : t('csamPage.intake.submit')}
+        </button>
+        </PageSave>
+      </form>
     </HelpCard>
+  );
+}
+
+/** The page's button for the intake form; a link that fills the form in (a report) opens it at once. */
+export function IntakeDialog({ initialText = '' }: { initialText?: string }) {
+  const { t } = useLanguage();
+  return (
+    <div className="mb-6">
+      <FormDialog label={t('csamPage.intake.title')} title={t('csamPage.intake.title')} testId="csam-intake" buttonClassName={primaryButtonClass} wide defaultOpen={initialText !== ''}>
+        {() => <IntakeForm initialText={initialText} />}
+      </FormDialog>
+    </div>
   );
 }
 
@@ -135,31 +149,6 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
   return (
     <HelpCard help="moderation.csam-settings" className={cardClass} aria-labelledby={`${id}-title`} data-testid="csam-settings">
       <h2 id={`${id}-title`} className="text-lg font-semibold text-fg mb-3">{t('csamPage.settings.title')}</h2>
-
-      <form onSubmit={saveRetention} className="mb-6 max-w-xl">
-        <label htmlFor={`${id}-days`} className={labelClass}>{t('csamPage.settings.retentionLabel')}</label>
-        <div className="flex flex-wrap items-center gap-2">
-          <NumberField
-            id={`${id}-days`}
-            name="retentionDays"
-            required
-            min={CSAM_RETENTION_MIN_DAYS}
-            max={CSAM_RETENTION_MAX_DAYS}
-            step={1}
-            defaultValue={settings.retentionDays}
-            className={`${fieldClass} w-32`}
-            aria-describedby={`${id}-days-note`}
-            data-testid="csam-retention-days"
-          />
-          <button type="submit" className={smallButtonClass} disabled={retention.busy !== null} data-testid="csam-retention-save">
-            {retention.busy ? t('content.working') : t('common.save')}
-          </button>
-        </div>
-        <p id={`${id}-days-note`} className="text-sm text-fg-muted mt-1">
-          {t('csamPage.settings.retentionNote', { min: CSAM_RETENTION_MIN_DAYS, max: CSAM_RETENTION_MAX_DAYS })}
-        </p>
-        <ActionFeedback error={retention.error} message={retention.message} testId="csam-retention-feedback" />
-      </form>
 
       <div className="max-w-2xl" data-testid="csam-webhook">
         <h3 className="font-semibold text-fg mb-1">{t('csamPage.settings.webhookTitle')}</h3>
@@ -199,6 +188,33 @@ export function SettingsCard({ settings }: { settings: CsamSettings }) {
         />
         <ActionFeedback error={webhook.error} message={null} testId="csam-webhook-feedback" />
       </div>
+
+      <form onSubmit={saveRetention} className="mt-6 max-w-xl border-t border-border pt-4">
+        <label htmlFor={`${id}-days`} className={labelClass}>{t('csamPage.settings.retentionLabel')}</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <NumberField
+            id={`${id}-days`}
+            name="retentionDays"
+            required
+            min={CSAM_RETENTION_MIN_DAYS}
+            max={CSAM_RETENTION_MAX_DAYS}
+            step={1}
+            defaultValue={settings.retentionDays}
+            className={`${fieldClass} w-32`}
+            aria-describedby={`${id}-days-note`}
+            data-testid="csam-retention-days"
+          />
+        </div>
+        <p id={`${id}-days-note`} className="text-sm text-fg-muted mt-1">
+          {t('csamPage.settings.retentionNote', { min: CSAM_RETENTION_MIN_DAYS, max: CSAM_RETENTION_MAX_DAYS })}
+        </p>
+        <PageSave>
+          <ActionFeedback error={retention.error} message={retention.message} testId="csam-retention-feedback" />
+          <button type="submit" className={primaryButtonClass} disabled={retention.busy !== null} data-testid="csam-retention-save">
+            {retention.busy ? t('content.working') : t('common.save')}
+          </button>
+        </PageSave>
+      </form>
     </HelpCard>
   );
 }

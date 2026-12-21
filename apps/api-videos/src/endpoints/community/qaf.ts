@@ -42,7 +42,7 @@ abstract class QafRoute extends AuthenticatedRoute {
         report: (code, id) => {
           reportNeedsAction('api-videos', env, c.executionCtx, {
             key: qafActionKey(code), source: 'ops', title: QAF_ERROR_MESSAGES.title,
-            itemType: 'integration', itemId: 'qaf', itemUrl: '/platform-settings',
+            itemType: 'integration', itemId: 'qaf', itemUrl: '/platform-settings/integrations',
             message: QAF_ERROR_MESSAGES[code],
             extra: { reason: code },
             requestId: id && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? id : undefined,

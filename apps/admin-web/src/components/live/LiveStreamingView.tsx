@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * The Live streaming page (D3): routing mode and split, each provider's
- * switches, caps and rates with live usage, failover, self-hosted options,
- * channel overrides, active and recent sessions, the provider comparison and
- * the history of changes.
+ * The Live streaming tabs (D3). Settings: routing mode and split, each
+ * provider's switches, caps and rates with live usage, failover and
+ * self-hosted options, with one Save for the typed values at the end (owner
+ * 2026-12-20). Then channel overrides, active and recent sessions, the
+ * provider comparison and the history of changes, each on its own tab.
  *
  * Owner rules: reversible changes (mode, split, drain, toggles, limits,
  * overrides, moves) act at once and offer Undo; turning a provider off and
@@ -60,7 +61,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, SettingsPage, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 interface Initial {
@@ -79,9 +80,11 @@ const dangerSmall =
   'rounded border border-danger-border bg-danger-bg px-3 py-1.5 text-sm text-danger-fg hover:opacity-90 aun-disabled-destructive focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const sectionTitle = 'text-lg font-semibold text-fg';
 
+export type LiveTab = 'settings' | 'overrides' | 'sessions' | 'comparison' | 'history';
+
 type Put = { previous: LiveRoutingSettings; current: LiveRoutingSettings };
 
-export function LiveStreamingView({ initial, loadFailed, range, canManage }: { initial: Initial; loadFailed: boolean; range: { from: string; to: string; tests: boolean }; canManage: boolean }) {
+export function LiveStreamingView({ tab, initial, loadFailed, range, canManage }: { tab: LiveTab; initial: Initial; loadFailed: boolean; range: { from: string; to: string; tests: boolean }; canManage: boolean }) {
   const { t, locale } = useLanguage();
   const undoable = useUndoableAction();
   const { confirm, dialog } = useConfirm();
@@ -128,14 +131,16 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
 
   /** Runs one change: one at a time, its error shown in the admin's words, the history refreshed after. */
   const run = useCallback(
-    async (key: string, change: () => Promise<unknown>) => {
+    async (key: string, change: () => Promise<unknown>): Promise<boolean> => {
       setBusy(key);
       setError(null);
       setNotice(null);
       try {
         await change();
+        return true;
       } catch (e) {
         fail(e);
+        return false;
       } finally {
         setBusy(null);
         void refreshAudit();
@@ -156,8 +161,8 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
    * offers Undo, which sends back the values it replaced.
    */
   const change = useCallback(
-    async (key: string, patch: LiveRoutingPatch, message: string) => {
-      if (!view) return;
+    async (key: string, patch: LiveRoutingPatch, message: string): Promise<boolean> => {
+      if (!view) return false;
       const before = view.settings;
       const off = needsConfirm(before, patch);
       if (off) {
@@ -169,15 +174,14 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
           danger: true,
           testId: 'live-disable',
         });
-        if (!ok) return;
-        await run(key, async () => {
+        if (!ok) return false;
+        return run(key, async () => {
           await putSettings(patch);
           setNotice(message);
         });
-        return;
       }
       setView((v) => (v ? { ...v, settings: applyPatch(v.settings, patch) } : v));
-      await run(key, async () => {
+      return run(key, async () => {
         try {
           await undoable.run({
             action: async () => {
@@ -191,7 +195,8 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
             message,
           });
         } catch (e) {
-          setView((v) => (v ? { ...v, settings: before } : v));
+          // Only this change's values: another section's save may have landed since
+          setView((v) => (v ? { ...v, settings: applyPatch(v.settings, undoPatchFor(before, patch)) } : v));
           throw e;
         }
       });
@@ -199,7 +204,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
     [view, t, confirm, run, putSettings, undoable, refreshAudit],
   );
 
-  if (!view) {
+  if (!view && tab !== 'comparison' && tab !== 'history') {
     return (
       <div data-help-exempt="an error state: its text says what failed" className={cardClass} data-testid="live-load-failed">
         <p role="alert" className="text-danger-fg">{t('live.loadFailed')}</p>
@@ -208,11 +213,8 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
     );
   }
 
-  const { settings, usage, overrides } = view;
-
   return (
-    <div className="space-y-6" data-testid="live-streaming" data-mode={settings.mode}>
-      <p className="text-fg-muted">{t('live.intro')}</p>
+    <div className="space-y-6" data-testid="live-streaming" data-tab={tab} data-mode={view?.settings.mode}>
       <p className="rounded border border-border bg-surface-2 px-4 py-2 text-sm text-fg" data-testid="live-applies-note">{t('live.appliesNote')}</p>
       {!canManage && <p className="text-sm text-fg-muted" data-testid="live-read-only">{t('live.readOnly')}</p>}
       {loadFailed && (
@@ -225,11 +227,13 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         {notice && <p className="rounded border border-border bg-surface-2 px-4 py-2 text-sm text-success-fg" data-testid="live-notice">{notice}</p>}
       </div>
 
-      <ModeSection settings={settings} canManage={canManage} busy={busy} onChange={change} />
+      {tab === 'settings' && view && (
+        <SettingsPage canSave={canManage}>
+      <ModeSection settings={view.settings} canManage={canManage} busy={busy} onChange={change} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {LIVE_PROVIDERS.map((p) => (
-          <ProviderCard key={p} provider={p} settings={settings} usage={usage[p]} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
+          <ProviderCard key={p} provider={p} settings={view.settings} usage={view.usage[p]} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
         ))}
       </div>
 
@@ -239,7 +243,7 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
           <Switch
             label={t('live.failover.label')}
             help={t('live.failover.help')}
-            checked={settings.fallback}
+            checked={view.settings.fallback}
             disabled={!canManage || busy !== null}
             testId="live-fallback"
             onChange={(on) => change('fallback', { fallback: on }, t(on ? 'live.failover.changedOn' : 'live.failover.changedOff'))}
@@ -247,10 +251,13 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         </div>
       </HelpCard>
 
-      <SelfHostedSection settings={settings} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
+      <SelfHostedSection settings={view.settings} canManage={canManage} busy={busy} onChange={change} onInvalid={setError} />
+        </SettingsPage>
+      )}
 
+      {tab === 'overrides' && view && (
       <OverridesSection
-        overrides={overrides}
+        overrides={view.overrides}
         canManage={canManage}
         busy={busy}
         providerName={providerName}
@@ -260,11 +267,13 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         refreshAudit={refreshAudit}
         onInvalid={setError}
       />
+      )}
 
+      {tab === 'sessions' && view && (
       <SessionsSection
         active={active}
         recent={recent}
-        idleTimeoutSec={settings.selfhosted.idleTimeoutSec}
+        idleTimeoutSec={view.settings.selfhosted.idleTimeoutSec}
         canManage={canManage}
         busy={busy}
         providerName={providerName}
@@ -276,18 +285,19 @@ export function LiveStreamingView({ initial, loadFailed, range, canManage }: { i
         setNotice={setNotice}
         onError={fail}
       />
+      )}
 
-      <ComparisonSection initial={initial.comparison} range={range} providerName={providerName} />
+      {tab === 'comparison' && <ComparisonSection initial={initial.comparison} range={range} providerName={providerName} />}
 
-      <HistorySection audit={audit} locale={locale} />
+      {tab === 'history' && <HistorySection audit={audit} locale={locale} />}
 
       {dialog}
     </div>
   );
 }
 
-type ChangeFn = (key: string, patch: LiveRoutingPatch, message: string) => Promise<void>;
-type RunFn = (key: string, change: () => Promise<unknown>) => Promise<void>;
+type ChangeFn = (key: string, patch: LiveRoutingPatch, message: string) => Promise<boolean>;
+type RunFn = (key: string, change: () => Promise<unknown>) => Promise<boolean>;
 type Undoable = ReturnType<typeof useUndoableAction>;
 type Confirm = ReturnType<typeof useConfirm>['confirm'];
 
@@ -346,7 +356,13 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
           ))}
         </div>
         {settings.mode === 'weighted' && (
-          <div className="mt-4 flex flex-wrap items-end gap-3">
+          <SettingsForm
+            id="live-split"
+            className="mt-4 flex flex-wrap items-end gap-3"
+            dirty={splitDirty}
+            canSave={canManage}
+            onSave={() => onChange('split', { bunnyPercent: clampSplit(split) }, t('live.mode.splitChanged', { split: splitLabel(split) }))}
+          >
             <div className="flex min-w-[16rem] flex-1 flex-col gap-1">
               <label htmlFor={`${id}-split`} className="text-sm text-fg-muted">{t('live.mode.split')}</label>
               <input
@@ -363,16 +379,7 @@ function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRo
               />
               <span className="text-sm tabular-nums text-fg" dir="ltr" data-testid="live-split-value">{splitLabel(split)}</span>
             </div>
-            <button
-              type="button"
-              className={primarySmall}
-              disabled={!splitDirty}
-              onClick={() => void onChange('split', { bunnyPercent: clampSplit(split) }, t('live.mode.splitChanged', { split: splitLabel(split) }))}
-              data-testid="live-split-save"
-            >
-              {t('live.mode.saveSplit')}
-            </button>
-          </div>
+          </SettingsForm>
         )}
       </fieldset>
       <RelatedSettings settingId="live-streaming-routing" />
@@ -426,19 +433,25 @@ function ProviderCard({
     void onChange(`${provider}-${field}`, patch, message);
   };
 
-  const saveLimits = (e: React.FormEvent) => {
-    e.preventDefault();
-    const max = parseLimit(maxConcurrent);
-    const cap = parseLimit(budget);
-    if (max === undefined || cap === undefined) return onInvalid(t('live.provider.invalidNumber'));
-    void onChange(`${provider}-limits`, { providers: { [provider]: { maxConcurrent: max === null ? null : Math.round(max), monthlyBudgetUsd: cap, note: noteValue } } }, t('live.provider.limitsSaved', { provider: name }));
+  const max = parseLimit(maxConcurrent);
+  const cap = parseLimit(budget);
+  const limitsDirty = noteValue !== (controls.note ?? null) || max === undefined || cap === undefined || max !== controls.maxConcurrent || cap !== controls.monthlyBudgetUsd;
+  const saveLimits = async () => {
+    if (max === undefined || cap === undefined) {
+      onInvalid(t('live.provider.invalidNumber'));
+      return false;
+    }
+    return onChange(`${provider}-limits`, { providers: { [provider]: { maxConcurrent: max === null ? null : Math.round(max), monthlyBudgetUsd: cap, note: noteValue } } }, t('live.provider.limitsSaved', { provider: name }));
   };
 
-  const saveRates = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = Object.fromEntries(Object.entries(rateText).map(([k, v]) => [k, parseAmount(v)]));
-    if (Object.values(parsed).some((v) => v === undefined)) return onInvalid(t('live.provider.invalidNumber'));
-    void onChange(`${provider}-rates`, { rates: { [provider]: parsed as Record<string, number> } }, t('live.provider.ratesSaved', { provider: name }));
+  const parsedRates = Object.fromEntries(Object.entries(rateText).map(([k, v]) => [k, parseAmount(v)]));
+  const ratesDirty = Object.entries(rates).some(([k, v]) => parsedRates[k] !== v);
+  const saveRates = async () => {
+    if (Object.values(parsedRates).some((v) => v === undefined)) {
+      onInvalid(t('live.provider.invalidNumber'));
+      return false;
+    }
+    return onChange(`${provider}-rates`, { rates: { [provider]: parsedRates as Record<string, number> } }, t('live.provider.ratesSaved', { provider: name }));
   };
 
   const state = !controls.enabled ? t('live.provider.disabledState') : controls.draining ? t('live.provider.draining') : t('live.provider.enabled');
@@ -476,7 +489,7 @@ function ProviderCard({
         <Switch label={t('live.provider.drainLabel')} help={t('live.provider.drainHelp')} checked={controls.draining} disabled={locked || !controls.enabled} testId={`live-drain-${provider}`} onChange={(on) => toggle('draining', on)} />
       </div>
 
-      <form className="mt-4 space-y-3" onSubmit={saveLimits}>
+      <SettingsForm id={`live-limits-${provider}`} className="mt-4 space-y-3" dirty={limitsDirty} canSave={canManage} onSave={saveLimits}>
         <fieldset disabled={locked} className="space-y-3">
           <div className="flex flex-col gap-1">
             <label htmlFor={`${id}-note`} className="text-sm text-fg-muted">{t('live.provider.note')}</label>
@@ -493,13 +506,12 @@ function ProviderCard({
             </div>
           </div>
           <p className="text-xs text-fg-muted">{t('live.provider.limitHelp')}</p>
-          <button type="submit" className={smallButton} data-testid={`live-limits-save-${provider}`}>{t('live.provider.saveLimits')}</button>
         </fieldset>
-      </form>
+      </SettingsForm>
 
       <details className="mt-4">
         <summary className="cursor-pointer text-sm font-medium text-fg">{t('live.provider.rates')}</summary>
-        <form className="mt-3 space-y-3" onSubmit={saveRates}>
+        <SettingsForm id={`live-rates-${provider}`} className="mt-3 space-y-3" dirty={ratesDirty} canSave={canManage} onSave={saveRates}>
           <fieldset disabled={locked} className="space-y-3">
             <p className="text-xs text-fg-muted">{t('live.provider.ratesHelp')}</p>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -510,9 +522,8 @@ function ProviderCard({
                 </div>
               ))}
             </div>
-            <button type="submit" className={smallButton}>{t('live.provider.saveRates')}</button>
           </fieldset>
-        </form>
+        </SettingsForm>
       </details>
     </HelpCard>
   );
@@ -526,12 +537,14 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
   useEffect(() => setIdle(String(settings.selfhosted.idleTimeoutSec)), [settings.selfhosted.idleTimeoutSec]);
   useEffect(() => setQoe(String(settings.qoeSampleRate)), [settings.qoeSampleRate]);
   const locked = !canManage || busy !== null;
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
-    const idleSec = parseAmount(idle, 900);
-    const rate = parseAmount(qoe, 1);
-    if (idleSec === undefined || idleSec < 15 || rate === undefined) return onInvalid(t('live.selfhosted.invalid'));
-    void onChange('selfhosted', { selfhosted: { idleTimeoutSec: Math.round(idleSec) }, qoeSampleRate: rate }, t('live.selfhosted.saved'));
+  const idleSec = parseAmount(idle, 900);
+  const rate = parseAmount(qoe, 1);
+  const save = async () => {
+    if (idleSec === undefined || idleSec < 15 || rate === undefined) {
+      onInvalid(t('live.selfhosted.invalid'));
+      return false;
+    }
+    return onChange('selfhosted', { selfhosted: { idleTimeoutSec: Math.round(idleSec) }, qoeSampleRate: rate }, t('live.selfhosted.saved'));
   };
   return (
     <HelpCard help="live-streaming.selfhosted" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-selfhosted">
@@ -540,7 +553,7 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
         <Switch label={t('live.selfhosted.lowLatency')} help={t('live.selfhosted.lowLatencyHelp')} checked={settings.selfhosted.lowLatency} disabled={locked} testId="live-low-latency" onChange={(on) => void onChange('lowLatency', { selfhosted: { lowLatency: on } }, t('live.selfhosted.saved'))} />
         <Switch label={t('live.selfhosted.recordVod')} help={t('live.selfhosted.recordVodHelp')} checked={settings.selfhosted.recordVod} disabled={locked} testId="live-record-vod" onChange={(on) => void onChange('recordVod', { selfhosted: { recordVod: on } }, t('live.selfhosted.saved'))} />
       </div>
-      <form className="mt-4" onSubmit={save}>
+      <SettingsForm id="live-selfhosted" className="mt-4" dirty={idleSec !== settings.selfhosted.idleTimeoutSec || rate !== settings.qoeSampleRate} canSave={canManage} onSave={save}>
         <fieldset disabled={locked} className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <label htmlFor={`${id}-idle`} className="text-sm text-fg-muted">{t('live.selfhosted.idleTimeout')}</label>
@@ -552,11 +565,8 @@ function SelfHostedSection({ settings, canManage, busy, onChange, onInvalid }: {
             <NumberField decimal id={`${id}-qoe`} value={qoe} onChange={(e) => setQoe(e.target.value)} aria-describedby={`${id}-qoe-help`} className={fieldClass} dir="ltr" data-testid="live-qoe-rate" />
             <span id={`${id}-qoe-help`} className="text-xs text-fg-muted">{t('live.selfhosted.qoeHelp')}</span>
           </div>
-          <div>
-            <button type="submit" className={smallButton} data-testid="live-selfhosted-save">{t('live.selfhosted.save')}</button>
-          </div>
         </fieldset>
-      </form>
+      </SettingsForm>
     </HelpCard>
   );
 }
@@ -635,32 +645,6 @@ function OverridesSection({
     <HelpCard help="live-streaming.overrides" className={cardClass} aria-labelledby={`${id}-heading`} data-testid="live-overrides">
       <h2 id={`${id}-heading`} className={sectionTitle}>{t('live.overrides.heading')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('live.overrides.help')}</p>
-      {canManage && (
-        <form className="mt-4 grid items-end gap-3 md:grid-cols-[2fr_1fr_2fr_auto]" onSubmit={add}>
-          <Autocomplete
-            key={pickerKey}
-            kind="channel"
-            mode="pick"
-            label={t('live.overrides.channel')}
-            onChange={(cid, item) => setChannel(cid ? { id: cid, label: item?.label ?? cid } : null)}
-            testId="live-override-channel"
-            disabled={locked}
-          />
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-provider`} className="text-sm text-fg-muted">{t('live.overrides.provider')}</label>
-            <Select id={`${id}-provider`} value={provider} onChange={(e) => setProvider(e.target.value as LiveProviderId)} disabled={locked} className={fieldClass} data-testid="live-override-provider">
-              {LIVE_PROVIDERS.map((p) => (
-                <option key={p} value={p}>{providerName(p)}</option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${id}-note`} className="text-sm text-fg-muted">{t('live.overrides.note')}</label>
-            <input id={`${id}-note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} dir="auto" disabled={locked} className={fieldClass} data-testid="live-override-note" />
-          </div>
-          <button type="submit" className={primarySmall} disabled={locked} data-testid="live-override-add">{t('live.overrides.add')}</button>
-        </form>
-      )}
       {overrides.length === 0 ? (
         <p className="mt-4 text-sm text-fg-muted" data-testid="live-overrides-empty">{t('live.overrides.empty')}</p>
       ) : (
@@ -694,6 +678,34 @@ function OverridesSection({
             </tbody>
           </table>
         </div>
+      )}
+      {canManage && (
+        <form className="mt-6 grid items-end gap-3 md:grid-cols-[2fr_1fr_2fr_auto]" onSubmit={add}>
+          <Autocomplete
+            key={pickerKey}
+            kind="channel"
+            mode="pick"
+            label={t('live.overrides.channel')}
+            onChange={(cid, item) => setChannel(cid ? { id: cid, label: item?.label ?? cid } : null)}
+            testId="live-override-channel"
+            disabled={locked}
+          />
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-provider`} className="text-sm text-fg-muted">{t('live.overrides.provider')}</label>
+            <Select id={`${id}-provider`} value={provider} onChange={(e) => setProvider(e.target.value as LiveProviderId)} disabled={locked} className={fieldClass} data-testid="live-override-provider">
+              {LIVE_PROVIDERS.map((p) => (
+                <option key={p} value={p}>{providerName(p)}</option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-note`} className="text-sm text-fg-muted">{t('live.overrides.note')}</label>
+            <input id={`${id}-note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} dir="auto" disabled={locked} className={fieldClass} data-testid="live-override-note" />
+          </div>
+          <PageSave className="!mt-0">
+            <button type="submit" className={primarySmall} disabled={locked} data-testid="live-override-add">{t('live.overrides.add')}</button>
+          </PageSave>
+        </form>
       )}
     </HelpCard>
   );

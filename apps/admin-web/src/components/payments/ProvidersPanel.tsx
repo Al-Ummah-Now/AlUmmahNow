@@ -14,7 +14,7 @@ import { PAYMENT_CREDENTIAL_FIELDS, PAYMENT_MODES, PAYMENT_PROVIDERS, type Payme
 import { useLanguage } from '@/i18n/I18nProvider';
 import { type MessageKey } from '@/i18n/translate';
 import { ActionFeedback, useConfirm } from '@/components/content/actions';
-import { primarySmallButtonClass, smallButtonClass, dangerButtonClass } from '@/components/content/parts';
+import { smallButtonClass, dangerButtonClass } from '@/components/content/parts';
 import { cardClass, fieldClass, linkClass } from '@/components/ui';
 import { billingRequest } from '@/lib/list/api-client';
 import { hasCredentials, hasLiveMode, parseMissing, providerSettings, settingValid, settingsChanges } from '@/lib/payments';
@@ -24,7 +24,7 @@ import { Select } from '@/components/select/Select';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SettingsForm, SettingsPage, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 interface Props {
   providers: PaymentProviderConfig[];
@@ -43,10 +43,12 @@ export function ProvidersPanel({ providers, credentialStorage, canManage, onRefr
           {t('payments.provider.readOnly')}
         </p>
       )}
-      {providers.map((p) => (
-        <ProviderCard key={p.id} provider={p} credentialStorage={credentialStorage} canManage={canManage} onRefresh={onRefresh} />
-      ))}
       <RelatedSettings settingId="payments-providers" className="rounded-lg border border-border bg-surface p-4" />
+      <SettingsPage canSave={canManage && providers.length > 0}>
+        {providers.map((p) => (
+          <ProviderCard key={p.id} provider={p} credentialStorage={credentialStorage} canManage={canManage} onRefresh={onRefresh} />
+        ))}
+      </SettingsPage>
     </div>
   );
 }
@@ -200,7 +202,7 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
               </div>
             </fieldset>
           )}
-          {spec.settings.length > 0 && <SettingsForm key={viewMode} provider={provider} mode={viewMode} locked={locked} canManage={canManage} onSave={(changes) => put('settings', { settings: changes }, t('payments.saved'))} />}
+          {spec.settings.length > 0 && <ProviderSettingsForm key={viewMode} provider={provider} mode={viewMode} locked={locked} canManage={canManage} onSave={(changes) => put('settings', { settings: changes }, t('payments.saved'))} />}
           {hasCredentials(provider.id) ? (
             <Credentials provider={provider} mode={viewMode} credentialStorage={credentialStorage} canManage={canManage} locked={locked} confirm={confirm} run={run} onRefresh={onRefresh} />
           ) : (
@@ -242,28 +244,31 @@ function Missing({ provider, name }: { provider: PaymentProviderConfig; name: st
   );
 }
 
-function SettingsForm({ provider, mode, locked, canManage, onSave }: { provider: PaymentProviderConfig; mode: PaymentMode; locked: boolean; canManage: boolean; onSave: (changes: Record<string, string | null>) => Promise<boolean> }) {
+function ProviderSettingsForm({ provider, mode, locked, canManage, onSave }: { provider: PaymentProviderConfig; mode: PaymentMode; locked: boolean; canManage: boolean; onSave: (changes: Record<string, string | null>) => Promise<boolean> }) {
   const { t } = useLanguage();
   const ids = useId();
   const fields = providerSettings(provider.id, mode);
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.storageKey, provider.settings[f.storageKey] ?? ''])));
   const [invalid, setInvalid] = useState<string | null>(null);
+  const changes = settingsChanges(provider.settings, draft);
 
   return (
-    <form
+    <SettingsForm
+      id={`payments-${provider.id}-settings-${mode}`}
       className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
+      dirty={Object.keys(changes).length > 0}
+      busy={locked && canManage}
+      canSave={canManage}
+      onSave={async () => {
         const bad = fields.find((f) => !settingValid(f.spec, draft[f.storageKey] ?? ''));
         if (bad) {
           setInvalid(t('payments.provider.invalidSetting', { name: t(`payments.provider.settings.${bad.spec.key}` as MessageKey) }));
-          return;
+          return false;
         }
         setInvalid(null);
-        const changes = settingsChanges(provider.settings, draft);
-        if (Object.keys(changes).length) void onSave(changes);
+        return onSave(changes);
       }}
-      data-testid={`payments-settings-${provider.id}`}
+      testId={`payments-settings-${provider.id}`}
     >
       <h3 className="font-medium text-fg">{t('payments.provider.settingsTitle')}</h3>
       {fields.map(({ spec, storageKey }) => {
@@ -298,14 +303,7 @@ function SettingsForm({ provider, mode, locked, canManage, onSave }: { provider:
           {invalid}
         </p>
       )}
-      {canManage && (
-        <div className="flex justify-end">
-          <button type="submit" className={primarySmallButtonClass} disabled={locked} data-testid={`payments-settings-save-${provider.id}`}>
-            {t('payments.provider.saveSettings')}
-          </button>
-        </div>
-      )}
-    </form>
+    </SettingsForm>
   );
 }
 
@@ -359,18 +357,19 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
       </div>
       {status && <p className="text-xs text-fg-muted mb-2">{fillNodes(t('payments.provider.savedOn'), { date: <LocalTime value={status.setAt} withTime /> })}</p>}
       {writable && (
-        <form
+        <SettingsForm
+          id={`payments-${provider.id}-${field}-${mode}`}
           className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
+          dirty={value.trim() !== ''}
+          busy={locked}
+          onSave={async () => {
             const v = value.trim();
-            if (!v) return;
             if (/\s/.test(v)) {
               setInvalid(true);
-              return;
+              return false;
             }
             setInvalid(false);
-            void write(v, t('payments.provider.credentialSaved', { field: fieldName }));
+            return write(v, t('payments.provider.credentialSaved', { field: fieldName }));
           }}
         >
           <div className="min-w-0 flex-1">
@@ -400,9 +399,6 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
               data-testid={`payments-credential-input-${provider.id}-${field}`}
             />
           </div>
-          <button type="submit" className={smallButtonClass} disabled={locked || !value.trim()} data-testid={`payments-credential-save-${provider.id}-${field}`}>
-            {status ? t('payments.provider.replace') : t('payments.provider.save')}
-          </button>
           {status && (
             <button
               type="button"
@@ -428,7 +424,7 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
               {t('payments.provider.noSpaces')}
             </p>
           )}
-        </form>
+        </SettingsForm>
       )}
     </div>
   );

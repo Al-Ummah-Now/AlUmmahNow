@@ -42,7 +42,7 @@ const ITEMS: Readonly<Record<string, (id: string) => string>> = {
   import: (id) => `/imports/${id}`,
   newsletter: () => '/newsletter',
   incident: () => '/status',
-  component: () => '/status',
+  component: () => '/status/checks',
   release: () => '/release-notes',
 };
 export const itemLink = (head: Pick<JobHead, 'item_kind' | 'item_id'>): string | null => (head.item_kind && head.item_id ? ITEMS[head.item_kind]?.(encodeURIComponent(head.item_id)) ?? null : null);
@@ -68,7 +68,7 @@ export function sourceLink(head: Pick<JobHead, 'id' | 'src' | 'item_id'>): strin
       return '/category-suggestions';
     case 'social_post':
     case 'social_webhook':
-      return '/social';
+      return '/social/activity';
     case 'release_note':
       return '/release-notes';
     case 'app_index':
@@ -78,8 +78,9 @@ export function sourceLink(head: Pick<JobHead, 'id' | 'src' | 'item_id'>): strin
       return '/costs';
     case 'incident':
     case 'incident_mail':
-    case 'probe':
       return '/status';
+    case 'probe':
+      return '/status/checks';
     default:
       return null;
   }

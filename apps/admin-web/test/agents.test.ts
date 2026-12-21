@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
 import { AGENT_DEFAULT_LIMITS, DEFAULT_CREATOR_TIER, DEFAULT_UNLIMITED_TIER, type CreatorTier } from '@al-ummah/shared-types';
 import { tierEffect, tierToForm, validateTierForm } from '../src/lib/creator-tiers';
+import { htmlWithOpen } from './support/dom';
 import { createTranslator } from '../src/i18n/translate';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { TierEditor } from '../src/components/creators/TierEditor';
@@ -63,8 +64,8 @@ describe('tier agent access', () => {
     assert.match(tierEffect({ ...CREATOR, agentAccess: true, agentWritesPerDay: 40 }, tAr, 'ar'), /وصول الوكلاء: .*٤٠/);
   });
 
-  it('the editor shows the switch, and the limit fields only while it is on', () => {
-    const html = render(el(TierEditor, { tiers: [{ ...CREATOR, agentAccess: true, agentWritesPerDay: 40 }, UNLIMITED], counts: {}, canManage: true, actions: tierActions }));
+  it('the editor shows the switch, and the limit fields only while it is on', async () => {
+    const html = await htmlWithOpen(el(TierEditor, { tiers: [{ ...CREATOR, agentAccess: true, agentWritesPerDay: 40 }, UNLIMITED], counts: {}, canManage: true, actions: tierActions }), ['tier-creator-open', 'tier-unlimited-open', 'tier-new-open']);
     const creator = html.slice(html.indexOf('data-testid="tier-card-creator"'), html.indexOf('data-testid="tier-card-unlimited"'));
     assert.match(/<input[^>]*data-testid="tier-creator-agentAccess"[^>]*>/.exec(creator)![0], /checked/);
     assert.match(creator, /data-testid="tier-creator-agentRequestsPerMinute"/);
@@ -78,8 +79,8 @@ describe('tier agent access', () => {
 
 describe('user agent override', () => {
   const access = { allowed: true, via: 'tier' as const, requestsPerMinute: 60, writesPerDay: 500 };
-  it('says what the person has and why, with the limits; the form only with creators:manage', () => {
-    const html = render(el(AgentAccessControls, { userId: 'u1', override: null, access, canManage: true, save: ok }));
+  it('says what the person has and why, with the limits; the form only with creators:manage', async () => {
+    const html = await htmlWithOpen(el(AgentAccessControls, { userId: 'u1', override: null, access, canManage: true, save: ok }), ['agent-access-open']);
     assert.match(html, /Their tier includes agent access\./);
     assert.match(html, /Up to 60 requests a minute and 500 changes a day/);
     assert.match(/<input[^>]*data-testid="agent-access-tier"[^>]*>/.exec(html)![0], /checked/);
@@ -88,9 +89,9 @@ describe('user agent override', () => {
     assert.doesNotMatch(readOnly, /agent-access-form/);
   });
 
-  it('shows an admin’s deny, who set it and why, in Arabic too', () => {
+  it('shows an admin’s deny, who set it and why, in Arabic too', async () => {
     const override = { userId: 'u1', override: 'deny' as const, reason: 'abuse', updatedBy: 'admin1', updatedAt: '2026-12-01T10:00:00.000Z' };
-    const html = render(el(AgentAccessControls, { userId: 'u1', override, access: { ...access, allowed: false, via: 'override_deny' as const }, canManage: true, save: ok }), 'ar');
+    const html = await htmlWithOpen(el(AgentAccessControls, { userId: 'u1', override, access: { ...access, allowed: false, via: 'override_deny' as const }, canManage: true, save: ok }), ['agent-access-open'], 'ar');
     assert.match(html, /غير مسموح/);
     assert.match(html, /أوقفه مشرف لهذا الشخص/);
     assert.match(html, /«abuse»/);
@@ -100,15 +101,15 @@ describe('user agent override', () => {
 });
 
 describe('Operations › Agents', () => {
-  it('lists blocks with Unblock, and the block form, only for creators:manage', () => {
+  it('lists blocks with Unblock, and the block form, only for creators:manage', async () => {
     const blocks = [{ kind: 'domain' as const, target: 'bad.example', by: 'admin1', at: '2026-12-01T10:00:00.000Z', reason: 'spam' }];
-    const html = render(el(AgentBlocksView, { blocks, canManage: true, setBlock: ok }));
+    const html = await htmlWithOpen(el(AgentBlocksView, { blocks, canManage: true, setBlock: ok }), ['agent-block-open']);
     assert.match(html, /data-testid="agent-block-row" data-kind="domain"/);
     assert.match(html, />bad\.example</);
     assert.match(html, /data-testid="agent-unblock"/);
     assert.match(html, /data-testid="agent-block-form"/);
     const readOnly = render(el(AgentBlocksView, { blocks, canManage: false, setBlock: ok }));
-    assert.doesNotMatch(readOnly, /agent-unblock|agent-block-form/);
+    assert.doesNotMatch(readOnly, /agent-unblock|agent-block-open/);
     assert.match(render(el(AgentBlocksView, { blocks: [], canManage: false, setBlock: ok })), /No app or domain is blocked\./);
     assert.match(render(el(AgentBlocksView, { blocks: null, canManage: false, setBlock: ok }), 'ar'), /تعذّر تحميل قائمة الحظر/);
   });

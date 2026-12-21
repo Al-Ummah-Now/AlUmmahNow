@@ -49,6 +49,7 @@ import { insertAt, issueText, previewDocument, type Mode } from '@/lib/email-tem
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
+import { PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -197,7 +198,8 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
   }, [def]);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start" data-testid="email-template-editor" data-unsaved-changes={dirty}>
+    <div data-testid="email-template-editor" data-unsaved-changes={dirty}>
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
       <div className="flex flex-col gap-6 min-w-0">
         <HelpCard help="emails.wording" className={`${cardClass} flex flex-col gap-4`} aria-labelledby="email-wording-heading">
           <div className="flex flex-col gap-1">
@@ -267,42 +269,44 @@ export function EmailTemplateEditor({ initial, initialUpdatedByName, adminEmail 
           </HelpCard>
         ) : null}
 
-        <div data-help-exempt="the save bar, not a card" className={`${cardClass} md:sticky md:bottom-0 z-10 flex flex-col sm:flex-row sm:items-center gap-3`} data-testid="email-template-savebar">
-          <div className="flex-1 min-w-0 text-sm" role="status" aria-live="polite">
-            {message ? (
-              <span className={message.tone === 'error' ? 'text-danger-fg' : 'text-success-fg'} data-testid="email-template-message">
-                {message.text}
-                {message.conflict ? (
-                  <>
-                    {' '}
-                    <button type="button" className="underline" onClick={() => window.location.reload()} data-testid="email-template-reload">
-                      {t('emailTemplates.reload')}
-                    </button>
-                  </>
-                ) : null}
-              </span>
-            ) : blocking ? (
-              <span className="text-danger-fg" data-testid="email-template-issues">
-                {blocking === 1 ? t('emailTemplates.issueCountOne') : t('emailTemplates.issueCount', { count: formatNumber(locale, blocking) })}
-              </span>
-            ) : dirty ? (
-              <span className="text-fg-muted">{t('emailTemplates.unsaved')}</span>
-            ) : null}
-          </div>
-          <div className="flex gap-3 justify-end">
-            <button type="button" className={secondaryButtonClass} onClick={discard} disabled={!dirty || saving} data-testid="email-template-discard">
-              {t('emailTemplates.discard')}
-            </button>
-            <button type="button" className={`${primaryButtonClass} disabled:cursor-not-allowed`} onClick={() => void save()} disabled={!dirty || blocking > 0 || saving} data-testid="email-template-save">
-              {saving ? t('emailTemplates.saving') : t('emailTemplates.save')}
-            </button>
-          </div>
-        </div>
-
         <History templateKey={saved.key} current={saved.version} refresh={historyKey} dirty={dirty} onRestore={(v) => void restore(v)} />
       </div>
 
       <Preview templateKey={saved.key} content={draft} adminEmail={adminEmail} hasIssues={(lang) => issues.some((i) => i.lang === lang)} />
+    </div>
+      <PageSave className="z-10 md:sticky md:bottom-0">
+      <div data-help-exempt="the save bar, not a card" className={`${cardClass} flex flex-col sm:flex-row sm:items-center gap-3`} data-testid="email-template-savebar">
+        <div className="flex-1 min-w-0 text-sm" role="status" aria-live="polite">
+          {message ? (
+            <span className={message.tone === 'error' ? 'text-danger-fg' : 'text-success-fg'} data-testid="email-template-message">
+              {message.text}
+              {message.conflict ? (
+                <>
+                  {' '}
+                  <button type="button" className="underline" onClick={() => window.location.reload()} data-testid="email-template-reload">
+                    {t('emailTemplates.reload')}
+                  </button>
+                </>
+              ) : null}
+            </span>
+          ) : blocking ? (
+            <span className="text-danger-fg" data-testid="email-template-issues">
+              {blocking === 1 ? t('emailTemplates.issueCountOne') : t('emailTemplates.issueCount', { count: formatNumber(locale, blocking) })}
+            </span>
+          ) : dirty ? (
+            <span className="text-fg-muted">{t('emailTemplates.unsaved')}</span>
+          ) : null}
+        </div>
+        <div className="flex gap-3 justify-end">
+          <button type="button" className={secondaryButtonClass} onClick={discard} disabled={!dirty || saving} data-testid="email-template-discard">
+            {t('emailTemplates.discard')}
+          </button>
+          <button type="button" className={`${primaryButtonClass} disabled:cursor-not-allowed`} onClick={() => void save()} disabled={!dirty || blocking > 0 || saving} data-testid="email-template-save">
+            {saving ? t('emailTemplates.saving') : t('emailTemplates.save')}
+          </button>
+        </div>
+      </div>
+      </PageSave>
     </div>
   );
 }

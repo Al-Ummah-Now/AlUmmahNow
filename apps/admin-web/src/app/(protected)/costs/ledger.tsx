@@ -26,6 +26,7 @@ import type { CostsDashboard } from '@/lib/api/costs-types';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { HelpCard } from '@/components/help/HelpCard';
+import { linkClass } from '@/components/ui';
 import { ChartTips, Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
 import { settingHref } from '@/components/settings/anchor';
@@ -501,7 +502,7 @@ function QuotaList({ rows, t, f, locale, testId, access, jobs }: Common & { rows
 // Plans
 // ---------------------------------------------------------------------------------------------
 
-function PlansCard({ ledger, t, f, form }: Omit<Common, 'locale'> & { ledger: CostLedger; form: React.ReactNode }) {
+function PlansCard({ ledger, t, f, manage }: Omit<Common, 'locale'> & { ledger: CostLedger; manage: boolean }) {
   const p = ledger.plans;
   const state = (k: 'workers_paid' | 'r2_paid') => {
     const s = p[k];
@@ -530,7 +531,9 @@ function PlansCard({ ledger, t, f, form }: Omit<Common, 'locale'> & { ledger: Co
           );
         })}
       </dl>
-      {form ?? <p className="mt-3 text-sm text-fg-muted">{t('costs.ledger.plans.superAdmin')}</p>}
+      <p className="mt-3 text-sm text-fg-muted">
+        {manage ? <a href="/costs/rates#costs-plans-setting" className={linkClass} data-testid="costs-plans-change">{t('costs.ledger.plans.change')}</a> : t('costs.ledger.plans.superAdmin')}
+      </p>
     </HelpCard>
   );
 }
@@ -592,10 +595,9 @@ export function relatedSettingFor(filter: CostFilter): SettingId {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * `plansForm`: the super admin's plan form (PlansForm, a client component the page passes in), none for the rest.
  * `related`: the shared RelatedSettings for relatedSettingFor(filter) (a client component the page passes in).
  */
-export function LedgerSection({ d, t, f, locale, filter, access, plansForm, related }: Common & { d: CostsDashboard; filter: CostFilter; access: LedgerAccess; plansForm?: React.ReactNode; related?: React.ReactNode }) {
+export function LedgerSection({ d, t, f, locale, filter, access, related }: Common & { d: CostsDashboard; filter: CostFilter; access: LedgerAccess; related?: React.ReactNode }) {
   const ledger = d.ledger;
   if (!ledger) return null;
   const lines = ledgerLinesFor(ledger.lines, filter.vendor, filter.product);
@@ -648,7 +650,7 @@ export function LedgerSection({ d, t, f, locale, filter, access, plansForm, rela
         </div>
         {related}
       </HelpCard>
-      {showPlans && <PlansCard ledger={ledger} t={t} f={f} form={access.manage ? plansForm : null} />}
+      {showPlans && <PlansCard ledger={ledger} t={t} f={f} manage={access.manage} />}
     </>
   );
 }

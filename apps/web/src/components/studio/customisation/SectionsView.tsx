@@ -22,6 +22,7 @@ import { useAuth } from '@/components/AuthProvider/authContext';
 import { SortableSectionItem } from '@/components/ChannelSections/management/SortableSectionItem';
 import { AddSectionDialog } from '@/components/ChannelSections/management/AddSectionDialog';
 import { SectionForm } from '@/components/ChannelSections/management/SectionForm';
+import { PageSave } from '@/components/common/PageSave';
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -286,46 +287,17 @@ export function SectionsView({ channelId, ownerId }: { channelId: string; ownerI
 
   return (
     <section className="max-w-4xl space-y-4 md:space-y-6" dir={isRTL ? 'rtl' : 'ltr'} aria-labelledby="studio-sections-heading" data-testid="studio-layout-sections">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
-        <div>
-          <h2 id="studio-sections-heading" className="text-lg font-semibold text-foreground">
-            {s.title}
-          </h2>
-          <p className="text-sm md:text-base text-muted-foreground mt-1">
-            {s.description.replace('{max}', formatCountNoun(lang, MAX_SECTIONS, 'section'))}
-          </p>
-        </div>
-
-        <Button
-          onClick={handlePublish}
-          disabled={!hasChanges || saving}
-          variant={hasChanges ? 'default' : 'outline'}
-          className="w-full sm:w-auto h-10 md:h-9"
-          data-testid="publish-sections"
-        >
-          {saving ? s.publishing : s.publish}
-        </Button>
+      <div>
+        <h2 id="studio-sections-heading" className="text-lg font-semibold text-foreground">
+          {s.title}
+        </h2>
+        <p className="text-sm md:text-base text-muted-foreground mt-1">
+          {s.description.replace('{max}', formatCountNoun(lang, MAX_SECTIONS, 'section'))}
+        </p>
       </div>
-
-      {success && (
-        <div role="status" className="p-3 bg-brand-soft border border-brand-edge rounded-lg text-sm text-brand-ink">
-          {success}
-        </div>
-      )}
-
-      {error && (
-        <div role="alert" className="p-3 border border-destructive rounded-lg text-sm text-[var(--fanous-color-error-text)]">
-          {error}
-        </div>
-      )}
 
       <div className="text-sm text-muted-foreground" data-testid="sections-count">
         {(sections.length === 0 ? s.sectionsNoneUsed : s.sectionsUsed).replace('{count}', formatNumber(lang, sections.length)).replace('{max}', formatCountNoun(lang, MAX_SECTIONS, 'section'))}
-        {hasChanges && (
-          <span className="ms-2 font-medium text-foreground" data-testid="sections-unpublished">
-            {s.unpublishedChanges}
-          </span>
-        )}
       </div>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -370,6 +342,35 @@ export function SectionsView({ channelId, ownerId }: { channelId: string; ownerI
           {s.maxReached}
         </div>
       )}
+
+      {success && (
+        <div role="status" className="p-3 bg-brand-soft border border-brand-edge rounded-lg text-sm text-brand-ink">
+          {success}
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="p-3 border border-destructive rounded-lg text-sm text-[var(--fanous-color-error-text)]">
+          {error}
+        </div>
+      )}
+
+      <PageSave bar className="justify-end">
+        {hasChanges && (
+          <span className="text-sm font-medium text-foreground" data-testid="sections-unpublished">
+            {s.unpublishedChanges}
+          </span>
+        )}
+        <Button
+          onClick={handlePublish}
+          disabled={!hasChanges || saving}
+          variant={hasChanges ? 'default' : 'outline'}
+          className="w-full sm:w-auto min-h-11"
+          data-testid="publish-sections"
+        >
+          {saving ? s.publishing : s.publish}
+        </Button>
+      </PageSave>
 
       {sectionToEdit && (
       <Dialog open onOpenChange={(open) => { if (!open) setSectionToEdit(null); }}>

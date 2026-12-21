@@ -20,7 +20,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSettings; canManage: boolean; onRefresh: () => Promise<void> }) {
   const { t } = useLanguage();
@@ -37,9 +37,9 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
       <p className="text-sm text-fg-muted mb-1 max-w-prose">{t('payments.tax.hint')}</p>
       {!canManage && <p className="text-sm text-fg-muted mb-1">{t('payments.tax.readOnly')}</p>}
       {tax.updatedAt && <p className="text-xs text-fg-muted mb-4">{fillNodes(t('payments.tax.changed'), { date: <LocalTime value={tax.updatedAt} withTime /> })}</p>}
-      <ActionFeedback error={error} message={notice} testId="payments-tax-feedback" />
+      <RelatedSettings settingId="payments-tax" />
       <form
-        className="grid grid-cols-1 gap-4 md:grid-cols-2 [&>*]:min-w-0"
+        className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 [&>*]:min-w-0"
         onSubmit={(e) => {
           e.preventDefault();
           const out = taxBody(draft);
@@ -129,15 +129,15 @@ export function TaxPanel({ tax, canManage, onRefresh }: { tax: BillingTaxSetting
             {t('payments.tax.pricesIncludeTax')}
           </label>
           {canManage && (
-            <div className="md:col-span-2 flex justify-end">
+            <PageSave className="text-end md:col-span-2">
+              <ActionFeedback error={error} message={notice} testId="payments-tax-feedback" />
               <button type="submit" className={primarySmallButtonClass} disabled={busy !== null} data-testid="payments-tax-save">
                 {t('payments.tax.save')}
               </button>
-            </div>
+            </PageSave>
           )}
         </fieldset>
       </form>
-      <RelatedSettings settingId="payments-tax" />
     </HelpCard>
   );
 }

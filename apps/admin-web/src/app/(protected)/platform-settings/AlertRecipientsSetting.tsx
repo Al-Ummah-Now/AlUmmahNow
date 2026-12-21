@@ -8,12 +8,12 @@ import type { AlertRecipientsView } from '@/lib/api/admin';
 import type { MessageKey } from '@/i18n/translate';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { SettingLabel } from '@/components/help/HelpTip';
 
@@ -48,7 +48,7 @@ export function AlertRecipientsSetting({
   const { t, locale } = useLanguage();
   const router = useRouter();
   const ids = useId();
-  const [text, setText] = useState<Record<AlertRecipientKind, string>>(() => Object.fromEntries(ALERT_RECIPIENT_KINDS.map((k) => [k, toText(view.recipients[k])])) as Record<AlertRecipientKind, string>);
+  const [text, setText] = useDraft<Record<AlertRecipientKind, string>>('alert-recipients', 'text', () => Object.fromEntries(ALERT_RECIPIENT_KINDS.map((k) => [k, toText(view.recipients[k])])) as Record<AlertRecipientKind, string>);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,15 +79,12 @@ export function AlertRecipientsSetting({
     }
   };
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!view.canEdit) return;
+  async function save(): Promise<boolean> {
     const problem = problemText();
     if (problem || !validation.ok) {
       setError(problem);
-      return;
+      return false;
     }
-    if (unchanged && !statusCopyFailed) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -96,7 +93,7 @@ export function AlertRecipientsSetting({
       if (!result.ok) {
         logger.warn('[platform-settings] Alert recipients save failed', { status: result.status });
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('alertRecipients.saveFailed'));
-        return;
+        return false;
       }
       // Show the list as saved (lower case, one per line, no repeats)
       setText(Object.fromEntries(ALERT_RECIPIENT_KINDS.map((k) => [k, toText(result.data.recipients[k])])) as Record<AlertRecipientKind, string>);
@@ -104,9 +101,11 @@ export function AlertRecipientsSetting({
       setStatusCopyFailed(copyFailed);
       setNotice(copyFailed ? t('alertRecipients.statusCopyFailed') : t('alertRecipients.saved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Alert recipients save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('alertRecipients.saveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -119,7 +118,7 @@ export function AlertRecipientsSetting({
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('alertRecipients.subtitle')}</p>
 
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <SettingsForm id="alert-recipients" dirty={!unchanged} busy={busy} canSave={view.canEdit} onSave={save}>
         <fieldset disabled={!view.canEdit || busy} className="grid gap-4 md:grid-cols-2">
           {ALERT_RECIPIENT_KINDS.map((kind) => {
             const { min, max } = view.limits[kind];
@@ -172,16 +171,15 @@ export function AlertRecipientsSetting({
             : t('platformSettings.neverChanged')}
         </p>
 
-        {view.canEdit ? (
-          <button type="submit" className={primaryButtonClass} disabled={busy || (unchanged && !statusCopyFailed)} data-testid="alert-recipients-save">
-            {busy ? t('platformSettings.saving') : unchanged && statusCopyFailed ? t('alertRecipients.retryStatusCopy') : t('platformSettings.save')}
-          </button>
-        ) : (
-          <p className="text-sm text-fg-muted" data-testid="alert-recipients-read-only">{t('alertRecipients.readOnly')}</p>
-        )}
+        {!view.canEdit && <p className="text-sm text-fg-muted" data-testid="alert-recipients-read-only">{t('alertRecipients.readOnly')}</p>}
         {error && <ErrorAlert testId="alert-recipients-save-error">{error}</ErrorAlert>}
         <p role="status" className="text-sm text-fg" data-testid="alert-recipients-saved">{notice}</p>
-      </form>
+        {view.canEdit && unchanged && statusCopyFailed && (
+          <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => void save()} data-testid="alert-recipients-status-copy-retry">
+            {t('alertRecipients.retryStatusCopy')}
+          </button>
+        )}
+      </SettingsForm>
 
       <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>
       {history.length === 0 ? (

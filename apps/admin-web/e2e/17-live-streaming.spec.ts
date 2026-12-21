@@ -45,11 +45,11 @@ async function liveView(): Promise<LiveView> {
   return body.result!;
 }
 
-async function openPage(page: Page) {
+async function openPage(page: Page, path = '/live-streaming') {
   page.on('dialog', (d) => {
     throw new Error(`A browser dialog opened: ${d.type()} ${d.message()}`);
   });
-  await page.goto('/live-streaming');
+  await page.goto(path);
   await expect(page.getByTestId('live-streaming')).toBeVisible();
   await expect(page.getByTestId('live-applies-note')).toContainText('within 15 s');
 }
@@ -141,7 +141,7 @@ test.describe('live streaming', () => {
   });
 
   test('LIVE-02 a channel override is set through the picker and undone', async ({ page }) => {
-    await openPage(page);
+    await openPage(page, '/live-streaming/overrides');
     const input = page.getByTestId('live-override-channel-input');
     await input.click();
     // The picker opens with content before anything is typed (where the build has it), then narrows as the admin types

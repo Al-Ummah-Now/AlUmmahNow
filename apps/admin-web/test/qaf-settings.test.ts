@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QAF_ERROR_MESSAGES, type QafSettings } from '@al-ummah/shared-types';
 import { localizedQafError } from '../src/app/(protected)/errors/ui';
 import { QafSetting } from '../src/app/(protected)/platform-settings/QafSetting';
+import { SettingsPage } from '../src/components/settings';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { createTranslator } from '../src/i18n/translate';
 
@@ -18,7 +19,7 @@ const initial: QafSettings = {
 function card(locale: 'en' | 'ar') {
   const Provider = I18nProvider as unknown as React.FC<{ locale: 'en' | 'ar'; theme: 'dark'; children?: React.ReactNode }>;
   const setting = React.createElement(QafSetting, { initial, save: async () => ({ ok: true as const, data: initial }) });
-  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, setting));
+  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'dark' }, React.createElement(SettingsPage as React.FC<{ children?: React.ReactNode }>, null, setting)));
 }
 
 test('Qaf settings group the English quota and use ungrouped Arabic digits and قاف', () => {

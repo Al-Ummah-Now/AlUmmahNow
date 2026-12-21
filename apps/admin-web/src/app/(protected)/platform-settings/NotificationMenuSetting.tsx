@@ -7,13 +7,13 @@ import { DEFAULT_NOTIFICATION_MENU_OPEN } from '@al-ummah/shared-types';
 import { saveNotificationPlatformSettings } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpTip } from '@/components/help/HelpTip';
 import { HelpCard } from '@/components/help/HelpCard';
 const MODES: { value: NotificationMenuOpenMode; label: MessageKey; hint: MessageKey }[] = [
@@ -34,7 +34,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
   const { t } = useLanguage();
   const router = useRouter();
   const ids = useId();
-  const [mode, setMode] = useState<NotificationMenuOpenMode>(settings.menuOpen);
+  const [mode, setMode] = useDraft<NotificationMenuOpenMode>('notification-menu', 'mode', settings.menuOpen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -43,9 +43,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
     return m ? t(m.label) : (value ?? '—');
   };
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEdit || mode === settings.menuOpen) return;
+  async function save(): Promise<boolean> {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -54,13 +52,15 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
       if (!result.ok) {
         logger.warn('[platform-settings] Save failed', { status: result.status });
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.saveFailed'));
-        return;
+        return false;
       }
       setNotice(t('platformSettings.saved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('platformSettings.saveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -71,7 +71,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
   return (
     <HelpCard help="platform-settings.notifications" id={settingAnchorId('platform-notification-menu')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={`${ids}-title`} data-testid="notification-menu-setting" data-mode={settings.menuOpen}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-4">{t('platformSettings.notificationsTitle')}</h2>
-      <form onSubmit={save} className="space-y-4" noValidate>
+      <SettingsForm id="notification-menu" dirty={mode !== settings.menuOpen} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy}>
           {/* The "?" sits in the first legend, which a disabled fieldset leaves enabled (read-only admins still read the help) */}
           <legend className="text-sm font-medium text-fg mb-2">
@@ -110,16 +110,10 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
             : t('platformSettings.neverChanged')}
         </p>
 
-        {canEdit ? (
-          <button type="submit" className={primaryButtonClass} disabled={busy || mode === settings.menuOpen} data-testid="notification-menu-save">
-            {busy ? t('platformSettings.saving') : t('platformSettings.save')}
-          </button>
-        ) : (
-          <p className="text-sm text-fg-muted" data-testid="notification-menu-read-only">{t('platformSettings.readOnly')}</p>
-        )}
+        {!canEdit && <p className="text-sm text-fg-muted" data-testid="notification-menu-read-only">{t('platformSettings.readOnly')}</p>}
         {error && <ErrorAlert testId="notification-menu-save-error">{error}</ErrorAlert>}
         <p role="status" className="text-sm text-fg" data-testid="notification-menu-saved">{notice}</p>
-      </form>
+      </SettingsForm>
 
       <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>
       {history.length === 0 ? (

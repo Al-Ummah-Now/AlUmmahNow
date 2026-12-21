@@ -208,6 +208,7 @@ test.describe('creator tiers on Users and Tiers', () => {
   test('CRE-03 the Tiers page counts users per tier and refuses a daily limit under the hourly one without saving', async ({ page }) => {
     await page.goto('/tiers');
     await expect(page.getByTestId('tier-creator-users')).toContainText(/\d[\d,]*\s+users?$/); // "1 user" when only this run's viewer holds it
+    await page.getByTestId('tier-creator-open').click();
     await page.getByTestId('tier-creator-perDay').fill('1');
     await page.getByTestId('tier-creator-perHour').fill('5');
     await page.getByTestId('tier-creator-save').click();
@@ -218,10 +219,13 @@ test.describe('creator tiers on Users and Tiers', () => {
 
   test('CRE-08 each tier has live streaming: Creator allowed with limits, Unlimited without, a too-short stream length is refused without saving', async ({ page }) => {
     await page.goto('/tiers');
+    await expect(page.getByTestId('tier-creator-effect')).toContainText(/Live: [\d,]+ hours a month/);
+    await page.getByTestId('tier-unlimited-open').click();
+    await expect(page.getByTestId('tier-unlimited-live-unlimited')).toBeVisible();
+    await page.getByTestId('tier-unlimited-close').click();
+    await page.getByTestId('tier-creator-open').click();
     const live = page.getByTestId('tier-creator-live');
     await expect(live.getByTestId('tier-creator-liveAllowed')).toBeChecked();
-    await expect(page.getByTestId('tier-creator-effect')).toContainText(/Live: [\d,]+ hours a month/);
-    await expect(page.getByTestId('tier-unlimited-live-unlimited')).toBeVisible();
     await page.getByTestId('tier-creator-liveMaxStreamMinutes').fill('5');
     await page.getByTestId('tier-creator-save').click();
     await expect(page.getByTestId('tier-creator-liveMaxStreamMinutes-error')).toBeVisible();
@@ -243,9 +247,11 @@ test.describe('creator tiers on Users and Tiers', () => {
     await page.goto(`/users/${encodeURIComponent(state.userId!)}`);
     const panel = page.getByTestId('user-caption-minutes');
     await expect(panel).toBeVisible();
-    const form = panel.getByTestId('caption-grant-form');
-    // The form starts at 60 minutes: a value filled before React hydrated the field is reset to it
-    // (the grant was 60, "60 minutes available"), so wait for hydration and check the value holds
+    // The form is in a dialog, and starts at 60 minutes
+    const open = panel.getByTestId('caption-grant-open');
+    await waitForHydration(open);
+    await open.click();
+    const form = page.getByTestId('caption-grant-form');
     const minutes = form.getByTestId('caption-grant-minutes');
     await waitForHydration(minutes);
     await minutes.fill('45');

@@ -1,6 +1,7 @@
 'use client';
 
 /** Scheduling a premiere (wiki E17 §5.4): a video, a time, and what is set on it. */
+import { PageSave } from '@/components/common/PageSave';
 import { useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -85,9 +86,9 @@ export function PremiereForm({ locale, channelId, offers }: { locale: string; ch
         </div>
       )}
       {terms.dialog}
-      <div>
+      <PageSave>
         <Button type="submit" disabled={busy} className="min-h-11" data-testid="studio-premiere-schedule">{busy ? text.scheduling : text.schedule}</Button>
-      </div>
+      </PageSave>
     </form>
   );
 }

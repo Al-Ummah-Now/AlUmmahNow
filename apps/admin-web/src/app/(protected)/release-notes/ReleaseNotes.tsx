@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from '@/components/AppLink';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { Select } from '@/components/select/Select';
@@ -51,8 +52,8 @@ function TechnicalDetails({ release }: { release: IndexedRelease }) {
   );
 }
 
-function CopyEditor({ release, onClose, onSaved }: {
-  release: IndexedRelease; onClose: () => void; onSaved: (copy: ReleaseCopy) => void;
+function CopyEditor({ release, onSaved }: {
+  release: IndexedRelease; onSaved: (copy: ReleaseCopy) => void;
 }) {
   const { t } = useLanguage();
   const [draft, setDraft] = useState<ReleaseCopy>({ summary: release.summary, highlights: release.highlights });
@@ -72,8 +73,7 @@ function CopyEditor({ release, onClose, onSaved }: {
     }
   }
 
-  return <form className="space-y-4 border-t border-border pt-4" data-unsaved-changes={dirty} onSubmit={submit}>
-    <h3 className="font-semibold">{t('releaseNotes.edit')}</h3>
+  return <form className="space-y-4" data-unsaved-changes={dirty} onSubmit={submit}>
     <div className="grid gap-3 sm:grid-cols-2">
       {languages.map((lang) => <label key={lang} className="grid gap-1 text-sm">
         {t(`releaseNotes.summary.${lang}`)}
@@ -103,11 +103,10 @@ function CopyEditor({ release, onClose, onSaved }: {
     <button className={linkClass} type="button" onClick={() => setDraft({ ...draft, highlights: [...draft.highlights, { en: '', ar: '', kind: 'improved' }] })}>
       {t('releaseNotes.add')}
     </button>
-    {failed && <ErrorAlert>{t('releaseNotes.saveFailed')}</ErrorAlert>}
-    <div className="flex flex-wrap gap-2">
+    <PageSave>
+      {failed && <ErrorAlert>{t('releaseNotes.saveFailed')}</ErrorAlert>}
       <button className={primaryButtonClass} disabled={saving || !dirty} type="submit">{t('common.save')}</button>
-      <button className={secondaryButtonClass} disabled={saving} type="button" onClick={onClose}>{t('common.cancel')}</button>
-    </div>
+    </PageSave>
   </form>;
 }
 
@@ -271,12 +270,13 @@ export function ReleaseNotes({ canManage }: { canManage: boolean }) {
           <p className="break-words text-left" lang="en" dir="ltr">{release.rollbackReason}</p>
         </div>}
         <TechnicalDetails release={release} />
-        {canManage && (editing === key
-          ? <CopyEditor key={key} release={release} onClose={() => setEditing(null)} onSaved={(copy) => {
+        {canManage && <button className={`${linkClass} justify-self-start text-sm`} type="button" onClick={() => setEditing(key)}>{t('releaseNotes.edit')}</button>}
+        {canManage && editing === key && <EditorDialog title={<>{t('releaseNotes.edit')} <bdi dir="ltr">{release.tag}</bdi></>} testId="release-copy" wide onClose={() => setEditing(null)}>
+          <CopyEditor key={key} release={release} onSaved={(copy) => {
             setPage((old) => old && { ...old, releases: old.releases.map((item) => keyOf(item) === key ? { ...item, ...copy } : item) });
             setEditing(null);
           }} />
-          : <button className={`${linkClass} justify-self-start text-sm`} type="button" onClick={() => setEditing(key)}>{t('releaseNotes.edit')}</button>)}
+        </EditorDialog>}
       </HelpCard>;
     })}
     {page?.next !== null && page?.next !== undefined && <button className={`${secondaryButtonClass} justify-self-start`} disabled={loading}

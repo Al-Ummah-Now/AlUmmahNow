@@ -1,7 +1,5 @@
-import { logger } from '@/lib/logger-client';
-
-import React, { useState, useEffect } from 'react';
-import { Plus, X, MoveUp, MoveDown, Save, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { Plus, X, MoveUp, MoveDown, AlertCircle } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { v4 as uuidv4 } from 'uuid';
 import type { Chapter } from '@/lib/api/chapters';
@@ -9,11 +7,19 @@ import { CHAPTER_TITLE_MAX, formatClock, longerThan, TITLE_TOO_LONG } from '@al-
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 import { apiErrorMessage } from '@/lib/brand';
+/** What the page's Save asks of the open editor */
+export interface ChapterEditorHandle {
+  /** The chapters to save, or null when one is wrong: its error is shown and scrolled to */
+  take: () => Chapter[] | null;
+}
+
+/** The chapters being edited. It has no Save of its own: the video edit page's one Save stores them (owner 2026-12-20). */
 interface ChapterEditorProps {
-  videoId: string;
+  ref?: Ref<ChapterEditorHandle>;
   videoDuration: number;
   initialChapters?: Chapter[];
-  onSave?: (chapters: Chapter[]) => void;
+  /** Whether there is something to save */
+  onDirtyChange?: (dirty: boolean) => void;
   onCancel?: () => void;
   className?: string;
 }
@@ -51,10 +57,10 @@ function parseTimestamp(timestamp: string): number | null {
 }
 
 export default function ChapterEditor({
-  videoId: _videoId,
+  ref,
   videoDuration,
   initialChapters = [],
-  onSave,
+  onDirtyChange,
   onCancel,
   className = '',
 }: ChapterEditorProps) {
@@ -73,10 +79,11 @@ export default function ChapterEditor({
 
   const [timestampInputs, setTimestampInputs] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const root = useRef<HTMLDivElement>(null);
+  // What the editor opened with, as text: edits may share its objects
+  const [opened] = useState(() => JSON.stringify(chapters));
   // A title over the cap is refused here as in the API, never cut
   const [titleErrors, setTitleErrors] = useState<Record<string, string>>({});
-  const [isSaving, setIsSaving] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
 
   // Initialize timestamp inputs
   useEffect(() => {
@@ -88,11 +95,15 @@ export default function ChapterEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Track changes
+  /** A typed start that was refused is not in the chapters yet: saving must not drop it silently */
+  const refusedStart = (chapter: Chapter) => {
+    const typed = timestampInputs[chapter.id];
+    return typed !== undefined && parseTimestamp(typed) !== chapter.startTime && typed !== formatTimestamp(chapter.startTime);
+  };
+  const dirty = JSON.stringify(chapters) !== opened || chapters.some(refusedStart);
   useEffect(() => {
-    const changed = JSON.stringify(chapters) !== JSON.stringify(initialChapters);
-    setHasChanges(changed);
-  }, [chapters, initialChapters]);
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const addChapter = () => {
     // The last chapter always runs to the end of the video, so starting the new
@@ -125,7 +136,6 @@ export default function ChapterEditor({
       [newChapter.id]: formatTimestamp(newStartTime),
     });
     setErrors({});
-    setHasChanges(true);
   };
 
   const removeChapter = (id: string) => {
@@ -148,7 +158,6 @@ export default function ChapterEditor({
     delete newInputs[id];
     setTimestampInputs(newInputs);
     setErrors({});
-    setHasChanges(true);
   };
 
   const updateChapterTitle = (id: string, title: string, lang?: 'en' | 'ar') => {
@@ -167,7 +176,6 @@ export default function ChapterEditor({
       }
       return chapter;
     }));
-    setHasChanges(true);
   };
 
   const updateChapterTimestamp = (id: string, value: string) => {
@@ -194,11 +202,7 @@ export default function ChapterEditor({
     }
 
     // Update chapters with new timestamp
-    const updated = [...chapters];
-    updated[index] = {
-      ...updated[index],
-      startTime: seconds,
-    };
+    const updated = chapters.map((chapter, i) => (i === index ? { ...chapter, startTime: seconds } : { ...chapter }));
 
     // Recalculate endTimes
     updated.forEach((chapter, i) => {
@@ -224,7 +228,6 @@ export default function ChapterEditor({
     const newErrors = { ...errors };
     delete newErrors[id];
     setErrors(newErrors);
-    setHasChanges(true);
   };
 
   const moveChapter = (index: number, direction: 'up' | 'down') => {
@@ -246,7 +249,6 @@ export default function ChapterEditor({
     [a.titleLocalized, b.titleLocalized] = [b.titleLocalized, a.titleLocalized];
 
     setChapters(reordered);
-    setHasChanges(true);
   };
 
   const validateChapters = (): boolean => {
@@ -272,6 +274,10 @@ export default function ChapterEditor({
       }
     });
 
+    chapters.filter(refusedStart).forEach((chapter) => {
+      newErrors[chapter.id] = errors[chapter.id] ?? t.video.invalidChapterFormat ?? 'Invalid timestamp format';
+    });
+
     const newTitleErrors: Record<string, string> = {};
     chapters.forEach((chapter) => {
       if ([chapter.title, chapter.titleLocalized?.en, chapter.titleLocalized?.ar].some((title) => longerThan(title, CHAPTER_TITLE_MAX))) {
@@ -284,26 +290,16 @@ export default function ChapterEditor({
     return Object.keys(newErrors).length === 0 && Object.keys(newTitleErrors).length === 0;
   };
 
-  const handleSave = async () => {
-    if (!validateChapters()) {
-      return;
-    }
-
-    setIsSaving(true);
-
-    try {
-      await onSave?.(chapters);
-      setHasChanges(false);
-    } catch (error) {
-      logger.error('Error saving chapters:', error);
-      setErrors({ global: t.errors.genericError });
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  useImperativeHandle(ref, () => ({
+    take: () => {
+      if (validateChapters()) return chapters;
+      root.current?.scrollIntoView({ block: 'center' });
+      return null;
+    },
+  }));
 
   return (
-    <div className={`${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
+    <div ref={root} className={`${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="space-y-4">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -441,30 +437,16 @@ export default function ChapterEditor({
           ))}
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex gap-3 pt-4 border-t dark:border-gray-700">
+        {onCancel && (
           <button
             type="button"
-            data-testid="chapter-save"
-            onClick={handleSave}
-            disabled={isSaving || !hasChanges}
-            className="flex items-center gap-2 flex-1 px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors aun-disabled-primary disabled:cursor-not-allowed font-medium"
+            data-testid="chapter-cancel"
+            onClick={onCancel}
+            className="px-6 py-3 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white font-medium"
           >
-            <Save size={18} />
-            {isSaving ? t.video.saving : t.video.saveChanges}
+            {t.common.cancel}
           </button>
-          {onCancel && (
-            <button
-              type="button"
-              data-testid="chapter-cancel"
-              onClick={onCancel}
-              disabled={isSaving}
-              className="px-6 py-3 border dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors dark:text-white font-medium"
-            >
-              {t.common.cancel}
-            </button>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

@@ -89,7 +89,7 @@ test.describe('max concurrent transcodes', () => {
       const max = section.getByLabel('Maximum at once');
       await min.fill('2');
       await max.fill('6');
-      await section.getByTestId('delivery-limit-save').click();
+      await page.getByTestId('page-save').click();
       await expect(page.getByTestId('undo-toast').filter({ hasText: 'Concurrent transcodes set to 2–6' })).toBeVisible();
       await expect.poll(async () => { const v = await readLimit(); return `${v.min}-${v.max}`; }).toBe('2-6');
       await expect(section.getByTestId('delivery-limit-enforced')).toContainText('Enforced now: 2–6');
@@ -100,7 +100,7 @@ test.describe('max concurrent transcodes', () => {
 
       // Undo (from a fresh save, so the toast is on this page)
       await max.fill('8');
-      await section.getByTestId('delivery-limit-save').click();
+      await page.getByTestId('page-save').click();
       const second = page.getByTestId('undo-toast').filter({ hasText: 'set to 2–8' });
       await expect(second).toBeVisible();
       await second.getByTestId('undo-toast-undo').click();
@@ -133,7 +133,7 @@ test.describe('max concurrent transcodes', () => {
       for (const c of cases) {
         await min.fill(c.min);
         await max.fill(c.max);
-        await section.getByTestId('delivery-limit-save').click();
+        await page.getByTestId('page-save').click();
         await expect(error).toHaveText(c.text);
         await expect(c.field).toHaveAttribute('aria-invalid', 'true');
         expect((await c.field.getAttribute('aria-describedby'))?.split(' ')).toContain(await error.getAttribute('id'));

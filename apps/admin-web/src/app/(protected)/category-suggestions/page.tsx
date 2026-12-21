@@ -177,10 +177,10 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
       )}
 
       {stats?.canEdit && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <CategorizeSettings initial={stats.config} feature={features.aiCategorySuggest} />
+        <>
           <CategoryBackfill />
-        </div>
+          <CategorizeSettings initial={stats.config} feature={features.aiCategorySuggest} />
+        </>
       )}
     </div>
   );

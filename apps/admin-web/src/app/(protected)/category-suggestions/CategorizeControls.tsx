@@ -13,7 +13,7 @@ import { AI_DAILY_NEURON_CAP_RANGE, DEFAULT_CATEGORIZE_DAILY_NEURON_CAP, parseDi
 import { NumberField } from '@/components/forms/NumberField';
 import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
 export function CategorizeSettings({ initial, feature }: { initial: CategorizeConfigView; feature?: Pick<FeatureItem, 'effective'> | null }) {
@@ -55,7 +55,7 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
   return (
     <HelpCard help="category-suggestions.settings" id={settingAnchorId('categorize-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} space-y-4`} aria-labelledby="categorize-settings-title" data-testid="categorize-settings">
       <h2 id="categorize-settings-title" className="font-semibold text-fg">{t('categorySuggestions.settingsTitle')}</h2>
-      {error && <ErrorAlert testId="categorize-settings-error">{error}</ErrorAlert>}
+      <RelatedSettings settingId="categorize-settings" />
       <FeatureStatusLine featureKey="aiCategorySuggest" item={feature} />
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
@@ -70,13 +70,13 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
           <span className="text-fg-muted">{t('categorySuggestions.thresholdHint')}</span>
         </label>
       </div>
-      <div className="flex items-center gap-3">
+      <PageSave>
+        {error && <ErrorAlert testId="categorize-settings-error">{error}</ErrorAlert>}
+        {saved && <span role="status" className="text-fg-muted text-sm">{t('categorySuggestions.saved')}</span>}
         <button type="button" className={primaryButtonClass} disabled={busy} onClick={save} data-testid="categorize-save">
           {busy ? t('categorySuggestions.working') : t('categorySuggestions.save')}
         </button>
-        {saved && <span role="status" className="text-fg-muted text-sm">{t('categorySuggestions.saved')}</span>}
-      </div>
-      <RelatedSettings settingId="categorize-settings" />
+      </PageSave>
     </HelpCard>
   );
 }

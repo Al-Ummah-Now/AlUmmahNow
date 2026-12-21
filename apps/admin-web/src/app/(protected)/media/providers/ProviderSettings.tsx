@@ -33,7 +33,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 type HealthKey = Exclude<keyof ProviderHealthSettings, 'enabled'>;
 const HEALTH_FIELDS: { key: HealthKey; label: MessageKey; hint?: MessageKey; min: number; max: number }[] = [
@@ -136,7 +136,8 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
   const next = settingsOf(form, saved);
   const problems = next ? settingsProblems(next) : [];
   const enabled = enabledOf(form);
-  const dirty = !!next && JSON.stringify(next) !== JSON.stringify(saved);
+  // A number that is not valid yet counts as a change: Save then shows what to fix
+  const dirty = !next || JSON.stringify(next) !== JSON.stringify(saved);
   const name = (p: MediaProviderId | null) => (p ? t(PROVIDER_LABEL[p]) : t('mediaProviders.none'));
   const problemText = (p: { problem: string; detail?: string }) => {
     const key = PROBLEM_LABEL[p.problem as keyof typeof PROBLEM_LABEL];
@@ -150,9 +151,11 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
     setForm((f) => ({ ...f, ...patch }));
   };
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!next || problems.length || editing) return;
+  async function save(): Promise<boolean | null> {
+    if (!next || problems.length || editing) {
+      setError(t(editing ? 'mediaProviders.finishChannelFirst' : 'mediaProviders.fixFirst'));
+      return false;
+    }
     setError(null);
     setNotice(null);
     setRefused([]);
@@ -166,7 +169,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
             : t('mediaProviders.confirmIngestDropped', { provider: name(r.provider) }),
       );
       const ok = await confirm({ title: t('mediaProviders.confirmTitle'), body: [t('mediaProviders.confirmIntro'), ...lines].join(' '), confirmLabel: t('mediaProviders.confirmSave'), testId: 'providers-confirm' });
-      if (!ok) return;
+      if (!ok) return null;
     }
     setBusy('save');
     try {
@@ -175,13 +178,15 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         logger.warn('[delivery] Provider settings save failed', { status: result.status, problems: result.problems?.map((p) => p.problem) });
         if (result.problems?.length) setRefused(result.problems.map(problemText));
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('mediaProviders.saveFailed'));
-        return;
+        return false;
       }
       setNotice(t('mediaProviders.saved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[delivery] Provider settings save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('mediaProviders.saveFailed'));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -250,7 +255,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
   return (
     <HelpCard help="media.providers" id={settingAnchorId('media-providers')} className={`${cardClass} ${SETTING_SECTION_CLASS} mb-6`} aria-labelledby={labelledBy} data-testid="providers-settings">
       {dialog}
-      <form data-unsaved-changes={dirty} onSubmit={save} className="space-y-7" noValidate>
+      <SettingsForm id="media-providers" dirty={dirty} busy={busy !== null} onSave={save} className="space-y-7">
         {/* Providers: on/off and health */}
         <fieldset>
           <legend className="text-base font-semibold text-fg mb-1">{t('mediaProviders.providersLegend')}</legend>
@@ -508,9 +513,6 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
           </ErrorAlert>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={`${primaryButtonClass} disabled:cursor-not-allowed`} disabled={!!busy || !dirty || !next || problems.length > 0 || !!editing} data-testid="providers-save">
-            {busy === 'save' ? t('mediaProviders.saving') : t('mediaProviders.save')}
-          </button>
           {dirty && (
             <button type="button" className={`${secondaryButtonClass}`} disabled={!!busy} onClick={() => { setForm(formOf(saved)); setEditing(null); setRefused([]); setError(null); }} data-testid="providers-reset">
               {t('mediaProviders.reset')}
@@ -521,7 +523,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         <p className="text-sm text-fg-muted" data-testid="providers-updated">
           {saved.updatedAt ? fillNodes(t('mediaProviders.updated'), { date: <LocalTime value={saved.updatedAt} withTime />, user: saved.updatedBy ? <UserName id={saved.updatedBy} showEmail={false} /> : '—' }) : t('mediaProviders.neverChanged')}
         </p>
-      </form>
+      </SettingsForm>
       <RelatedSettings settingId="media-providers" />
     </HelpCard>
   );

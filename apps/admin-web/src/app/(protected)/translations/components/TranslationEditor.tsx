@@ -5,8 +5,10 @@ import { useAdminTranslations } from '@/hooks/useAdminTranslations';
 import type { SupportedLanguage, AppTranslations } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
-import { ErrorAlert, fieldClass } from '@/components/ui';
+import { ErrorAlert, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
+import { buildNestedUpdate } from '@/lib/translation-update';
+import { PageSave } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 
 interface TranslationEditorProps {
@@ -40,11 +42,6 @@ function flattenSection(node: unknown, prefix: string[] = []): FlatEntry[] {
   return entries;
 }
 
-function buildNestedUpdate(section: string, path: string[], value: string): Partial<AppTranslations> {
-  const leaf = path.reduceRight<unknown>((acc, segment) => ({ [segment]: acc }), value);
-  return { [section]: leaf } as Partial<AppTranslations>;
-}
-
 const SUPPORTED: SupportedLanguage[] = ['en', 'ar'];
 
 export function TranslationEditor({ availableLocales }: TranslationEditorProps) {
@@ -53,8 +50,8 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
   const [selectedLocale, setSelectedLocale] = useState<SupportedLanguage>('en');
   const [selectedSection, setSelectedSection] = useState<string>('common');
   const [searchTerm, setSearchTerm] = useState('');
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState('');
+  // The strings being edited, by key; the page's one Save writes every changed one
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localeId = useId();
@@ -75,13 +72,17 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
 
   const activeSection = sections.includes(selectedSection) ? selectedSection : sections[0] ?? selectedSection;
 
+  const allEntries = useMemo(
+    () => (translations && activeSection ? flattenSection(translations[activeSection as keyof AppTranslations]) : []),
+    [translations, activeSection],
+  );
+  const changed = allEntries.filter((e) => drafts[e.key] !== undefined && drafts[e.key] !== e.value);
+
   const sectionEntries = useMemo(() => {
-    if (!translations || !activeSection) return [];
-    const entries = flattenSection(translations[activeSection as keyof AppTranslations]);
-    if (!searchTerm) return entries;
+    if (!searchTerm) return allEntries;
     const needle = searchTerm.toLowerCase();
-    return entries.filter((e) => e.key.toLowerCase().includes(needle) || e.value.toLowerCase().includes(needle));
-  }, [translations, activeSection, searchTerm]);
+    return allEntries.filter((e) => e.key.toLowerCase().includes(needle) || e.value.toLowerCase().includes(needle));
+  }, [allEntries, searchTerm]);
 
   const valueDir = selectedLocale === 'ar' ? 'rtl' : 'ltr';
 
@@ -91,27 +92,25 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
     statusTimer.current = setTimeout(() => setSaveStatus('idle'), ms);
   };
 
-  const handleStartEdit = (entry: FlatEntry) => {
-    setEditingKey(entry.key);
-    setEditValue(entry.value);
-  };
+  const edit = (key: string, value: string) => setDrafts((d) => ({ ...d, [key]: value }));
+  const cancelEdit = (key: string) =>
+    setDrafts((d) => {
+      const { [key]: _gone, ...rest } = d;
+      return rest;
+    });
 
-  const handleCancelEdit = () => {
-    setEditingKey(null);
-    setEditValue('');
-  };
-
-  const handleSaveEdit = async (entry: FlatEntry) => {
+  const save = async () => {
+    if (!changed.length) return;
     setSaveStatus('saving');
     try {
-      await updateTranslations(buildNestedUpdate(activeSection, entry.path, editValue), 'merge');
-      setEditingKey(null);
-      setEditValue('');
+      await updateTranslations(buildNestedUpdate(activeSection, changed.map((e) => ({ path: e.path, value: drafts[e.key]! }))), 'merge');
+      setDrafts({});
       flashStatus('success', 4000);
     } catch (error) {
       logger.warn('[translations] Save failed', {
         locale: selectedLocale,
-        key: `${activeSection}.${entry.key}`,
+        section: activeSection,
+        keys: changed.map((e) => e.key),
         error: error instanceof Error ? error.message : String(error),
       });
       flashStatus('error', 5000);
@@ -147,7 +146,8 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
   }
 
   return (
-    <div className="bg-surface border border-border rounded-lg overflow-hidden" data-testid="translation-editor">
+    <div data-unsaved-changes={changed.length > 0} data-testid="translation-editor">
+    <div className="bg-surface border border-border rounded-lg overflow-hidden">
       <div className="p-4 border-b border-border flex flex-wrap gap-4 items-end">
         <div className="flex flex-col gap-1">
           <label htmlFor={localeId} className="text-fg-muted text-sm">
@@ -159,7 +159,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             value={selectedLocale}
             onChange={(e) => {
               setSelectedLocale(e.target.value as SupportedLanguage);
-              handleCancelEdit();
+              setDrafts({});
             }}
             className={fieldClass}
           >
@@ -181,7 +181,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             value={activeSection}
             onChange={(e) => {
               setSelectedSection(e.target.value);
-              handleCancelEdit();
+              setDrafts({});
             }}
             className={fieldClass}
             dir="ltr"
@@ -207,12 +207,6 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             onChange={(e) => setSearchTerm(e.target.value)}
             className={fieldClass}
           />
-        </div>
-
-        <div role="status" aria-live="polite" className="min-h-[1.5rem] text-sm" data-testid="save-status">
-          {saveStatus === 'saving' && <span className="text-warning-fg">{t('translations.saving')}</span>}
-          {saveStatus === 'success' && <span className="text-success-fg">{t('translations.saved')}</span>}
-          {saveStatus === 'error' && <span className="text-danger-fg">{t('translations.saveFailed')}</span>}
         </div>
       </div>
 
@@ -248,16 +242,16 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                     </code>
                   </td>
                   <td className="px-4 py-3">
-                    {editingKey === entry.key ? (
+                    {drafts[entry.key] !== undefined ? (
                       <textarea
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
+                        value={drafts[entry.key]}
+                        onChange={(e) => edit(entry.key, e.target.value)}
                         aria-label={t('translations.valueFor', { key: entry.key })}
                         className="w-full bg-surface-2 text-fg px-3 py-2 rounded border border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-focus resize-y min-h-[60px]"
                         autoFocus
                         dir={valueDir}
                         onKeyDown={(e) => {
-                          if (e.key === 'Escape') handleCancelEdit();
+                          if (e.key === 'Escape') cancelEdit(entry.key);
                         }}
                       />
                     ) : (
@@ -267,30 +261,19 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    {editingKey === entry.key ? (
-                      <div className="flex justify-end gap-2">
+                    {drafts[entry.key] !== undefined ? (
                         <button
                           type="button"
-                          onClick={() => handleSaveEdit(entry)}
-                          disabled={isUpdating}
-                          aria-label={t('translations.saveKey', { key: entry.key })}
-                          className="bg-accent hover:bg-accent-hover aun-disabled-primary text-on-accent px-3 py-1 rounded text-sm"
-                        >
-                          {t('common.save')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCancelEdit}
+                          onClick={() => cancelEdit(entry.key)}
                           aria-label={t('translations.cancelEdit', { key: entry.key })}
                           className="bg-surface-2 hover:bg-surface-hover border border-border text-fg px-3 py-1 rounded text-sm"
                         >
                           {t('common.cancel')}
                         </button>
-                      </div>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleStartEdit(entry)}
+                        onClick={() => edit(entry.key, entry.value)}
                         aria-label={t('translations.editKey', { key: entry.key })}
                         className="text-link hover:text-link-hover text-sm px-2 py-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
@@ -309,6 +292,17 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
         {t('translations.showing', { count: sectionEntries.length, section: activeSection })}
         {searchTerm && ` ${t('translations.matching', { term: searchTerm })}`}
       </div>
+    </div>
+      <PageSave>
+        <div role="status" aria-live="polite" className="min-h-[1.5rem] text-sm" data-testid="save-status">
+          {saveStatus === 'saving' && <span className="text-warning-fg">{t('translations.saving')}</span>}
+          {saveStatus === 'success' && <span className="text-success-fg">{t('translations.saved')}</span>}
+          {saveStatus === 'error' && <span className="text-danger-fg">{t('translations.saveFailed')}</span>}
+        </div>
+        <button type="button" className={primaryButtonClass} disabled={isUpdating || !changed.length} onClick={() => void save()} data-testid="translation-save">
+          {t('common.save')}
+        </button>
+      </PageSave>
     </div>
   );
 }
