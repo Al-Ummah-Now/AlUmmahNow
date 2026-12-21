@@ -635,7 +635,7 @@ importers:
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
       '@videojs/http-streaming':
         specifier: ^3.17.6
-        version: 3.17.6(video.js@8.23.4)
+        version: 3.17.6(video.js@10.10.0)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -691,11 +691,11 @@ importers:
         specifier: ^1.6.0
         version: 1.6.0(typescript@5.9.3)
       video.js:
-        specifier: ^8.23.4
-        version: 8.23.4
+        specifier: ^10.10.0
+        version: 10.10.0
       videojs-contrib-quality-levels:
         specifier: ^4.1.0
-        version: 4.1.0(video.js@8.23.4)
+        version: 4.1.0(video.js@10.10.0)
       videojs-hls-quality-selector:
         specifier: ^2.0.0
         version: 2.0.0
@@ -3791,10 +3791,6 @@ packages:
     peerDependencies:
       video.js: ^8.19.0
 
-  '@videojs/vhs-utils@4.1.1':
-    resolution: {integrity: sha512-5iLX6sR2ownbv4Mtejw6Ax+naosGvoT9kY+gcuHzANyUZZ+4NpeNdKMUhb6ag0acYej1Y7cmr/F2+4PrggMiVA==}
-    engines: {node: '>=8', npm: '>=5'}
-
   '@videojs/vhs-utils@4.1.3':
     resolution: {integrity: sha512-hnb5RRi8HgPnnK5fEVHuJo/LoqsAY3xUjBS5dywhXXFC/qRcGRXgRy6qGXfx8ms3rvPMJq1jMVdeplhujxmm3A==}
     engines: {node: ^22.13.0 || >=24}
@@ -5698,10 +5694,6 @@ packages:
   moment@2.31.0:
     resolution: {integrity: sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==}
 
-  mpd-parser@1.3.1:
-    resolution: {integrity: sha512-1FuyEWI5k2HcmhS1HkKnUAQV7yFPfXPht2DnRRGtoiiAAW+ESTbtEXIDpRkwdU+XyrQuwrIym7UkoPKsZ0SyFw==}
-    hasBin: true
-
   mpd-parser@1.4.1:
     resolution: {integrity: sha512-TGvl1TYJ0A9wvVVguTPYik+bVqiYDr7Lie0xsoFMgcWeZ5Xu8ZgTSNB2QsEZkNJT5aypiTmni2o5gBTq/zBCjA==}
     engines: {node: ^22.13.0 || >=24}
@@ -6650,6 +6642,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -6800,8 +6793,12 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  video.js@8.23.4:
-    resolution: {integrity: sha512-qI0VTlYmKzEqRsz1Nppdfcaww4RSxZAq77z2oNSl3cNg2h6do5C8Ffl0KqWQ1OpD8desWXsCrde7tKJ9gGTEyQ==}
+  video.js@10.10.0:
+    resolution: {integrity: sha512-cjOEzhiyYkK5lngmEbjm1LZYFm0F4nC3DN0tmIh9RCyQgF/1yGnZ0XrQjZswfmacr66TpSGTuS/Df4JPzhoeng==}
+
+  video.js@8.24.2:
+    resolution: {integrity: sha512-Ya8gFnxWxr/m8YYdOOjOqsAVLtbZ4/RI6Vpqn4KoAFdKBjl8vy5KXF/n7Z4GqPtArBG05/Z71WX6/gZS3HWLbg==}
+    engines: {node: ^22.13.0 || >=24}
 
   videojs-contrib-quality-levels@4.1.0:
     resolution: {integrity: sha512-TfrXJJg1Bv4t6TOCMEVMwF/CoS8iENYsWNKip8zfhB5kTcegiFYezEA0eHAJPU64ZC8NQbxQgOwAsYU8VXbOWA==}
@@ -10188,7 +10185,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.13.0':
     optional: true
 
-  '@videojs/http-streaming@3.17.6(video.js@8.23.4)':
+  '@videojs/http-streaming@3.17.6(video.js@10.10.0)':
     dependencies:
       '@babel/runtime': 7.29.17
       '@videojs/vhs-utils': 4.1.3
@@ -10197,12 +10194,18 @@ snapshots:
       m3u8-parser: 7.2.1
       mpd-parser: 1.4.1
       mux.js: 7.1.1
-      video.js: 8.23.4
+      video.js: 10.10.0
 
-  '@videojs/vhs-utils@4.1.1':
+  '@videojs/http-streaming@3.17.6(video.js@8.24.2)':
     dependencies:
       '@babel/runtime': 7.29.17
+      '@videojs/vhs-utils': 4.1.3
+      aes-decrypter: 4.0.3
       global: 4.4.0
+      m3u8-parser: 7.2.1
+      mpd-parser: 1.4.1
+      mux.js: 7.1.1
+      video.js: 8.24.2
 
   '@videojs/vhs-utils@4.1.3':
     dependencies:
@@ -12752,13 +12755,6 @@ snapshots:
 
   moment@2.31.0: {}
 
-  mpd-parser@1.3.1:
-    dependencies:
-      '@babel/runtime': 7.29.17
-      '@videojs/vhs-utils': 4.1.3
-      '@xmldom/xmldom': 0.8.15
-      global: 4.4.0
-
   mpd-parser@1.4.1:
     dependencies:
       '@babel/runtime': 7.29.17
@@ -14148,37 +14144,44 @@ snapshots:
 
   vary@1.1.2: {}
 
-  video.js@8.23.4:
+  video.js@10.10.0: {}
+
+  video.js@8.24.2:
     dependencies:
       '@babel/runtime': 7.28.4
-      '@videojs/http-streaming': 3.17.6(video.js@8.23.4)
-      '@videojs/vhs-utils': 4.1.1
+      '@videojs/http-streaming': 3.17.6(video.js@8.24.2)
+      '@videojs/vhs-utils': 4.1.3
       '@videojs/xhr': 2.7.0
       aes-decrypter: 4.0.2
       global: 4.4.0
       m3u8-parser: 7.2.0
-      mpd-parser: 1.3.1
+      mpd-parser: 1.4.1
       mux.js: 7.1.0
-      videojs-contrib-quality-levels: 4.1.0(video.js@8.23.4)
+      videojs-contrib-quality-levels: 4.1.0(video.js@8.24.2)
       videojs-font: 4.2.0
       videojs-vtt.js: 0.15.5
 
-  videojs-contrib-quality-levels@4.1.0(video.js@8.23.4):
+  videojs-contrib-quality-levels@4.1.0(video.js@10.10.0):
     dependencies:
       global: 4.4.0
-      video.js: 8.23.4
+      video.js: 10.10.0
+
+  videojs-contrib-quality-levels@4.1.0(video.js@8.24.2):
+    dependencies:
+      global: 4.4.0
+      video.js: 8.24.2
 
   videojs-font@4.2.0: {}
 
   videojs-hls-quality-selector@2.0.0:
     dependencies:
       global: 4.4.0
-      video.js: 8.23.4
+      video.js: 8.24.2
 
   videojs-sprite-thumbnails@2.2.6:
     dependencies:
       global: 4.4.0
-      video.js: 8.23.4
+      video.js: 8.24.2
 
   videojs-vtt.js@0.15.5:
     dependencies:
