@@ -5,7 +5,7 @@
 const reviewAlerts = {
   area: {
     title: 'Review alerts',
-    intro: 'Who the Al Ummah Now Admin app alerts when a video is held for review, and when it escalates: the rota, how fast decisions are made, and the staff devices that get the alerts.',
+    intro: 'Who the {brand} Admin app alerts when a video is held for review, and when it escalates: the rota, how fast decisions are made, and the staff devices that get the alerts.',
   },
   items: {
     settings: {

@@ -1,5 +1,7 @@
 import { isChildSafetyErrorKey, type ErrorStatus, type NeedsActionStatus } from '@al-ummah/shared-types';
 import { canManageErrors, isSuperAdmin } from '@/lib/roles';
+import { isBrandSiteHost } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 export type GroupAction = 'acknowledge' | 'resolve' | 'ignore' | 'reopen' | 'assignMe' | 'unassign' | 'note';
 export type ItemAction = 'retry' | 'dismiss';
@@ -33,7 +35,7 @@ export function itemHref(item: { item_url: string | null; item_type: string | nu
     if (item.item_url.startsWith('/') && !item.item_url.startsWith('//')) return item.item_url;
     try {
       const url = new URL(item.item_url);
-      if (url.protocol === 'https:' && (url.hostname === 'alummahnow.net' || url.hostname.endsWith('.alummahnow.net'))) return url.toString();
+      if (url.protocol === 'https:' && isBrandSiteHost(pageBrand(), url.hostname)) return url.toString();
     } catch {
       return null;
     }

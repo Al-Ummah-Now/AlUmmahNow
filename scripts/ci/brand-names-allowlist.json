@@ -114,31 +114,7 @@
   "The shared header's default name, for the sites outside the tenants that copy it (www, CMS); the videos site, admin, status and MCP give it the brand's name": {
     "packages/fanous-tokens/nav/header.js": 2
   },
-  "The admin site's own copy and hosts: moved to the tenant in the change after it (wiki AUN-TENANTS step 3)": {
-    "apps/admin-web/next.config.ts": 2,
-    "apps/admin-web/public/site.webmanifest": 1,
-    "apps/admin-web/src/app/(protected)/errors/[id]/page.tsx": 1,
-    "apps/admin-web/src/app/(protected)/errors/page.tsx": 1,
-    "apps/admin-web/src/app/(protected)/errors/permissions.ts": 2,
-    "apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx": 1,
-    "apps/admin-web/src/app/(protected)/site-theme/builder/preview-document.ts": 2,
-    "apps/admin-web/src/app/(protected)/site-theme/page.tsx": 1,
-    "apps/admin-web/src/app/access-denied/page.tsx": 1,
-    "apps/admin-web/src/components/app-config/ReleasesPanel.tsx": 5,
-    "apps/admin-web/src/i18n/messages/ar.ts": 43,
-    "apps/admin-web/src/i18n/messages/en.ts": 43,
-    "apps/admin-web/src/i18n/messages/help.ar.ts": 3,
-    "apps/admin-web/src/i18n/messages/help.en.ts": 3,
-    "apps/admin-web/src/i18n/messages/help/imports.ar.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/imports.en.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/review-alerts.ar.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/review-alerts.en.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/site-visits.ar.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/site-visits.en.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/sites.ar.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/sites.en.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/users.ar.ts": 1,
-    "apps/admin-web/src/i18n/messages/help/users.en.ts": 1,
+  "The admin guide's Mobile apps page (one guide, also published to the wiki) gives Al Ummah Now's app IDs and short-link domain as examples": {
     "packages/admin-help/content/videos-admin/mobile-apps.json": 20
   }
 }

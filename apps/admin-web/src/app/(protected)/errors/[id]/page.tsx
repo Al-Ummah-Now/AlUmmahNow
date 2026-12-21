@@ -35,6 +35,7 @@ import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
+import { pageBrand } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -45,7 +46,8 @@ interface PageProps {
 const GROUP_ID = /^eg_[0-9a-f]{16}$/;
 const USER_ID = /^usr_[A-Za-z0-9_-]{1,64}$/;
 /** Public videos site, for items that point at a video (same config as the access-denied page). */
-const WEB_ORIGIN = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net';
+/** The brand's main site, for links to what an error is about */
+const webOrigin = (): string => process.env.NEXT_PUBLIC_MAIN_SITE_URL || `https://${pageBrand().site}`;
 
 export default async function ErrorGroupPage({ params, searchParams }: PageProps) {
   const { id } = await params;
@@ -211,7 +213,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
         ) : (
           <ul className="divide-y divide-border">
             {actions.map((item) => {
-              const href = itemHref(item, WEB_ORIGIN, locale);
+              const href = itemHref(item, webOrigin(), locale);
               const failure = item.item_id ? failures[item.item_id] : undefined;
               // The same file fails again: Retry is not offered
               const buttons = itemActionsFor(role, item).filter((b) => b !== 'retry' || !causedByFile(failure));

@@ -5,7 +5,7 @@ import type { DeepStringRecord } from './types';
 const users: DeepStringRecord<typeof en> = {
   area: {
     title: 'المستخدمون',
-    intro: 'الأشخاص على مرئيات الأمة الآن: ملفهم الشخصي، وما أنشؤوه، وقنواتهم، وما يُسمح لهم به.',
+    intro: 'الأشخاص على مرئيات {brand}: ملفهم الشخصي، وما أنشؤوه، وقنواتهم، وما يُسمح لهم به.',
   },
   items: {
     profile: {

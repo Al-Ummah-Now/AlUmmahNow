@@ -24,10 +24,12 @@ import { LiveRefresh } from '@/components/LiveRefresh';
 
 import { Sep } from '@/components/Sep';
 import { getI18nWithRetention } from '@/lib/retention-params';
+import { pageBrand } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
 /** Public videos site, for items that point at a video (same config as the group page). */
-const WEB_ORIGIN = process.env.NEXT_PUBLIC_MAIN_SITE_URL || 'https://alummahnow.net';
+/** The brand's main site, for links to what an error is about */
+const webOrigin = (): string => process.env.NEXT_PUBLIC_MAIN_SITE_URL || `https://${pageBrand().site}`;
 
 interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -159,7 +161,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
           {hasErrorFilters(filters) ? t('errorsPage.empty') : t('errorsPage.emptyNeedsAction')}
         </div>
       )}
-      {causes && causes.causes.length > 0 && <NeedsActionCauses data={causes} filters={filters} role={role} t={t} locale={locale} webOrigin={WEB_ORIGIN} />}
+      {causes && causes.causes.length > 0 && <NeedsActionCauses data={causes} filters={filters} role={role} t={t} locale={locale} webOrigin={webOrigin()} />}
 
       {data && data.groups.length === 0 && (
         <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="errors-empty">
