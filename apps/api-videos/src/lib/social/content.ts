@@ -19,6 +19,7 @@ import {
 	type SocialWebhookPayload,
 	type VideoObject,
 	shortVideoTitle,
+	trimTrailingSlashes,
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isUpcoming } from '../scheduled-posts';
@@ -126,7 +127,7 @@ export function channelCardUrls(origin: string, channelId: string): Record<Socia
 }
 
 export function webOrigin(env: Pick<SocialContentEnv, 'VIDEOS_WEB_URL'>): string {
-	return (env.VIDEOS_WEB_URL || videosWebOrigin(env)).replace(/\/+$/, '');
+	return trimTrailingSlashes(env.VIDEOS_WEB_URL || videosWebOrigin(env));
 }
 
 const both = (en: string, ar?: string | null): Record<SocialLanguage, string> => ({ en, ar: ar || en });
