@@ -84,4 +84,51 @@ describe('saved brand settings', () => {
     assert.equal(asked.length, 2);
     assert.equal(waited.length, 0);
   });
+
+  it('never shares an in-flight I/O Promise across concurrent requests (Cloudflare Workers Error 1101)', async () => {
+    // Cold start: two concurrent requests each get their own Promise (never shared across request I/O contexts)
+    const resolvers: Array<(v: SavedTenantSettings) => void> = [];
+    const load = () => new Promise<SavedTenantSettings>((resolve) => { resolvers.push(resolve); });
+    const p1 = reloadSavedSettings(T, load, 0);
+    const p2 = reloadSavedSettings(T, load, 0);
+    assert.ok(p1 && p2);
+    assert.notEqual(p1, p2, 'cold concurrent calls must not share an I/O Promise');
+    assert.equal(resolvers.length, 2);
+    resolvers[0]!(set({ 'identity.name.en': 'Cold Brand' }));
+    resolvers[1]!(set({ 'identity.name.en': 'Cold Brand' }));
+    await Promise.all([p1, p2]);
+    assert.equal(savedSettingsOf(T)?.['identity.name.en']?.value, 'Cold Brand');
+
+    // Warm refresh: first stale request claims the refresh lease; concurrent requests get null (no shared Promise)
+    const warmResolvers: Array<(v: SavedTenantSettings) => void> = [];
+    const warmLoad = () => new Promise<SavedTenantSettings>((resolve) => { warmResolvers.push(resolve); });
+    const staleNow = Date.now() + 120_000;
+    const r1 = reloadSavedSettings(T, warmLoad, staleNow);
+    const r2 = reloadSavedSettings(T, warmLoad, staleNow);
+    assert.ok(r1, 'first stale request starts its own background refresh');
+    assert.equal(r2, null, 'concurrent warm request returns null instead of sharing the first request Promise');
+    assert.equal(warmResolvers.length, 1);
+    warmResolvers[0]!(set({ 'identity.name.en': 'Refreshed Brand' }));
+    await r1;
+    assert.equal(savedSettingsOf(T)?.['identity.name.en']?.value, 'Refreshed Brand');
+  });
+
+  it('withTenancy skips brandSettings on /_next/static/ chunk requests', async () => {
+    let calls = 0;
+    const worker = withTenancy({
+      async fetch() {
+        return new Response('ok');
+      },
+    }, {
+      async brandSettings() {
+        calls++;
+        return {};
+      },
+    });
+    const ctx = { waitUntil: () => {} };
+    await worker.fetch(new Request('https://testbrand.test/_next/static/chunks/app.js'), plainEnv(), ctx);
+    assert.equal(calls, 0);
+    await worker.fetch(new Request('https://testbrand.test/dashboard'), plainEnv(), ctx);
+    assert.equal(calls, 1);
+  });
 });

@@ -13,12 +13,13 @@ import type { Brand, TenantId } from './types.ts';
 
 export const SAVED_SETTINGS_RELOAD_MS = 60_000;
 const RETRY_MS = 10_000;
+const REFRESH_LEASE_MS = 10_000;
 
 interface Entry {
   saved?: SavedTenantSettings;
   key?: string;
   due: number;
-  loading?: Promise<void>;
+  refreshUntil: number;
 }
 
 const STORE = Symbol.for('aun.savedBrandSettings');
@@ -41,16 +42,20 @@ export function savedBrandOf(tenantId: TenantId): Brand | undefined {
 
 /**
  * Starts a read of the tenant's saved settings when one is due, and returns it; null when the last read is
- * recent. The caller waits for it while `savedSettingsOf` is undefined, and otherwise lets it run behind.
+ * recent or a warm refresh is already running in another request. Never stores or shares an in-flight I/O
+ * Promise across requests: Cloudflare Workers throws Error 1101 when one request awaits or waitUntils
+ * another request's I/O.
  */
 export function reloadSavedSettings(tenantId: TenantId, load: () => Promise<SavedTenantSettings>, now = Date.now()): Promise<void> | null {
   const map = entries();
   let entry = map.get(tenantId);
-  if (!entry) map.set(tenantId, (entry = { due: 0 }));
-  if (entry.loading) return entry.loading;
+  if (!entry) map.set(tenantId, (entry = { due: 0, refreshUntil: 0 }));
   if (entry.due > now) return null;
+  if (entry.saved !== undefined && entry.refreshUntil > now) return null;
   const e = entry;
-  e.loading = (async () => {
+  const claimed = e.saved !== undefined;
+  if (claimed) e.refreshUntil = now + REFRESH_LEASE_MS;
+  return (async () => {
     try {
       const saved = await load();
       const key = JSON.stringify(saved);
@@ -63,10 +68,9 @@ export function reloadSavedSettings(tenantId: TenantId, load: () => Promise<Save
       if (!e.saved) Object.assign(e, { saved: {}, key: '{}' });
       e.due = Date.now() + RETRY_MS;
     } finally {
-      e.loading = undefined;
+      if (claimed) e.refreshUntil = 0;
     }
   })();
-  return e.loading;
 }
 
 /** Settings this isolate has just saved: in force here at once, and read again in a minute. */
@@ -74,14 +78,14 @@ export function rememberSavedSettings(tenantId: TenantId, saved: SavedTenantSett
   const key = JSON.stringify(saved);
   const entry = entries().get(tenantId);
   if (entry?.key === key) return;
-  entries().set(tenantId, { saved, key, due: Date.now() + SAVED_SETTINGS_RELOAD_MS });
+  entries().set(tenantId, { saved, key, due: Date.now() + SAVED_SETTINGS_RELOAD_MS, refreshUntil: 0 });
 }
 
 /** Tests: forget every read, or set one tenant's settings as if read. */
 export function setSavedSettingsForTest(tenantId?: TenantId, saved?: SavedTenantSettings): void {
   if (tenantId === undefined) entries().clear();
   else if (saved === undefined) entries().delete(tenantId);
-  else entries().set(tenantId, { saved, key: JSON.stringify(saved), due: Number.MAX_SAFE_INTEGER });
+  else entries().set(tenantId, { saved, key: JSON.stringify(saved), due: Number.MAX_SAFE_INTEGER, refreshUntil: 0 });
 }
 
 /** The settings pages show, which admin-api's GET /public/brand gives the Next.js sites. Mail settings stay in the Workers that send it. */
