@@ -33,7 +33,8 @@ import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { EditorDialog } from '@/components/settings/FormDialog';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { HelpCard } from '@/components/help/HelpCard';
 const BADGE: Record<YoutubeImportReadiness, { tone: ChipTone; label: MessageKey }> = {
@@ -92,7 +93,7 @@ export function YoutubeImportSetting({
   const { t, locale } = useLanguage();
   const router = useRouter();
   const ids = useId();
-  const [form, setForm] = useState<YoutubeImportForm>(formOf(view));
+  const [form, setForm] = useDraft<YoutubeImportForm>('youtube-import', 'form', formOf(view));
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,10 +113,9 @@ export function YoutubeImportSetting({
   const state = readiness({ ...view, enabled: on.effective });
   const secretName = secretNameFor(view.redirectUri);
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
+  async function save(): Promise<boolean> {
     setTouched(true);
-    if (!canEdit || fieldError || !patch) return;
+    if (fieldError || !patch) return false;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -125,15 +125,17 @@ export function YoutubeImportSetting({
         logger.warn('[platform-settings] YouTube import save failed', { status: result.status });
         if (result.status === 0 || result.status >= 500) reportError(new Error(`YouTube import settings save failed: ${result.status}`), { kind: 'fetch', status: result.status, shown: true });
         setError(t(saveErrorMessage(result)));
-        return;
+        return false;
       }
       setNotice(t('youtubeImport.saved'));
       setTouched(false);
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] YouTube import save request failed', { error: e instanceof Error ? e.message : String(e) });
       reportError(e, { kind: 'fetch', shown: true });
       setError(t('youtubeImport.saveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -193,7 +195,7 @@ export function YoutubeImportSetting({
       </div>
       <p className={`${detail} mb-5 max-w-3xl`}>{t('youtubeImport.intro')}</p>
 
-      <form onSubmit={save} className="space-y-5" noValidate>
+      <SettingsForm id="youtube-import" dirty={patch !== null} busy={busy} canSave={canEdit} onSave={save} className="space-y-5">
         <fieldset disabled={!canEdit || busy} className="space-y-5">
           <FeatureStatusLine featureKey="youtubeImport" item={feature} className="rounded border border-border p-3" />
 
@@ -261,7 +263,7 @@ export function YoutubeImportSetting({
             {view.secretUnreadable && (
               <dd className="mt-2 text-sm text-warning-fg" data-testid="youtube-import-secret-unreadable">{t('youtubeImport.secretUnreadable')}</dd>
             )}
-            {canEdit && !editingSecret && (
+            {canEdit && (
               <dd className="mt-3">
                 <button
                   type="button"
@@ -277,7 +279,9 @@ export function YoutubeImportSetting({
               </dd>
             )}
             {canEdit && editingSecret && (
-              <dd className="mt-3 space-y-2" data-testid="youtube-import-secret-editor">
+              <dd>
+              <EditorDialog title={t(view.secretPresent ? 'youtubeImport.secretReplace' : 'youtubeImport.secretAdd')} testId="youtube-import-secret" onClose={closeSecretEditor}>
+              <div className="space-y-4" data-testid="youtube-import-secret-editor">
                 <label className="flex flex-col gap-1">
                   <span className={term}>{t('youtubeImport.secretNew')}</span>
                   <input
@@ -293,7 +297,6 @@ export function YoutubeImportSetting({
                         e.preventDefault();
                         void submitSecret();
                       }
-                      if (e.key === 'Escape') closeSecretEditor();
                     }}
                     className={`${fieldClass} font-mono text-sm`}
                     dir="ltr"
@@ -313,6 +316,7 @@ export function YoutubeImportSetting({
                     <span id={`${ids}-secret-error`} className="text-xs text-danger-fg" data-testid="youtube-import-secret-error">{t(secretFieldError)}</span>
                   )}
                 </label>
+                {secretError && <ErrorAlert testId="youtube-import-secret-save-error">{secretError}</ErrorAlert>}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => void submitSecret()} className={`${primaryButtonClass} !py-1 !px-3 text-sm`} disabled={secretBusy} data-testid="youtube-import-secret-save">
                     {secretBusy ? t('platformSettings.saving') : t('youtubeImport.secretSave')}
@@ -321,7 +325,8 @@ export function YoutubeImportSetting({
                     {t('common.cancel')}
                   </button>
                 </div>
-                {secretError && <ErrorAlert testId="youtube-import-secret-save-error">{secretError}</ErrorAlert>}
+              </div>
+              </EditorDialog>
               </dd>
             )}
           </div>
@@ -357,16 +362,10 @@ export function YoutubeImportSetting({
             : t('youtubeImport.neverChanged')}
         </p>
 
-        {canEdit ? (
-          <button type="submit" className={primaryButtonClass} disabled={busy || !patch} data-testid="youtube-import-save">
-            {busy ? t('platformSettings.saving') : t('platformSettings.save')}
-          </button>
-        ) : (
-          <p className="text-sm text-fg-muted" data-testid="youtube-import-read-only">{t('youtubeImport.readOnly')}</p>
-        )}
+        {!canEdit && <p className="text-sm text-fg-muted" data-testid="youtube-import-read-only">{t('youtubeImport.readOnly')}</p>}
         {error && <ErrorAlert testId="youtube-import-save-error">{error}</ErrorAlert>}
         <p role="status" className="text-sm text-fg" data-testid="youtube-import-saved">{notice}</p>
-      </form>
+      </SettingsForm>
 
       <details className="mt-6 rounded border border-border p-3" data-testid="youtube-import-setup">
         <summary className="cursor-pointer text-sm font-medium text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded">{t('youtubeImport.setupTitle')}</summary>

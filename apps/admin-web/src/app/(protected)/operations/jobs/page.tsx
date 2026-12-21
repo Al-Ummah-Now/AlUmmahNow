@@ -54,11 +54,10 @@ async function stalledJobCheck(): Promise<{ superAdmin: boolean; watchdog: { las
 async function LiveJobs() {
   const [{ t }, { superAdmin, watchdog }, pageSize] = await Promise.all([getI18n(), stalledJobCheck(), tablePageSize('jobs.live', {})]);
   return (
-    <div className="space-y-4">
-      <JobsDashboard superAdmin={superAdmin} pageSize={pageSize} />
+    <JobsDashboard superAdmin={superAdmin} pageSize={pageSize}>
       {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
       {watchdog && <JobsWatchdog initial={watchdog.last} />}
-    </div>
+    </JobsDashboard>
   );
 }
 

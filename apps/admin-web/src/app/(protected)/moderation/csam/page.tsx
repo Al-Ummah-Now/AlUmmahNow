@@ -9,7 +9,7 @@ import { type MessageKey, type Translator } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
 import { CSAM_STATUS_TONE, CSAM_TONE_CLASS, needsReport, prefillOf, retentionLabelKey, sortCases } from './model';
-import { IntakeForm, SettingsCard } from './CsamAdmin';
+import { IntakeDialog, SettingsCard } from './CsamAdmin';
 
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -43,7 +43,7 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
         <p className="text-fg-muted mt-1">{t('csamPage.subtitle')}</p>
       </div>
 
-      <IntakeForm initialText={prefillOf(raw.prefill)} />
+      <IntakeDialog initialText={prefillOf(raw.prefill)} />
 
       <HelpCard help="moderation.csam-cases" className={`${cardClass} mb-6`} aria-labelledby="csam-cases-title" data-testid="csam-cases">
         <h2 id="csam-cases-title" className="text-lg font-semibold text-fg mb-3">
@@ -61,14 +61,14 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
         {page && <TablePager table="csam" position={{ kind: 'offset', offset, total: null, more: page.more }} pageSize={pageSize} shown={page.items.length} testId="csam-pager" />}
       </HelpCard>
 
-      {settings === null ? <ErrorAlert testId="csam-settings-error">{t('csamPage.settings.loadFailed')}</ErrorAlert> : <SettingsCard settings={settings} />}
-
-      <HelpCard help="moderation.csam-settings-log" className={`${cardClass} mt-6`} aria-labelledby="csam-settings-log-title" data-testid="csam-settings-log">
+      <HelpCard help="moderation.csam-settings-log" className={`${cardClass} mb-6`} aria-labelledby="csam-settings-log-title" data-testid="csam-settings-log">
         <h2 id="csam-settings-log-title" className="text-lg font-semibold text-fg mb-3">
           {t('csamPage.settings.logTitle')}
         </h2>
         {settingsLog === null ? <ErrorAlert>{t('csamPage.log.loadFailed')}</ErrorAlert> : <AccessLog entries={settingsLog} t={t} locale={locale} />}
       </HelpCard>
+
+      {settings === null ? <ErrorAlert testId="csam-settings-error">{t('csamPage.settings.loadFailed')}</ErrorAlert> : <SettingsCard settings={settings} />}
     </div>
   );
 }

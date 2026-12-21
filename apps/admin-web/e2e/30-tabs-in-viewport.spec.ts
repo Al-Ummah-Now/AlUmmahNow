@@ -22,7 +22,12 @@ const STRIPS = [
   // The areas split into sub-pages (2026-11-30): one shared tab bar (components/PageTabs.tsx), real routes
   { path: '/media', nav: 'media-tabs', prefix: 'media-tab-', ids: ['overview', 'processing', 'troubleshooting', 'delivery', 'providers', 'playback-failures', 'thumbnails', 'hdr', 'mp4', 'formats', 'stale-uploads', 'backfill'] },
   { path: '/analytics', nav: 'analytics-tabs', prefix: 'analytics-tab-', ids: ['visits', 'web-vitals', 'playback'] },
-  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections'] },
+  { path: '/costs', nav: 'costs-tabs', prefix: 'costs-tab-', ids: ['overview', 'cloudflare', 'trend', 'fixed', 'alerts', 'connections', 'rates'] },
+  { path: '/platform-settings', nav: 'platform-settings-tabs', prefix: 'platform-settings-tab-', ids: ['limits', 'retention', 'notifications', 'integrations', 'credentials'] },
+  { path: '/discovery', nav: 'discovery-tabs', prefix: 'discovery-tab-', ids: ['pins', 'featured', 'home', 'channels', 'exclusions', 'history'] },
+  { path: '/live-streaming', nav: 'live-streaming-tabs', prefix: 'live-streaming-tab-', ids: ['settings', 'overrides', 'sessions', 'comparison', 'history'] },
+  { path: '/social', nav: 'social-tabs', prefix: 'social-tab-', ids: ['settings', 'credentials', 'accounts', 'activity', 'history'] },
+  { path: '/status', nav: 'status-tabs', prefix: 'status-tab-', ids: ['incidents', 'new', 'checks', 'subscriptions', 'webhooks'] },
   { path: '/newsletter', nav: 'newsletter-tabs', prefix: 'newsletter-tab-', ids: ['issues', 'subscribers'] },
   { path: '/users', nav: 'users-tabs', prefix: 'users-tab-', ids: ['users', 'invites'] },
   { path: '/tier-requests', nav: 'tier-requests-tabs', prefix: 'tier-requests-tab-', ids: ['pending', 'approved', 'declined', 'all'] },

@@ -15,7 +15,7 @@ import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { UnifiedNavigation } from '@/components/UnifiedNavigation';
 import { UploadAction } from '@/components/Header/UploadAction';
 import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, langSwitchHref } from '@/components/Header/HeaderParts';
-import { BRAND_LOGO } from '@/components/brand/BrandLogo';
+import { brandLogo } from '@/components/brand/BrandLogo';
 import { useRailMotion } from './rail-breakpoint';
 import { useMoreBelow } from './rail-scroll';
 import { statusPageUrl } from '@/lib/navigation/destinations';
@@ -168,7 +168,7 @@ export function AppShell() {
           bell, language, light/dark and the account (or Sign in); mirrored in RTL */}
       <header className="ah aun-header" data-focused-video-edit={focusedVideoEdit || undefined}>
         {!focusedVideoEdit && <HeaderMenuButton lang={lang} label={open ? c.close : undefined} className="ah-menu" aria-expanded={open} data-testid="nav-drawer-toggle" onClick={() => setOpen(!open)} />}
-        <HeaderBrand lang={lang} href={`${base}/`} app={t.navigation.appVideos} link={Link} img={{ srcSet: BRAND_LOGO.srcSet, loading: 'eager', fetchPriority: 'high', decoding: 'async', 'data-testid': 'brand-logo' }} />
+        <HeaderBrand lang={lang} href={`${base}/`} app={t.navigation.appVideos} link={Link} img={{ srcSet: brandLogo().srcSet, loading: 'eager', fetchPriority: 'high', decoding: 'async', 'data-testid': 'brand-logo' }} />
         <HeaderEnvBadge environment={environment} lang={lang} />
         <div className="aun-header-primary ah-primary"><HeaderSearch /></div>
         <div className="aun-header-tools ah-end">

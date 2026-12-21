@@ -23,6 +23,7 @@ import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 
+import { PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 type Section = 'general' | 'colours' | 'components' | 'materials' | 'typography' | 'imagery' | 'assets';
 const SECTIONS: [Section, MessageKey][] = [
@@ -224,15 +225,9 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
         </div>
         <div className="flex flex-wrap gap-2">
           <a href={exportUrl(theme.id)} className={secondaryButtonClass} data-testid="theme-export">{t('themeBuilder.export')}</a>
-          {canEdit && <button type="button" className={secondaryAction} disabled={pending || !dirty} onClick={save} data-testid="theme-save">{busy === 'save' ? t('themeBuilder.saving') : t('themeBuilder.save')}</button>}
-          {canEdit && <button type="button" className={primaryButtonClass} disabled={pending || issues.length > 0} onClick={doPublish} data-testid="theme-publish">{busy === 'publish' ? t('themeBuilder.publishing') : t('themeBuilder.publish')}</button>}
-          {canEdit && latest && active !== latest && <button type="button" className={secondaryAction} disabled={pending || dirty} onClick={activate} data-testid="theme-activate">{t('themeBuilder.useAsSite')} ({latest})</button>}
         </div>
       </div>
       {!canEdit && <p className="text-fg-muted mb-3">{t('themeBuilder.adminOnly')}</p>}
-      {failure && <ErrorAlert testId="theme-editor-failed">{failure}</ErrorAlert>}
-      {canEdit && issues.length > 0 && <p className="mb-3 text-sm text-danger-fg" data-testid="theme-publish-blocked">{blockedText(t, locale, issues)}</p>}
-      {notice && <p role="status" className="mb-3 text-sm font-medium text-fg" data-testid="theme-editor-notice">{notice}</p>}
       <details className={`${cardClass} !p-3 mb-4`} open={issues.length > 0 && issues.length < 12} data-testid="theme-issues" data-count={issues.length}>
         <summary className={`text-sm font-medium ${issues.length ? 'text-danger-fg' : 'text-fg'}`}>{issues.length ? t('themeBuilder.errors', { count: issues.length }) : t('themeBuilder.noErrors')}{live.warnings.length ? `${t('common.sep')}${t('themeBuilder.warnings', { count: live.warnings.length })}` : ''}</summary>
         <ul className="mt-2 space-y-1 text-sm">
@@ -479,6 +474,18 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
         </HelpCard>
         <Preview theme={theme} assetUrl={assetUrl} followMode={mode} />
       </div>
+      {canEdit && (
+        <PageSave className="z-10 rounded-lg border border-border bg-surface p-3 md:sticky md:bottom-0">
+          {failure && <ErrorAlert testId="theme-editor-failed">{failure}</ErrorAlert>}
+          {issues.length > 0 && <p className="text-sm text-danger-fg" data-testid="theme-publish-blocked">{blockedText(t, locale, issues)}</p>}
+          {notice && <p role="status" className="text-sm font-medium text-fg" data-testid="theme-editor-notice">{notice}</p>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {latest && active !== latest && <button type="button" className={secondaryAction} disabled={pending || dirty} onClick={activate} data-testid="theme-activate">{t('themeBuilder.useAsSite')} ({latest})</button>}
+            <button type="button" className={primaryButtonClass} disabled={pending || issues.length > 0} onClick={doPublish} data-testid="theme-publish">{busy === 'publish' ? t('themeBuilder.publishing') : t('themeBuilder.publish')}</button>
+            <button type="button" className={secondaryAction} disabled={pending || !dirty} onClick={save} data-testid="theme-save">{busy === 'save' ? t('themeBuilder.saving') : t('themeBuilder.save')}</button>
+          </div>
+        </PageSave>
+      )}
     </div>
   );
 }

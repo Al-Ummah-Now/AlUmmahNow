@@ -134,6 +134,7 @@ test.describe('payments', () => {
   test('PAY-02 adds a price and syncs it to the test provider', async ({ page }) => {
     noBrowserDialogs(page);
     await page.goto('/payments?tab=prices');
+    await page.getByTestId('payments-price-open').click();
     const form = page.getByTestId('payments-price-form');
     await pickOption(form.getByTestId('payments-price-tier'), tierId);
     await pickOption(form.getByTestId('payments-price-period'), 'month');

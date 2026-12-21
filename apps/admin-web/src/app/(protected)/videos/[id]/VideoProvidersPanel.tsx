@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AdminVideoMedia, MediaProviderId, ProviderMediaStatus } from '@al-ummah/shared-types';
 import { setVideoPlaybackOverride } from '@/lib/api/admin';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { type MessageKey } from '@/i18n/translate';
 import { useConfirm } from '@/components/content/actions';
@@ -124,7 +125,7 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
         )}
       </p>
 
-      {canManage && !editing && (
+      {canManage && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -148,7 +149,8 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
       )}
 
       {canManage && editing && (
-        <div data-help-exempt="the editor opened inside its card" className="rounded-lg border border-accent bg-surface-2 p-4" data-testid="video-providers-editor">
+        <EditorDialog title={t(view.override ? 'mediaProviders.video.editPin' : 'mediaProviders.video.pin')} testId="video-providers" wide onClose={() => { setEditing(false); setError(null); }}>
+        <div data-testid="video-providers-editor">
           <OverrideEditor
             idPrefix={`${ids}-v`}
             draft={draft}
@@ -158,7 +160,8 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
             testId="video-providers-override"
             inherited={{ ingest: [], order: view.effective.order, strategy: view.effective.strategy }}
           />
-          <div className="mt-4 flex flex-wrap gap-2">
+          <PageSave>
+            {error && <ErrorAlert testId="video-providers-error">{error}</ErrorAlert>}
             <button
               type="button"
               className={`${primaryButtonClass} !py-2 !px-4 text-sm`}
@@ -169,13 +172,11 @@ export function VideoProvidersPanel({ videoId, media, canManage }: { videoId: st
             >
               {busy ? t('mediaProviders.saving') : t('mediaProviders.video.savePin')}
             </button>
-            <button type="button" className={`${secondaryButtonClass} !py-2 !px-4 text-sm`} disabled={busy} onClick={() => { setEditing(false); setError(null); }} data-testid="video-providers-cancel">
-              {t('mediaProviders.video.cancel')}
-            </button>
-          </div>
+          </PageSave>
         </div>
+        </EditorDialog>
       )}
-      {error && <div className="mt-3"><ErrorAlert testId="video-providers-error">{error}</ErrorAlert></div>}
+      {error && !editing && <div className="mt-3"><ErrorAlert testId="video-providers-error">{error}</ErrorAlert></div>}
       <p role="status" className="mt-2 text-sm text-fg empty:hidden" data-testid="video-providers-notice">{notice}</p>
     </div>
   );

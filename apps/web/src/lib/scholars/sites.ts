@@ -1,19 +1,23 @@
 /**
  * Scholars (AlUmmahNowCMS docs/SCHOLARS.md): a scholar writes articles in the CMS and has a page on
- * www. The videos site links to both. Their hosts follow the auth issuer's environment:
- *   https://auth.alummahnow.net    → https://cms.alummahnow.net, https://www.alummahnow.net
- *   https://auth.qa.alummahnow.net → https://cms.qa.alummahnow.net, https://www.qa.alummahnow.net
+ * www. The videos site links to both. Their hosts are the issuer's brand's, in the issuer's environment:
+ *   https://auth.<site>    → https://cms.<site>, https://www.<site>
+ *   https://auth.qa.<site> → https://cms.qa.<site>, https://www.qa.<site>
  * Anything else (localhost) gives '' unless CMS_URL / WWW_URL are set: the links are then hidden.
  */
+import { brandOrigin, tenantForHost, type TenantEnvironment } from '@al-ummah/tenancy';
+
+const ENVIRONMENTS: TenantEnvironment[] = ['production', 'stage', 'qa'];
 
 function sibling(issuer: string | undefined, sub: 'cms' | 'www'): string {
   if (!issuer) return '';
   try {
     const url = new URL(issuer);
-    // auth.alummahnow.net or auth.<env>.alummahnow.net, nothing else
-    const m = /^auth\.((?:[a-z0-9-]+\.)?alummahnow\.net)$/.exec(url.hostname);
-    if (url.protocol !== 'https:' || !m) return '';
-    return `https://${sub}.${m[1]}`;
+    // A brand's sign-in host in one of its environments, nothing else
+    const brand = tenantForHost(url.hostname)?.brand;
+    const env = brand && ENVIRONMENTS.find((e) => brand.domains[e].auth === url.hostname);
+    if (url.protocol !== 'https:' || !brand || !env) return '';
+    return brandOrigin(brand, sub, env) ?? '';
   } catch {
     return '';
   }

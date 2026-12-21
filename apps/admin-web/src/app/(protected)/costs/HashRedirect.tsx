@@ -11,7 +11,7 @@ import { useNavAccess } from '@/components/shell/nav-access';
  */
 export const COSTS_HASH_TABS: Record<string, string> = {
   connections: '/costs/connections#connections',
-  rates: '/costs/connections#rates',
+  rates: '/costs/rates#rates',
   thresholds: '/costs/alerts#thresholds',
   'my-alerts': '/costs/alerts',
   'fixed-costs': '/costs/fixed',
@@ -24,12 +24,12 @@ export const COSTS_HASH_TABS: Record<string, string> = {
 
 /**
  * The old "Alerts and connections" tab (/costs/settings) was split on 2026-12-09 into Alerts and Connections.
- * middleware.ts sends /costs/settings to /costs/alerts (and ?focus=connection… to /costs/connections) and the browser
- * keeps the hash, so on Alerts a hash of a section that moved to Connections opens that tab.
+ * middleware.ts sends /costs/settings to /costs/alerts (and ?focus=connection… to /costs/connections, ?focus=rates to /costs/rates) and the browser
+ * keeps the hash, so on Alerts a hash of a section that moved to another tab opens it.
  */
 export const ALERTS_HASH_TABS: Record<string, string> = {
   connections: '/costs/connections#connections',
-  rates: '/costs/connections#rates',
+  rates: '/costs/rates#rates',
 };
 
 /**

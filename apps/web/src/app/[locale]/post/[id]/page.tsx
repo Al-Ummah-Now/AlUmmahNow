@@ -10,7 +10,7 @@ import { originFromHost } from '@/lib/embed/request-origin';
 import { ContentUnavailableError } from '@/lib/seo/availability';
 import { breadcrumbLd, siteName } from '@/lib/seo/structured-data';
 import { loadSiteLink, sitePostCanonical } from '@/lib/seo/site-link';
-import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogImages, ogLocale, twitterSite, twitterImages } from '@/lib/seo/site-share-image';
 import { isIndexablePost, postChannelName, postDescription, postHeadline, postCardUrl, postPermalink, postShareTitle, socialMediaPostingLd } from '@/lib/seo/post';
 import { notFoundMetadata } from '@/lib/seo/not-found-metadata';
 
@@ -52,7 +52,7 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
     description,
     alternates: { canonical, languages: onSite?.languages ?? { en: url('en'), ar: url('ar'), 'x-default': url('en') } },
     openGraph: { type: 'article', siteName: siteName(lang), ...ogLocale(lang), url: canonical, title: shareTitle, description, images: ogImages(image, title), ...(post.createdAt ? { publishedTime: post.createdAt } : {}) },
-    twitter: { card: LARGE_CARD, site: TWITTER_SITE, title: shareTitle, description, images: twitterImages(image) },
+    twitter: { card: LARGE_CARD, site: twitterSite(), title: shareTitle, description, images: twitterImages(image) },
     ...(isIndexablePost(post) ? {} : { robots: { index: false, follow: false } }),
   };
 }

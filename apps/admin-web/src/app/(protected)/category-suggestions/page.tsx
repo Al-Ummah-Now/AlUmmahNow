@@ -171,10 +171,10 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
       {list && <TablePager table="category-suggestions" position={{ kind: 'page', page, total: list.total }} pageSize={pageSize} shown={list.items.length} />}
 
       {stats?.canEdit && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <CategorizeSettings initial={stats.config} feature={features.aiCategorySuggest} />
+        <>
           <CategoryBackfill />
-        </div>
+          <CategorizeSettings initial={stats.config} feature={features.aiCategorySuggest} />
+        </>
       )}
     </div>
   );

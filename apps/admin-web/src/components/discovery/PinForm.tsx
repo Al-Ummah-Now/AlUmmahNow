@@ -25,6 +25,7 @@ import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
 import { Autocomplete, type AutocompleteHandle } from '@/components/search/Autocomplete';
 import { DateTimeField } from '@/components/DateField';
+import { PageSave } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 import { NumberField } from '@/components/forms/NumberField';
 import { reportError } from '@/lib/errors/reporter';
@@ -236,11 +237,11 @@ export function PinForm({ categories, video: fixed, initialPlace, onPinned, onEr
           </label>
         </div>
       </details>
-      <div className="md:col-span-2">
+      <PageSave className="!mt-0 md:col-span-2">
         <button type="submit" className={primaryButtonClass} disabled={busy} data-testid={`${testId}-submit`}>
           {busy ? t('discovery.unified.adding') : t('discovery.unified.add')}
         </button>
-      </div>
+      </PageSave>
     </form>
   );
 }

@@ -14,9 +14,13 @@
 import { Metadata } from 'next';
 import { listPageMetadata } from '@/lib/seo/structured-data';
 import { LivePageClient } from './LivePageClient';
+import { pageText } from '@/lib/brand';
 
 // Self-canonical with the en/ar pair and x-default (D-SEO-1); og:url on this site (wiki AUN-SEO #13)
-export const metadata: Metadata = listPageMetadata('en', '/live', 'Live Streams', "Watch live streams from channels in the Al Ummah Now community, and see what’s coming up.");
+// Per request: the description names the request's brand
+export function generateMetadata(): Metadata {
+  return listPageMetadata('en', '/live', 'Live Streams', pageText("Watch live streams from channels in the {brand} community, and see what’s coming up.", 'en'));
+}
 
 /**
  * Live Streams Page (Server Component)

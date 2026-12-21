@@ -6,7 +6,9 @@
  */
 import { useState } from 'react';
 import { SOCIAL_WEBHOOK_EVENTS, type SocialWebhookEvent, type SocialWebhookView } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -101,14 +103,16 @@ export function SocialWebhooks({ channelId, locale, webhooks, limit, onWebhooks 
       intro={w.intro}
       testId="social-webhooks"
       action={
-        !adding && webhooks.length < limit ? (
+        webhooks.length < limit ? (
           <Button type="button" variant="secondary" className="min-h-11" onClick={() => setAdding(true)} data-testid="social-webhook-add">{w.add}</Button>
         ) : null
       }
     >
       {dialog}
-      {adding ? (
-        <form onSubmit={create} className="mb-4 space-y-3 rounded-lg border border-border p-4" data-testid="social-webhook-form" noValidate>
+      <Dialog open={adding} onOpenChange={(open) => { setAdding(open); setFieldError(null); }}>
+        <DialogContent>
+        <DialogHeader><DialogTitle>{w.add}</DialogTitle></DialogHeader>
+        <form onSubmit={create} className="space-y-3" data-testid="social-webhook-form" noValidate>
           <div className="space-y-1">
             <Label htmlFor="social-webhook-url">{w.url}</Label>
             <Input
@@ -142,12 +146,13 @@ export function SocialWebhooks({ channelId, locale, webhooks, limit, onWebhooks 
             </div>
           </fieldset>
           {fieldError ? <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]" data-testid="social-webhook-error">{fieldError}</p> : null}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" className="min-h-11" disabled={busy === 'create'} data-testid="social-webhook-create">{w.create}</Button>
+          <PageSave className="justify-end">
             <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setAdding(false); setFieldError(null); }}>{s.accounts.cancel}</Button>
-          </div>
+            <Button type="submit" className="min-h-11" disabled={busy === 'create'} data-testid="social-webhook-create">{w.create}</Button>
+          </PageSave>
         </form>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
       {secret ? (
         <div className="mb-4 space-y-2 rounded-lg border-2 border-[var(--fanous-color-text-primary)] p-4" data-testid="social-webhook-secret" role="status">
@@ -162,7 +167,7 @@ export function SocialWebhooks({ channelId, locale, webhooks, limit, onWebhooks 
 
       {message ? <div className="mb-3"><Notice tone={message.tone}>{message.text}</Notice></div> : null}
 
-      {webhooks.length === 0 && !adding ? <p className="text-sm text-[var(--fanous-color-text-secondary)]">{w.none}</p> : null}
+      {webhooks.length === 0 ? <p className="text-sm text-[var(--fanous-color-text-secondary)]">{w.none}</p> : null}
       <ul className="space-y-3">
         {webhooks.map((hook) => (
           <li key={hook.id} className="rounded-lg border border-border p-4" data-testid="social-webhook" data-enabled={hook.enabled ? '1' : '0'}>

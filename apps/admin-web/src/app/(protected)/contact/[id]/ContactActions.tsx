@@ -134,7 +134,14 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
             <Select
               id={`${ids}-status`}
               value={nextStatus}
-              onChange={(e) => setNextStatus(e.target.value as ContactStatus)}
+              disabled={working('status')}
+              onChange={(e) => {
+                // Applies at once, like the other actions of this card
+                const to = e.target.value as ContactStatus;
+                if (to === status) return;
+                setNextStatus(to);
+                void patch('status', { status: to });
+              }}
               className={fieldClass}
               data-testid="contact-status-select"
             >
@@ -145,16 +152,6 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
               ))}
             </Select>
           </div>
-          <button
-            type="button"
-            className={smallButton}
-            disabled={working('status') || nextStatus === status}
-            aria-busy={working('status') || undefined}
-            onClick={() => patch('status', { status: nextStatus })}
-            data-testid="contact-save-status"
-          >
-            {working('status') ? t('contact.working') : t('contact.saveStatus')}
-          </button>
         </div>
 
         <div className="flex flex-wrap gap-2 mb-4">

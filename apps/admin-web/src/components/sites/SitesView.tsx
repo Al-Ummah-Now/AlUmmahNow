@@ -14,7 +14,7 @@ import type { MessageKey } from '@/i18n/translate';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { TierChangeDialog } from '@/components/creators/TierChangeDialog';
 import { SiteDomainsPanel } from './SiteDomainsPanel';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { EditorDialog, FormDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { Chip, EmptyState, Notice, PageHeader, SectionCard, smallButtonClass, tableWrapClass, tdClass, thClass } from '@/components/content/parts';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
 import { checkSiteSlug, getSite, grantSite, restoreSite, revokeSite, updateSite, type SiteDetail, type SiteListItem } from '@/lib/api/sites';
@@ -23,6 +23,7 @@ import { actionLabel } from '@/components/audit/audit-model';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
+import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CellValue } from '@/components/list/Cell';
 
@@ -65,7 +66,7 @@ function useSlugCheck(slug: string, channelId: string): SlugState {
   return result;
 }
 
-function LimitsFields({ value, onChange, idPrefix, floatingPicker }: { value: SiteLimits; onChange: (v: SiteLimits) => void; idPrefix: string; floatingPicker?: boolean }) {
+function LimitsFields({ value, onChange, idPrefix }: { value: SiteLimits; onChange: (v: SiteLimits) => void; idPrefix: string }) {
   const { t } = useLanguage();
   const num = (key: 'customDomainsMax' | 'pagesMax' | 'navigationMax', label: MessageKey) => (
     <label className="flex flex-col gap-1 text-sm">
@@ -81,7 +82,7 @@ function LimitsFields({ value, onChange, idPrefix, floatingPicker }: { value: Si
       {num('navigationMax', 'scholarSites.navigationMax')}
       <label className="flex flex-col gap-1 text-sm">
         <span>{t('scholarSites.platformMark')}</span>
-        <Select floating={floatingPicker} className={fieldClass} value={value.platformMark} data-testid={`${idPrefix}-platformMark`} onChange={(e) => onChange({ ...value, platformMark: e.target.value as SiteLimits['platformMark'] })}>
+        <Select className={fieldClass} value={value.platformMark} data-testid={`${idPrefix}-platformMark`} onChange={(e) => onChange({ ...value, platformMark: e.target.value as SiteLimits['platformMark'] })}>
           <option value="required">{t('scholarSites.platformMarkRequired')}</option>
           <option value="minimal">{t('scholarSites.platformMarkMinimal')}</option>
           <option value="none">{t('scholarSites.platformMarkNone')}</option>
@@ -127,7 +128,7 @@ function GrantForm({ onDone }: { onDone: (message: string) => void }) {
   const check = useSlugCheck(slug, channel?.id ?? '');
 
   return (
-    <form
+    <HelpCard as="form" help="sites.grant" aria-label={t('scholarSites.grantTitle')}
       className="space-y-4"
       data-testid="site-grant-form"
       onSubmit={(e) => {
@@ -189,11 +190,13 @@ function GrantForm({ onDone }: { onDone: (message: string) => void }) {
         </label>
       </div>
       <LimitsFields value={limits} onChange={setLimits} idPrefix="site-grant" />
-      {error && <Notice tone="bad" testId="site-grant-error">{error}</Notice>}
-      <button type="submit" className={primaryButtonClass} disabled={pending || !channel || check.state !== 'free'} data-testid="site-grant-submit">
-        {t('scholarSites.grant')}
-      </button>
-    </form>
+      <PageSave>
+        {error && <Notice tone="bad" testId="site-grant-error">{error}</Notice>}
+        <button type="submit" className={primaryButtonClass} disabled={pending || !channel || check.state !== 'free'} data-testid="site-grant-submit">
+          {t('scholarSites.grant')}
+        </button>
+      </PageSave>
+    </HelpCard>
   );
 }
 
@@ -205,7 +208,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
   const [limits, setLimits] = useState<SiteLimits | null>(null);
   const [rename, setRename] = useState('');
   const [confirm, setConfirm] = useState<Confirm>(null);
-  const [message, setMessage] = useState<{ tone: 'info' | 'bad'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ at?: 'top' | 'limits'; tone: 'info' | 'bad'; text: string } | null>(null);
   const [pending, start] = useTransition();
   const check = useSlugCheck(rename, channelId);
 
@@ -227,11 +230,11 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
   if (!site) return message ? <Notice tone="bad">{message.text}</Notice> : <p className="text-fg-muted text-sm">{t('common.loading')}</p>;
   const host = site.hosts.find((h) => h.primary)?.host ?? site.hosts[0]?.host ?? '';
 
-  const act = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, at: 'top' | 'limits' = 'top') =>
     start(async () => {
       const r = await fn();
       setConfirm(null);
-      setMessage(r.ok ? { tone: 'info', text: t('scholarSites.saved') } : { tone: 'bad', text: r.error ?? '' });
+      setMessage(r.ok ? { at, tone: 'info', text: t('scholarSites.saved') } : { at, tone: 'bad', text: r.error ?? '' });
       if (r.ok) {
         setRename('');
         await load();
@@ -249,7 +252,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
           <a className="text-sm underline" href={`https://${host}/`} target="_blank" rel="noopener noreferrer">{t('scholarSites.open')}</a>
         )}
       </div>
-      {message && <Notice tone={message.tone} testId="site-panel-message">{message.text}</Notice>}
+      {message && message.at !== 'limits' && <Notice tone={message.tone} testId="site-panel-message">{message.text}</Notice>}
       {canManage ? (
         <>
           <div className="flex flex-wrap gap-2">
@@ -283,10 +286,6 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
           </div>
           {site.status !== 'revoked' && limits && (
             <>
-              <LimitsFields value={limits} onChange={setLimits} idPrefix="site-edit" floatingPicker />
-              <button type="button" className={smallButtonClass} data-testid="site-save-limits" disabled={pending} onClick={() => act(() => updateSite(channelId, { limits }))}>
-                {t('scholarSites.saveLimits')}
-              </button>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex flex-col gap-1 text-sm">
                   <span>{t('scholarSites.rename')}</span>
@@ -315,6 +314,17 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
           ))}
         </ul>
       </div>
+      {canManage && site.status !== 'revoked' && limits && (
+        <>
+          <LimitsFields value={limits} onChange={setLimits} idPrefix="site-edit" />
+          <PageSave>
+            {message?.at === 'limits' && <Notice tone={message.tone} testId="site-limits-message">{message.text}</Notice>}
+            <button type="button" className={primaryButtonClass} data-testid="site-save-limits" disabled={pending} onClick={() => act(() => updateSite(channelId, { limits }), 'limits')}>
+              {t('scholarSites.saveLimits')}
+            </button>
+          </PageSave>
+        </>
+      )}
       <TierChangeDialog
         open={!!confirm}
         title={confirm?.title ?? ''}
@@ -334,6 +344,7 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
   const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const openSite = sites?.find((s) => s.channelId === open);
   const top = useRef<HTMLDivElement>(null);
   const status = (s: SiteSettings | null): SiteStatus => s?.status ?? 'revoked';
 
@@ -342,9 +353,11 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
       <PageHeader locale={locale} title={title} subtitle={t('scholarSites.intro')} t={t} />
       {notice && <Notice testId="sites-notice">{notice}</Notice>}
       {canManage && (
-        <SectionCard title={t('scholarSites.grantTitle')} help="sites.grant" testId="sites-grant">
-          <GrantForm onDone={(m) => { setNotice(m); router.refresh(); }} />
-        </SectionCard>
+        <div className="mb-6" data-testid="sites-grant">
+          <FormDialog label={t('scholarSites.grantTitle')} title={t('scholarSites.grantTitle')} testId="sites-grant" buttonClassName={primaryButtonClass} wide>
+            {(close) => <GrantForm onDone={(m) => { close(); setNotice(m); router.refresh(); }} />}
+          </FormDialog>
+        </div>
       )}
       <SectionCard title={t('scholarSites.list')} help="sites.list" testId="sites-list">
         <form method="get" className="mb-4" role="search">
@@ -367,10 +380,10 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
                 </tr>
               </thead>
               <tbody>
-                {sites.flatMap((s) => [
+                {sites.map((s) => (
                     <tr key={s.channelId} className="border-t border-border" data-testid="site-row" data-channel={s.channelId}>
                       <td className={tdClass}>
-                        <button type="button" className="underline text-start" aria-expanded={open === s.channelId} onClick={() => setOpen(open === s.channelId ? null : s.channelId)} data-testid="site-row-open">
+                        <button type="button" className="underline text-start" aria-haspopup="dialog" onClick={() => setOpen(s.channelId)} data-testid="site-row-open">
                           {s.channel?.name ?? s.channelId}
                         </button>
                         {s.channel?.handle && <span dir="ltr" className="block text-fg-muted">@{s.channel.handle}</span>}
@@ -379,20 +392,18 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
                       <td className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]} help="sites.status">{t(STATUS_KEY[status(s.site)])}</Chip></td>
                       <td className={tdClass}><CellValue value={s.site ? t(TIER_KEY[s.site.tier]) : '—'} /></td>
                       <td className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} copy /> : '—'}</td>
-                    </tr>,
-                    open === s.channelId ? (
-                      <tr key={`${s.channelId}-panel`}>
-                        <td colSpan={5} className="p-4 bg-surface-2">
-                          <SitePanel channelId={s.channelId} canManage={canManage} onChanged={() => router.refresh()} />
-                        </td>
-                      </tr>
-                    ) : null,
-                  ])}
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         )}
       </SectionCard>
+      {openSite && (
+        <EditorDialog title={<bdi>{openSite.channel?.name ?? openSite.channelId}</bdi>} testId="site" wide onClose={() => setOpen(null)}>
+          <SitePanel channelId={openSite.channelId} canManage={canManage} onChanged={() => router.refresh()} />
+        </EditorDialog>
+      )}
       <RelatedSettings settingId="scholar-sites" className="mt-6 rounded-lg border border-border bg-surface p-4" />
     </div>
   );

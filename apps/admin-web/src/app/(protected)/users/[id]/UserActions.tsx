@@ -6,6 +6,7 @@ import type { AdminContentPermission } from '@/lib/api/content-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
 import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/content/actions';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { Notice, SectionCard, smallButtonClass } from '@/components/content/parts';
 
 interface Props {
@@ -25,6 +26,7 @@ export function UserActions({ user, permissions }: Props) {
   const [displayName, setDisplayName] = useState(user.displayName);
   const [userName, setUserName] = useState(user.userName ?? '');
   const [bio, setBio] = useState(user.bio);
+  const [editing, setEditing] = useState(false);
 
   const canManage = permissions.includes('users:manage');
   const canErase = canManage && permissions.includes('content:delete');
@@ -37,15 +39,32 @@ export function UserActions({ user, permissions }: Props) {
 
   return (
     <div className="space-y-6" data-testid="user-actions">
-      <ActionFeedback error={error} message={message} />
+      {!editing && <ActionFeedback error={error} message={message} />}
 
       {!user.profileDeleted && (
         <SectionCard help="users.profile" title={t('users.profileTitle')} id={`${ids}-profile`} testId="user-edit">
+          <button
+            type="button"
+            className={smallButtonClass}
+            disabled={!!busy}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setDisplayName(user.displayName);
+              setUserName(user.userName ?? '');
+              setBio(user.bio);
+              setEditing(true);
+            }}
+            data-testid="user-edit-open"
+          >
+            {t('common.edit')}
+          </button>
+          {editing && (
+          <EditorDialog title={t('users.profileTitle')} testId="user-edit" onClose={() => setEditing(false)}>
           <form
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (Object.keys(edit).length) await run('edit', () => updateUser(user.id, edit), { success: t('content.saved') });
+              if (Object.keys(edit).length && (await run('edit', () => updateUser(user.id, edit), { success: t('content.saved') })) !== null) setEditing(false);
             }}
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -62,10 +81,15 @@ export function UserActions({ user, permissions }: Props) {
               <label htmlFor={`${ids}-bio`} className="text-sm text-fg-muted">{t('users.bio')}</label>
               <textarea id={`${ids}-bio`} value={bio} onChange={(e) => setBio(e.target.value)} rows={3} maxLength={2000} dir="auto" className={`${fieldClass} w-full`} data-testid="user-edit-bio" />
             </div>
+            <PageSave>
+              <ActionFeedback error={error} message={null} />
             <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || Object.keys(edit).length === 0} data-testid="user-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
+            </PageSave>
           </form>
+          </EditorDialog>
+          )}
         </SectionCard>
       )}
 

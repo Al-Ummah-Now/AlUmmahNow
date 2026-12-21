@@ -336,10 +336,9 @@ export default function AddToPlaylistDialog({ open, onOpenChange, channelId, vid
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {counted(videos.length, p.newWithOne, p.newWithOther, {}, lang)}
               </button>
+              {hint && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{hint}</p>}
             </div>
           )}
-
-          {hint && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{hint}</p>}
         </div>
 
         {!creating && (

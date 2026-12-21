@@ -14,12 +14,12 @@ import {
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { checkCommunityUploadInput, rateLimitHistoryDiff } from './platform-limits-form';
@@ -103,28 +103,19 @@ function useSaveState() {
 function Footer({
   canEdit,
   readOnlyText,
-  busy,
-  unchanged,
   error,
   notice,
   prefix,
 }: {
   canEdit: boolean;
   readOnlyText: string;
-  busy: boolean;
-  unchanged: boolean;
   error: string | null;
   notice: string | null;
   prefix: string;
 }): ReactNode {
-  const { t } = useLanguage();
   return (
     <>
-      {canEdit ? (
-        <button type="submit" className={primaryButtonClass} disabled={busy || unchanged} data-testid={`${prefix}-save`}>
-          {busy ? t('platformSettings.saving') : t('platformSettings.save')}
-        </button>
-      ) : (
+      {!canEdit && (
         <p className="text-sm text-fg-muted" data-testid={`${prefix}-read-only`}>
           {readOnlyText}
         </p>
@@ -156,7 +147,7 @@ export function RateLimitsSetting({
   const ids = useId();
   const canEdit = view.canEdit === true;
   const saved = Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute])) as Record<EdgeRateLimitName, number>;
-  const [values, setValues] = useState<Record<EdgeRateLimitName, number>>(saved);
+  const [values, setValues] = useDraft<Record<EdgeRateLimitName, number>>('rate-limits', 'values', saved);
   const { busy, setBusy, error, setError, notice, setNotice } = useSaveState();
   const n = (value: number) => formatNumber(value, locale);
   const unchanged = view.rows.every((r) => values[r.name] === saved[r.name]);
@@ -175,9 +166,7 @@ export function RateLimitsSetting({
     return { from: side(diff.before), to: side(diff.after) };
   };
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEdit || unchanged) return;
+  async function save(): Promise<boolean> {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -186,13 +175,15 @@ export function RateLimitsSetting({
       if (!result.ok) {
         logger.warn('[platform-settings] Rate limits save failed', { status: result.status });
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.rateLimitsSaveFailed'));
-        return;
+        return false;
       }
       setNotice(t('platformSettings.rateLimitsSaved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Rate limits save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('platformSettings.rateLimitsSaveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -213,7 +204,7 @@ export function RateLimitsSetting({
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('platformSettings.rateLimitsSubtitle')}</p>
 
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <SettingsForm id="rate-limits" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">{t('platformSettings.rateLimitsTitle')}</legend>
           {view.rows.map((row) => (
@@ -253,13 +244,11 @@ export function RateLimitsSetting({
         <Footer
           canEdit={canEdit}
           readOnlyText={t('platformSettings.rateLimitsReadOnly')}
-          busy={busy}
-          unchanged={unchanged}
           error={error}
           notice={notice}
           prefix="rate-limits"
         />
-      </form>
+      </SettingsForm>
 
       <History entries={history} format={format} testId="rate-limits-history" />
       <RelatedSettings settingId="platform-rate-limits" />
@@ -284,8 +273,8 @@ export function CommunityUploadsSetting({
   const router = useRouter();
   const ids = useId();
   const canEdit = view.canEdit === true;
-  const [imageText, setImageText] = useState(localizeDigits(locale, view.imageMb));
-  const [gifText, setGifText] = useState(localizeDigits(locale, view.gifMb));
+  const [imageText, setImageText] = useDraft('community-uploads', 'image', localizeDigits(locale, view.imageMb));
+  const [gifText, setGifText] = useDraft('community-uploads', 'gif', localizeDigits(locale, view.gifMb));
   const { busy, setBusy, error, setError, notice, setNotice } = useSaveState();
   const n = (value: number) => formatNumber(value, locale);
   const check = checkCommunityUploadInput(imageText, gifText, view.range);
@@ -305,16 +294,13 @@ export function CommunityUploadsSetting({
     return { from: side(entry.oldValue), to: side(entry.newValue) };
   };
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEdit) return;
+  async function save(): Promise<boolean> {
     setAttempted(true);
     if (!check.ok) {
       setError(rangeError);
       document.getElementById(`${ids}-${check.field === 'imageMb' ? 'image' : 'gif'}`)?.focus();
-      return;
+      return false;
     }
-    if (unchanged) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -323,14 +309,16 @@ export function CommunityUploadsSetting({
       if (!result.ok) {
         logger.warn('[platform-settings] Community upload sizes save failed', { status: result.status });
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.communityUploadsSaveFailed'));
-        return;
+        return false;
       }
       setAttempted(false);
       setNotice(t('platformSettings.communityUploadsSaved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Community upload sizes save request failed', { error: e instanceof Error ? e.message : String(e) });
       setError(t('platformSettings.communityUploadsSaveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -354,7 +342,7 @@ export function CommunityUploadsSetting({
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('platformSettings.communityUploadsSubtitle')}</p>
 
-      <form onSubmit={submit} className="space-y-4" noValidate>
+      <SettingsForm id="community-uploads" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <legend className="sr-only">{t('platformSettings.communityUploadsTitle')}</legend>
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
@@ -425,13 +413,11 @@ export function CommunityUploadsSetting({
         <Footer
           canEdit={canEdit}
           readOnlyText={t('platformSettings.readOnly')}
-          busy={busy}
-          unchanged={unchanged}
           error={error}
           notice={notice}
           prefix="community-uploads"
         />
-      </form>
+      </SettingsForm>
 
       <History entries={history} format={format} testId="community-uploads-history" />
       <RelatedSettings settingId="platform-community-uploads" />

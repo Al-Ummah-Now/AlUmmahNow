@@ -182,7 +182,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   // --- Platform settings ----------------------------------------------------
   'platform-notification-menu': {
     id: 'platform-notification-menu',
-    route: '/platform-settings',
+    route: '/platform-settings/notifications',
     anchor: 'notification-menu',
     labelKey: 'relatedSettings.items.platformNotificationMenu',
     pageLabelKey: 'nav.platformSettings',
@@ -198,7 +198,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'platform-retention': {
     id: 'platform-retention',
-    route: '/platform-settings',
+    route: '/platform-settings/retention',
     anchor: 'retention',
     labelKey: 'relatedSettings.items.platformRetention',
     pageLabelKey: 'nav.platformSettings',
@@ -222,7 +222,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'platform-alert-recipients': {
     id: 'platform-alert-recipients',
-    route: '/platform-settings',
+    route: '/platform-settings/notifications',
     anchor: 'alert-recipients',
     labelKey: 'relatedSettings.items.platformAlertRecipients',
     pageLabelKey: 'nav.platformSettings',
@@ -230,7 +230,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'platform-qaf': {
     id: 'platform-qaf',
-    route: '/platform-settings',
+    route: '/platform-settings/integrations',
     anchor: 'qaf-settings',
     labelKey: 'relatedSettings.items.platformQaf',
     pageLabelKey: 'nav.platformSettings',
@@ -238,7 +238,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'platform-youtube-import': {
     id: 'platform-youtube-import',
-    route: '/platform-settings',
+    route: '/platform-settings/integrations',
     anchor: 'youtube-import',
     labelKey: 'relatedSettings.items.platformYoutubeImport',
     pageLabelKey: 'nav.platformSettings',
@@ -246,7 +246,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'platform-credentials': {
     id: 'platform-credentials',
-    route: '/platform-settings',
+    route: '/platform-settings/credentials',
     anchor: 'platform-credentials',
     labelKey: 'relatedSettings.items.platformCredentials',
     pageLabelKey: 'nav.platformSettings',
@@ -492,7 +492,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'discovery-home-rails': {
     id: 'discovery-home-rails',
-    route: '/discovery',
+    route: '/discovery/home',
     anchor: 'discovery-home-rails',
     labelKey: 'relatedSettings.items.discoveryHomeRails',
     pageLabelKey: 'nav.discovery',
@@ -627,7 +627,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
   'social-credentials': {
     id: 'social-credentials',
-    route: '/social',
+    route: '/social/credentials',
     anchor: 'social-credentials',
     labelKey: 'relatedSettings.items.socialCredentials',
     pageLabelKey: 'nav.socialPosting',

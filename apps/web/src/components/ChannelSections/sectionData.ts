@@ -1,5 +1,5 @@
 import type { Channel, ChannelSection, ChannelSectionType, LiveEventType, LiveStream, LiveStreamKind, VideoObject } from '@al-ummah/shared-types';
-import { BRAND_LOGO_LARGE } from '@/components/brand/BrandLogo';
+import { brandLogoLarge } from '@/components/brand/BrandLogo';
 
 /**
  * Public-facing channel fields needed to render a channel tile.
@@ -154,8 +154,6 @@ export function extractLiveStreams(response: unknown): ApiLiveStream[] {
   return [];
 }
 
-const FALLBACK_THUMBNAIL = BRAND_LOGO_LARGE;
-
 function toDate(value?: string): Date | undefined {
   if (!value) return undefined;
   const date = new Date(value);
@@ -169,7 +167,7 @@ export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = ''): 
   return {
     id: stream.id,
     title: stream.title,
-    thumbnailUrl: stream.thumbnailUrl || FALLBACK_THUMBNAIL,
+    thumbnailUrl: stream.thumbnailUrl || brandLogoLarge(),
     status: stream.status === 'cancelled' ? 'ended' : stream.status,
     viewerCount: stream.currentViewers,
     channel: {

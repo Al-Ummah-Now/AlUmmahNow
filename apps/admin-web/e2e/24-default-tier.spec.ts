@@ -110,6 +110,8 @@ test.describe('default creator tier', () => {
   test('DT-02 Free is the shipped minimum: no Delete, and None cannot be chosen', async ({ page }) => {
     await page.goto('/tiers');
     await expect(page.getByTestId('tier-member-default')).toBeVisible();
+    await page.getByTestId('tier-member-open').click();
+    await expect(page.getByTestId('tier-member-save')).toBeVisible();
     await expect(page.getByTestId('tier-member-delete')).toHaveCount(0);
     await expect(page.getByTestId('tier-none-set-default')).toHaveCount(0);
     const none = await setDefault('none');
@@ -123,6 +125,7 @@ test.describe('default creator tier', () => {
     expect((await assign(tierId)).status).toBe(200);
     try {
       await page.goto('/tiers');
+      await page.getByTestId(`tier-${tierId}-open`).click();
       await expect(page.getByTestId(`tier-${tierId}-delete`)).toBeDisabled();
       await expect(page.getByTestId(`tier-${tierId}-in-use`)).toContainText('One user is on this tier. Move them first.');
       await expect(page.getByTestId(`tier-${tierId}-users-link`)).toHaveAttribute('href', `/users?tier=${tierId}`);
@@ -169,6 +172,7 @@ test.describe('default creator tier', () => {
   test('DT-03 the default tier cannot be deleted, and a deleted tier cannot be the default', async ({ page }) => {
     expect((await setDefault(tierId)).status).toBe(200);
     await page.goto(`/tiers#tier-${tierId}`);
+    await page.getByTestId(`tier-${tierId}-open`).click();
     await expect(page.getByTestId(`tier-${tierId}-delete`)).toBeDisabled();
     await expect(page.getByTestId(`tier-${tierId}-is-default`)).toContainText('This tier is the default');
     const refused = await adminApi<unknown>(`/api/content/creator-tiers/${tierId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'e2e' }) });

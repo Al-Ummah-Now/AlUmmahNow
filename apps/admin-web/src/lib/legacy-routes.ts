@@ -36,8 +36,8 @@ export const LEGACY_ROUTES: readonly Rule[] = [
  * The new place of an old admin URL (path and query; a fragment never reaches the server and the browser keeps it),
  * or null when the path is not an old one. Every query parameter is kept, except the old one-page Delivery's, which
  * pick a tab: `/delivery?video=` is Troubleshooting, `/delivery?status=` and `/delivery/jobs?status=` are the
- * Processing list's R2 transcode filter (`job=`). `/costs/settings?focus=connection…` or `?focus=rates` (a settings
- * link to a section that moved to Connections) goes to `/costs/connections`; with only a hash (`#connections`), the
+ * Processing list's R2 transcode filter (`job=`). `/costs/settings?focus=connection…` goes to `/costs/connections` and
+ * `?focus=rates` to `/costs/rates`; with only a hash (`#connections`), the
  * Alerts tab forwards it in the browser (costs/HashRedirect.tsx).
  */
 export function legacyRoute(pathname: string, search: URLSearchParams): string | null {
@@ -53,7 +53,7 @@ export function legacyRoute(pathname: string, search: URLSearchParams): string |
     query.set('job', query.get('status') ?? '');
     query.delete('status');
   } else if (path === '/costs/settings' && /^(connection|rates$)/.test(query.get('focus') ?? '')) {
-    to = '/costs/connections';
+    to = query.get('focus') === 'rates' ? '/costs/rates' : '/costs/connections';
   } else if (path === '/delivery/jobs') {
     // The old Transcodes tab with no filter: every recent transcode
     query.set('job', 'all');

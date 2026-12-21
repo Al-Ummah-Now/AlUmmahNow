@@ -13,9 +13,15 @@
  *
  * apps/admin-web/src/lib/version-skew/skew-host.ts is a copy: keep them in step.
  */
+import { isBrandSiteHost, tenantForHost } from '@al-ummah/tenancy';
+
 export const SKEW_HOST_HEADER = 'x-aun-public-host';
 
-const OWN_HOST = /^(?:[a-z0-9-]+\.)*alummahnow\.net$/;
+/** A host of a brand's platform (never a local or preview one) */
+function isOwnHost(host: string): boolean {
+  const tenant = tenantForHost(host);
+  return !!tenant && isBrandSiteHost(tenant.brand, host);
+}
 
 export function isPreviewHost(hostname: string): boolean {
   return hostname.endsWith('.workers.dev');
@@ -27,7 +33,7 @@ export function withPublicHost(request: Request): Request {
   const headers = new Headers(request.headers);
   if (isPreviewHost(url.hostname)) {
     const host = headers.get(SKEW_HOST_HEADER)?.toLowerCase();
-    if (!host || !OWN_HOST.test(host)) return request;
+    if (!host || !isOwnHost(host)) return request;
     headers.delete(SKEW_HOST_HEADER);
     headers.set('host', host);
     headers.set('x-forwarded-host', host);

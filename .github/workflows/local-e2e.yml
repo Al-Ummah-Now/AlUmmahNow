@@ -385,15 +385,16 @@ jobs:
             # (`page.goto: Connection terminated unexpectedly`, run 45553082083 A11Y-01), and aborted
             # its web process in the Studio Comments flow (#1382); 1.65.1's (webkit-2388) does neither.
             # Only the files the suite reads are copied, in the same layout: the specs, the config, the
-            # run-account and placement modules of apps/web, the processor's wrangler config. Chromium
+            # run-account, placement and Save-rule modules of apps/web, the processor's wrangler config. Chromium
             # (the global setup) comes from the same install. apps/admin-web's own pinned Playwright
             # stays for every other project, its type check and apps/web's axe types (two Playwright
             # versions in one hoisted install break `AxeBuilder({ page })`).
             SUITE="$RUNNER_TEMP/admin-webkit-suite"
-            mkdir -p "$SUITE/apps/admin-web/src/i18n" "$SUITE/apps/web/e2e/test-utils" "$SUITE/apps/web/e2e/test-fixtures" "$SUITE/apps/processor"
+            mkdir -p "$SUITE/apps/admin-web/src/i18n" "$SUITE/apps/web/e2e/test-utils" "$SUITE/apps/web/e2e/release" "$SUITE/apps/web/e2e/test-fixtures" "$SUITE/apps/processor"
             cp -R e2e playwright.config.ts "$SUITE/apps/admin-web/"
             cp src/i18n/config.ts "$SUITE/apps/admin-web/src/i18n/"
             cp ../web/e2e/test-utils/run-users.ts ../web/e2e/test-utils/placement.ts "$SUITE/apps/web/e2e/test-utils/"
+            cp ../web/e2e/release/save-ends-page-rule.ts "$SUITE/apps/web/e2e/release/"
             cp ../web/e2e/test-fixtures/e2e-thumbnail.jpg "$SUITE/apps/web/e2e/test-fixtures/"
             cp ../processor/wrangler.jsonc "$SUITE/apps/processor/"
             AXE_VERSION=$(node -p "require('../../node_modules/@axe-core/playwright/package.json').version")

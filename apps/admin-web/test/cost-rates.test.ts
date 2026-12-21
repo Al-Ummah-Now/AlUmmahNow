@@ -88,12 +88,14 @@ describe('rates form model', () => {
 describe('CostRatesForm', () => {
   let CostRatesForm: typeof import('../src/app/(protected)/costs/CostRatesForm').CostRatesForm;
   let I18nProvider: typeof import('../src/i18n/I18nProvider').I18nProvider;
+  let SettingsPage: typeof import('../src/components/settings').SettingsPage;
   before(async () => {
+    ({ SettingsPage } = await import('../src/components/settings'));
     ({ CostRatesForm } = await import('../src/app/(protected)/costs/CostRatesForm'));
     ({ I18nProvider } = await import('../src/i18n/I18nProvider'));
   });
   const render = (locale: 'en' | 'ar', s: CostRatesSetting | null = setting) =>
-    renderStatic(React.createElement(I18nProvider, { locale, theme: null, children: React.createElement(CostRatesForm, { view: costRatesView(s, NOW) }) } as never) as never);
+    renderStatic(React.createElement(I18nProvider, { locale, theme: null, children: React.createElement(SettingsPage, { canSave: true } as never, React.createElement(CostRatesForm, { view: costRatesView(s, NOW) })) } as never) as never);
 
   it('lists every rate by group with built-in, effective and override, and the R2 change of 2027-03-15', () => {
     const html = render('en');
@@ -110,7 +112,7 @@ describe('CostRatesForm', () => {
     assert.match(html, /data-testid="costs-rates-scheduled-row" data-key="r2_class_a" data-date="2027-01-01"/);
     assert.ok(html.includes('Cloudflare notice'));
     assert.ok(html.includes('Last changed by Owner'));
-    assert.ok(html.includes('data-testid="costs-rates-save"'));
+    assert.ok(html.includes('data-testid="page-save"'));
   });
 
   it('says there is nothing of the admin\'s own when nothing is scheduled', () => {

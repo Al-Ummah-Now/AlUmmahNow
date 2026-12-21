@@ -4,6 +4,7 @@ import { useWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
 import { logger } from '@/lib/logger-client';
 import { useLanguage } from '@/hooks/useLanguage';
 import { resolveNotificationText } from '@/lib/websocket/notification-text';
+import { pageBrand } from '@/lib/brand';
 
 
 export interface Notification {
@@ -127,7 +128,7 @@ export function useRealTimeNotifications(
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(notification.title, {
           body: notification.message,
-          icon: '/icon-192.png',
+          icon: pageBrand().icons.icon192,
           tag: notification.id
         });
       }

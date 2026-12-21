@@ -13,12 +13,12 @@ import {
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
 
 import { HelpCard } from '@/components/help/HelpCard';
@@ -61,8 +61,8 @@ export function DownloadRateLimitSetting({
   const { t, locale } = useLanguage();
   const router = useRouter();
   const ids = useId();
-  const [perDayText, setPerDayText] = useState(localizeDigits(locale, settings.perDay));
-  const [burstText, setBurstText] = useState(localizeDigits(locale, settings.burstPerMinute));
+  const [perDayText, setPerDayText] = useDraft('download-rate-limit', 'perDay', localizeDigits(locale, settings.perDay));
+  const [burstText, setBurstText] = useDraft('download-rate-limit', 'burst', localizeDigits(locale, settings.burstPerMinute));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -86,9 +86,7 @@ export function DownloadRateLimitSetting({
     });
   };
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEdit) return;
+  async function save(): Promise<boolean> {
     if (!validation.ok) {
       if (validation.error.reason === 'exceeds_per_day') {
         setError(t('platformSettings.downloadRateLimitBurstExceedsDay'));
@@ -100,9 +98,8 @@ export function DownloadRateLimitSetting({
           }),
         );
       }
-      return;
+      return false;
     }
-    if (unchanged) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -111,15 +108,17 @@ export function DownloadRateLimitSetting({
       if (!result.ok) {
         logger.warn('[platform-settings] Download rate limit save failed', { status: result.status });
         setError(result.status === 401 ? t('errors.notAuthenticated') : t('platformSettings.downloadRateLimitSaveFailed'));
-        return;
+        return false;
       }
       setNotice(t('platformSettings.downloadRateLimitSaved'));
       router.refresh();
+      return true;
     } catch (e) {
       logger.error('[platform-settings] Download rate limit save request failed', {
         error: e instanceof Error ? e.message : String(e),
       });
       setError(t('platformSettings.downloadRateLimitSaveFailed'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -139,7 +138,7 @@ export function DownloadRateLimitSetting({
       </h2>
       <p className="text-sm text-fg-muted mb-4">{t('platformSettings.downloadRateLimitSubtitle')}</p>
 
-      <form onSubmit={save} className="space-y-4" noValidate>
+      <SettingsForm id="download-rate-limit" dirty={!unchanged} busy={busy} canSave={canEdit} onSave={save}>
         <fieldset disabled={!canEdit || busy} className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1 text-sm text-fg-muted">
             <SettingLabel htmlFor={`${ids}-perDay`} helpId="platform.downloads.perDay">
@@ -211,16 +210,7 @@ export function DownloadRateLimitSetting({
             : t('platformSettings.neverChanged')}
         </p>
 
-        {canEdit ? (
-          <button
-            type="submit"
-            className={primaryButtonClass}
-            disabled={busy || unchanged}
-            data-testid="download-rate-limit-save"
-          >
-            {busy ? t('platformSettings.saving') : t('platformSettings.save')}
-          </button>
-        ) : (
+        {!canEdit && (
           <p className="text-sm text-fg-muted" data-testid="download-rate-limit-read-only">
             {t('platformSettings.readOnly')}
           </p>
@@ -229,7 +219,7 @@ export function DownloadRateLimitSetting({
         <p role="status" className="text-sm text-fg" data-testid="download-rate-limit-saved">
           {notice}
         </p>
-      </form>
+      </SettingsForm>
 
       <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('platformSettings.historyTitle')}</h3>
       {history.length === 0 ? (

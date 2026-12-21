@@ -24,6 +24,7 @@ import {
   type SocialTemplate,
   type SocialTemplateField,
 } from '@al-ummah/shared-types';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -155,7 +156,7 @@ export function SocialTemplates({ channelId, locale, templates, accounts, previe
         ))}
       </div>
       {message ? <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div> : null}
-      <footer className="mt-4 flex flex-wrap justify-end gap-2">
+      <PageSave className="mt-4 justify-end">
         <Button
           type="button"
           variant="ghost"
@@ -165,7 +166,7 @@ export function SocialTemplates({ channelId, locale, templates, accounts, previe
           {p.reset}
         </Button>
         <Button type="button" className="min-h-11" disabled={!dirty || invalid || busy} onClick={() => void save()} data-testid="social-templates-save">{p.save}</Button>
-      </footer>
+      </PageSave>
     </Section>
   );
 }

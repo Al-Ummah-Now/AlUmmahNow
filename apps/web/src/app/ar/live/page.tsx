@@ -15,9 +15,13 @@
 import { Metadata } from 'next';
 import { listPageMetadata } from '@/lib/seo/structured-data';
 import { LivePageClientRTL } from './LivePageClientRTL';
+import { pageText } from '@/lib/brand';
 
 // Self-canonical with the en/ar pair and x-default (D-SEO-1); og:url on this site (wiki AUN-SEO #13)
-export const metadata: Metadata = listPageMetadata('ar', '/live', 'البث المباشر', 'شاهد البث المباشر من قنوات مجتمع الأمة الآن، واطّلع على البث القادم.');
+// Per request: the description names the request's brand
+export function generateMetadata(): Metadata {
+  return listPageMetadata('ar', '/live', 'البث المباشر', pageText('شاهد البث المباشر من قنوات مجتمع {brand}، واطّلع على البث القادم.', 'ar'));
+}
 
 /**
  * Live Streams Page (Server Component - RTL)

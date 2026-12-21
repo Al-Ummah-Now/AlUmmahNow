@@ -23,6 +23,7 @@
     "apps/api-videos/src/lib/app-updates/releases.ts": 7,
     "apps/log-service/public/viewer.html": 2,
     "apps/log-service/src/index.ts": 1,
+    "apps/web/src/lib/embed/widget-script.ts": 1,
     "apps/websocket-server/src/index.ts": 1,
     "packages/admin-help/src/check-wiki.ts": 1,
     "packages/admin-help/src/cli.ts": 1,
@@ -110,39 +111,7 @@
     "apps/web/lighthouserc.js": 1,
     "apps/web/test-quality-selector.mjs": 2
   },
-  "The web app's own copy and hosts: moved to the tenant in the next change (wiki AUN-TENANTS step 3)": {
-    "apps/web/next.config.ts": 4,
-    "apps/web/public/embed/widget.js": 3,
-    "apps/web/public/site.webmanifest": 1,
-    "apps/web/src/app/ar/live/page.tsx": 1,
-    "apps/web/src/app/en/live/page.tsx": 1,
-    "apps/web/src/app/layout.tsx": 8,
-    "apps/web/src/components/events/EventsCalendarPage.tsx": 1,
-    "apps/web/src/components/legal/CreatorTermsGate.tsx": 1,
-    "apps/web/src/components/listen/ListenAudioProvider.tsx": 1,
-    "apps/web/src/components/report/GuestReportPage.tsx": 1,
-    "apps/web/src/components/version-update/copy.ts": 2,
-    "apps/web/src/lib/about/fallback.ts": 4,
-    "apps/web/src/lib/apps/copy.ts": 13,
-    "apps/web/src/lib/credits/copy.ts": 2,
-    "apps/web/src/lib/embed/oembed.ts": 1,
-    "apps/web/src/lib/embed/share-image.ts": 3,
-    "apps/web/src/lib/embed/strings.ts": 10,
-    "apps/web/src/lib/embed/watch-metadata.ts": 1,
-    "apps/web/src/lib/embed/x-stream.ts": 2,
-    "apps/web/src/lib/listen/audio-engine.ts": 1,
-    "apps/web/src/lib/navigation/destinations.ts": 2,
-    "apps/web/src/lib/push/service-worker.ts": 1,
-    "apps/web/src/lib/report/guest-report.ts": 11,
-    "apps/web/src/lib/scholars/sites.ts": 1,
-    "apps/web/src/lib/security/csp.ts": 6,
-    "apps/web/src/lib/seo/post.ts": 2,
-    "apps/web/src/lib/seo/robots.ts": 1,
-    "apps/web/src/lib/seo/site-share-image.ts": 1,
-    "apps/web/src/lib/seo/structured-data.ts": 13,
-    "apps/web/src/lib/ssr/stable-images.ts": 1,
-    "apps/web/src/lib/version-skew/skew-hop.ts": 2,
-    "apps/web/src/lib/version-skew/skew-host.ts": 1,
+  "The shared header's default name, for the sites outside the tenants that copy it (www, CMS); the videos site, admin, status and MCP give it the brand's name": {
     "packages/fanous-tokens/nav/header.js": 2
   },
   "The admin site's own copy and hosts: moved to the tenant in the change after it (wiki AUN-TENANTS step 3)": {
@@ -170,8 +139,6 @@
     "apps/admin-web/src/i18n/messages/help/sites.en.ts": 1,
     "apps/admin-web/src/i18n/messages/help/users.ar.ts": 1,
     "apps/admin-web/src/i18n/messages/help/users.en.ts": 1,
-    "apps/admin-web/src/lib/version-skew/skew-hop.ts": 2,
-    "apps/admin-web/src/lib/version-skew/skew-host.ts": 1,
     "packages/admin-help/content/videos-admin/mobile-apps.json": 20
   }
 }

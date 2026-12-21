@@ -56,6 +56,8 @@ test.describe('Release: Studio channel pages', () => {
     const ui = UI[locale];
 
     test(`writes, edits and deletes a post in Content → Posts (${locale})`, async ({ page }) => {
+      // Publish and Save end the page (its last thing): the cookie banner's fixed bar would cover them
+      await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
       const { user, channelId } = await studioOwner(page, `rel-studio-posts-${locale}`, locale);
       const posts = `${target().web}/${locale}/studio/${channelId}/content/posts`;
       const marker = `Release E2E post ${Date.now().toString(36)}`;

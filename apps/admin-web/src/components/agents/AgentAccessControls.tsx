@@ -8,13 +8,14 @@ import type { AgentOverrideValue } from '@/lib/api/agents';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { fieldClass } from '@/components/ui';
-import { Chip } from '@/components/content/parts';
+import { Chip, smallButtonClass } from '@/components/content/parts';
 import { confirmButtonClass } from '@/components/creators/TierChangeDialog';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { UserName } from '@/components/audit/UserName';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { reportError } from '@/lib/errors/reporter';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { logger } from '@/lib/logger-client';
 
 export interface AgentAccessControlsProps {
@@ -56,6 +57,7 @@ export function AgentAccessControls({ userId, override, access, canManage, save 
   const [choice, setChoice] = useState<AgentOverrideValue>(stored);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = choice !== stored;
 
@@ -80,6 +82,7 @@ export function AgentAccessControls({ userId, override, access, canManage, save 
         undoneMessage: t('agents.savedUndone'),
       });
       setReason('');
+      setOpen(false);
     } catch (err) {
       const status = err instanceof SaveFailure ? err.status : 0;
       logger.warn('[agents] Override save failed', { userId, status });
@@ -112,9 +115,26 @@ export function AgentAccessControls({ userId, override, access, canManage, save 
         )}
       </div>
       {canManage && (
-        <form onSubmit={submit} noValidate className="flex flex-col gap-3 rounded border border-border p-4" aria-labelledby={`${ids}-title`} data-testid="agent-access-form">
+        <button
+          type="button"
+          className={`${smallButtonClass} self-start`}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setChoice(stored);
+            setReason('');
+            setError(null);
+            setOpen(true);
+          }}
+          data-testid="agent-access-open"
+        >
+          {t('common.edit')}
+        </button>
+      )}
+      {open && (
+        <EditorDialog title={t('agents.overrideTitle')} testId="agent-access" onClose={() => setOpen(false)}>
+        <form onSubmit={submit} noValidate className="flex flex-col gap-3" aria-labelledby={`${ids}-title`} data-testid="agent-access-form">
           <fieldset className="flex flex-col gap-2">
-            <legend id={`${ids}-title`} className="mb-1 text-base font-semibold text-fg">{t('agents.overrideTitle')}</legend>
+            <legend id={`${ids}-title`} className="sr-only">{t('agents.overrideTitle')}</legend>
             {CHOICES.map((c) => {
               const key = c.value ?? 'tier';
               return (
@@ -152,15 +172,16 @@ export function AgentAccessControls({ userId, override, access, canManage, save 
               <span className="text-xs">{t('agents.reasonHelp')}</span>
             </label>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-danger-fg" data-testid="agent-access-error">{error}</p>
-          )}
-          <div className="flex justify-end">
+          <PageSave>
+            {error && (
+              <p role="alert" className="text-sm text-danger-fg" data-testid="agent-access-error">{error}</p>
+            )}
             <button type="submit" disabled={!changed || busy} className={confirmButtonClass} data-testid="agent-access-save">
               {busy ? t('agents.saving') : t('agents.save')}
             </button>
-          </div>
+          </PageSave>
         </form>
+        </EditorDialog>
       )}
     </div>
   );

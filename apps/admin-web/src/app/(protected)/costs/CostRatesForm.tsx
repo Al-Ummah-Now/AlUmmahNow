@@ -14,19 +14,23 @@ import { saveCostRates } from '@/lib/api/costs';
 import { NumberField } from '@/components/forms/NumberField';
 import { DateField } from '@/components/DateField';
 import { Select } from '@/components/select/Select';
-import { fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { fieldClass, secondaryButtonClass } from '@/components/ui';
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { rateNameKey, ratesByGroup, ratesFormOf, ratesInputOf, rateUnit, type RatesForm, type RatesProblem, type ScheduledRow } from './rates-form';
 import { HelpCard } from '@/components/help/HelpCard';
+import { SettingsForm, useDraft } from '@/components/settings';
 
 import { Tip } from '@/components/help/Tip';
 const EMPTY_ROW = (key: CostRateKey = 'r2_storage_gb'): ScheduledRow => ({ effectiveDate: '', key, value: '', note: '' });
+
+/** What a save would send, to tell a change from the saved rates: an emptied override is no override. */
+const ratesKey = (form: RatesForm) => JSON.stringify([Object.entries(form.overrides).filter(([, v]) => (v ?? '').trim() !== '').sort(([a], [b]) => (a < b ? -1 : 1)), form.scheduled]);
 
 export function CostRatesForm({ view }: { view: CostRatesView }) {
   const { t, locale } = useLanguage();
   const ids = useId();
   const { run, busy, feedback, setFeedback } = useCostAction('rates');
-  const [form, setForm] = useState<RatesForm>(() => ratesFormOf(view));
+  const [form, setForm] = useDraft<RatesForm>('costs-rates', 'form', () => ratesFormOf(view));
   const [draft, setDraft] = useState<ScheduledRow>(() => EMPTY_ROW());
   const [problems, setProblems] = useState<RatesProblem[]>([]);
   const [draftProblem, setDraftProblem] = useState<RatesProblem | null>(null);
@@ -52,17 +56,17 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
     setDraft(EMPTY_ROW(draft.key));
   }
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function save(): Promise<boolean> {
     const checked = ratesInputOf(form);
     if ('problems' in checked) {
       setProblems(checked.problems);
       setFeedback({ kind: 'error', text: checked.problems.some((p) => p.key === 'costs.rates.tooMany') ? say(checked.problems.find((p) => p.key === 'costs.rates.tooMany'))! : t('costs.rates.invalid') });
-      return;
+      return false;
     }
     setProblems([]);
     const saved = await run('save', () => saveCostRates(checked.value), () => t('costs.rates.saved'));
     if (saved) setForm(ratesFormOf(saved));
+    return saved !== null;
   }
 
   const groupClass = 'cost-tile space-y-3 p-4';
@@ -74,7 +78,7 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
       <h2 id="costs-rates-title" className="text-lg font-semibold text-fg">{t('costs.rates.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.rates.note')}</p>
       {updated && <p className="mt-1 text-xs text-fg-muted" data-testid="costs-rates-updated">{updated}</p>}
-      <form onSubmit={submit} className="mt-4 space-y-5" noValidate data-testid="costs-rates-form">
+      <SettingsForm id="costs-rates" dirty={ratesKey(form) !== ratesKey(ratesFormOf(view))} busy={busy !== null} onSave={save} className="mt-4 space-y-5" testId="costs-rates-form">
         {ratesByGroup().map(({ group, keys }) => (
           <fieldset key={group} className={groupClass} data-testid={`costs-rates-group-${group}`}>
             <legend className="mb-1 text-sm font-semibold text-fg">{t(`costs.rates.groups.${group}` as MessageKey)}</legend>
@@ -201,11 +205,8 @@ export function CostRatesForm({ view }: { view: CostRatesView }) {
           </fieldset>
         </div>
 
-        <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="costs-rates-save">
-          {busy ? t('costs.rates.saving') : t('costs.rates.save')}
-        </button>
         <FeedbackLine feedback={feedback} testId="costs-rates-feedback" />
-      </form>
+      </SettingsForm>
     </HelpCard>
   );
 }

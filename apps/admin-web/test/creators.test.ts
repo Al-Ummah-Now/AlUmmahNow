@@ -24,6 +24,7 @@ import {
   validateTierForm,
   type TierFormValues, tierLabel, arabicMissing } from '../src/lib/creator-tiers';
 import { auditSummary, memberCounts } from '../src/components/creators/CreatorTiersView';
+import { htmlWithOpen } from './support/dom';
 import { createTranslator } from '../src/i18n/translate';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { CaptionGrantControls } from '../src/components/creators/CaptionGrantControls';
@@ -353,7 +354,7 @@ describe('rendered components', () => {
     }
   });
 
-  it('a change waiting for approval replaces the control, with the link to its request (AUN-WORKFLOWS §10)', () => {
+  it('a change waiting for approval replaces the control, with the link to its request (AUN-WORKFLOWS §10)', async () => {
     const control = { userId: 'usr_3', userName: 'Sara', current: { tierId: 'creator', origin: 'admin' as const, assignedBy: 'a', assignedAt: '2026-11-08T00:00:00Z' }, tiers: TIERS, setTier, pendingRequest: 'wfr_1' };
     const html = render(el(CreatorTierControl, { ...control, canManage: true }));
     assert.match(html, /data-testid="creator-tier-waiting"/);
@@ -366,7 +367,7 @@ describe('rendered components', () => {
     assert.match(table, /href="\/approvals\/wfr_2"/);
 
     const pending = { 'creator-tier:creator': 'wfr_3', 'creator-tiers:setDefault': 'wfr_4' };
-    const tiers = render(el(TierEditor, { tiers: TIERS, counts: {}, defaultTierId: 'member', canManage: true, actions: { ...tierActions, setDefault: async () => ({ ok: 'sent', requestId: 'x' }) }, pending }));
+    const tiers = await htmlWithOpen(el(TierEditor, { tiers: TIERS, counts: {}, defaultTierId: 'member', canManage: true, actions: { ...tierActions, setDefault: async () => ({ ok: 'sent', requestId: 'x' }) }, pending }), ['tier-creator-open', 'tier-unlimited-open']);
     const card = tiers.slice(tiers.indexOf('data-testid="tier-card-creator"'), tiers.indexOf('data-testid="tier-card-unlimited"'));
     assert.match(card, /data-testid="tier-creator-waiting"/);
     assert.match(card, /href="\/approvals\/wfr_3"/);
@@ -403,8 +404,8 @@ describe('rendered components', () => {
     assert.equal(renderToStaticMarkup(el(LimitHitsNotice, { count: 0, t: tEn, locale: 'en' }) as never), '');
   });
 
-  it('the tiers page shows users per tier, field help with the bounds, and keeps the shipped Unlimited unlimited; in Arabic too', () => {
-    const html = render(el(TierEditor, { tiers: TIERS, counts: { member: 30, creator: 12, unlimited: 1 }, canManage: true, actions: tierActions }));
+  it('the tiers page shows users per tier, field help with the bounds, and keeps the shipped Unlimited unlimited; in Arabic too', async () => {
+    const html = await htmlWithOpen(el(TierEditor, { tiers: TIERS, counts: { member: 30, creator: 12, unlimited: 1 }, canManage: true, actions: tierActions }), ['tier-member-open', 'tier-creator-open', 'tier-unlimited-open']);
     assert.match(html, /12 users/);
     assert.match(html, /New videos a creator may start uploading in one hour\. 1 to 100,000\./);
     assert.match(html, /id="tier-creator"/);
@@ -419,7 +420,7 @@ describe('rendered components', () => {
     assert.match(member, /value="مجاني"[^>]*data-testid="tier-member-nameAr"|data-testid="tier-member-nameAr"[^>]*value="مجاني"/);
     assert.match(member, /What the tier allows/);
     assert.doesNotMatch(member, /data-testid="tier-member-delete"/, 'shipped tiers cannot be deleted');
-    const arabic = render(el(TierEditor, { tiers: TIERS, counts: { creator: 12 }, canManage: true, actions: tierActions }), 'ar');
+    const arabic = await htmlWithOpen(el(TierEditor, { tiers: TIERS, counts: { creator: 12 }, canManage: true, actions: tierActions }), ['tier-member-open', 'tier-creator-open', 'tier-unlimited-open'], 'ar');
     assert.match(arabic, new RegExp(`${formatNumber('ar', 12)} مستخدم`));
   });
 
@@ -434,23 +435,23 @@ describe('rendered components', () => {
     assert.doesNotMatch(readOnly, /Move Free up|draggable="true"/);
   });
 
-  it('Delete is off on a tier users, pending invites or new sign-ups depend on, saying why with a link to them', () => {
+  it('Delete is off on a tier users, pending invites or new sign-ups depend on, saying why with a link to them', async () => {
     const pro = { ...TIERS[1], id: 'pro', name: 'Pro' };
-    const html = render(el(TierEditor, { tiers: [pro], counts: { pro: 3 }, invites: { pro: 2 }, canManage: true, actions: tierActions }));
+    const html = await htmlWithOpen(el(TierEditor, { tiers: [pro], counts: { pro: 3 }, invites: { pro: 2 }, canManage: true, actions: tierActions }), ['tier-pro-open']);
     assert.match(html, /disabled=""[^>]*data-testid="tier-pro-delete"|data-testid="tier-pro-delete"[^>]*disabled=""/);
     assert.match(html, /3 users are on this tier\. Move them first\./);
     assert.match(html, /href="\/users\?tier=pro"/);
     assert.match(html, /2 pending invites carry this tier\. Change or revoke them first\./);
-    const one = render(el(TierEditor, { tiers: [pro], counts: { pro: 1 }, canManage: true, actions: tierActions }));
+    const one = await htmlWithOpen(el(TierEditor, { tiers: [pro], counts: { pro: 1 }, canManage: true, actions: tierActions }), ['tier-pro-open']);
     assert.match(one, /One user is on this tier\. Move them first\./);
-    const free = render(el(TierEditor, { tiers: [pro], counts: {}, defaultTierId: 'pro', canManage: true, actions: tierActions }));
+    const free = await htmlWithOpen(el(TierEditor, { tiers: [pro], counts: {}, defaultTierId: 'pro', canManage: true, actions: tierActions }), ['tier-pro-open']);
     assert.match(free, /This tier is the default/);
-    const empty = render(el(TierEditor, { tiers: [pro], counts: {}, defaultTierId: 'member', canManage: true, actions: tierActions }));
+    const empty = await htmlWithOpen(el(TierEditor, { tiers: [pro], counts: {}, defaultTierId: 'member', canManage: true, actions: tierActions }), ['tier-pro-open']);
     assert.doesNotMatch(empty, /disabled=""[^>]*data-testid="tier-pro-delete"|data-testid="tier-pro-delete"[^>]*disabled=""/);
   });
 
-  it('YouTube imports switch: on by default, saved with the form; an unlimited tier shows only the note (AUN-YT-IMPORT)', () => {
-    const html = render(el(TierEditor, { tiers: [{ ...CREATOR, importCountsAgainstLimits: false }, UNLIMITED], counts: {}, canManage: true, actions: tierActions }));
+  it('YouTube imports switch: on by default, saved with the form; an unlimited tier shows only the note (AUN-YT-IMPORT)', async () => {
+    const html = await htmlWithOpen(el(TierEditor, { tiers: [{ ...CREATOR, importCountsAgainstLimits: false }, UNLIMITED], counts: {}, canManage: true, actions: tierActions }), ['tier-creator-open', 'tier-unlimited-open', 'tier-new-open']);
     const creator = html.slice(html.indexOf('data-testid="tier-card-creator"'), html.indexOf('data-testid="tier-card-unlimited"'));
     const creatorSwitch = /<input[^>]*data-testid="tier-creator-importCountsAgainstLimits"[^>]*>/.exec(creator)![0];
     assert.doesNotMatch(creatorSwitch, /checked/);
@@ -467,7 +468,7 @@ describe('rendered components', () => {
     assert.match(tierEffect({ ...CREATOR, importCountsAgainstLimits: false }, tAr, 'ar'), /يوتيوب/);
   });
 
-  it('does not render offline download tier fields in TierEditor (removed per E14-D2)', () => {
+  it('does not render offline download tier fields in TierEditor (removed per E14-D2)', async () => {
     const htmlEn = render(el(TierEditor, { tiers: [CREATOR, UNLIMITED], counts: {}, canManage: true, actions: tierActions }), 'en');
     assert.doesNotMatch(htmlEn, /data-testid="tier-creator-offline"/);
     assert.doesNotMatch(htmlEn, /data-testid="tier-creator-offlineDownloads"/);
@@ -542,21 +543,21 @@ describe('hidden tiers (owner, 2026-11-19)', () => {
   const SCHOLAR: CreatorTier = { ...CREATOR, id: 'scholar', name: 'Scholar', nameAr: 'عالِم', hidden: true, sortOrder: 15 };
   const WITH_HIDDEN = [MEMBER, CREATOR, SCHOLAR, UNLIMITED];
 
-  it('a hidden tier: the Hidden switch on, the Hidden chip, no "Set as default", the help in en and ar', () => {
-    const html = render(el(TierEditor, { tiers: WITH_HIDDEN, counts: { scholar: 1 }, defaultTierId: 'member', canManage: true, actions: tierActions }));
+  it('a hidden tier: the Hidden switch on, the Hidden chip, no "Set as default", the help in en and ar', async () => {
+    const html = await htmlWithOpen(el(TierEditor, { tiers: WITH_HIDDEN, counts: { scholar: 1 }, defaultTierId: 'member', canManage: true, actions: tierActions }), ['tier-scholar-open']);
     const card = html.slice(html.indexOf('id="tier-scholar"'), html.indexOf('id="tier-unlimited"'));
     assert.match(card, /data-testid="tier-scholar-hidden-chip"[^>]*>Hidden</);
     assert.match(card, /data-testid="tier-scholar-hidden"/);
     assert.match(card, /checked=""[^>]*data-testid="tier-scholar-hidden"|data-testid="tier-scholar-hidden"[^>]*checked=""/);
     assert.doesNotMatch(card, /tier-scholar-set-default/, 'a hidden tier cannot be the default');
     assert.match(card, /Only people on this tier see it on the Upgrade page/);
-    const arabic = render(el(TierEditor, { tiers: WITH_HIDDEN, counts: {}, defaultTierId: 'member', canManage: true, actions: tierActions }), 'ar');
+    const arabic = await htmlWithOpen(el(TierEditor, { tiers: WITH_HIDDEN, counts: {}, defaultTierId: 'member', canManage: true, actions: tierActions }), ['tier-scholar-open'], 'ar');
     assert.match(arabic, /لا يراها في صفحة الترقية إلا من هم عليها/);
     assert.match(arabic, />مخفية</);
   });
 
-  it('the default tier: its switch is off and disabled, with the reason', () => {
-    const html = render(el(TierEditor, { tiers: WITH_HIDDEN, counts: {}, defaultTierId: 'creator', canManage: true, actions: tierActions }));
+  it('the default tier: its switch is off and disabled, with the reason', async () => {
+    const html = await htmlWithOpen(el(TierEditor, { tiers: WITH_HIDDEN, counts: {}, defaultTierId: 'creator', canManage: true, actions: tierActions }), ['tier-creator-open']);
     const card = html.slice(html.indexOf('id="tier-creator"'), html.indexOf('id="tier-scholar"'));
     assert.match(card, /disabled=""[^>]*data-testid="tier-creator-hidden"|data-testid="tier-creator-hidden"[^>]*disabled=""/);
     assert.match(card, /The default tier is always shown/);

@@ -7,10 +7,11 @@
  * Next merges metadata per key, so a page that sets its own `openGraph` or `twitter` replaces the
  * root's and loses the site card unless it lists one: every such page goes through these helpers.
  */
-import { CARD_HEIGHT, CARD_TYPE, CARD_WIDTH, SITE_CARD_PATH } from '@/lib/share-card/layout';
+import { CARD_HEIGHT, CARD_TYPE, CARD_WIDTH, siteCardPath } from '@/lib/share-card/layout';
+import { pageBrand } from '@/lib/brand';
 
-/** The owner's brand art, 1200x630 as supplied (public/brand/og-default.jpg, same file as www) */
-export const SITE_SHARE_IMAGE = { url: SITE_CARD_PATH, width: CARD_WIDTH, height: CARD_HEIGHT, type: CARD_TYPE } as const;
+/** The brand's art, 1200x630 as supplied (Al Ummah Now's: public/brand/og-default.jpg, same file as www) */
+export const siteShareImage = () => ({ url: siteCardPath(), width: CARD_WIDTH, height: CARD_HEIGHT, type: CARD_TYPE }) as const;
 
 /** The X card for every page with a share image (the watch page keeps its player card) */
 export const LARGE_CARD = 'summary_large_image' as const;
@@ -19,17 +20,17 @@ export type OgImage = { url: string; secureUrl?: string; type: string; width: nu
 
 /** og:image for a page: its own card (a 1200x630 /og/ URL), else the site's. */
 export function ogImages(card: string | null | undefined, alt?: string): OgImage[] {
-  const image: OgImage = card ? { url: card, secureUrl: card, type: CARD_TYPE, width: CARD_WIDTH, height: CARD_HEIGHT } : { ...SITE_SHARE_IMAGE };
+  const image: OgImage = card ? { url: card, secureUrl: card, type: CARD_TYPE, width: CARD_WIDTH, height: CARD_HEIGHT } : { ...siteShareImage() };
   return [alt ? { ...image, alt } : image];
 }
 
 /** twitter:image for a page: its own card, else the site's. */
 export function twitterImages(card: string | null | undefined): string[] {
-  return [card || SITE_SHARE_IMAGE.url];
+  return [card || siteCardPath()];
 }
 
-/** The site's X account: a page that sets its own `twitter` object replaces the root's twitter:site */
-export const TWITTER_SITE = '@alummahnow';
+/** The brand's X account, if it has one: a page that sets its own `twitter` object replaces the root's twitter:site */
+export const twitterSite = (): string | undefined => pageBrand().social?.x;
 
 /**
  * The root layout's `other` tags. A page that sets `other` replaces them (Next merges metadata

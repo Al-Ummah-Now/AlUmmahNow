@@ -7,7 +7,7 @@
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { LOCAL_STACK, VIDEOS_API_URL, storageStatePath } from './support/env';
-import { expectDirection, expectNoAxeViolations, setPreferences } from './support/ui';
+import { openTab, expectDirection, expectNoAxeViolations, setPreferences } from './support/ui';
 
 const BOT_TOKEN = '7000001:LocalStackFakeBotTokenForE2EOnly_abcdefgh';
 
@@ -48,29 +48,40 @@ test.describe('social posting', () => {
   test('SOCIAL-01 set up the Telegram bot, cap X spend, see the history', async ({ page }) => {
     await page.goto('/social');
     await expect(page.getByRole('heading', { level: 1, name: 'Social posting' })).toBeVisible();
+    // Each part is a tab, and each tab has one Save, at its end
+    await openTab(page, 'social', 'credentials');
+    await page.waitForURL(/\/social\/credentials$/);
     await expect(page.getByTestId('social-x-callback')).toContainText('/api/social/oauth/x/callback');
 
     const bot = page.getByTestId('social-telegram-bot');
     await bot.getByTestId('social-telegram-token').fill(BOT_TOKEN);
-    await bot.getByTestId('social-telegram-save').click();
-    await expect(page.getByTestId('social-posting-saved')).toHaveText('Saved.');
+    await page.getByTestId('page-save').click();
+    await expect(page.getByTestId('page-saved')).toHaveText('Saved.');
     await expect(bot.getByText('Configured', { exact: true })).toBeVisible();
     // The token is never shown back
     await expect(bot.getByTestId('social-telegram-token')).toHaveValue('');
 
+    await openTab(page, 'social', 'settings');
+    await page.waitForURL(/\/social$/);
     await page.getByTestId('social-network-x').check();
     await page.getByTestId('social-x-cap').fill('5');
-    await page.getByTestId('social-settings-save').click();
-    await expect(page.getByTestId('social-posting-saved')).toHaveText('Saved.');
+    await page.getByTestId('page-save').click();
+    await expect(page.getByTestId('page-saved')).toHaveText('Saved.');
     await page.reload();
     await expect(page.getByTestId('social-x-cap')).toHaveValue('5');
     await expect(page.getByTestId('social-network-x')).toBeChecked();
+    await page.goto('/social/history');
     await expect(page.getByTestId('social-history')).toContainText('settings changed by');
     await expect(page.getByTestId('social-history')).toContainText('Telegram setup saved by');
 
-    // A cap over the limit is refused in the form
+    // A cap over the limit is refused in the form: the field says so, and Save stores nothing
+    await page.goto('/social');
     await page.getByTestId('social-x-cap').fill('10001');
-    await expect(page.getByTestId('social-settings-save')).toBeDisabled();
+    await expect(page.getByTestId('social-x-cap')).toHaveAttribute('aria-invalid', 'true');
+    await page.getByTestId('page-save').click();
+    await expect(page.getByTestId('page-save-error')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('social-x-cap')).toHaveValue('5');
   });
 
   test('SOCIAL-02 Arabic, dark, axe clean', async ({ page }) => {
@@ -92,7 +103,9 @@ test.describe('social posting, moderator', () => {
     test.skip(!LOCAL_STACK, 'local stack only');
     await page.goto('/social');
     await expect(page.getByTestId('social-read-only')).toBeVisible();
-    await expect(page.getByTestId('social-settings-save')).toHaveCount(0);
+    await expect(page.getByTestId('page-save')).toHaveCount(0);
+    await page.goto('/social/credentials');
+    await expect(page.getByTestId('social-x-callback')).toBeVisible();
     await expect(page.getByTestId('social-telegram-token')).toHaveCount(0);
     const res = await adminApi('/api/social/settings', { method: 'PUT', token: readTokens().moderator, body: JSON.stringify({ enabled: false }) });
     expect(res.status).toBe(403);

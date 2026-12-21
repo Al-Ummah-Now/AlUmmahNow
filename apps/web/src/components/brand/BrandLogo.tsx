@@ -3,10 +3,9 @@
  * HeaderBrand, 36px, 32px on phones), so it loads eagerly at high priority from a small WebP
  * per screen density instead of the 1000px /logo.png; width and height reserve the slot.
  */
-export const BRAND_LOGO = {
-  src: '/brand/logo-64.webp',
-  srcSet: '/brand/logo-64.webp 1x, /brand/logo-96.webp 2x',
-} as const;
+import { pageBrand } from '@/lib/brand';
+
+export const brandLogo = (): { src: string; srcSet: string } => ({ src: pageBrand().logo.mark, srcSet: pageBrand().logo.markSrcSet });
 
 /** A larger copy for fallback thumbnails and notification icons. */
-export const BRAND_LOGO_LARGE = '/brand/logo-320.webp';
+export const brandLogoLarge = (): string => pageBrand().logo.large;

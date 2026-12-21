@@ -10,26 +10,35 @@ import type { EmbedVideo, PublicChapter } from '@/lib/embed/content';
 import { canonicalWatchUrl, embedUrl } from '@/lib/embed/snippets';
 import { shareImageUrl } from '@/lib/embed/share-image';
 import { LARGE_CARD, ogImages, twitterImages } from './site-share-image';
+import { brandName, brandOrigin } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
-export const WWW_ORGANIZATION_ID = 'https://www.alummahnow.net/#organization';
+/** The brand's Organization, described on its www site (or its videos site when it has none). */
+export function wwwOrganizationId(): string {
+  const brand = pageBrand();
+  return `${brandOrigin(brand, 'www') ?? brandOrigin(brand, 'web')}/#organization`;
+}
 
-export const siteName = (locale: string) => (locale === 'ar' ? 'الأمة الآن' : 'Al Ummah Now');
+export const siteName = (locale: string) => brandName(pageBrand(), locale);
 
 /** The description a watch page uses when its video has none. */
 export function watchFallbackDescription(locale: string, title: string, channelName?: string): string {
-  if (locale === 'ar') return channelName ? `شاهد «${title}» من ${channelName} على الأمة الآن.` : `شاهد «${title}» على الأمة الآن.`;
-  return channelName ? `Watch “${title}” from ${channelName} on Al Ummah Now.` : `Watch “${title}” on Al Ummah Now.`;
+  const site = siteName(locale);
+  if (locale === 'ar') return channelName ? `شاهد «${title}» من ${channelName} على ${site}.` : `شاهد «${title}» على ${site}.`;
+  return channelName ? `Watch “${title}” from ${channelName} on ${site}.` : `Watch “${title}” on ${site}.`;
 }
 
 /** The description a channel page uses when the channel has none. */
 export function channelFallbackDescription(locale: string, name: string): string {
-  return locale === 'ar' ? `${name} على الأمة الآن: المرئيات والمقاطع القصيرة والمنشورات.` : `${name} on Al Ummah Now: videos, Shorts and posts.`;
+  const site = siteName(locale);
+  return locale === 'ar' ? `${name} على ${site}: المرئيات والمقاطع القصيرة والمنشورات.` : `${name} on ${site}: videos, Shorts and posts.`;
 }
 
 /** The description a playlist page uses when the playlist has none. */
 export function playlistFallbackDescription(locale: string, title: string, channelName?: string): string {
-  if (locale === 'ar') return channelName ? `قائمة التشغيل «${title}» من ${channelName} على الأمة الآن.` : `قائمة التشغيل «${title}» على الأمة الآن.`;
-  return channelName ? `The “${title}” playlist from ${channelName} on Al Ummah Now.` : `The “${title}” playlist on Al Ummah Now.`;
+  const site = siteName(locale);
+  if (locale === 'ar') return channelName ? `قائمة التشغيل «${title}» من ${channelName} على ${site}.` : `قائمة التشغيل «${title}» على ${site}.`;
+  return channelName ? `The “${title}” playlist from ${channelName} on ${site}.` : `The “${title}” playlist on ${site}.`;
 }
 
 /**
@@ -121,7 +130,7 @@ export function videoObjectLd(video: EmbedVideo, locale: string, origin: string,
     ...(video.channelName
       ? { author: { '@type': 'Organization', name: video.channelName, ...(video.channelHandle ? { url: `${origin}/${lang}/@${video.channelHandle}` } : {}) } }
       : {}),
-    publisher: { '@id': WWW_ORGANIZATION_ID },
+    publisher: { '@id': wwwOrganizationId() },
     ...(video.isLive ? { publication: { '@type': 'BroadcastEvent', isLiveBroadcast: true } } : {}),
     ...(clips.length && !video.isLive ? { hasPart: clips } : {}),
   };
@@ -146,7 +155,7 @@ export function websiteLd(locale: string, origin: string) {
     alternateName: siteName(lang === 'ar' ? 'en' : 'ar'),
     url: `${origin}/${lang}`,
     inLanguage: lang,
-    publisher: { '@id': WWW_ORGANIZATION_ID },
+    publisher: { '@id': wwwOrganizationId() },
     potentialAction: {
       '@type': 'SearchAction',
       target: { '@type': 'EntryPoint', urlTemplate: `${origin}/${lang}/search?q={search_term_string}` },

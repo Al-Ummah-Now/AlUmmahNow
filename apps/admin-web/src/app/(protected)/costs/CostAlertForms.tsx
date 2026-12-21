@@ -14,25 +14,25 @@ import { fieldClass } from '@/components/ui';
 import { saveCostSettings, saveMyCostAlerts } from '@/lib/api/costs';
 import type { CostSubscription } from '@/lib/api/costs-types';
 import { opsFormats } from '../operations/model';
-import { hourName, SETTINGS_LIMITS, settingsToForm, toggleKind, validateSettingsForm, weekdayNames, type SettingsField, type SettingsForm } from './model';
+import { hourName, SETTINGS_LIMITS, settingsToForm, toggleKind, validateSettingsForm, weekdayNames, type SettingsField, type SettingsForm as ThresholdsForm } from './model';
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { NumberField } from '@/components/forms/NumberField';
+import { SettingsForm, useDraft } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
-const primaryClass =
-  'cost-primary inline-flex min-h-11 items-center justify-center rounded px-5 py-2.5 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed';
 const checkClass = 'mt-0.5 size-5 shrink-0 accent-[var(--accent)]';
 
 export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscription; accountEmail: string | null; digest: Pick<CostAlertSettings, 'digestEnabled' | 'digestWeekday' | 'digestHour'> }) {
   const { t, locale } = useLanguage();
   const ids = useId();
-  const [kinds, setKinds] = useState<CostAlertKind[]>(me.kinds);
-  const [lang, setLang] = useState<EmailLanguage>(me.locale);
+  const [kinds, setKinds] = useDraft<CostAlertKind[]>('costs-my-alerts', 'kinds', me.kinds);
+  const [lang, setLang] = useDraft<EmailLanguage>('costs-my-alerts', 'lang', me.locale);
   const { run, busy, feedback } = useCostAction('alerts');
+  const dirty = lang !== me.locale || [...kinds].sort().join() !== [...me.kinds].sort().join();
   const email = me.email ?? accountEmail;
   const help = (k: CostAlertKind) =>
     k === 'digest'
@@ -43,9 +43,8 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
         ? t('costs.alerts.help.capacity', { pct: numberFormat(locale, { style: 'percent' }).format(0.7), days: numberFormat(locale).format(60) })
         : t(`costs.alerts.help.${k}`);
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    await run('save', () => saveMyCostAlerts(kinds, lang), (saved) => (saved.kinds.length ? t('costs.alerts.saved') : t('costs.alerts.savedNone')));
+  async function save(): Promise<boolean> {
+    return (await run('save', () => saveMyCostAlerts(kinds, lang), (saved) => (saved.kinds.length ? t('costs.alerts.saved') : t('costs.alerts.savedNone')))) !== null;
   }
 
   return (
@@ -60,7 +59,7 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
           <span className="min-w-0 break-words text-fg">{t('costs.alerts.to', { email })}</span>
         </Tip>
       )}
-      <form onSubmit={submit} className="mt-4 space-y-4" data-testid="costs-my-alerts-form">
+      <SettingsForm id="costs-my-alerts" dirty={dirty} busy={busy !== null} onSave={save} className="mt-4 space-y-4" testId="costs-my-alerts-form">
         <fieldset>
           <legend className={`${labelClass} mb-2`}>{t('costs.alerts.legend')}</legend>
           <ul className="space-y-2">
@@ -85,13 +84,8 @@ export function MyCostAlerts({ me, accountEmail, digest }: { me: CostSubscriptio
           </ul>
         </fieldset>
         <EmailLanguageChoice value={lang} onChange={setLang} testId="costs-alerts-locale" />
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={primaryClass} disabled={busy !== null} data-testid="costs-alerts-save">
-            {t('costs.alerts.save')}
-          </button>
-        </div>
         <FeedbackLine feedback={feedback} testId="costs-alerts-feedback" />
-      </form>
+      </SettingsForm>
     </HelpCard>
   );
 }
@@ -154,29 +148,29 @@ function ThresholdField({ field, label, help, placeholder, value, error, onChang
 export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
   const { t, locale } = useLanguage();
   const ids = useId();
-  const [form, setForm] = useState<SettingsForm>(() => settingsToForm(settings));
+  const [form, setForm] = useDraft<ThresholdsForm>('costs-thresholds', 'form', () => settingsToForm(settings));
   const [touched, setTouched] = useState(false);
   const { run, busy, feedback, setFeedback } = useCostAction('settings');
   const { errors } = validateSettingsForm(form);
   const shown = touched ? errors : {};
-  const set = <K extends keyof SettingsForm>(k: K, v: SettingsForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof ThresholdsForm>(k: K, v: ThresholdsForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const err = (k: SettingsField) => (shown[k] ? t(shown[k]!.key, shown[k]!.params) : undefined);
   const f = opsFormats(locale);
   const days = weekdayNames(locale);
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function save(): Promise<boolean> {
     setTouched(true);
     const checked = validateSettingsForm(form);
     if (!checked.value) {
       setFeedback({ kind: 'error', text: t('costs.thresholds.invalid') });
-      return;
+      return false;
     }
     const saved = await run('save', () => saveCostSettings(checked.value!), () => t('costs.thresholds.saved'));
     if (saved) {
       setForm(settingsToForm(saved));
       setTouched(false);
     }
+    return saved !== null;
   }
 
   const planLabel = (p: ResendPlan) => {
@@ -193,7 +187,7 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
     <HelpCard help="costs.thresholds" id="thresholds" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-thresholds-title" data-testid="costs-thresholds">
       <h2 id="costs-thresholds-title" className="text-lg font-semibold text-fg">{t('costs.thresholds.title')}</h2>
       <p className="mt-1 text-sm text-fg-muted">{t('costs.thresholds.note')}</p>
-      <form onSubmit={submit} noValidate className="mt-4 space-y-4" data-testid="costs-thresholds-form">
+      <SettingsForm id="costs-thresholds" dirty={JSON.stringify(form) !== JSON.stringify(settingsToForm(settings))} busy={busy !== null} onSave={save} className="mt-4 space-y-4" testId="costs-thresholds-form">
         <fieldset className={groupClass}>
           <legend className="sr-only">{t('costs.thresholds.budgetTitle')}</legend>
           <p aria-hidden="true" className={groupTitle}>{t('costs.thresholds.budgetTitle')}</p>
@@ -250,11 +244,8 @@ export function CostThresholds({ settings }: { settings: CostAlertSettings }) {
           <span id={`${ids}-plan-help`} className={helpClass}>{t('costs.thresholds.resendPlanHelp')}</span>
         </div>
 
-        <button type="submit" className={primaryClass} disabled={busy !== null} data-testid="costs-thresholds-save">
-          {t('costs.thresholds.save')}
-        </button>
         <FeedbackLine feedback={feedback} testId="costs-thresholds-feedback" />
-      </form>
+      </SettingsForm>
     </HelpCard>
   );
 }

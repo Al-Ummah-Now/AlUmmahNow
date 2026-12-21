@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as React from 'react';
 import { YT_SCOPE_CAPTIONS, YT_SCOPE_READONLY, type YoutubeImportSettingsView } from '@al-ummah/shared-types';
 import { clientIdError, clientSecretError, formOf, readiness, switchOf, saveErrorMessage, scopePurpose, secretChecksOnBlur, secretNameFor, urlSegments, secretSaveErrorMessage, settingsPatch } from '../src/lib/youtube-import';
+import { SettingsPage } from '../src/components/settings';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { YoutubeImportSetting } from '../src/app/(protected)/platform-settings/YoutubeImportSetting';
 import en from '../src/i18n/messages/en';
@@ -39,7 +40,7 @@ function el<P extends object>(component: (props: P) => unknown, props: P): React
 
 function render(element: React.ReactElement, locale: 'en' | 'ar' = 'en'): string {
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, element) as never);
+  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, React.createElement(SettingsPage as React.FC<{ canSave?: boolean; children?: React.ReactNode }>, { canSave: (element.props as { canEdit?: boolean }).canEdit }, element)) as never);
 }
 
 describe('YouTube import settings: form rules', () => {
@@ -142,7 +143,7 @@ describe('YouTube import settings: the section', () => {
     // Missing: an "Add client secret" button, no field (and so no value) until it is pressed
     assert.match(html, /data-testid="youtube-import-secret-replace"[^>]*>Add client secret</);
     assert.doesNotMatch(html, /youtube-import-secret-input/);
-    assert.match(html, /data-testid="youtube-import-save"[^>]*disabled|disabled[^>]*data-testid="youtube-import-save"/, 'nothing to save yet');
+    assert.match(html, /data-testid="page-save"[^>]*disabled|disabled[^>]*data-testid="page-save"/, 'nothing to save yet');
   });
 
   it('shows ready, read-only for a role that cannot edit, and in Arabic', () => {

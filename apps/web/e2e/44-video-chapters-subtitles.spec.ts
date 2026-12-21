@@ -68,13 +68,13 @@ test.describe('Chapters - manual editor', () => {
     await page.getByTestId('chapter-add').click();
     await expect(rows(page)).toHaveCount(2);
     await expect(rows(page).nth(1).getByTestId('chapter-start')).toHaveValue('0:20');
-    await page.getByTestId('chapter-save').click();
+    await page.getByTestId('video-edit-save').click();
     await expect(rows(page).first().getByTestId('chapter-error')).toHaveText(/title is required/i);
 
     await rows(page).nth(0).getByLabel('Chapter Title').fill('Opening');
     await rows(page).nth(1).getByLabel('Chapter Title').fill('Main talk');
     await rows(page).nth(1).getByTestId('chapter-start').fill('0:15');
-    await page.getByTestId('chapter-save').click();
+    await page.getByTestId('video-edit-save').click();
 
     await expect(page.getByTestId('chapter-summary')).toHaveAttribute('data-count', '2');
     await expect(page.getByTestId('video-edit-error')).toHaveCount(0);

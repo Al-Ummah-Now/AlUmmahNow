@@ -5,7 +5,7 @@ import type { Channel } from '@al-ummah/shared-types';
 import { channelPath } from '@/lib/channel-url';
 import { originFromHost } from '@/lib/embed/request-origin';
 import { oembedEndpointUrl } from '@/lib/embed/snippets';
-import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogImages, ogLocale, twitterSite, twitterImages } from '@/lib/seo/site-share-image';
 import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { channelFallbackDescription, channelLd, siteName } from '@/lib/seo/structured-data';
 
@@ -62,7 +62,7 @@ export async function buildChannelMetadata(channel: Channel | null, locale: stri
       // This object replaces the root layout's openGraph: a channel without an avatar gets the site's image
       images: ogImages(image, title),
     },
-    twitter: { card: LARGE_CARD, site: TWITTER_SITE, title, description, images: twitterImages(image) },
+    twitter: { card: LARGE_CARD, site: twitterSite(), title, description, images: twitterImages(image) },
   };
 }
 

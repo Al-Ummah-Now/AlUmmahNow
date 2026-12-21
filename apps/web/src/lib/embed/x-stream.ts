@@ -7,6 +7,8 @@
  */
 
 import { isValidContentId } from './params';
+import { isBrandSiteHost } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 const FILE = /^([A-Za-z0-9_-]{1,128})\.mp4$/;
 export const X_STREAM_NOT_FOUND_MAX_AGE = 60;
@@ -34,7 +36,7 @@ export function isAllowedStreamTarget(location: string | null): location is stri
     const host = u.hostname.toLowerCase();
     if (u.protocol === 'http:') return host === 'localhost' || /^127\./.test(host);
     if (u.protocol !== 'https:' || u.port) return false;
-    return host.endsWith('.b-cdn.net') || host === 'alummahnow.net' || host.endsWith('.alummahnow.net');
+    return host.endsWith('.b-cdn.net') || isBrandSiteHost(pageBrand(), host);
   } catch {
     return false;
   }

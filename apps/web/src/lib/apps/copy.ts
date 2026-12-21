@@ -16,6 +16,7 @@ import {
   type PublicDownloadsResponse,
 } from '@al-ummah/shared-types';
 import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { brandedCopy } from '@/lib/brand';
 
 export type AppLocale = 'en' | 'ar';
 
@@ -51,11 +52,11 @@ export interface AppsCopy {
   studioCta: string;
 }
 
-export const APPS_COPY: Record<AppLocale, AppsCopy> = {
+export const APPS_COPY: Record<AppLocale, AppsCopy> = brandedCopy({
   en: {
     title: 'Apps',
     navLabel: 'Apps',
-    lead: 'Install Al Ummah Now on desktop computers and mobile devices.',
+    lead: 'Install {brand} on desktop computers and mobile devices.',
     desktopSection: 'Desktop apps',
     mobileSection: 'Mobile apps',
     desktopInstallers: 'On desktop',
@@ -80,15 +81,15 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     unsignedOther: 'This build is not signed with an OS publisher certificate.',
     appNames: {
       viewer: {
-        name: 'Al Ummah Now',
+        name: '{brand}',
         description: 'Watch channels, follow series, and read synchronized captions and Quran verses.',
       },
       studio: {
-        name: 'Al Ummah Now Studio',
+        name: '{brand} Studio',
         description: 'Upload videos, check transcripts, and manage your channel from an app.',
       },
       tools: {
-        name: 'Al Ummah Now Tools',
+        name: '{brand} Tools',
         description: 'Prepare subtitles, timestamps, and media packages offline.',
       },
     },
@@ -122,15 +123,15 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
       tar: 'TAR archive',
       apk: 'APK package',
     },
-    studioTitle: 'Al Ummah Now Studio apps',
+    studioTitle: '{brand} Studio apps',
     studioDesktopLine: 'Upload videos and manage your channel with the desktop Studio app.',
-    studioMobileLine: 'Manage your channel from your phone with the Al Ummah Now Studio mobile app.',
+    studioMobileLine: 'Manage your channel from your phone with the {brand} Studio mobile app.',
     studioCta: 'Download Studio apps',
   },
   ar: {
     title: 'التطبيقات',
     navLabel: 'التطبيقات',
-    lead: 'نزّل تطبيقات الأمة الآن على أجهزة الحاسوب والجوّال.',
+    lead: 'نزّل تطبيقات {brand} على أجهزة الحاسوب والجوّال.',
     desktopSection: 'تطبيقات سطح المكتب',
     mobileSection: 'تطبيقات الجوّال',
     desktopInstallers: 'على الحاسوب',
@@ -175,15 +176,15 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
     unsignedOther: 'هذا الملف غير موقَّع بشهادة ناشر للنظام.',
     appNames: {
       viewer: {
-        name: 'الأمة الآن',
+        name: '{brand}',
         description: 'شاهد القنوات وتابع السلاسل واقرأ الترجمات النصية والآيات القرآنية.',
       },
       studio: {
-        name: 'استوديو الأمة الآن',
+        name: 'استوديو {brand}',
         description: 'ارفع المرئيات وراجع النصوص وأدِر قناتك عبر التطبيق.',
       },
       tools: {
-        name: 'أدوات الأمة الآن',
+        name: 'أدوات {brand}',
         description: 'هيّئ ملفات الترجمة والطوابع الزمنية وحزم الوسائط دون اتصال.',
       },
     },
@@ -217,12 +218,12 @@ export const APPS_COPY: Record<AppLocale, AppsCopy> = {
       tar: 'ملف مضغوط TAR',
       apk: 'حزمة APK',
     },
-    studioTitle: 'تطبيقات استوديو الأمة الآن',
-    studioDesktopLine: 'ارفع المرئيات وأدِر قناتك عبر تطبيق استوديو الأمة الآن لسطح المكتب.',
-    studioMobileLine: 'أدِر قناتك من هاتفك عبر تطبيق استوديو الأمة الآن للجوّال.',
+    studioTitle: 'تطبيقات استوديو {brand}',
+    studioDesktopLine: 'ارفع المرئيات وأدِر قناتك عبر تطبيق استوديو {brand} لسطح المكتب.',
+    studioMobileLine: 'أدِر قناتك من هاتفك عبر تطبيق استوديو {brand} للجوّال.',
     studioCta: 'تنزيل تطبيقات الاستوديو',
   },
-};
+});
 
 export function isDesktopPlatform(platform: PublicDownloadPlatform): boolean {
   return (DOWNLOAD_DESKTOP_PLATFORMS as readonly string[]).includes(platform);

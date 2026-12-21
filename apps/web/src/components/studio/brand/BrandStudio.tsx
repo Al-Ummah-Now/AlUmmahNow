@@ -5,6 +5,7 @@ import { ChevronDown, Download, Plus } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { fillTemplate, formatBytes, joinMeta, STUDIO_AR, STUDIO_EN, studioTitleLines, type StudioTranslations } from '@al-ummah/shared-types';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
+import { PageSave } from '@/components/common/PageSave';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -229,54 +230,6 @@ export function BrandStudio({ channelId }: { channelId: string }) {
       ) : (
         <>
           {!canEditKit && <p className="text-sm text-muted-foreground">{copy.readOnly}</p>}
-          <section className="grid min-w-0 gap-5 rounded-xl border border-border bg-card p-4 text-card-foreground md:p-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-label={copy.heading}>
-            <form data-unsaved-changes={dirty} onSubmit={save} className="min-w-0 space-y-4">
-              <fieldset disabled={!canEditKit || busy} className="min-w-0 space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label={copy.nameEn}><Input dir="ltr" lang="en" maxLength={80} value={draft.name.en ?? ''} onChange={(event) => update({ name: { ...draft.name, en: event.target.value } })} /></Field>
-                  <Field label={copy.nameAr}><Input dir="rtl" lang="ar" maxLength={80} value={draft.name.ar ?? ''} onChange={(event) => update({ name: { ...draft.name, ar: event.target.value } })} /></Field>
-                </div>
-                <div className="space-y-2">
-                  <h2 className="text-sm font-semibold">{copy.colors}</h2>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {COLORS.map((color) => (
-                      <label key={color} className="grid gap-1.5 text-sm">
-                        {copy[color]}
-                        <span className="flex min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2 py-1.5">
-                          <input
-                            type="color"
-                            aria-label={copy[color]}
-                            value={draft.colors[color]}
-                            onChange={(event) => update({ colors: { ...draft.colors, [color]: event.target.value } })}
-                            className="size-7 shrink-0 cursor-pointer bg-transparent disabled:cursor-default"
-                          />
-                          <bdi aria-hidden="true" className="truncate font-mono text-xs text-muted-foreground">{draft.colors[color]}</bdi>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {ASSET_FIELDS.map((field) => (
-                    <Field key={field} label={field === 'logo' ? copy.logo : field === 'intro' ? copy.introAsset : copy.outro}>
-                      <Choose dir="auto" value={draft[field] ?? ''} options={[
-                        { value: '', label: copy.none },
-                        ...library.assets.filter((asset) => asset.kind === (field === 'logo' ? 'image' : 'video'))
-                          .map((asset) => ({ value: asset.id, label: asset.name })),
-                      ]} onChange={(value) => update({ [field]: value || undefined })} />
-                    </Field>
-                  ))}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <Field label={copy.style}><Choose value={draft.lowerThird.style} options={choices(STYLES)} onChange={(style) => update({ lowerThird: { ...draft.lowerThird, style } })} /></Field>
-                  <Field label={copy.position}><Choose value={draft.lowerThird.position} options={choices(SIDES)} onChange={(position) => update({ lowerThird: { ...draft.lowerThird, position } })} /></Field>
-                  <Field label={copy.watermark}><Choose value={draft.watermark} options={choices(WATERMARKS)} onChange={(watermark) => update({ watermark })} /></Field>
-                </div>
-              </fieldset>
-              {canEditKit && <Button type="submit" disabled={busy || !dirty}>{copy.save}</Button>}
-            </form>
-            <BrandPreview key={draft.logo} channelId={channelId} kit={draft} copy={copy} />
-          </section>
           <section aria-labelledby="studio-shared-assets" className="space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground md:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
@@ -322,6 +275,56 @@ export function BrandStudio({ channelId }: { channelId: string }) {
                 ))}
               </ul>
             )}
+          </section>
+          <section className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground md:p-6" aria-label={copy.heading}>
+            <form data-unsaved-changes={dirty} onSubmit={save} className="min-w-0 space-y-5">
+              <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <fieldset disabled={!canEditKit || busy} className="min-w-0 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label={copy.nameEn}><Input dir="ltr" lang="en" maxLength={80} value={draft.name.en ?? ''} onChange={(event) => update({ name: { ...draft.name, en: event.target.value } })} /></Field>
+                  <Field label={copy.nameAr}><Input dir="rtl" lang="ar" maxLength={80} value={draft.name.ar ?? ''} onChange={(event) => update({ name: { ...draft.name, ar: event.target.value } })} /></Field>
+                </div>
+                <div className="space-y-2">
+                  <h2 className="text-sm font-semibold">{copy.colors}</h2>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {COLORS.map((color) => (
+                      <label key={color} className="grid gap-1.5 text-sm">
+                        {copy[color]}
+                        <span className="flex min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2 py-1.5">
+                          <input
+                            type="color"
+                            aria-label={copy[color]}
+                            value={draft.colors[color]}
+                            onChange={(event) => update({ colors: { ...draft.colors, [color]: event.target.value } })}
+                            className="size-7 shrink-0 cursor-pointer bg-transparent disabled:cursor-default"
+                          />
+                          <bdi aria-hidden="true" className="truncate font-mono text-xs text-muted-foreground">{draft.colors[color]}</bdi>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {ASSET_FIELDS.map((field) => (
+                    <Field key={field} label={field === 'logo' ? copy.logo : field === 'intro' ? copy.introAsset : copy.outro}>
+                      <Choose dir="auto" value={draft[field] ?? ''} options={[
+                        { value: '', label: copy.none },
+                        ...library.assets.filter((asset) => asset.kind === (field === 'logo' ? 'image' : 'video'))
+                          .map((asset) => ({ value: asset.id, label: asset.name })),
+                      ]} onChange={(value) => update({ [field]: value || undefined })} />
+                    </Field>
+                  ))}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field label={copy.style}><Choose value={draft.lowerThird.style} options={choices(STYLES)} onChange={(style) => update({ lowerThird: { ...draft.lowerThird, style } })} /></Field>
+                  <Field label={copy.position}><Choose value={draft.lowerThird.position} options={choices(SIDES)} onChange={(position) => update({ lowerThird: { ...draft.lowerThird, position } })} /></Field>
+                  <Field label={copy.watermark}><Choose value={draft.watermark} options={choices(WATERMARKS)} onChange={(watermark) => update({ watermark })} /></Field>
+                </div>
+              </fieldset>
+              <BrandPreview key={draft.logo} channelId={channelId} kit={draft} copy={copy} />
+              </div>
+              {canEditKit && <PageSave className="justify-end"><Button type="submit" disabled={busy || !dirty}>{copy.save}</Button></PageSave>}
+            </form>
           </section>
           {dialog}
         </>

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The Status page's Subscriptions card (docs/status-page/README.md "Subscriptions"): email
+ * The Status page's Subscribers and Webhooks tabs (docs/status-page/README.md "Subscriptions"): email
  * subscriber counts (never addresses) with removal of one address on request, webhooks (add with
  * a signing secret shown once; delete is a soft delete with Undo, then Recently deleted offers
  * Restore and Delete permanently for 30 days) and the recent notifications with their delivery
@@ -25,6 +25,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { PageSave } from '@/components/settings';
 import type { HelpId } from '@/lib/help/ids';
 import { CellTime, CellValue } from '@/components/list/Cell';
 const labelClass = 'block text-sm font-medium text-fg mb-1';
@@ -111,7 +112,7 @@ function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNul
 
   return (
     <div data-testid="status-webhooks">
-      <h3 className="font-semibold text-fg">{t('statusPage.subs.webhooksTitle')}</h3>
+      <h2 id="status-webhooks-title" className="text-lg font-semibold text-fg">{t('statusPage.subs.webhooksTitle')}</h2>
       <p className="text-sm text-fg-muted mb-3">{t('statusPage.subs.webhooksNote')}</p>
       {items.length === 0 ? (
         <p className="text-fg-muted mb-3" data-testid="status-webhooks-empty">{t('statusPage.subs.webhooksEmpty')}</p>
@@ -151,7 +152,9 @@ function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNul
           ))}
         </ul>
       )}
-      <form onSubmit={add} className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_2fr_auto] md:items-end" data-testid="status-webhook-form">
+      {deleted.length > 0 && <DeletedWebhooks items={deleted} busy={busy} run={run} />}
+      <form onSubmit={add} className="mt-6 border-t border-border pt-4" data-testid="status-webhook-form">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_2fr]">
         <div>
           <label htmlFor="status-webhook-name" className={labelClass}>{t('statusPage.subs.name')}</label>
           <input id="status-webhook-name" name="name" required maxLength={80} className={`${fieldClass} w-full`} data-testid="status-webhook-name" />
@@ -160,13 +163,15 @@ function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNul
           <label htmlFor="status-webhook-url" className={labelClass}>{t('statusPage.subs.url')}</label>
           <input id="status-webhook-url" name="url" type="url" required maxLength={500} pattern="https://.+" dir="ltr" placeholder="https://" className={`${fieldClass} w-full`} data-testid="status-webhook-url" />
         </div>
-        <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="status-webhook-add">
+        </div>
+        <PageSave>
+          <ActionFeedback error={error} message={message} testId="status-webhook-feedback" />
+          {secret && <SecretBox secret={secret} />}
+          <button type="submit" className={primaryButtonClass} disabled={busy !== null} data-testid="status-webhook-add">
           {busy === 'add' ? t('content.working') : t('statusPage.subs.add')}
-        </button>
+          </button>
+        </PageSave>
       </form>
-      <ActionFeedback error={error} message={message} testId="status-webhook-feedback" />
-      {secret && <SecretBox secret={secret} />}
-      {deleted.length > 0 && <DeletedWebhooks items={deleted} busy={busy} run={run} />}
     </div>
   );
 }
@@ -240,19 +245,21 @@ function RemoveEmail() {
     }
   }
   return (
-    <form onSubmit={submit} className="mt-4" data-testid="status-remove-form">
-      <h4 className="font-medium text-fg">{t('statusPage.subs.removeTitle')}</h4>
+    <form onSubmit={submit} className="mt-6 border-t border-border pt-4" data-testid="status-remove-form">
+      <h3 className="font-semibold text-fg">{t('statusPage.subs.removeTitle')}</h3>
       <p className="text-sm text-fg-muted mb-2">{t('statusPage.subs.removeNote')}</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grow min-w-56">
+      <div>
+        <div>
           <label htmlFor="status-remove-email" className={labelClass}>{t('statusPage.subs.removeLabel')}</label>
           <input id="status-remove-email" name="email" type="email" required maxLength={254} dir="ltr" autoComplete="off" className={`${fieldClass} w-full`} data-testid="status-remove-email" />
         </div>
+      </div>
+      <PageSave>
+        <ActionFeedback error={error} message={note} testId="status-remove-feedback" />
         <button type="submit" className={smallButtonClass} disabled={busy !== null} data-testid="status-remove-submit">
           {busy === 'remove' ? t('content.working') : t('statusPage.subs.removeButton')}
         </button>
-      </div>
-      <ActionFeedback error={error} message={note} testId="status-remove-feedback" />
+      </PageSave>
     </form>
   );
 }
@@ -327,26 +334,31 @@ function History({ items }: { items: Subs['notifications'] }) {
   );
 }
 
-export function StatusSubscriptions({ data }: { data: Subs }) {
+/** Subscribers: how many, what was sent to them, and the removal of one address on request, last. */
+export function StatusSubscribers({ data }: { data: Subs }) {
   const { t } = useLanguage();
   return (
-    <HelpCard help="status.subscriptions" className={`${cardClass} mb-6`} aria-labelledby="status-subs-title" data-testid="status-subscriptions">
+    <HelpCard help="status.subscriptions" className={cardClass} aria-labelledby="status-subs-title" data-testid="status-subscriptions">
       <h2 id="status-subs-title" className="text-lg font-semibold text-fg mb-1">{t('statusPage.subs.title')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('statusPage.subs.note')}</p>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div>
-          <h3 className="font-semibold text-fg">{t('statusPage.subs.emailTitle')}</h3>
-          <p className="text-sm text-fg-muted mb-3">{t('statusPage.subs.emailNote')}</p>
-          <div className="flex flex-wrap gap-3">
-            <Stat label={t('statusPage.subs.active')} value={data.email.active} testId="status-subs-active" help="status.confirmed" />
-            <Stat label={t('statusPage.subs.pending')} value={data.email.pending} testId="status-subs-pending" help="status.pending" />
-          </div>
-          <RemoveEmail />
-        </div>
-        <Webhooks items={data.webhooks} deleted={data.deletedWebhooks ?? []} />
+      <h3 className="font-semibold text-fg">{t('statusPage.subs.emailTitle')}</h3>
+      <p className="text-sm text-fg-muted mb-3">{t('statusPage.subs.emailNote')}</p>
+      <div className="flex flex-wrap gap-3">
+        <Stat label={t('statusPage.subs.active')} value={data.email.active} testId="status-subs-active" help="status.confirmed" />
+        <Stat label={t('statusPage.subs.pending')} value={data.email.pending} testId="status-subs-pending" help="status.pending" />
       </div>
       <h3 className="font-semibold text-fg mt-6 mb-2">{t('statusPage.subs.historyTitle')}</h3>
       <History items={data.notifications} />
+      <RemoveEmail />
+    </HelpCard>
+  );
+}
+
+/** Webhooks: the ones that receive every update, the recently deleted, and the form that adds one, last. */
+export function StatusWebhooks({ data }: { data: Subs }) {
+  return (
+    <HelpCard help="status.subscriptions" className={cardClass} aria-labelledby="status-webhooks-title" data-testid="status-webhooks-card">
+      <Webhooks items={data.webhooks} deleted={data.deletedWebhooks ?? []} />
     </HelpCard>
   );
 }

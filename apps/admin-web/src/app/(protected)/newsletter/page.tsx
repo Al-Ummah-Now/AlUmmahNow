@@ -5,7 +5,7 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageNewsletter } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
+import { ErrorAlert, cardClass, linkClass, primaryButtonClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { logger } from '@/lib/logger';
@@ -34,7 +34,7 @@ interface PageProps {
  * Newsletter (AlUmmahNowUI#6): people sign up on www (double opt-in, unsubscribe in every email);
  * admins write issues here in English and Arabic and send them to every confirmed subscriber,
  * through the mail queue (retries; failures show on the Errors page with Retry). This is the Issues
- * tab (?issue=<id> opens one); Subscribers is its own route (subscribers/page.tsx).
+ * tab (?issue=<id> opens one, ?issue=new writes one); Subscribers is its own route (subscribers/page.tsx).
  */
 export default async function NewsletterPage({ searchParams }: PageProps) {
   const { t, locale } = await getI18n();
@@ -49,7 +49,8 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
     for (const k of ['q', 'status', 'page']) if (one(params[k])) kept.set(k, one(params[k]));
     redirect(`/newsletter/subscribers${kept.size ? `?${kept}` : ''}`);
   }
-  const issueId = one(params.issue);
+  const writing = one(params.issue) === 'new';
+  const issueId = writing ? undefined : one(params.issue);
   const page = pageOf(one(params.page));
   const pageSize = await tablePageSize('newsletter.issues', params);
 
@@ -73,9 +74,16 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
 
       {loadError && <ErrorAlert testId="newsletter-load-error">{loadError}</ErrorAlert>}
 
-      {!issueId && issues && (
+      {!issueId && writing && issues && (
         <>
+          <p className="mb-4"><Link className={linkClass} href="/newsletter" data-testid="newsletter-back">{t('newsletter.back')}</Link></p>
           <IssueEditor issue={null} confirmed={issues.subscribers.confirmed} />
+        </>
+      )}
+
+      {!issueId && !writing && issues && (
+        <>
+          <p className="mb-6"><Link className={primaryButtonClass} href="/newsletter?issue=new" data-testid="newsletter-new">{t('newsletter.newTitle')}</Link></p>
           <section id={settingAnchorId('newsletter-issues')} className={SETTING_SECTION_CLASS} aria-labelledby="newsletter-issues-title" data-testid="newsletter-issues">
             <h2 id="newsletter-issues-title" className="text-xl font-semibold text-fg mb-3">{t('newsletter.issuesTitle')}</h2>
             {issues.items.length === 0 ? (
@@ -114,7 +122,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
         </>
       )}
 
-      {issue && (
+      {issueId && issue && (
         <>
           <p className="mb-4"><Link className={linkClass} href="/newsletter" data-testid="newsletter-back">{t('newsletter.back')}</Link></p>
           {issue.status === 'draft' ? (

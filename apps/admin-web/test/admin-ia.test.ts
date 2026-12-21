@@ -73,7 +73,7 @@ describe('old links', () => {
     assert.equal(move('/costs/settings', 'focus=thresholds'), '/costs/alerts?focus=thresholds');
     assert.equal(move('/costs/settings', 'focus=connections'), '/costs/connections?focus=connections');
     assert.equal(move('/costs/settings', 'focus=connection-cloudflare_old'), '/costs/connections?focus=connection-cloudflare_old');
-    assert.equal(move('/costs/settings', 'focus=rates'), '/costs/connections?focus=rates');
+    assert.equal(move('/costs/settings', 'focus=rates'), '/costs/rates?focus=rates');
     assert.equal(move('/costs/settings', 'focus=ratesx'), '/costs/alerts?focus=ratesx');
     for (const path of ['/costs/alerts', '/costs/connections']) assert.equal(move(path), null, path);
   });
@@ -148,6 +148,13 @@ describe('permissions', () => {
         const file = existsSync(new URL(`../src/app/(protected)${p.href}/page.tsx`, import.meta.url)) ? `${p.href}/page.tsx` : `${area}/[kind]/page.tsx`;
         const text = app(file);
         const fixed = new RegExp(`requireTab\\('${area}', '${p.id}'\\)`);
+        // Areas whose tabs share their loading: the page names its tab, the shared part checks that one
+        const shared = /<(\w+TabPage) tab="([\w-]+)"/.exec(text);
+        if (shared) {
+          assert.equal(shared[2], p.id, `${p.href} renders its own tab`);
+          assert.ok(app(`${area}/${shared[1]}.tsx`).includes(`requireTab('${area}', tab)`), `${area}/${shared[1]} checks the tab it is given`);
+          continue;
+        }
         assert.ok(fixed.test(text) || (file.includes('[kind]') && /requireTab\('\/operations', kind\)/.test(text)), `${p.href} (${file}) checks requireTab('${area}', '${p.id}')`);
       }
     }

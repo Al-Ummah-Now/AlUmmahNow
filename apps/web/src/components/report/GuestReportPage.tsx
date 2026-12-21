@@ -46,6 +46,8 @@ import {
   type GuestReportType,
   type ManualTargetResolution,
 } from '@/lib/report/guest-report';
+import { brandOrigin } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 const REASON_ICONS: Record<GuestReportReason, LucideIcon> = {
   child_safety: ShieldAlert,
@@ -215,7 +217,7 @@ export function GuestReportPage() {
   };
 
   const errorFields = (['target', 'reason', 'details'] as FieldKey[]).filter((f) => errors[f]);
-  const privacyHref = `${(getWwwUrl() || 'https://www.alummahnow.net').replace(/\/$/, '')}/${locale}/privacy/`;
+  const privacyHref = `${(getWwwUrl() || brandOrigin(pageBrand(), 'www') || '').replace(/\/$/, '')}/${locale}/privacy/`;
   const pageDir = isRTL ? 'rtl' : 'ltr';
 
   const describe = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ') || undefined;
