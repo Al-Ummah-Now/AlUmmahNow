@@ -171,106 +171,204 @@ function cutWord(s: string, max: number): string {
 	return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}\u2026`;
 }
 
-function formatInlineHtml(html: string, baseUrl?: string): string {
-	let text = html;
-	// Links first: only public http(s) destinations become Markdown links; everything else stays plain text
-	text = text.replace(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, (_m, rawAttrs: string, inner: string) => {
-		if (IMG_PLACEHOLDER.test(inner)) {
-			// Keep standalone image placeholders intact rather than wrapping them inside a Markdown link
-			return inner;
-		}
-		const a = attrs(`<a ${rawAttrs}>`);
-		const url = safeUrl(a.href, baseUrl);
-		const label = withoutTags(inner).replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
-		if (!label) return '';
-		if (!url || /\s/.test(url)) return label;
-		const safeMdUrl = url.replace(/\(/g, '%28').replace(/\)/g, '%29');
-		return `[${label}](${safeMdUrl})`;
-	});
-	// Inline code, bold and italic (strip conflicting Markdown markers inside each span)
-	text = text.replace(/<code\b[^>]*>([\s\S]*?)<\/code\s*>/gi, (_m, inner: string) => {
-		const s = withoutTags(inner).replace(/[`\r\n]+/g, ' ').trim();
-		return s ? `\`${s}\`` : '';
-	});
-	text = text.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _tag: string, inner: string) => {
-		if (IMG_PLACEHOLDER.test(inner)) return inner;
-		const s = withoutTags(inner).replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-		return s ? `**${s}**` : '';
-	});
-	text = text.replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi, (_m, _tag: string, inner: string) => {
-		if (IMG_PLACEHOLDER.test(inner)) return inner;
-		const s = withoutTags(inner).replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
-		return s ? `*${s}*` : '';
-	});
-	return text;
-}
+const HEADING_TAGS: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+const BLOCK_TAGS = new Set(['p', 'div', 'section', 'article', 'figure', 'figcaption', 'tr', 'pre']);
 
 /**
  * HTML (a blog post's content:encoded / content) as safe PostV2 Markdown matching PostMarkdown.tsx
  * (headings, paragraphs, lists, blockquotes, links, bold/italic, inline code, and `[[AUN_IMG_N]]`
  * placeholders for inline https images to be re-hosted before publishing).
+ *
+ * Uses a single linear walk over `<…>` tokens (no tag-matching regexes), decoding HTML entities once
+ * per text run so escaped text like `&amp;lt;b&amp;gt;` stays literal and malformed tags cannot sneak through.
  */
 export function htmlToMarkdown(html: string, baseUrl?: string): { markdown: string; inlineImages: FetchedImage[] } {
-	let text = stripUnsafeBlocks(html);
+	const input = stripUnsafeBlocks(html);
 	const inlineImages: FetchedImage[] = [];
 	const seen = new Map<string, number>();
 
-	// Extract public https images as standalone placeholders before stripping/formatting
-	text = text.replace(/<img\b[^>]*>/gi, (tagText) => {
-		const a = attrs(tagText);
-		const url = safeUrl(a.src, baseUrl);
-		if (!url || !/^https:\/\//i.test(url)) return '';
-		let idx = seen.get(url);
-		if (idx === undefined) {
-			if (inlineImages.length >= POST_LIMITS.images) return '';
-			idx = inlineImages.length;
-			seen.set(url, idx);
-			const alt = (a.alt ?? '').replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, POST_LIMITS.alt) || null;
-			inlineImages.push({ url, alt });
+	let out = '';
+	const stack: Array<{ tag: string; buf: string; url?: string | null; level?: number }> = [];
+	const listStack: Array<{ ordered: boolean; count: number }> = [];
+
+	const emit = (chunk: string) => {
+		if (stack.length) stack[stack.length - 1]!.buf += chunk;
+		else out += chunk;
+	};
+
+	const closeInline = (entry: { tag: string; buf: string; url?: string | null; level?: number }) => {
+		const raw = entry.buf;
+		if (entry.tag === 'a') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const label = raw.replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (!label) return;
+			if (!entry.url || /\s/.test(entry.url)) {
+				emit(label);
+				return;
+			}
+			const safeMdUrl = entry.url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+			emit(`[${label}](${safeMdUrl})`);
+			return;
 		}
-		return `\n\n[[AUN_IMG_${idx}]]\n\n`;
-	});
+		if (entry.tag === 'code') {
+			const s = raw.replace(/[`\r\n]+/g, ' ').trim();
+			if (s) emit(`\`${s}\``);
+			return;
+		}
+		if (entry.tag === 'strong') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const s = raw.replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (s) emit(`**${s}**`);
+			return;
+		}
+		if (entry.tag === 'em') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const s = raw.replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (s) emit(`*${s}*`);
+			return;
+		}
+		if (entry.tag === 'heading') {
+			const s = raw.replace(/\s+/g, ' ').trim();
+			if (s) emit(`\n\n${'#'.repeat(entry.level ?? 2)} ${s}\n\n`);
+			return;
+		}
+		if (entry.tag === 'blockquote') {
+			const lines = raw
+				.split('\n')
+				.map((l) => l.replace(/[ \t\f\v\u00a0]+/g, ' ').trim())
+				.filter(Boolean);
+			if (lines.length) emit(`\n\n${lines.map((l) => `> ${l}`).join('\n')}\n\n`);
+			return;
+		}
+		if (entry.tag === 'li') {
+			const s = raw.replace(/\s+/g, ' ').trim();
+			if (s) {
+				const top = listStack[listStack.length - 1];
+				const prefix = top?.ordered ? `${++top.count}. ` : '- ';
+				emit(`${prefix}${s}\n`);
+			}
+		}
+	};
 
-	// Headings (single-line blocks)
-	text = text.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi, (_m, level: string, inner: string) => {
-		const content = withoutTags(formatInlineHtml(inner, baseUrl)).replace(/\s+/g, ' ').trim();
-		return content ? `\n\n${'#'.repeat(Number(level))} ${content}\n\n` : '\n\n';
-	});
+	const popTag = (tag: string) => {
+		for (let i = stack.length - 1; i >= 0; i--) {
+			if (stack[i]!.tag === tag) {
+				while (stack.length > i) closeInline(stack.pop()!);
+				return;
+			}
+		}
+	};
 
-	// Blockquotes
-	text = text.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote\s*>/gi, (_m, inner: string) => {
-		const plain = withoutTags(formatInlineHtml(inner, baseUrl).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)\s*>/gi, '\n'));
-		const lines = plain
-			.split('\n')
-			.map((l) => l.replace(/[ \t\f\v\u00a0]+/g, ' ').trim())
-			.filter(Boolean);
-		return lines.length ? `\n\n${lines.map((l) => `> ${l}`).join('\n')}\n\n` : '\n\n';
-	});
+	let pos = 0;
+	while (pos < input.length) {
+		const open = input.indexOf('<', pos);
+		if (open < 0) {
+			emit(decodeEntities(input.slice(pos)));
+			break;
+		}
+		if (open > pos) emit(decodeEntities(input.slice(pos, open)));
+		const close = input.indexOf('>', open + 1);
+		if (close < 0) break;
+		const token = input.slice(open + 1, close).trim();
+		pos = close + 1;
+		if (!token || token.startsWith('!')) continue;
 
-	// Ordered and unordered lists
-	text = text.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol\s*>/gi, (_m, inner: string) => {
-		let n = 0;
-		const items = [...inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi)]
-			.map((m) => withoutTags(formatInlineHtml(m[1]!, baseUrl)).replace(/\s+/g, ' ').trim())
-			.filter(Boolean)
-			.map((line) => `${++n}. ${line}`);
-		return items.length ? `\n\n${items.join('\n')}\n\n` : '\n\n';
-	});
-	text = text.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul\s*>/gi, (_m, inner: string) => {
-		const items = [...inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi)]
-			.map((m) => withoutTags(formatInlineHtml(m[1]!, baseUrl)).replace(/\s+/g, ' ').trim())
-			.filter(Boolean)
-			.map((line) => `- ${line}`);
-		return items.length ? `\n\n${items.join('\n')}\n\n` : '\n\n';
-	});
+		const closing = token.startsWith('/');
+		const bodyToken = closing ? token.slice(1).trim() : token;
+		const nameMatch = /^[a-z0-9:-]+/i.exec(bodyToken);
+		if (!nameMatch) continue;
+		const name = nameMatch[0].toLowerCase();
 
-	// Remaining inline formatting and block breaks
-	text = formatInlineHtml(text, baseUrl)
-		.replace(/<br\s*\/?>/gi, '\n')
-		.replace(/<li\b[^>]*>/gi, '\n- ')
-		.replace(/<\/(p|div|li|section|article|figure|figcaption|tr|pre)\s*>/gi, '\n\n');
+		if (name === 'br') {
+			emit('\n');
+			continue;
+		}
+		if (!closing && name === 'img') {
+			const a = attrs(`<${token}>`);
+			const url = safeUrl(a.src, baseUrl);
+			if (!url || !/^https:\/\//i.test(url)) continue;
+			let idx = seen.get(url);
+			if (idx === undefined) {
+				if (inlineImages.length >= POST_LIMITS.images) continue;
+				idx = inlineImages.length;
+				seen.set(url, idx);
+				const alt = (a.alt ?? '').replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, POST_LIMITS.alt) || null;
+				inlineImages.push({ url, alt });
+			}
+			emit(`\n\n[[AUN_IMG_${idx}]]\n\n`);
+			continue;
+		}
+		if (name in HEADING_TAGS) {
+			if (!closing) stack.push({ tag: 'heading', buf: '', level: HEADING_TAGS[name] });
+			else popTag('heading');
+			continue;
+		}
+		if (name === 'blockquote') {
+			if (!closing) stack.push({ tag: 'blockquote', buf: '' });
+			else popTag('blockquote');
+			continue;
+		}
+		if (name === 'ol' || name === 'ul') {
+			if (!closing) {
+				emit('\n\n');
+				listStack.push({ ordered: name === 'ol', count: 0 });
+			} else {
+				popTag('li');
+				if (listStack.length) listStack.pop();
+				emit('\n\n');
+			}
+			continue;
+		}
+		if (name === 'li') {
+			if (!closing) {
+				popTag('li');
+				stack.push({ tag: 'li', buf: '' });
+			} else {
+				popTag('li');
+			}
+			continue;
+		}
+		if (name === 'a') {
+			if (!closing) {
+				const a = attrs(`<${token}>`);
+				stack.push({ tag: 'a', buf: '', url: safeUrl(a.href, baseUrl) });
+			} else {
+				popTag('a');
+			}
+			continue;
+		}
+		if (name === 'code') {
+			if (!closing) stack.push({ tag: 'code', buf: '' });
+			else popTag('code');
+			continue;
+		}
+		if (name === 'strong' || name === 'b') {
+			if (!closing) stack.push({ tag: 'strong', buf: '' });
+			else popTag('strong');
+			continue;
+		}
+		if (name === 'em' || name === 'i') {
+			if (!closing) stack.push({ tag: 'em', buf: '' });
+			else popTag('em');
+			continue;
+		}
+		if (closing && BLOCK_TAGS.has(name)) {
+			emit(stack.some((s) => s.tag === 'blockquote') ? '\n' : '\n\n');
+		}
+	}
 
-	const markdown = decodeEntities(withoutTags(text))
+	while (stack.length) closeInline(stack.pop()!);
+
+	const markdown = out
 		.replace(/[ \t\f\v\u00a0]+/g, ' ')
 		.replace(/ *\n */g, '\n')
 		.replace(/\n{3,}/g, '\n\n')
@@ -282,9 +380,19 @@ export function htmlToMarkdown(html: string, baseUrl?: string): { markdown: stri
 
 /** First public https <img src> inside an HTML snippet, for summary link-card thumbnails when media:thumbnail is absent. */
 function firstHtmlImage(html: string, baseUrl?: string): string | null {
-	for (const m of stripUnsafeBlocks(html).matchAll(/<img\b[^>]*>/gi)) {
-		const url = safeUrl(attrs(m[0]).src, baseUrl);
-		if (url && /^https:\/\//i.test(url)) return url;
+	const input = stripUnsafeBlocks(html);
+	let pos = 0;
+	while (pos < input.length) {
+		const open = input.indexOf('<', pos);
+		if (open < 0) break;
+		const close = input.indexOf('>', open + 1);
+		if (close < 0) break;
+		const token = input.slice(open + 1, close).trim();
+		pos = close + 1;
+		if (/^img(?:\s|$|\/)/i.test(token)) {
+			const url = safeUrl(attrs(`<${token}>`).src, baseUrl);
+			if (url && /^https:\/\//i.test(url)) return url;
+		}
 	}
 	return null;
 }
