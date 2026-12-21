@@ -11,7 +11,8 @@ import { Hono } from 'hono';
 import type { AdminJob, CommunityPost } from '@al-ummah/shared-types';
 import { SqliteD1 } from './search-sqlite-d1';
 import { JobsQueue, MemoryBucket, MemoryQueue, drainJobs } from './helpers';
-import { fetchSource, htmlToText, parseFeed } from '../src/lib/importSources/fetchers';
+import { fetchSource, htmlToMarkdown, htmlToText, parseFeed } from '../src/lib/importSources/fetchers';
+import { postImageUrls } from '../src/lib/community/writePost';
 import { authorizeSource, normalizeAddress } from '../src/lib/importSources/authorize';
 import { recordTelegramPost, telegramItem } from '../src/lib/importSources/telegram';
 import { insertSource, listItems, readSource, SourceError } from '../src/lib/importSources/store';
@@ -1197,4 +1198,184 @@ it('checks channel ID format and rejects unreadable patches before any lookup', 
 		const response = await importSourcesRouter.request(path, { method, headers: { 'content-type': 'application/json', 'X-Admin-Actor': ADMIN }, body }, env);
 		assert.equal(response.status, 400);
 	}
+});
+
+describe('RSS import modes (summary_link and full_post)', () => {
+	afterEach(() => {
+		globalThis.fetch = realFetch;
+	});
+
+	const BLOG_RSS = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Scholar Blog</title>
+<item>
+  <guid>blog-1</guid>
+  <title>On Patience &amp; Gratitude</title>
+  <link>https://blog.example.org/posts/patience</link>
+  <description><![CDATA[<p>A concise summary of the article.</p>]]></description>
+  <content:encoded><![CDATA[
+    <!-- editor note -->
+    <h2>First Principle</h2>
+    <p>Be <strong>patient</strong> and <em>grateful</em> in <code>all</code> seasons.</p>
+    <p>See <a href="/notes">our notes</a> and <a href="javascript:alert(1)">bad link</a>.</p>
+    <p>Keep literal &amp;lt;tags&amp;gt; escaped.</p>
+    <blockquote><p>Verily with hardship comes ease.</p></blockquote>
+    <ul><li>Reflect daily</li><li>Give thanks</li></ul>
+    <ol><li>First step</li><li>Second step</li></ol>
+    <p><img src="https://cdn.example.org/missing.png" alt="Missing diagram" /></p>
+    <p><img src="https://cdn.example.org/diagram.png" alt="Real diagram" /></p>
+    <p><img src="http://10.0.0.5/private.png" alt="Private" /></p>
+    <script>alert('xss')</script>
+  ]]></content:encoded>
+  <media:thumbnail url="https://cdn.example.org/cover.png" />
+  <pubDate>Mon, 10 Nov 2026 09:00:00 GMT</pubDate>
+</item>
+<item>
+  <guid>blog-2</guid>
+  <title>Link Only Item</title>
+  <link>https://blog.example.org/posts/link-only</link>
+  <pubDate>Tue, 11 Nov 2026 09:00:00 GMT</pubDate>
+</item>
+<item>
+  <guid>blog-3</guid>
+  <title>التأمل في الصبر</title>
+  <link>https://blog.example.org/posts/sabr</link>
+  <content:encoded><![CDATA[<p>الصبر مفتاح الفرج والطمأنينة في القلب.</p>]]></content:encoded>
+  <pubDate>Wed, 12 Nov 2026 09:00:00 GMT</pubDate>
+</item>
+</channel></rss>`;
+
+	it('converts blog HTML into safe PostMarkdown with inline image placeholders and no double-decoding', () => {
+		const { markdown, inlineImages } = htmlToMarkdown(
+			'<h2>Heading</h2><p>Read <a href="/p/1">here</a> and <a href="javascript:x">unsafe</a>. &amp;lt;b&amp;gt;</p><p><img src="https://cdn.example.org/a.png" alt="Chart"/></p><script>evil()</script>',
+			'https://blog.example.org/posts/test',
+		);
+		assert.ok(markdown.includes('## Heading'));
+		assert.ok(markdown.includes('[here](https://blog.example.org/p/1)'));
+		assert.ok(!markdown.includes('javascript:'));
+		assert.ok(markdown.includes('unsafe'));
+		assert.ok(markdown.includes('&lt;b&gt;'), 'escaped entity is decoded once, never twice');
+		assert.ok(!markdown.includes('evil'));
+		assert.ok(markdown.includes('[[AUN_IMG_0]]'));
+		assert.deepEqual(inlineImages, [{ url: 'https://cdn.example.org/a.png', alt: 'Chart' }]);
+	});
+
+	it('in summary_link mode prefers description over content:encoded, caps long summaries, and keeps a link card', () => {
+		const longOnly = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<item><guid>long-1</guid><title>Long post</title><link>https://blog.example.org/long</link><content:encoded><![CDATA[<p><img src="https://cdn.example.org/a.png" alt="Hero"/></p><p>${'word '.repeat(200)}</p>]]></content:encoded></item>
+</channel></rss>`;
+		const [first] = parseFeed(BLOG_RSS, FEED, 'summary_link').filter((i) => i.itemId === 'blog-1');
+		assert.equal(first!.article, undefined);
+		assert.equal(first!.text, 'A concise summary of the article.');
+		assert.equal(first!.link?.url, 'https://blog.example.org/posts/patience');
+		assert.equal(first!.link?.image, 'https://cdn.example.org/cover.png');
+
+		const [longItem] = parseFeed(longOnly, FEED, 'summary_link');
+		assert.ok(longItem!.text.length <= 600 && longItem!.text.endsWith('…'));
+		assert.equal(longItem!.link?.image, 'https://cdn.example.org/a.png');
+	});
+
+	it('in full_post mode publishes PostV2 article posts with re-hosted cover and aligned inline images', async () => {
+		const stub = stubNetwork((url) => {
+			if (url === FEED) return new Response(BLOG_RSS, { headers: { 'content-type': 'application/rss+xml' } });
+			if (url === 'https://cdn.example.org/cover.png') return new Response(png(16, 9), { headers: { 'content-type': 'image/png' } });
+			if (url === 'https://cdn.example.org/diagram.png') return new Response(png(8, 6), { headers: { 'content-type': 'image/png' } });
+			if (url === 'https://cdn.example.org/missing.png') return new Response('not found', { status: 404 });
+			return null;
+		});
+		const { env, posts, job } = harness();
+		const source = await insertSource(env, {
+			channelId: 'ch1',
+			network: 'rss',
+			address: FEED,
+			label: 'Scholar Blog',
+			auth: 'recorded',
+			socialAccountId: null,
+			ytImportId: null,
+			permission: recorded,
+			schedule: 'daily',
+			importMode: 'full_post',
+			createdBy: ADMIN,
+		});
+		const out = await runSourceSync(env as never, job({ sourceId: source.id, phase: 'fetch' }));
+		assert.equal(out.done, true);
+		assert.deepEqual((out as { result: Record<string, number> }).result, { sourceId: source.id, fetched: 3, posted: 3, skipped: 0 });
+
+		const byUrl = Object.fromEntries(posts().map((p) => [p.importedFrom?.url ?? p.link?.url, p]));
+		const patience = byUrl['https://blog.example.org/posts/patience']!;
+		assert.equal(patience.type, 'article');
+		assert.equal(patience.schemaVersion, 2);
+		assert.equal(patience.locale, 'en');
+		assert.equal(patience.slug, 'on-patience-gratitude');
+		assert.equal(patience.article?.title, 'On Patience & Gratitude');
+		assert.equal(patience.article?.excerpt, 'A concise summary of the article.');
+		assert.ok(patience.article?.cover?.url.startsWith('https://images.alummahnow.net/community-posts/ch1/import-'));
+		assert.equal(patience.article?.coverUrl, patience.article?.cover?.url);
+		assert.ok(patience.article?.body?.includes('## First Principle'));
+		assert.ok(patience.article?.body?.includes('**patient**'));
+		assert.ok(patience.article?.body?.includes('*grateful*'));
+		assert.ok(patience.article?.body?.includes('[our notes](https://blog.example.org/notes)'));
+		assert.ok(patience.article?.body?.includes('> Verily with hardship comes ease.'));
+		assert.ok(patience.article?.body?.includes('- Reflect daily'));
+		assert.ok(patience.article?.body?.includes('1. First step'));
+		assert.ok(!patience.article?.body?.includes('[[AUN_IMG_'), 'no unresolved placeholders remain');
+		assert.ok(!patience.article?.body?.includes('Missing diagram'), '404 inline image dropped without shifting later images');
+		assert.match(patience.article?.body ?? '', /!\[Real diagram\]\(https:\/\/images\.alummahnow\.net\/community-posts\/ch1\/import-[0-9a-f]{32}\.png\)/);
+		assert.equal(patience.importedFrom?.platform, 'rss');
+		assert.equal(patience.importedFrom?.url, 'https://blog.example.org/posts/patience');
+		assert.equal(stub.stored.length, 2, 'cover + one surviving inline image copied');
+		assert.equal(postImageUrls(patience).length, 2, 'postImageUrls covers both cover and inline article image');
+
+		// Link-only item falls back cleanly to a link card
+		const linkOnly = byUrl['https://blog.example.org/posts/link-only']!;
+		assert.equal(linkOnly.type, 'link');
+		assert.equal(linkOnly.link?.url, 'https://blog.example.org/posts/link-only');
+
+		// Arabic full post detects locale 'ar'
+		const sabr = byUrl['https://blog.example.org/posts/sabr']!;
+		assert.equal(sabr.type, 'article');
+		assert.equal(sabr.locale, 'ar');
+		assert.equal(sabr.article?.locale, 'ar');
+	});
+
+	it('creates and updates importMode for RSS sources and rejects importMode on non-RSS sources', async () => {
+		const { env } = harness();
+		const call = (path: string, method: string, body?: unknown) =>
+			importSourcesRouter.request(
+				path,
+				{
+					method,
+					headers: { 'content-type': 'application/json', 'X-Admin-Actor': ADMIN },
+					body: body !== undefined ? JSON.stringify(body) : undefined,
+				},
+				env as never,
+			);
+
+		// Default RSS source gets summary_link
+		const r1 = await call('/', 'POST', { channelId: 'ch1', network: 'rss', address: FEED, permission: recorded });
+		assert.equal(r1.status, 201);
+		const s1 = ((await r1.json()) as { result: { source: { id: string; importMode: string } } }).result.source;
+		assert.equal(s1.importMode, 'summary_link');
+
+		// Switching RSS source to full_post via PATCH
+		const r2 = await call(`/${s1.id}`, 'PATCH', { importMode: 'full_post' });
+		assert.equal(r2.status, 200);
+		assert.equal(((await r2.json()) as { result: { source: { importMode: string } } }).result.source.importMode, 'full_post');
+
+		// Creating RSS source directly with full_post
+		const r3 = await call('/', 'POST', { channelId: 'ch1', network: 'rss', address: 'https://feeds.example.org/second.xml', importMode: 'full_post', permission: recorded });
+		assert.equal(r3.status, 201);
+		assert.equal(((await r3.json()) as { result: { source: { importMode: string } } }).result.source.importMode, 'full_post');
+
+		// Non-RSS rejects importMode on create (400) and on patch (409 not_rss)
+		const badCreate = await call('/', 'POST', { channelId: 'ch1', network: 'mastodon', address: '@scholar@social.example', importMode: 'full_post', permission: recorded });
+		assert.equal(badCreate.status, 400);
+
+		const masto = await call('/', 'POST', { channelId: 'ch1', network: 'mastodon', address: '@scholar@social.example', permission: recorded });
+		assert.equal(masto.status, 201);
+		const mastoSrc = ((await masto.json()) as { result: { source: { id: string; importMode: string | null } } }).result.source;
+		assert.equal(mastoSrc.importMode, null);
+
+		const badPatch = await call(`/${mastoSrc.id}`, 'PATCH', { importMode: 'full_post' });
+		assert.equal(badPatch.status, 409);
+		assert.equal(((await badPatch.json()) as { code: string }).code, 'not_rss');
+	});
 });

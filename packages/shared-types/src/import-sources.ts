@@ -15,6 +15,10 @@ export type ImportSourceNetwork = (typeof IMPORT_SOURCE_NETWORKS)[number];
 export const IMPORT_SOURCE_SCHEDULES = ['manual', 'hourly', 'daily', 'weekly'] as const;
 export type ImportSourceSchedule = (typeof IMPORT_SOURCE_SCHEDULES)[number];
 
+/** How an RSS / blog feed item is imported into the channel's community posts. */
+export const IMPORT_RSS_MODES = ['summary_link', 'full_post'] as const;
+export type ImportRssMode = (typeof IMPORT_RSS_MODES)[number];
+
 /** Seconds between scheduled syncs. */
 export const IMPORT_SOURCE_INTERVAL_SECONDS: Readonly<Record<Exclude<ImportSourceSchedule, 'manual'>, number>> = {
   hourly: 3600,
@@ -30,7 +34,7 @@ export const IMPORT_SOURCE_INTERVAL_SECONDS: Readonly<Record<Exclude<ImportSourc
 export type ImportSourceAuth = 'connected' | 'recorded';
 
 /** What a source item became. */
-export type ImportItemKind = 'text' | 'image' | 'link' | 'video';
+export type ImportItemKind = 'text' | 'image' | 'link' | 'video' | 'article';
 /**
  * pending: fetched, not posted yet. posted: its post (and video) exist. skipped: not imported, with a
  * reason in `note`. awaiting_file: the file has to come from the owner (YouTube: the Takeout export,
@@ -71,6 +75,8 @@ export interface ImportSourceView {
   ytImportId: string | null;
   permission: { by: string; note: string; at: string } | null;
   schedule: ImportSourceSchedule;
+  /** RSS / blog sources only: 'summary_link' (default) or 'full_post'. Null for other networks. */
+  importMode?: ImportRssMode | null;
   enabled: boolean;
   nextSyncAt: string | null;
   lastSyncAt: string | null;
@@ -111,6 +117,8 @@ export interface CreateImportSourceRequest {
   address: string;
   label?: string;
   schedule?: ImportSourceSchedule;
+  /** RSS / blog sources only: 'summary_link' (default) or 'full_post'. */
+  importMode?: ImportRssMode;
   /** Required for `recorded`: whose permission, and what they agreed to */
   permission?: { by: string; note: string };
 }
@@ -118,6 +126,8 @@ export interface CreateImportSourceRequest {
 export interface UpdateImportSourceRequest {
   label?: string;
   schedule?: ImportSourceSchedule;
+  /** RSS / blog sources only: 'summary_link' or 'full_post'. */
+  importMode?: ImportRssMode;
   enabled?: boolean;
 }
 
@@ -139,6 +149,10 @@ export function isImportSourceNetwork(value: unknown): value is ImportSourceNetw
 
 export function isImportSourceSchedule(value: unknown): value is ImportSourceSchedule {
   return typeof value === 'string' && (IMPORT_SOURCE_SCHEDULES as readonly string[]).includes(value);
+}
+
+export function isImportRssMode(value: unknown): value is ImportRssMode {
+  return typeof value === 'string' && (IMPORT_RSS_MODES as readonly string[]).includes(value);
 }
 
 /** When a source syncs next after `from` (ms), or null for a manual one. */

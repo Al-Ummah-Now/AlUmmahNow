@@ -985,6 +985,7 @@ sources.post('/', async (c) => {
       network: String(body.network ?? '').slice(0, 20),
       address: String(body.address ?? '').slice(0, 500),
       schedule: String(body.schedule ?? 'manual').slice(0, 20),
+      ...(typeof body.importMode === 'string' ? { importMode: body.importMode.slice(0, 20) } : {}),
       ...(permission ? { permissionBy: String(permission.by ?? '').slice(0, 200), permissionNote: String(permission.note ?? '').slice(0, 1000) } : {}),
     },
   });
@@ -1017,7 +1018,7 @@ sources.patch('/:id', async (c) => {
   if (!path) return fail(c, 404, 'source_not_found', 'No such source');
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(c, 400, 'invalid_request', 'A JSON object is required');
-  const details = Object.fromEntries(['label', 'schedule', 'enabled'].filter((k) => k in body).map((k) => [k, body[k]]));
+  const details = Object.fromEntries(['label', 'schedule', 'importMode', 'enabled'].filter((k) => k in body).map((k) => [k, body[k]]));
   return c.json({ success: true, result: await auditedSource(c, c.req.param('id'), 'source:update', details, () => videos(c, path, { method: 'PATCH', json: body })) });
 });
 sources.delete('/:id', async (c) => {

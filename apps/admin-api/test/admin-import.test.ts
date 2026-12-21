@@ -911,14 +911,21 @@ describe('/api/admin/import/sources (TA-9)', () => {
 
   it('adds a source with an audit row pointed at it, naming who gave permission', async () => {
     const { req, calls, audit } = sources(['Super Admin']);
-    const res = await req('/api/admin/import/sources', post(create));
+    const withMode = { ...create, importMode: 'full_post' };
+    const res = await req('/api/admin/import/sources', post(withMode));
     assert.equal(res.status, 201);
-    assert.deepEqual([calls[0]!.path, calls[0]!.method, calls[0]!.actor, calls[0]!.body], ['/internal/admin/import/sources', 'POST', ADMIN, create]);
+    assert.deepEqual([calls[0]!.path, calls[0]!.method, calls[0]!.actor, calls[0]!.body], ['/internal/admin/import/sources', 'POST', ADMIN, withMode]);
     const [row] = await audit();
     assert.ok(String(row.key).includes(SOURCE), 'pointed at the new source');
     assert.equal(row.actor_id, ADMIN);
     const value = JSON.parse(row.new_value);
     assert.equal(JSON.stringify(value).includes('The scholar'), true, 'the permission is in the audit');
+    assert.equal(JSON.stringify(value).includes('full_post'), true, 'importMode is in the create audit');
+
+    const patchRes = await req(`/api/admin/import/sources/${SOURCE}`, { method: 'PATCH', body: JSON.stringify({ importMode: 'summary_link' }), headers: { 'Content-Type': 'application/json' } });
+    assert.equal(patchRes.status, 200);
+    const rows = await audit();
+    assert.equal(JSON.stringify(rows.at(-1)).includes('summary_link'), true, 'importMode is in the update audit');
   });
 
   it('drops the audit row when api-videos refuses', async () => {

@@ -98,7 +98,8 @@ function stepContext(): { ctx: ExecutionContext; settle(): Promise<unknown> } {
 }
 
 async function fetchPhase(env: SourceSyncEnv, source: SourceRow, params: SyncParams, f: typeof fetch): Promise<number> {
-	const { items, cursor } = await fetchSource(source.network, source.address, source.cursor, fetchAs(brandOfEnv(env), f));
+	const mode = source.network === 'rss' ? (source.import_mode === 'full_post' ? 'full_post' : 'summary_link') : undefined;
+	const { items, cursor } = await fetchSource(source.network, source.address, source.cursor, fetchAs(brandOfEnv(env), f), mode);
 	const ours = await ourRemoteIds(env, source.network, items.map((i) => i.itemId));
 	const added = await insertItems(
 		env,

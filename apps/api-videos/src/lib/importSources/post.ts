@@ -9,18 +9,23 @@
  * same post; the video is claimed by its file claim (lib/importSources/video.ts).
  */
 import {
+	parsePostFields,
 	PostStatus,
 	PostType,
 	PostVisibility,
+	slugify,
 	type Channel,
 	type CommunityPost,
 	type PostImage,
+	type PostMedia,
+	type PostV2Fields,
 	type SourceImportedFrom,
 } from '@al-ummah/shared-types';
 import { channelNameFields } from '../channelName';
 import { loadChannelRecord } from '../channelAccess';
 import { writeCommunityPost, type WritePostEnv } from '../community/writePost';
-import { copyImages, resolveSourceUrl } from './media';
+import { platformMediaHost, postFieldsMessage } from '../post-v2';
+import { copyImages, copyImagesIndexed, resolveSourceUrl } from './media';
 import { claimItemIds, finishItem, SourceError, type ItemRow, type SourceRow, type SourceDbEnv } from './store';
 import { initiateImportVideo, markVideoImported, sourceSize, transferImportVideo, type ImportVideoEnv } from './video';
 import { itemKind, type FetchedItem } from './fetchers';
@@ -32,9 +37,24 @@ export type PostItemOutcome = { status: 'posted'; postId: string; videoId?: stri
 
 const linkTitle = (item: FetchedItem) => item.link?.title ?? item.title ?? null;
 
+function toPostMedia(image: PostImage | null | undefined, alt: string | null = null): PostMedia | null {
+	if (!image) return null;
+	return { url: image.url, alt, width: image.width || null, height: image.height || null };
+}
+
 /** The post's own fields for the item (without the ones the channel and the writer fill). */
-function postBody(item: FetchedItem, media: { images?: PostImage[]; videoId?: string; linkImage?: PostImage | null }): Partial<CommunityPost> {
+function postBody(
+	item: FetchedItem,
+	media: { images?: PostImage[]; videoId?: string; linkImage?: PostImage | null; articleFields?: PostV2Fields; articleCover?: PostImage | null },
+): Partial<CommunityPost> {
 	if (media.videoId) return { type: PostType.VIDEO, videoId: media.videoId, content: item.text || undefined };
+	if (media.articleFields?.article) {
+		return {
+			type: PostType.ARTICLE,
+			...media.articleFields,
+			content: media.articleFields.article.title,
+		} as Partial<CommunityPost>;
+	}
 	if (media.images?.length) return { type: PostType.IMAGE, images: media.images, content: item.text || undefined };
 	// A link is only ever a web address (the fetchers check it; checked again here before it is published)
 	if (item.link && /^https?:\/\//i.test(item.link.url)) {
@@ -46,7 +66,21 @@ function postBody(item: FetchedItem, media: { images?: PostImage[]; videoId?: st
 				title: linkTitle(item),
 				siteName: null,
 				description: item.link.description?.slice(0, 300) ?? null,
-				image: media.linkImage ? { url: media.linkImage.url, alt: null, width: media.linkImage.width || null, height: media.linkImage.height || null } : null,
+				image: toPostMedia(media.linkImage),
+			},
+		} as Partial<CommunityPost>;
+	}
+	// Fallback for an article whose body collapsed to empty (e.g. only uncopyable images) when a link exists
+	if (item.article && item.url && /^https?:\/\//i.test(item.url)) {
+		return {
+			type: PostType.LINK,
+			content: item.article.excerpt || undefined,
+			link: {
+				url: item.url,
+				title: item.article.title,
+				siteName: null,
+				description: null,
+				image: toPostMedia(media.articleCover),
 			},
 		} as Partial<CommunityPost>;
 	}
@@ -71,7 +105,7 @@ export async function postItem(env: PostItemEnv, ctx: ExecutionContext, source: 
 	// A YouTube video carries the YouTube import's own marker (on the video); its post has none
 	const postOrigin = source.network === 'youtube' ? {} : { importedFrom };
 
-	const media: { images?: PostImage[]; videoId?: string; linkImage?: PostImage | null } = {};
+	const media: { images?: PostImage[]; videoId?: string; linkImage?: PostImage | null; articleFields?: PostV2Fields; articleCover?: PostImage | null } = {};
 	if (takeoutVideoId) {
 		media.videoId = takeoutVideoId;
 	} else if (item.video) {
@@ -92,6 +126,45 @@ export async function postItem(env: PostItemEnv, ctx: ExecutionContext, source: 
 		if (transfer.status === 'continue') return { status: 'continue' };
 		if (transfer.status === 'skipped') return { status: 'skipped', note: transfer.note };
 		media.videoId = videoId;
+	} else if (item.article) {
+		const coverCopied = item.article.coverImage
+			? ((await copyImages(env, { channelId: source.channel_id, network: source.network, ownerId, key: `${key}:cover`, images: [item.article.coverImage] }, f))[0] ?? null)
+			: null;
+		media.articleCover = coverCopied;
+		const inlineCopied = item.article.inlineImages?.length
+			? await copyImagesIndexed(env, { channelId: source.channel_id, network: source.network, ownerId, key: `${key}:inline`, images: item.article.inlineImages }, f)
+			: [];
+		const resolvedBody = item.article.markdown
+			.replace(/\[\[AUN_IMG_(\d+)\]\]/g, (match, idxText: string) => {
+				const idx = Number(idxText);
+				if (idx < 0 || idx >= (item.article!.inlineImages?.length ?? 0)) return match;
+				const copied = inlineCopied[idx];
+				if (!copied) return '';
+				const alt = (item.article!.inlineImages?.[idx]?.alt ?? '').replace(/[\r\n\[\]]+/g, ' ').trim();
+				return `![${alt}](${copied.url})`;
+			})
+			.replace(/\n{3,}/g, '\n\n')
+			.trim();
+		if (resolvedBody) {
+			const coverMedia = toPostMedia(coverCopied, item.article.coverImage?.alt ?? null);
+			const parsed = parsePostFields(
+				'article',
+				{
+					slug: slugify(item.article.title) || undefined,
+					article: {
+						title: item.article.title,
+						excerpt: item.article.excerpt,
+						body: resolvedBody,
+						cover: coverMedia,
+					},
+				},
+				{ mediaHost: platformMediaHost(env) },
+			);
+			if ('error' in parsed) throw new SourceError(422, 'post_refused', postFieldsMessage(parsed));
+			media.articleFields = parsed.value;
+		} else if (!item.url || !/^https?:\/\//i.test(item.url)) {
+			return { status: 'skipped', note: 'empty' };
+		}
 	} else if (item.images.length) {
 		media.images = await copyImages(env, { channelId: source.channel_id, network: source.network, ownerId, key, images: item.images }, f);
 		if (!media.images.length && !item.text.trim()) return { status: 'skipped', note: 'media_unavailable' };

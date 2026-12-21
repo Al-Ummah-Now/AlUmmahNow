@@ -28,7 +28,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { videoTitleText } from '../lib/videoTitle';
-import { IMPORT_SOURCE_NETWORKS, IMPORT_SOURCE_SCHEDULES, TAKEOUT_FILE_STATES, TAKEOUT_MAX_FILES_PER_REQUEST, type SourceItemState, type TakeoutFileState } from '@al-ummah/shared-types';
+import { IMPORT_RSS_MODES, IMPORT_SOURCE_NETWORKS, IMPORT_SOURCE_SCHEDULES, TAKEOUT_FILE_STATES, TAKEOUT_MAX_FILES_PER_REQUEST, type SourceItemState, type TakeoutFileState } from '@al-ummah/shared-types';
 import { getJob, retryJob } from '../lib/admin/jobs';
 import { loadChannelRecord } from '../lib/channelAccess';
 import { authorizeSource, channelConnections, normalizeAddress, stillAuthorized } from '../lib/importSources/authorize';
@@ -71,9 +71,17 @@ const Create = z.object({
 	address: z.string().min(1).max(500),
 	label: z.string().max(120).optional(),
 	schedule: z.enum(IMPORT_SOURCE_SCHEDULES).optional(),
+	importMode: z.enum(IMPORT_RSS_MODES).optional(),
 	permission: z.object({ by: z.string().max(200), note: z.string().max(1000) }).optional(),
 });
-const Patch = z.object({ label: z.string().max(120).optional(), schedule: z.enum(IMPORT_SOURCE_SCHEDULES).optional(), enabled: z.boolean().optional() }).strict();
+const Patch = z
+	.object({
+		label: z.string().max(120).optional(),
+		schedule: z.enum(IMPORT_SOURCE_SCHEDULES).optional(),
+		importMode: z.enum(IMPORT_RSS_MODES).optional(),
+		enabled: z.boolean().optional(),
+	})
+	.strict();
 const ItemsQuery = z.object({ state: z.enum(ITEM_STATES).optional(), limit: z.coerce.number().int().min(1).max(500).optional() });
 
 const sourceOr404 = async (c: Context<Env>) => {
@@ -92,6 +100,9 @@ app.get('/channels/:channelId/connections', async (c) => ok(c, { connections: aw
 app.post('/', async (c) => {
 	const actorId = actorOf(c);
 	const input = parse(Create, await body(c));
+	if (input.network !== 'rss' && input.importMode !== undefined) {
+		throw new SourceError(400, 'invalid_request', 'importMode is only valid for RSS feed sources');
+	}
 	const channel = await loadChannelRecord(c.env as never, input.channelId);
 	if (!channel?.userId || channel.isDeleted) throw new SourceError(404, 'channel_not_found', 'No such channel');
 	let address = normalizeAddress(input.network, input.address);
@@ -107,6 +118,7 @@ app.post('/', async (c) => {
 		ytImportId: auth.ytImportId,
 		permission: auth.permission,
 		schedule: input.schedule ?? 'manual',
+		...(input.network === 'rss' ? { importMode: input.importMode ?? 'summary_link' } : {}),
 		createdBy: actorId,
 	});
 	logger.info('[ImportSources] Source added', { sourceId: row.id, channelId: row.channel_id, network: row.network, auth: row.auth_kind });
@@ -133,6 +145,9 @@ app.get('/:id', async (c) => ok(c, { source: await viewSource(c.env, (await sour
 app.patch('/:id', async (c) => {
 	const patch = parse(Patch, await body(c));
 	const row = await sourceOr404(c);
+	if (patch.importMode !== undefined && row.network !== 'rss') {
+		throw new SourceError(409, 'not_rss', 'Import mode is only for an RSS feed source');
+	}
 	// A connected source turns back on only while the owner's connection is there
 	if (patch.enabled && !row.enabled && !(await stillAuthorized(c.env, row))) throw new SourceError(409, 'not_connected', "The owner's connection to this account is gone; they need to connect it again");
 	await updateSource(c.env, row.id, patch);
