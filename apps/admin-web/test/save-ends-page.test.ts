@@ -22,6 +22,7 @@ const oneOffForms: Record<string, string> = {
   'app/(protected)/audit/AuditFilters.tsx': 'filter',
   'app/(protected)/auth-requests/page.tsx': 'search',
   'app/(protected)/category-suggestions/page.tsx': 'filter',
+  'app/(protected)/channels/[id]/ChannelTeamPanel.tsx': 'adds a channel team member',
   'app/(protected)/contact/ContactFilterBar.tsx': 'filter',
   'app/(protected)/contact/[id]/ContactActions.tsx': 'sends a reply or a note',
   'app/(protected)/discovery/DiscoveryAdmin.tsx': 'shows a preview',
