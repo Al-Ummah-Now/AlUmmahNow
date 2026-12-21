@@ -39,7 +39,7 @@ import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normalis
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
-import { audioArgs, captionAudioManifestFor, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
+import { audioArgs, captionAudioManifestFor, captionAudioWindow, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
 const WORK = process.env.TRANSCODER_WORK_DIR ?? '/tmp/work';
@@ -1337,13 +1337,19 @@ const server = createServer(async (req, res) => {
 			reviewing = false;
 		}
 	}
-	// Captions (AUN-CAPTIONS §5.2): the audio only, read from source.internal, chunks under captions-work/<jobId>/
+	// Captions (AUN-CAPTIONS §5.2): the audio only, read from source.internal, chunks under captions-work/<jobId>/.
+	// One window of `chunks` chunks from `fromChunk` per call (any length: the Worker calls again for the
+	// next window, and a failure redoes only this one). The last window writes the manifest.
 	if (req.url === '/audio' && req.method === 'POST') {
 		const job = await readJobJson(req);
 		if (!job) return send(400, { error: 'bad job' });
 		if (!/^[A-Za-z0-9-]{8,64}$/.test(job.jobId || '') || !/^[A-Za-z0-9_-]{1,80}$/.test(job.videoId || '') || job.input !== 'http://source.internal/src' || job.prefix !== `captions-work/${job.jobId}/`) {
 			return send(400, { error: 'bad job' });
 		}
+		const fromChunk = job.fromChunk === undefined ? 0 : job.fromChunk;
+		// No `chunks` (an older Worker): everything from `fromChunk` in one pass
+		const chunks = job.chunks === undefined ? 0 : job.chunks;
+		if (!Number.isSafeInteger(fromChunk) || fromChunk < 0 || !Number.isSafeInteger(chunks) || chunks < 0 || chunks > 1000) return send(400, { error: 'bad job' });
 		if (reviewing || (current && ['starting', 'downloading', 'transcoding', 'uploading'].includes(current.status))) return send(409, { error: 'busy' });
 		reviewing = true;
 		const t0 = Date.now();
@@ -1351,19 +1357,28 @@ const server = createServer(async (req, res) => {
 		try {
 			await rm(dir, { recursive: true, force: true });
 			await mkdir(join(dir, 'audio'), { recursive: true });
-			const meta = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', job.input]));
-			if (!(meta.streams || []).some((s) => s.codec_type === 'audio')) return send(422, { error: 'no_audio', fatal: true });
-			const durationSeconds = Number(meta.format?.duration) || 0;
-			await run('ffmpeg', audioArgs({ input: job.input, out: join(dir, 'audio') }));
-			const files = (await readdir(join(dir, 'audio'))).filter((f) => f.endsWith('.mp3')).sort();
-			for (const name of files) await put(`${job.prefix}audio/${name}`, join(dir, 'audio', name), 'review.internal');
-			const manifest = captionAudioManifestFor({ jobId: job.jobId, videoId: job.videoId, prefix: job.prefix, durationSeconds, audioCount: files.length, now: new Date().toISOString() });
+			let durationSeconds = Number(job.durationSeconds) || 0;
+			if (fromChunk === 0 || !durationSeconds) {
+				const meta = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', job.input]));
+				const audio = (meta.streams || []).find((s) => s.codec_type === 'audio');
+				if (!audio) return send(422, { error: 'no_audio', fatal: true });
+				durationSeconds = Number(meta.format?.duration) || Number(audio.duration) || 0;
+			}
+			await run('ffmpeg', audioArgs({ input: job.input, out: join(dir, 'audio'), fromChunk, chunks }));
+			const window = captionAudioWindow({ fromChunk, chunks: chunks || Infinity, durationSeconds, files: await readdir(join(dir, 'audio')) });
+			if (window.error) throw new Error(window.error);
+			for (const name of window.files) await put(`${job.prefix}audio/${name}`, join(dir, 'audio', name), 'review.internal');
+			if (!window.last) {
+				log('caption audio window', { jobId: job.jobId, fromChunk, chunks: window.files.length, ms: Date.now() - t0 });
+				return send(200, { last: false, nextChunk: window.total, durationSeconds });
+			}
+			const manifest = captionAudioManifestFor({ jobId: job.jobId, videoId: job.videoId, prefix: job.prefix, durationSeconds, audioCount: window.total, now: new Date().toISOString() });
 			await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
 			await put(`${job.prefix}manifest.json`, join(dir, 'manifest.json'), 'review.internal');
-			log('caption audio', { jobId: job.jobId, chunks: files.length, ms: Date.now() - t0 });
-			return send(200, { manifestKey: `${job.prefix}manifest.json` });
+			log('caption audio', { jobId: job.jobId, chunks: window.total, ms: Date.now() - t0 });
+			return send(200, { last: true, nextChunk: window.total, durationSeconds, manifestKey: `${job.prefix}manifest.json` });
 		} catch (error) {
-			log('caption audio failed', { jobId: job.jobId, error: String(error?.message || error) });
+			log('caption audio failed', { jobId: job.jobId, fromChunk, error: String(error?.message || error) });
 			return send(500, { error: errorReason(error), fatal: !!error?.fatal });
 		} finally {
 			reviewing = false;

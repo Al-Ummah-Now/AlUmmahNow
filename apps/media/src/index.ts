@@ -27,7 +27,8 @@ import { withTenancy } from '@al-ummah/tenancy/worker';
 import { withNoIndex } from './crawlers';
 import { handleInternalJob } from './internal-jobs';
 import { gateTranscode } from './dispatch';
-import type { Mp4Outcome } from './transcoder';
+import type { CaptionAudioOutcome, Mp4Outcome } from './transcoder';
+import { captionAudioContinuation } from './caption-audio';
 
 export { ContainerProxy } from '@cloudflare/containers';
 export { Transcoder } from './transcoder';
@@ -142,24 +143,38 @@ async function handleMp4Job(msg: Message<Mp4JobMessage>, env: Env): Promise<void
 
 /**
  * A caption job's audio (AUN-CAPTIONS §5.2): Transcoder.extractCaptionAudio on the DO
- * `captions:<videoId>`. When it gives up, api-videos fails the job (minutes refunded, admin flagged).
+ * `captions:<videoId>`. A long video's delivery ends with `more`: the job is sent on from the next
+ * chunk as a new message (its own retries), so any length is extracted. When it gives up, api-videos
+ * fails the job (minutes refunded, admin flagged).
  */
 async function handleCaptionAudioJob(msg: Message<CaptionAudioJobMessage>, env: Env): Promise<void> {
 	const job = msg.body;
-	let result: Mp4Outcome;
+	let result: CaptionAudioOutcome;
 	try {
 		result = await env.TRANSCODER.get(env.TRANSCODER.idFromName(`captions:${job.videoId}`)).extractCaptionAudio(job);
 	} catch (error) {
 		result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: false };
 	}
+	if (result.outcome === 'more') {
+		try {
+			if (!env.TRANSCODE_QUEUE) throw new Error('TRANSCODE_QUEUE binding missing');
+			await env.TRANSCODE_QUEUE.send(captionAudioContinuation(job, result.fromChunk, result.durationSeconds));
+			msg.ack();
+		} catch (error) {
+			// The chunks written so far stay; the retry redoes this delivery's windows
+			log.warn('[MediaQueue] Could not send the caption audio on; retrying', { jobId: job.jobId, error: errorText(error) });
+			msg.retry({ delaySeconds: 60 });
+		}
+		return;
+	}
 	const action = liveReviewQueueAction(result, msg.attempts);
 	if (!action.ack) {
-		if (result.outcome === 'failed') log.warn('[MediaQueue] Caption audio failed; retrying', { jobId: job.jobId, videoId: job.videoId, attempts: msg.attempts, error: result.error });
+		if (result.outcome === 'failed') log.warn('[MediaQueue] Caption audio failed; retrying', { jobId: job.jobId, videoId: job.videoId, fromChunk: job.fromChunk ?? 0, attempts: msg.attempts, error: result.error });
 		msg.retry({ delaySeconds: action.delaySeconds });
 		return;
 	}
 	if (action.giveUp && result.outcome === 'failed') {
-		log.error('[MediaQueue] Caption audio gave up', { jobId: job.jobId, videoId: job.videoId, attempts: msg.attempts, error: result.error });
+		log.error('[MediaQueue] Caption audio gave up', { jobId: job.jobId, videoId: job.videoId, fromChunk: job.fromChunk ?? 0, attempts: msg.attempts, error: result.error });
 		try {
 			await reportCaptionAudio(env, job.jobId, { ok: false, error: result.error ?? 'extraction failed', retryable: !result.fatal });
 		} catch (error) {
