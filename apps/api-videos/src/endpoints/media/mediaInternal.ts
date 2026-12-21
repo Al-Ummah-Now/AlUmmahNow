@@ -43,7 +43,7 @@ import R2Repository from '../../lib/r2Repo';
 import { pushMediaLive, type MediaVideo } from '../../lib/media/r2-delivery';
 import { readQoeLive } from '../../lib/media/qoe-live';
 import { readHealth, runHealthCheck } from '../../lib/media/health';
-import { listPlaybackFailures, listPlaybackFailureVideos, PLAYBACK_FAILURE_WHO, type PlaybackFailureWho } from '../../lib/media/playback-failures';
+import { listPlaybackFailures, listPlaybackFailureVideos, PLAYBACK_FAILURE_VIDEOS_MAX, PLAYBACK_FAILURE_WHO, type PlaybackFailureWho } from '../../lib/media/playback-failures';
 import { MediaSettingsError, readMediaSettings, saveMediaSettings } from '../../lib/media/settings';
 import { setVideoOverride } from '../../lib/media/video-override';
 import { createBackfillInternalRouter } from './backfillInternal';
@@ -349,7 +349,14 @@ export function createMediaInternalRouter() {
 	app.get('/playback/failures', async (c) => {
 		const who = (c.req.query('who') ?? 'all') as PlaybackFailureWho;
 		if (!PLAYBACK_FAILURE_WHO.includes(who)) return apiError(c, 400, 'invalid_request', { error: 'who must be all, viewer or bot-only' });
-		return c.json({ success: true, result: await listPlaybackFailureVideos(c.env as never, who) });
+		const page = z
+			.object({
+				limit: IntegerQuery.pipe(z.number().int().min(1).max(PLAYBACK_FAILURE_VIDEOS_MAX)).optional(),
+				offset: IntegerQuery.pipe(z.number().int().min(0).max(1_000_000)).optional(),
+			})
+			.safeParse({ limit: c.req.query('limit'), offset: c.req.query('offset') });
+		if (!page.success) return apiError(c, 400, 'invalid_request', { error: `limit must be 1-${PLAYBACK_FAILURE_VIDEOS_MAX} and offset 0 or more` });
+		return c.json({ success: true, result: await listPlaybackFailureVideos(c.env as never, who, Date.now(), page.data.limit, page.data.offset) });
 	});
 
 	// Playback failures of one video with who saw them, newest first (lib/media/playback-failures.ts)

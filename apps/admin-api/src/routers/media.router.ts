@@ -23,7 +23,7 @@
  *   PUT  /videos/:id/override { override | null }  pin one video's playback providers (audited, key
  *                           media:video:<id>); 400 { problems } when it would leave the video unplayable
  *
- *   GET  /playback-failures?who=all|viewer|bot-only  videos with playback failures in the last 30 days, real
+ *   GET  /playback-failures?who=all|viewer|bot-only&limit=&offset=  videos with playback failures in the last 30 days, real
  *                           viewers first; bot-only videos are listed here and raise no Errors item
  *   GET  /playback-failures/:videoId  the video's playback failures (last 30 days, newest 20) with who
  *                           saw them (viewer / bot) and what the CDN answered: request and response
@@ -142,7 +142,7 @@ app.get('/playback-failures', async (c) => {
   const who = c.req.query('who') ?? 'all';
   if (!['all', 'viewer', 'bot-only'].includes(who)) return apiError(c, 400, 'bad_request');
   type Row = { videoId: string; split?: { viewer?: { total?: number } } };
-  const result = await callVideosInternal<{ items?: Row[]; counts?: { videos: number; viewerAny: number; botOnly: number } }>(c.env, '/internal/media/playback/failures', { query: { who } });
+  const result = await callVideosInternal<{ items?: Row[]; counts?: { videos: number; viewerAny: number; botOnly: number } }>(c.env, '/internal/media/playback/failures', { query: { who, limit: c.req.query('limit'), offset: c.req.query('offset') } });
   // A video under a takedown is listed for super admins only (as on every media list), and is left
   // out of the counts too
   const all = result.items ?? [];

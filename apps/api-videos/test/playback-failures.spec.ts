@@ -148,6 +148,11 @@ describe('handlePlaybackFailureMessage', () => {
 		assert.deepEqual(all.counts, { videos: 2, viewerAny: 1, botOnly: 1 });
 		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'bot-only', NOW + 5000)).items.map((i) => i.videoId), [BOT_ONLY]);
 		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'viewer', NOW + 5000)).items.map((i) => i.videoId), [VIDEO]);
+		// A page at a time, in the same order; the counts stay those of every video
+		const second = await listPlaybackFailureVideos(ctx.env, 'all', NOW + 5000, 1, 1);
+		assert.deepEqual(second.items.map((i) => i.videoId), [BOT_ONLY]);
+		assert.deepEqual(second.counts, { videos: 2, viewerAny: 1, botOnly: 1 });
+		assert.deepEqual((await listPlaybackFailureVideos(ctx.env, 'all', NOW + 5000, 1, 2)).items, []);
 		// 30 days on, nothing is listed
 		assert.equal((await listPlaybackFailureVideos(ctx.env, 'all', NOW + PLAYBACK_FAILURES_RETENTION_MS + 86_400_000)).items.length, 0);
 	});

@@ -98,6 +98,9 @@ describe('/api/media', () => {
     assert.equal(calls[0].path, '/internal/media/playback/failures?who=bot-only');
     assert.equal((await req('/api/media/playback-failures?who=everyone')).status, 400);
     assert.equal(calls.length, 1);
+    // A page at a time: the size and the start go through to api-videos, which checks them
+    await req('/api/media/playback-failures?who=viewer&limit=25&offset=50');
+    assert.equal(calls[1].path, '/internal/media/playback/failures?who=viewer&limit=25&offset=50');
   });
 
   it('playback failures: a video under a takedown is listed, counted and opened for super admins only', async () => {

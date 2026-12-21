@@ -6803,9 +6803,6 @@ const en = {
     nowGone: 'Deleted',
   },
   playbackFailures: {
-    copy: 'Copy',
-    copied: 'Copied',
-    copyLabel: 'Copy {name}',
     listTitle: 'Videos players could not play',
     listIntro: 'Every video a player gave up on in the last {days} days, videos real viewers hit first. Only those raise an Errors item; videos only bots and crawlers hit are listed here and stay quiet.',
     who: { all: 'All videos', viewer: 'Real viewers', 'bot-only': 'Bots only' },

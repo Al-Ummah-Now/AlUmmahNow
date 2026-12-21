@@ -39,7 +39,11 @@ describe('playback failures', () => {
     const html = renderStatic(React.createElement(PlaybackFailuresPanel, { videoId: VID, view: { split, items: [rec({ client: 'viewer', surface: 'web' })] }, t, locale: 'en' }));
     assert.match(html, /Real viewers: 2 \(403 ×2\) · Bots: 14 \(403 ×12, no status ×2\)/);
     assert.match(html, /data-client="viewer"/);
-    assert.match(html, /GET https:\/\/vz-x\.b-cdn\.net\/\[signed, expires/);
+    assert.match(html, /GET<\/bdi>/);
+    assert.match(html, /https:\/\/vz-x\.b-cdn\.net\/\[signed, expires/);
+    // The shared cells: a copy button on the addresses only (owner 2026-12-20), never on the user agent or a header
+    const copies = [...html.matchAll(/data-copy-value="([^"]*)"/g)].map((m) => m[1]);
+    assert.deepEqual(copies, [rec({}).request.url, 'https://videos.alummahnow.net']);
     assert.match(html, /403 Forbidden/);
     assert.match(html, /server: BunnyCDN-DE1/);
     assert.match(html, /120 ms/);
