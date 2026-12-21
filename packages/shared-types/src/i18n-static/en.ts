@@ -1933,7 +1933,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     validationFailed: 'Couldn’t check the caption file',
     completeAllFields: 'Please complete all fields',
     dragDropOrClick: 'Drag and drop or click to browse',
-    supportedFormats: 'Supported: SRT, VTT, SBV (Max 1 MiB)',
+    supportedFormats: 'Supported: SRT, VTT, SBV (Max 16 MiB)',
     uploadFileArea: 'Upload a caption file',
     confirmDelete: 'Delete these captions?',
     confirmDeleteDescription: 'This deletes the captions for this language. You can’t undo it.',

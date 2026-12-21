@@ -191,10 +191,14 @@ export const SUPPORTED_SUBTITLE_LANGUAGES: SubtitleLanguage[] = [
 ];
 
 /**
- * Maximum subtitle file size (1MB)
+ * The largest caption file: 16 MiB of UTF-8 text, over 100 hours of dense Arabic captions, so a
+ * video of any real length fits (owner 2026-12-20; it was 1 MiB, about 7 hours). It keeps one
+ * request's parsing inside a Worker's memory. The cue cap follows from it (a cue takes at least
+ * 16 bytes), so the length of the video never decides it.
  */
-export const MAX_SUBTITLE_CUES = 25_000;
-export const MAX_SUBTITLE_FILE_SIZE = 1024 * 1024;
+export const MAX_SUBTITLE_FILE_SIZE_MB = 16;
+export const MAX_SUBTITLE_FILE_SIZE = MAX_SUBTITLE_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_SUBTITLE_CUES = MAX_SUBTITLE_FILE_SIZE / 16;
 
 /**
  * Supported subtitle file formats
