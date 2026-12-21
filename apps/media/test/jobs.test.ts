@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranscodeJobMessage } from '@al-ummah/shared-types';
-import { ATTEMPT_LIMIT_MS, containerSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, describeContainerStop, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict, resumeNote } from '../src/jobs';
+import { ATTEMPT_LIMIT_MAX_MS, ATTEMPT_LIMIT_MS, attemptLimitMs, containerSeconds, probedSourceSeconds, hasWatchdogDue, INFRA_RETRY_LIMIT, isInfraFailure, describeContainerStop, keyAllowed, SELFTEST_MAX_DAY_RUNS, SELFTEST_MAX_RUNS, SELFTEST_MIN_GAP_MS, selfTestDue, selfTestRuns, START_MAX_DELIVERIES, startFailureReason, startRetry, LAUNCH_LIMIT_MS, launchLost, MAX_ATTEMPTS, newJob, onFailure, onMessage, onProgressEvent, PROGRESS_REPORT_MS, SILENCE_LIMIT_MS, stagedKey, watchdogVerdict, resumeNote } from '../src/jobs';
 
 const msg = (over: Partial<TranscodeJobMessage> = {}): TranscodeJobMessage => ({
 	kind: 'transcode',
@@ -71,6 +71,39 @@ describe('watchdog', () => {
 		assert.equal(watchdogVerdict(job, null, SILENCE_LIMIT_MS + 1).kind, 'failed');
 		assert.equal(watchdogVerdict({ ...job, lastSeenAt: ATTEMPT_LIMIT_MS }, { status: 'transcoding', jobId: 'job-1' }, ATTEMPT_LIMIT_MS + 1).kind, 'failed');
 		assert.equal(watchdogVerdict(job, { status: 'transcoding', jobId: 'job-1' }, 60_000).kind, 'ok');
+	});
+	it('scales the attempt limit with the probed source length, between the 4 h floor and the 24 h ceiling', () => {
+		const H = 60 * 60 * 1000;
+		// Not probed yet, or no usable length: the floor
+		for (const s of [undefined, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(attemptLimitMs(s), ATTEMPT_LIMIT_MS);
+		assert.equal(ATTEMPT_LIMIT_MS, 4 * H);
+		assert.equal(ATTEMPT_LIMIT_MAX_MS, 24 * H);
+		// A short video keeps the floor
+		assert.equal(attemptLimitMs(20 * 60), ATTEMPT_LIMIT_MS);
+		// A 3.5 h 4K lecture gets 1 h + 4 x 3.5 h = 15 h
+		assert.equal(attemptLimitMs(3.5 * 3600), 15 * H);
+		// Longer still: grows with the length, never past the ceiling
+		assert.ok(attemptLimitMs(5 * 3600) > attemptLimitMs(4 * 3600));
+		assert.equal(attemptLimitMs(10 * 3600), ATTEMPT_LIMIT_MAX_MS);
+		assert.equal(attemptLimitMs(100 * 3600), ATTEMPT_LIMIT_MAX_MS);
+	});
+	it('lets a long probed source run past 4 h, still stops it at its own limit, and still fails a silent one', () => {
+		const H = 60 * 60 * 1000;
+		const long = { ...job, sourceSeconds: 3.5 * 3600, launchedAt: 60_000 };
+		const busy = { status: 'transcoding', jobId: 'job-1' };
+		// 6 h in, reporting progress: fine (the old fixed 4 h stopped it here)
+		assert.equal(watchdogVerdict({ ...long, lastSeenAt: 6 * H - 60_000 }, busy, 6 * H).kind, 'ok');
+		assert.deepEqual(watchdogVerdict({ ...job, lastSeenAt: 6 * H - 60_000 }, busy, 6 * H), { kind: 'failed', error: 'attempt_timeout', fatal: false });
+		// Past its own limit (15 h): stopped
+		assert.deepEqual(watchdogVerdict({ ...long, lastSeenAt: 15 * H }, busy, 15 * H + 1), { kind: 'failed', error: 'attempt_timeout', fatal: false });
+		// Stuck (no word for the silence limit) well inside its limit: the silence guard still fails it
+		assert.deepEqual(watchdogVerdict({ ...long, lastSeenAt: 5 * H }, null, 5 * H + SILENCE_LIMIT_MS + 1), { kind: 'failed', error: 'container_silent', fatal: false });
+	});
+	it('reads the probed length from the container\'s started event, ignoring anything unusable', () => {
+		assert.equal(probedSourceSeconds({ durationSeconds: 12_600.5, width: 3840 }), 12_600.5);
+		for (const source of [undefined, null, {}, { durationSeconds: 0 }, { durationSeconds: -1 }, { durationSeconds: '12600' }, { durationSeconds: Number.NaN }]) {
+			assert.equal(probedSourceSeconds(source), undefined);
+		}
 	});
 	it('retries a launch that no container took (restart mid-start) after the launch limit, not the silence limit', () => {
 		const late = LAUNCH_LIMIT_MS + 1;

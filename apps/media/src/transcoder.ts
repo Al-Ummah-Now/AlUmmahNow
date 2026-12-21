@@ -18,7 +18,7 @@ import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-
 import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, probedSourceSeconds, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
@@ -32,7 +32,7 @@ import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio
 const chosenSource = new Map<string, string>();
 
 type ContainerEvent =
-	| { type: 'started'; jobId: string }
+	| { type: 'started'; jobId: string; source?: { durationSeconds?: unknown } }
 	| { type: 'progress'; jobId: string; progress: number; rungs?: R2RungProgress[] }
 	| { type: 'ready'; jobId: string; result: TranscodeResult }
 	| { type: 'failed'; jobId: string; error: string; fatal?: boolean; failure?: Partial<TranscodeFailure>; rungs?: R2RungProgress[]; sourceFacts?: unknown };
@@ -376,6 +376,9 @@ export class Transcoder extends Container<Env> {
 			return;
 		}
 		if (ev.type === 'started') {
+			// The probed length sets how long this attempt (and later ones, same source) may run
+			const seconds = probedSourceSeconds(ev.source);
+			if (seconds !== undefined) job.sourceSeconds = seconds;
 			// FFmpeg is running (after the source probe): the last startup time, sent once
 			if (job.startup && job.startup.ffmpegMs === undefined) {
 				job.startup = { ...job.startup, ffmpegMs: Math.max(0, now - job.attemptStartedAt) };

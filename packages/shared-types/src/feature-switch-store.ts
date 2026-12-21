@@ -7,6 +7,9 @@
  * the registry default. Its effective value also needs every required switch on and no
  * FEATURES_FORCE_OFF override (local stack and E2E: `all` or a comma list of keys). Rows are
  * memoised per isolate for 30 s: every server refuses within 30 s of a change.
+ *
+ * "Use default" keeps the row and marks it (`default_version` = `version`, migration 0178): the switch
+ * then follows the registry default until the next write.
  */
 import {
   FEATURE_KEYS,
@@ -24,6 +27,8 @@ export interface SwitchRow {
   version: number;
   updatedBy: string;
   updatedAt: string;
+  /** An admin chose "Use default": `enabled` is the registry default */
+  usesDefault: boolean;
 }
 
 export interface SwitchesEnv {
@@ -54,16 +59,30 @@ export function forgetFeatureSwitches(): void {
 }
 
 const isMissingTable = (error: unknown) => /no such table/i.test(error instanceof Error ? error.message : String(error));
+const isMissingDefaultColumn = (error: unknown) => /no such column: default_version/i.test(error instanceof Error ? error.message : String(error));
+
+interface StoredSwitch {
+  key: string;
+  enabled: number;
+  version: number;
+  updated_by: string;
+  updated_at: string;
+  default_version?: number | null;
+}
 
 async function loadRows(db: Db): Promise<Map<FeatureKey, SwitchRow>> {
   const out = new Map<FeatureKey, SwitchRow>();
+  const select = async (columns: string) => db.prepare(`SELECT key, enabled, version, updated_by, updated_at${columns} FROM feature_switches`).all<StoredSwitch>();
   try {
-    const { results } = await db
-      .prepare('SELECT key, enabled, version, updated_by, updated_at FROM feature_switches')
-      .all<{ key: string; enabled: number; version: number; updated_by: string; updated_at: string }>();
+    const { results } = await select(', default_version').catch((error: unknown) => {
+      // Before migration 0178 reaches an environment: nobody chose "Use default" yet
+      if (isMissingDefaultColumn(error)) return select('');
+      throw error;
+    });
     for (const r of results ?? []) {
       if (!isFeatureKey(r.key)) continue;
-      out.set(r.key, { key: r.key, enabled: r.enabled === 1, version: r.version, updatedBy: r.updated_by, updatedAt: r.updated_at });
+      const usesDefault = r.default_version === r.version;
+      out.set(r.key, { key: r.key, enabled: usesDefault ? DEFAULT_FEATURE_SWITCHES[r.key] : r.enabled === 1, version: r.version, updatedBy: r.updated_by, updatedAt: r.updated_at, usesDefault });
     }
   } catch (error) {
     // Before the migration reaches an environment: no rows, the old settings rule
@@ -138,6 +157,8 @@ export interface SwitchWrite {
   expectedVersion: unknown;
   actorId: string;
   undo?: boolean;
+  /** "Use default": `enabled` must be the registry default, and the switch follows it from then on */
+  useDefault?: boolean;
   /** Written by an old settings page's toggle (recorded as source legacy_page) */
   legacyPage?: boolean;
   /** The value in force before the first write (old setting or default), recorded as the previous */
@@ -156,6 +177,7 @@ export async function writeFeatureSwitch(env: SwitchesEnv, w: SwitchWrite): Prom
   if (!isFeatureKey(w.key) || typeof w.enabled !== 'boolean' || !Number.isInteger(w.expectedVersion) || (w.expectedVersion as number) < 0) {
     throw new SwitchWriteError(400, 'invalid_request');
   }
+  if (w.useDefault && w.enabled !== DEFAULT_FEATURE_SWITCHES[w.key]) throw new SwitchWriteError(400, 'invalid_request');
   const key = w.key;
   const enabled = w.enabled;
   const expected = w.expectedVersion as number;
@@ -177,7 +199,10 @@ export async function writeFeatureSwitch(env: SwitchesEnv, w: SwitchWrite): Prom
         'SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM feature_switches WHERE key = ? AND version = ? AND updated_at = ? AND updated_by = ?)',
     )
     .bind(changeId, key, nextVersion, row ? (previous ? 1 : 0) : null, enabled ? 1 : 0, w.actorId, w.undo ? 'undo' : w.legacyPage ? 'legacy_page' : 'features_page', now, key, nextVersion, now, w.actorId);
-  await db.batch([upsert, change]);
+  const mark = w.useDefault
+    ? [db.prepare('UPDATE feature_switches SET default_version = version WHERE key = ? AND version = ? AND updated_at = ? AND updated_by = ?').bind(key, nextVersion, now, w.actorId)]
+    : [];
+  await db.batch([upsert, change, ...mark]);
 
   const written = await db.prepare('SELECT 1 AS ok FROM feature_switch_changes WHERE id = ?').bind(changeId).first<{ ok: number }>();
   if (!written) {

@@ -24,6 +24,8 @@ export interface FeatureSetPayload {
   expectedVersion: number;
   /** The value in force before the first write (old setting or default) */
   currentStored: boolean;
+  /** "Use default": `enabled` is the registry default */
+  useDefault?: boolean;
 }
 
 async function switchVersion(db: D1Database, key: string): Promise<number> {
@@ -45,7 +47,7 @@ export function featureSetExecutor(checks: Partial<Record<FeatureKey, FeaturePre
       if (!isFeatureKey(i.key) || typeof i.enabled !== 'boolean' || !Number.isInteger(i.expectedVersion) || (i.expectedVersion as number) < 0 || typeof i.currentStored !== 'boolean') {
         throw new WorkflowError(400, 'invalid_request');
       }
-      return { key: i.key, enabled: i.enabled, expectedVersion: i.expectedVersion as number, currentStored: i.currentStored };
+      return { key: i.key, enabled: i.enabled, expectedVersion: i.expectedVersion as number, currentStored: i.currentStored, ...(i.useDefault === true ? { useDefault: true } : {}) };
     },
     async describe(ctx, p) {
       const def = FEATURE_REGISTRY.find((d) => d.key === p.key)!;
@@ -64,7 +66,7 @@ export function featureSetExecutor(checks: Partial<Record<FeatureKey, FeaturePre
         if (check.ok === false) throw new Error(`feature_precondition: ${check.reason.en}`);
       }
       try {
-        const out = await writeFeatureSwitch(env as never, { key: p.key, enabled: p.enabled, expectedVersion: p.expectedVersion, actorId: request.proposedBy, currentStored: p.currentStored, id: request.id });
+        const out = await writeFeatureSwitch(env as never, { key: p.key, enabled: p.enabled, expectedVersion: p.expectedVersion, actorId: request.proposedBy, currentStored: p.currentStored, useDefault: p.useDefault, id: request.id });
         return { enabled: out.enabled, version: out.version };
       } catch (error) {
         // Applied before a crash: the change row carries this request's id

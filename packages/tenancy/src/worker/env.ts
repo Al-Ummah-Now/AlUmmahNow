@@ -20,6 +20,9 @@ const TENANT = Symbol.for('aun.tenant');
 /** Reads the plain binding, for platformStore alone. */
 const PLATFORM = Symbol('aun.platform');
 
+/** The plain env the view was made from, for otherTenantEnv alone. */
+const PLAIN = Symbol('aun.plain');
+
 type Env = Record<string | symbol, unknown>;
 type Fn = (...args: never[]) => unknown;
 type Overrides = Record<string, Fn>;
@@ -142,7 +145,7 @@ function kindOf(name: string, binding: unknown): BindingKind | undefined {
 const SUFFIXED = /^(.+?)__([A-Z][A-Z0-9_]*)$/;
 
 function makeView(raw: Env, tenant: Tenant): Env {
-  const view: Env = { [TENANT]: tenant.id, [PLATFORM]: (name: string) => raw[name] };
+  const view: Env = { [TENANT]: tenant.id, [PLATFORM]: (name: string) => raw[name], [PLAIN]: raw };
   const bases = new Set<string>();
   for (const name of Object.keys(raw)) {
     const suffixed = SUFFIXED.exec(name);
@@ -188,6 +191,15 @@ export function platformStore<E, K extends keyof E & string>(env: E, name: K): E
   if (!Object.hasOwn(PLATFORM_PARTS, name)) throw new Error(`${name} holds nothing platform-wide (PLATFORM_PARTS)`);
   const read = (env as Env | null | undefined)?.[PLATFORM] as ((name: string) => E[K]) | undefined;
   return read ? read(name) : env[name];
+}
+
+/**
+ * Another tenant's env, from any tenant's: for the platform's own pages that cover every brand (the Brands list
+ * of a platform admin). scripts/ci/check-tenancy.ts names the files that may ask, and the caller checks the role.
+ */
+export function otherTenantEnv<E>(env: E, tenantId: TenantId): E {
+  const plain = ((env as Env | null | undefined)?.[PLAIN] as E | undefined) ?? env;
+  return tenantEnv(plain, tenantId);
 }
 
 const views = new WeakMap<object, Map<TenantId, object>>();

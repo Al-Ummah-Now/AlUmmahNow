@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { registerTestTenant } from '../src/index.ts';
-import { currentTenantId, installTenantProcessEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
+import { currentTenantId, installTenantProcessEnv, otherTenantEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf, tenantObjectEnv, tenantOfKey, withTenancy } from '../src/worker/index.ts';
 import { testTenant } from './fixture.ts';
 
 const T = 'testbrand';
@@ -166,6 +166,15 @@ describe('platform-wide values in a tenant\'s store', () => {
     assert.equal(platformStore({ ...tenantEnv(env, T) }, 'REPORTS_DB'), env.REPORTS_DB);
     assert.equal(platformStore(env, 'REPORTS_DB'), env.REPORTS_DB);
     assert.throws(() => platformStore(tenantEnv(env, T), 'SEARCH_DB'), /holds nothing platform-wide/);
+  });
+
+  it('otherTenantEnv opens another brand from any brand\'s env, a copy included', () => {
+    const env = { ...plainEnv(), REPORTS_DB__TESTBRAND: {}, SOMETHING_NEW__TESTBRAND: '' };
+    const mine = tenantEnv(env, T);
+    assert.equal(otherTenantEnv(mine, 'default'), env);
+    assert.equal(otherTenantEnv({ ...mine }, 'default').SEARCH_DB, env.SEARCH_DB);
+    assert.equal(otherTenantEnv(env, T).SEARCH_DB, env.SEARCH_DB__TESTBRAND);
+    assert.equal(otherTenantEnv(mine, T), mine);
   });
 });
 

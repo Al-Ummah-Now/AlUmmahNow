@@ -215,10 +215,15 @@ from R2 on every request, at Class B cost and with no edge cache.
 - **Dead letters** (`al-ummah-now-transcode-dlq-*`): only when api-videos could not be told that a
   job never started. The processor stores each one with the other dead letters, shows it on
   Operations → Jobs and opens an Errors page item (for a video, with Transcode again). The api-videos sweep re-queues videos stuck in `queued` for over an hour (or
-  `transcoding` for six) and raises an Errors page item ("R2 transcode was stuck … re-queued
+  `transcoding` for six without word: no progress event in that time) and raises an Errors page item ("R2 transcode was stuck … re-queued
   automatically"). It counts its re-queues (`r2.sweeps`): stuck again after `MAX_SWEEP_REQUEUES` (2), the
   job is failed with reason `stalled` instead, like a job that gave up (the video fails too when R2 is its
   only copy; Errors page item with Transcode again). A dead job never shows "Queued" forever.
+- **Long sources:** one transcode attempt may run for 1 h plus 4 times the probed source length, at
+  least 4 h and at most 24 h (`attemptLimitMs`, `apps/media/src/jobs.ts`), so a 3.5 h 4K lecture gets
+  15 h. Before the probe the 4 h floor applies. A stuck attempt is still stopped after 20 minutes without
+  word from its container (`container_silent`), whatever its limit. Progress also touches the job's
+  `media_jobs` row about once an hour, so the sweep above never takes a long attempt that reports for stuck.
 - **Lost jobs:** an upload only R2 holds whose transcode was never queued (2026-12-01: the queue write hit
   an R2 error, and the video sat in Processing with no job). The processing sweep (`recoverLostTranscode`)
   queues it 15 min after the upload; still impossible after 2 hours, the video fails (`stalled`, "No
