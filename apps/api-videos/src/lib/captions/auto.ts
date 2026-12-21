@@ -55,7 +55,8 @@ export async function autoTranscribe(env: CaptionJobsEnv & { subtitles?: unknown
 		const t = settings.transcription;
 		if (!t.autoTranscribe) return 'off';
 		const seconds = Number(video.duration) || 0;
-		if (!seconds || seconds > t.maxVideoMinutes * 60) {
+		// No known length yet: wait for one. Longer than the admin's own limit, when they set one (none by default)
+		if (!seconds || (t.maxVideoMinutes !== null && seconds > t.maxVideoMinutes * 60)) {
 			logger.info('[AutoCaptions] Not transcribed automatically: length', { videoId: video.id, seconds, maxMinutes: t.maxVideoMinutes });
 			return 'skipped';
 		}
