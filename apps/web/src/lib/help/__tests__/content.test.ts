@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { HELP_AR, HELP_CLIP_IDS, HELP_EN, HELP_PICTURE_IDS, HELP_TOPIC_IDS, NO_FEATURES, type HelpBlock, type HelpTranslations } from '@al-ummah/shared-types';
 import { helpClipSrc, helpPictureSrc, helpSearchEntries, parseInline, plainText, visibleHelpTopics } from '../content';
 import { helpTopicExists } from '../features-server';
+import { pageCopy } from '@/lib/brand';
 
 const APP = join(__dirname, '../../../app/[locale]');
 const PUBLIC = join(__dirname, '../../../../public');
@@ -119,7 +120,7 @@ describe('a topic with a feature (the parents’ guide)', () => {
   });
 
   it('names our domains and the rating, uses Arabic digits, and never says the app is for children', () => {
-    const [en, ar] = [JSON.stringify(HELP_EN.topics.parents), JSON.stringify(HELP_AR.topics.parents)];
+    const [en, ar] = [JSON.stringify(pageCopy(HELP_EN, 'en').topics.parents), JSON.stringify(pageCopy(HELP_AR, 'ar').topics.parents)];
     for (const text of [en, ar]) for (const domain of ['alummahnow.net', 'alummahnow.link']) expect(text).toContain(domain);
     expect(en).toContain('13 and over');
     expect(ar).toContain('١٣ عامًا فأكثر');

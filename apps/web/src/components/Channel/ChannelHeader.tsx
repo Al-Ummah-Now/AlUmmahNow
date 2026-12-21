@@ -14,7 +14,7 @@ import React from 'react';
 import Image from 'next/image';
 import { ExternalLink, ImagePlus } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
-import { viewerBlocksTranslations, type Channel, type ChannelRole } from '@al-ummah/shared-types';
+import { type Channel, type ChannelRole } from '@al-ummah/shared-types';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useChannelSubscription } from '@/hooks/useChannelSubscription';
 import { cn } from '@/lib/utils';
@@ -39,6 +39,7 @@ import { clip } from '@/lib/format/clip';
 import { InlineEditField } from '@/components/inlineEdit/InlineEditField';
 import { EditableImage } from '@/components/inlineEdit/EditableImage';
 import { normalizeImageUrl } from '@/components/media/ProfileImages';
+import { viewerBlocksTranslations } from '@/lib/brand';
 
 /**
  * Secondary text on the header's hero gradient (the handle, the description): the theme's colour for

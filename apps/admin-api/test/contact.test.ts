@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { brandOf } from '@al-ummah/tenancy';
 import {
   CONTACT_LIMITS,
   CONTACT_RATE_LIMITS,
@@ -34,7 +35,7 @@ const valid = { name: 'Amina', email: 'Amina@Example.org', topic: 'general', mes
 
 describe('validateContactInput', () => {
   it('drops direction controls from the name and the address', () => {
-    const r = validateContactInput({ ...valid, name: 'Amina\u2069\u202e Y\u2067', email: 'a\u202eb@example.com' }) as { ok: true; value: { name: string; email: string } };
+    const r = validateContactInput({ ...valid, name: 'Amina\u2069\u202e Y\u2067', email: 'a\u202eb@example.com' }, brandOf()) as { ok: true; value: { name: string; email: string } };
     assert.ok(r.ok);
     assert.equal(r.value.name, 'Amina Y');
     assert.equal(r.value.email, 'ab@example.com');
@@ -42,22 +43,22 @@ describe('validateContactInput', () => {
 
   it('refuses an address with unseen characters, and keeps the marks and joiners a name may have', () => {
     for (const ch of ['\u061c', '\u200b', '\u200e', '\u200f', '\u2060', '\ufeff', '\u0085']) {
-      const r = validateContactInput({ ...valid, email: `a${ch}b@example.com` });
+      const r = validateContactInput({ ...valid, email: `a${ch}b@example.com` }, brandOf());
       assert.equal(r.ok, false, escape(ch));
       assert.deepEqual((r as { errors: unknown }).errors, { email: 'invalid' });
     }
     // ZWNJ, ZWJ (an emoji), the marks
     for (const name of ['می\u200cرا', 'Amina 👩\u200d🏫', 'Amina\u200e (عائشة)\u200f', 'x\u061cy']) {
-      const named = validateContactInput({ ...valid, name }) as { ok: true; value: { name: string } };
+      const named = validateContactInput({ ...valid, name }, brandOf()) as { ok: true; value: { name: string } };
       assert.equal(named.value.name, name);
     }
     for (const email of ['user+tag@example.com', 'user@münchen.example', 'مريم@مثال.example']) {
-      assert.equal((validateContactInput({ ...valid, email }) as { ok: true; value: { email: string } }).value.email, email);
+      assert.equal((validateContactInput({ ...valid, email }, brandOf()) as { ok: true; value: { email: string } }).value.email, email);
     }
   });
 
   it('accepts a good message and normalises it', () => {
-    const r = validateContactInput({ ...valid, name: '  Amina \n Y ', message: 'line one\r\nline two is here' });
+    const r = validateContactInput({ ...valid, name: '  Amina \n Y ', message: 'line one\r\nline two is here' }, brandOf());
     assert.equal(r.ok, true);
     if (!r.ok) return;
     assert.equal(r.value.name, 'Amina Y');
@@ -68,23 +69,23 @@ describe('validateContactInput', () => {
   });
 
   it('reports every bad field', () => {
-    const r = validateContactInput({ name: '', email: 'not-an-email', topic: 'sales', message: 'short' });
+    const r = validateContactInput({ name: '', email: 'not-an-email', topic: 'sales', message: 'short' }, brandOf());
     assert.deepEqual(r, { ok: false, errors: { name: 'required', email: 'invalid', topic: 'invalid', message: 'tooShort' } });
   });
 
   it('enforces the length limits', () => {
-    const r = validateContactInput({ ...valid, name: 'n'.repeat(CONTACT_LIMITS.nameMax + 1), message: 'm'.repeat(CONTACT_LIMITS.messageMax + 1) });
+    const r = validateContactInput({ ...valid, name: 'n'.repeat(CONTACT_LIMITS.nameMax + 1), message: 'm'.repeat(CONTACT_LIMITS.messageMax + 1) }, brandOf());
     assert.deepEqual(r, { ok: false, errors: { name: 'tooLong', message: 'tooLong' } });
-    assert.equal(validateContactInput({ ...valid, message: 'm'.repeat(CONTACT_LIMITS.messageMax) }).ok, true);
+    assert.equal(validateContactInput({ ...valid, message: 'm'.repeat(CONTACT_LIMITS.messageMax) }, brandOf()).ok, true);
   });
 
   it('uses the signed-in account email instead of the form email', () => {
-    const r = validateContactInput({ ...valid, email: 'someone-else@example.org' }, 'Me@Account.org');
+    const r = validateContactInput({ ...valid, email: 'someone-else@example.org' }, brandOf(), 'Me@Account.org');
     assert.equal(r.ok && r.value.email, 'me@account.org');
   });
 
   it('falls back to English for an unknown locale and drops foreign page URLs', () => {
-    const r = validateContactInput({ ...valid, locale: 'fr', pageUrl: 'https://evil.example/x' });
+    const r = validateContactInput({ ...valid, locale: 'fr', pageUrl: 'https://evil.example/x' }, brandOf());
     assert.equal(r.ok && r.value.locale, 'en');
     assert.equal(r.ok && r.value.pageUrl, null);
   });
@@ -92,12 +93,12 @@ describe('validateContactInput', () => {
 
 describe('cleanPageUrl', () => {
   it('keeps only http(s) URLs on our hosts', () => {
-    assert.equal(cleanPageUrl('https://videos.qa.alummahnow.net/en/video/1'), 'https://videos.qa.alummahnow.net/en/video/1');
-    assert.equal(cleanPageUrl('http://localhost:3001/en'), 'http://localhost:3001/en');
-    assert.equal(cleanPageUrl('javascript:alert(1)'), null);
-    assert.equal(cleanPageUrl('https://alummahnow.net.evil.example/'), null);
-    assert.equal(cleanPageUrl(`https://videos.alummahnow.net/${'a'.repeat(3000)}`), null);
-    assert.equal(cleanPageUrl(42), null);
+    assert.equal(cleanPageUrl('https://videos.qa.alummahnow.net/en/video/1', brandOf()), 'https://videos.qa.alummahnow.net/en/video/1');
+    assert.equal(cleanPageUrl('http://localhost:3001/en', brandOf()), 'http://localhost:3001/en');
+    assert.equal(cleanPageUrl('javascript:alert(1)', brandOf()), null);
+    assert.equal(cleanPageUrl('https://alummahnow.net.evil.example/', brandOf()), null);
+    assert.equal(cleanPageUrl(`https://videos.alummahnow.net/${'a'.repeat(3000)}`, brandOf()), null);
+    assert.equal(cleanPageUrl(42, brandOf()), null);
   });
 });
 
@@ -164,7 +165,7 @@ const message = {
 
 describe('contact emails', () => {
   it('quotes the original message under a reply, in the message language', () => {
-    const mail = renderReply(message, 'Try resetting your password.', { replyTo: 'support@alummahnow.net', environment: 'production' });
+    const mail = renderReply(message, 'Try resetting your password.', { brand: brandOf(), replyTo: 'support@alummahnow.net', environment: 'production' });
     assert.equal(mail.to, 'amina@example.org');
     assert.equal(mail.subject, 'رد: رسالتك إلى الأمة الآن');
     assert.equal(mail.replyTo, 'support@alummahnow.net');
@@ -172,16 +173,16 @@ describe('contact emails', () => {
     assert.ok(mail.text.includes(quoteText(message.message)));
     assert.match(mail.html, /<html lang="ar" dir="rtl"/);
     assert.ok(mail.html.includes('&lt;b&gt;now&lt;/b&gt;'), 'escapes HTML from the sender');
-    assert.equal(renderReply({ ...message, locale: 'en' }, 'Hi', {}).subject, 'Re: your message to Al Ummah Now');
+    assert.equal(renderReply({ ...message, locale: 'en' }, 'Hi', { brand: brandOf() }).subject, 'Re: your message to Al Ummah Now');
   });
 
   it('tags subjects outside production', () => {
-    assert.equal(renderAcknowledgement({ ...message, locale: 'en' }, { environment: 'qa' }).subject, '[qa] We received your message');
-    assert.equal(renderAcknowledgement(message, { environment: 'production' }).subject, 'وصلتنا رسالتك');
+    assert.equal(renderAcknowledgement({ ...message, locale: 'en' }, { brand: brandOf(), environment: 'qa' }).subject, '[qa] We received your message');
+    assert.equal(renderAcknowledgement(message, { brand: brandOf(), environment: 'production' }).subject, 'وصلتنا رسالتك');
   });
 
   it('notifies the inbox with a link to the admin message and Reply-To the sender', () => {
-    const mail = renderInboxNotification(message, { to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net/', environment: 'production' });
+    const mail = renderInboxNotification(message, { brand: brandOf(), to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net/', environment: 'production' });
     assert.equal(mail.replyTo, 'amina@example.org');
     assert.equal(mail.subject, '[Contact] Account & sign-in: Amina');
     assert.match(mail.text, /^Open in the admin inbox:\nhttps:\/\/admin\.alummahnow\.net\/contact\/m1$/m);
@@ -193,7 +194,7 @@ describe('contact emails', () => {
       calls.push(init);
       return new Response(JSON.stringify({ id: 're_1' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const mail = renderReply(message, 'Hi', {});
+    const mail = renderReply(message, 'Hi', { brand: brandOf() });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'qa', RESEND_API_KEY: 'k' }, { ...mail, to: 'a@e2e.alummahnow.net' }, { fetchImpl: ok }), { status: 'sunk' });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'production' }, mail, { fetchImpl: ok }), { status: 'failed', error: 'RESEND_API_KEY is not bound', retryable: false });
     assert.deepEqual(await sendContactEmail({ ENVIRONMENT: 'production', RESEND_API_KEY: { get: async () => 'k' } }, mail, { fetchImpl: ok, idempotencyKey: 'x' }), { status: 'sent', id: 're_1' });
@@ -216,7 +217,7 @@ describe('contact emails', () => {
       calls.push(init);
       return new Response(JSON.stringify({ id: 're_2' }), { status: 200 });
     }) as unknown as typeof fetch;
-    const mail = renderReply(message, 'Hi', {});
+    const mail = renderReply(message, 'Hi', { brand: brandOf() });
     const env = { ENVIRONMENT: 'qa', RESEND_API_KEY: 'k' };
     // The sink address first no longer sinks the real one after it
     assert.deepEqual(await sendContactEmail(env, { ...mail, to: 'a@e2e.alummahnow.net', alsoTo: ['ops@example.org', 'OPS@example.org', 'b@E2E.alummahnow.net'] }, { fetchImpl: ok }), { status: 'sent', id: 're_2' });

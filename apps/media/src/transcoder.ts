@@ -15,7 +15,7 @@ import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
 import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-types';
-import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
 import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, probedSourceSeconds, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
@@ -662,7 +662,7 @@ export class Transcoder extends Container<Env> {
 	 * api-videos, which queues the scan only while the stream's review is still `reviewId`.
 	 */
 	async extractLiveReview(msg: LiveReviewJobMessage): Promise<Mp4Outcome> {
-		const source = liveVodSource(msg.vodUrl);
+		const source = liveVodSource(msg.vodUrl, brandOfEnv(this.env));
 		if (!source) return { outcome: 'failed', error: 'bad recording url', fatal: true };
 		const reviewPrefix = liveReviewPrefix(msg.streamId, msg.rev);
 		let result: Mp4Outcome;

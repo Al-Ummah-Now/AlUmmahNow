@@ -27,6 +27,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfToken, DEFAULT_ACCOUNT_ID } from './cf-api.ts';
 import { parseJsonc } from './jsonc.ts';
+import { brandCopy, brandOf } from '../../packages/tenancy/src/index.ts';
 
 export type SeedEnv = 'qa' | 'stage' | 'local';
 export const LOCALES = ['en', 'ar'] as const;
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
 	// Contents are only needed to build what is missing (versions, checksums)
 	const read = async (key: string) => (missing.length && present.has(key) ? r2.get(key) : present.has(key) ? '' : null);
 	const stored: StoredFiles = { en: await read(KEYS.en), ar: await read(KEYS.ar), metadata: await read(KEYS.metadata) };
-	const writes = missing.length ? planTranslationSeed(stored, { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS }, new Date().toISOString()) : [];
+	const writes = missing.length ? planTranslationSeed(stored, { en: brandCopy(EN_TRANSLATIONS, brandOf(), 'en'), ar: brandCopy(AR_TRANSLATIONS, brandOf(), 'ar') }, new Date().toISOString()) : [];
 
 	// Re-check just before writing: a file an admin saved since the listing wins
 	const stillMissing = writes.length && !dryRun ? await r2.list('translations/') : new Set<string>();

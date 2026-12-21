@@ -48,6 +48,7 @@ import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, 
 import { CAPTION_BUDGET_RESUME_PATH, isCaptionBudgetResumeMessage, processCaptionBudgetResumeMessages, requestCaptionBudgetResume, type CaptionResumeEnv, type CaptionResumeQueueMessage } from './captions/budget-resume';
 import { purgeModelSlots } from './captions/model-pace';
 import { purgeCaptionJobSpendRows } from './captions/budget-order';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 interface QueueMessage<T> {
   /** Queue message id (Cloudflare Queues). */
@@ -496,7 +497,7 @@ export default withTenancy({
     }
   },
 
-  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx)),
+  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx), ownHostsOfEnv),
 });
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */

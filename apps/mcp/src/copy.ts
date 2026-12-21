@@ -39,8 +39,8 @@ export const SERVER_COPY = Object.freeze({
 		ar: 'لا يشمل وصول هذا التطبيق الصلاحية {scope}. وافق على الوصول الأوسع عند طلبه، ثم أعد المحاولة.',
 	},
 	connect_again: {
-		en: 'Your connection to Al Ummah Now has ended. Connect again to continue.',
-		ar: 'انتهى اتصالك بالأمة الآن. اتصل مرة أخرى للمتابعة.',
+		en: 'Your connection to {brand} has ended. Connect again to continue.',
+		ar: 'انتهى اتصالك {bBrand}. اتصل مرة أخرى للمتابعة.',
 	},
 	upload_bytes_hint: {
 		en: 'The upload is ready for its file. Send the file with the aun CLI (aun videos upload) or Studio; a link can be pulled with aun_pull_video_from_url instead.',

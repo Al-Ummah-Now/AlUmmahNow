@@ -1,0 +1,177 @@
+{
+  "The registry itself, its exports and its tests' check: this is where the brand's values live": {
+    "packages/tenancy/brands.json": 96,
+    "packages/tenancy/brands.schema.json": 2,
+    "packages/tenancy/src/brands-file.ts": 7,
+    "packages/tenancy/src/copy.ts": 2,
+    "packages/tenancy/src/registry.ts": 35,
+    "packages/tenancy/src/testing.ts": 1
+  },
+  "Child safety evidence is one shared store and its links are Al Ummah Now's today; a second brand's links must be added before it opens": {
+    "packages/shared-types/src/csam.ts": 10
+  },
+  "The one shared error store keeps links to our own admin; no visitor sees them": {
+    "packages/shared-types/src/error-reporting/scrub.ts": 2
+  },
+  "GitHub repositories and their files: one code base makes every brand's site and apps": {
+    "apps/admin-api/src/lib/release-notes-index.ts": 7,
+    "apps/admin-api/src/lib/release-notes-source.ts": 3,
+    "apps/admin-api/src/routers/release-notes.router.ts": 2,
+    "apps/admin-web/src/app/(protected)/release-notes/ReleaseNotes.tsx": 1,
+    "apps/admin-web/src/components/shell/AdminNotifications.tsx": 2,
+    "apps/admin-web/src/lib/release-notes/model.ts": 1,
+    "apps/api-videos/src/lib/app-updates/releases.ts": 7,
+    "apps/log-service/public/viewer.html": 2,
+    "apps/log-service/src/index.ts": 1,
+    "apps/websocket-server/src/index.ts": 1,
+    "packages/admin-help/src/check-wiki.ts": 1,
+    "packages/admin-help/src/cli.ts": 1,
+    "packages/admin-help/used-ids.json": 1,
+    "packages/api-client/src/generated/operations.ts": 4,
+    "packages/shared-types/src/admin-help.ts": 1,
+    "packages/shared-types/src/app-updates.ts": 4,
+    "packages/shared-types/src/billing.ts": 1
+  },
+  "The API's own documents, written once for Al Ummah Now's apps and said in the request's brand when served (rebrandDocument)": {
+    "apps/admin-api/openapi/notifications.json": 1,
+    "apps/admin-api/src/index.ts": 1,
+    "apps/admin-api/src/routers/admin-notifications.openapi.ts": 1,
+    "apps/api-videos/openapi/v1.json": 10,
+    "apps/api-videos/src/index.ts": 2,
+    "apps/api-videos/src/lib/api-contract.ts": 6
+  },
+  "Test accounts' email domain: run accounts are made and swept by it in every environment": {
+    "apps/admin-api/src/lib/contact.ts": 1,
+    "apps/api-videos/src/lib/media/public-play.ts": 1,
+    "apps/api-videos/src/lib/media/r2-delivery.ts": 2,
+    "apps/api-videos/src/lib/ranking/job.ts": 1
+  },
+  "The status page and its checks are the platform's, shared by every brand (wiki AUN-TENANTS 3.5)": {
+    "apps/admin-api/src/lib/status-notify.ts": 1,
+    "apps/status/src/checks.ts": 2
+  },
+  "Names the desktop apps already send in their telemetry": {
+    "apps/api-videos/src/endpoints/analytics/telemetryBatches.ts": 3
+  },
+  "Handles nobody may take on any brand, so no channel can pose as Al Ummah Now": {
+    "apps/api-videos/src/lib/channelHandles.ts": 1,
+    "packages/shared-types/src/channel-handles.ts": 1
+  },
+  "A request between our own Workers, which no visitor sees": {
+    "apps/processor/src/handlers/share-card.ts": 1
+  },
+  "The Cloudflare zone and test domains of the platform, not of a brand": {
+    "packages/shared-types/src/platform-credentials.ts": 1,
+    "packages/shared-types/src/site.ts": 2
+  },
+  "The admin app is one app for every brand, so its IDs are fixed": {
+    "packages/shared-types/src/mobile-apps.ts": 3
+  },
+  "One-time import of Al Ummah Now's old profiles": {
+    "packages/shared-types/src/legacy-profiles.ts": 1
+  },
+  "Sample content for tests and the local stack": {
+    "packages/shared-types/src/page-blocks.sample.ts": 13,
+    "packages/shared-types/src/post-schema.ts": 2
+  },
+  "The theme package format's ID and each theme's author and stock pictures; a brand's own theme replaces them": {
+    "apps/admin-web/public/theme-kit/builtins/fawanees/theme.json": 2,
+    "apps/admin-web/public/theme-kit/builtins/lantern/theme.json": 2,
+    "apps/admin-web/public/theme-kit/builtins/nahas/theme.json": 2,
+    "apps/admin-web/public/theme-kit/builtins/zujaj/theme.json": 2,
+    "packages/fanous-tokens/themes/lantern/theme.json": 4,
+    "packages/theme-packages/src/builtin-packages.generated.ts": 8,
+    "packages/theme-packages/src/schema.generated.ts": 3,
+    "packages/theme-packages/src/types.ts": 1,
+    "packages/theme-packages/themes/fawanees/theme.json": 2,
+    "packages/theme-packages/themes/lantern/theme.json": 2,
+    "packages/theme-packages/themes/nahas/theme.json": 2,
+    "packages/theme-packages/themes/zujaj/theme.json": 2
+  },
+  "Generated code's package and namespace names in the phone and TV apps": {
+    "packages/fanous-tokens/src/generators/kotlin.ts": 2,
+    "packages/fanous-tokens/src/generators/native.ts": 3,
+    "packages/fanous-tokens/src/generators/tizen.ts": 1
+  },
+  "Al Ummah Now's own command-line tool and its sign-in hosts": {
+    "packages/cli/src/config.ts": 2,
+    "packages/cli/src/copy.ts": 4,
+    "packages/cli/src/envs.ts": 9,
+    "packages/cli/src/store/index.ts": 1,
+    "packages/cli/src/store/linux.ts": 1
+  },
+  "Al Ummah Now's icon files are made from its logo by this build tool": {
+    "packages/app-icons/src/build.ts": 1,
+    "packages/app-icons/src/cli.ts": 1,
+    "packages/app-icons/src/crop.ts": 9,
+    "packages/app-icons/src/sheet.ts": 2
+  },
+  "Local scripts and page-speed runs against Al Ummah Now's QA site": {
+    "apps/web/lighthouserc.js": 1,
+    "apps/web/test-quality-selector.mjs": 2
+  },
+  "The web app's own copy and hosts: moved to the tenant in the next change (wiki AUN-TENANTS step 3)": {
+    "apps/web/next.config.ts": 4,
+    "apps/web/public/embed/widget.js": 3,
+    "apps/web/public/site.webmanifest": 1,
+    "apps/web/src/app/ar/live/page.tsx": 1,
+    "apps/web/src/app/en/live/page.tsx": 1,
+    "apps/web/src/app/layout.tsx": 8,
+    "apps/web/src/components/events/EventsCalendarPage.tsx": 1,
+    "apps/web/src/components/legal/CreatorTermsGate.tsx": 1,
+    "apps/web/src/components/listen/ListenAudioProvider.tsx": 1,
+    "apps/web/src/components/report/GuestReportPage.tsx": 1,
+    "apps/web/src/components/version-update/copy.ts": 2,
+    "apps/web/src/lib/about/fallback.ts": 4,
+    "apps/web/src/lib/apps/copy.ts": 13,
+    "apps/web/src/lib/credits/copy.ts": 2,
+    "apps/web/src/lib/embed/oembed.ts": 1,
+    "apps/web/src/lib/embed/share-image.ts": 3,
+    "apps/web/src/lib/embed/strings.ts": 10,
+    "apps/web/src/lib/embed/watch-metadata.ts": 1,
+    "apps/web/src/lib/embed/x-stream.ts": 2,
+    "apps/web/src/lib/listen/audio-engine.ts": 1,
+    "apps/web/src/lib/navigation/destinations.ts": 2,
+    "apps/web/src/lib/push/service-worker.ts": 1,
+    "apps/web/src/lib/report/guest-report.ts": 11,
+    "apps/web/src/lib/scholars/sites.ts": 1,
+    "apps/web/src/lib/security/csp.ts": 6,
+    "apps/web/src/lib/seo/post.ts": 2,
+    "apps/web/src/lib/seo/robots.ts": 1,
+    "apps/web/src/lib/seo/site-share-image.ts": 1,
+    "apps/web/src/lib/seo/structured-data.ts": 13,
+    "apps/web/src/lib/ssr/stable-images.ts": 1,
+    "apps/web/src/lib/version-skew/skew-hop.ts": 2,
+    "apps/web/src/lib/version-skew/skew-host.ts": 1,
+    "packages/fanous-tokens/nav/header.js": 2
+  },
+  "The admin site's own copy and hosts: moved to the tenant in the change after it (wiki AUN-TENANTS step 3)": {
+    "apps/admin-web/next.config.ts": 2,
+    "apps/admin-web/public/site.webmanifest": 1,
+    "apps/admin-web/src/app/(protected)/errors/[id]/page.tsx": 1,
+    "apps/admin-web/src/app/(protected)/errors/page.tsx": 1,
+    "apps/admin-web/src/app/(protected)/errors/permissions.ts": 2,
+    "apps/admin-web/src/app/(protected)/mobile-apps/MobileAppsForm.tsx": 1,
+    "apps/admin-web/src/app/(protected)/site-theme/builder/preview-document.ts": 2,
+    "apps/admin-web/src/app/(protected)/site-theme/page.tsx": 1,
+    "apps/admin-web/src/app/access-denied/page.tsx": 1,
+    "apps/admin-web/src/components/app-config/ReleasesPanel.tsx": 5,
+    "apps/admin-web/src/i18n/messages/ar.ts": 43,
+    "apps/admin-web/src/i18n/messages/en.ts": 43,
+    "apps/admin-web/src/i18n/messages/help.ar.ts": 3,
+    "apps/admin-web/src/i18n/messages/help.en.ts": 3,
+    "apps/admin-web/src/i18n/messages/help/imports.ar.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/imports.en.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/review-alerts.ar.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/review-alerts.en.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/site-visits.ar.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/site-visits.en.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/sites.ar.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/sites.en.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/users.ar.ts": 1,
+    "apps/admin-web/src/i18n/messages/help/users.en.ts": 1,
+    "apps/admin-web/src/lib/version-skew/skew-hop.ts": 2,
+    "apps/admin-web/src/lib/version-skew/skew-host.ts": 1,
+    "packages/admin-help/content/videos-admin/mobile-apps.json": 20
+  }
+}

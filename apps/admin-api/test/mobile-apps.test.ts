@@ -10,6 +10,7 @@ import { fromHono } from 'chanfana';
 import siteSettingsRouter from '../src/routers/siteSettings.router';
 import { mobileAppsEnvironment, readMobileApps } from '../src/lib/mobileApps';
 import { defaultMobileAppsSettings, type MobileAppsSettings } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 
 interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }
 
@@ -55,7 +56,7 @@ function appFor(db: D1Database, ENVIRONMENT = 'qa') {
 const FP = 'aa'.repeat(32);
 
 function filled(): MobileAppsSettings {
-  const s = defaultMobileAppsSettings('qa');
+  const s = defaultMobileAppsSettings('qa', brandOf().apps);
   s.apple.teamId = 'ABCDE12345';
   s.android.apps[0].sha256Fingerprints = [FP];
   return s;
@@ -130,7 +131,7 @@ describe('mobile apps settings', () => {
     res = await call('/api/site-settings/mobile-apps', { ...put(fp), roles: 'Admin' });
     assert.equal(res.status, 400);
 
-    const attest = defaultMobileAppsSettings('qa');
+    const attest = defaultMobileAppsSettings('qa', brandOf().apps);
     attest.apple.appAttest.enabled = true;
     attest.android.playIntegrity.enabled = true;
     res = await call('/api/site-settings/mobile-apps', { ...put(attest), roles: 'Admin' });
@@ -144,7 +145,7 @@ describe('mobile apps settings', () => {
   it('a stored value that no longer parses reads as the defaults', async () => {
     const { db, settings } = fakeDb();
     settings.set('mobile_apps', { value: '{"apple":1}', updated_by: 'x', updated_at: 't' });
-    const state = await readMobileApps(db, 'qa');
+    const state = await readMobileApps(db, 'qa', brandOf().apps);
     assert.equal(state.settings.apple.teamId, '');
     assert.equal(state.isDefault, false);
   });

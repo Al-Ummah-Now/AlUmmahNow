@@ -321,7 +321,7 @@ async function finishStart(env: PremiereEnv, stream: PremiereStream, now: number
 		markPublished(before as never, fresh as never, fresh.dateModified);
 		return true;
 	});
-	if (video && isVideoPubliclyVisible(video)) await bumpVideoListGenerationNow();
+	if (video && isVideoPubliclyVisible(video)) await bumpVideoListGenerationNow(env);
 	// One notification per premiere: this one, and not "new video" too (the processor de-duplicates repeats)
 	const owner = await ownerNow(env, stream);
 	const announced = !stream.channelId || (!!owner && await announceLiveStarted(env as never, { id: stream.id, channelId: stream.channelId, userId: owner, title: stream.title, madeForKids: isMadeForKids(video as ContentFlagFields | null) || stream.madeForKids === true }).catch(() => false));

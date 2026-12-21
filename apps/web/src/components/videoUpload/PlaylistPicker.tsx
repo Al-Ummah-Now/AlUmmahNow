@@ -6,7 +6,7 @@
  * create one inline (name, visibility, optional description); a new playlist
  * is selected at once. Colours come from Fanous tokens only (light, dark, RTL).
  */
-import { apiErrorMessage, formatNumber, fillTemplate, playlistTextTooLong } from '@al-ummah/shared-types';
+import { formatNumber, fillTemplate, playlistTextTooLong } from '@al-ummah/shared-types';
 import { Highlight } from '@/components/ui/Autocomplete';
 import React, { useId, useMemo, useState } from 'react';
 import { ChevronDown, ListVideo, Lock, Plus, X } from 'lucide-react';
@@ -18,6 +18,7 @@ import type { PlaylistWithVideos } from '@/lib/api/playlists';
 import type { NewPlaylistInput } from '@/lib/api/upload-playlists-client';
 
 import { MetaSep } from '@/components/ui/MetaSep';
+import { apiErrorMessage } from '@/lib/brand';
 
 export interface PlaylistPickerProps {
   /** Base id for the controls (unique on the page) */

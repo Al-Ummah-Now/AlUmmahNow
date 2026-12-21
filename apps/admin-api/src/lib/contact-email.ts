@@ -4,11 +4,10 @@
  * sender, same account as the auth server's codes), in the shared design
  * (./email/layout.ts). Rendering and the send decision are unit tested.
  */
+import { brandCopy, brandOfEnv, brandText, type Brand } from '@al-ummah/tenancy';
 import { isSinkAddress, type ContactLocale, type ContactTopic } from './contact';
 import { escapeHtml, formatEmailDate, renderEmail, type EmailDoc } from './email/layout';
 import { emailRow, isolate, isolateLtr, stripBidiControls } from './email/direction';
-
-export const DEFAULT_CONTACT_FROM = 'Al Ummah Now <support@alummahnow.net>';
 
 const TOPIC_LABELS: Record<ContactLocale, Record<ContactTopic, string>> = {
   en: {
@@ -69,11 +68,12 @@ export const envTag = (environment: string | undefined) => (environment && envir
 const withEnv = (doc: EmailDoc, environment: string | undefined): EmailDoc => ({ ...doc, subject: `${envTag(environment)}${doc.subject}` });
 
 /** Staff only (the support inbox), always English. */
-export function renderInboxNotification(m: MessageForEmail, opts: { to: string; adminUrl?: string; environment?: string }): RenderedEmail {
+export function renderInboxNotification(m: MessageForEmail, opts: { brand: Brand; to: string; adminUrl?: string; environment?: string }): RenderedEmail {
   const link = opts.adminUrl ? `${opts.adminUrl.replace(/\/$/, '')}/contact/${encodeURIComponent(m.id)}` : '';
   const topic = topicLabel(m.topic, 'en');
   const doc = withEnv(
     {
+      brand: opts.brand,
       locale: 'en',
       subject: `[Contact] ${topic}: ${stripBidiControls(m.name)}`.slice(0, 200),
       preheader: `${stripBidiControls(m.name)} wrote about ${topic.toLowerCase()}: ${m.message.replace(/\s+/g, ' ').slice(0, 90)}`,
@@ -92,7 +92,7 @@ export function renderInboxNotification(m: MessageForEmail, opts: { to: string; 
         { kind: 'quote', label: 'Message', text: m.message },
       ],
       ...(link ? { cta: { label: 'Open in the admin inbox', url: link } } : {}),
-      reason: 'You got this email because this address is the Al Ummah Now support inbox. Reply from the admin so the thread is recorded (replying here goes straight to the sender).',
+      reason: brandText('You got this email because this address is the {brand} support inbox. Reply from the admin so the thread is recorded (replying here goes straight to the sender).', opts.brand, 'en'),
       automated: false,
     },
     opts.environment,
@@ -103,32 +103,33 @@ export function renderInboxNotification(m: MessageForEmail, opts: { to: string; 
 const ACK = {
   en: {
     subject: 'We received your message',
-    preheader: 'Thank you for contacting Al Ummah Now. We will reply to this address.',
+    preheader: 'Thank you for contacting {brand}. We will reply to this address.',
     greeting: (name: string) => `Assalamu alaikum ${name},`,
-    body: 'Thank you for contacting Al Ummah Now. We have received your message and will reply to this address as soon as we can.',
+    body: 'Thank you for contacting {brand}. We have received your message and will reply to this address as soon as we can.',
     topic: 'Topic',
     yours: 'Your message',
-    sign: 'Al Ummah Now support',
-    reason: 'You got this email because this address was used on the Al Ummah Now Contact us form.',
+    sign: '{brand} support',
+    reason: 'You got this email because this address was used on the {brand} Contact us form.',
   },
   ar: {
     subject: 'وصلتنا رسالتك',
-    preheader: 'شكرًا لتواصلك مع الأمة الآن. سنرد عليك على هذا العنوان.',
+    preheader: 'شكرًا لتواصلك مع {brand}. سنرد عليك على هذا العنوان.',
     greeting: (name: string) => `السلام عليكم ${name}،`,
-    body: 'شكرًا لتواصلك مع الأمة الآن. وصلتنا رسالتك وسنرد عليك على هذا العنوان في أقرب وقت ممكن.',
+    body: 'شكرًا لتواصلك مع {brand}. وصلتنا رسالتك وسنرد عليك على هذا العنوان في أقرب وقت ممكن.',
     topic: 'الموضوع',
     yours: 'رسالتك',
-    sign: 'فريق دعم الأمة الآن',
-    reason: 'وصلتك هذه الرسالة لأن هذا العنوان استُخدم في نموذج «تواصل معنا» في الأمة الآن.',
+    sign: 'فريق دعم {brand}',
+    reason: 'وصلتك هذه الرسالة لأن هذا العنوان استُخدم في نموذج «تواصل معنا» في {brand}.',
   },
 };
 
 /** To the sender, in the language of the Contact us page they wrote from. */
-export function renderAcknowledgement(m: MessageForEmail, opts: { replyTo?: string; environment?: string }): RenderedEmail {
+export function renderAcknowledgement(m: MessageForEmail, opts: { brand: Brand; replyTo?: string; environment?: string }): RenderedEmail {
   const locale = m.locale === 'ar' ? 'ar' : 'en';
-  const s = ACK[locale];
+  const s = brandCopy(ACK[locale], opts.brand, locale);
   const doc = withEnv(
     {
+      brand: opts.brand,
       locale,
       subject: s.subject,
       preheader: s.preheader,
@@ -149,20 +150,20 @@ export function renderAcknowledgement(m: MessageForEmail, opts: { replyTo?: stri
 
 const REPLY = {
   en: {
-    subject: 'Re: your message to Al Ummah Now',
+    subject: 'Re: your message to {brand}',
     preheader: (reply: string) => reply.replace(/\s+/g, ' ').slice(0, 110),
     greeting: (name: string) => `Assalamu alaikum ${name},`,
     wrote: (date: string) => `On ${date}, you wrote`,
-    sign: 'Al Ummah Now support',
-    reason: 'You got this email because you wrote to Al Ummah Now through the Contact us form. You can reply to this email.',
+    sign: '{brand} support',
+    reason: 'You got this email because you wrote to {brand} through the Contact us form. You can reply to this email.',
   },
   ar: {
-    subject: 'رد: رسالتك إلى الأمة الآن',
+    subject: 'رد: رسالتك إلى {brand}',
     preheader: (reply: string) => reply.replace(/\s+/g, ' ').slice(0, 110),
     greeting: (name: string) => `السلام عليكم ${name}،`,
     wrote: (date: string) => `في ${date}، كتبت`,
-    sign: 'فريق دعم الأمة الآن',
-    reason: 'وصلتك هذه الرسالة لأنك راسلت الأمة الآن عبر نموذج «تواصل معنا». يمكنك الرد على هذه الرسالة.',
+    sign: 'فريق دعم {brand}',
+    reason: 'وصلتك هذه الرسالة لأنك راسلت {brand} عبر نموذج «تواصل معنا». يمكنك الرد على هذه الرسالة.',
   },
 };
 
@@ -170,10 +171,10 @@ const REPLY = {
  * The language a reply was sent in, from its stored subject (contact_notes.email_subject,
  * rendered when the admin pressed Send), so a retry keeps the admin's choice.
  */
-export function replyLocaleOf(subject: string | null | undefined): ContactLocale | null {
+export function replyLocaleOf(subject: string | null | undefined, brand: Brand): ContactLocale | null {
   const bare = (subject ?? '').replace(/^\[[^\]]*\]\s*/, '');
-  if (bare === REPLY.ar.subject) return 'ar';
-  if (bare === REPLY.en.subject) return 'en';
+  if (bare === brandText(REPLY.ar.subject, brand, 'ar')) return 'ar';
+  if (bare === brandText(REPLY.en.subject, brand, 'en')) return 'en';
   return null;
 }
 
@@ -181,11 +182,12 @@ export function replyLocaleOf(subject: string | null | undefined): ContactLocale
  * A staff reply in ONE language: the one the admin picked next to Send
  * (default: the message's language), with the original message quoted under it.
  */
-export function renderReply(m: MessageForEmail, reply: string, opts: { replyTo?: string; environment?: string; locale?: ContactLocale }): RenderedEmail {
+export function renderReply(m: MessageForEmail, reply: string, opts: { brand: Brand; replyTo?: string; environment?: string; locale?: ContactLocale }): RenderedEmail {
   const locale: ContactLocale = opts.locale ?? (m.locale === 'ar' ? 'ar' : 'en');
-  const s = REPLY[locale];
+  const s = brandCopy(REPLY[locale], opts.brand, locale);
   const doc = withEnv(
     {
+      brand: opts.brand,
       locale,
       subject: s.subject,
       preheader: s.preheader(reply),
@@ -262,7 +264,7 @@ export async function sendContactEmail(
         ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
       },
       body: JSON.stringify({
-        from: env.CONTACT_FROM || DEFAULT_CONTACT_FROM,
+        from: env.CONTACT_FROM || brandOfEnv(env).email.from,
         to: recipients,
         subject: email.subject,
         text: email.text,

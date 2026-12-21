@@ -18,6 +18,7 @@
  * since does nothing. A final failure flags the admin Errors page with Retry
  * ("tier-request-delivery" in lib/errors-actions.ts).
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { accountEmailDecision, newErrorRef, scrubEvent, toPublicTier, type AccountEmailContact, type CreatorTier, type NotificationEmailLocale } from '@al-ummah/shared-types';
 import { tierAllowsFacts } from './tier-change-mail';
 import type { AdminBindings } from '../base/types';
@@ -78,7 +79,7 @@ const COPY = {
     approved: {
       subject: (tier: string) => `Your request for ${tier} was approved`,
       heading: 'Your request was approved',
-      intro: (tier: string) => `Your account now has the ${tier} tier on Al Ummah Now.`,
+      intro: (tier: string) => `Your account now has the ${tier} tier on {brand}.`,
       next: 'What it includes is on the Upgrade page. If it includes uploading, you can start now.',
       cta: 'See your tier',
       preheader: (tier: string) => `You now have the ${tier} tier.`,
@@ -98,14 +99,14 @@ const COPY = {
     greeting: (name: string) => (name ? `Assalamu alaikum ${name},` : 'Assalamu alaikum,'),
     settings: 'You can turn these emails off in your notification settings:',
     settingsLink: 'Notification settings',
-    footer: 'You received this email because you requested a tier on Al Ummah Now.',
-    sign: 'Al Ummah Now',
+    footer: 'You received this email because you requested a tier on {brand}.',
+    sign: '{brand}',
   },
   ar: {
     approved: {
       subject: (tier: string) => `تمت الموافقة على طلبك للحصول على ${tier}`,
       heading: 'تمت الموافقة على طلبك',
-      intro: (tier: string) => `أصبحت لحسابك في الأمة الآن فئة ${tier}.`,
+      intro: (tier: string) => `أصبحت لحسابك في {brand} فئة ${tier}.`,
       next: 'تجد ما يتضمنه في صفحة الترقية. وإن كان يتضمن الرفع فيمكنك البدء الآن.',
       cta: 'اطّلع على فئتك',
       preheader: (tier: string) => `أصبحت لديك فئة ${tier}.`,
@@ -125,12 +126,13 @@ const COPY = {
     greeting: (name: string) => (name ? `السلام عليكم ${name}،` : 'السلام عليكم،'),
     settings: 'يمكنك إيقاف هذه الرسائل من إعدادات الإشعارات:',
     settingsLink: 'إعدادات الإشعارات',
-    footer: 'وصلتك هذه الرسالة لأنك طلبت فئة في الأمة الآن.',
-    sign: 'الأمة الآن',
+    footer: 'وصلتك هذه الرسالة لأنك طلبت فئة في {brand}.',
+    sign: '{brand}',
   },
 } as const;
 
 export interface TierRequestEmailInput {
+  brand: Brand;
   to: string;
   name: string;
   locale: NotificationEmailLocale;
@@ -146,11 +148,12 @@ export interface TierRequestEmailInput {
 
 /** The decision email in one language on the shared branded layout (lib/email/layout.ts). */
 export function renderTierRequestEmail(input: TierRequestEmailInput): RenderedEmail {
-  const s = COPY[input.locale];
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const d = input.approved ? s.approved : s.declined;
   const upgradeUrl = input.origin ? `${input.origin}/${input.locale}/upgrade` : null;
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale,
     subject: `${envTag(input.environment)}${d.subject(input.tierName)}`,
     preheader: d.preheader(input.tierName),
@@ -268,6 +271,7 @@ export async function processTierRequestMailJob(env: AdminBindings & VideosClien
       allows = tierAllowsFacts(to ? toPublicTier(to) : null, decision.locale);
     }
     const email = renderTierRequestEmail({
+      brand: brandOfEnv(env),
       fromTierName,
       allows,
       to: decision.to,

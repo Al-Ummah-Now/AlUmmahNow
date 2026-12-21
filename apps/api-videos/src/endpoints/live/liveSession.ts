@@ -41,6 +41,7 @@ import { cancelPremiere, endPremiere, isPremiere, startPremiere } from '../../li
 import { enforceCreatorTerms } from '../../middleware/upload-limits';
 import { chatState } from './liveChat';
 import { PollAfterMs } from './pollAfter';
+import { channelSuspendedError } from '../../lib/brand';
 
 const Params = z.object({ id: Str({ description: 'Live stream id' }) });
 const Ok = (schema: z.ZodTypeAny, description: string) => ({ description, content: { 'application/json': { schema: z.object({ success: z.boolean(), result: schema }) } } });
@@ -237,7 +238,7 @@ export class LiveStreamIngestGet extends AuthenticatedRoute {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		const stream = await ownedStream(c, params.id, this.getUserId(c));
 		if (stream instanceof Response) return stream;
-		if (streamIsRemoved(stream)) return (await liveStreamIsFrozen(c.env, stream as Record<string, unknown>)) ? fail(c, 403, CHANNEL_SUSPENDED_CODE, 'This channel is suspended on Al Ummah Now videos') : apiError(c, 403, 'live_stream_removed');
+		if (streamIsRemoved(stream)) return (await liveStreamIsFrozen(c.env, stream as Record<string, unknown>)) ? fail(c, 403, CHANNEL_SUSPENDED_CODE, channelSuspendedError(c.env)) : apiError(c, 403, 'live_stream_removed');
 		if (isPremiere(stream)) return apiError(c, 409, 'premiere_no_ingest');
 		// An ended stream only shows its last settings; anything that may provision a session is gated
 		let tier: SessionTier = {};
@@ -270,7 +271,7 @@ export class LiveStreamStart extends AuthenticatedRoute {
 		const { params } = await this.getValidatedData<typeof this.schema>();
 		const stream = await ownedStream(c, params.id, this.getUserId(c));
 		if (stream instanceof Response) return stream;
-		if (await liveStreamIsFrozen(c.env, stream as Record<string, unknown>)) return fail(c, 403, CHANNEL_SUSPENDED_CODE, 'This channel is suspended on Al Ummah Now videos');
+		if (await liveStreamIsFrozen(c.env, stream as Record<string, unknown>)) return fail(c, 403, CHANNEL_SUSPENDED_CODE, channelSuspendedError(c.env));
 		if (streamIsRemoved(stream)) return apiError(c, 403, 'live_stream_removed');
 		// The route serves both kinds, so the switch is checked here (feature-routes.ts 'handler'). Unreadable: refused
 		const key = isPremiere(stream) ? 'livePremieres' : 'live';

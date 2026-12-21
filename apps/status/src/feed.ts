@@ -1,4 +1,5 @@
 /** Atom and RSS feeds of incidents and maintenance (one entry per incident, newest update first). */
+import { brandName, type Brand } from '@al-ummah/tenancy';
 import { componentName, stateLabel, t, type Locale } from './i18n';
 import { esc } from './render';
 import type { Incident } from './store';
@@ -11,7 +12,7 @@ function entryText(locale: Locale, i: Incident): string {
 
 const title = (locale: Locale, i: Incident) => `${locale === 'ar' ? i.title_ar : i.title_en} (${stateLabel(locale, i.status)})`;
 
-export function atomFeed(locale: Locale, base: string, incidents: Incident[], now: Date): string {
+export function atomFeed(locale: Locale, brand: Brand, base: string, incidents: Incident[], now: Date): string {
   const p = locale === 'ar' ? '/ar' : '';
   const updated = incidents[0]?.updated_at ?? now.toISOString();
   const entries = incidents
@@ -29,7 +30,7 @@ export function atomFeed(locale: Locale, base: string, incidents: Incident[], no
   return `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="${locale}">
 <id>${esc(`${base}${p}/feed.atom`)}</id>
-<title>${esc(t(locale, 'pageTitle'))}</title>
+<title>${esc(t(locale, 'pageTitle', { brand: brandName(brand, locale) }))}</title>
 <link rel="self" href="${esc(`${base}${p}/feed.atom`)}"/>
 <link rel="alternate" href="${esc(`${base}${p}/`)}"/>
 <updated>${esc(updated)}</updated>
@@ -37,7 +38,7 @@ ${entries}
 </feed>`;
 }
 
-export function rssFeed(locale: Locale, base: string, incidents: Incident[], now: Date): string {
+export function rssFeed(locale: Locale, brand: Brand, base: string, incidents: Incident[], now: Date): string {
   const p = locale === 'ar' ? '/ar' : '';
   const items = incidents
     .map(
@@ -53,9 +54,9 @@ export function rssFeed(locale: Locale, base: string, incidents: Incident[], now
   return `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0">
 <channel>
-<title>${esc(t(locale, 'pageTitle'))}</title>
+<title>${esc(t(locale, 'pageTitle', { brand: brandName(brand, locale) }))}</title>
 <link>${esc(`${base}${p}/`)}</link>
-<description>${esc(t(locale, 'description'))}</description>
+<description>${esc(t(locale, 'description', { brand: brandName(brand, locale) }))}</description>
 <language>${locale}</language>
 <lastBuildDate>${now.toUTCString()}</lastBuildDate>
 ${items}

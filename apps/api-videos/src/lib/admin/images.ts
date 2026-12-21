@@ -9,6 +9,7 @@ import { AdminError } from './service';
 import R2Repository from '../r2Repo';
 import { fetchBunnyVideo } from '../processing/loop';
 import { checkThumbnailShape, imageSize, resolveVideoSize } from '../thumbnail/shape';
+import { imagesOrigin } from '../brand';
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -30,7 +31,7 @@ export async function storeImage(env: Record<string, unknown>, file: File, suffi
 	const zone = requireEnvVar(env as never, 'ZONE');
 	const uploaded = await new BunnyStorageClient(zone, key).putFile(path, file.stream());
 	if (!uploaded) throw new Error(`Image storage rejected the upload for ${path}`);
-	return `https://images.alummahnow.net${path}`;
+	return `${imagesOrigin(env)}${path}`;
 }
 
 /**

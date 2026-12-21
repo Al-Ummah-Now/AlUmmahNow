@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import { isValidContentId } from '@/lib/embed/params';
 import type { Metadata } from 'next';
-import { AR_TRANSLATIONS, EN_TRANSLATIONS, shortVideoTitle } from '@al-ummah/shared-types';
+import { shortVideoTitle } from '@al-ummah/shared-types';
 import { LiveWatch } from '@/components/live/LiveWatch';
 import { loadPublicLiveStream } from '@/lib/embed/content';
 import { originFromHost } from '@/lib/embed/request-origin';
@@ -10,6 +10,7 @@ import { loadChannelById } from '@/lib/channel-loaders';
 import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
 import { siteName } from '@/lib/seo/structured-data';
 import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
+import { getTranslations } from '@/lib/i18n';
 
 interface Props {
   params: Promise<{ id: string; locale: string }>;
@@ -23,7 +24,7 @@ interface Props {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, id } = await params;
   const lang = locale === 'ar' ? 'ar' : 'en';
-  const t = lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS;
+  const t = getTranslations(lang);
   const generic: Metadata = { title: { absolute: `${t.liveWatch.live} | ${t.common.appName}` } };
   if (!isValidContentId(id)) return generic;
   const stream = await loadPublicLiveStream(id);

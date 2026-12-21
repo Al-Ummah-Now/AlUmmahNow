@@ -21,9 +21,6 @@ export const ALERT_RECIPIENTS_SETTINGS_KEY = 'alert-recipients';
 export const STATUS_ALERT_RECIPIENTS_KEY = 'alert-recipients';
 export const ALERT_RECIPIENTS_CACHE_MS = 60_000;
 
-/** The support inbox: what every kind went to before (#1433 default). */
-export const SUPPORT_INBOX = 'support@alummahnow.net';
-
 /**
  * Addresses per kind. Errors, status and contact need at least one (somebody must get them); cost
  * alerts may have none, because the admins who signed up for them on Costs already get them.
@@ -35,12 +32,8 @@ export const ALERT_RECIPIENT_LIMITS: Record<AlertRecipientKind, { min: number; m
   contact: { min: 1, max: 10 },
 };
 
-export const DEFAULT_ALERT_RECIPIENTS: Readonly<AlertRecipients> = Object.freeze({
-  errors: [SUPPORT_INBOX],
-  status: [SUPPORT_INBOX],
-  cost: [],
-  contact: [SUPPORT_INBOX],
-});
+/** Until an admin saves the setting, every kind goes to the brand's support inbox (#1433). */
+export const defaultAlertRecipients = (supportInbox: string): AlertRecipients => ({ errors: [supportInbox], status: [supportInbox], cost: [], contact: [supportInbox] });
 
 const EMAIL = /^([^\s@<>()[\]\\,;:"]+)@([^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,})$/;
 
@@ -94,8 +87,8 @@ export function alertRecipientsProblemMessage(error: AlertRecipientsProblem): st
 }
 
 /** A stored document over the defaults: a kind that is missing or invalid keeps its default. */
-export function normaliseAlertRecipients(raw: unknown): AlertRecipients {
-  const out: AlertRecipients = { errors: [...DEFAULT_ALERT_RECIPIENTS.errors], status: [...DEFAULT_ALERT_RECIPIENTS.status], cost: [...DEFAULT_ALERT_RECIPIENTS.cost], contact: [...DEFAULT_ALERT_RECIPIENTS.contact] };
+export function normaliseAlertRecipients(raw: unknown, supportInbox: string): AlertRecipients {
+  const out = defaultAlertRecipients(supportInbox);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const kind of ALERT_RECIPIENT_KINDS) {
     const one = validateAlertRecipients({ ...out, [kind]: (raw as Record<string, unknown>)[kind] });
@@ -104,11 +97,11 @@ export function normaliseAlertRecipients(raw: unknown): AlertRecipients {
   return out;
 }
 
-export function parseAlertRecipients(json: string | null | undefined): AlertRecipients {
-  if (!json) return normaliseAlertRecipients(null);
+export function parseAlertRecipients(json: string | null | undefined, supportInbox: string): AlertRecipients {
+  if (!json) return normaliseAlertRecipients(null, supportInbox);
   try {
-    return normaliseAlertRecipients(JSON.parse(json));
+    return normaliseAlertRecipients(JSON.parse(json), supportInbox);
   } catch {
-    return normaliseAlertRecipients(null);
+    return normaliseAlertRecipients(null, supportInbox);
   }
 }

@@ -14,9 +14,10 @@ import { hasBoth, hasLanguages, samePair, userTextEdit, userTextErrors, userText
 import type { VideoFailure } from '@al-ummah/shared-types';
 import { VideoActionsSlot } from '../extensions';
 import { ThumbnailCropDialog, loadImageFile } from '@/components/content/ThumbnailCropDialog';
-import { apiErrorMessage, shapesMatch, VIDEO_TITLE_TOO_LONG, videoTitleTooLong, type ThumbnailCropSize } from '@al-ummah/shared-types';
+import { shapesMatch, VIDEO_TITLE_TOO_LONG, videoTitleTooLong, type ThumbnailCropSize } from '@al-ummah/shared-types';
 import { FileButton } from '@/components/FileButton';
 import { Tip } from '@/components/help/Tip';
+import { apiErrorMessage } from '@/lib/brand';
 
 interface Props {
   video: {

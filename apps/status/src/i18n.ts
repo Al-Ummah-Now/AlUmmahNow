@@ -18,8 +18,8 @@ export type Locale = 'en' | 'ar';
 
 const en = {
   title: 'Status',
-  pageTitle: 'Al Ummah Now status',
-  description: 'Live status of Al Ummah Now: the website, videos, sign-in, uploads, playback and more.',
+  pageTitle: '{brand} status',
+  description: 'Live status of {brand}: the website, videos, sign-in, uploads, playback and more.',
   skip: 'Skip to content',
   overall_operational: 'All systems operational',
   overall_maintenance: 'Maintenance in progress',
@@ -76,7 +76,7 @@ const en = {
   sentBody: 'We sent you a confirmation link. Your subscription starts once you open it and confirm. The link works for {confirmDays, plural, one {# day} other {# days}}.',
   sentSpam: 'Nothing arrived? Check your spam folder, or subscribe again in {cooldownMinutes, plural, one {# minute} other {# minutes}}.',
   confirmTitle: 'Confirm your subscription',
-  confirmBody: 'Confirm to get Al Ummah Now status updates by email.',
+  confirmBody: 'Confirm to get {brand} status updates by email.',
   confirmButton: 'Confirm subscription',
   expiredTitle: 'This link has expired',
   expiredBody: 'Confirmation links work for {confirmDays, plural, one {# day} other {# days}} and stop working once you unsubscribe. Subscribe again to get a new one.',
@@ -85,7 +85,7 @@ const en = {
   subscribedTitle: 'You are subscribed',
   subscribedBody: 'We will email you when an incident or maintenance is posted, and with its updates. Every email has a link to unsubscribe.',
   unsubscribeTitle: 'Unsubscribe from status emails',
-  unsubscribeBody: 'You will stop getting Al Ummah Now status updates by email, and we will delete your address.',
+  unsubscribeBody: 'You will stop getting {brand} status updates by email, and we will delete your address.',
   unsubscribeButton: 'Unsubscribe',
   unsubscribedTitle: 'You are unsubscribed',
   unsubscribedBody: 'We will not email you status updates any more, and your address is deleted.',
@@ -98,8 +98,8 @@ type Messages = Record<keyof typeof en, string>;
 
 const ar: Messages = {
   title: 'الحالة',
-  pageTitle: 'حالة خدمات الأمة الآن',
-  description: 'الحالة المباشرة لخدمات الأمة الآن: الموقع والمرئيات وتسجيل الدخول والرفع والتشغيل وغيرها.',
+  pageTitle: 'حالة خدمات {brand}',
+  description: 'الحالة المباشرة لخدمات {brand}: الموقع والمرئيات وتسجيل الدخول والرفع والتشغيل وغيرها.',
   skip: 'انتقل إلى المحتوى',
   overall_operational: 'جميع الخدمات تعمل',
   overall_maintenance: 'صيانة جارية',
@@ -156,7 +156,7 @@ const ar: Messages = {
   sentBody: 'أرسلنا إليك رابط تأكيد. يبدأ اشتراكك حين تفتحه وتؤكّده. يعمل الرابط {confirmDays, plural, one {يومًا واحدًا} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}.',
   sentSpam: 'لم تصلك الرسالة؟ تفقّد مجلد الرسائل غير المرغوب فيها، أو اشترك مجددًا بعد {cooldownMinutes, plural, one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.',
   confirmTitle: 'أكّد اشتراكك',
-  confirmBody: 'أكّد لتصلك تحديثات حالة خدمات الأمة الآن بالبريد الإلكتروني.',
+  confirmBody: 'أكّد لتصلك تحديثات حالة خدمات {brand} بالبريد الإلكتروني.',
   confirmButton: 'تأكيد الاشتراك',
   expiredTitle: 'انتهت صلاحية هذا الرابط',
   expiredBody: 'تعمل روابط التأكيد {confirmDays, plural, one {يومًا واحدًا} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}، وتتوقف حين تلغي اشتراكك. اشترك مجددًا لتصلك رسالة جديدة.',
@@ -165,7 +165,7 @@ const ar: Messages = {
   subscribedTitle: 'تم اشتراكك',
   subscribedBody: 'سنراسلك حين تُنشر حادثة أو صيانة، ومع تحديثاتها. وفي كل رسالة رابط لإلغاء الاشتراك.',
   unsubscribeTitle: 'إلغاء الاشتراك في رسائل الحالة',
-  unsubscribeBody: 'لن تصلك بعد الآن تحديثات حالة خدمات الأمة الآن بالبريد، وسنحذف بريدك.',
+  unsubscribeBody: 'لن تصلك بعد الآن تحديثات حالة خدمات {brand} بالبريد، وسنحذف بريدك.',
   unsubscribeButton: 'إلغاء الاشتراك',
   unsubscribedTitle: 'أُلغي اشتراكك',
   unsubscribedBody: 'لن نراسلك بتحديثات الحالة بعد الآن، وقد حُذف بريدك.',
@@ -187,6 +187,11 @@ const COPY_NUMBERS = {
   cooldownMinutes: CONFIRM_COOLDOWN_MINUTES,
 };
 
+/** Texts that name the brand: their callers pass it as `{brand}`. */
+type BrandedKey = 'pageTitle' | 'description' | 'confirmBody' | 'unsubscribeBody';
+
+export function t(locale: Locale, key: BrandedKey, vars: TemplateParams & { brand: string }): string;
+export function t(locale: Locale, key: Exclude<MessageKey, BrandedKey>, vars?: TemplateParams): string;
 export function t(locale: Locale, key: MessageKey, vars: TemplateParams = {}): string {
   return fillTemplate(locale, MESSAGES[locale][key], { ...COPY_NUMBERS, ...vars });
 }

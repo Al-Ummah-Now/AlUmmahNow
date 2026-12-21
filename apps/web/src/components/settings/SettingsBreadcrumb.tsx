@@ -12,7 +12,8 @@ import Link from '@/components/common/AppLink';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicProfileTranslations, type AppTranslations } from '@al-ummah/shared-types';
+import { type AppTranslations } from '@al-ummah/shared-types';
+import { publicProfileTranslations } from '@/lib/brand';
 
 export interface Crumb {
   label: string;

@@ -9,6 +9,7 @@ import { requireSecret, requireEnvVar } from "../../lib/env-helpers";
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { imagesOrigin } from '../../lib/brand';
 
 const app = new Hono();
 
@@ -51,7 +52,7 @@ const handleCoverUpdate = async (c: AppContext) => {
         const photoId = crypto.randomUUID();
         const path = `/${photoId}_cover.${file.type.split("/")[1]}`;
 
-        const coverUrl = `https://images.alummahnow.net${path}`;
+        const coverUrl = `${imagesOrigin(c.env)}${path}`;
         // The key and the review settings together (VR16): each is a round trip, and the uploader waits for all of them
         const [key, gate] = await Promise.all([
             requireSecret(c.env.image_storage_key, 'image_storage_key'),
@@ -75,7 +76,7 @@ const handleCoverUpdate = async (c: AppContext) => {
                 Object.assign(fresh, reviewed.patch);
             }),
             // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-            recordImageOwner(c.env.SEARCH_DB, coverUrl, { kind: 'profile_cover', ownerId: userId }),
+            recordImageOwner(c.env, coverUrl, { kind: 'profile_cover', ownerId: userId }),
         ]);
         if (!saved) {
             return c.json({ success: false, error: "Profile not found" }, 404);

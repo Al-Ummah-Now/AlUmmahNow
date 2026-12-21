@@ -6,6 +6,7 @@ import { logger } from "../../lib/logger";
 import { mobileAppsEnvironment, readMobileApps, readMobileAppsHistory, writeMobileApps } from "../../lib/mobileApps";
 import { playIntegrityKeyView } from "../../lib/play-integrity-key";
 import { playIntegrityBound } from "../../routers/playIntegrityKey.router";
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 /**
  * The Play Integrity key's state (never the key): the one set on this page, else api-videos' worker
@@ -49,7 +50,7 @@ export class MobileAppsGet extends AdminRoute {
   });
 
   async handle(c: AppContext) {
-    const [state, key] = await Promise.all([readMobileApps(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT)), keyState(c)]);
+    const [state, key] = await Promise.all([readMobileApps(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT), brandOfEnv(c.env).apps), keyState(c)]);
     return { success: true, result: { ...state, preview: preview(state.settings), playIntegrityKey: key.view } };
   }
 }
@@ -79,7 +80,7 @@ export class MobileAppsPut extends AdminRoute {
     // Play Integrity may be on only with a key it can use. When the videos API cannot be asked about its
     // worker secret, a document that already had Play Integrity on still saves (other edits are not blocked)
     const key = await keyState(c);
-    const before = await readMobileApps(c.env.REPORTS_DB, environment);
+    const before = await readMobileApps(c.env.REPORTS_DB, environment, brandOfEnv(c.env).apps);
     const playIntegrityKey = key.view?.source != null || (!key.boundKnown && before.settings.android.playIntegrity.enabled);
     const parsed = mobileAppsSaveSchema({ playIntegrityKey }).safeParse(body.settings);
     if (!parsed.success) {
@@ -88,7 +89,7 @@ export class MobileAppsPut extends AdminRoute {
     const actorId = this.getUserId(c);
     const changed = await writeMobileApps(c.env.REPORTS_DB, parsed.data, actorId, crypto.randomUUID(), new Date().toISOString());
     if (changed) logger.info('[MobileApps] Settings changed', { actorId });
-    const state = await readMobileApps(c.env.REPORTS_DB, environment);
+    const state = await readMobileApps(c.env.REPORTS_DB, environment, brandOfEnv(c.env).apps);
     return { success: true, changed, result: { ...state, preview: preview(state.settings), playIntegrityKey: key.view } };
   }
 }
@@ -106,7 +107,7 @@ export class MobileAppsHistory extends AdminRoute {
 
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
-    const entries = await readMobileAppsHistory(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT), query.limit);
+    const entries = await readMobileAppsHistory(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT), brandOfEnv(c.env).apps, query.limit);
     return { success: true, result: { entries } };
   }
 }

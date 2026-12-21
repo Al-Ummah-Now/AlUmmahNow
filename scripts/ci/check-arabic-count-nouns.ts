@@ -213,7 +213,7 @@ const PLURAL_HEAD = /\{(\w+),\s*plural,/g;
 const OBJECT_KEY = /(?:^|[{,\s])["']?(zero|one|two|few|many|other)["']?\s*:\s*["'`]/g;
 
 /** Placeholders that hold a name, never a number («أزال {actor} تعليقًا»: {actor} removed a comment). */
-export const NOT_COUNTS = new Set(['actor', 'target', 'member', 'channelName', 'channel', 'name', 'file', 'pipeline', 'role', 'who', 'lang', 'network', 'title', 'user', 'caption', 'action']);
+export const NOT_COUNTS = new Set(['actor', 'target', 'member', 'channelName', 'channel', 'name', 'file', 'pipeline', 'role', 'who', 'lang', 'network', 'title', 'user', 'caption', 'action', 'brand', 'brandNb', 'bBrand', 'lBrand']);
 
 /** The plural-object key a string at `at` belongs to (`few: '{count} أيام'`), if any. */
 function objectKeyAt(line: string, at: number): string | undefined {

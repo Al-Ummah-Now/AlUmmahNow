@@ -59,6 +59,13 @@ jobs:
         run: pnpm lint
         timeout-minutes: 3
 
+      # The check and its tests read TypeScript's parser: here after the install, not in the release checks (no install)
+      - name: A brand's name and domains come from its tenant
+        run: |
+          pnpm test:brand-names
+          pnpm check:brand-names
+        timeout-minutes: 2
+
       # apps/media tests real FFmpeg colour output and the server’s downloaded/ranged job completion.
       - name: Install ffmpeg for the media tests
         uses: ./.github/actions/apt-install

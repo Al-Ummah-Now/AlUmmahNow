@@ -20,6 +20,10 @@ export { activeTenants, DEFAULT_TENANT_ID, findTenant, getTenant, listTenants, r
 export { normalizeHost, tenantForHost } from './hosts.ts';
 export { brandLinks, brandName, brandOf, brandOrigin, type BrandLinks } from './brand.ts';
 export { brandsFile, BRANDS_FILE_VERSION, type BrandEntry, type BrandsFile } from './brands-file.ts';
+export { arabicPrefixed, brandCopy, brandText, rebrandDocument, rebrandSeedText } from './copy.ts';
+export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenantIdOfEnv } from './env.ts';
+export { brandScript, PAGE_BRAND_GLOBAL, pageBrand, pageCopy, pageText } from './page.ts';
+export { authHostsOf, brandHostSet, isBrandHost, isBrandImageHost, isBrandShortLinkHost, isBrandSiteHost, ownHostsOf, ownHostsOfEnv, shortLinkOriginFor } from './own-hosts.ts';
 export {
   brandWithSettings,
   checkTenantSetting,

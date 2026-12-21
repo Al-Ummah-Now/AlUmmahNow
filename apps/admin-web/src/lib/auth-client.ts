@@ -7,6 +7,7 @@ import { audienceMode, withAudienceCheck, withCrossRequestRetry, withTenantCheck
 import { subjects } from '@/interfaces/subjects';
 import { issuerTenant } from './issuer-tenant';
 import type { VerifyOutcome } from './session-state';
+import { authHostsOf, pageBrand } from '@al-ummah/tenancy';
 
 type AuthClient = ReturnType<typeof createClient>;
 
@@ -28,7 +29,7 @@ export function adminAuth(warn: (message: string, fields: Record<string, unknown
       const audience = withAudienceCheck(
         // A key fetch another (finished) request started cannot settle here: drop it and fetch again
         withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache),
-        { service: 'admin-web', issuer, mode: () => audienceMode(process.env.AUD_MODE), route: 'admin-web session' },
+        { service: 'admin-web', issuer, authHosts: authHostsOf(pageBrand()), mode: () => audienceMode(process.env.AUD_MODE), route: 'admin-web session' },
         warn,
       );
       // ...and its brand: only this issuer's brand's tokens

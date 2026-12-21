@@ -66,7 +66,7 @@ const repo = (env: ReviewApplyEnv) => new R2Repository<ReviewedVideo>(env.videos
 async function afterVisibilityChange(env: ReviewApplyEnv, before: ReviewedVideo | null, after: ReviewedVideo): Promise<void> {
 	const wasVisible = !!before && isVideoPubliclyVisible(before);
 	const nowVisible = isVideoPubliclyVisible(after);
-	if (wasVisible !== nowVisible) await bumpVideoListGenerationNow();
+	if (wasVisible !== nowVisible) await bumpVideoListGenerationNow(env);
 	if (!nowVisible || wasVisible) return;
 	await announceNewVideo(env as never, after as never).catch((error) =>
 		logger.warn('[Review] Subscriber announcement failed after approval', { videoId: after.id, error: error instanceof Error ? error.message : String(error) }),

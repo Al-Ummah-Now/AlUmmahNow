@@ -104,6 +104,7 @@ import { loadPublicPlay, type PublicPlayEnv } from '../lib/media/public-play';
 import { constantTimeEqual } from '@al-ummah/shared-types';
 import { featureOff } from '../lib/features/off';
 import { forgetFeatureSettings, socialConfigured } from '../lib/features';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 type Env = { Bindings: SocialEnv & { videos: R2Bucket; channels: R2Bucket }; Variables: { userId?: string } };
 
@@ -562,7 +563,7 @@ socialRouter.get('/bluesky/client-metadata.json', async (c) => {
 	try {
 		const client = await blueskyClient(c.env);
 		c.header('Cache-Control', 'public, max-age=300');
-		return c.json(clientMetadata(client, `${apiOrigin(c.env)}/api/social/bluesky/jwks.json`, webOrigin(c.env)));
+		return c.json(clientMetadata(client, `${apiOrigin(c.env)}/api/social/bluesky/jwks.json`, webOrigin(c.env), brandOfEnv(c.env)));
 	} catch (error) {
 		return fail(c, error);
 	}

@@ -16,6 +16,7 @@
  * VAPID_PRIVATE_KEY (base64url, the 32-byte private scalar), the format `web-push
  * generate-vapid-keys` prints. Missing or placeholder → log-only.
  */
+import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
 import { base64url, bodyText, nowSeconds, pushEndpoint, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
@@ -27,7 +28,7 @@ export interface WebPushEnv {
 }
 
 /** RFC 8292 `sub`: who the push service contacts about this sender. */
-export const VAPID_SUBJECT = 'https://alummahnow.net';
+export const vapidSubject = (brand: Brand): string => `https://${brand.site}`;
 /** JWTs are valid this long (push services refuse more than 24 h). */
 const VAPID_JWT_TTL_SECONDS = 12 * 3600;
 /** One aes128gcm record holds the whole message (push services accept at most 4096 bytes). */
@@ -214,11 +215,12 @@ export class WebPushProvider implements PushProvider {
   /** RFC 8292 §2: one JWT per push-service origin, reused until an hour before it expires. */
   private async vapidJwt(keys: VapidKeys, audience: string): Promise<string> {
     const now = this.clock();
-    const cacheKey = `${keys.publicKey}|${audience}`;
+    const subject = vapidSubject(brandOfEnv(this.env));
+    const cacheKey = `${keys.publicKey}|${subject}|${audience}`;
     const cached = jwtCache.get(cacheKey);
     if (cached && cached.expiresAt - 3_600_000 > now) return cached.jwt;
     const exp = nowSeconds(now) + VAPID_JWT_TTL_SECONDS;
-    const jwt = await signJwt({ typ: 'JWT', alg: 'ES256' }, { aud: audience, exp, sub: VAPID_SUBJECT }, (data) =>
+    const jwt = await signJwt({ typ: 'JWT', alg: 'ES256' }, { aud: audience, exp, sub: subject }, (data) =>
       crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, data),
     );
     jwtCache.set(cacheKey, { jwt, expiresAt: exp * 1000 });

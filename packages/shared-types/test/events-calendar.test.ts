@@ -11,6 +11,8 @@ import {
   type CalendarEventItem,
 } from '../src/events-calendar.ts';
 
+const BRAND = { name: 'Al Ummah Now', site: 'alummahnow.net' };
+
 test('event calendar type and kind guards match Epic 17 live metadata values', () => {
   assert.equal(isEventCalendarType('jumuah'), true);
   assert.equal(isEventCalendarType('taraweeh'), true);
@@ -56,6 +58,7 @@ test('buildEventsIcsFeed emits CRLF RFC 5545 VCALENDAR with VEVENT and 15m VALAR
     },
   ];
   const ics = buildEventsIcsFeed(items, {
+    brand: BRAND,
     calendarName: 'Al-Noor Schedule',
     siteOrigin: 'https://videos.alummahnow.net/',
     now: '2026-11-23T12:00:00.000Z',
@@ -93,6 +96,8 @@ test('buildEventsIcsFeed strips bare CR/control chars, keeps URL unescaped, and 
     },
   ];
   const ics = buildEventsIcsFeed(items, {
+    brand: BRAND,
+    calendarName: 'الأمة الآن — الفعاليات القادمة',
     locale: 'ar',
     siteOrigin: 'https://videos.alummahnow.net',
     now: '2026-11-23T12:00:00.000Z',
@@ -126,7 +131,7 @@ test('buildEventsIcsFeed strips controls and blocks property injection through U
     reminderCount: 0,
     viewerReminded: false,
     watchPath: '/live/ls-1\r\nINJECTED:2',
-  }]).replace(/\r\n /g, '');
+  }], { brand: BRAND, calendarName: 'Schedule', siteOrigin: 'https://videos.alummahnow.net' }).replace(/\r\n /g, '');
   assert.match(ics, /\r\nUID:live-ls-1INJECTED:1@alummahnow\.net\r\n/);
   assert.match(ics, /\r\nURL:https:\/\/videos\.alummahnow\.net\/live\/ls-1INJECTED:2\r\n/);
   assert.doesNotMatch(ics, /\r\nINJECTED:|[\x00\x7F\x85]/);

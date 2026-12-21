@@ -14,6 +14,7 @@
  * failure is recorded on the warning and flagged on the admin Errors page
  * with Retry ("warning-email" in lib/errors-actions.ts).
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import {
   NOTIFICATION_CENTER_AR,
   NOTIFICATION_CENTER_EN,
@@ -65,7 +66,7 @@ export async function enqueueWarningMail(env: Pick<AdminBindings, 'CONTACT_MAIL_
 
 const COPY = {
   en: {
-    subject: 'Your Al Ummah Now account received a warning',
+    subject: 'Your {brand} account received a warning',
     greeting: (name: string) => (name ? `Assalamu alaikum ${name},` : 'Assalamu alaikum,'),
     intro: 'Our moderators reviewed activity on your account and issued a warning.',
     reason: 'Reason',
@@ -77,11 +78,11 @@ const COPY = {
     preheader: 'Please read the community guidelines to keep your account in good standing.',
     heading: 'Your account received a warning',
     cta: 'Read the community guidelines',
-    footer: 'You received this email because a moderator warned your Al Ummah Now account.',
-    sign: 'Al Ummah Now',
+    footer: 'You received this email because a moderator warned your {brand} account.',
+    sign: '{brand}',
   },
   ar: {
-    subject: 'تلقّى حسابك في الأمة الآن تحذيرًا',
+    subject: 'تلقّى حسابك في {brand} تحذيرًا',
     greeting: (name: string) => (name ? `السلام عليكم ${name}،` : 'السلام عليكم،'),
     intro: 'راجع المشرفون نشاط حسابك وأصدروا تحذيرًا.',
     reason: 'السبب',
@@ -93,8 +94,8 @@ const COPY = {
     preheader: 'يُرجى قراءة إرشادات المجتمع للحفاظ على حسابك في وضع جيد.',
     heading: 'تلقّى حسابك تحذيرًا',
     cta: 'اقرأ إرشادات المجتمع',
-    footer: 'وصلتك هذه الرسالة لأن أحد المشرفين أصدر تحذيرًا لحسابك في الأمة الآن.',
-    sign: 'الأمة الآن',
+    footer: 'وصلتك هذه الرسالة لأن أحد المشرفين أصدر تحذيرًا لحسابك في {brand}.',
+    sign: '{brand}',
   },
 } as const;
 
@@ -104,6 +105,7 @@ const REASONS: Record<NotificationEmailLocale, Record<WarningReason, string>> = 
 };
 
 export interface WarningEmailInput {
+  brand: Brand;
   to: string;
   name: string;
   locale: NotificationEmailLocale;
@@ -120,12 +122,13 @@ export interface WarningEmailInput {
  * the notification settings link, and why the reader got it.
  */
 export function renderWarningEmail(input: WarningEmailInput): RenderedEmail {
-  const s = COPY[input.locale];
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const reason = REASONS[input.locale][input.reasonCode] ?? REASONS[input.locale].other;
   const count = formatInteger(input.locale, input.count);
   const guidelinesUrl = input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null;
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale,
     subject: `${envTag(input.environment)}${s.subject}`,
     preheader: s.preheader,
@@ -231,6 +234,7 @@ export async function processWarningMailJob(
       .bind(warning.user_id, warning.created_at, warning.created_at, warning.id)
       .first<{ n: number }>();
     const email = renderWarningEmail({
+      brand: brandOfEnv(env),
       to: decision.to,
       name: contact.displayName,
       locale: decision.locale,

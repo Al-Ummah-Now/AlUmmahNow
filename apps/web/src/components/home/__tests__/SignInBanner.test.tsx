@@ -15,9 +15,7 @@ jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => {
     const ar = mockLang.lang === 'ar';
     return {
-      t: ar
-        ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS
-        : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
+      t: jest.requireActual('@/lib/i18n').getTranslations(ar ? 'ar' : 'en'),
       lang: mockLang.lang,
       dir: ar ? 'rtl' : 'ltr',
       isRTL: ar,

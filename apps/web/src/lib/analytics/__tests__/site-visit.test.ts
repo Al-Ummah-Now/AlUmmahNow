@@ -14,6 +14,7 @@ import {
   type VisitGuardCache,
 } from '../visit-guard';
 import { landingKindOf, visitSourceOf } from '@al-ummah/shared-types';
+import { brandOf, isBrandSiteHost } from '@al-ummah/tenancy';
 
 describe('landingKindOf', () => {
   it.each([
@@ -29,7 +30,7 @@ describe('visitSourceOf', () => {
     ['duckduckgo.com', 'search:duckduckgo'], ['gemini.google.com', 'search:ai'], ['chatgpt.com', 'search:ai'],
     ['t.co', 'social:x'], ['l.facebook.com', 'social:facebook'], ['wa.me', 'social:whatsapp'], ['t.me', 'social:telegram'],
     ['www.alummahnow.net', 'platform'], ['mustafa.alummahnow.net', 'platform'], ['example.org', 'site'],
-  ])('%s → %s', (host, source) => expect(visitSourceOf(host)).toBe(source));
+  ])('%s → %s', (host, source) => expect(visitSourceOf(host, (h) => isBrandSiteHost(brandOf(), h))).toBe(source));
 });
 
 describe('classifyVisit', () => {

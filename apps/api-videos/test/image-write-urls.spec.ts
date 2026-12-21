@@ -40,7 +40,7 @@ function setup({ profileExists = true, actorId = ME } = {}) {
 	const send = (path: string, method: string, input: object) => app.request(path, {
 		method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
 	}, env);
-	return { db, env, send, upload: (url: string, ownerId = ME) => recordImageOwner(SEARCH_DB, url, { kind: 'profile_avatar', ownerId }) };
+	return { db, env, send, upload: (url: string, ownerId = ME) => recordImageOwner({ SEARCH_DB }, url, { kind: 'profile_avatar', ownerId }) };
 }
 
 const routes = [
@@ -107,7 +107,7 @@ for (const { kind, method, path, fields, input, bucket, key } of routes) {
 it('accepts a verified media thumbnail on the configured prefix and host', async () => {
 	const { env, send } = setup();
 	const path = '/pub/thumbs/video-id/upload.jpg';
-	await recordImageOwner(env.SEARCH_DB, 'https://' + MEDIA + path, { kind: 'video_thumbnail', ownerId: ME, mediaHost: MEDIA });
+	await recordImageOwner(env, 'https://' + MEDIA + path, { kind: 'video_thumbnail', ownerId: ME, mediaHost: MEDIA });
 	assert.equal((await send('/playlists/old', 'PATCH', { thumbnailUrl: 'https://another-media.example' + path })).status, 400);
 	assert.equal((await send('/playlists/old', 'PATCH', { thumbnailUrl: 'https://' + MEDIA + path })).status, 200);
 });

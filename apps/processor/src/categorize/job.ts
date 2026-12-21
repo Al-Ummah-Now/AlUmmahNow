@@ -49,6 +49,7 @@ import { neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
 import { CATEGORIZE_FEATURE } from '../moderation/usage';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 
 /** The R2 calls the job needs (conditional put returns null when the etag moved on). */
 export interface CasBucket {
@@ -86,8 +87,8 @@ export function isCategorizePayload(value: unknown): value is CategorySuggestPay
 }
 
 /** Worst-case neurons of one suggestion (prompt + text in, the JSON answer out), with margin. */
-export function estimateCategorizeNeurons(text: string): number {
-  return neuronsFor(CATEGORY_MODEL, estimateTokens(categorySystemPrompt()) + estimateTokens(text) + 30, MAX_OUTPUT_TOKENS) * 1.25;
+export function estimateCategorizeNeurons(text: string, brandName: string): number {
+  return neuronsFor(CATEGORY_MODEL, estimateTokens(categorySystemPrompt(brandName)) + estimateTokens(text) + 30, MAX_OUTPUT_TOKENS) * 1.25;
 }
 
 async function loadConfig(env: CategorizeEnv) {
@@ -293,7 +294,7 @@ export async function handleCategorySuggest(
       logger.info('[Categorize] AI suggestions are switched off; flagged for admin', { subjectId, enabled: config.enabled, envEnabled: config.envEnabled, hasAi: !!env.AI });
       return { status: 'done', result: 'disabled' };
     }
-    const estimate = estimateCategorizeNeurons(text);
+    const estimate = estimateCategorizeNeurons(text, brandName(brandOfEnv(env), 'en'));
     // Form suggestions stop at their share of the cap, so typing in forms can never use up the budget uploads and the backfill need
     const cap = subjectType === 'draft' ? Math.floor(config.dailyNeuronCap * CATEGORY_DRAFT_BUDGET_SHARE) : config.dailyNeuronCap;
     if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, CATEGORIZE_FEATURE))) {
@@ -306,7 +307,7 @@ export async function handleCategorySuggest(
       logger.warn('[Categorize] Daily neuron cap reached; flagged for admin, retried by the daily sweep', { alert: 'category_suggest_budget', subjectId, cap: config.dailyNeuronCap });
       return { status: 'done', result: 'budget' };
     }
-    const systemPrompt = categorySystemPrompt();
+    const systemPrompt = categorySystemPrompt(brandName(brandOfEnv(env), 'en'));
     const ctx: AiContext = { ai: env.AI, db: env.REPORTS_DB, logger, gatewayId: env.AI_GATEWAY_ID || undefined, surface: `category_${subjectType}`, spent: 0, now, feature: CATEGORIZE_FEATURE };
     try {
       const result = await runModel(

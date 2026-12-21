@@ -3,7 +3,6 @@
 /** Scheduling a premiere (wiki E17 §5.4): a video, a time, and what is set on it. */
 import { useId, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiErrorMessage } from '@al-ummah/shared-types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -15,6 +14,7 @@ import { LiveOptionsFields, offeredOptions, optionsOf } from './LiveOptionsField
 import { PremiereVideoPicker, type PremiereVideo } from './PremiereVideoPicker';
 import { NO_START, StartFields, readStart } from './StartFields';
 import { studioLiveHref } from './href';
+import { apiErrorMessage } from '@/lib/brand';
 
 export function PremiereForm({ locale, channelId, offers }: { locale: string; channelId: string; offers: LiveOffers }) {
   const { t, lang } = useLanguage();

@@ -15,10 +15,11 @@ import type { Context } from 'hono';
 import type { AgentCaller } from './gate';
 import type { AgentClaims } from './token';
 import { AGENT_HEADER, FIRST_PARTY_CLIENT_IDS, authEnvironmentOf, sanitizeAgentName } from '@al-ummah/shared-types';
+import { authHostsOf, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 /** Studio's desktop client ids of the issuer's environment (none for an unknown issuer). */
-export function studioAgentClientIds(issuer: string | undefined | null): string[] {
-	const env = authEnvironmentOf(issuer);
+export function studioAgentClientIds(issuer: string | undefined | null, brand: Brand): string[] {
+	const env = authEnvironmentOf(issuer, authHostsOf(brand));
 	return env ? [FIRST_PARTY_CLIENT_IDS[env].studioDesktop] : [];
 }
 
@@ -34,7 +35,7 @@ export interface StudioAgentMarker {
  * `X-AUN-Agent` after sanitising. Null otherwise (the request is the person's own).
  */
 export function studioAgentMarker(c: Context, verifiedClientId: string | undefined, issuer: string | undefined | null): StudioAgentMarker | null {
-	if (!verifiedClientId || !studioAgentClientIds(issuer).includes(verifiedClientId)) return null;
+	if (!verifiedClientId || !studioAgentClientIds(issuer, brandOfEnv(c.env)).includes(verifiedClientId)) return null;
 	const agentName = sanitizeAgentName(c.req.header(AGENT_HEADER));
 	return agentName ? { clientId: verifiedClientId, agentName } : null;
 }

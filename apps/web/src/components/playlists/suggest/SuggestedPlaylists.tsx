@@ -11,8 +11,14 @@ import Link from '@/components/common/AppLink';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Film, ListVideo, RefreshCw, Sparkles } from 'lucide-react';
 import {
-  apiErrorMessage, formatInteger, playlistTextTooLong, quotedVideoTitle, suggestionTitlesByScript,
-  type PlaylistSuggestion, type PlaylistSuggestionMember, type PlaylistSuggestionsPage, type PlaylistSuggestionSummary,
+  formatInteger,
+  playlistTextTooLong,
+  quotedVideoTitle,
+  suggestionTitlesByScript,
+  type PlaylistSuggestion,
+  type PlaylistSuggestionMember,
+  type PlaylistSuggestionsPage,
+  type PlaylistSuggestionSummary,
   type PlaylistSuggestJob,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -25,6 +31,7 @@ import { fill, formatDuration } from '../text';
 import { FIELD, LABEL, MUTED, NOTICE, TEXT } from '../styles';
 import { suggestJobActive, suggestRequest, SuggestApiError, useSuggestJob } from './client';
 import { suggestStrings, type SuggestLocale, type SuggestText } from './strings';
+import { apiErrorMessage } from '@/lib/brand';
 
 type Visibility = 'public' | 'unlisted' | 'private';
 

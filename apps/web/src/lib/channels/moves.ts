@@ -5,10 +5,11 @@
  * the browser with the session's token. A refusal comes back as a `MoveApiError` whose message is the
  * error catalogue's, in the page's language.
  */
-import { API_ERROR_CATALOGUE, apiErrorMessage, isolateText } from '@al-ummah/shared-types';
+import { API_ERROR_CATALOGUE, isolateText } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { reportChannelListFailure } from './report';
+import { apiErrorMessage } from '@/lib/brand';
 
 export type MoveOfferStatus = 'offered' | 'accepting' | 'moved' | 'declined' | 'cancelled' | 'expired' | 'stopped' | 'refused';
 

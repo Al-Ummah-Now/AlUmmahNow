@@ -8,7 +8,7 @@
  * BatchUploadManager, components/videoUpload). The returned reference is
  * shown to the user with the friendly message (uploadErrorMessage).
  */
-import { ERROR_SCREEN_STRINGS } from '@al-ummah/shared-types';
+import { errorScreenStrings } from '@/lib/brand';
 import { reportError } from '@/lib/errors/reporter';
 
 export type UploadStep = 'auth' | 'resume' | 'initiate' | 'queue' | 'start' | 'tus' | 'retry' | 'complete' | 'schedule' | 'thumbnail';
@@ -71,6 +71,6 @@ export function reportUploadError(step: UploadStep, error: unknown, ctx: UploadE
 /** "<friendly message> (Reference: ERR-XXXX-XXXX)" in the page's language. */
 export function uploadErrorMessage(friendly: string, ref: string, lang: string): string {
   if (!ref) return friendly;
-  const strings = ERROR_SCREEN_STRINGS[lang === 'ar' ? 'ar' : 'en'];
+  const strings = errorScreenStrings(lang);
   return `${friendly} (${strings.reference}: ${ref})`;
 }

@@ -16,6 +16,7 @@
  * and the staff and finance lists as they are then). Email is skipped when the rule turns email off; the
  * in-app count still shows it.
  */
+import { brandCopy, brandName, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { currencyExponent, workflowFieldChanged, workflowFieldPeople, workflowFieldShown, type AccountEmailContact, type WorkflowField, type WorkflowRequestView } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { callVideos, VideosError, type VideosClientEnv } from '../content/videosClient';
@@ -95,10 +96,9 @@ const COPY = {
     someone: 'Someone',
     deleted: 'Deleted account',
     andMore: (names: string, n: number) => `${names} and ${n} more`,
-    system: 'Al Ummah Now',
     replaced: 'Replaced',
-    footer: 'You received this email because you can approve changes in the Al Ummah Now admin, asked for one, or an approval rule tells you about them.',
-    sign: 'Al Ummah Now',
+    footer: 'You received this email because you can approve changes in the {brand} admin, asked for one, or an approval rule tells you about them.',
+    sign: '{brand}',
   },
   ar: {
     subject: {
@@ -133,10 +133,9 @@ const COPY = {
     someone: 'أحد المشرفين',
     deleted: 'حساب محذوف',
     andMore: (names: string, n: number) => `${names} و${arDigits(n)} غيرهم`,
-    system: 'الأمة الآن',
     replaced: 'استُبدل',
-    footer: 'وصلك هذا البريد لأنك تستطيع الموافقة على تغييرات في لوحة إدارة الأمة الآن، أو لأنك طلبت أحدها، أو لأن إحدى قواعد الموافقة تُبلغك بها.',
-    sign: 'الأمة الآن',
+    footer: 'وصلك هذا البريد لأنك تستطيع الموافقة على تغييرات في لوحة إدارة {brand}، أو لأنك طلبت أحدها، أو لأن إحدى قواعد الموافقة تُبلغك بها.',
+    sign: '{brand}',
   },
 } as const;
 
@@ -188,6 +187,7 @@ export function fieldValue(f: WorkflowField, v: unknown, locale: EmailLocale, na
 }
 
 export function renderWorkflowEmail(input: {
+  brand: Brand;
   to: string;
   locale: EmailLocale;
   event: Exclude<WorkflowEvent['kind'], 'commented'>;
@@ -198,7 +198,7 @@ export function renderWorkflowEmail(input: {
   environment?: string;
 }) {
   const { locale, request: r, event } = input;
-  const c = COPY[locale];
+  const c = brandCopy(COPY[locale], input.brand, locale);
   const title = r.title[locale];
   const blocks: EmailBlock[] = [{ kind: 'p', text: c.intro[event](input.actorName) }];
   if (r.reason) blocks.push({ kind: 'quote', label: c.reason, text: r.reason });
@@ -219,6 +219,7 @@ export function renderWorkflowEmail(input: {
     if (r.status === 'pending') after.push({ kind: 'small', text: c.expires(formatEmailDate(r.expiresAt, locale, true)) });
   }
   const doc: EmailDoc = {
+    brand: input.brand,
     locale,
     subject: `${envTag(input.environment)}${c.subject[event](title)}`,
     preheader: c.intro[event](input.actorName),
@@ -285,8 +286,8 @@ export async function processWorkflowNotifyJob(env: NotifyEnv, msg: QueueMessage
       if (!contact || !to || !to.includes('@')) continue;
       const locale: EmailLocale = contact.locale === 'ar' ? 'ar' : 'en';
       const named = new Map([...names, ...[...gone].map((id): [string, string] => [id, COPY[locale].deleted])]);
-      const actorName = job.actor === 'system' ? COPY[locale].system : (named.get(job.actor) ?? COPY[locale].someone);
-      const email = renderWorkflowEmail({ to, locale, event: job.event, request, actorName, names: named, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
+      const actorName = job.actor === 'system' ? brandName(brandOfEnv(env), locale) : (named.get(job.actor) ?? COPY[locale].someone);
+      const email = renderWorkflowEmail({ brand: brandOfEnv(env), to, locale, event: job.event, request, actorName, names: named, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT });
       // One key per request, event, actor and recipient: a retried job never sends anyone a second copy
       const result = await sendContactEmail(env as never, email, { idempotencyKey: `workflow-${job.requestId}-${job.event}-${job.actor}-${userId}` });
       if (result.status === 'failed') {

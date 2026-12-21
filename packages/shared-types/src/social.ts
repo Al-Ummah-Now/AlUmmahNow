@@ -531,7 +531,7 @@ export async function verifyWebhookSignature(secret: string, body: string, heade
  * .local / .internal names and our own hosts (no loops into the platform). Local stack and tests pass
  * `allowHosts` for their fake receivers.
  */
-export function webhookUrlProblem(raw: string, allowHosts: readonly string[] = []): string | null {
+export function webhookUrlProblem(raw: string, isOurs: (host: string) => boolean, allowHosts: readonly string[] = []): string | null {
   let url: URL;
   try {
     url = new URL(raw);
@@ -546,7 +546,7 @@ export function webhookUrlProblem(raw: string, allowHosts: readonly string[] = [
   if (raw.length > 2000) return 'too_long';
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.startsWith('[') || host.includes(':')) return 'ip_not_allowed';
   if (!host.includes('.') || host === 'localhost' || /\.(local|localhost|internal|lan|home|arpa)$/.test(host)) return 'private_host';
-  if (host === 'alummahnow.net' || host.endsWith('.alummahnow.net') || host.endsWith('.alummahnow.link') || host === 'alummahnow.link') return 'own_host';
+  if (isOurs(host)) return 'own_host';
   return null;
 }
 

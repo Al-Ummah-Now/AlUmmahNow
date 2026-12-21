@@ -10,7 +10,7 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { apiErrorMessage, CHANNEL_LINK_TITLE_MAX, fillTemplate, formatInteger, LINK_TITLE_TOO_LONG, longerThan, MAX_CHANNEL_LINKS } from '@al-ummah/shared-types';
+import { CHANNEL_LINK_TITLE_MAX, fillTemplate, formatInteger, LINK_TITLE_TOO_LONG, longerThan, MAX_CHANNEL_LINKS } from '@al-ummah/shared-types';
 import { Link2, Mail, MapPin, Pencil, Plus, Check, X } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -20,6 +20,7 @@ import type { HandleStatus } from '@/components/settings/useHandleAvailability';
 import { cn } from '@/lib/utils';
 
 export type { HandleStatus } from '@/components/settings/useHandleAvailability';
+import { apiErrorMessage } from '@/lib/brand';
 
 export interface ChannelAboutValues {
   handle: string;

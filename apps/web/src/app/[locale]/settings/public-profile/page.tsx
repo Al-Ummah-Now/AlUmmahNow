@@ -4,11 +4,11 @@
 
 'use client';
 
-import { publicProfileTranslations } from '@al-ummah/shared-types';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 import { PublicProfileSettings } from '@/components/publicProfile/PublicProfileSettings';
+import { publicProfileTranslations } from '@/lib/brand';
 
 export default function PublicProfileSettingsPage() {
   const { lang } = useLanguage();

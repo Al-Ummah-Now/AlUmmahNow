@@ -9,6 +9,7 @@ import { grantSite, publicSiteForHost } from '../src/lib/sites/service';
 import { removeDomain, reserveDomain, setPrimaryHost, updateDomain } from '../src/lib/sites/domains';
 import { sitesInternalRouter } from '../src/routers/sites.router';
 import { MemoryBucket } from './helpers';
+import { siteZone } from '../src/lib/sites/store';
 
 const CH = 'ch_scholar';
 function env() {
@@ -34,19 +35,19 @@ async function granted(tier: 'white-label' | 'white-label-domain' = 'white-label
 describe('own domains', () => {
 	it('checks what may be added', () => {
 		const s = { domains: [], hosts: [], limits: { customDomainsMax: 1 } } as never;
-		assert.deepEqual(checkNewSiteDomain('https://WWW.Example.com/path', s), { host: 'www.example.com' });
-		assert.deepEqual(checkNewSiteDomain('not a domain', s), { problem: 'domain_invalid' });
-		assert.deepEqual(checkNewSiteDomain('localhost', s), { problem: 'domain_invalid' });
-		assert.deepEqual(checkNewSiteDomain('www.alummahnow.net', s), { problem: 'domain_platform' });
-		assert.deepEqual(checkNewSiteDomain('x.alummahnow.org', s), { problem: 'domain_platform' });
+		assert.deepEqual(checkNewSiteDomain('https://WWW.Example.com/path', s, siteZone({})), { host: 'www.example.com' });
+		assert.deepEqual(checkNewSiteDomain('not a domain', s, siteZone({})), { problem: 'domain_invalid' });
+		assert.deepEqual(checkNewSiteDomain('localhost', s, siteZone({})), { problem: 'domain_invalid' });
+		assert.deepEqual(checkNewSiteDomain('www.alummahnow.net', s, siteZone({})), { problem: 'domain_platform' });
+		assert.deepEqual(checkNewSiteDomain('x.alummahnow.org', s, siteZone({})), { problem: 'domain_platform' });
 		// One custom-hostname namespace for every env: QA/stage take only their test suffix, production refuses it
-		assert.deepEqual(checkNewSiteDomain('www.example.com', s, 'qa'), { problem: 'domain_test_only' });
-		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s, 'qa'), { host: 'a.qa-sites.alummahnow.com' });
-		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s, 'stage'), { problem: 'domain_test_only' });
-		assert.deepEqual(checkNewSiteDomain('a.stage-sites.alummahnow.com', s, 'stage'), { host: 'a.stage-sites.alummahnow.com' });
-		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s), { problem: 'domain_platform' });
-		assert.deepEqual(checkNewSiteDomain('www.example.com', s, 'local'), { host: 'www.example.com' });
-		assert.deepEqual(checkNewSiteDomain('a.example.com', { ...(s as object), domains: [{ host: 'b.example.com' }] } as never), { problem: 'domain_limit' });
+		assert.deepEqual(checkNewSiteDomain('www.example.com', s, siteZone({}), 'qa'), { problem: 'domain_test_only' });
+		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s, siteZone({}), 'qa'), { host: 'a.qa-sites.alummahnow.com' });
+		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s, siteZone({}), 'stage'), { problem: 'domain_test_only' });
+		assert.deepEqual(checkNewSiteDomain('a.stage-sites.alummahnow.com', s, siteZone({}), 'stage'), { host: 'a.stage-sites.alummahnow.com' });
+		assert.deepEqual(checkNewSiteDomain('a.qa-sites.alummahnow.com', s, siteZone({})), { problem: 'domain_platform' });
+		assert.deepEqual(checkNewSiteDomain('www.example.com', s, siteZone({}), 'local'), { host: 'www.example.com' });
+		assert.deepEqual(checkNewSiteDomain('a.example.com', { ...(s as object), domains: [{ host: 'b.example.com' }] } as never, siteZone({})), { problem: 'domain_limit' });
 		const now = Date.parse('2026-11-13T00:00:00Z');
 		assert.equal(nextDomainCheck('2026-11-12T00:00:00Z', now), now + SITE_DOMAIN_FAST_CHECK_MS);
 		assert.equal(nextDomainCheck('2026-11-01T00:00:00Z', now), now + SITE_DOMAIN_SLOW_CHECK_MS);

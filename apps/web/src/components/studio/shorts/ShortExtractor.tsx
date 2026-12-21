@@ -17,7 +17,6 @@ import {
   isShortExtractionFinished,
   SHORT_EXTRACT_DESCRIPTION_MAX,
   VIDEO_TITLE_TOO_LONG,
-  apiErrorMessage,
   SHORT_EXTRACT_VISIBILITIES,
   type ShortExtractVisibility,
   type ShortExtractionView,
@@ -40,6 +39,7 @@ import {
 import { defaultFraming, parseShortQuery, type ShortRange } from '@/lib/studio/shorts';
 import { ReframePreview } from './ReframePreview';
 import { ShortRangePicker } from './ShortRangePicker';
+import { apiErrorMessage } from '@/lib/brand';
 
 /** How often a running extraction is read (each read also moves a rendered Short along). */
 export const SHORT_POLL_MS = 3000;

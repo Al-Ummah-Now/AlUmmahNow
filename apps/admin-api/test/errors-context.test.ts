@@ -17,6 +17,7 @@ import {
 import { breadcrumb, noteIds, noteUpstream, runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { eventContext, ingestErrorEvents, listGroupEvents } from '../src/lib/errors-store';
 import { sqliteD1 } from './d1-sqlite';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 const NOW = new Date('2026-11-18T12:00:00.000Z');
 
@@ -105,7 +106,7 @@ describe('error context: request trail', () => {
         const r = await fetch('https://video.bunnycdn.com/library/123/videos/aB3dEf9hiJ');
         if (r.status >= 500) throw new Error('Bunny refused');
         return new Response('ok');
-      });
+      }, ownHostsOfEnv);
       const waits: Promise<unknown>[] = [];
       const res = await handler(new Request('https://videos.api.alummahnow.net/api/videos/aB3dEf9hiJ'), env as never, { waitUntil: (p) => waits.push(p) });
       await Promise.all(waits);

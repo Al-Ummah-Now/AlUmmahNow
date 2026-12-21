@@ -7,16 +7,17 @@
 import { IMPORT_MAX_IMAGE_BYTES, type PostImage } from '@al-ummah/shared-types';
 import BunnyStorageClient from '../bunny/storage';
 import { requireEnvVar, requireSecret } from '../env-helpers';
-import { readLimited, safeFetch, PreviewError } from '../link-preview';
+import { readLimited, safeFetch, PreviewError, fetchAs } from '../link-preview';
 import { validateImageMagicBytes } from '../security/magic-bytes';
 import { imageSize } from '../thumbnail/shape';
 import { recordImageOwner } from '../csam/imageOwners';
 import { TG_FILE, telegramFileUrl } from './telegram';
 import type { FetchedImage } from './fetchers';
 import { logger } from '../logger';
+import { imagesOrigin } from '../brand';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
-export const IMAGE_HOST = 'https://images.alummahnow.net';
 
 async function sha256Hex(text: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -58,7 +59,7 @@ export async function copyImages(env: Record<string, unknown>, input: CopyImages
 		try {
 			const source = await resolveSourceUrl(env, input.network, image.url, f);
 			if (!source) continue;
-			const res = await safeFetch(source.url, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9', f);
+			const res = await safeFetch(source.url, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9', fetchAs(brandOfEnv(env), f));
 			bytes = await readLimited(res, IMPORT_MAX_IMAGE_BYTES, true);
 		} catch (error) {
 			if (error instanceof PreviewError) {
@@ -74,9 +75,9 @@ export async function copyImages(env: Record<string, unknown>, input: CopyImages
 		const path = `/community-posts/${input.channelId}/import-${(await sha256Hex(`${input.key}:${index}`)).slice(0, 32)}.${EXT[type]}`;
 		storage ??= new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), await requireSecret(env.image_storage_key as never, 'image_storage_key'));
 		if (!(await storage.putFile(path, new Blob([bytes]).stream() as ReadableStream))) throw new Error('The image could not be stored');
-		const url = `${IMAGE_HOST}${path}`;
+		const url = `${imagesOrigin(env)}${path}`;
 		// Who uploaded it: the channel's owner (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-		await recordImageOwner(env.SEARCH_DB as never, url, { kind: 'post_image', ownerId: input.ownerId, channelId: input.channelId });
+		await recordImageOwner(env as never, url, { kind: 'post_image', ownerId: input.ownerId, channelId: input.channelId });
 		out.push({ url, width: dims?.width ?? 0, height: dims?.height ?? 0, mimeType: type, size: bytes.byteLength });
 	}
 	return out;

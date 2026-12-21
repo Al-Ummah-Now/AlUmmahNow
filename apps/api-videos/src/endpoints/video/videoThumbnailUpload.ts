@@ -141,7 +141,7 @@ export class VideoThumbnailUpload extends AuthenticatedRoute {
 				return c.json({ success: false, error: "Video not found" }, 404);
 			}
 
-			await recordImageOwner(c.env.SEARCH_DB, thumbnailUrl, {
+			await recordImageOwner(c.env, thumbnailUrl, {
 				kind: 'video_thumbnail', ownerId: userId, mediaHost: c.env.MEDIA_PUBLIC_HOST,
 			});
 

@@ -403,7 +403,7 @@ describe('the job', () => {
 		for (const path of ['/named_cover.jpg', '/old-row_avatar.jpg', '/new-upload_avatar.jpg']) out.images.add(path);
 		// A row from before the marker, and one the upload writes today
 		env.SEARCH_DB.db.prepare("INSERT INTO image_owners (path, kind, owner_id, channel_id, created_at) VALUES ('/old-row_avatar.jpg', 'profile_avatar', ?, NULL, '2026-11-20T10:00:00.000Z')").run(ME);
-		await recordImageOwner(env.SEARCH_DB, `${IMG}/new-upload_avatar.jpg`, { kind: 'profile_avatar', ownerId: ME });
+		await recordImageOwner(env, `${IMG}/new-upload_avatar.jpg`, { kind: 'profile_avatar', ownerId: ME });
 		await backfillImageOwnersStep(env as never, {});
 		const rows = Object.fromEntries((env.SEARCH_DB.db.prepare('SELECT path, owner_id, created_at FROM image_owners').all() as Json[]).map((r) => [r.path, r]));
 		assert.equal(rows['/legacy_avatar.jpg'].owner_id, ME, 'the backfill names the likely uploader');

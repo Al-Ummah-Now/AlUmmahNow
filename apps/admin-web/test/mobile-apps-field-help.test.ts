@@ -16,6 +16,7 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { JSDOM } from 'jsdom';
 import { defaultMobileAppsSettings } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 
 Object.assign(globalThis, { React });
 const req = Module.createRequire(__filename);
@@ -56,7 +57,7 @@ describe('Mobile apps: a "?" for every field', () => {
 
   function panel(locale: (typeof LOCALES)[number], tab: string): HTMLElement {
     search = `tab=${tab}`;
-    const settings = defaultMobileAppsSettings('qa');
+    const settings = defaultMobileAppsSettings('qa', brandOf().apps);
     // Fingerprints filled in, so the Android rows look as they do once set up
     settings.android.apps[0]!.sha256Fingerprints = ['AA:'.repeat(31) + 'AA'];
     const form = React.createElement(MobileAppsForm, {

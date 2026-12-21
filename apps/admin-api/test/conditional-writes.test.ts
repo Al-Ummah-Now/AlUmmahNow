@@ -20,6 +20,7 @@ import { setCommentHidden } from '../src/lib/aiModeration';
 import { writeVerification } from '../src/lib/channelVerification';
 import { saveTranslations, computeChecksum } from '../src/endpoints/i18n/translationsUpdate';
 import { loadIndexCandidates } from '../src/lib/initializeIndices';
+import { brandOf } from '@al-ummah/tenancy';
 
 function sqlite(dir: string) {
   const raw = new DatabaseSync(':memory:');
@@ -118,7 +119,7 @@ describe('conditional writes against concurrent writers', () => {
     const bucket = new MemoryR2(3);
     await Promise.all(
       Array.from({ length: 40 }, (_, n) =>
-        saveTranslations(bucket, n % 2 ? 'ar' : 'en', { section: { [`key${n}`]: `v${n}` } } as any, true, '2026-11-09T00:00:00Z'),
+        saveTranslations(bucket, n % 2 ? 'ar' : 'en', { section: { [`key${n}`]: `v${n}` } } as any, true, '2026-11-09T00:00:00Z', brandOf()),
       ),
     );
     for (const locale of ['en', 'ar']) {

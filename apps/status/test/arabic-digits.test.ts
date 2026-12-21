@@ -5,6 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { brandOf } from '@al-ummah/tenancy';
 import { formatDay, formatPercent, formatTime, t, type MessageKey } from '../src/i18n';
 import { renderSentPage, renderStatusPage } from '../src/render';
 import type { StatusSummary } from '../src/model';
@@ -37,12 +38,12 @@ function visibleText(html: string): string {
     .replace(/&[a-z#0-9]+;/gi, ' ');
 }
 
-const opts = { path: '', assetVersion: 'v', environment: 'production' };
+const opts = { brand: brandOf(), path: '', assetVersion: 'v', environment: 'production' };
 
 describe('status page digits', () => {
   it('every Arabic message and formatted value has ٠–٩ and no 0–9', () => {
     for (const key of ['uptimeTitle', 'daysAgo', 'daysAgo30', 'historyNone', 'sentBody', 'sentSpam', 'expiredBody'] as MessageKey[]) {
-      const text = t('ar', key);
+      const text = t('ar', key, { brand: 'الأمة الآن' });
       assert.doesNotMatch(text, /[0-9]/, `${key}: «${text}»`);
       assert.match(text, /[٠-٩]/, key);
     }

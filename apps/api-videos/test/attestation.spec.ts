@@ -19,6 +19,7 @@ import { decodeCbor, hex, parseCertificate, sha256 } from '../src/lib/attestatio
 import { acceptProof, consumeChallenge, issueChallenge, issueProof, resetAttestationSettings, validProof } from '../src/lib/attestation/service';
 import attestationRouter from '../src/routers/attestation.router';
 import { requireHuman } from '../src/middleware/bot-protection';
+import { brandOf } from '@al-ummah/tenancy';
 
 // ---------------------------------------------------------------------------
 // DER + CBOR builders
@@ -338,7 +339,7 @@ describe('attestation endpoints', () => {
 	}
 
 	it('is off by default: config says so and the endpoints answer 404 attestation_off', async () => {
-		const settings = defaultMobileAppsSettings('production');
+		const settings = defaultMobileAppsSettings('production', brandOf().apps);
 		globalThis.fetch = adminApi(settings) as typeof fetch;
 		const { call } = server(settings);
 		const config = (await (await call('/api/apps/attestation/config')).json()) as { result: unknown };
@@ -351,7 +352,7 @@ describe('attestation endpoints', () => {
 	});
 
 	it('Android: challenge → Play Integrity → proof; the challenge is single use', async () => {
-		const settings = defaultMobileAppsSettings('production');
+		const settings = defaultMobileAppsSettings('production', brandOf().apps);
 		settings.android.playIntegrity = { enabled: true, cloudProjectNumber: '123456789012' };
 		const decode = google((h) => verdict(h, { requestDetails: { requestPackageName: 'net.alummahnow.studio', requestHash: h, timestampMillis: String(Date.now()) } }));
 		const admin = adminApi(settings);
@@ -373,7 +374,7 @@ describe('attestation endpoints', () => {
 	});
 
 	it('Android: the key set on Mobile apps is used first, then the worker secret', async () => {
-		const settings = defaultMobileAppsSettings('production');
+		const settings = defaultMobileAppsSettings('production', brandOf().apps);
 		settings.android.playIntegrity = { enabled: true, cloudProjectNumber: '123456789012' };
 		const MASTER = 'internal-api-key-for-tests-0123456789';
 		const SEARCH_DB = await searchDb();
@@ -421,7 +422,7 @@ describe('attestation endpoints', () => {
 	});
 
 	it('Android without the service account secret: 503 not_configured, never a proof', async () => {
-		const settings = defaultMobileAppsSettings('production');
+		const settings = defaultMobileAppsSettings('production', brandOf().apps);
 		settings.android.playIntegrity = { enabled: true, cloudProjectNumber: '123456789012' };
 		globalThis.fetch = adminApi(settings) as typeof fetch;
 		const { call, HUMAN_VERIFIED } = server(settings);
@@ -432,7 +433,7 @@ describe('attestation endpoints', () => {
 	});
 
 	it('Apple: an unknown bundle, a key never attested, and an attestation not from Apple are refused', async () => {
-		const settings = defaultMobileAppsSettings('production');
+		const settings = defaultMobileAppsSettings('production', brandOf().apps);
 		settings.apple.teamId = 'ABCDE12345';
 		settings.apple.appAttest.enabled = true;
 		globalThis.fetch = adminApi(settings) as typeof fetch;
@@ -476,7 +477,7 @@ describe('requireHuman with native proofs', () => {
 	}
 
 	function enforcedSettings(): MobileAppsSettings {
-		const settings = defaultMobileAppsSettings('stage');
+		const settings = defaultMobileAppsSettings('stage', brandOf().apps);
 		settings.android.playIntegrity = { enabled: true, cloudProjectNumber: '123456789012' };
 		settings.attestation.enforceClientIds = [NATIVE];
 		return settings;
@@ -491,7 +492,7 @@ describe('requireHuman with native proofs', () => {
 	});
 
 	it('native clients keep the exemption until the admin requires a proof from them', async () => {
-		assert.equal((await app(defaultMobileAppsSettings('stage')).call({ Authorization: `Bearer ${jwt(NATIVE)}` })).status, 201);
+		assert.equal((await app(defaultMobileAppsSettings('stage', brandOf().apps)).call({ Authorization: `Bearer ${jwt(NATIVE)}` })).status, 201);
 		resetAttestationSettings();
 		const enforced = app(enforcedSettings());
 		const res = await enforced.call({ Authorization: `Bearer ${jwt(NATIVE)}` });

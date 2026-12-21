@@ -9,6 +9,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { brandOf } from '@al-ummah/tenancy';
 import { JSDOM } from 'jsdom';
 import type { AxeResults, RunOptions } from 'axe-core';
 import { renderIncidentPage, renderStatusPage } from '../src/render';
@@ -62,7 +63,7 @@ const empty = { overall: 'operational', lastCheckedAt: null, components: [], act
 describe('header accessibility (axe-core, WCAG 2.2 AA, label-content-name-mismatch on)', () => {
   for (const locale of ['en', 'ar'] as const) {
     it(`${locale}: no violations on the status and incident pages`, async () => {
-      const o = { locale, path: '/incidents/i1', search: '?a=1', assetVersion: 'v', environment: 'qa' };
+      const o = { brand: brandOf(), locale, path: '/incidents/i1', search: '?a=1', assetVersion: 'v', environment: 'qa' };
       for (const html of [renderStatusPage(empty, o), renderIncidentPage(null, o)]) {
         const r = await axeHeader(html);
         // Array.from: the results are arrays of the jsdom window's realm
@@ -75,7 +76,7 @@ describe('header accessibility (axe-core, WCAG 2.2 AA, label-content-name-mismat
   }
 
   it('a language link whose aria-label hides its visible text fails (the rule bites)', async () => {
-    const html = renderStatusPage(empty, { locale: 'ar', path: '', search: '', assetVersion: 'v', environment: 'qa' })
+    const html = renderStatusPage(empty, { brand: brandOf(), locale: 'ar', path: '', search: '', assetVersion: 'v', environment: 'qa' })
       .replace('<a class="aun-lang"', '<a class="aun-lang" aria-label="Switch language"');
     const r = await axeHeader(html);
     assert.ok(r.violations.some((v) => v.id === 'label-content-name-mismatch'), 'the owner-reported failure is caught');

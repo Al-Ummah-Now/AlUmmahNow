@@ -60,6 +60,7 @@ import {
 	type ImportRow,
 	type ItemRow,
 } from './rows';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 
 export interface YtQueue {
 	send(body: unknown, options?: { delaySeconds?: number }): Promise<unknown>;
@@ -602,6 +603,7 @@ export async function linkBack(env: YtEnv, who: YtCaller, importId: string, loca
 		items
 			.filter((i) => i.video_id && i.state === 'ready')
 			.map((i) => ({ ytVideoId: i.yt_video_id, url: `${base}/${locale}/video/${i.video_id}`, title: i.title })),
+		brandName(brandOfEnv(env), 'en'),
 	);
 }
 

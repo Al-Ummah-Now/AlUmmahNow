@@ -361,7 +361,7 @@ describe('the Cloudflare webhook', () => {
     assert.equal((await handleCloudflareWebhook(t.env as never, { secret: 'anything', body: VIDEO_URL })).status, 401);
     const { secret, webhookUrl } = await generateWebhookSecret(t.env as never, 'usr_super');
     assert.equal(webhookUrl, 'https://admin.api.alummahnow.net/webhooks/cloudflare/notifications');
-    assert.equal(webhookUrlFor({ ENVIRONMENT: 'qa' }), 'https://admin.qa.api.alummahnow.net/webhooks/cloudflare/notifications');
+    assert.equal(webhookUrlFor({ ENVIRONMENT: 'qa' }), 'https://admin.api.qa.alummahnow.net/webhooks/cloudflare/notifications');
     const stored = await t.db.prepare("SELECT value FROM csam_settings WHERE key = 'webhook_secret_sha256'").first<{ value: string }>();
     assert.notEqual(stored!.value, secret);
     assert.equal((await handleCloudflareWebhook(t.env as never, { secret: `${secret}x`, body: VIDEO_URL })).status, 401);

@@ -10,7 +10,6 @@
 import React from 'react';
 import { Lock, Globe, Hand, ArrowDownUp, Link2 } from 'lucide-react';
 import {
-  apiErrorMessage,
   playlistTextTooLong,
   PLAYLIST_SORT_FIELDS,
   type PlaylistSortDirection,
@@ -22,6 +21,7 @@ import { getTranslations } from '@/lib/i18n';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
 import { FIELD, LABEL, MUTED } from './styles';
+import { apiErrorMessage } from '@/lib/brand';
 import '@/theme/playlist-tools.css';
 
 export interface PlaylistDetailsValue {

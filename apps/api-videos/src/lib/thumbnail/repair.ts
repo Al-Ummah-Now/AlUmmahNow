@@ -48,6 +48,7 @@ import { createJob, listJobs, type JobEnv } from '../admin/jobs';
 import type { AdminJob } from '@al-ummah/shared-types';
 
 export { ASPECT_TOLERANCE, aspectMismatch, imageSize, type Size } from './shape';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 /** Admin job kind and the fixed target id its runs are listed under. */
 export const THUMBNAIL_REPAIR_JOB = 'videos.repair-thumbnails' as const;
@@ -499,7 +500,7 @@ export async function verifyThumbnailUrl(
 	// Our transcode's frame of this video
 	if (isR2FrameOf(url, video.id, env.MEDIA_PUBLIC_HOST)) return { ok: true, type: 'auto' };
 	const onR2 = isR2ThumbnailOf(url, video.id, env.MEDIA_PUBLIC_HOST);
-	if (!onR2 && !isOwnImageHost(url, await bunnyHosts(env as BunnyLibrariesEnv))) {
+	if (!onR2 && !isOwnImageHost(url, await bunnyHosts(env as BunnyLibrariesEnv), brandOfEnv(env))) {
 		return { ok: false, code: 'thumbnail_host', error: 'The thumbnail must be one of the video\'s frames or an uploaded image. Upload it instead.' };
 	}
 	const image = await fetchImageSize(env, video.id, url, bunnyId).catch(() => null);

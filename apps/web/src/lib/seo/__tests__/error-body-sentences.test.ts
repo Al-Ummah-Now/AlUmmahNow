@@ -2,7 +2,8 @@
  * The error card's body is drawn one sentence a span, so a line never ends on the next sentence's
  * first words («… الصفحة. ربما» / “… a problem. Try”).
  */
-import { errorBodyHtml, errorBodySentences, errorScreenStrings } from '@al-ummah/shared-types';
+import { errorBodyHtml, errorBodySentences } from '@al-ummah/shared-types';
+import { errorScreenStrings } from '@/lib/brand';
 
 test('splits at . ! ? and ؟ before a space, in both languages', () => {
   expect(errorBodySentences('We couldn’t find this page. The link may be wrong, or the page may have moved.')).toEqual(['We couldn’t find this page.', 'The link may be wrong, or the page may have moved.']);

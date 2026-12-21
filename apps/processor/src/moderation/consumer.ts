@@ -13,6 +13,7 @@
 import type { Logger } from '@al-ummah/logger';
 import type { D1Database, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
 import { AI_AUTO_HIDE_SURFACES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
 import { loadConfig, PROMPT_VERSION } from './config';
 import { decide } from './decide';
@@ -119,7 +120,7 @@ export async function handleModerationScan(
     models.push(MODELS.guard);
 
     if (config.extensionsEnabled) {
-      const ext = await runExtensions(ctx, text);
+      const ext = await runExtensions(ctx, text, brandOfEnv(env));
       Object.assign(scores, ext.scores);
       rationale = ext.rationale;
       models.push(MODELS.extensions);

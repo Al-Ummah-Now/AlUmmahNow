@@ -9,13 +9,12 @@ import {
   errorBodySentences,
   errorCodeLabel,
   errorKindIcon,
-  errorPageTitle,
-  errorScreenStrings,
   type ErrorPageIcon,
   type FriendlyErrorKind,
 } from '@al-ummah/shared-types';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
 import { useErrorTabTitle } from './useErrorTabTitle';
+import { errorPageTitle, errorScreenStrings } from '@/lib/brand';
 
 /**
  * The error card every error screen on the site uses (404, 410, 500, a crashed page, sign-in failed):

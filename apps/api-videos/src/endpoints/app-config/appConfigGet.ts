@@ -13,6 +13,7 @@ import { appUpdatesOn } from '../../lib/app-updates/switch';
 import { evaluateConfig, evaluateFlags, loadRules } from '../../lib/feature-flags';
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 const Localized = z.object({ en: z.string(), ar: z.string() });
 
@@ -102,7 +103,7 @@ export class AppConfigGet extends PublicRoute {
 			{ ...ctx, channel: query.channel, source: query.source, arch: query.arch, kind: query.kind },
 			versions.doc,
 			{ flags: evaluateFlags(flagRules.rules, ctx), config: evaluateConfig(configRules.rules, ctx) },
-			{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS), stale },
+			{ enabled, releases, availability: (availability ?? {}) as AvailabilityDocument, adminAppsUrl: c.env.ADMIN_APPS_URL, apps: brandOfEnv(c.env).apps, noKeys: noKeyRepos(releases, c.env.UPDATE_ROOT_KEYS), stale },
 		);
 		// "Up to date" would be a guess: say the check couldn't be confirmed (wiki AUN-APP-UPDATES §3.2)
 		// Expected, not an error group: the stale index already has its one Errors item, and apps ask every hour

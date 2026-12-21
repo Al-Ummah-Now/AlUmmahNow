@@ -23,6 +23,7 @@ import {
   applyTranslationOverrides,
   storedOverrides,
 } from '@al-ummah/shared-types';
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 const SUPPORTED_LOCALES: SupportedLanguage[] = ['en', 'ar'];
 
@@ -30,7 +31,10 @@ const TRANSLATIONS_CACHE_CONTROL = 'public, max-age=0, must-revalidate';
 
 const STATIC_TRANSLATIONS = { en: EN_TRANSLATIONS, ar: AR_TRANSLATIONS } as const;
 
-const staticFingerprints = new Map<string, string>();
+/** The repo's text as this brand's site says it. */
+const staticTranslations = (locale: SupportedLanguage, brand: Brand) => brandCopy(STATIC_TRANSLATIONS[locale], brand, locale);
+
+const staticFingerprints = new WeakMap<object, string>();
 
 function normalizeEtag(tag: string): string {
   const trimmed = tag.trim().replace(/^W\//, '');
@@ -84,15 +88,16 @@ function matchesIfNoneMatch(header: string | undefined, etag: string): boolean {
   return tags.some((tag) => normalizeEtag(tag) === target);
 }
 
-/** A short hash of this build's static translations, so the ETag changes when a deploy changes them. */
-export function staticFingerprint(locale: SupportedLanguage): string {
-  let fingerprint = staticFingerprints.get(locale);
+/** A short hash of this build's static translations in the brand's words, so the ETag changes when a deploy or the brand changes them. */
+export function staticFingerprint(locale: SupportedLanguage, brand: Brand): string {
+  const translations = staticTranslations(locale, brand);
+  let fingerprint = staticFingerprints.get(translations);
   if (!fingerprint) {
-    const json = JSON.stringify(STATIC_TRANSLATIONS[locale]);
+    const json = JSON.stringify(translations);
     let hash = 0;
     for (let i = 0; i < json.length; i++) hash = (Math.imul(hash, 31) + json.charCodeAt(i)) | 0;
     fingerprint = `${json.length.toString(36)}${(hash >>> 0).toString(36)}`;
-    staticFingerprints.set(locale, fingerprint);
+    staticFingerprints.set(translations, fingerprint);
   }
   return fingerprint;
 }
@@ -205,7 +210,7 @@ export class GetTranslationsEndpoint extends PublicRoute {
       }
 
       // Check ETag for cache validation: the stored file and this build's static text
-      const etag = `"${normalizeEtag(object.etag)}-${staticFingerprint(locale as SupportedLanguage)}"`;
+      const etag = `"${normalizeEtag(object.etag)}-${staticFingerprint(locale as SupportedLanguage, brandOfEnv(c.env))}"`;
       if (matchesIfNoneMatch(ifNoneMatch, etag)) {
         return new Response(null, {
           status: 304,
@@ -220,7 +225,7 @@ export class GetTranslationsEndpoint extends PublicRoute {
       const translationData: TranslationData = await object.json();
       const overrides = storedOverrides(translationData);
       const translations = overrides
-        ? applyTranslationOverrides(STATIC_TRANSLATIONS[locale as SupportedLanguage], translationData.translations, overrides)
+        ? applyTranslationOverrides(staticTranslations(locale as SupportedLanguage, brandOfEnv(c.env)), translationData.translations, overrides)
         : translationData.translations;
 
       logger.debug(`Fetched translations for locale: ${locale}, version: ${translationData.version}`);

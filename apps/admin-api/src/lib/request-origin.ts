@@ -8,18 +8,19 @@
 import { auditViaOf, requestOriginFor, type RequestOrigin } from '@al-ummah/shared-types';
 import { currentRequestOrigin } from '@al-ummah/shared-types/error-trail';
 import { browserOrigin } from '../endpoints/errors/ErrorsIngest';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
-export function adminRequestOrigin(request: Request, env: unknown): RequestOrigin | undefined {
+export function adminRequestOrigin(request: Request, env: object): RequestOrigin | undefined {
   const h = request.headers;
   if (h.get('X-Client-User-Agent') && !h.get('X-API-Key')) {
-    const viaAdminWeb = browserOrigin((name) => (name === 'X-Report-App' ? 'admin-web' : h.get(name) ?? undefined));
+    const viaAdminWeb = browserOrigin((name) => (name === 'X-Report-App' ? 'admin-web' : h.get(name) ?? undefined), env);
     if (viaAdminWeb) {
       // admin-web's page path is not where the admin started; leave it out
       const { entry: _entry, ...origin } = viaAdminWeb;
       return origin as RequestOrigin;
     }
   }
-  return requestOriginFor('admin-api', request, env as never);
+  return requestOriginFor('admin-api', request, env as never, ownHostsOfEnv(env));
 }
 
 /**
