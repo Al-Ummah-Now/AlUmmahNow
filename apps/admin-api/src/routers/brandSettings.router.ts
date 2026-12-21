@@ -14,7 +14,11 @@ import {
   checkTenantSetting,
   defaultTenantSettings,
   isTenantSettingPath,
+  publicSavedSettings,
   readSavedTenantSettings,
+  rememberSavedSettings,
+  savedSettingsOf,
+  tenantIdOfEnv,
   TENANT_SETTING_PATHS,
   writeTenantSettings,
   type SavedTenantSettings,
@@ -151,7 +155,10 @@ app.put('/', async (c) => {
     throw error;
   }
   logger.info('[BrandSettings] Settings changed', { tenant: tenant.id, set: Object.keys(set), reset, actorId: actorOf(c) });
-  return c.json({ success: true, changed: true, result: await view(c, await readSavedTenantSettings(db, tenant.id)) });
+  const after = await readSavedTenantSettings(db, tenant.id);
+  // In force at once for this isolate's mail and pages; the others read it within a minute (tenancy saved.ts)
+  rememberSavedSettings(tenant.id, after);
+  return c.json({ success: true, changed: true, result: await view(c, after) });
 });
 
 app.get('/history', async (c) => {
@@ -172,3 +179,13 @@ app.get('/history', async (c) => {
 });
 
 export default app;
+
+/**
+ * GET /public/brand (src/index.ts): the host's brand's saved name, pictures and legal pages, for the
+ * Next.js sites (tenancy savedSettingsFromAdminApi). What this isolate last read; never the mail settings.
+ */
+export function publicBrandSettingsRoute(c: Context<{ Bindings: object }>): Response {
+  const saved = savedSettingsOf(tenantIdOfEnv(c.env));
+  if (!saved) return apiError(c as never, 503, 'service_unavailable', undefined, { 'Retry-After': '5', 'Cache-Control': 'no-store' });
+  return c.json(publicSavedSettings(saved), 200, { 'Cache-Control': 'public, max-age=60' });
+}

@@ -15,7 +15,7 @@
  * ("review-rejection-email" in lib/errors-actions.ts). No migration: the Resend idempotency key
  * (review id + decision time) keeps a retried job from sending twice.
  */
-import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
+import { brandCopy, brandOfEnv, savedLegalLink, type Brand } from '@al-ummah/tenancy';
 import { noCaseAboutReviewSql } from '../csam';
 import {
   REVIEW_UNDO_MINUTES,
@@ -135,7 +135,7 @@ export function renderRejectionEmail(input: RejectionEmailInput): RenderedEmail 
   const reasons = REASONS[input.locale];
   const reason = isReviewReasonCode(input.reasonCode) ? reasons[input.reasonCode] : reasons.other;
   const studioUrl = input.origin ? `${input.origin}/${input.locale}/studio/video/${encodeURIComponent(input.videoId)}/edit` : null;
-  const guidelinesUrl = input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null;
+  const guidelinesUrl = savedLegalLink(input.brand, 'guidelines', input.locale) ?? (input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null);
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const doc: EmailDoc = {
     brand: input.brand,

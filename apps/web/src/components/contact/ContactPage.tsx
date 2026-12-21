@@ -50,7 +50,8 @@ import {
   type ContactField,
   type ContactFormValues,
 } from '@/lib/contact/form';
-import { errorScreenStrings } from '@/lib/brand';
+import { savedLegalLink } from '@al-ummah/tenancy';
+import { errorScreenStrings, pageBrand } from '@/lib/brand';
 
 const TOPIC_ICONS: Record<ContactTopicKey, LucideIcon> = {
   general: MessageCircle,
@@ -488,7 +489,7 @@ export function ContactPage({ initialParams }: { initialParams?: ContactInitialP
             </li>
             <li>
               <BookOpen aria-hidden="true" />
-              <Link href={`/${lang}/community-guidelines`}>{c.aside.guidelines}</Link>
+              <Link href={savedLegalLink(pageBrand(), 'guidelines', lang) ?? `/${lang}/community-guidelines`}>{c.aside.guidelines}</Link>
             </li>
           </ul>
         </aside>

@@ -203,7 +203,7 @@ export function effectiveTenantSettings(tenantId: TenantId, env: TenantEnvironme
   return out;
 }
 
-/** The registry's brand with the saved name, pictures and sender. With nothing saved it is the registry's own object. */
+/** The registry's brand with the saved name, pictures, sender, reply-to and legal pages. With nothing saved it is the registry's own object. */
 export function brandWithSettings(brand: Brand, saved: SavedTenantSettings): Brand {
   const value = (path: TenantSettingPath) => saved[path]?.value;
   if (!TENANT_SETTING_PATHS.some((path) => saved[path])) return brand;
@@ -212,11 +212,16 @@ export function brandWithSettings(brand: Brand, saved: SavedTenantSettings): Bra
   const sender = splitSender(brand.email.from);
   const senderName = value('emails.senderName') ?? sender.name;
   const senderAddress = value('emails.senderAddress') ?? sender.address;
+  const legal = (['terms', 'privacy', 'guidelines'] as const).flatMap((page) => {
+    const link = value(`legal.${page}`);
+    return link ? [[page, link] as const] : [];
+  });
   return {
     ...brand,
     name: { en: value('identity.name.en') ?? brand.name.en, ar: value('identity.name.ar') ?? brand.name.ar },
     logo: logo ? { ...brand.logo, mark: logo, markSrcSet: `${logo} 1x`, large: logo, full: logo, email: logo } : brand.logo,
     icons: icon ? { favicon: icon, appleTouch: icon, icon192: icon, icon512: icon } : brand.icons,
-    email: { ...brand.email, from: senderName ? `${senderName} <${senderAddress}>` : senderAddress },
+    email: { ...brand.email, from: senderName ? `${senderName} <${senderAddress}>` : senderAddress, ...(value('emails.replyTo') ? { replyTo: value('emails.replyTo') } : {}) },
+    ...(legal.length ? { legal: Object.fromEntries(legal) } : {}),
   };
 }

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useLanguage } from '@/hooks/useLanguage';
 import { acceptCreatorTerms, useCreatorAccess } from '@/hooks/useCreatorAccess';
 import { getWwwUrl } from '@/lib/runtime-config';
-import { brandOrigin } from '@al-ummah/tenancy';
+import { brandOrigin, savedLegalLink } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
 
 interface CreatorTermsGateProps {
@@ -61,8 +61,8 @@ export const CreatorTermsGate: React.FC<CreatorTermsGateProps> = ({
   }, [autoFocus]);
 
   const wwwOrigin = (getWwwUrl() || brandOrigin(pageBrand(), 'www') || '').replace(/\/$/, '');
-  const termsUrl = `${wwwOrigin}/${lang === 'ar' ? 'ar' : 'en'}/terms/`;
-  const guidelinesHref = `/${lang === 'ar' ? 'ar' : 'en'}/community-guidelines`;
+  const termsUrl = savedLegalLink(pageBrand(), 'terms', lang) ?? `${wwwOrigin}/${lang === 'ar' ? 'ar' : 'en'}/terms/`;
+  const guidelinesHref = savedLegalLink(pageBrand(), 'guidelines', lang) ?? `/${lang === 'ar' ? 'ar' : 'en'}/community-guidelines`;
 
   const handleAgree = async () => {
     if (!checked || saving) return;

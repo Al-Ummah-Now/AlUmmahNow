@@ -21,7 +21,7 @@ describe('X-Release-Check wiring', () => {
 				assert.match(source, /const released: Handler = \{[^}]*fetch: async \(request, env, ctx\) => withReleaseCheck\(request, env, await worker\.fetch\(request, env, ctx\)\),\n\};\n\nexport default withTenancy\(released, \{\n/);
 			} else {
 				const exported = source.slice(source.indexOf('export default withTenancy({'));
-				const body = exported.slice(0, exported.indexOf('\n});'));
+				const body = exported.slice(0, exported.indexOf('\n}')); // the handlers' object, before any options
 				assert.deepEqual([...body.matchAll(/\breturn (.+);/g)].map((m) => m[1]), ['withReleaseCheck(request, env, response)']);
 			}
 		});

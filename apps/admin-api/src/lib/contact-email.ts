@@ -4,7 +4,7 @@
  * sender, same account as the auth server's codes), in the shared design
  * (./email/layout.ts). Rendering and the send decision are unit tested.
  */
-import { brandCopy, brandOfEnv, brandText, type Brand } from '@al-ummah/tenancy';
+import { brandCopy, brandOfEnv, brandText, savedSettingsOf, tenantIdOfEnv, type Brand } from '@al-ummah/tenancy';
 import { isSinkAddress, type ContactLocale, type ContactTopic } from './contact';
 import { escapeHtml, formatEmailDate, renderEmail, type EmailDoc } from './email/layout';
 import { emailRow, isolate, isolateLtr, stripBidiControls } from './email/direction';
@@ -225,6 +225,12 @@ async function resolveSecret(binding: MailerEnv['RESEND_API_KEY']): Promise<stri
   return '';
 }
 
+/** The sender an admin saved (brand settings), else CONTACT_FROM (local stacks), else the brand's own. */
+function senderOf(env: MailerEnv, brand: Brand): string {
+  const saved = savedSettingsOf(tenantIdOfEnv(env));
+  return (saved?.['emails.senderAddress'] || saved?.['emails.senderName'] ? '' : env.CONTACT_FROM) || brand.email.from;
+}
+
 /** The addresses to send to: no E2E sink addresses (outside production), each address once (any case). */
 export function sendableRecipients(addresses: string[], environment: string | undefined): string[] {
   const seen = new Set<string>();
@@ -255,6 +261,8 @@ export async function sendContactEmail(
   const key = await resolveSecret(env.RESEND_API_KEY);
   if (!key) return { status: 'failed', error: 'RESEND_API_KEY is not bound', retryable: false };
   const doFetch = opts.fetchImpl ?? fetch;
+  const brand = brandOfEnv(env);
+  const replyTo = email.replyTo ?? brand.email.replyTo;
   try {
     const res = await doFetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -264,12 +272,12 @@ export async function sendContactEmail(
         ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
       },
       body: JSON.stringify({
-        from: env.CONTACT_FROM || brandOfEnv(env).email.from,
+        from: senderOf(env, brand),
         to: recipients,
         subject: email.subject,
         text: email.text,
         html: email.html,
-        ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+        ...(replyTo ? { reply_to: replyTo } : {}),
         ...(email.headers ? { headers: email.headers } : {}),
       }),
     });

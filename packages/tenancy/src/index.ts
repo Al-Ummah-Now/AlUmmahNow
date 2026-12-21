@@ -18,10 +18,21 @@ export type {
 } from './types.ts';
 export { activeTenants, DEFAULT_TENANT_ID, findTenant, getTenant, listTenants, registerTestTenant, tenantProblem } from './registry.ts';
 export { normalizeHost, tenantForHost } from './hosts.ts';
-export { brandLinks, brandName, brandOf, brandOrigin, isDefaultBrand, type BrandLinks } from './brand.ts';
+export { brandLink, brandLinks, brandName, brandOf, brandOrigin, isDefaultBrand, savedLegalLink, type BrandLinks } from './brand.ts';
 export { brandsFile, BRANDS_FILE_VERSION, type BrandEntry, type BrandsFile } from './brands-file.ts';
 export { arabicPrefixed, brandCopy, brandText, rebrandDocument, rebrandSeedText } from './copy.ts';
 export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenantIdOfEnv } from './env.ts';
+export {
+  PUBLIC_SETTING_PATHS,
+  publicSavedSettings,
+  rememberSavedSettings,
+  reloadSavedSettings,
+  SAVED_SETTINGS_RELOAD_MS,
+  savedBrandOf,
+  savedSettingsFromPublic,
+  savedSettingsOf,
+  setSavedSettingsForTest,
+} from './saved.ts';
 export { brandScript, PAGE_BRAND_GLOBAL, pageBrand, pageCopy, pageText } from './page.ts';
 export { authHostsOf, brandHostSet, isBrandHost, isBrandImageHost, isBrandShortLinkHost, isBrandSiteHost, ownHostsOf, ownHostsOfEnv, shortLinkOriginFor } from './own-hosts.ts';
 export {

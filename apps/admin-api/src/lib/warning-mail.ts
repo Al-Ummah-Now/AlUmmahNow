@@ -14,7 +14,7 @@
  * failure is recorded on the warning and flagged on the admin Errors page
  * with Retry ("warning-email" in lib/errors-actions.ts).
  */
-import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
+import { brandCopy, brandOfEnv, savedLegalLink, type Brand } from '@al-ummah/tenancy';
 import {
   NOTIFICATION_CENTER_AR,
   NOTIFICATION_CENTER_EN,
@@ -125,7 +125,7 @@ export function renderWarningEmail(input: WarningEmailInput): RenderedEmail {
   const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const reason = REASONS[input.locale][input.reasonCode] ?? REASONS[input.locale].other;
   const count = formatInteger(input.locale, input.count);
-  const guidelinesUrl = input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null;
+  const guidelinesUrl = savedLegalLink(input.brand, 'guidelines', input.locale) ?? (input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null);
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const doc: EmailDoc = {
     brand: input.brand,

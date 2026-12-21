@@ -62,6 +62,8 @@ export interface BrandEmail {
   from: string;
   /** The team's inbox: support, contact and alert mail by default. */
   support: string;
+  /** Where replies to the brand's mail go, when an admin set one (settings.ts). Unset: to the sender. */
+  replyTo?: string;
 }
 
 /** Store and install IDs of the apps built per brand (Viewer and Studio). A brand leaves out what it doesn't ship. */
@@ -95,6 +97,8 @@ export interface Brand {
   icons: BrandIcons;
   email: BrandEmail;
   apps: BrandApps;
+  /** Legal pages an admin set elsewhere (settings.ts), with `{lang}` for the page's language. Unset: brandLinks' own. */
+  legal?: { terms?: string; privacy?: string; guidelines?: string };
 }
 
 export interface Tenant {

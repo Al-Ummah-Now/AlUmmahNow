@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { isDefaultBrand } from '@al-ummah/tenancy';
+import { brandOf, isDefaultBrand } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
 
 /**
@@ -34,8 +34,8 @@ export function appIcons(env: string | undefined): NonNullable<Metadata['icons']
   return {
     icon: [
       { url: brand.icons.favicon, sizes: '16x16 32x32 48x48' },
-      // The sized PNGs and the dot SVGs are Al Ummah Now's own files
-      ...(!isDefaultBrand(brand) ? [] : svg
+      // The sized PNGs and the dot SVGs are Al Ummah Now's own files, unless an admin set another icon
+      ...(!isDefaultBrand(brand) || brand.icons.favicon !== brandOf().icons.favicon ? [] : svg
         ? [{ url: svg, type: 'image/svg+xml' }]
         : TAB_PNG_SIZES.map((s) => ({ url: `/favicon-${s}x${s}.png`, type: 'image/png', sizes: `${s}x${s}` }))),
     ],

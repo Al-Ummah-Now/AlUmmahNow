@@ -1,6 +1,7 @@
 /** The brand of a Worker's `env`: the one its request, message or run belongs to. */
 import { brandOf, brandOrigin } from './brand.ts';
 import { DEFAULT_TENANT_ID } from './registry.ts';
+import { savedBrandOf } from './saved.ts';
 import type { Brand, TenantApp, TenantEnvironment, TenantHosts, TenantId } from './types.ts';
 
 /** Set on a tenant's view of `env` (worker/env.ts); Al Ummah Now's is the plain `env`, which has none. */
@@ -11,8 +12,11 @@ export const tenantIdOfEnv = (env: unknown): TenantId => (env as { [TENANT]?: Te
 
 const environmentOf = (env: object): string | undefined => (env as { ENVIRONMENT?: string }).ENVIRONMENT;
 
-/** An unknown ID throws: it never reads as Al Ummah Now. */
-export const brandOfEnv = (env: unknown): Brand => brandOf(tenantIdOfEnv(env));
+/** With the settings an admin saved for this tenant (saved.ts), once read. An unknown ID throws: it never reads as Al Ummah Now. */
+export const brandOfEnv = (env: unknown): Brand => {
+  const id = tenantIdOfEnv(env);
+  return savedBrandOf(id) ?? brandOf(id);
+};
 
 /** Workers say `staging` where hosts say `stage`. Local and test runs read as production. */
 export function tenantEnvironment(environment: string | undefined): TenantEnvironment {
