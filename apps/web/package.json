@@ -67,7 +67,7 @@
     "@types/video.js": "^7.3.58",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
-    "dotenv": "^17.2.3",
+    "dotenv": "^18.0.10",
     "eslint": "9.39.1",
     "eslint-config-next": "15.5.31",
     "identity-obj-proxy": "^3.0.0",
