@@ -59,14 +59,17 @@ export interface CaptionBudgetSpec {
 export const CAPTION_MAX_LANGUAGES_PER_VIDEO_DEFAULT = 10;
 export const CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS = { min: 1, max: 40 } as const;
 
-/** Auto-transcription: videos longer than this are left to the creator (platform budget guard). */
-export const CAPTION_AUTO_MAX_VIDEO_MINUTES_DEFAULT = 180;
-export const CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS = { min: 1, max: 24 * 60 } as const;
+/**
+ * Auto-transcription's optional length limit (an admin's choice; null = no limit, the default).
+ * Nothing else limits a video's length: a long video runs chunk by chunk and waits for the caption
+ * budget when it is spent, over as many days as it takes.
+ */
+export const CAPTION_AUTO_MAX_VIDEO_MINUTES_DEFAULT: number | null = null;
+/** The smallest limit an admin may set; there is no largest. */
+export const CAPTION_AUTO_MAX_VIDEO_MINUTES_MIN = 1;
 
 /** Fixed by the audio format the review and the media transcoder share (16 kHz mono MP3 chunks). */
 export const CAPTION_AUDIO_CHUNK_MINUTES = 10;
-/** The longest caption draft (CAPTION_LIMITS.maxMs): 24 hours. */
-export const CAPTION_MAX_VIDEO_HOURS = 24;
 /** Queue deliveries per job step before it fails and flags the admin (videos queue: 3 retries). */
 export const CAPTION_JOB_ATTEMPTS = 4;
 
@@ -94,8 +97,8 @@ export interface CaptionSettings {
     /** Transcribe each new upload or import when it finishes processing (platform-paid) */
     autoTranscribe: boolean;
     sourceLanguage: CaptionSourceLanguage;
-    /** Automatic transcription skips longer videos */
-    maxVideoMinutes: number;
+    /** Automatic transcription skips longer videos; null = no limit */
+    maxVideoMinutes: number | null;
   };
   /** Transcript translation (§5.7, §10): Workers AI models; DeepL only when an admin turned it on (O2) */
   translation: {
@@ -215,7 +218,7 @@ export function checkCaptionSetting(path: CaptionSettingPath, value: unknown): {
     case 'transcription.sourceLanguage':
       return value === 'auto' || (typeof value === 'string' && LANGS.has(value)) ? { ok: true, value } : bad('unsupported_language');
     case 'transcription.maxVideoMinutes':
-      return whole(CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS.min, CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS.max)(value) ? { ok: true, value } : bad('minutes_range');
+      return value === null || whole(CAPTION_AUTO_MAX_VIDEO_MINUTES_MIN, Number.MAX_SAFE_INTEGER)(value) ? { ok: true, value } : bad('minutes_range');
     case 'translation.maxLanguagesPerVideo':
       return whole(CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.min, CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS.max)(value) ? { ok: true, value } : bad('languages_range');
     case 'inline.dailyItems':
