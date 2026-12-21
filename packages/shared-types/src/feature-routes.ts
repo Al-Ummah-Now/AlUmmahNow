@@ -153,6 +153,8 @@ export const FEATURE_ROUTES: readonly FeatureRoute[] = Object.freeze([
   r('api-videos', 'PUT', '/api/profile/islamic', 'prayerTimes', 'handler'),
   r('api-videos', 'POST', '/api/social/channel/:channelId/connect', 'socialAutopost'),
   r('api-videos', 'POST', '/api/social/channel/:channelId/connect/confirm', 'socialAutopost'),
+  // Studio blog RSS sync creates community posts and checks the upload switch inside the handler
+  r('api-videos', 'POST', '/api/social/channel/:channelId/rss-sources/:id/sync', 'upload', 'handler'),
   r('api-videos', 'GET', '/api/videos/category-suggestions', 'aiCategorySuggest'),
   r('api-videos', 'POST', '/api/videos/category-suggestions', 'aiCategorySuggest'),
   r('admin-api', 'POST', '/api/sites/:channelId/domains', 'siteDomains'),
@@ -324,6 +326,9 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('api-videos', 'POST', '/api/social/channel/:channelId/webhooks/:id/secret', 'webhooks are the channel’s own integration, not auto-post'),
   x('api-videos', 'POST', '/api/social/channel/:channelId/webhooks/:id/test', 'webhooks are the channel’s own integration, not auto-post'),
   x('api-videos', 'GET', '/api/social/channel/:channelId/webhooks/:id/deliveries', READ),
+  x('api-videos', 'POST', '/api/social/channel/:channelId/rss-sources', 'blog RSS imports are inbound community posts, not outbound auto-post'),
+  x('api-videos', 'PATCH', '/api/social/channel/:channelId/rss-sources/:id', 'blog RSS imports are inbound community posts, not outbound auto-post'),
+  x('api-videos', 'DELETE', '/api/social/channel/:channelId/rss-sources/:id', REMOVE),
   x('admin-api', 'GET', '/api/admin/import/batches', READ),
   x('admin-api', 'GET', '/api/admin/import/batches/:id', READ),
   x('admin-api', 'GET', '/api/admin/import/encoding', READ),
