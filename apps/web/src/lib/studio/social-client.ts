@@ -1,7 +1,19 @@
 'use client';
 
 /** Studio → Social, from the browser (api-videos /api/social/channel/:channelId/*, signed in). */
-import type { SocialAccountView, SocialEvent, SocialFormat, SocialLanguage, SocialNetwork, SocialTemplate, SocialWebhookEvent, SocialWebhookView } from '@al-ummah/shared-types';
+import type {
+  ImportRssMode,
+  ImportSourceSchedule,
+  ImportSourceView,
+  SocialAccountView,
+  SocialEvent,
+  SocialFormat,
+  SocialLanguage,
+  SocialNetwork,
+  SocialTemplate,
+  SocialWebhookEvent,
+  SocialWebhookView,
+} from '@al-ummah/shared-types';
 import { socialFailureReason, type SocialFailureReason } from '@al-ummah/shared-types';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
@@ -52,6 +64,12 @@ export const socialClient = {
   deleteWebhook: (channelId: string, id: string) => call<{ ok: true }>(channelId, `/webhooks/${encodeURIComponent(id)}`, json('DELETE')),
   testWebhook: (channelId: string, id: string) => call<{ deliveryId: string }>(channelId, `/webhooks/${encodeURIComponent(id)}/test`, json('POST', {})),
   rotateSecret: (channelId: string, id: string) => call<{ secret: string }>(channelId, `/webhooks/${encodeURIComponent(id)}/secret`, json('POST', {})),
+  createRssSource: (channelId: string, input: { address: string; label?: string; schedule?: ImportSourceSchedule; importMode?: ImportRssMode }) =>
+    call<{ source: ImportSourceView }>(channelId, '/rss-sources', json('POST', input)),
+  updateRssSource: (channelId: string, id: string, patch: { label?: string; schedule?: ImportSourceSchedule; importMode?: ImportRssMode; enabled?: boolean }) =>
+    call<{ source: ImportSourceView }>(channelId, `/rss-sources/${encodeURIComponent(id)}`, json('PATCH', patch)),
+  deleteRssSource: (channelId: string, id: string) => call<{ ok: true }>(channelId, `/rss-sources/${encodeURIComponent(id)}`, json('DELETE')),
+  syncRssSource: (channelId: string, id: string) => call<{ jobId: string; status: string }>(channelId, `/rss-sources/${encodeURIComponent(id)}/sync`, json('POST', {})),
   shareKit: (channelId: string, videoId: string, clip?: string) => call<ShareKit>(channelId, `/share-kit/${encodeURIComponent(videoId)}${clip ? `?clip=${encodeURIComponent(clip)}` : ''}`),
 };
 

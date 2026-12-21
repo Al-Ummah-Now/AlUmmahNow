@@ -42,6 +42,9 @@ import { z } from 'zod';
 import { RecordId } from '../validation/identifiers';
 import { IntegerQuery, optionalJson } from '../validation/legacy-request';
 import {
+	IMPORT_RSS_MODES,
+	IMPORT_SOURCE_SCHEDULES,
+	MAX_RSS_SOURCES_PER_CHANNEL,
 	MAX_WEBHOOKS_PER_CHANNEL,
 	SOCIAL_EVENTS,
 	SOCIAL_FORMATS,
@@ -68,7 +71,10 @@ import {
 } from '@al-ummah/shared-types';
 import { buildRss, feedItems, previewItems, FEED_CACHE_SECONDS } from '../lib/social/feed';
 import { logger } from '../lib/logger';
-import { roleOnChannel } from '../lib/channelAccess';
+import { roleOnChannel, loadChannelRecord } from '../lib/channelAccess';
+import { normalizeAddress } from '../lib/importSources/authorize';
+import { startSourceSync, uploadsOn } from '../lib/importSources/job';
+import { deleteSource, insertSource, listSources, readSource, SourceError, updateSource, viewSource } from '../lib/importSources/store';
 import R2Repository from '../lib/r2Repo';
 import {
 	SocialError,
@@ -112,6 +118,7 @@ const CHANNEL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function fail(c: Context<Env>, error: unknown) {
 	if (error instanceof SocialError) return c.json({ error: error.code, ...(error.message !== error.code ? { message: error.message } : {}) }, error.status);
+	if (error instanceof SourceError) return c.json({ error: error.code, ...(error.message !== error.code ? { message: error.message } : {}) }, error.status);
 	logger.error('[Social] Request failed', { path: c.req.path, method: c.req.method, error: error instanceof Error ? error.message : String(error) });
 	return c.json({ error: 'internal_error' }, 500);
 }
@@ -182,6 +189,12 @@ async function ownedWebhook(c: Context<Env>, channelId: string, id: string) {
 	return hook;
 }
 
+async function ownedRssSource(c: Context<Env>, channelId: string, id: string) {
+	const row = await readSource(c.env, id);
+	if (!row || row.channel_id !== channelId || row.network !== 'rss') throw new SocialError(404, 'source_not_found');
+	return row;
+}
+
 function parseHookEvents(v: unknown): SocialWebhookEvent[] {
 	const list = Array.isArray(v) ? v : [];
 	const events = list.filter((e): e is SocialWebhookEvent => (SOCIAL_WEBHOOK_EVENTS as readonly string[]).includes(e as string));
@@ -209,11 +222,12 @@ socialRouter.get('/channel/:channelId', async (c) => {
 	const channelId = c.req.param('channelId');
 	try {
 		await requireRole(c, channelId, 'channel.edit');
-		const [accounts, templates, deliveries, webhooks, readiness, settings, preview] = await Promise.all([
+		const [accounts, templates, deliveries, webhooks, allSources, readiness, settings, preview] = await Promise.all([
 			channelAccountViews(c.env, channelId),
 			listTemplates(c.env, channelId),
 			listDeliveries(c.env, channelId, 30),
 			listWebhooks(c.env, channelId),
+			listSources(c.env, channelId).catch(() => []),
 			networkReadiness(c.env),
 			readPlatformSettings(c.env),
 			// The Post text preview's sample content; without it Studio uses its own sample
@@ -222,6 +236,7 @@ socialRouter.get('/channel/:channelId', async (c) => {
 				return null;
 			}),
 		]);
+		const rssSources = allSources.filter((s) => s.network === 'rss');
 		c.header('Cache-Control', 'private, no-store');
 		return c.json({
 			accounts,
@@ -229,6 +244,7 @@ socialRouter.get('/channel/:channelId', async (c) => {
 			templates,
 			deliveries,
 			webhooks: webhooks.map(webhookView),
+			rssSources,
 			// Only the networks a creator can connect now (hidden otherwise; admin keeps readiness)
 			networks: Object.fromEntries(
 				(Object.keys(readiness) as Array<keyof typeof readiness>)
@@ -236,7 +252,7 @@ socialRouter.get('/channel/:channelId', async (c) => {
 					.map((n) => [n, { available: true, configured: true }]),
 			),
 			feeds: feedUrls(c.env, channelId),
-			limits: { webhooks: MAX_WEBHOOKS_PER_CHANNEL },
+			limits: { webhooks: MAX_WEBHOOKS_PER_CHANNEL, rssSources: MAX_RSS_SOURCES_PER_CHANNEL },
 		});
 	} catch (error) {
 		return fail(c, error);
@@ -442,6 +458,107 @@ socialRouter.post('/channel/:channelId/webhooks/:id/secret', async (c) => {
 		await socialDb(c.env).prepare('UPDATE social_webhooks SET secret_ciphertext = ?, updated_at = ? WHERE id = ?').bind(await sealText(c.env, secret, webhookSecretBound(hook.id)), Date.now(), hook.id).run();
 		await audit(c.env, channelId, userId, 'webhook.rotate_secret', hook.id);
 		return c.json({ secret });
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
+// Channel-owner blog / RSS imports (Studio → Social → Blog & RSS imports): same import_sources
+// table and sync job as Tools TA-9, scoped strictly to `network = 'rss'` on the owner's channel.
+const RssSourceCreate = z.object({
+	address: z.string().min(1).max(500),
+	label: z.string().max(120).optional(),
+	schedule: z.enum(IMPORT_SOURCE_SCHEDULES).optional(),
+	importMode: z.enum(IMPORT_RSS_MODES).optional(),
+});
+const RssSourcePatch = z
+	.object({
+		label: z.string().max(120).optional(),
+		schedule: z.enum(IMPORT_SOURCE_SCHEDULES).optional(),
+		importMode: z.enum(IMPORT_RSS_MODES).optional(),
+		enabled: z.boolean().optional(),
+	})
+	.strict();
+
+socialRouter.post('/channel/:channelId/rss-sources', async (c) => {
+	const channelId = c.req.param('channelId');
+	try {
+		const userId = await requireRole(c, channelId, 'channel.edit');
+		const b = await body(c, RssSourceCreate);
+		const channel = await loadChannelRecord(c.env as never, channelId);
+		if (!channel?.userId || channel.isDeleted) throw new SocialError(404, 'channel_not_found');
+		const address = normalizeAddress('rss', b.address);
+		// Refuse importing our own site's feeds back into the channel (loop guard)
+		const parsed = new URL(address);
+		const ownHosts = new Set([new URL(webOrigin(c.env)).hostname.toLowerCase(), new URL(apiOrigin(c.env)).hostname.toLowerCase()]);
+		if (ownHosts.has(parsed.hostname.toLowerCase())) throw new SocialError(400, 'own_host');
+		const existing = (await listSources(c.env, channelId)).filter((s) => s.network === 'rss');
+		if (existing.length >= MAX_RSS_SOURCES_PER_CHANNEL) throw new SocialError(409, 'rss_limit');
+		const schedule = b.schedule ?? 'daily';
+		const importMode = b.importMode ?? 'summary_link';
+		const row = await insertSource(c.env, {
+			channelId,
+			network: 'rss',
+			address,
+			label: (b.label?.trim() || parsed.hostname.replace(/^www\./, '')).slice(0, 120),
+			auth: 'recorded',
+			socialAccountId: null,
+			ytImportId: null,
+			permission: { by: 'Channel owner (Studio)', note: 'Added directly in Studio' },
+			schedule,
+			importMode,
+			createdBy: userId,
+		});
+		await audit(c.env, channelId, userId, 'rss_source.create', row.id, { host: parsed.hostname, schedule, importMode });
+		return c.json({ source: await viewSource(c.env, row.id) }, 201);
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
+socialRouter.patch('/channel/:channelId/rss-sources/:id', async (c) => {
+	const channelId = c.req.param('channelId');
+	try {
+		const userId = await requireRole(c, channelId, 'channel.edit');
+		const row = await ownedRssSource(c, channelId, c.req.param('id'));
+		const patch = await body(c, RssSourcePatch);
+		const cleanLabel = patch.label !== undefined ? patch.label.trim().slice(0, 120) : undefined;
+		await updateSource(c.env, row.id, {
+			...(cleanLabel ? { label: cleanLabel } : {}),
+			...(patch.schedule !== undefined ? { schedule: patch.schedule } : {}),
+			...(patch.importMode !== undefined ? { importMode: patch.importMode } : {}),
+			...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+		});
+		await audit(c.env, channelId, userId, 'rss_source.update', row.id, patch);
+		return c.json({ source: await viewSource(c.env, row.id) });
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
+socialRouter.delete('/channel/:channelId/rss-sources/:id', async (c) => {
+	const channelId = c.req.param('channelId');
+	try {
+		const userId = await requireRole(c, channelId, 'channel.edit');
+		const row = await ownedRssSource(c, channelId, c.req.param('id'));
+		await deleteSource(c.env, row.id);
+		await audit(c.env, channelId, userId, 'rss_source.delete', row.id);
+		return c.json({ ok: true });
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
+socialRouter.post('/channel/:channelId/rss-sources/:id/sync', async (c) => {
+	const channelId = c.req.param('channelId');
+	try {
+		const userId = await requireRole(c, channelId, 'channel.edit');
+		const row = await ownedRssSource(c, channelId, c.req.param('id'));
+		if (!row.enabled) throw new SocialError(409, 'source_disabled');
+		if (!(await uploadsOn(c.env as never))) return featureOff(c as never, 'upload');
+		const job = await startSourceSync(c.env as never, row, userId);
+		await audit(c.env, channelId, userId, 'rss_source.sync', row.id, { jobId: job.id });
+		return c.json({ jobId: job.id, status: job.status }, 202);
 	} catch (error) {
 		return fail(c, error);
 	}

@@ -24,6 +24,7 @@ import { matchTakeoutFile, normalizeTitle, runTakeoutJob, type MatchRecord } fro
 import { cancelJob, getJobWithLog } from '../src/lib/admin/jobs';
 import { planEvent } from '../src/lib/social/deliver';
 import importSourcesRouter from '../src/routers/importSources.router';
+import { socialRouter } from '../src/routers/social.router';
 
 // Workers' FixedLengthStream, for Node (length checks are the runtime's job)
 (globalThis as Record<string, unknown>).FixedLengthStream ??= class {
@@ -1377,5 +1378,87 @@ describe('RSS import modes (summary_link and full_post)', () => {
 		const badPatch = await call(`/${mastoSrc.id}`, 'PATCH', { importMode: 'full_post' });
 		assert.equal(badPatch.status, 409);
 		assert.equal(((await badPatch.json()) as { code: string }).code, 'not_rss');
+	});
+
+	it('lets channel owners add, update, sync and remove RSS blog feeds in Studio while isolating other channels and non-RSS sources', async () => {
+		const { env } = harness();
+		const app = new Hono<{ Bindings: Record<string, unknown>; Variables: { userId?: string } }>();
+		app.use('*', async (c, next) => {
+			const actor = c.req.header('X-Test-User');
+			if (actor) c.set('userId', actor);
+			await next();
+		});
+		app.route('/api/social', socialRouter);
+
+		const studioCall = (path: string, method = 'GET', body?: unknown, userId = OWNER) =>
+			app.request(
+				`/api/social/channel/ch1${path}`,
+				{
+					method,
+					headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), 'X-Test-User': userId },
+					body: body !== undefined ? JSON.stringify(body) : undefined,
+				},
+				env as never,
+			);
+
+		// A non-owner cannot add a feed
+		const outsider = await studioCall('/rss-sources', 'POST', { address: FEED }, 'usr_' + 'z'.repeat(32));
+		assert.equal(outsider.status, 404);
+
+		// Self-loop host (our own site) is refused
+		const own = await studioCall('/rss-sources', 'POST', { address: 'https://videos.alummahnow.net/api/social/feeds/ch1/all.xml' });
+		assert.equal(own.status, 400);
+		assert.equal(((await own.json()) as { error: string }).error, 'own_host');
+
+		// Owner adds a blog feed in full_post mode
+		const createdRes = await studioCall('/rss-sources', 'POST', { address: FEED, label: 'My Blog', schedule: 'hourly', importMode: 'full_post' });
+		assert.equal(createdRes.status, 201);
+		const created = ((await createdRes.json()) as { source: { id: string; network: string; label: string; schedule: string; importMode: string; enabled: boolean } }).source;
+		assert.equal(created.network, 'rss');
+		assert.equal(created.label, 'My Blog');
+		assert.equal(created.schedule, 'hourly');
+		assert.equal(created.importMode, 'full_post');
+		assert.equal(created.enabled, true);
+
+		// Add a non-RSS source on the same channel; Studio overview lists only RSS and Studio PATCH refuses non-RSS
+		const masto = await insertSource(env, {
+			channelId: 'ch1',
+			network: 'mastodon',
+			address: 'scholar@social.example',
+			label: 'Mastodon',
+			auth: 'recorded',
+			socialAccountId: null,
+			ytImportId: null,
+			permission: recorded,
+			schedule: 'daily',
+			createdBy: ADMIN,
+		});
+		const overviewRes = await studioCall('');
+		assert.equal(overviewRes.status, 200);
+		const overview = (await overviewRes.json()) as { rssSources: Array<{ id: string }>; limits: { rssSources: number } };
+		assert.deepEqual(overview.rssSources.map((s) => s.id), [created.id]);
+		assert.equal(overview.limits.rssSources, 10);
+
+		assert.equal((await studioCall(`/rss-sources/${masto.id}`, 'PATCH', { enabled: false })).status, 404);
+
+		// Owner switches mode to summary_link and syncs
+		const patchedRes = await studioCall(`/rss-sources/${created.id}`, 'PATCH', { importMode: 'summary_link', schedule: 'daily' });
+		assert.equal(patchedRes.status, 200);
+		assert.equal(((await patchedRes.json()) as { source: { importMode: string; schedule: string } }).source.importMode, 'summary_link');
+
+		const syncRes = await studioCall(`/rss-sources/${created.id}/sync`, 'POST', {});
+		assert.equal(syncRes.status, 202);
+		assert.ok(((await syncRes.json()) as { jobId: string }).jobId);
+
+		// Paused feed cannot be synced
+		await studioCall(`/rss-sources/${created.id}`, 'PATCH', { enabled: false });
+		const pausedSync = await studioCall(`/rss-sources/${created.id}/sync`, 'POST', {});
+		assert.equal(pausedSync.status, 409);
+		assert.equal(((await pausedSync.json()) as { error: string }).error, 'source_disabled');
+
+		// Owner removes the feed
+		const delRes = await studioCall(`/rss-sources/${created.id}`, 'DELETE');
+		assert.equal(delRes.status, 200);
+		assert.equal(await readSource(env, created.id), null);
 	});
 });

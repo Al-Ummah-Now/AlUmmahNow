@@ -62,6 +62,8 @@ export const IMPORT_MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024;
 export const IMPORT_MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 /** Items posted per job step (the job continues in further steps). */
 export const IMPORT_POSTS_PER_STEP = 10;
+/** Maximum RSS / blog feeds a channel owner can connect directly in Studio. */
+export const MAX_RSS_SOURCES_PER_CHANNEL = 10;
 
 export interface ImportSourceView {
   id: string;
