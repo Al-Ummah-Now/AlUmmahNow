@@ -5,7 +5,7 @@
  * job. Everything is read from admin-api; the websocket only says when. The last good reading stays on screen
  * while a read fails or the browser is offline, with its time, and nothing can be changed from it.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { JOB_HEAD_EVENT, type AdminLiveUpdate, type JobActionSettings, type JobsPage, type JobsSummary } from '@al-ummah/shared-types';
 import { Chip, Notice, smallButtonClass } from '@/components/content/parts';
@@ -32,7 +32,8 @@ import { PipelinesTable, SummaryTiles } from './Summary';
 const GRACE_MS = 10_000;
 const TICK_MS = 30_000;
 
-export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
+/** `children`: what else the page shows, above the settings that end it */
+export function JobsDashboard({ superAdmin, children }: { superAdmin: boolean; children?: ReactNode }) {
   const { t, locale } = useLanguage();
   const params = useSearchParams().toString();
   const view = useMemo(() => {
@@ -344,11 +345,13 @@ export function JobsDashboard({ superAdmin }: { superAdmin: boolean }) {
                   )}
                 </div>
               </HelpCard>
-              {superAdmin && settings?.canManage && <ActionSettings settings={settings} onSaved={setSettings} />}
             </>
           )}
         </>
       )}
+      {children}
+      {/* The page's one Save: last (owner 2026-12-20) */}
+      {!view.job && summary && !nothing && superAdmin && settings?.canManage && <ActionSettings settings={settings} onSaved={setSettings} />}
     </div>
   );
 }

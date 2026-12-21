@@ -49,9 +49,43 @@ export function frameTimes(lines) {
 	return out;
 }
 
-/** 16 kHz mono MP3 chunks of ≤ 10 minutes. */
+/**
+ * 16 kHz mono MP3 chunks of ≤ 10 minutes. With `fromChunk`/`chunks` only that window of the source:
+ * an input seek to chunk `fromChunk` (decoded from there, so the chunk starts exactly on time), at
+ * most `chunks` chunks, numbered from `fromChunk` so the files of every window line up.
+ */
 export function audioArgs(o) {
-	return ['-hide_banner', '-nostdin', '-y', '-i', o.input, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', '-f', 'segment', '-segment_time', String(AUDIO_CHUNK_SECONDS), '-reset_timestamps', '1', `${o.out}/%03d.mp3`];
+	const from = Number.isSafeInteger(o.fromChunk) && o.fromChunk > 0 ? o.fromChunk : 0;
+	const chunks = Number.isSafeInteger(o.chunks) && o.chunks > 0 ? o.chunks : 0;
+	return [
+		'-hide_banner', '-nostdin', '-y',
+		...(from ? ['-ss', String(from * AUDIO_CHUNK_SECONDS)] : []),
+		'-i', o.input,
+		...(chunks ? ['-t', String(chunks * AUDIO_CHUNK_SECONDS)] : []),
+		'-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k',
+		'-f', 'segment', '-segment_time', String(AUDIO_CHUNK_SECONDS), '-reset_timestamps', '1',
+		...(from ? ['-segment_start_number', String(from)] : []),
+		`${o.out}/%03d.mp3`,
+	];
+}
+
+/**
+ * One caption audio window's outcome (POST /audio): the chunk files to keep, in order, whether it
+ * was the last window, and the chunk count so far. A window ends the audio when it reaches the
+ * probed length or comes back short (the audio stops there, as a single pass would have stopped;
+ * a failed read makes ffmpeg fail instead). The first window with no audio at all is an error.
+ */
+export function captionAudioWindow({ fromChunk, chunks, durationSeconds, files }) {
+	const own = files
+		.filter((f) => /^\d+\.mp3$/.test(f))
+		.map((f) => ({ f, n: Number(f.slice(0, -4)) }))
+		.filter((x) => x.n >= fromChunk && x.n < fromChunk + chunks)
+		.sort((a, b) => a.n - b.n)
+		.map((x) => x.f);
+	if (!own.length && fromChunk === 0) return { error: 'no audio extracted' };
+	const reachedEnd = Number.isFinite(durationSeconds) && durationSeconds > 0 && (fromChunk + chunks) * AUDIO_CHUNK_SECONDS >= durationSeconds - 0.5;
+	const last = reachedEnd || own.length < chunks;
+	return { files: own, last, total: fromChunk + own.length };
 }
 
 /** Keep at most `max` frames, evenly (scene cuts past the cap are thinned like the rest). */
@@ -85,7 +119,8 @@ export function manifestFor({ videoId, rev, prefix, durationSeconds, frames, aud
  * this is for videos whose review media were purged or never made.
  */
 export function captionAudioManifestFor({ jobId, videoId, prefix, durationSeconds, audioCount, now }) {
-	const durationMs = Math.round(durationSeconds * 1000);
+	// No probed length: the chunks' own span (the last one ends at most a chunk early)
+	const durationMs = Math.round((Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : audioCount * AUDIO_CHUNK_SECONDS) * 1000);
 	return {
 		jobId,
 		videoId,

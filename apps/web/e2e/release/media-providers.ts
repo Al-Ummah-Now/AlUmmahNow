@@ -16,7 +16,7 @@ import { withFileLock } from './settings-lock';
 const FIXTURES = path.join(__dirname, '..', 'test-fixtures');
 export const CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
 /** The local stack's internal key (scripts/local-stack/stack.ts LOCAL_SECRETS): never a deployed value */
-const LOCAL_INTERNAL_KEY = 'local-stack-internal-key';
+export const LOCAL_INTERNAL_KEY = 'local-stack-internal-key';
 export const MEDIA_HOST = 'media.local-stack.test';
 
 export function freshClip(clip = 'e2e-sample.mp4'): string {

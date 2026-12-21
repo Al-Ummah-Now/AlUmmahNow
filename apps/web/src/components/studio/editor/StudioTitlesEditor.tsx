@@ -8,6 +8,7 @@ import Link from '@/components/common/AppLink';
 import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
 import { StudioTimeline } from './StudioTimeline';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
+import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -472,15 +473,6 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
           </div>
           <StudioTimeline channelId={channelId} videoId={video.id} videoTitle={video.title} project={project}
             playhead={playhead} locked={busy || formDirty} apply={apply} seek={seek} />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={undo} disabled={!history?.past.length || busy || formDirty}>{copy.undo}</Button>
-            <Button variant="outline" onClick={redo} disabled={!history?.next.length || busy || formDirty}>{copy.redo}</Button>
-            <Button variant="secondary" onClick={() => void action(false)} disabled={!dirty || busy || formDirty}>{copy.save}</Button>
-            <Button onClick={() => void action(true)} disabled={busy || job?.status === 'queued' || publishing?.state.status === 'processing' || formDirty}>{copy.export}</Button>
-            {canPublish && saved?.activeExportId && (
-              <Button variant="outline" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('revert')}>{copy.restore}</Button>
-            )}
-          </div>
           {job && (
             <section aria-label={copy.export} className="space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
               <p role={job.status === 'failed' ? 'alert' : 'status'}>
@@ -503,6 +495,15 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
               <> <Link href={`${base}/${encodeURIComponent(publishing.state.videoId)}/edit`} className="text-sm underline">{copy.draftLink}</Link></>
             )}
           </p>}
+          <PageSave className="gap-2">
+            <Button variant="outline" onClick={undo} disabled={!history?.past.length || busy || formDirty}>{copy.undo}</Button>
+            <Button variant="outline" onClick={redo} disabled={!history?.next.length || busy || formDirty}>{copy.redo}</Button>
+            <Button onClick={() => void action(true)} disabled={busy || job?.status === 'queued' || publishing?.state.status === 'processing' || formDirty}>{copy.export}</Button>
+            {canPublish && saved?.activeExportId && (
+              <Button variant="outline" disabled={busy || publishing?.state.status === 'processing'} onClick={() => void publish('revert')}>{copy.restore}</Button>
+            )}
+            <Button variant="secondary" onClick={() => void action(false)} disabled={!dirty || busy || formDirty} data-testid="studio-titles-save">{copy.save}</Button>
+          </PageSave>
         </>
       )}
     </div>

@@ -17,7 +17,12 @@ const AREAS = [
   { area: '/media', nav: 'media-tabs', tab: 'media-tab-', tabs: ['/media', '/media/processing', '/media/processing?job=all', '/media/troubleshooting', '/media/delivery', '/media/providers', '/media/playback-failures', '/media/thumbnails', '/media/hdr', '/media/formats', '/media/stale-uploads', '/media/backfill'] },
   { area: '/analytics', nav: 'analytics-tabs', tab: 'analytics-tab-', tabs: ['/analytics', '/analytics/web-vitals', '/analytics/playback'] },
   { area: '/operations', nav: 'ops-tabs', tab: 'ops-tab-', tabs: ['/operations', '/operations/worker', '/operations/d1', '/operations/r2', '/operations/queue', '/operations/kv', '/operations/do', '/operations/abuse', '/operations/jobs', '/operations/agents', '/operations/indices'] },
-  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections'] },
+  { area: '/costs', nav: 'costs-tabs', tab: 'costs-tab-', tabs: ['/costs', '/costs/cloudflare', '/costs/trend', '/costs/fixed', '/costs/alerts', '/costs/connections', '/costs/rates'] },
+  { area: '/platform-settings', nav: 'platform-settings-tabs', tab: 'platform-settings-tab-', tabs: ['/platform-settings', '/platform-settings/retention', '/platform-settings/notifications', '/platform-settings/integrations', '/platform-settings/credentials'] },
+  { area: '/discovery', nav: 'discovery-tabs', tab: 'discovery-tab-', tabs: ['/discovery', '/discovery/featured', '/discovery/home', '/discovery/channels', '/discovery/exclusions', '/discovery/history'] },
+  { area: '/live-streaming', nav: 'live-streaming-tabs', tab: 'live-streaming-tab-', tabs: ['/live-streaming', '/live-streaming/overrides', '/live-streaming/sessions', '/live-streaming/comparison', '/live-streaming/history'] },
+  { area: '/social', nav: 'social-tabs', tab: 'social-tab-', tabs: ['/social', '/social/credentials', '/social/accounts', '/social/activity', '/social/history'] },
+  { area: '/status', nav: 'status-tabs', tab: 'status-tab-', tabs: ['/status', '/status/new', '/status/checks', '/status/subscriptions', '/status/webhooks'] },
   { area: '/newsletter', nav: 'newsletter-tabs', tab: 'newsletter-tab-', tabs: ['/newsletter', '/newsletter/subscribers'] },
   { area: '/users', nav: 'users-tabs', tab: 'users-tab-', tabs: ['/users', '/users/invites'] },
   { area: '/captions-settings', nav: 'captions-tabs', tab: 'captions-tab-', tabs: ['/captions-settings', '/captions-settings/transcription', '/captions-settings/translation', '/captions-settings/deepl-key', '/captions-settings/titles', '/captions-settings/quran', '/captions-settings/history'] },
@@ -151,11 +156,12 @@ test.describe('page tabs', () => {
     await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Invites');
   });
 
+  // One test per area and language: every area in one test outran the 90 s test time once more pages had tab bars
   for (const locale of ['en', 'ar'] as const) {
-    test(`TABS-05 every tab of every split area opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll, no table cut off`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await setPreferences(page, { locale, theme: 'dark' });
-      for (const { nav, tabs } of AREAS) {
+    for (const { area, nav, tabs } of AREAS) {
+      test(`TABS-05 every tab of ${area} opens at 390px in ${locale}: one row, mirrored in Arabic, no sideways page scroll, no table cut off`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await setPreferences(page, { locale, theme: 'dark' });
         for (const path of tabs) {
           await page.goto(path);
           const strip = await ready(page, nav);
@@ -176,7 +182,7 @@ test.describe('page tabs', () => {
           if (boxes.length > 1) expect(locale === 'ar' ? boxes[0].left > boxes[1].left : boxes[0].left < boxes[1].left, `${path}: tab order follows the reading direction`).toBe(true);
           await expect(strip.locator('[aria-current="page"]')).toHaveCount(1);
         }
-      }
-    });
+      });
+    }
   }
 });

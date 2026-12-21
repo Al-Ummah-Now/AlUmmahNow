@@ -23,6 +23,7 @@ import { DateField } from '@/components/DateField';
 import { hintClass, labelClass, useBillingAction } from './shared';
 import type { TierOption } from './PricesPanel';
 import { Select } from '@/components/select/Select';
+import { EditorDialog, PageSave } from '@/components/settings';
 
 type Problem = 'invalidUser' | 'chooseTier' | 'invalidUntil' | 'reasonRequired';
 
@@ -66,6 +67,7 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
       return null;
     });
     if (done) {
+      setOpen(false);
       setReason('');
       setUntil('');
       if (!fixedUser) {
@@ -80,23 +82,20 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
   const problemId = `${ids}-problem`;
   return (
     <div data-testid="payments-comp-form">
-      <ActionFeedback error={error} message={notice} testId="payments-comp-feedback" />
-      {!open ? (
-        <button type="button" className={smallButtonClass} onClick={() => setOpen(true)} aria-expanded={false} data-testid="payments-comp-open">
-          {t('payments.comp.open')}
-        </button>
-      ) : (
+      {!open && <ActionFeedback error={error} message={notice} testId="payments-comp-feedback" />}
+      <button type="button" className={smallButtonClass} onClick={() => setOpen(true)} aria-haspopup="dialog" data-testid="payments-comp-open">
+        {t('payments.comp.open')}
+      </button>
+      {open && (
+        <EditorDialog title={t('payments.comp.title')} testId="payments-comp" onClose={() => setOpen(false)}>
         <HelpCard as="form" help="payments.comp"
-          className="rounded border border-border p-4 space-y-3"
-          aria-labelledby={`${ids}-title`}
+          className="space-y-3"
+          aria-label={t('payments.comp.title')}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-          <h3 id={`${ids}-title`} className="font-medium text-fg">
-            {t('payments.comp.title')}
-          </h3>
           <p className={hintClass}>{t('payments.comp.hint')}</p>
           {/* grid-cols-1 = minmax(0, 1fr): the picked user's long email never widens the form past the screen (phones) */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:min-w-0">
@@ -157,16 +156,14 @@ export function CompForm({ tiers, userId: fixedUser, onDone }: { tiers: TierOpti
               {t(`payments.comp.${problem}`)}
             </p>
           )}
-          {/* Card footer: actions at the end edge, the main one last (owner rule) */}
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="submit" className={`${primarySmallButtonClass} order-last`} disabled={busy !== null} data-testid="payments-comp-submit">
+          <PageSave>
+            <ActionFeedback error={error} message={null} testId="payments-comp-feedback" />
+            <button type="submit" className={`${primarySmallButtonClass}`} disabled={busy !== null} data-testid="payments-comp-submit">
               {t('payments.comp.submit')}
             </button>
-            <button type="button" className={smallButtonClass} onClick={() => setOpen(false)}>
-              {t('payments.comp.close')}
-            </button>
-          </div>
+          </PageSave>
         </HelpCard>
+        </EditorDialog>
       )}
     </div>
   );

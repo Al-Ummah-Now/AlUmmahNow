@@ -91,6 +91,7 @@ test.describe('hidden tiers', () => {
 
   test('TH-03 live and what it includes are saved and read back (wiki E17 §3.2)', async ({ page }) => {
     await page.goto(`/tiers#tier-${tierId}`);
+    await page.getByTestId(`tier-${tierId}-open`).click();
     await page.getByTestId(`tier-${tierId}-liveAllowed`).check();
     for (const field of ['liveChat', 'livePremieres', 'liveEvents']) await expect(page.getByTestId(`tier-${tierId}-${field}`)).toBeChecked();
     await page.getByTestId(`tier-${tierId}-liveEvents`).uncheck();
@@ -98,9 +99,11 @@ test.describe('hidden tiers', () => {
     const dialog = page.getByTestId(`tier-${tierId}-confirm-dialog`);
     await expect(dialog).toContainText('No event tags.');
     await page.getByTestId(`tier-${tierId}-confirm-confirm`).click();
-    await expect(page.getByTestId(`tier-${tierId}-status`)).toHaveText('Tier saved.');
+    await expect(page.getByTestId(`tier-${tierId}-dialog`)).toHaveCount(0);
+    await expect(page.getByTestId(`tier-${tierId}-notice`)).toHaveText('Tier saved.');
     await page.reload();
     await expect(page.getByTestId(`tier-${tierId}-effect`)).toContainText('No event tags.');
+    await page.getByTestId(`tier-${tierId}-open`).click();
     await expect(page.getByTestId(`tier-${tierId}-liveChat`)).toBeChecked();
     await expect(page.getByTestId(`tier-${tierId}-liveEvents`)).not.toBeChecked();
   });

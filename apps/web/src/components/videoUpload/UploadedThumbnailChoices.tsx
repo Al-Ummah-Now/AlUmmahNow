@@ -1,5 +1,6 @@
 'use client';
 
+import { PageSave } from '@/components/common/PageSave';
 import { useEffect, useState } from 'react';
 import ThumbnailSelector, { unsignedFrameUrl } from '@/components/videoEdit/ThumbnailSelector';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -60,11 +61,13 @@ export function UploadedThumbnailChoices({ videoId, channelId, phase }: {
         videoHeight={video.height}
         onThumbnailChange={(url) => { setSelected(url); setSaved(false); setFailed(false); }}
       />
-      <button type="button" className="b b-primary" disabled={saving || !selected || unsignedFrameUrl(current) === selected} onClick={() => void save()}>
-        {saving ? t.common.loading : t.common.save}
-      </button>
-      {saved && <p role="status" className="text-sm">{t.video.thumbnailChoiceSaved}</p>}
-      {failed && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{t.errors.genericError}</p>}
+      <PageSave>
+        {saved && <p role="status" className="text-sm">{t.video.thumbnailChoiceSaved}</p>}
+        {failed && <p role="alert" className="text-sm text-[var(--fanous-color-error-text)]">{t.errors.genericError}</p>}
+        <button type="button" className="b b-primary" disabled={saving || !selected || unsignedFrameUrl(current) === selected} onClick={() => void save()}>
+          {saving ? t.common.loading : t.common.save}
+        </button>
+      </PageSave>
     </section>
   );
 }

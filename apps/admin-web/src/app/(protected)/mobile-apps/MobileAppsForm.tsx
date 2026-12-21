@@ -24,7 +24,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { HelpTip } from '@/components/help/HelpTip';
@@ -670,11 +670,10 @@ export function MobileAppsForm({
             ? fillNodes(t('mobileApps.lastChanged'), { date: <LocalTime value={state.updatedAt} withTime />, actor: state.updatedBy ? <UserName id={state.updatedBy} showEmail={false} /> : '—' })
             : t('mobileApps.neverChanged')}
         </p>
+        {error && <ErrorAlert testId="mobile-apps-save-error">{error}</ErrorAlert>}
+        <p role="status" className="text-sm text-fg" data-testid="mobile-apps-saved">{notice}</p>
         {canEdit ? (
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" className={primaryButtonClass} disabled={busy || !dirty} data-testid="mobile-apps-save">
-              {busy ? t('mobileApps.saving') : t('mobileApps.save')}
-            </button>
+          <PageSave row>
             <button
               type="button"
               className={secondaryButtonClass}
@@ -687,12 +686,13 @@ export function MobileAppsForm({
             >
               {t('mobileApps.discard')}
             </button>
-          </div>
+            <button type="submit" className={primaryButtonClass} disabled={busy || !dirty} data-testid="mobile-apps-save">
+              {busy ? t('mobileApps.saving') : t('mobileApps.save')}
+            </button>
+          </PageSave>
         ) : (
           <p className="text-sm text-fg-muted" data-testid="mobile-apps-read-only">{t('mobileApps.readOnly')}</p>
         )}
-        {error && <ErrorAlert testId="mobile-apps-save-error">{error}</ErrorAlert>}
-        <p role="status" className="text-sm text-fg" data-testid="mobile-apps-saved">{notice}</p>
       </div>
     </form>
   );

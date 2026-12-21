@@ -1,4 +1,5 @@
 'use client';
+import { PageSave } from '@/components/common/PageSave';
 import { filterToggle } from '@/lib/studio/filter-state';
 
 /**
@@ -155,53 +156,6 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
       <h1 className="sr-only">{t.studio.tabs.live}</h1>
 
       {canManage && offers.streams && tierLive && <LiveQuota locale={locale} live={tierLive} />}
-      {canManage && offers.streams && offers.premieres && (
-        <div role="group" aria-label={text.apps.kindLabel} className="mb-4 flex flex-wrap gap-2" data-testid="studio-live-kind">
-          {(['live', 'premiere'] as const).map((k) => (
-            <Button key={k} type="button" variant="outline" {...filterToggle(kind === k, 'min-h-11')} onClick={() => setKind(k)} data-testid={`studio-live-kind-${k}`}>
-              {k === 'live' ? text.newStream : text.apps.newPremiere}
-            </Button>
-          ))}
-        </div>
-      )}
-      {canManage && offers.premieres && kind === 'premiere' && <PremiereForm locale={locale} channelId={channelId} offers={offers} />}
-      {canManage && (blocked || !offers.streams || kind === 'premiere') ? null : canManage ? (
-        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void create(); }} className="mb-6 grid gap-3 rounded-lg border border-border bg-card p-4" data-testid="studio-live-form" noValidate>
-          <h2 className="text-base font-semibold text-foreground">{text.newStream}</h2>
-          <div className="grid gap-1">
-            <label htmlFor={`${ids}-title`} className="text-sm font-medium text-foreground">{text.form.title}</label>
-            <Input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" required aria-invalid={!!formError && !title.trim()} data-testid="studio-live-title" />
-          </div>
-          <div className="grid gap-1">
-            <label htmlFor={`${ids}-description`} className="text-sm font-medium text-foreground">{text.form.description}</label>
-            <Textarea id={`${ids}-description`} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} rows={3} dir="auto" data-testid="studio-live-description" />
-          </div>
-          <div className="flex items-center gap-3">
-            <Switch id={`${ids}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} aria-labelledby={`${ids}-private-label`} aria-describedby={`${ids}-private-hint`} data-testid="studio-live-private" />
-            <div>
-              <span id={`${ids}-private-label`} className="text-sm font-medium text-foreground">{text.form.private}</span>
-              <p id={`${ids}-private-hint`} className="text-xs text-muted-foreground">{text.form.privateHint}</p>
-            </div>
-          </div>
-          {offers.schedule && <StartFields value={start} onChange={setStart} legend={text.apps.startOptional} />}
-          <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />
-          {formError && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="studio-live-error" data-code={formErrorCode}>
-              <span>{formError}</span>
-              {terms.reviewLink('studio-live-review-terms')}
-            </div>
-          )}
-          {terms.dialog}
-          <div>
-            <Button type="submit" disabled={creating} className="min-h-11" data-testid="studio-live-create">
-              {creating ? text.form.creating : text.form.create}
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <p className="mb-4 text-sm text-muted-foreground" data-testid="studio-live-readonly">{text.readOnly}</p>
-      )}
-
       <p role="status" aria-live="polite" className={notice ? 'mb-3 text-sm text-foreground' : 'sr-only'} data-testid="studio-live-notice">{notice}</p>
 
       {status === 'loading' && (
@@ -255,6 +209,53 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
         <div className="mt-4 text-center">
           <Button variant="outline" onClick={() => void load(cursor)}>{text.loadMore}</Button>
         </div>
+      )}
+
+      {!canManage && <p className="mt-4 text-sm text-muted-foreground" data-testid="studio-live-readonly">{text.readOnly}</p>}
+      {/* The new stream's form ends the page (owner 2026-12-20: nothing below a page's submit) */}
+      {canManage && offers.streams && offers.premieres && (
+        <div role="group" aria-label={text.apps.kindLabel} className="mb-4 mt-6 flex flex-wrap gap-2" data-testid="studio-live-kind">
+          {(['live', 'premiere'] as const).map((k) => (
+            <Button key={k} type="button" variant="outline" {...filterToggle(kind === k, 'min-h-11')} onClick={() => setKind(k)} data-testid={`studio-live-kind-${k}`}>
+              {k === 'live' ? text.newStream : text.apps.newPremiere}
+            </Button>
+          ))}
+        </div>
+      )}
+      {canManage && offers.premieres && kind === 'premiere' && <PremiereForm locale={locale} channelId={channelId} offers={offers} />}
+      {canManage && kind === 'live' && offers.streams && !blocked && (
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void create(); }} className="mt-6 grid gap-3 rounded-lg border border-border bg-card p-4" data-testid="studio-live-form" noValidate>
+          <h2 className="text-base font-semibold text-foreground">{text.newStream}</h2>
+          <div className="grid gap-1">
+            <label htmlFor={`${ids}-title`} className="text-sm font-medium text-foreground">{text.form.title}</label>
+            <Input id={`${ids}-title`} value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" required aria-invalid={!!formError && !title.trim()} data-testid="studio-live-title" />
+          </div>
+          <div className="grid gap-1">
+            <label htmlFor={`${ids}-description`} className="text-sm font-medium text-foreground">{text.form.description}</label>
+            <Textarea id={`${ids}-description`} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={5000} rows={3} dir="auto" data-testid="studio-live-description" />
+          </div>
+          <div className="flex items-center gap-3">
+            <Switch id={`${ids}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} aria-labelledby={`${ids}-private-label`} aria-describedby={`${ids}-private-hint`} data-testid="studio-live-private" />
+            <div>
+              <span id={`${ids}-private-label`} className="text-sm font-medium text-foreground">{text.form.private}</span>
+              <p id={`${ids}-private-hint`} className="text-xs text-muted-foreground">{text.form.privateHint}</p>
+            </div>
+          </div>
+          {offers.schedule && <StartFields value={start} onChange={setStart} legend={text.apps.startOptional} />}
+          <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />
+          {formError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="studio-live-error" data-code={formErrorCode}>
+              <span>{formError}</span>
+              {terms.reviewLink('studio-live-review-terms')}
+            </div>
+          )}
+          {terms.dialog}
+          <PageSave>
+            <Button type="submit" disabled={creating} className="min-h-11" data-testid="studio-live-create">
+              {creating ? text.form.creating : text.form.create}
+            </Button>
+          </PageSave>
+        </form>
       )}
 
       <ConfirmDialog

@@ -32,9 +32,9 @@ export function ConsentPreferences({ value, onChange, idPrefix = 'consent' }: Co
       <li className="flex items-start justify-between gap-4 rounded-md border border-gray-200 dark:border-gray-700 p-3">
         <div className="text-start">
           <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{p.necessaryTitle}</p>
-          <p className="text-xs text-gray-600 dark:text-gray-400">{p.necessaryDescription}</p>
+          <p className="text-xs text-gray-600 dark:text-gray-300">{p.necessaryDescription}</p>
         </div>
-        <span className="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">{p.alwaysOn}</span>
+        <span className="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-300">{p.alwaysOn}</span>
       </li>
       {rows.map(row => {
         const id = `${idPrefix}-${row.key}`;
@@ -45,7 +45,7 @@ export function ConsentPreferences({ value, onChange, idPrefix = 'consent' }: Co
           >
             <label htmlFor={id} className="text-start cursor-pointer">
               <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">{row.title}</span>
-              <span className="block text-xs text-gray-600 dark:text-gray-400">{row.description}</span>
+              <span className="block text-xs text-gray-600 dark:text-gray-300">{row.description}</span>
             </label>
             <Switch
               id={id}

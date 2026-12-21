@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, ExternalLink, Shield, Smartphone, Clock } from 'lucide-react';
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
+import { PageSave } from '@/components/common/PageSave';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { ConsentManager, type ConsentChoices } from '@/lib/consent/ConsentManager';
@@ -126,18 +127,6 @@ export function PrivacySettingsView({ dir, signedIn }: PrivacySettingsViewProps)
           <p className="mt-2 text-[var(--fanous-color-text-secondary)]">{p.settingsDescription}</p>
         </header>
 
-        <section className={card} aria-labelledby="privacy-consent">
-          <h2 id="privacy-consent" className={heading}>{p.consentSectionTitle}</h2>
-          <p className={body}>{p.consentSectionDescription}</p>
-          <div className="mt-4">
-            <ConsentPreferences value={choices} onChange={next => { setChoices(next); setConsentStatus({ kind: 'idle' }); }} idPrefix="settings-consent" />
-          </div>
-          <div className="aun-actions mt-4">
-            <button type="button" className={primaryButton} onClick={saveConsent}>{p.savePreferences}</button>
-          </div>
-          <StatusLine status={consentStatus} />
-        </section>
-
         <section className={card} aria-labelledby="privacy-retention">
           <h2 id="privacy-retention" className={heading}><Clock className="h-5 w-5" aria-hidden="true" />{p.retentionTitle}</h2>
           <ul className="mt-2 list-disc space-y-1 ps-5 text-sm text-[var(--fanous-color-text-secondary)]">
@@ -214,6 +203,19 @@ export function PrivacySettingsView({ dir, signedIn }: PrivacySettingsViewProps)
             </section>
           </>
         )}
+
+        {/* Last: its Save ends the page */}
+        <section className={card} aria-labelledby="privacy-consent">
+          <h2 id="privacy-consent" className={heading}>{p.consentSectionTitle}</h2>
+          <p className={body}>{p.consentSectionDescription}</p>
+          <div className="mt-4">
+            <ConsentPreferences value={choices} onChange={next => { setChoices(next); setConsentStatus({ kind: 'idle' }); }} idPrefix="settings-consent" />
+          </div>
+          <StatusLine status={consentStatus} />
+          <PageSave className="aun-actions mt-4">
+            <button type="button" className={primaryButton} onClick={saveConsent}>{p.savePreferences}</button>
+          </PageSave>
+        </section>
       </div>
     </main>
   );

@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/content';
 import type { AdminChannelMoveOffer } from '@al-ummah/shared-types';
 import type { AdminContentPermission } from '@/lib/api/content-types';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatDate } from '@/i18n/translate';
 import { fieldClass, primaryButtonClass } from '@/components/ui';
@@ -59,6 +60,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
   const { t, locale } = useLanguage();
   const ids = useId();
   const { run, busy, error, message } = useContentAction();
+  const [editing, setEditing] = useState(false);
   const [labelMode, setLabelMode] = useState<LabelMode | null>(null);
   const initialName = userTextPair(channel.name, channel.nameLocalized);
   const initialDescription = userTextPair(channel.description, channel.descriptionLocalized);
@@ -89,11 +91,29 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
   };
 
   return (
-    <div className="space-y-6" data-testid="channel-actions" data-unsaved-changes={canManage && hasChanges}>
-      <ActionFeedback error={error} message={message} />
+    <div className="space-y-6" data-testid="channel-actions" data-unsaved-changes={editing && hasChanges}>
+      {!editing && <ActionFeedback error={error} message={message} />}
 
       {canManage && (
         <SectionCard help="channels.edit" title={t('channels.editTitle')} id={`${ids}-edit`} testId="channel-edit">
+          <button
+            type="button"
+            className={smallButtonClass}
+            disabled={!!busy}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setName(initialName);
+              setHandle(channel.handle ?? '');
+              setDescription(initialDescription);
+              setFieldErrors({});
+              setEditing(true);
+            }}
+            data-testid="channel-edit-open"
+          >
+            {t('common.edit')}
+          </button>
+          {editing && (
+          <EditorDialog title={t('channels.editTitle')} testId="channel-edit" wide onClose={() => setEditing(false)}>
           <form
             className="space-y-4"
             noValidate
@@ -126,7 +146,7 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
                 if ('map' in sent) edit.descriptionLocalized = sent.map;
                 else edit.description = sent.plain;
               }
-              await run('edit', () => updateChannel(channel.id, edit), { success: t('content.saved') });
+              if ((await run('edit', () => updateChannel(channel.id, edit), { success: t('content.saved') })) !== null) setEditing(false);
             }}
           >
             <LocalizedFieldPair
@@ -169,10 +189,15 @@ export function ChannelActions({ channel, permissions, labelHistory = [], moveOf
               testId="channel-edit-description"
               inputTestIds={{ en: 'channel-edit-description', ar: 'channel-edit-description-ar' }}
             />
+            <PageSave>
+              <ActionFeedback error={error} message={null} />
             <button type="submit" className={`${primaryButtonClass}`} disabled={!!busy || !hasChanges} data-testid="channel-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
+            </PageSave>
           </form>
+          </EditorDialog>
+          )}
         </SectionCard>
       )}
 

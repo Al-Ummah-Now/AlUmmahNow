@@ -287,3 +287,17 @@ export function selectOptions(select: Locator): Locator {
 export function selectOption(select: Locator, value: string): Locator {
   return select.locator('xpath=following-sibling::ul[@role="listbox"]').locator(`[role="option"][data-value="${value}"]`);
 }
+
+/**
+ * Opens a tab of a page's tab row (`<area>-tabs`): in the row, or under More where it doesn't fit (phones). Retried,
+ * because the row moves tabs into More once it has measured them.
+ */
+export async function openTab(page: Page, area: string, id: string): Promise<void> {
+  const inRow = page.getByTestId(`${area}-tab-${id}`);
+  const inMenu = page.getByTestId(`${area}-tabs-menu-${id}`);
+  await expect(async () => {
+    if (await inRow.isVisible()) return inRow.click({ timeout: 2_000 });
+    if (!(await inMenu.isVisible())) await page.getByTestId(`${area}-tabs-more`).click({ timeout: 2_000 });
+    await inMenu.click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}

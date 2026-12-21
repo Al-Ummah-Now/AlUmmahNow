@@ -20,6 +20,7 @@ import { removeFixedCost, saveFixedCost } from '@/lib/api/costs';
 import { opsFormats } from '../operations/model';
 import { FeedbackLine, useCostAction } from './useCostAction';
 import { HelpCard } from '@/components/help/HelpCard';
+import { PageSave, RelatedSettings } from '@/components/settings';
 
 const labelClass = 'block text-sm font-medium text-fg';
 const helpClass = 'mt-1 block text-xs text-fg-muted';
@@ -158,6 +159,8 @@ export function FixedCosts({ items, mtd, projected, canManage, now }: { items: F
         </ul>
       )}
 
+      {!canManage && <div className="mt-3"><FeedbackLine feedback={feedback} testId="costs-fixed-feedback" /></div>}
+      <RelatedSettings settingId="costs-fixed" />
       {canManage && (
         <form onSubmit={submit} noValidate className="mt-5 border-t border-border pt-5" aria-labelledby={`${ids}-form-title`} data-testid="costs-fixed-form" data-mode={editing ? 'edit' : 'add'}>
           <h3 id={`${ids}-form-title`} className="mb-3 text-sm font-semibold text-fg">{editing ? t('costs.fixed.editTitle') : t('costs.fixed.addTitle')}</h3>
@@ -196,20 +199,21 @@ export function FixedCosts({ items, mtd, projected, canManage, now }: { items: F
               <input id={`${ids}-note`} value={form.note} maxLength={FIXED_COST_LIMITS.noteMax} onChange={(e) => set('note', e.target.value)} className={`${fieldClass} mt-1 w-full`} autoComplete="off" data-testid="costs-fixed-note" />
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button type="submit" className={primaryClass} disabled={busy !== null} data-testid="costs-fixed-save">
-              {editing ? t('costs.fixed.save') : t('costs.fixed.add')}
-            </button>
+          <PageSave className="!mt-4">
+            <FeedbackLine feedback={feedback} testId="costs-fixed-feedback" />
+            <div className="flex flex-wrap items-center gap-3">
             {editing && (
               <button type="button" className={secondaryClass} onClick={reset} disabled={busy !== null} data-testid="costs-fixed-cancel">
                 {t('costs.fixed.cancel')}
               </button>
             )}
-          </div>
-          <div className="mt-3"><FeedbackLine feedback={feedback} testId="costs-fixed-feedback" /></div>
+            <button type="submit" className={primaryClass} disabled={busy !== null} data-testid="costs-fixed-save">
+              {editing ? t('costs.fixed.save') : t('costs.fixed.add')}
+            </button>
+            </div>
+          </PageSave>
         </form>
       )}
-      {!canManage && <div className="mt-3"><FeedbackLine feedback={feedback} testId="costs-fixed-feedback" /></div>}
       {dialog}
     </HelpCard>
   );

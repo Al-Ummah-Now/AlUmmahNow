@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState } from 'react';
 import { QAF_LIMITS, localizeDigits, parseDigits, type QafLimits, type QafSettings } from '@al-ummah/shared-types';
-import { cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
@@ -20,14 +20,15 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
   const id = useId();
   const [settings, setSettings] = useState(initial);
   const display = (values: QafLimits) => Object.fromEntries(fields.map((key) => [key, localizeDigits(locale, values[key])])) as Record<keyof QafLimits, string>;
-  const [limits, setLimits] = useState(() => display(initial));
+  const [limits, setLimits] = useDraft('qaf', 'limits', () => display(initial));
+  // The key is a secret: plain state, never kept between tabs
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  async function update(patch: Patch) {
+  async function update(patch: Patch): Promise<boolean> {
     setBusy(true);
     setSaved(false);
     setError(false);
@@ -37,29 +38,32 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
       if (!result.ok) {
         setInvalid(result.status === 400);
         setError(true);
-        return;
+        return false;
       }
       setKey('');
       setSettings(result.data);
       setLimits(display(result.data));
       setSaved(true);
+      return true;
     } catch {
       setError(true);
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  const dirty = key !== '' || fields.some((field) => Number(parseDigits(limits[field].trim())) !== settings[field]);
+
+  async function submit(): Promise<boolean> {
     const values = fields.map((field) => [field, Number(parseDigits(limits[field].trim()))] as const);
     if (values.some(([field, value]) => !Number.isInteger(value) || value < 1 || value > QAF_LIMITS[field].max)) {
       setInvalid(true);
       setSaved(false);
       setError(true);
-      return;
+      return false;
     }
-    void update({ ...Object.fromEntries(values), ...(key ? { key } : {}) });
+    return update({ ...Object.fromEntries(values), ...(key ? { key } : {}) });
   }
 
   return (
@@ -82,7 +86,7 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
         {t(settings.blocked === 'week' ? 'qafSettings.blockedWeek' : 'qafSettings.blockedKey')}
         {settings.weeklyResetAt && <> <LocalTime withTime value={new Date(settings.weeklyResetAt).toISOString()} /></>}
       </p>}
-      <form onSubmit={submit} className="space-y-4">
+      <SettingsForm id="qaf" dirty={dirty} busy={busy} onSave={submit}>
         <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1 text-sm text-fg sm:col-span-2">
             <SettingLabel htmlFor={`${id}-key`} helpId="platform.qaf.apiKey" className="font-medium">
@@ -101,11 +105,8 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
         </fieldset>
         {error && <p role="alert" className="text-sm text-danger-fg">{t(invalid ? 'qafSettings.invalid' : 'qafSettings.saveFailed')}</p>}
         {saved && <p role="status" className="text-sm text-fg-muted">{t('qafSettings.saved')}</p>}
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={busy} className={primaryButtonClass}>{t('qafSettings.save')}</button>
-          {settings.connected && <button type="button" disabled={busy} className={secondaryButtonClass} onClick={() => void update({ key: null })}>{t('qafSettings.clear')}</button>}
-        </div>
-      </form>
+        {settings.connected && <button type="button" disabled={busy} className={secondaryButtonClass} onClick={() => void update({ key: null })}>{t('qafSettings.clear')}</button>}
+      </SettingsForm>
       <RelatedSettings settingId="platform-qaf" />
     </HelpCard>
   );

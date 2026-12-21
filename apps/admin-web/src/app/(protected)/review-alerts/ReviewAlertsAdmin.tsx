@@ -40,7 +40,7 @@ import { NumberField } from '@/components/forms/NumberField';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 const check = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 // A checkbox row tall enough to tap (44 px)
@@ -97,9 +97,9 @@ function StaffChip({ userId, role }: { userId: string; role: string }) {
 export function ReviewAlertsAdmin({ view, timings }: { view: ReviewAlertsView; timings: ReviewTimingDayView[] | null }) {
   return (
     <div className="space-y-6">
-      <RotaSettings view={view} />
       <Timings timings={timings} />
       <StaffDevices />
+      <RotaSettings view={view} />
     </div>
   );
 }
@@ -303,19 +303,21 @@ function RotaSettings({ view }: { view: ReviewAlertsView }) {
           </div>
         </fieldset>
 
+        <RelatedSettings settingId="review-alerts-rota" />
         <p className="text-sm text-fg-muted" data-testid="review-alerts-last-changed">
           {view.updatedAt ? fillNodes(t('reviewAlerts.lastChanged', { actor: actor?.label ?? (actor === null ? t('reviewAlerts.unknownUser') : '…') }), { date: <LocalTime value={view.updatedAt} withTime /> }) : t('reviewAlerts.neverChanged')}
         </p>
         {view.canManage ? (
+          <PageSave>
+            {error && <ErrorAlert testId="review-alerts-save-error">{error}</ErrorAlert>}
           <button type="submit" className={primaryButtonClass} disabled={busy || !dirty} data-testid="review-alerts-save">
             {busy ? t('reviewAlerts.saving') : t('reviewAlerts.save')}
           </button>
+          </PageSave>
         ) : (
           <p className="text-sm text-fg-muted" data-testid="review-alerts-read-only">{t('reviewAlerts.readOnly')}</p>
         )}
-        {error && <ErrorAlert testId="review-alerts-save-error">{error}</ErrorAlert>}
       </form>
-      <RelatedSettings settingId="review-alerts-rota" />
     </HelpCard>
   );
 }

@@ -36,7 +36,7 @@ import type { AppReleasesView } from '@/lib/api/appConfig';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 const KEYS: AppConfigDocumentKey[] = ['flags', 'config', 'versions'];
@@ -199,7 +199,8 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
   const readOnly = doc === 'versions' && !canEditVersions;
 
   return (
-    <div data-unsaved-changes={KEYS.some(dirty)} id={settingAnchorId('app-config-docs')} className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${SETTING_SECTION_CLASS} ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
+    <div data-unsaved-changes={KEYS.some(dirty)} id={settingAnchorId('app-config-docs')} className={SETTING_SECTION_CLASS}>
+    <div className={`grid grid-cols-[minmax(0,1fr)] gap-6 ${tab === 'releases' ? '' : 'xl:grid-cols-[minmax(0,1fr)_22rem]'}`}>
       <div className="min-w-0 space-y-4 [&_input]:scroll-mb-40 [&_input]:scroll-mt-24 [&_select]:scroll-mb-40 [&_select]:scroll-mt-24 [&_textarea]:scroll-mb-40 [&_textarea]:scroll-mt-24">
         {/* One row: the documents that fit, the rest under "More" (#1669: never a tab cut at the edge or wrapped) */}
         <PriorityTabs
@@ -257,31 +258,6 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
             />
           )}
 
-          {tab !== 'releases' && !readOnly && (
-          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex md:bottom-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-surface/95 p-3 shadow-sm backdrop-blur" data-testid="app-config-save-bar">
-            <button type="button" className={primaryButtonClass} onClick={() => save(doc)} disabled={busy !== null} data-testid="app-config-save">
-              {busy === doc ? t('appConfig.saving') : t('appConfig.save')}
-            </button>
-            {dirty(doc) && (
-              <button type="button" className={secondaryButtonClass} onClick={() => discard(doc)} disabled={busy !== null} data-testid="app-config-discard">
-                {t('appConfig.discard')}
-              </button>
-            )}
-            <span role="status" aria-live="polite" className="w-full min-w-0 text-sm sm:w-auto sm:flex-1">
-              {n && (
-                <span className={n.tone === 'ok' ? 'text-success-fg' : n.tone === 'conflict' ? 'text-warning-fg' : 'text-danger-fg'} data-testid="app-config-notice" data-tone={n.tone}>
-                  {n.text}
-                </span>
-              )}
-            </span>
-            {n?.tone === 'conflict' && (
-              <button type="button" className={secondaryButtonClass} onClick={() => loadLatest(doc)} disabled={busy !== null} data-testid="app-config-load-latest">
-                {t('appConfig.loadLatest')}
-              </button>
-            )}
-          </div>
-          )}
-
           {tab !== 'releases' && (
           <section aria-labelledby={`${ids}-history`} className="space-y-1" data-testid="app-config-history">
             <h2 id={`${ids}-history`} className="text-sm font-semibold text-fg">
@@ -331,6 +307,31 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
           )}
         </HelpCard>
       </aside>
+      )}
+    </div>
+      {tab !== 'releases' && !readOnly && (
+      <PageSave row className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 rounded-lg border border-border bg-surface/95 p-3 shadow-sm backdrop-blur md:bottom-0">
+        {dirty(doc) && (
+          <button type="button" className={secondaryButtonClass} onClick={() => discard(doc)} disabled={busy !== null} data-testid="app-config-discard">
+            {t('appConfig.discard')}
+          </button>
+        )}
+        <span role="status" aria-live="polite" className="w-full min-w-0 text-sm sm:w-auto sm:flex-1">
+          {n && (
+            <span className={n.tone === 'ok' ? 'text-success-fg' : n.tone === 'conflict' ? 'text-warning-fg' : 'text-danger-fg'} data-testid="app-config-notice" data-tone={n.tone}>
+              {n.text}
+            </span>
+          )}
+        </span>
+        {n?.tone === 'conflict' && (
+          <button type="button" className={secondaryButtonClass} onClick={() => loadLatest(doc)} disabled={busy !== null} data-testid="app-config-load-latest">
+            {t('appConfig.loadLatest')}
+          </button>
+        )}
+        <button type="button" className={primaryButtonClass} onClick={() => save(doc)} disabled={busy !== null} data-testid="app-config-save">
+          {busy === doc ? t('appConfig.saving') : t('appConfig.save')}
+        </button>
+      </PageSave>
       )}
     </div>
   );

@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { JOB_PIPELINES, type JobActionSettings } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { HelpCard } from '@/components/help/HelpCard';
-import { smallButtonClass } from '@/components/content/parts';
-import { linkClass } from '@/components/ui';
+import { PageSave } from '@/components/settings';
+import { linkClass, primaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { reportError } from '@/lib/errors/reporter';
 import { pipelineText } from '@/lib/jobs/words';
@@ -39,6 +39,9 @@ export function ActionSettings({ settings, onSaved }: { settings: JobActionSetti
   return (
     <HelpCard help="operations.jobs-actions" className={`${panelClass} space-y-3 p-4`} data-testid="jobs-action-settings">
       <h3 className="text-lg font-semibold">{t('jobsDash.settings.title')}</h3>
+      <Link href="/features" className={linkClass}>
+        {t('jobsDash.settings.features')}
+      </Link>
       {settings.on ? (
         <>
           <p className="text-fg-muted">{t('jobsDash.settings.intro')}</p>
@@ -59,20 +62,17 @@ export function ActionSettings({ settings, onSaved }: { settings: JobActionSetti
               </label>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className={smallButtonClass} disabled={!changed || state === 'saving'} onClick={() => void save()} data-testid="jobs-actions-save">
+          <PageSave>
+            {error && <p role="alert" className="text-danger-fg">{error}</p>}
+            <p role="status" className="empty:hidden">{state === 'saved' && !changed ? t('jobsDash.settings.saved') : null}</p>
+            <button type="button" className={primaryButtonClass} disabled={!changed || state === 'saving'} onClick={() => void save()} data-testid="jobs-actions-save">
               {state === 'saving' ? t('jobsDash.settings.saving') : t('jobsDash.settings.save')}
             </button>
-            <span role="status">{state === 'saved' && !changed && t('jobsDash.settings.saved')}</span>
-            {error && <span role="alert" className="text-danger-fg">{error}</span>}
-          </div>
+          </PageSave>
         </>
       ) : (
         <p className="text-fg-muted">{t('jobsDash.settings.switchOff')}</p>
       )}
-      <Link href="/features" className={linkClass}>
-        {t('jobsDash.settings.features')}
-      </Link>
     </HelpCard>
   );
 }

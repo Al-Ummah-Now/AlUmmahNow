@@ -23,6 +23,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { SettingsForm } from '@/components/settings';
 
 const PROVIDERS: CostProvider[] = ['cloudflare', 'cloudflare_old', 'bunny', 'resend'];
 /** The Cloudflare account each Cloudflare token is for (the old one ran everything until the move, 2026-12-05). */
@@ -64,11 +65,10 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
   const partial = code === 'cf_partial';
   const missing = partial ? missingListings(fresh?.checks ?? view.test?.checks) : [];
 
-  async function save(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function save(): Promise<boolean> {
     const issue = keyProblem(p, value);
     setProblem(issue);
-    if (issue) return;
+    if (issue) return false;
     const key = value;
     const out = await run('save', () => saveCostCredential(p, key), () => t('costs.connections.saved'));
     if (out) {
@@ -77,6 +77,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
       // A key that passed reads the days it was missing for again: their progress shows on this card
       if (out.rereads?.length) addRuns(out.rereads);
     }
+    return out !== null;
   }
 
   async function retest() {
@@ -143,7 +144,7 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
 
       <div className="mt-4 flex flex-1 flex-col gap-3">
         {/* Only the key field is the form: Remove's confirm dialog has a form of its own */}
-        <form id={`${ids}-form`} onSubmit={save} noValidate data-testid={`costs-connection-${p}-form`}>
+        <SettingsForm id={`connection-${p}`} dirty={value.trim() !== ''} busy={busy !== null} onSave={save} className="" testId={`costs-connection-${p}-form`}>
           <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('costs.connections.keyLabel')}</label>
           <input
             id={`${ids}-key`}
@@ -168,17 +169,8 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
               {t(`costs.connections.keyErrors.${problem}`)}
             </span>
           )}
-        </form>
+        </SettingsForm>
         <div className="mt-auto flex flex-wrap gap-2">
-          <button
-            type="submit"
-            form={`${ids}-form`}
-            className="cost-primary inline-flex min-h-10 items-center justify-center rounded px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-            disabled={busy !== null || value.trim() === ''}
-            data-testid={`costs-connection-${p}-save`}
-          >
-            {busy === 'save' ? t('content.working') : t('costs.connections.save')}
-          </button>
           {connectionActions(state) && (
             <>
               <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null} onClick={retest} data-testid={`costs-connection-${p}-test`}>

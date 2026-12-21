@@ -13,11 +13,12 @@
  * End and PageUp/PageDown move, Enter/Space/Tab pick, Escape closes; typing a letter jumps to the
  * option starting with it. Focus stays on the button (aria-activedescendant).
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { fitToViewport } from '../../../../../packages/fanous-tokens/nav/menu-fit.js';
 import { fieldClass } from '@/components/ui';
 import { readOptions, selectKey, typeahead, type SelectOption } from './select-logic';
+import { FloatingListsContext } from './floating';
 
 export interface SelectTarget {
   value: string;
@@ -90,7 +91,7 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
     children,
     className,
     wrapperClassName = '',
-    floating = false,
+    floating: floatingProp,
     disabled,
     id: idProp,
     onKeyDown: onKeyDownProp,
@@ -98,6 +99,8 @@ export function Select(props: SelectProps & { ref?: React.Ref<HTMLButtonElement>
     ref: forwardedRef,
     ...rest
   } = props;
+  const inDialog = useContext(FloatingListsContext);
+  const floating = floatingProp ?? inDialog;
   const options = useMemo<SelectOption[]>(() => readOptions(children), [children]);
   const controlled = value !== undefined;
   const initial = useRef(defaultValue !== undefined ? String(defaultValue) : (options.find((o) => !o.disabled)?.value ?? ''));

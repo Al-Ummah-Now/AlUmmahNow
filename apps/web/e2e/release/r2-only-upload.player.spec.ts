@@ -18,10 +18,15 @@ import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { onLocalStack } from './builders';
+import { belowSave, saveFrames } from './save-ends-page-rule';
 import { playFor, watchUrl } from './videos';
 import { CONTROL, MEDIA_HOST, createChannelInMenu, freshClip, readSettings, removeChannelOverride, setChannelOverride, uniqueName } from './media-providers';
 
 test.use({ trace: 'off', video: 'off' });
+
+/** Review frames of the finished upload: the folder, and the language the upload page is opened in */
+const SHOTS = process.env.SAVE_ENDS_PAGE_REVIEW_SHOTS;
+const UPLOAD_LOCALE = SHOTS && process.env.SAVE_ENDS_PAGE_REVIEW_LOCALE === 'ar' ? 'ar' : 'en';
 
 test.describe('Media providers: an R2-only upload', () => {
   test.skip(!onLocalStack(), 'local stack only (its fake media pipeline); stage runs the real transcode in media-delivery.spec.ts');
@@ -44,14 +49,14 @@ test.describe('Media providers: an R2-only upload', () => {
         // This channel only: uploads to R2 alone, played from R2 first
         await setChannelOverride(channelId, { ingest: ['r2'], strategy: 'priority', order: ['r2', 'bunny'], note: 'e2e r2-only' });
 
-        await page.goto(`${target().web}/en/upload?channel=${encodeURIComponent(channelId)}`);
+        await page.goto(`${target().web}/${UPLOAD_LOCALE}/upload?channel=${encodeURIComponent(channelId)}`);
         await expect(page.getByTestId('upload-dropzone')).toBeVisible({ timeout: 30000 });
         await page.getByTestId('upload-file-input').setInputFiles(clip);
         await expect(page.getByTestId('upload-details')).toBeVisible();
         await page.getByTestId('upload-title-en').fill(title);
         await page.getByTestId('upload-submit').click();
         await expect(page.getByTestId('upload-success')).toBeVisible({ timeout: 150000 });
-        if (portrait) await expect(page.getByText('Thumbnail choices will appear when this video finishes processing.')).toBeVisible();
+        if (portrait && UPLOAD_LOCALE === 'en') await expect(page.getByText('Thumbnail choices will appear when this video finishes processing.')).toBeVisible();
 
         await expect
           .poll(async () => {
@@ -138,6 +143,19 @@ test.describe('Media providers: an R2-only upload', () => {
         const uploadChoices = page.getByTestId('uploaded-thumbnail-choices');
         await expect(uploadChoices.getByTestId('thumbnail-auto-option')).toHaveCount(5, { timeout: 60_000 });
         await expect(uploadChoices.getByTestId('thumbnail-auto-option').first()).toBeVisible();
+        // The finished upload ends at the thumbnail's Save (owner 2026-12-20)
+        expect(await belowSave(page)).toEqual({ saves: 1, problems: [] });
+        if (SHOTS) {
+          const viewport = page.viewportSize()!;
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await expect(page.locator('html')).toHaveClass(/dark/);
+          for (const [device, size] of [['desktop', { width: 1440, height: 960 }], ['phone', { width: 390, height: 844 }]] as const) {
+            await page.setViewportSize(size);
+            await saveFrames(page, SHOTS, `upload-finished-${UPLOAD_LOCALE}-${device}`);
+          }
+          await page.emulateMedia({ colorScheme: null });
+          await page.setViewportSize(viewport);
+        }
         const openPicker = async (locale: 'en' | 'ar', editor = page) => {
           await editor.goto(`${target().web}/${locale}/studio/${channelId}/content/videos/${videoId}/edit`);
           const picker = editor.getByTestId('thumbnail-selector');

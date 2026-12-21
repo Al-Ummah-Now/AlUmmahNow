@@ -13,18 +13,12 @@ export default async function StudioSitePage({ params }: { params: Promise<{ loc
   if (!access) return <StudioNoAccess locale={locale} channelId={channelId} />;
   const site = await getStudioSite(channelId);
   if (!site) notFound();
+  // Pages and own domains act on their own, so they sit above the editor's Save, which ends the page
   return (
-    <>
-      <SiteSettingsEditor locale={locale} channelId={channelId} initial={site} channelName={access.channel.nameLocalized?.[locale] || access.channel.name} />
-      <div className="mx-auto mt-10 max-w-3xl">
-        <SitePages channelId={channelId} locale={locale} />
-      </div>
+    <SiteSettingsEditor locale={locale} channelId={channelId} initial={site} channelName={access.channel.nameLocalized?.[locale] || access.channel.name}>
+      <SitePages channelId={channelId} locale={locale} />
       {/* Own domains only while Cloudflare for SaaS is set up and the site allows one (hidden when off) */}
-      {access.features.siteDomains === true && (
-        <div className="mx-auto mt-10 max-w-3xl">
-          <SiteDomains channelId={channelId} locale={locale} />
-        </div>
-      )}
-    </>
+      {access.features.siteDomains === true && <SiteDomains channelId={channelId} locale={locale} />}
+    </SiteSettingsEditor>
   );
 }

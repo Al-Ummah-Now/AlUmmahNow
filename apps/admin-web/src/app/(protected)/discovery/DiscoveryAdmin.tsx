@@ -1,14 +1,15 @@
 'use client';
 
 /**
- * The Discovery page: the featured video on Home and Explore first (wiki AUN-FEED-RANKING phase 1,
- * FeaturedSection.tsx), then what each ranked list shows now (and, with no viewer signal yet, what it
+ * The Discovery tabs (owner 2026-12-20: a Save is the end of its page; each tab's add form is its last thing): the
+ * pins (UnifiedPins.tsx), the featured video on Home and Explore (wiki AUN-FEED-RANKING phase 1,
+ * FeaturedSection.tsx), what each ranked list shows now (and, with no viewer signal yet, what it
  * shows instead), Rank now, the home page's rail order (move up/down, Alt+↑/↓, show/hide), pins and
  * exclusions with an Undo toast for removals (owner decision: undo, not confirm, for reversible
  * changes), a preview of any list with why each video is there, and the latest changes. Read-only
  * without discovery:manage. Videos and channels are chosen with the live search picker (#1609).
  */
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   DISCOVERY_MAX_PIN_POSITION,
@@ -37,7 +38,7 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CardBang } from '@/components/discovery/PinTips';
 import { FeaturedSection } from './FeaturedSection';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { EditorDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { reportError } from '@/lib/errors/reporter';
 import {
   addDiscoveryExclusion,
@@ -89,29 +90,48 @@ function useRailName() {
   };
 }
 
-export function DiscoveryAdmin({ initial, history }: { initial: DiscoveryAdminState; history: DiscoveryHistoryEntry[] }) {
+export type DiscoveryTabId = 'pins' | 'featured' | 'home' | 'channels' | 'exclusions';
+
+/** One tab of Discovery with its announcements and errors above it */
+export function DiscoveryTab({ tab, initial }: { tab: DiscoveryTabId; initial: DiscoveryAdminState }) {
   const { t } = useLanguage();
   const [pins, setPins] = useState(initial.pins.filter((p) => p.kind === 'channel'));
   const [exclusions, setExclusions] = useState(initial.exclusions);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const canManage = initial.canManage;
+  const common = { canManage, onError: setError, onNotice: setNotice };
+  const section: Record<DiscoveryTabId, ReactNode> = {
+    pins: <UnifiedPins initial={initial} onError={setError} onNotice={setNotice} />,
+    featured: initial.featured ? (
+      <FeaturedSection key={JSON.stringify([initial.featured.modes, initial.featured.pins])} initial={initial.featured} {...common} />
+    ) : (
+      <ErrorAlert testId="discovery-featured-error">{t('discovery.loadError')}</ErrorAlert>
+    ),
+    home: (
+      <>
+        <RankingStatus status={initial.status} {...common} />
+        <HomeRails initial={initial.homeRails} {...common} />
+        <Preview categories={initial.categories} />
+      </>
+    ),
+    channels: <Pins pins={pins} setPins={setPins} categories={initial.categories} {...common} />,
+    exclusions: <Exclusions exclusions={exclusions} setExclusions={setExclusions} {...common} />,
+  };
 
   return (
     <div className="space-y-6">
       <p className="sr-only" role="status" aria-live="polite" data-testid="discovery-announce">{notice}</p>
       {error && <ErrorAlert testId="discovery-error">{error}</ErrorAlert>}
       {!canManage && <p className="text-fg-muted" data-testid="discovery-read-only">{t('discovery.readOnly')}</p>}
-      <UnifiedPins initial={initial} onError={setError} onNotice={setNotice} />
-      {initial.featured && <FeaturedSection key={JSON.stringify([initial.featured.modes, initial.featured.pins])} initial={initial.featured} canManage={canManage} onError={setError} onNotice={setNotice} />}
-      <RankingStatus status={initial.status} canManage={canManage} onError={setError} onNotice={setNotice} />
-      <HomeRails initial={initial.homeRails} canManage={canManage} onError={setError} onNotice={setNotice} />
-      <Pins pins={pins} setPins={setPins} categories={initial.categories} canManage={canManage} onError={setError} onNotice={setNotice} />
-      <Exclusions exclusions={exclusions} setExclusions={setExclusions} canManage={canManage} onError={setError} onNotice={setNotice} />
-      <Preview categories={initial.categories} />
-      <History entries={history} categories={initial.categories} />
+      {section[tab]}
     </div>
   );
+}
+
+/** The latest changes to any of the tabs */
+export function DiscoveryHistory({ initial, history }: { initial: DiscoveryAdminState; history: DiscoveryHistoryEntry[] }) {
+  return <History entries={history} categories={initial.categories} />;
 }
 
 interface SectionProps {
@@ -399,7 +419,6 @@ function Pins({
       <CardBang data-help="discovery.channels" title={t('discovery.channels.title')} text={t('discovery.channels.hint')} />
       <h2 id="discovery-pins-title" className="text-xl font-semibold text-fg">{t('discovery.channels.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.channels.hint')}</p>
-      {canManage && <AddPin categories={categories} onAdded={(pin) => { setPins((list) => [...list, pin]); onNotice(t('discovery.channels.added')); }} onError={onError} />}
       {pins.length === 0 ? (
         <p className="text-fg-muted mt-4" data-testid="pins-empty">{t('discovery.channels.empty')}</p>
       ) : (
@@ -413,9 +432,11 @@ function Pins({
                   .map((p) => (
                     <li key={p.id} className="relative rounded border border-border p-3 pe-10" data-testid="pin-row" data-pin={p.id} data-state={p.state}>
                       <CardBang data-help="discovery.pin-row" title={itemName(p)} text={t('discovery.channels.hint')} />
-                      {editing === p.id ? (
-                        <EditPin pin={p} onDone={(next) => { if (next) { setPins((all) => all.map((x) => (x.id === next.id ? next : x))); onNotice(t('discovery.pins.saved')); } setEditing(null); }} onError={onError} />
-                      ) : (
+                      {editing === p.id && (
+                        <EditorDialog title={t('discovery.pins.editNamed', { name: itemName(p) })} testId="pin-edit" onClose={() => setEditing(null)}>
+                          <EditPin pin={p} onDone={(next) => { if (next) { setPins((all) => all.map((x) => (x.id === next.id ? next : x))); onNotice(t('discovery.pins.saved')); } setEditing(null); }} onError={onError} />
+                        </EditorDialog>
+                      )}
                         <div className="flex flex-wrap items-center gap-3">
                           {p.thumbnailUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -445,7 +466,6 @@ function Pins({
                             </div>
                           )}
                         </div>
-                      )}
                     </li>
                   ))}
               </ul>
@@ -453,6 +473,7 @@ function Pins({
           ))}
         </div>
       )}
+      {canManage && <AddPin categories={categories} onAdded={(pin) => { setPins((list) => [...list, pin]); onNotice(t('discovery.channels.added')); }} onError={onError} />}
     </section>
   );
 }
@@ -565,9 +586,9 @@ function AddPin({ categories, onAdded, onError }: { categories: DiscoveryAdminSt
         <DateTimeField id={`${id}-end`} value={endsAt} onChange={(v) => setEndsAt(v ?? '')} testId="pin-add-ends" />
         {err('endsAt')}
       </div>
-      <div className="md:col-span-2">
+      <PageSave className="!mt-0 md:col-span-2">
         <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="pin-add-submit">{t('discovery.channels.add')}</button>
-      </div>
+      </PageSave>
     </HelpCard>
   );
 }
@@ -656,6 +677,29 @@ function Exclusions({
     <HelpCard help="discovery.exclusions" data-help="discovery.exclusions" className={`relative ${cardClass}`} aria-labelledby="discovery-exclusions-title">
       <h2 id="discovery-exclusions-title" className="text-xl font-semibold text-fg">{t('discovery.exclusions.title')}</h2>
       <p className="text-sm text-fg-muted mt-1">{t('discovery.exclusions.hint')}</p>
+      {exclusions.length === 0 ? (
+        <p className="text-fg-muted mt-4" data-testid="exclusions-empty">{t('discovery.exclusions.empty')}</p>
+      ) : (
+        <ul className="mt-4 space-y-2" data-testid="exclusions">
+          {exclusions.map((x) => (
+            <li key={`${x.kind}:${x.targetId}`} className="relative flex flex-wrap items-center gap-3 rounded border border-border p-3 pe-10" data-testid="exclusion-row" data-kind={x.kind}>
+              <CardBang data-help="discovery.exclusion-row" title={itemName(x)} text={t('discovery.exclusions.hint')} />
+              <div className="flex-1 min-w-48">
+                <p className="font-medium text-fg">{itemName(x)}</p>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  {t(`discovery.pins.${x.kind}` as MessageKey)} · <time dateTime={x.createdAt}>{formatDate(x.createdAt, locale)}</time>
+                  {x.reason && <> · {x.reason}</>}
+                </p>
+              </div>
+              {canManage && (
+                <button type="button" className={smallButton} disabled={!!busy} onClick={() => allow(x)} aria-label={t('discovery.exclusions.removeNamed', { name: itemName(x) })} data-testid={`exclusion-remove-${x.kind}`}>
+                  {t('discovery.exclusions.remove')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {canManage && (
         <HelpCard as="form" help="discovery.exclusion-add" onSubmit={add} noValidate className="mt-4 rounded-lg border border-border bg-surface-2 p-4 grid gap-4 md:grid-cols-2" data-testid="exclusion-add-form" aria-labelledby={`${id}-title`}>
           <h3 id={`${id}-title`} className="md:col-span-2 text-base font-semibold text-fg">{t('discovery.exclusions.addTitle')}</h3>
@@ -679,33 +723,10 @@ function Exclusions({
             />
             {fieldError && <span className="text-sm text-danger-fg" data-testid="exclusion-add-error">{fieldError}</span>}
           </div>
-          <div className="md:col-span-2">
+          <PageSave className="!mt-0 md:col-span-2">
             <button type="submit" className={primaryButtonClass} disabled={!!busy} data-testid="exclusion-add-submit">{t('discovery.exclusions.add')}</button>
-          </div>
+          </PageSave>
         </HelpCard>
-      )}
-      {exclusions.length === 0 ? (
-        <p className="text-fg-muted mt-4" data-testid="exclusions-empty">{t('discovery.exclusions.empty')}</p>
-      ) : (
-        <ul className="mt-4 space-y-2" data-testid="exclusions">
-          {exclusions.map((x) => (
-            <li key={`${x.kind}:${x.targetId}`} className="relative flex flex-wrap items-center gap-3 rounded border border-border p-3 pe-10" data-testid="exclusion-row" data-kind={x.kind}>
-              <CardBang data-help="discovery.exclusion-row" title={itemName(x)} text={t('discovery.exclusions.hint')} />
-              <div className="flex-1 min-w-48">
-                <p className="font-medium text-fg">{itemName(x)}</p>
-                <p className="text-xs text-fg-muted mt-0.5">
-                  {t(`discovery.pins.${x.kind}` as MessageKey)} · <time dateTime={x.createdAt}>{formatDate(x.createdAt, locale)}</time>
-                  {x.reason && <> · {x.reason}</>}
-                </p>
-              </div>
-              {canManage && (
-                <button type="button" className={smallButton} disabled={!!busy} onClick={() => allow(x)} aria-label={t('discovery.exclusions.removeNamed', { name: itemName(x) })} data-testid={`exclusion-remove-${x.kind}`}>
-                  {t('discovery.exclusions.remove')}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
       )}
     </HelpCard>
   );

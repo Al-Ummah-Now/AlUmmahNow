@@ -43,7 +43,7 @@ test.describe('translations editor - save', () => {
 
     await target.getByRole('button', { name: `Edit ${KEY}` }).click();
     await target.getByRole('textbox').fill(temporary);
-    await target.getByRole('button', { name: `Save ${KEY}` }).click();
+    await page.getByTestId('translation-save').click();
     await expect(page.getByTestId('save-status')).toHaveText('Saved successfully!');
     await expect(target.getByTestId('translation-value')).toHaveText(temporary);
 
@@ -58,7 +58,7 @@ test.describe('translations editor - save', () => {
     // Revert
     await row(page, KEY).getByRole('button', { name: `Edit ${KEY}` }).click();
     await row(page, KEY).getByRole('textbox').fill(original!);
-    await row(page, KEY).getByRole('button', { name: `Save ${KEY}` }).click();
+    await page.getByTestId('translation-save').click();
     await expect(page.getByTestId('save-status')).toHaveText('Saved successfully!');
     await expect(row(page, KEY).getByTestId('translation-value')).toHaveText(original!);
     const reverted = await fetchJson<{ translations: Record<string, Record<string, string>> }>('/api/i18n/translations/en');

@@ -8,7 +8,7 @@
 import { test, expect } from './support/fixtures';
 import { adminApi, readTokens } from './support/api';
 import { LOCAL_STACK, RUN_TAG } from './support/env';
-import { pickOption } from './support/ui';
+import { openTab, pickOption } from './support/ui';
 
 const STATUS_URL = process.env.STATUS_URL || 'http://localhost:3095';
 /** Unique per worker: the specs run fully parallel, so two workers never share a title */
@@ -50,10 +50,12 @@ test.describe('status page', () => {
     await page.goto('/status');
     await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible();
     await expect(page.getByTestId('status-public-link')).toHaveAttribute('href', 'http://localhost:3095');
+    await openTab(page, 'status', 'checks');
     // The admin lists every component; internal ones (staff tools, back ends) only here
     await expect(page.getByTestId('status-checks-internal').locator('[data-component="cms"]')).toHaveAttribute('data-public', 'false');
     await expect(page.getByTestId('status-checks-public').locator('[data-component="playback"]')).toHaveAttribute('data-public', 'true');
 
+    await openTab(page, 'status', 'new');
     const form = page.getByTestId('status-new-form');
     await form.getByTestId('status-title-en').fill(TITLE_EN);
     await form.getByTestId('status-title-ar').fill(TITLE_AR);
@@ -63,6 +65,7 @@ test.describe('status page', () => {
     await form.getByTestId('status-component-playback').check();
     await form.getByTestId('status-new-submit').click();
     await expect(page.getByTestId('status-new-feedback')).toContainText('Incident posted');
+    await openTab(page, 'status', 'incidents');
     const card = page.getByTestId('status-incident').filter({ hasText: TITLE_EN });
     await expect(card).toHaveAttribute('data-status', 'investigating');
 
@@ -89,10 +92,12 @@ test.describe('status page', () => {
     expect(listed.components).toEqual(['playback']);
 
     // Resolve: the incident moves to past incidents and the component is operational again
-    await pickOption(card.getByTestId('status-update-status'), 'resolved');
-    await card.getByTestId('status-update-body-en').fill('Fixed.');
-    await card.getByTestId('status-update-body-ar').fill('تم الإصلاح.');
-    await card.getByTestId('status-update-submit').click();
+    await card.getByRole('button', { name: 'Post an update' }).click();
+    const update = page.getByRole('dialog').filter({ has: page.getByTestId('status-update-submit') });
+    await pickOption(update.getByTestId('status-update-status'), 'resolved');
+    await update.getByTestId('status-update-body-en').fill('Fixed.');
+    await update.getByTestId('status-update-body-ar').fill('تم الإصلاح.');
+    await update.getByTestId('status-update-submit').click();
     await expect(page.getByTestId('status-recent').getByTestId('status-incident').filter({ hasText: TITLE_EN })).toHaveAttribute('data-status', 'resolved');
     await pub.goto(fresh('/'));
     await expect(pub.locator('[data-component="playback"]')).not.toHaveAttribute('data-state', 'partial');

@@ -8,7 +8,7 @@
  * sync prices to a provider. Prices, sale modes: billing:manage. Sync:
  * billing:providers.
  */
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   BILLING_PERIODS,
   BILLING_PRICE_BOUNDS,
@@ -31,7 +31,7 @@ import { LINK_TONE, linkFor, linkState, pricesByTier } from '@/lib/payments';
 import { ToneChip, hintClass, labelClass, providerName, sectionTitle, useBillingAction } from './shared';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { EditorDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
 export interface TierOption {
@@ -56,9 +56,9 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
   const { t, locale } = useLanguage();
   const ids = useId();
   const { busy, error, notice, run } = useBillingAction('payments-prices');
-  const formRef = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<Draft>({ tierId: tiers[0]?.id ?? '', period: 'month', currency: 'USD', amount: '' });
   const [invalid, setInvalid] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   const locked = !canManage || busy !== null;
 
   const tierName = (id: string) => tiers.find((x) => x.id === id)?.name ?? id;
@@ -117,14 +117,25 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
     const existing = prices.find((p) => p.tierId === draft.tierId && p.period === draft.period && p.currency === currency);
     if (await save({ tierId: draft.tierId, period: draft.period, currency, amount, active: existing?.active ?? true }, 'save', t('payments.prices.savedNotice'))) {
       setDraft((d) => ({ ...d, amount: '' }));
+      setOpen(false);
     }
+  };
+  const openForm = (next: Partial<Draft>) => {
+    setDraft((d) => ({ ...d, amount: '', ...next }));
+    setInvalid(null);
+    setOpen(true);
   };
 
   return (
     <div id={settingAnchorId('payments-prices')} className={`space-y-6 ${SETTING_SECTION_CLASS}`} data-testid="payments-prices">
       <p className="text-sm text-fg-muted max-w-prose">{t('payments.prices.hint')}</p>
       {!canManage && <p className="text-sm text-fg-muted">{t('payments.prices.readOnly')}</p>}
-      <ActionFeedback error={error} message={notice} testId="payments-prices-feedback" />
+      {!open && <ActionFeedback error={error} message={notice} testId="payments-prices-feedback" />}
+      {canManage && tiers.length > 0 && (
+        <button type="button" className={primarySmallButtonClass} disabled={busy !== null} aria-haspopup="dialog" onClick={() => openForm({})} data-testid="payments-price-open">
+          {t('payments.prices.addTitle')}
+        </button>
+      )}
 
       {canSync && (
         <HelpCard help="payments.sync" className={cardClass} aria-labelledby={`${ids}-sync`}>
@@ -160,14 +171,10 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
 
       {tiers.length === 0 && <p className="text-fg-muted">{t('payments.prices.noTiers')}</p>}
 
-      {canManage && tiers.length > 0 && (
-        <HelpCard help="payments.add-price" className={cardClass} aria-labelledby={`${ids}-add`}>
-          <h2 id={`${ids}-add`} className={`${sectionTitle} mb-3`}>
-            {t('payments.prices.addTitle')}
-          </h2>
-          <form
-            ref={formRef}
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_8rem_10rem_auto] lg:items-start [&>*]:min-w-0"
+      {open && (
+        <EditorDialog title={t('payments.prices.addTitle')} testId="payments-price" onClose={() => setOpen(false)}>
+          <HelpCard as="form" help="payments.add-price" aria-label={t('payments.prices.addTitle')}
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start [&>*]:min-w-0"
             onSubmit={(e) => {
               e.preventDefault();
               void submit();
@@ -218,13 +225,8 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                 {isCurrencyCode(currency) ? t('payments.prices.amountHint', { currency, example: exponentExample(currency) }) : ''}
               </p>
             </div>
-            <div className="lg:pt-6">
-              <button type="submit" className={primarySmallButtonClass} disabled={locked || !draft.amount.trim()} data-testid="payments-price-save">
-                {t('payments.prices.save')}
-              </button>
-            </div>
             {(invalid || unsupported.length > 0) && (
-              <div className="sm:col-span-2 lg:col-span-5 space-y-1" aria-live="polite">
+              <div className="sm:col-span-2 space-y-1" aria-live="polite">
                 {invalid && (
                   <p role="alert" className="text-sm text-danger-fg">
                     {invalid}
@@ -237,8 +239,14 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                 ))}
               </div>
             )}
-          </form>
-        </HelpCard>
+            <PageSave className="sm:col-span-2">
+              <ActionFeedback error={error} message={null} testId="payments-price-error" />
+              <button type="submit" className={primarySmallButtonClass} disabled={locked || !draft.amount.trim()} data-testid="payments-price-save">
+                {t('payments.prices.save')}
+              </button>
+            </PageSave>
+          </HelpCard>
+        </EditorDialog>
       )}
 
       {groups.map(({ tierId, prices: rows }) => (
@@ -318,9 +326,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                                 aria-label={t('payments.prices.editLabel', labels)}
                                 onClick={() => {
                                   const exp = currencyExponent(price.currency);
-                                  setDraft({ tierId, period: price.period, currency: price.currency, amount: (price.amount / 10 ** exp).toFixed(exp) });
-                                  formRef.current?.scrollIntoView({ block: 'center' });
-                                  formRef.current?.querySelector<HTMLInputElement>('[data-testid="payments-price-amount"]')?.focus();
+                                  openForm({ tierId, period: price.period, currency: price.currency, amount: (price.amount / 10 ** exp).toFixed(exp) });
                                 }}
                               >
                                 {t('payments.prices.edit')}

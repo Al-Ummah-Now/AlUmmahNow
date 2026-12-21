@@ -23,6 +23,7 @@ import { visitFormats } from '../src/lib/site-visits';
 import { metricFormatter } from '../src/lib/live-streaming';
 import { formatPasskeyDeadline } from '../src/lib/passkeys';
 import { CaptionGrantControls } from '../src/components/creators/CaptionGrantControls';
+import { htmlWithOpen } from './support/dom';
 import { TierEditor } from '../src/components/creators/TierEditor';
 
 (globalThis as unknown as { React: unknown }).React = React;
@@ -137,10 +138,10 @@ describe('rendered Arabic components', () => {
     assert.match(visibleText(html), /١٧/);
   });
 
-  it('the tiers page (users per tier, bounds) has no 0–9', () => {
+  it('the tiers page (users per tier, bounds) has no 0–9', async () => {
     const tier: CreatorTier = { ...DEFAULT_CREATOR_TIER, id: 'creator', name: 'Creator', unlimited: false, perHour: 300, perDay: 2000, maxConcurrent: 20, maxChannels: 3, captionMinutesMonth: 120, audioTracksPerVideo: 2, live: true, liveHoursMonth: 20, liveMaxConcurrent: 1, liveMaxStreamMinutes: 240, updatedAt: null, updatedBy: null };
     const save = async () => ({ ok: true as const, data: null });
-    const html = render(React.createElement(TierEditor as never, { tiers: [tier], counts: { creator: 12 }, canManage: true, actions: { save, remove: save } } as never), 'ar');
+    const html = await htmlWithOpen(React.createElement(TierEditor as never, { tiers: [tier], counts: { creator: 12 }, canManage: true, actions: { save, remove: save } } as never), ['tier-creator-open', 'tier-new-open'], 'ar');
     assert.match(visibleText(html), /١٢ مستخدم/);
     assert.doesNotMatch(stripKept(visibleText(html)), ASCII_DIGIT);
   });

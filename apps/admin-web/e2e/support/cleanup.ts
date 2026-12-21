@@ -144,6 +144,9 @@ async function eraseLocalRows(users: LedgerUser[]): Promise<void> {
   await stackSql('al-ummah-now-search', `DELETE FROM creator_terms_acceptances WHERE user_id IN (${quoteList(ids)})`);
   // Site-wide tier settings ("Allow tier requests", the default tier): keep the rows, drop who set them
   await stackSql('al-ummah-now-search', `UPDATE creator_tier_settings SET updated_by = NULL WHERE updated_by IN (${quoteList(ids)})`);
+  // Features page switches (25-allow-tier-requests puts the value back): the same, with their change history
+  await stackSql('al-ummah-now-search', `UPDATE feature_switches SET updated_by = 'system:migration' WHERE updated_by IN (${quoteList(ids)})`);
+  await stackSql('al-ummah-now-search', `DELETE FROM feature_switch_changes WHERE actor_id IN (${quoteList(ids)})`);
   await stackSql('al-ummah-now-d1', `DELETE FROM rbac_user_roles WHERE user_id IN (${quoteList(ids)})`);
   // Auth's moderation records of requests this job's admin sent about its own accounts (12-auth-requests):
   // an audit trail on deployments (user id only, no email), this run's test data here; events first

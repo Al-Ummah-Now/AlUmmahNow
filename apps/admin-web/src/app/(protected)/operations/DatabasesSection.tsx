@@ -1,10 +1,9 @@
 /**
  * The Costs page's Databases section (wiki AUN-D1-SCALING D1-1): every D1 database against
  * Cloudflare's limits, soonest to 70% first, and the account total. A server component; super
- * admins also get DatabaseSettings (limits and capacity alerts) through `settings`. Data: admin-api GET
+ * admins also get DatabaseSettings (limits and capacity alerts) at the end of the page. Data: admin-api GET
  * /api/costs/databases, fed by the cost-monitor.
  */
-import type { ReactNode } from 'react';
 import type { Translator } from '@/i18n/translate';
 import type { CostDatabase, CostDatabases } from '@/lib/api/costs-types';
 import type { OpsFormats } from './model';
@@ -56,7 +55,7 @@ function daysText(t: Translator, f: OpsFormats, d: CostDatabase): string {
   return f.count(Math.round(d.daysTo70));
 }
 
-export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases; t: Translator; f: OpsFormats; settings?: ReactNode }) {
+export function DatabasesSection({ data, t, f }: { data: CostDatabases; t: Translator; f: OpsFormats }) {
   const { limits, databases, account } = data;
   return (
     <HelpCard help="operations.databases" id="databases" className="cost-panel min-w-0 scroll-mt-24 p-5 sm:p-6" aria-labelledby="costs-databases-title" data-testid="costs-databases">
@@ -142,7 +141,6 @@ export function DatabasesSection({ data, t, f, settings }: { data: CostDatabases
           </div>
         </>
       )}
-      {settings}
     </HelpCard>
   );
 }

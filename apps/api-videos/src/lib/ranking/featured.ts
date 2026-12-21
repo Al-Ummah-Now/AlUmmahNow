@@ -514,7 +514,7 @@ export async function checkFeaturedPins(env: FeaturedEnv & ErrorReporterEnv, now
 			message: `The ${pin.surface} featured pin for video ${pin.video_id} is skipped because the video is no longer public (private, in review, removed or still processing). It comes back on its own if the video is published again, until the pin's end time.`,
 			itemType: 'video',
 			itemId: pin.video_id,
-			itemUrl: '/discovery',
+			itemUrl: '/discovery/featured',
 			extra: { pinId: pin.id, surface: pin.surface },
 		});
 	}

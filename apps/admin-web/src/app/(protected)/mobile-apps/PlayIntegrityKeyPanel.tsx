@@ -22,6 +22,7 @@ import { keepTimeTogether } from '@/i18n/time-together';
 import { ConfirmDialog } from '@/components/content/actions';
 import { dangerButtonClass, smallButtonClass } from '@/components/content/parts';
 import { cardClass, fieldClass } from '@/components/ui';
+import { EditorDialog } from '@/components/settings/FormDialog';
 import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip } from '@/components/help/HelpTip';
 import { Tip } from '@/components/help/Tip';
@@ -52,6 +53,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [fresh, setFresh] = useState<Test | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   // The newest test: one just made on this page, else the stored one
   const test: Test | null = fresh ?? key.test;
@@ -99,7 +101,15 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
     if (out) {
       setValue('');
       setFresh(out.test ? { ok: out.test.ok, code: out.test.code } : null);
+      setEditing(false);
     }
+  }
+
+  function closeEditor() {
+    setEditing(false);
+    setValue('');
+    setProblem(null);
+    setFeedback(null);
   }
 
   async function retest() {
@@ -184,7 +194,33 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
         )}
 
         {canManage ? (
-          <div className="mt-4 space-y-3">
+          <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null} aria-haspopup="dialog" onClick={() => { setFeedback(null); setEditing(true); }} data-testid="play-integrity-key-open">
+                {t(key.set ? k('replace') : k('save'))}
+              </button>
+              <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null || !key.set} onClick={() => void retest()} data-testid="play-integrity-key-test">
+                {busy === 'test' ? t('content.working') : t(k('test'))}
+              </button>
+              <button type="button" className={`${dangerButtonClass} min-h-10`} disabled={busy !== null || !key.set} onClick={() => setConfirming(true)} data-testid="play-integrity-key-remove">
+                {busy === 'remove' ? t('content.working') : t(k('remove'))}
+              </button>
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-fg-muted" data-testid="play-integrity-key-read-only">{t(k('readOnly'))}</p>
+        )}
+
+        <div aria-live="polite" className="mt-3 min-h-5" data-testid="play-integrity-key-feedback">
+          {feedback?.kind === 'error' && !editing && (
+            <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
+          )}
+          {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="play-integrity-key-feedback-ok">{feedback.text}</p>}
+          {feedback?.kind === 'failed' && <p className="text-sm text-danger-fg" data-testid="play-integrity-key-feedback-failed">{feedback.text}</p>}
+        </div>
+      </HelpCard>
+      {editing &&
+        createPortal(
+          <EditorDialog title={t(k('title'))} testId="play-integrity-key" onClose={closeEditor}>
+            <div className="space-y-4">
             <div>
               <div className="flex items-center">
                 <label htmlFor={`${ids}-key`} className="text-sm font-medium text-fg">{t(k('keyLabel'))}</label>
@@ -216,6 +252,9 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
                 <span id={`${ids}-error`} className="mt-1 block text-xs text-danger-fg" data-testid="play-integrity-key-error">{problemText}</span>
               )}
             </div>
+            {feedback?.kind === 'error' && (
+              <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
+            )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null} onClick={chooseFile} data-testid="play-integrity-key-choose">
                 {t(k('chooseFile'))}
@@ -229,26 +268,11 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
               >
                 {busy === 'save' ? t('content.working') : t(key.set ? k('replace') : k('save'))}
               </button>
-              <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null || !key.set} onClick={() => void retest()} data-testid="play-integrity-key-test">
-                {busy === 'test' ? t('content.working') : t(k('test'))}
-              </button>
-              <button type="button" className={`${dangerButtonClass} min-h-10`} disabled={busy !== null || !key.set} onClick={() => setConfirming(true)} data-testid="play-integrity-key-remove">
-                {busy === 'remove' ? t('content.working') : t(k('remove'))}
-              </button>
             </div>
-          </div>
-        ) : (
-          <p className="mt-4 text-sm text-fg-muted" data-testid="play-integrity-key-read-only">{t(k('readOnly'))}</p>
+            </div>
+          </EditorDialog>,
+          document.body,
         )}
-
-        <div aria-live="polite" className="mt-3 min-h-5" data-testid="play-integrity-key-feedback">
-          {feedback?.kind === 'error' && (
-            <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
-          )}
-          {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="play-integrity-key-feedback-ok">{feedback.text}</p>}
-          {feedback?.kind === 'failed' && <p className="text-sm text-danger-fg" data-testid="play-integrity-key-feedback-failed">{feedback.text}</p>}
-        </div>
-      </HelpCard>
       {confirming &&
         createPortal(
           <ConfirmDialog

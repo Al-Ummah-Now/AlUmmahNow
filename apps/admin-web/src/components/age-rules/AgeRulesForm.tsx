@@ -14,7 +14,7 @@ import { personView } from '@/components/audit/audit-model';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
 import { logger } from '@/lib/logger-client';
-import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
 const LABELS = {
@@ -86,7 +86,22 @@ export function AgeRulesForm({
     <HelpCard help="age-rules.ages" id={settingAnchorId('age-rules-form')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-title`} data-testid="age-rules-form" data-version={view.version}>
       <h2 id={`${ids}-title`} className="text-lg font-semibold text-fg mb-1">{t('ageRules.agesTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('ageRules.agesSubtitle', groups)}</p>
-      <form onSubmit={submit} noValidate>
+      <h3 className="text-sm font-semibold text-fg mb-2">{t('ageRules.historyTitle')}</h3>
+      {history === null ? (
+        <p className="text-sm text-fg-muted" data-testid="age-rules-history-error">{t('ageRules.historyFailed')}</p>
+      ) : history.length === 0 ? (
+        <p className="text-sm text-fg-muted">{t('ageRules.historyEmpty')}</p>
+      ) : (
+        <ul className="space-y-2 text-sm text-fg-muted" data-testid="age-rules-history">
+          {history.map((change) => (
+            <li key={change.id}>
+              {fillNodes(t('ageRules.historyEntry', { changes: describe(change) }), { date: <LocalTime value={change.createdAt} withTime />, actor: person(change.actorId, change.actorName) })}
+            </li>
+          ))}
+        </ul>
+      )}
+      <RelatedSettings settingId="age-rules-form" />
+      <form onSubmit={submit} noValidate className="mt-6 border-t border-border pt-2">
         <ul className="divide-y divide-border">
           {AGE_RULE_KEYS.map((key) => (
             <li key={key} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -117,30 +132,17 @@ export function AgeRulesForm({
             : t('ageRules.neverSaved')}
         </div>
         {view.canEdit ? (
-          <button type="submit" className={`${primaryButtonClass} disabled:cursor-not-allowed`} disabled={busy || unchanged} data-testid="age-rules-save">
-            {t(busy ? 'ageRules.saving' : 'ageRules.save')}
-          </button>
+          <PageSave>
+            {error && <ErrorAlert testId="age-rules-error">{error}</ErrorAlert>}
+            <p role="status" className="text-sm text-fg empty:hidden" data-testid="age-rules-saved">{saved ? t('ageRules.saved') : ''}</p>
+            <button type="submit" className={`${primaryButtonClass} disabled:cursor-not-allowed`} disabled={busy || unchanged} data-testid="age-rules-save">
+              {t(busy ? 'ageRules.saving' : 'ageRules.save')}
+            </button>
+          </PageSave>
         ) : (
           <p className="text-sm text-fg-muted" data-testid="age-rules-read-only">{t('ageRules.readOnly')}</p>
         )}
-        {error && <div className="mt-4"><ErrorAlert testId="age-rules-error">{error}</ErrorAlert></div>}
-        <p role="status" className="text-sm text-fg mt-2" data-testid="age-rules-saved">{saved ? t('ageRules.saved') : ''}</p>
       </form>
-      <h3 className="text-sm font-semibold text-fg mt-6 mb-2">{t('ageRules.historyTitle')}</h3>
-      {history === null ? (
-        <p className="text-sm text-fg-muted" data-testid="age-rules-history-error">{t('ageRules.historyFailed')}</p>
-      ) : history.length === 0 ? (
-        <p className="text-sm text-fg-muted">{t('ageRules.historyEmpty')}</p>
-      ) : (
-        <ul className="space-y-2 text-sm text-fg-muted" data-testid="age-rules-history">
-          {history.map((change) => (
-            <li key={change.id}>
-              {fillNodes(t('ageRules.historyEntry', { changes: describe(change) }), { date: <LocalTime value={change.createdAt} withTime />, actor: person(change.actorId, change.actorName) })}
-            </li>
-          ))}
-        </ul>
-      )}
-      <RelatedSettings settingId="age-rules-form" />
     </HelpCard>
   );
 }

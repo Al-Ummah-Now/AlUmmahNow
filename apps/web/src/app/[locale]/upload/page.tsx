@@ -721,17 +721,17 @@ const UploadPage: React.FC = () => {
               phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
               onUploadAnother={handleUploadAnother}
             />
+            <CaptionTitleSuggestion videoId={uploadedVideo.id} title={uploadedVideo.title}
+              localized={uploadedVideo.titleLocalized} saveOnAccept
+              onAccept={(titles) => setUploadedVideo((current) => current?.id === uploadedVideo.id
+                ? { ...current, title: titles.en, titleLocalized: { ...titles } }
+                : current)} />
             {uploadedVideo.channelId && <UploadedThumbnailChoices
               key={uploadedVideo.id}
               videoId={uploadedVideo.id}
               channelId={uploadedVideo.channelId}
               phase={singleResult ?? processingPhases[uploadedVideo.id] ?? 'processing'}
             />}
-            <CaptionTitleSuggestion videoId={uploadedVideo.id} title={uploadedVideo.title}
-              localized={uploadedVideo.titleLocalized} saveOnAccept
-              onAccept={(titles) => setUploadedVideo((current) => current?.id === uploadedVideo.id
-                ? { ...current, title: titles.en, titleLocalized: { ...titles } }
-                : current)} />
           </>
         )}
 
@@ -1068,7 +1068,7 @@ const UploadPage: React.FC = () => {
         danger={false}
         testId="upload-channel-switch"
       />
-      {batchSetValues.panel}
+      {!uploadComplete && batchSetValues.panel}
       <CreatorTermsDialog
         open={termsDialogOpen}
         onOpenChange={(open) => {

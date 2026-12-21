@@ -74,7 +74,7 @@ export default async function OperationsKindPage({ params, searchParams }: PageP
       {databases !== undefined && (
         <div className="mb-6">
           {databases ? (
-            <DatabasesSection data={databases} t={t} f={f} settings={databases.canManage ? <DatabaseSettings data={databases} /> : null} />
+            <DatabasesSection data={databases} t={t} f={f} />
           ) : (
             <SectionLoadError testId="ops-databases-error" message={t('costs.databases.loadFailed')} retry={t('common.retry')} />
           )}
@@ -112,6 +112,7 @@ export default async function OperationsKindPage({ params, searchParams }: PageP
         <h2 id="ops-resources-title" className="text-lg font-semibold text-fg mb-3">{t('operations.resources.title')}</h2>
         {resources ? <ResourcesTable kind={kind} resources={resources} t={t} f={f} /> : <ErrorAlert testId="ops-resources-error">{loadError(resourcesResult.status === 'rejected' ? resourcesResult.reason : null, t)}</ErrorAlert>}
       </HelpCard>
+      {databases?.canManage && <DatabaseSettings data={databases} />}
     </div>
   );
 }

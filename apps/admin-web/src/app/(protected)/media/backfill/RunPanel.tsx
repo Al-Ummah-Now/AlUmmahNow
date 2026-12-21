@@ -32,6 +32,7 @@ import { Sep } from '@/components/Sep';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { FormDialog, PageSave } from '@/components/settings';
 const POLL_MS = 5000;
 
 export function RunPanel({ initial }: { initial: BackfillRun }) {
@@ -41,6 +42,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
   const [run, setRun] = useState(initial);
   const names = useNames(scopeChannelRefs([run]));
   const [error, setError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<BackfillItemState | ''>('');
@@ -111,13 +113,14 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
     await loadItems(false);
   };
 
-  const saveSettings = async (e: React.FormEvent) => {
+  const saveSettings = async (e: React.FormEvent, close: () => void) => {
     e.preventDefault();
+    setSettingsError(null);
     const concurrency = Number(parseDigits(settings.concurrency));
     const spacingSeconds = Number(parseDigits(settings.spacing));
     const budgetUsd = Math.round(Number(parseDigits(settings.budget)) * 100) / 100;
     if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > BACKFILL_LIMITS.maxConcurrency || !Number.isInteger(spacingSeconds) || spacingSeconds < 0 || spacingSeconds > BACKFILL_LIMITS.maxSpacingSeconds || !(budgetUsd >= 0) || budgetUsd > BACKFILL_LIMITS.maxBudgetUsd) {
-      setError(t('mediaBackfill.settingsInvalid', { maxConcurrency: f.integer(BACKFILL_LIMITS.maxConcurrency), maxSpacing: f.integer(BACKFILL_LIMITS.maxSpacingSeconds), maxBudget: f.integer(BACKFILL_LIMITS.maxBudgetUsd) }));
+      setSettingsError(t('mediaBackfill.settingsInvalid', { maxConcurrency: f.integer(BACKFILL_LIMITS.maxConcurrency), maxSpacing: f.integer(BACKFILL_LIMITS.maxSpacingSeconds), maxBudget: f.integer(BACKFILL_LIMITS.maxBudgetUsd) }));
       return;
     }
     setBusy(true);
@@ -126,11 +129,12 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
     setBusy(false);
     if (!res.ok) {
       logger.error('[backfill] settings failed', { runId: run.id, status: res.status });
-      setError(t('mediaBackfill.settingsFailed', { reason: res.error }));
+      setSettingsError(t('mediaBackfill.settingsFailed', { reason: res.error }));
       return;
     }
     setRun(res.data.run);
     setNotice(t('mediaBackfill.settingsSaved'));
+    close();
   };
 
   const retry = async (videoId: string) => {
@@ -242,24 +246,6 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
       {error && <ErrorAlert testId="backfill-error">{error}</ErrorAlert>}
       {notice && <p role="status" className="text-sm text-fg" data-testid="backfill-notice">{notice}</p>}
 
-      {editable && (
-        <HelpCard as="form" help="media.backfill-settings" onSubmit={saveSettings} className={cardClass} data-testid="backfill-settings" aria-labelledby="backfill-settings-title">
-          <h3 id="backfill-settings-title" className="font-semibold text-fg mb-3">{t('mediaBackfill.settingsTitle')}</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field id={ids.concurrency} label={t('mediaBackfill.concurrency')} hint={t('mediaBackfill.concurrencyHint')}>
-              <NumberField id={ids.concurrency} min={1} max={BACKFILL_LIMITS.maxConcurrency} value={settings.concurrency} onChange={(e) => setSettings({ ...settings, concurrency: e.target.value })} className={fieldClass} />
-            </Field>
-            <Field id={ids.spacing} label={t('mediaBackfill.spacing')} hint={t('mediaBackfill.spacingHint')}>
-              <NumberField id={ids.spacing} min={0} max={BACKFILL_LIMITS.maxSpacingSeconds} value={settings.spacing} onChange={(e) => setSettings({ ...settings, spacing: e.target.value })} className={fieldClass} />
-            </Field>
-            <Field id={ids.budget} label={t('mediaBackfill.budget')} hint={t('mediaBackfill.budgetHint')}>
-              <NumberField decimal id={ids.budget} min={0} step="0.01" max={BACKFILL_LIMITS.maxBudgetUsd} value={settings.budget} onChange={(e) => setSettings({ ...settings, budget: e.target.value })} className={fieldClass} data-testid="backfill-budget" />
-            </Field>
-          </div>
-          <button type="submit" disabled={busy} className={`${secondaryButtonClass} mt-4`}>{t('mediaBackfill.saveSettings')}</button>
-        </HelpCard>
-      )}
-
       <div className="flex flex-wrap gap-3" data-testid="backfill-actions">
         {canStart && (
           <button type="button" disabled={busy} onClick={() => act('start')} className={primaryButtonClass} data-testid="backfill-start">
@@ -267,6 +253,29 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
           </button>
         )}
         {run.status === 'estimated' && run.settings.budgetUsd <= 0 && <p className="text-sm text-fg-muted self-center">{t('mediaBackfill.needsBudget')}</p>}
+        {editable && (
+          <FormDialog label={t('mediaBackfill.settingsTitle')} title={t('mediaBackfill.settingsTitle')} testId="backfill-settings" wide>
+            {(close) => (
+              <HelpCard as="form" help="media.backfill-settings" onSubmit={(e) => void saveSettings(e as unknown as React.FormEvent, close)} className={cardClass} data-testid="backfill-settings" aria-label={t('mediaBackfill.settingsTitle')}>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field id={ids.concurrency} label={t('mediaBackfill.concurrency')} hint={t('mediaBackfill.concurrencyHint')}>
+                    <NumberField id={ids.concurrency} min={1} max={BACKFILL_LIMITS.maxConcurrency} value={settings.concurrency} onChange={(e) => setSettings({ ...settings, concurrency: e.target.value })} className={fieldClass} />
+                  </Field>
+                  <Field id={ids.spacing} label={t('mediaBackfill.spacing')} hint={t('mediaBackfill.spacingHint')}>
+                    <NumberField id={ids.spacing} min={0} max={BACKFILL_LIMITS.maxSpacingSeconds} value={settings.spacing} onChange={(e) => setSettings({ ...settings, spacing: e.target.value })} className={fieldClass} />
+                  </Field>
+                  <Field id={ids.budget} label={t('mediaBackfill.budget')} hint={t('mediaBackfill.budgetHint')}>
+                    <NumberField decimal id={ids.budget} min={0} step="0.01" max={BACKFILL_LIMITS.maxBudgetUsd} value={settings.budget} onChange={(e) => setSettings({ ...settings, budget: e.target.value })} className={fieldClass} data-testid="backfill-budget" />
+                  </Field>
+                </div>
+                <PageSave>
+                  {settingsError && <ErrorAlert testId="backfill-settings-error">{settingsError}</ErrorAlert>}
+                  <button type="submit" disabled={busy} className={primaryButtonClass} data-testid="backfill-settings-save">{t('mediaBackfill.saveSettings')}</button>
+                </PageSave>
+              </HelpCard>
+            )}
+          </FormDialog>
+        )}
         {run.status === 'running' && <button type="button" disabled={busy} onClick={() => act('pause')} className={secondaryButtonClass} data-testid="backfill-pause">{t('mediaBackfill.pause')}</button>}
         {run.counts.failed > 0 && <button type="button" disabled={busy} onClick={() => act('retry-failed')} className={secondaryButtonClass} data-testid="backfill-retry-failed">{t('mediaBackfill.retryFailedAll')}</button>}
         {editable && <button type="button" disabled={busy} onClick={() => act('cancel')} className={dangerLargeButtonClass} data-testid="backfill-cancel">{t('mediaBackfill.cancelRun')}</button>}

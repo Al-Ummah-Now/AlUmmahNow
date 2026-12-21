@@ -39,7 +39,7 @@ export interface Finding {
 }
 
 /** Elements that are rows, cells, controls or links: never cards (the card around them has the "!"). */
-const NOT_CARDS = new Set(['li', 'label', 'details', 'summary', 'tr', 'td', 'th', 'button', 'a', 'Link', 'input', 'select', 'textarea', 'dd', 'dt', 'RelatedSettings']);
+const NOT_CARDS = new Set(['li', 'label', 'details', 'summary', 'tr', 'td', 'th', 'button', 'a', 'Link', 'input', 'select', 'textarea', 'dd', 'dt', 'RelatedSettings', 'PageSave']);
 
 function walk(p: string, out: string[] = []): string[] {
   if (statSync(p).isDirectory()) {

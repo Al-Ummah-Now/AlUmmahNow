@@ -65,6 +65,7 @@ test.describe('video categories', () => {
     await expect(builtIn).toBeVisible();
 
     // Add: the value follows the English name until edited; we set ours
+    await page.getByTestId('category-add-open').click();
     const form = page.getByTestId('category-add-form');
     await form.getByTestId('category-add-label-en').fill(LABEL_EN);
     await expect(form.getByTestId('category-add-value')).toHaveValue(/^e2e_category_/);
@@ -72,20 +73,21 @@ test.describe('video categories', () => {
     await form.getByTestId('category-add-label-ar').fill(LABEL_AR);
     await form.getByTestId('category-add-hint').fill('test videos made by the admin E2E suite');
     await form.getByTestId('category-add-submit').click();
-    await expect(page.getByTestId('category-add-done')).toContainText(LABEL_EN);
+    await expect(page.getByTestId('category-add-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('categories-announce')).toContainText(LABEL_EN);
     const row = page.locator(`[data-testid="category-row"][data-value="${VALUE}"]`);
     await expect(row).toContainText(LABEL_EN);
     await expect(row).toContainText(LABEL_AR);
     expect((await publicCategories()).find((c) => c.value === VALUE)).toMatchObject({ label: { en: LABEL_EN, ar: LABEL_AR }, retired: false });
 
     // A duplicate value is refused in the form
+    await page.getByTestId('category-add-open').click();
     await form.getByTestId('category-add-label-en').fill('Another');
     await form.getByTestId('category-add-label-ar').fill('آخر');
     await form.getByTestId('category-add-value').fill(VALUE);
     await form.getByTestId('category-add-submit').click();
     await expect(form.getByTestId('category-add-value-error')).toBeVisible();
-    await form.getByTestId('category-add-label-en').fill('');
-    await form.getByTestId('category-add-label-ar').fill('');
+    await page.getByTestId('category-add-close').click();
 
     // The web search filter offers it (en) with its Arabic name on /ar
     const viewer = await browser.newContext({ storageState: { cookies: [], origins: [] } });

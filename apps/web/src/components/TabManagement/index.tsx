@@ -19,6 +19,7 @@ import {
 import { ChannelTabConfig, ChannelTab } from '@al-ummah/shared-types';
 import { SortableTabItem } from './SortableTabItem';
 import { Button } from '@/components/ui/button';
+import { PageSave } from '@/components/common/PageSave';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 
@@ -193,44 +194,13 @@ export default function TabManagement({
 
   return (
     <div className="space-y-4 md:space-y-6">
-      {/* Header with save button */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         <div>
           <p className="text-sm md:text-base text-gray-600 dark:text-gray-400">
             {t.channel.tabs.drag_to_reorder}
           </p>
         </div>
-
-        <Button
-          onClick={handleSave}
-          disabled={!hasChanges || isSaving}
-          variant={hasChanges ? 'default' : 'outline'}
-          className="w-full sm:w-auto h-10 md:h-9"
-        >
-          {isSaving ? t.common.loading : t.channel.tabs.save_changes}
-        </Button>
       </div>
-
-      {/* Success message */}
-      {success && (
-        <div className="p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg text-sm text-green-800 dark:text-green-300">
-          {success}
-        </div>
-      )}
-
-      {/* Error message */}
-      {error && (
-        <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-800 dark:text-red-300">
-          {error}
-        </div>
-      )}
-
-      {/* Info message */}
-      {hasChanges && (
-        <div className="p-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg text-sm text-orange-800 dark:text-orange-300">
-          {t.channel.tabs.default_must_be_visible}
-        </div>
-      )}
 
       {/* Drag-and-drop list */}
       <DndContext
@@ -260,6 +230,37 @@ export default function TabManagement({
 
       {/* How hiding works (a hint, not a warning: nothing is wrong) */}
       <p className="text-sm text-muted-foreground [text-wrap:balance]" data-testid="tabs-visibility-hint">{t.channel.tabs.at_least_one_visible}</p>
+      {/* Success message */}
+      {success && (
+        <div className="p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg text-sm text-green-800 dark:text-green-300">
+          {success}
+        </div>
+      )}
+
+      {/* Error message */}
+      {error && (
+        <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-800 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      {/* Info message */}
+      {hasChanges && (
+        <div className="p-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg text-sm text-orange-800 dark:text-orange-300">
+          {t.channel.tabs.default_must_be_visible}
+        </div>
+      )}
+
+      <PageSave className="justify-end">
+        <Button
+          onClick={handleSave}
+          disabled={!hasChanges || isSaving}
+          variant={hasChanges ? 'default' : 'outline'}
+          className="w-full sm:w-auto h-10 md:h-9"
+        >
+          {isSaving ? t.common.loading : t.channel.tabs.save_changes}
+        </Button>
+      </PageSave>
     </div>
   );
 }

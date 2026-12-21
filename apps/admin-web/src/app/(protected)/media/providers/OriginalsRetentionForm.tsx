@@ -6,12 +6,13 @@ import { numberFormat, ORIGINALS_RETENTION_DEFAULTS, ORIGINALS_RETENTION_RANGE, 
 import { setOriginalsRetention } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
-import { ErrorAlert, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, fieldClass } from '@/components/ui';
 import { NumberField } from '@/components/forms/NumberField';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { SettingsForm } from '@/components/settings';
 import { checkRetentionInput, type RetentionInputError } from './limit-form';
 
 const ERROR_KEY: Record<Exclude<RetentionInputError, 'unchanged'>, MessageKey> = {
@@ -64,12 +65,11 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
     return result.data;
   };
 
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (): Promise<boolean> => {
     const checked = checkRetentionInput(retentionText, maxText, view);
     if (!checked.ok) {
       setError({ text: checked.error === 'unchanged' ? t('mediaDelivery.limitUnchanged') : t(ERROR_KEY[checked.error], bounds), field: checked.field });
-      return;
+      return false;
     }
     setError(null);
     setSaving(true);
@@ -81,14 +81,18 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
         message: (saved) => t('mediaDelivery.originalsSaved', pair(saved)),
         undoneMessage: t('mediaDelivery.originalsUndone', pair(before)),
       });
+      return true;
     } catch (err) {
       reportError(err, { shown: true, extra: { what: 'originals-retention' } });
       setError({ text: t('mediaDelivery.limitErrorSave'), field: null });
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
+  const now = checkRetentionInput(retentionText, maxText, view);
+  const dirty = now.ok || now.error !== 'unchanged';
   const field = (which: Field, label: MessageKey, value: string, set: (v: string) => void) => (
     <div>
       <label htmlFor={ids[which]} className="block text-sm font-medium text-fg mb-1">{t(label)}</label>
@@ -113,15 +117,10 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
     <div data-testid="originals-retention" aria-labelledby="originals-retention-title" role="group">
       {title}
       <p className="text-fg-muted text-sm mb-4">{t('mediaDelivery.originalsIntro')}</p>
-      <form onSubmit={save} noValidate className="flex flex-wrap items-end gap-3" data-testid="originals-retention-form">
+      <SettingsForm id="media-originals" dirty={dirty} busy={saving} canSave={canEdit} onSave={save} className="flex flex-wrap items-end gap-3" testId="originals-retention-form">
         {field('retentionDays', 'mediaDelivery.originalsRetentionLabel', retentionText, setRetentionText)}
         {field('maxDays', 'mediaDelivery.originalsMaxLabel', maxText, setMaxText)}
-        {canEdit && (
-          <button type="submit" className={primaryButtonClass} disabled={saving} aria-busy={saving || undefined} data-testid="originals-retention-save">
-            {saving ? t('mediaDelivery.limitSaving') : t('mediaDelivery.limitSave')}
-          </button>
-        )}
-      </form>
+      </SettingsForm>
       {error && (
         <p id={ids.error} role="alert" className="mt-2 text-sm text-danger-fg" data-testid="originals-retention-error" data-field={error.field ?? ''}>{error.text}</p>
       )}

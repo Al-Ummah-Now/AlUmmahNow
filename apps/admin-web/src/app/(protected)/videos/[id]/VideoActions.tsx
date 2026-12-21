@@ -4,6 +4,7 @@ import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { deleteVideo, moveVideo, updateVideo, uploadVideoThumbnail, videoAction } from '@/lib/api/content';
 import type { AdminContentPermission } from '@/lib/api/content-types';
+import { EditorDialog, PageSave } from '@/components/settings';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { primaryButtonClass } from '@/components/ui';
 import { Autocomplete } from '@/components/search/Autocomplete';
@@ -63,6 +64,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   const isPublic = draft.isPublic ?? video.isPublic;
   const [fieldErrors, setFieldErrors] = useState<{ titleEn?: string; titleAr?: string; descEn?: string; descAr?: string }>({});
   const [target, setTarget] = useState('');
+  const [editing, setEditing] = useState(false);
   // Bumped after a move so the channel picker starts empty again
   const [moveRound, setMoveRound] = useState(0);
   const [crop, setCrop] = useState<{ url: string; size: ThumbnailCropSize; name: string } | null>(null);
@@ -116,11 +118,25 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
   const hasChanges = titleChanged || descChanged || visChanged;
 
   return (
-    <div className="space-y-6" data-testid="video-actions" data-unsaved-changes={canManage && hasChanges}>
-      <ActionFeedback error={error} message={message} />
+    <div className="space-y-6" data-testid="video-actions" data-unsaved-changes={editing && hasChanges}>
+      {!editing && <ActionFeedback error={error} message={message} />}
 
       {canManage && (
         <SectionCard help="videos.edit" title={t('videos.editTitle')} id={`${ids}-edit`} testId="video-edit">
+          <button type="button" className={smallButtonClass} disabled={editBusy} aria-haspopup="dialog" onClick={() => setEditing(true)} data-testid="video-edit-open">
+            {t('common.edit')}
+          </button>
+          {editing && (
+          <EditorDialog
+            title={t('videos.editTitle')}
+            testId="video-edit"
+            wide
+            onClose={() => {
+              setEditing(false);
+              setDraft({});
+              setFieldErrors({});
+            }}
+          >
           <form
             className="space-y-4"
             noValidate
@@ -159,6 +175,7 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
               if (visChanged) edit.isPublic = isPublic;
               const saved = await run('edit', () => updateVideo(video.id, edit), { success: t('content.saved'), refresh: false });
               if (saved !== null) {
+                setEditing(false);
                 // Release the draft together with the refreshed server fields.
                 startSavedRefresh(() => {
                   setDraft({});
@@ -211,10 +228,15 @@ export function VideoActions({ video, permissions, failure = null }: Props) {
                 </label>
               ))}
             </fieldset>
+            <PageSave>
+              <ActionFeedback error={error} message={null} />
             <button type="submit" className={`${primaryButtonClass}`} disabled={editBusy || !hasChanges} data-testid="video-edit-save">
               {busy === 'edit' ? t('content.working') : t('content.save')}
             </button>
+            </PageSave>
           </form>
+          </EditorDialog>
+          )}
           <div className="mt-6 flex flex-col gap-1">
             <label htmlFor={`${ids}-thumb`} className="text-sm text-fg-muted">{t('videos.thumbnail')}</label>
             <FileButton

@@ -66,6 +66,7 @@ test.describe('platform credentials', () => {
     test('sees no Credentials section, and admin-api refuses the routes', async ({ page }) => {
       await page.goto('/platform-settings');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.getByTestId('platform-settings-tab-credentials')).toHaveCount(0);
       await expect(page.getByTestId('platform-credentials')).toHaveCount(0);
       const { status } = await adminApi('/api/platform-credentials', { token: readTokens().admin });
       expect(status).toBe(403);
@@ -76,7 +77,7 @@ test.describe('platform credentials', () => {
     test.use({ storageState: storageStatePath('superadmin') });
 
     test('replaces the token write-only and the test names what it lacks, then a full token works', async ({ page }) => {
-      await page.goto('/platform-settings');
+      await page.goto('/platform-settings/credentials');
       const item = page.getByTestId('credential-cloudflare-media');
       await expect(item).toBeVisible();
 
@@ -153,7 +154,7 @@ test.describe('platform credentials', () => {
     for (const locale of ['en', 'ar'] as const) {
       test(`the section passes axe in ${locale}`, async ({ page }) => {
         await setPreferences(page, { locale });
-        await page.goto('/platform-settings');
+        await page.goto('/platform-settings/credentials');
         await expect(page.getByTestId('credential-cloudflare-media')).toBeVisible();
         const results = await new AxeBuilder({ page }).include('[data-testid="platform-credentials"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
         expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);

@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SettingsPage } from '../src/components/settings';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { DownloadRateLimitSetting } from '../src/app/(protected)/platform-settings/DownloadRateLimitSetting';
 
@@ -13,7 +14,7 @@ import { DownloadRateLimitSetting } from '../src/app/(protected)/platform-settin
 
 function render(node: React.ReactElement, locale: 'en' | 'ar' = 'en') {
   const Provider = I18nProvider as unknown as React.FC<{ locale: string; theme: string; children?: React.ReactNode }>;
-  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, node) as never);
+  return renderToStaticMarkup(React.createElement(Provider, { locale, theme: 'light' }, React.createElement(SettingsPage as React.FC<{ canSave?: boolean; children?: React.ReactNode }>, { canSave: (node.props as { canEdit?: boolean }).canEdit }, node)) as never);
 }
 
 describe('DownloadRateLimitSetting (E14-D2)', () => {
@@ -41,7 +42,7 @@ describe('DownloadRateLimitSetting (E14-D2)', () => {
     assert.match(htmlEn, /value="100"/);
     assert.match(htmlEn, /value="10"/);
     assert.match(htmlEn, /Download rate limit/);
-    assert.match(htmlEn, /data-testid="download-rate-limit-save"/);
+    assert.match(htmlEn, /data-testid="page-save"/);
 
     const htmlAr = render(
       React.createElement(DownloadRateLimitSetting as unknown as React.FC<Record<string, unknown>>, {
@@ -78,7 +79,7 @@ describe('DownloadRateLimitSetting (E14-D2)', () => {
       'en',
     );
     assert.match(html, /data-testid="download-rate-limit-read-only"/);
-    assert.doesNotMatch(html, /data-testid="download-rate-limit-save"/);
+    assert.doesNotMatch(html, /data-testid="page-save"/);
     assert.match(html, /100\/day, 10\/min/);
     assert.match(html, /250\/day, 20\/min/);
   });
