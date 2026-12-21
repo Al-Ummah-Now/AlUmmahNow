@@ -88,6 +88,9 @@ export const GLOBAL_EVENT_ALLOWLIST: ReadonlySet<string> = new Set([
   'resize',
   'scroll',
   'orientationchange',
+  // Qibla compass (lib/islamic/compass.ts): the phone's heading
+  'deviceorientation',
+  'deviceorientationabsolute',
   // Navigation: Next.js router, multi-account session switching
   'popstate',
   'hashchange',

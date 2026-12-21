@@ -270,7 +270,7 @@ html:not(.dark) .video-js.vjs-fanous .isl-salah { background: var(--fanous-playe
 @media (hover: hover) { .isl-reminder-close:hover { background: var(--m-hover); } }
 @media (min-width: 1024px) { .toast.isl-reminder { inset-inline: auto 24px; inset-block-end: 24px; width: 360px; } }
 /* Inside a fullscreen player: the top corner, clear of the controls */
-:fullscreen .toast.isl-reminder { inset-inline: auto 24px; inset-block: 24px auto; width: min(360px, calc(100% - 48px)); }
+.toast.isl-reminder[data-fullscreen] { inset-inline: auto 24px; inset-block: 24px auto; width: min(360px, calc(100% - 48px)); }
 /* Other toasts stack above it */
 body:has(.isl-reminder) .rt-toasts { margin-block-end: 84px; }
 @keyframes isl-reminder-in { from { transform: translateY(8px); } to { transform: none; } }
