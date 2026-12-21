@@ -95,6 +95,16 @@ const channels = {
       tip: 'Super admins only. Moves the channel, with its videos and playlists, to a new owner.',
       body: 'Pick the new owner and choose what happens to the current owner and the public contact email. Live stream keys are replaced and both owners are told. The transfer runs as a background job; undo it with another transfer.',
     },
+    team: {
+      label: 'Channel team',
+      tip: 'Lists the channel owner, admins, editors, moderators, and open invitations.',
+      body: 'Admins can add a user directly as Channel admin, Editor, or Moderator, change a member’s role, remove a member, or cancel a pending invitation. Removing an admin or editor rotates live stream keys, and every change is logged in the audit trail.',
+    },
+    'team-role': {
+      label: 'Team role',
+      tip: 'Shows this person’s role on the channel team.',
+      body: 'The channel owner keeps full control and can only change via Transfer ownership. Channel admins, editors, and moderators have scoped permissions in Studio.',
+    },
   },
 };
 

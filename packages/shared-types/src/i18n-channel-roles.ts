@@ -45,6 +45,7 @@ export interface ChannelRolesTranslations {
     invite_accepted: string;
     invite_declined: string;
     invite_expired: string;
+    member_added: string;
     role_changed: string;
     member_removed: string;
     member_left: string;
@@ -144,6 +145,7 @@ export const CHANNEL_ROLES_EN: ChannelRolesTranslations = {
     invite_accepted: '{actor} joined as {role}',
     invite_declined: '{actor} declined the invitation',
     invite_expired: 'An invitation as {role} expired',
+    member_added: '{actor} added {target} as {role}',
     role_changed: '{actor} changed {target} from {oldRole} to {role}',
     member_removed: '{actor} removed {target}',
     member_left: '{actor} left the channel',
@@ -242,6 +244,7 @@ export const CHANNEL_ROLES_AR: ChannelRolesTranslations = {
     invite_accepted: 'انضم {actor} بدور {role}',
     invite_declined: 'رفض {actor} الدعوة',
     invite_expired: 'انتهت صلاحية دعوة بدور {role}',
+    member_added: 'أضاف {actor} {target} بدور {role}',
     role_changed: 'غيّر {actor} دور {target} من {oldRole} إلى {role}',
     member_removed: 'أزال {actor} {target}',
     member_left: 'غادر {actor} القناة',

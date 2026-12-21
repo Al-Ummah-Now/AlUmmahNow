@@ -9,6 +9,9 @@ import { CHANNEL_INVITE_RATE, MAX_PENDING_CHANNEL_INVITES, MAX_SHARED_CHANNELS, 
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { ChannelAuditList, ChannelInviteAccept, ChannelInviteCancel, ChannelInviteCreate, ChannelInviteDecline, MyChannelInvites } from '../src/endpoints/channel/channelInvites';
 import { ChannelMemberRemove, ChannelMemberUpdate, ChannelMembersList } from '../src/endpoints/channel/channelMembers';
+import { readInviteMail } from '../src/lib/channelInviteMail';
+import { adminAddChannelMember, adminCancelChannelInvite, adminChannelTeam, adminRemoveChannelMember, adminUpdateChannelMemberRole } from '../src/lib/admin/channelTeam';
+import { AdminError } from '../src/lib/admin/service';
 import { STALE_CLAIM_MS, anonymizeTeamActivity, recordTeamActivity, cancelInvitesOfUser, expireInvites, pruneTeamActivity, resolveStaleClaims, teamSeatLimit } from '../src/lib/channelTeam';
 import { memberMayActAs, roleOnChannel } from '../src/lib/channelAccess';
 import { transformChannelToView } from '../src/lib/transformations';
@@ -560,5 +563,79 @@ describe('daily sweep, erasure, export (§9, §11, §12)', () => {
 		assert.equal(channelRoleOf(env.channels.read('team'), 'admin1'), null);
 		assert.equal(inviteRows(db)[0].status, 'cancelled');
 		assert.ok(auditRows(db).every((r) => r.actor_id !== 'admin1'));
+	});
+});
+
+describe('email invitation mail queueing & admin channel team management', () => {
+	it('queues channel_invite mail on CONTACT_MAIL_QUEUE for email invites only, and readInviteMail returns live pending details', async () => {
+		const { env, db } = teamEnv();
+		const mailQueue = new MemoryQueue();
+		const fullEnv = { ...env, CONTACT_MAIL_QUEUE: mailQueue };
+
+		// Handle invite should NOT enqueue email
+		assert.equal((await invite(fullEnv, 'owner', { handle: '@SaraTalks', role: 'editor' })).status, 200);
+		assert.equal(mailQueue.messages.length, 0);
+
+		// Email invite enqueues { v: 1, kind: 'channel_invite', inviteId }
+		assert.equal((await invite(fullEnv, 'owner', { email: 'InviteMe@Example.com', role: 'admin' })).status, 200);
+		assert.equal(mailQueue.messages.length, 1);
+		const queued = mailQueue.messages[0] as { v: number; kind: string; inviteId: string };
+		assert.equal(queued.v, 1);
+		assert.equal(queued.kind, 'channel_invite');
+		assert.ok(queued.inviteId);
+
+		const mail = await readInviteMail(fullEnv as never, queued.inviteId);
+		assert.ok(mail);
+		assert.equal(mail.to, 'inviteme@example.com');
+		assert.equal(mail.role, 'admin');
+		assert.equal(mail.channel.id, 'team');
+		assert.equal(mail.inviter.name, 'Owner');
+
+		// Cancelling the invite causes readInviteMail to throw 404 nothing_to_send (never email a cancelled invite)
+		assert.equal((await as('owner').request(`/api/channels/team/invites/${queued.inviteId}`, { method: 'DELETE' }, fullEnv as never)).status, 200);
+		await assert.rejects(() => readInviteMail(fullEnv as never, queued.inviteId), { status: 404, code: 'nothing_to_send' });
+		assert.equal(inviteRows(db).find((r) => r.id === queued.inviteId)?.status, 'cancelled');
+	});
+
+	it('admin team management lists, adds, updates, removes members, cancels invites, and rejects owner/banned/missing users', async () => {
+		const { env, db } = teamEnv();
+		// Create a pending invite to sara and one sent by admin1
+		assert.equal((await invite(env, 'owner', { handle: '@SaraTalks', role: 'moderator' })).status, 200);
+		assert.equal((await invite(env, 'admin1', { email: 'pending@example.com', role: 'editor' })).status, 200);
+
+		const initial = await adminChannelTeam(env as never, 'team');
+		assert.deepEqual(initial.members.map((m) => [m.userId, m.role]), [['owner', 'owner'], ['admin1', 'admin'], ['ed', 'editor']]);
+		assert.equal(initial.invites.length, 2);
+
+		// Add sara directly as Channel admin -> cancels pending invite to sara and logs member_added
+		const afterAdd = await adminAddChannelMember(env as never, undefined, 'team', 'site-admin-1', 'sara', 'admin');
+		assert.equal(afterAdd.members.find((m) => m.userId === 'sara')?.role, 'admin');
+		assert.equal(afterAdd.invites.some((i) => i.inviteeUserId === 'sara'), false);
+		assert.ok(auditRows(db).some((r) => r.action === 'member_added' && r.target_user_id === 'sara' && r.new_role === 'admin'));
+
+		// Demote admin1 to moderator -> cancels pending invites admin1 sent
+		const afterDemote = await adminUpdateChannelMemberRole(env as never, undefined, 'team', 'site-admin-1', 'admin1', 'moderator');
+		assert.equal(afterDemote.members.find((m) => m.userId === 'admin1')?.role, 'moderator');
+		assert.equal(afterDemote.invites.length, 0);
+
+		// Create another invite and cancel it via adminCancelChannelInvite
+		assert.equal((await invite(env, 'owner', { email: 'cancelme@example.com', role: 'editor' })).status, 200);
+		const openInv = (await adminChannelTeam(env as never, 'team')).invites[0]!;
+		const afterCancel = await adminCancelChannelInvite(env as never, undefined, 'team', 'site-admin-1', openInv.id);
+		assert.equal(afterCancel.invites.length, 0);
+
+		// Remove sara
+		const afterRemove = await adminRemoveChannelMember(env as never, undefined, 'team', 'site-admin-1', 'sara');
+		assert.equal(afterRemove.members.some((m) => m.userId === 'sara'), false);
+
+		// Reject owner edit/remove and missing user
+		await assert.rejects(() => adminAddChannelMember(env as never, undefined, 'team', 'site-admin-1', 'owner', 'admin'), (e: unknown) => e instanceof AdminError && e.code === 'cannot_edit_owner');
+		await assert.rejects(() => adminUpdateChannelMemberRole(env as never, undefined, 'team', 'site-admin-1', 'owner', 'admin'), (e: unknown) => e instanceof AdminError && e.code === 'cannot_edit_owner');
+		await assert.rejects(() => adminRemoveChannelMember(env as never, undefined, 'team', 'site-admin-1', 'owner'), (e: unknown) => e instanceof AdminError && e.code === 'cannot_edit_owner');
+		await assert.rejects(() => adminAddChannelMember(env as never, undefined, 'team', 'site-admin-1', 'ghost', 'editor'), (e: unknown) => e instanceof AdminError && e.code === 'user_not_found');
+
+		// Reject banned user
+		db.db.prepare(`INSERT INTO videos_bans (user_id, reason, banned_by, banned_at) VALUES (?, ?, ?, ?)`).run('sara', 'spam', 'site-admin-1', new Date().toISOString());
+		await assert.rejects(() => adminAddChannelMember(env as never, undefined, 'team', 'site-admin-1', 'sara', 'editor'), (e: unknown) => e instanceof AdminError && e.code === 'user_banned');
 	});
 });

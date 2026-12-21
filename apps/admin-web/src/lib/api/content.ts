@@ -12,6 +12,7 @@ import { fetchAdmin, toResult } from './request';
 import type { AdminChannelMoveOffer, AdminUsersPage, RetryFailedProgress } from '@al-ummah/shared-types';
 import type {
   AdminChannelRow,
+  AdminChannelTeamView,
   AdminCommentRow,
   AdminContentPermission,
   AdminDeletionKind,
@@ -22,6 +23,7 @@ import type {
   AdminUserSearchItem,
   AdminVideoRow,
   ChannelDetailView,
+  ChannelMemberRole,
   ContentAuditEntry,
   AdminJob,
   CursorPage,
@@ -165,6 +167,32 @@ export async function searchTransferCandidates(channelId: string, q: string, exc
   const query = new URLSearchParams({ q, channelId });
   if (exclude.length) query.set('exclude', exclude.join(','));
   return toResult(() => fetchAdmin<{ items: AdminUserSearchItem[] }>(`${BASE}/users/search?${query}`));
+}
+
+export async function getChannelTeam(channelId: string): Promise<AdminChannelTeamView> {
+  return fetchAdmin<AdminChannelTeamView>(`${BASE}/channels/${enc(channelId)}/team`);
+}
+
+export async function searchChannelTeamCandidates(channelId: string, q: string, exclude: string[]): Promise<ActionResult<{ items: AdminUserSearchItem[] }>> {
+  const query = new URLSearchParams({ q });
+  if (exclude.length) query.set('exclude', exclude.join(','));
+  return toResult(() => fetchAdmin<{ items: AdminUserSearchItem[] }>(`${BASE}/channels/${enc(channelId)}/team/candidates?${query}`));
+}
+
+export async function addChannelMember(channelId: string, userId: string, role: ChannelMemberRole): Promise<ActionResult<AdminChannelTeamView>> {
+  return toResult(() => fetchAdmin<AdminChannelTeamView>(`${BASE}/channels/${enc(channelId)}/team/members`, json('POST', { userId, role })));
+}
+
+export async function updateChannelMemberRole(channelId: string, userId: string, role: ChannelMemberRole): Promise<ActionResult<AdminChannelTeamView>> {
+  return toResult(() => fetchAdmin<AdminChannelTeamView>(`${BASE}/channels/${enc(channelId)}/team/members/${enc(userId)}`, json('PUT', { role })));
+}
+
+export async function removeChannelMember(channelId: string, userId: string): Promise<ActionResult<AdminChannelTeamView>> {
+  return toResult(() => fetchAdmin<AdminChannelTeamView>(`${BASE}/channels/${enc(channelId)}/team/members/${enc(userId)}`, json('DELETE')));
+}
+
+export async function cancelChannelTeamInvite(channelId: string, inviteId: string): Promise<ActionResult<AdminChannelTeamView>> {
+  return toResult(() => fetchAdmin<AdminChannelTeamView>(`${BASE}/channels/${enc(channelId)}/team/invites/${enc(inviteId)}`, json('DELETE')));
 }
 
 /** One job's current state, for following an action's job from the page that started it. */

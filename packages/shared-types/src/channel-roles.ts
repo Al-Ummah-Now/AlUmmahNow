@@ -267,6 +267,7 @@ export const CHANNEL_AUDIT_ACTIONS = [
   'invite_accepted',
   'invite_declined',
   'invite_expired',
+  'member_added',
   'role_changed',
   'member_removed',
   'member_left',
@@ -299,4 +300,38 @@ export interface ChannelAuditEntry {
    * Shown with auditViaLabel(via, lang).
    */
   via?: AuditViaOrigin;
+}
+
+/** Queue job on CONTACT_MAIL_QUEUE for a channel team invitation sent by email. */
+export interface ChannelInviteMailJob {
+  v: 1;
+  kind: 'channel_invite';
+  inviteId: string;
+}
+
+/** What api-videos returns to admin-api when sending a pending channel email invitation. */
+export interface ChannelInviteMail {
+  inviteId: string;
+  to: string;
+  role: ChannelMemberRole;
+  expiresAt: string;
+  channel: { id: string; name: string | null; nameLocalized?: Record<string, string> };
+  inviter: { name: string | null; nameLocalized?: Record<string, string> };
+}
+
+/** One member as shown on the admin-web channel team card. */
+export interface AdminChannelMemberView {
+  userId: string;
+  role: ChannelRole;
+  displayName: string | null;
+  email: string | null;
+  avatarUrl: string | null;
+  addedAt: string | null;
+}
+
+/** A channel's owner, team members, open invitations, and seat cap for admin-web. */
+export interface AdminChannelTeamView {
+  members: AdminChannelMemberView[];
+  invites: ChannelInviteView[];
+  maxMembers: number;
 }

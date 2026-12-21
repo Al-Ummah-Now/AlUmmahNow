@@ -22,6 +22,7 @@ import type {
 
 export type { AdminDeletion, AdminDeletionKind, AdminDeletionPage, AdminDeletionStatus } from '@al-ummah/shared-types';
 export type { AdminVideoR2, AdminVideoR2Badge, AdminVideoR2Result, R2RungProgress, R2RungState, TranscodeFailure, TranscodeStage } from '@al-ummah/shared-types';
+export type { AdminChannelMemberView, AdminChannelTeamView, ChannelInviteView, ChannelMemberRole } from '@al-ummah/shared-types';
 
 export type {
   AdminUserSearchItem,

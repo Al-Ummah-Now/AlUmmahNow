@@ -2,6 +2,7 @@
 import { CREATOR_INVITE_SEED_COPY } from '@al-ummah/shared-types';
 import { brandCopy, type Brand } from '@al-ummah/tenancy';
 import { renderHourlyNotifications } from '../src/lib/admin-notification-email';
+import { renderChannelInviteEmail } from '../src/lib/channel-invite-mail';
 import { renderChannelMoveEmail } from '../src/lib/channel-move-mail';
 import { renderAcknowledgement, renderInboxNotification, renderReply } from '../src/lib/contact-email';
 import { renderCostEmail } from '../src/lib/cost-alert-mail';
@@ -51,6 +52,22 @@ export function allEmails(brand: Brand, hosts: { web: string; admin: string; www
       const offer = event === 'offered' ? { id: 'off_1', expiresAt: '2026-12-01T12:00:00.000Z', keepContactEmail: true } : null;
       add(l(`move-${event}-${by ? 'owner' : 'team'}`), renderChannelMoveEmail({ ...web, mail: { event, recipientId: 'u1', channel: { id: 'ch_1', name: 'Channel', nameLocalized: {} }, other: by, reason: null, keptAsAdmin: false, offer } as never }));
     }
+    add(
+      l('channel-invite'),
+      renderChannelInviteEmail({
+        brand,
+        locale,
+        origin: hosts.web,
+        mail: {
+          inviteId: 'inv_1',
+          to,
+          role: 'admin',
+          expiresAt: '2026-12-01T12:00:00.000Z',
+          channel: { id: 'ch_1', name: 'Channel', nameLocalized: { en: 'Channel', ar: 'قناة' } },
+          inviter: { name: 'Bilal', nameLocalized: { en: 'Bilal', ar: 'بلال' } },
+        },
+      }),
+    );
     const base = { month: '2026-11', mtd: 320, cap: 400, projected: 420 };
     const costs: Record<string, unknown> = {
       budget: { type: 'budget', level: 0.8, ...base },

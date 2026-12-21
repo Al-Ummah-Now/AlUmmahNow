@@ -17,7 +17,7 @@
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { contactInboxes, contactReplyTo } from './contact-inboxes';
 import type { AdminBindings } from '../base/types';
-import { newErrorRef, scrubEvent, type ChannelMoveMailJob } from '@al-ummah/shared-types';
+import { newErrorRef, scrubEvent, type ChannelInviteMailJob, type ChannelMoveMailJob } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { isSinkAddress } from './contact';
 import { getContactMessage, deliveryStatus, recordDelivery, type MailKind } from './contact-store';
@@ -29,6 +29,7 @@ import { isCostAlertMailJob, processCostAlertMailJob, type CostAlertMailJob } fr
 import { isTierRequestMailJob, processTierRequestMailJob, type TierRequestMailJob } from './tier-request-mail';
 import { isWorkflowNotifyJob, processWorkflowNotifyJob, type WorkflowNotifyJob } from './workflows/notify';
 import { isChannelMoveMailJob, processChannelMoveMailJob } from './channel-move-mail';
+import { isChannelInviteMailJob, processChannelInviteMailJob } from './channel-invite-mail';
 import { isSafetyMailJob, processSafetyMailJob, type SafetyMailJob } from './moderation/safetyMail';
 import { isTierChangeMailJob, processTierChangeMailJob, type TierChangeMailJob } from './tier-change-mail';
 
@@ -226,7 +227,7 @@ export async function processContactMailJob(env: AdminBindings, msg: QueueMessag
  * child safety alerts to super admins (`kind: 'safety_alert'`, lib/moderation/safetyMail.ts), which share the sender.
  */
 export async function contactMailConsumer(
-  batch: { messages: readonly QueueMessageLike<ContactMailJob | WarningMailJob | RejectionMailJob | NewsletterMailJob | TierRequestMailJob | TierChangeMailJob | ChannelMoveMailJob | SafetyMailJob>[] },
+  batch: { messages: readonly QueueMessageLike<ContactMailJob | WarningMailJob | RejectionMailJob | NewsletterMailJob | TierRequestMailJob | TierChangeMailJob | ChannelMoveMailJob | ChannelInviteMailJob | SafetyMailJob>[] },
   env: AdminBindings,
 ): Promise<void> {
   const startedAt = Date.now();
@@ -246,6 +247,8 @@ export async function contactMailConsumer(
               ? await processWorkflowNotifyJob(env as never, msg as unknown as QueueMessageLike<WorkflowNotifyJob>)
             : isChannelMoveMailJob(msg.body)
               ? await processChannelMoveMailJob(env as never, msg as unknown as QueueMessageLike<ChannelMoveMailJob>)
+            : isChannelInviteMailJob(msg.body)
+              ? await processChannelInviteMailJob(env as never, msg as unknown as QueueMessageLike<ChannelInviteMailJob>)
             : isSafetyMailJob(msg.body)
               ? await processSafetyMailJob(env as never, msg as QueueMessageLike<SafetyMailJob>)
             : isTierChangeMailJob(msg.body)

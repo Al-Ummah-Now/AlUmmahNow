@@ -1400,3 +1400,48 @@ describe('Shorts jobs (Operations)', () => {
     assert.equal(log.length, 1, 'the refused cancel leaves no audit row');
   });
 });
+
+describe('channel team management', () => {
+  it('any admin reads the team; adding, updating, removing members, cancelling invites, and searching candidates require channels:manage and are audited', async () => {
+    const { db, log } = fakeDb();
+    const team = { members: [{ userId: 'owner_1', role: 'owner', displayName: 'Owner', email: 'o@test.local', avatarUrl: null, addedAt: null }], invites: [], maxMembers: 10 };
+    const { fetcher, calls } = fakeVideos({
+      'GET /channels/ch_1/team': () => ({ body: { success: true, result: team } }),
+      'GET /users/search': () => ({ body: { success: true, result: { items: [{ id: 'usr_2', displayName: 'Sara', email: 'sara@test.local' }] } } }),
+      'POST /channels/ch_1/team/members': () => ({ body: { success: true, result: team } }),
+      'PUT /channels/ch_1/team/members/usr_2': () => ({ body: { success: true, result: team } }),
+      'DELETE /channels/ch_1/team/members/usr_2': () => ({ body: { success: true, result: team } }),
+      'DELETE /channels/ch_1/team/invites/inv_1': () => ({ body: { success: true, result: team } }),
+    });
+    const call = appFor({ REPORTS_DB: db, VIDEOS: fetcher });
+
+    // Read is allowed for moderators
+    assert.equal((await call('/api/content/channels/ch_1/team', { roles: 'moderator' })).status, 200);
+
+    // Mutations and candidate search require channels:manage
+    assert.equal((await call('/api/content/channels/ch_1/team/candidates?q=sara', { roles: 'moderator' })).status, 403);
+    assert.equal((await call('/api/content/channels/ch_1/team/members', { method: 'POST', roles: 'moderator', json: { userId: 'usr_2', role: 'admin' } })).status, 403);
+    assert.equal((await call('/api/content/channels/ch_1/team/members/usr_2', { method: 'PUT', roles: 'moderator', json: { role: 'editor' } })).status, 403);
+    assert.equal((await call('/api/content/channels/ch_1/team/members/usr_2', { method: 'DELETE', roles: 'moderator' })).status, 403);
+    assert.equal((await call('/api/content/channels/ch_1/team/invites/inv_1', { method: 'DELETE', roles: 'moderator' })).status, 403);
+    assert.equal(log.length, 0);
+
+    // Admin succeeds and writes audit rows
+    assert.equal((await call('/api/content/channels/ch_1/team/candidates?q=sara&exclude=owner_1', { roles: 'admin' })).status, 200);
+    assert.equal(calls.at(-1)?.path, '/users/search');
+    assert.equal((await call('/api/content/channels/ch_1/team/members', { method: 'POST', roles: 'admin', user: 'admin-1', json: { userId: 'usr_2', role: 'admin' } })).status, 200);
+    assert.equal((await call('/api/content/channels/ch_1/team/members/usr_2', { method: 'PUT', roles: 'admin', user: 'admin-1', json: { role: 'editor' } })).status, 200);
+    assert.equal((await call('/api/content/channels/ch_1/team/members/usr_2', { method: 'DELETE', roles: 'admin', user: 'admin-1' })).status, 200);
+    assert.equal((await call('/api/content/channels/ch_1/team/invites/inv_1', { method: 'DELETE', roles: 'admin', user: 'admin-1' })).status, 200);
+
+    assert.deepEqual(
+      log.map((r) => [r.key, JSON.parse(r.new_value).action]),
+      [
+        ['content:channel:ch_1', 'team-add'],
+        ['content:channel:ch_1', 'team-role'],
+        ['content:channel:ch_1', 'team-remove'],
+        ['content:channel:ch_1', 'team-invite-cancel'],
+      ],
+    );
+  });
+});
