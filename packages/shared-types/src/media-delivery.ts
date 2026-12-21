@@ -407,6 +407,11 @@ export interface VideoR2State extends R2Rendition {
 	instanceType?: string;
 	/** 0..1 while transcoding */
 	progress?: number;
+	/**
+	 * When the transcoder last reported progress. The media sweep reads it as word from a job, so a long
+	 * attempt (apps/media attemptLimitMs, up to 24 h) is not taken for stuck while it reports.
+	 */
+	progressAt?: string;
 	/** Per-rung state of the current attempt (all done once ready) */
 	rungs?: R2RungProgress[];
 	/** The latest failed attempt (kept after a later attempt succeeds, for the history) */

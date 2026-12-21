@@ -1,5 +1,6 @@
 import { File as NodeFile } from 'node:buffer';
 import { validateSubtitleFile } from '../subtitle-validation';
+import { MAX_SUBTITLE_FILE_SIZE } from '@al-ummah/shared-types';
 
 const validate = (contents: string | Uint8Array, name = 'lecture.vtt') =>
   validateSubtitleFile(new NodeFile([contents], name) as unknown as File);
@@ -18,7 +19,7 @@ describe('subtitle upload preview', () => {
   it('counts decoded UTF-8 bytes, including Arabic and excluding the BOM', async () => {
     const prefix = 'WEBVTT\n\nNOTE ';
     const suffix = '\n\n00:00 --> 00:01\nمرحبا';
-    const remaining = 1024 * 1024 - Buffer.byteLength(prefix + suffix);
+    const remaining = MAX_SUBTITLE_FILE_SIZE - Buffer.byteLength(prefix + suffix);
     const track = prefix + 'ب'.repeat(Math.floor(remaining / 2)) + ' '.repeat(remaining % 2) + suffix;
     expect((await validate('\uFEFF' + track)).valid).toBe(true);
     expect((await validate(track + 'ب')).valid).toBe(false);

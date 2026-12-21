@@ -23,6 +23,8 @@ import {
 	LOST_JOB_MS,
 	lostTranscode,
 	MAX_SWEEP_REQUEUES,
+	PROGRESS_TOUCH_MS,
+	progressTouchDue,
 	recoverLostTranscode,
 	stuckJobNotice,
 	sweepMediaJobs,
@@ -566,6 +568,25 @@ describe('access follows visibility', () => {
 		assert.equal(sweepVerdict({ id: ID, r2: { ...base, status: 'queued', queuedAt: '2026-11-11T10:00:00Z' } }, now, true), null);
 		assert.equal(sweepVerdict({ id: ID, r2: { ...base, status: 'transcoding', queuedAt: '2026-11-11T02:00:00Z', startedAt: '2026-11-11T03:00:00Z' } }, now, true), 'requeue');
 	});
+	it('a long attempt that keeps reporting progress is not stuck (the transcoder allows up to 24 h)', () => {
+		const now = Date.parse('2026-11-11T12:00:00Z');
+		const running = { jobId: 'j', rev: 'r', access: 'pub' as const, attempts: 1, status: 'transcoding' as const, queuedAt: '2026-11-11T01:00:00Z', startedAt: '2026-11-11T01:05:00Z' };
+		// 11 h since it started, progress 10 min ago: still working
+		assert.equal(sweepVerdict({ id: ID, r2: { ...running, progressAt: '2026-11-11T11:50:00Z' } }, now), null);
+		// No progress for over 6 h: stuck, and the notice counts from the last word
+		assert.equal(sweepVerdict({ id: ID, r2: { ...running, progressAt: '2026-11-11T05:00:00Z' } }, now), 'requeue');
+		assert.equal(stuckJobNotice({ id: ID, r2: { ...running, progressAt: '2026-11-11T05:00:00Z' } as never }, now).extra.minutes, 420);
+		// A progress time from before the start (or unreadable) is not word from this attempt
+		assert.equal(sweepVerdict({ id: ID, r2: { ...running, progressAt: '2026-11-11T00:00:00Z' } }, now), 'requeue');
+		assert.equal(sweepVerdict({ id: ID, r2: { ...running, progressAt: 'x' } }, now), 'requeue');
+	});
+	it('a progress event touches media_jobs at most once an hour', () => {
+		const at = '2026-11-11T12:00:00.000Z';
+		assert.equal(progressTouchDue(undefined, at), true);
+		assert.equal(progressTouchDue('x', at), true);
+		assert.equal(progressTouchDue(new Date(Date.parse(at) - PROGRESS_TOUCH_MS + 1000).toISOString(), at), false);
+		assert.equal(progressTouchDue(new Date(Date.parse(at) - PROGRESS_TOUCH_MS).toISOString(), at), true);
+	});
 });
 
 describe('media job sweep', () => {
@@ -598,6 +619,33 @@ describe('media job sweep', () => {
 		const { result } = await summary.json() as { result: { jobs: { jobs: number; running: number } } };
 		assert.equal(result.jobs.jobs, 2);
 		assert.equal(result.jobs.running, 0);
+	});
+
+	it('does not re-queue a long transcode that keeps reporting progress', async () => {
+		const { env, raw, videos } = setup();
+		const db = new SqliteD1();
+		const full = { ...env, SEARCH_DB: db } as never;
+		await enqueueTranscode(full, ID, 'upload', { now: new Date(now - 10 * 60 * 60 * 1000) });
+		const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+		const hoursAgo = (h: number) => new Date(now - h * 60 * 60 * 1000).toISOString();
+		await applyJobEvent(full, undefined, ev(job, { type: 'started', at: hoursAgo(10) }));
+		await applyJobEvent(full, undefined, ev(job, { type: 'progress', progress: 0.1, at: hoursAgo(9) }));
+		// The row as a 10 h attempt leaves it: written long ago
+		db.db.prepare('UPDATE media_jobs SET updated_at = ?1').run(stale);
+		// Progress within the hour of the last touch: the record only, no D1 write
+		await applyJobEvent(full, undefined, ev(job, { type: 'progress', progress: 0.2, at: hoursAgo(8.5) }));
+		assert.equal(db.db.prepare('SELECT updated_at FROM media_jobs WHERE video_id = ?').get(ID)?.updated_at, stale);
+		// An hour on: the row is touched, so the sweep does not take the job for stuck
+		await applyJobEvent(full, undefined, ev(job, { type: 'progress', progress: 0.7, at: hoursAgo(0.2) }));
+		assert.notEqual(db.db.prepare('SELECT updated_at FROM media_jobs WHERE video_id = ?').get(ID)?.updated_at, stale);
+		assert.equal(videos.read(ID).r2.progressAt, hoursAgo(0.2));
+		const sent = raw.TRANSCODE_QUEUE.messages.length;
+		assert.deepEqual(await sweepMediaJobs(full, now), { requeued: 0, moved: 0, failed: 0 });
+		// Even when its row is old (a lost touch), the record's progress time keeps it running
+		db.db.prepare('UPDATE media_jobs SET updated_at = ?1').run(stale);
+		assert.deepEqual(await sweepMediaJobs(full, now), { requeued: 0, moved: 0, failed: 0 });
+		assert.equal(raw.TRANSCODE_QUEUE.messages.length, sent);
+		assert.equal(videos.read(ID).r2.status, 'transcoding');
 	});
 
 	// 2026-12-01 owner report: a job that keeps dying sat Queued or Transcoding forever (re-queued every hour)

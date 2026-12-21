@@ -268,6 +268,22 @@ describe('automatic captions', () => {
 		assert.equal((await d1.prepare('SELECT language FROM caption_jobs WHERE id = ?').bind(row!.id).first<{ language: string }>())?.language, 'ar');
 	});
 
+	it('no length limit by default: a 40-hour video is transcribed automatically; an admin may still set one, or clear it', async () => {
+		const { env, asEnv } = await setup();
+		await writeCaptionSettings(asEnv, { transcription: { autoTranscribe: true } }, 'usr_admin1');
+		assert.equal((await readCaptionSettingsWithSources(asEnv)).settings.transcription.maxVideoMinutes, null);
+		assert.equal(await autoTranscribe(asEnv, video({ duration: 40 * 3600 }), undefined), 'started');
+		assert.equal(env.TRANSCODE_QUEUE.sent.length, 1);
+		// Any whole number of minutes, however large; never 0
+		await writeCaptionSettings(asEnv, { transcription: { maxVideoMinutes: 100_000 } }, 'usr_admin1');
+		await assert.rejects(writeCaptionSettings(asEnv, { transcription: { maxVideoMinutes: 0 } }, 'usr_admin1'), (e: CaptionJobHttpError) => e.code === 'invalid_setting');
+		await writeCaptionSettings(asEnv, { transcription: { maxVideoMinutes: 60 } }, 'usr_admin1');
+		assert.equal(await autoTranscribe(asEnv, video({ id: 'v2', duration: 2 * 3600 }), undefined), 'skipped', 'longer than the admin’s limit');
+		await writeCaptionSettings(asEnv, { transcription: { maxVideoMinutes: null } }, 'usr_admin1');
+		assert.equal((await readCaptionSettingsWithSources(asEnv)).settings.transcription.maxVideoMinutes, null, 'cleared: stored as no limit');
+		assert.equal(await autoTranscribe(asEnv, video({ id: 'v2', duration: 2 * 3600 }), undefined), 'started');
+	});
+
 	it('a fixed language never asks Whisper to detect; an unsupported detected language cancels the job', async () => {
 		const { env, asEnv, d1 } = await setup();
 		await writeCaptionSettings(asEnv, { transcription: { autoTranscribe: true, sourceLanguage: 'ur' } }, 'usr_admin1');

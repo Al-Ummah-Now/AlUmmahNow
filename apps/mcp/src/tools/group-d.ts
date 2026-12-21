@@ -16,8 +16,8 @@ const videoId = z.string().min(1).max(80);
 const language = z.string().regex(/^[a-z]{2}(-[A-Za-z]{2,4})?$/).describe('Language code, e.g. ar, en, ur');
 /** A language can have two published tracks: the creator's own and an automatic one. */
 const track = z.enum(['creator', 'machine']).optional();
-/** The largest subtitle file the API takes (api-videos subtitle service). */
-export const MAX_SUBTITLE_BYTES = 1024 * 1024;
+/** The largest subtitle file the API takes (shared-types MAX_SUBTITLE_FILE_SIZE, 16 MiB). */
+export const MAX_SUBTITLE_BYTES = 16 * 1024 * 1024;
 
 function need<T>(ctx: ToolContext, value: T | undefined, field: string, action: string): T {
 	if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
@@ -71,7 +71,7 @@ export const uploadCaptions = defineTool({
 	name: 'aun_upload_captions',
 	title: { en: 'Add or edit captions', ar: 'إضافة الترجمات أو تعديلها' },
 	description: {
-		en: 'Adds a caption track from SRT, WebVTT or SBV text (1 MB at most), makes a track the default or removes one; or works on a draft: save its lines (send back the lines from aun_list_captions view=draft with its version), publish it, or discard it.',
+		en: 'Adds a caption track from SRT, WebVTT or SBV text (16 MB at most), makes a track the default or removes one; or works on a draft: save its lines (send back the lines from aun_list_captions view=draft with its version), publish it, or discard it.',
 		ar: 'يضيف مسار ترجمة من نص SRT أو WebVTT أو SBV (لا يتجاوز ١ ميجابايت)، أو يجعل مسارًا افتراضيًا أو يزيله؛ أو يعمل على مسودة: يحفظ أسطرها (أعد الأسطر من aun_list_captions مع view=draft ورقم نسختها)، أو ينشرها، أو يتجاهلها.',
 	},
 	scopes: ['captions:write'],

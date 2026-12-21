@@ -63,5 +63,5 @@ it('enforces the shared cue count limit', () => {
   const cue = { startTime: 0, endTime: 1, text: 'speech' };
   const result = validateParsedCues({ cues: Array.from({ length: MAX_SUBTITLE_CUES + 1 }, () => cue) });
   assert.equal(result.valid, false);
-  assert.match(result.errors[0].message, /Subtitle file exceeds 25000 cues/);
+  assert.match(result.errors[0].message, new RegExp(`Subtitle file exceeds ${MAX_SUBTITLE_CUES} cues`));
 });
