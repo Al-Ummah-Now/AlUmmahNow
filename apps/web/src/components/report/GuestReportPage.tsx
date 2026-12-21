@@ -46,7 +46,7 @@ import {
   type GuestReportType,
   type ManualTargetResolution,
 } from '@/lib/report/guest-report';
-import { brandOrigin } from '@al-ummah/tenancy';
+import { brandOrigin, savedLegalLink } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
 
 const REASON_ICONS: Record<GuestReportReason, LucideIcon> = {
@@ -217,7 +217,7 @@ export function GuestReportPage() {
   };
 
   const errorFields = (['target', 'reason', 'details'] as FieldKey[]).filter((f) => errors[f]);
-  const privacyHref = `${(getWwwUrl() || brandOrigin(pageBrand(), 'www') || '').replace(/\/$/, '')}/${locale}/privacy/`;
+  const privacyHref = savedLegalLink(pageBrand(), 'privacy', locale) ?? `${(getWwwUrl() || brandOrigin(pageBrand(), 'www') || '').replace(/\/$/, '')}/${locale}/privacy/`;
   const pageDir = isRTL ? 'rtl' : 'ltr';
 
   const describe = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ') || undefined;
@@ -539,7 +539,7 @@ export function GuestReportPage() {
             </li>
             <li>
               <BookOpen aria-hidden="true" />
-              <Link href={`/${locale}/community-guidelines`}>{copy.aside.guidelines}</Link>
+              <Link href={savedLegalLink(pageBrand(), 'guidelines', locale) ?? `/${locale}/community-guidelines`}>{copy.aside.guidelines}</Link>
             </li>
             <li>
               <ShieldCheck aria-hidden="true" />

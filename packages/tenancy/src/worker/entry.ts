@@ -4,6 +4,8 @@
  */
 import { tenantForHost } from '../hosts.ts';
 import { activeTenants, DEFAULT_TENANT_ID, findTenant } from '../registry.ts';
+import { reloadSavedSettings, savedSettingsFromPublic, savedSettingsOf } from '../saved.ts';
+import { readSavedTenantSettings, type SavedTenantSettings, type TenantSettingsDb } from '../settings.ts';
 import type { Tenant, TenantId } from '../types.ts';
 import { runWithTenant } from './context.ts';
 import { TENANT_HEADER, tenantEnv } from './env.ts';
@@ -23,6 +25,11 @@ export interface TenancyOptions {
    * The Next.js servers use it to put back the public host of a version's preview URL.
    */
   incoming?(request: Request, env: never): Promise<Request | null>;
+  /**
+   * Reads the tenant's saved brand settings with its env (settings.ts), so `brandOfEnv` has them (saved.ts).
+   * The first read in an isolate is waited for; later ones, about once a minute, run behind the work.
+   */
+  brandSettings?(env: never, tenantId: TenantId): Promise<SavedTenantSettings>;
 }
 
 const HANDLERS = ['fetch', 'queue', 'scheduled'];
@@ -58,7 +65,15 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
     else if (!HANDLERS.includes(name)) throw new Error(`withTenancy has no rule for a "${name}" handler`);
   }
   const run = (name: string, tenantId: TenantId, first: unknown, env: unknown, ctx: unknown): unknown =>
-    runWithTenant(tenantId, () => all[name]!.call(handlers, first as never, tenantEnv(env, tenantId) as never, ctx as never));
+    runWithTenant(tenantId, () => {
+      const view = tenantEnv(env, tenantId);
+      const call = () => all[name]!.call(handlers, first as never, view as never, ctx as never);
+      const reading = options.brandSettings && !options.platform ? reloadSavedSettings(tenantId, () => options.brandSettings!(view as never, tenantId)) : null;
+      if (!reading) return call();
+      if (savedSettingsOf(tenantId) === undefined) return reading.then(call);
+      (ctx as { waitUntil?(p: Promise<unknown>): void } | null)?.waitUntil?.(reading);
+      return call();
+    });
 
   if (all.fetch) {
     out.fetch = async (incoming: Request, env: unknown, ctx: unknown) => {
@@ -120,4 +135,15 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
     };
   }
   return out as T;
+}
+
+/** withTenancy's `brandSettings` for a Worker with the tenant's SEARCH_DB, where they are kept. */
+export const savedSettingsFromSearchDb = (env: { SEARCH_DB: TenantSettingsDb }, tenantId: TenantId): Promise<SavedTenantSettings> => readSavedTenantSettings(env.SEARCH_DB, tenantId);
+
+/** The same for the Next.js sites, which have no SEARCH_DB: admin-api's GET /public/brand. Without ADMIN_API_URL (a local page build), nothing is saved. */
+export async function savedSettingsFromAdminApi(env: { ADMIN_API_URL?: string }, tenantId: TenantId): Promise<SavedTenantSettings> {
+  if (!env.ADMIN_API_URL) return {};
+  const response = await fetch(`${env.ADMIN_API_URL.replace(/\/$/, '')}/public/brand`, { signal: AbortSignal.timeout(1000) });
+  if (!response.ok) throw new Error(`GET /public/brand answered ${response.status}`);
+  return savedSettingsFromPublic(tenantId, await response.json());
 }

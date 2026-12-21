@@ -16,7 +16,7 @@ import openNext from './.open-next/worker.js';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
 import { configureLogging, SLOW_MS, type LoggingEnv } from '@al-ummah/logger';
 import { runWithSteps, stepSummary } from '@al-ummah/shared-types/request-steps';
-import { installTenantProcessEnv, withTenancy } from '@al-ummah/tenancy/worker';
+import { installTenantProcessEnv, savedSettingsFromAdminApi, withTenancy } from '@al-ummah/tenancy/worker';
 import { skewRequest, type SkewHopEnv } from './src/lib/version-skew/skew-hop';
 import { logger } from './src/lib/logger-server';
 import { asServiceUnavailable } from './src/lib/seo/unavailable';
@@ -85,6 +85,8 @@ const released: Handler = {
 };
 
 export default withTenancy(released, {
+  // The brand's saved name, pictures and legal pages (admin-api GET /public/brand), for pageBrand()
+  brandSettings: savedSettingsFromAdminApi,
   async incoming(request, env) {
     installTenantProcessEnv(env);
     // A preview URL answers only the hop the current version signed (src/lib/version-skew/skew-hop.ts)

@@ -17,7 +17,7 @@ import { registerStepUpRoutes } from "./middleware/step-up-routes";
 import { loggingMiddleware, markErrorLogged } from "./middleware/logging";
 import { withLogging } from "@al-ummah/logger";
 import { DEFAULT_TENANT_ID } from "@al-ummah/tenancy";
-import { tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
+import { savedSettingsFromSearchDb, tenantIdOf, withTenancy } from "@al-ummah/tenancy/worker";
 import { robotsTxtResponse, withNoIndex } from "./lib/crawlers";
 import { logger } from './lib/logger';
 import { loadTenantRetention } from './lib/tenant-retention';
@@ -101,11 +101,11 @@ import { purgeWorkflowHistory } from './lib/workflows/retention';
 import { purgeE2eReports } from './lib/report-stats';
 import { errorEnvelope } from './middleware/error-envelope';
 import featuresRouter from './routers/features.router';
-import brandSettingsRouter from './routers/brandSettings.router';
+import brandSettingsRouter, { publicBrandSettingsRoute } from './routers/brandSettings.router';
 import tenantsRouter from './routers/tenants.router';
 import { applyFeatureGates } from './middleware/require-feature';
 import { apiError, isExpected503 } from './lib/api-error';
-import { brandOfEnv, rebrandDocument } from '@al-ummah/tenancy';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 // ==========================================
 // APP SETUP
@@ -216,6 +216,9 @@ app.use('/api/*', loggingMiddleware);
 
 // The site theme is public and read by the web apps on every page, so it is short-lived at the edge
 app.get('/public/site-theme', (c) => publicSiteThemeRoute(c as never));
+
+// The brand's saved name, pictures and legal pages, for the web apps' pages (tenancy saved.ts)
+app.get('/public/brand', (c) => publicBrandSettingsRoute(c as never));
 
 // Which optional public-site features can work (booleans only): www leaves out what can't (lib/public-features.ts)
 app.get('/public/features', (c) => publicFeaturesRoute(c as never));
@@ -600,5 +603,5 @@ const fetchHandler: typeof app.fetch = (request, env, ctx) =>
     runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 
-export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }));
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }), { brandSettings: savedSettingsFromSearchDb });
 export { app };

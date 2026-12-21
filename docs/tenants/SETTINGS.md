@@ -36,6 +36,23 @@ Each of these is right for Al Ummah Now and wrong for any other brand: leave it 
 9. **App identifiers.** `net.alummahnow.*` in admin-web `ReleasesPanel.tsx` and api-videos `app-updates/releases.ts`.
 10. **The brand name in text.** Page titles, search data, the player, the apps page, reports, maintenance messages, calendar names and the AI moderation instructions name Al Ummah Now in both languages.
 
+Where these stand after the brand work (step 3, PRs #2643, #2646 and #2647, and the saved settings below):
+
+1. The sender is the saved one, else `CONTACT_FROM` (local stacks only), else the brand's own registry sender. `ALERT_EMAIL_FROM` stays: the status page is the platform's.
+2. Alert recipients fall back to the brand's own `email.support`.
+3. Each address comes from the brand's domains for the environment, or is left out when the brand has none.
+4. The email frame and every sign-off take the brand's name, logo and site; the guidelines link is the saved one when set.
+5. The seeded invite email is filled with the brand when sent (`rebrandSeedText`). The add-on plan rows of 0022 are read by no code.
+6. Image hosts are the brand's `images` domains.
+7. Hosts treated as ours are the brand's own (`ownHostsOf`, `isBrandSiteHost`).
+8. Identities given to other services use the brand's name and domains.
+9. App identifiers are the brand's `apps`.
+10. Text uses `{brand}` placeholders, filled with the saved name, else the registry's.
+
+### How saved settings reach mail and pages
+
+Each Worker with a SEARCH_DB (admin-api, api-videos, processor, websocket-server) reads its tenant's `tenant_settings` in `withTenancy` (`brandSettings`), waiting for the first read and then once a minute behind the request (`packages/tenancy/src/saved.ts`). `brandOfEnv(env)` is then the registry's brand with the saved values over it, for that tenant only. web and admin-web read the same values from admin-api `GET /public/brand` (names, pictures and legal pages; never the mail settings). A read that fails keeps the last values, or the brand's own registry entry, never another brand's. Mail uses the saved sender and reply-to; pages use the saved name, logo, icon and legal pages. A save is in force at once in the isolate that saved it, and everywhere within a minute.
+
 `CLOUDFLARE_ACCOUNT_ID` also falls back to a value in the code. That is the platform's one account, so it isn't a brand leak.
 
 ## Platform-wide values kept in per-brand stores

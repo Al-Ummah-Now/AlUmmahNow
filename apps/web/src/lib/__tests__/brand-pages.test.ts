@@ -3,7 +3,7 @@
  * are what they were before the brand came from the tenant, and a made-up brand's name nothing of Al Ummah Now.
  */
 import { MADE_UP_TENANT, alUmmahNowIn, registerMadeUpTenant } from '@al-ummah/tenancy/testing';
-import { brandOf } from '@al-ummah/tenancy';
+import { brandOf, brandOfEnv, brandScript, savedLegalLink, setSavedSettingsForTest } from '@al-ummah/tenancy';
 import { ABOUT_FALLBACK } from '@/lib/about/fallback';
 import { APPS_COPY } from '@/lib/apps/copy';
 import { CREDITS_COPY } from '@/lib/credits/copy';
@@ -117,6 +117,28 @@ describe("the videos site's own copy in the page's brand", () => {
       expect(statusPageUrl('web.qa.palmgrove.test', lang)).toBe(`https://status.qa.palmgrove.test${lang === 'ar' ? '/ar' : '/'}`);
     } finally {
       remove();
+    }
+  });
+
+  it("shows the name, icon and legal pages an admin saved for Al Ummah Now, and only then changes its page", () => {
+    const at = '2026-12-20T00:00:00.000Z';
+    try {
+      setSavedSettingsForTest('default', {});
+      expect(brandScript(brandOfEnv(undefined))).toBeNull();
+      setSavedSettingsForTest('default', {
+        'identity.name.en': { value: 'Ummah Renamed', by: 'u1', at },
+        'identity.icon': { value: 'https://videos.alummahnow.net/brand/new-icon.png', by: 'u1', at },
+        'legal.terms': { value: 'https://www.alummahnow.net/{lang}/new-terms/', by: 'u1', at },
+      });
+      const saved = brandOfEnv(undefined);
+      expect(brandScript(saved)).toContain('Ummah Renamed');
+      g.__AUN_BRAND__ = saved;
+      expect(siteMetadata('en')).toMatchObject({ title: 'Ummah Renamed', authors: [{ name: 'Ummah Renamed' }] });
+      expect(siteMetadata('ar')).toMatchObject({ title: 'الأمة الآن' });
+      expect(appIcons('production')).toEqual({ icon: [{ url: 'https://videos.alummahnow.net/brand/new-icon.png', sizes: '16x16 32x32 48x48' }], apple: 'https://videos.alummahnow.net/brand/new-icon.png' });
+      expect(savedLegalLink(saved, 'terms', 'ar')).toBe('https://www.alummahnow.net/ar/new-terms/');
+    } finally {
+      setSavedSettingsForTest();
     }
   });
 });

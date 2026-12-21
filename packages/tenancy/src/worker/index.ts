@@ -4,7 +4,7 @@
  */
 export { bindingKinds, isPlatformBinding, isPlatformKey, PLATFORM_BINDINGS, PLATFORM_KEYS, PLATFORM_PARTS, TENANT_BINDINGS, type BindingKind } from './bindings.ts';
 export { currentTenantId, runWithTenant } from './context.ts';
-export { INTERNAL_HOSTS, withTenancy, type TenancyOptions } from './entry.ts';
+export { INTERNAL_HOSTS, savedSettingsFromAdminApi, savedSettingsFromSearchDb, withTenancy, type TenancyOptions } from './entry.ts';
 export { otherTenantEnv, platformStore, TENANT_HEADER, tenantEnv, tenantIdOf } from './env.ts';
 export { tenantKey, tenantOfKey, tenantPrefix } from './keys.ts';
 export { tenantObjectEnv } from './objects.ts';

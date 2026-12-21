@@ -15,7 +15,7 @@ import { coalescerName } from './admin-coalescer';
 import { constantTimeEqual, isAdminLiveChannel } from '@al-ummah/shared-types';
 import { reportServerError, requestIdOf, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { brandName, brandOfEnv } from '@al-ummah/tenancy';
-import { withTenancy } from '@al-ummah/tenancy/worker';
+import { savedSettingsFromSearchDb, withTenancy } from '@al-ummah/tenancy/worker';
 import { robotsTxtResponse, withNoIndex } from './lib/crawlers';
 
 // Export the Durable Object
@@ -349,5 +349,5 @@ app.get('/', (c) => {
   });
 });
 
-export default withTenancy({ fetch: app.fetch });
+export default withTenancy({ fetch: app.fetch }, { brandSettings: savedSettingsFromSearchDb });
 export { app };

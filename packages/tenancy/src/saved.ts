@@ -1,0 +1,106 @@
+/**
+ * Each tenant's saved brand settings (settings.ts) as this isolate last read them, so `brandOfEnv` is the
+ * brand an admin set, over the registry's entry for that same tenant. Read by the Worker's entry
+ * (withTenancy's `brandSettings`) about once a minute; a read that fails keeps the last values, and
+ * before the first one the registry's entry applies. Never another tenant's.
+ *
+ * The values sit on globalThis: a Next.js server and its worker.ts are bundled apart, each with its own
+ * copy of this package, and both must see the same read.
+ */
+import { getTenant } from './registry.ts';
+import { brandWithSettings, checkTenantSetting, isTenantSettingPath, TENANT_SETTING_PATHS, type SavedTenantSettings, type TenantSettingPath } from './settings.ts';
+import type { Brand, TenantId } from './types.ts';
+
+export const SAVED_SETTINGS_RELOAD_MS = 60_000;
+const RETRY_MS = 10_000;
+
+interface Entry {
+  saved?: SavedTenantSettings;
+  key?: string;
+  due: number;
+  loading?: Promise<void>;
+}
+
+const STORE = Symbol.for('aun.savedBrandSettings');
+const entries = (): Map<TenantId, Entry> => ((globalThis as { [STORE]?: Map<TenantId, Entry> })[STORE] ??= new Map());
+
+/** The tenant's saved settings as last read, or undefined before the first read answered. */
+export const savedSettingsOf = (tenantId: TenantId): SavedTenantSettings | undefined => entries().get(tenantId)?.saved;
+
+/** One brand object per read that changed something, so copy filled for it stays cached (copy.ts). */
+const built = new WeakMap<SavedTenantSettings, Brand>();
+
+/** The tenant's brand with its saved settings, or undefined before the first read. With nothing saved, the registry's own object. */
+export function savedBrandOf(tenantId: TenantId): Brand | undefined {
+  const saved = savedSettingsOf(tenantId);
+  if (!saved) return undefined;
+  let brand = built.get(saved);
+  if (!brand) built.set(saved, (brand = brandWithSettings(getTenant(tenantId).brand, saved)));
+  return brand;
+}
+
+/**
+ * Starts a read of the tenant's saved settings when one is due, and returns it; null when the last read is
+ * recent. The caller waits for it while `savedSettingsOf` is undefined, and otherwise lets it run behind.
+ */
+export function reloadSavedSettings(tenantId: TenantId, load: () => Promise<SavedTenantSettings>, now = Date.now()): Promise<void> | null {
+  const map = entries();
+  let entry = map.get(tenantId);
+  if (!entry) map.set(tenantId, (entry = { due: 0 }));
+  if (entry.loading) return entry.loading;
+  if (entry.due > now) return null;
+  const e = entry;
+  e.loading = (async () => {
+    try {
+      const saved = await load();
+      const key = JSON.stringify(saved);
+      // Unchanged values keep their object, and with it the brand built from them
+      if (key !== e.key) Object.assign(e, { saved, key });
+      e.due = Date.now() + SAVED_SETTINGS_RELOAD_MS;
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'error', app: 'tenancy', msg: '[Tenancy] Brand settings unread; keeping the last ones', tenant: tenantId, error: String(error) }));
+      // Never read: the registry's entry until a read answers, without making each request wait for one
+      if (!e.saved) Object.assign(e, { saved: {}, key: '{}' });
+      e.due = Date.now() + RETRY_MS;
+    } finally {
+      e.loading = undefined;
+    }
+  })();
+  return e.loading;
+}
+
+/** Settings this isolate has just saved: in force here at once, and read again in a minute. */
+export function rememberSavedSettings(tenantId: TenantId, saved: SavedTenantSettings): void {
+  const key = JSON.stringify(saved);
+  const entry = entries().get(tenantId);
+  if (entry?.key === key) return;
+  entries().set(tenantId, { saved, key, due: Date.now() + SAVED_SETTINGS_RELOAD_MS });
+}
+
+/** Tests: forget every read, or set one tenant's settings as if read. */
+export function setSavedSettingsForTest(tenantId?: TenantId, saved?: SavedTenantSettings): void {
+  if (tenantId === undefined) entries().clear();
+  else if (saved === undefined) entries().delete(tenantId);
+  else entries().set(tenantId, { saved, key: JSON.stringify(saved), due: Number.MAX_SAFE_INTEGER });
+}
+
+/** The settings pages show, which admin-api's GET /public/brand gives the Next.js sites. Mail settings stay in the Workers that send it. */
+export const PUBLIC_SETTING_PATHS: readonly TenantSettingPath[] = TENANT_SETTING_PATHS.filter((path) => !path.startsWith('emails.'));
+
+/** GET /public/brand's answer: the saved values of PUBLIC_SETTING_PATHS. */
+export function publicSavedSettings(saved: SavedTenantSettings): Partial<Record<TenantSettingPath, string>> {
+  return Object.fromEntries(PUBLIC_SETTING_PATHS.flatMap((path) => (saved[path] ? [[path, saved[path].value]] : [])));
+}
+
+/** That answer read back, each value checked again: one that fails is left out, so the default applies. */
+export function savedSettingsFromPublic(tenantId: TenantId, answer: unknown): SavedTenantSettings {
+  if (!answer || typeof answer !== 'object') throw new Error('Not a brand settings answer');
+  const tenant = getTenant(tenantId);
+  const out: SavedTenantSettings = {};
+  for (const [path, value] of Object.entries(answer)) {
+    if (!isTenantSettingPath(path) || !PUBLIC_SETTING_PATHS.includes(path)) continue;
+    const checked = checkTenantSetting(tenant, path, value);
+    if (checked.ok) out[path] = { value: checked.value, by: null, at: '' };
+  }
+  return out;
+}

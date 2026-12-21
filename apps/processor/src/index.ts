@@ -5,7 +5,7 @@ import { erasureRetryDelaySeconds } from './contact/erase';
 const ERASURE_TYPES: readonly number[] = [MessageType.UserDataErased, MessageType.ContactDataErase, MessageType.ArchiveTitlesErase];
 import { MessageProcessor } from './messageProcessor';
 import type { createLogger } from '@al-ummah/logger';
-import { withTenancy } from '@al-ummah/tenancy/worker';
+import { savedSettingsFromSearchDb, withTenancy } from '@al-ummah/tenancy/worker';
 import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
@@ -498,7 +498,7 @@ export default withTenancy({
   },
 
   fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx), ownHostsOfEnv),
-});
+}, { brandSettings: savedSettingsFromSearchDb });
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */
 export function jobSourcesOf(batch: { queue?: string; messages: readonly { body: unknown }[] }): JobSourceDb[] {
