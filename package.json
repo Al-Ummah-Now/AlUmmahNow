@@ -137,7 +137,7 @@
   },
   "devDependencies": {
     "tsx": "^4.23.16",
-    "turbo": "^2.11.14",
+    "turbo": "^2.11.17",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0"
   },
