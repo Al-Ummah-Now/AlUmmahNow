@@ -7,8 +7,7 @@ export function webManifest(brand: Brand): string {
     short_name: 'Videos',
     start_url: '/',
     display: 'standalone',
-    background_color: '#09273a',
-    theme_color: '#09273a',
+    ...(brand.icons.themeColor ? { background_color: brand.icons.themeColor, theme_color: brand.icons.themeColor } : {}),
     icons: [
       { src: brand.icons.icon192, sizes: '192x192', type: 'image/png' },
       { src: brand.icons.icon512, sizes: '512x512', type: 'image/png' },

@@ -61,6 +61,8 @@ const AL_UMMAH_NOW: Tenant = {
       appleTouch: '/apple-touch-icon.png',
       icon192: '/icon-192.png',
       icon512: '/icon-512.png',
+      // The night sky of the logo (packages/app-icons THEME_COLOR)
+      themeColor: '#09273a',
     },
     email: {
       from: 'Al Ummah Now <support@alummahnow.net>',

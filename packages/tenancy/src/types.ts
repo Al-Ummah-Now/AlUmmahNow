@@ -53,6 +53,8 @@ export interface BrandIcons {
   appleTouch: string;
   icon192: string;
   icon512: string;
+  /** Browser chrome and web app manifest colour; none: the manifest names no colour. */
+  themeColor?: string;
 }
 
 export interface BrandEmail {
