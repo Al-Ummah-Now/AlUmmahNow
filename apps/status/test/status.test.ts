@@ -601,14 +601,17 @@ describe('header: the shared builders, the way back and the Light / Dark control
 
   it('is the shared icon toggle: Moon and Sun, named for the mode it switches to, hidden until mode.js runs', () => {
     const en = page('en', 'production');
-    const btn = en.match(/<button[^>]*id="mode-toggle"[^>]*>([^]*?)<\/button>/);
-    assert.ok(btn, 'toggle rendered');
+    // Found by plain search, not a regex over the page
+    const at = en.indexOf('id="mode-toggle"');
+    assert.ok(at > 0, 'toggle rendered');
+    const end = en.indexOf('</button>', at);
+    const btn = [en.slice(en.lastIndexOf('<button', at), end + '</button>'.length), en.slice(en.indexOf('>', at) + 1, end)];
     assert.match(btn[0], /^<button type="button" class="aun-icon-btn aun-mode" id="mode-toggle" data-testid="theme-toggle" data-label-dark="Switch to dark mode" data-label-light="Switch to light mode" hidden aria-label="Switch to dark mode" title="Switch to dark mode">/);
     assert.equal(btn[0], modeToggle('en'));
     assert.ok(modeButtonHtml({ lang: 'en', dark: false }).includes(MOON_ICON_BODY));
     assert.doesNotMatch(btn[0], /aria-pressed|Dark mode</);
     assert.ok(btn[1].includes(MOON_ICON_BODY) && btn[1].includes(SUN_ICON_BODY), 'both Lucide icons, CSS shows one');
-    assert.equal(btn[1].replace(/<svg[^>]*>[^]*?<\/svg>/g, ''), '', 'icons only, the name is the label');
+    assert.ok(btn[1].split('</svg>').every((part) => part === '' || part.startsWith('<svg')), 'icons only, the name is the label');
     const ar = page('ar', 'production');
     assert.match(ar, /data-label-dark="التبديل إلى الوضع الداكن" data-label-light="التبديل إلى الوضع الفاتح" hidden aria-label="التبديل إلى الوضع الداكن"/);
   });
