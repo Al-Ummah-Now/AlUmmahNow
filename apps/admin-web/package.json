@@ -24,7 +24,7 @@
     "@al-ummah/shared-types": "workspace:*",
     "@al-ummah/tenancy": "workspace:*",
     "@al-ummah/theme-packages": "workspace:*",
-    "@opennextjs/cloudflare": "1.21.0",
+    "@opennextjs/cloudflare": "1.21.2",
     "@tanstack/react-query": "^5.108.7",
     "jose": "5.9.6",
     "next": "^16.4.6",
