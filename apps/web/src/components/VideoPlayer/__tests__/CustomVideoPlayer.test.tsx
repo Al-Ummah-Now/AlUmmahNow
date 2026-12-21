@@ -755,4 +755,38 @@ describe('CustomVideoPlayer (Phase 1.4/1.5)', () => {
       }
     });
   });
+
+  describe('The frame before the video size is known', () => {
+    it('keeps a vertical video portrait while the browser reports 0x0, and follows the real size after', async () => {
+      const listeners = new Map<string, Array<() => void>>();
+      const el = document.createElement('div');
+      const size = { width: 0, height: 0 };
+      mockCreateVideoPlayer.mockReturnValue({
+        ...mockPlayer,
+        el: () => el,
+        readyState: jest.fn(() => 1),
+        videoWidth: () => size.width,
+        videoHeight: () => size.height,
+        on: jest.fn((event: string, cb: () => void) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), cb]);
+        }),
+      });
+      const { container } = render(<CustomVideoPlayer {...defaultProps} initialPortrait />);
+      await waitFor(() => expect(listeners.has('loadedmetadata')).toBe(true));
+      const portrait = () => container.querySelector('.custom-video-player')?.hasAttribute('data-portrait');
+      const fire = (event: string) => act(() => { for (const cb of listeners.get(event) ?? []) cb(); });
+
+      expect(portrait()).toBe(true);
+      fire('loadedmetadata');
+      expect(portrait()).toBe(true);
+      size.width = 1080;
+      size.height = 1920;
+      fire('resize');
+      expect(portrait()).toBe(true);
+      size.width = 1920;
+      size.height = 1080;
+      fire('resize');
+      expect(portrait()).toBe(false);
+    });
+  });
 });
