@@ -14,8 +14,9 @@ import { CellRich } from '@/components/list/Cell';
 import type { ItemView, PersonView } from './audit-model';
 
 const nameLink = 'inline-block min-h-6 text-link hover:underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus rounded';
-/** A link in a sentence's words: it breaks like them (WCAG 2.5.8 exempts a link inline in text) */
-const sentenceLink = nameLink.replace('inline-block min-h-6', 'inline');
+/** A link in a sentence's words: it breaks like them (WCAG 2.5.8 exempts a link inline in text), and is underlined,
+ *  so it is told from the words around it by more than its colour (WCAG 1.4.1, axe link-in-text-block) */
+const sentenceLink = nameLink.replace('inline-block min-h-6', 'inline').replace('hover:underline', 'underline decoration-1');
 
 export function PersonName({ person, showEmail = true, showId = false, copy = false, testId }: { person: PersonView; showEmail?: boolean; showId?: boolean; copy?: boolean; testId?: string }) {
   // An unknown user's id already has its own Copy (CopyId)

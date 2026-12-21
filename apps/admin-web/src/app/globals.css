@@ -786,6 +786,12 @@ td > .aun-cell,
   margin-inline-start: 0.25rem;
   background: var(--surface);
 }
+/* Out of the flow, the hidden button would still widen its cell's table when the name ends near the cell's
+   edge: the cell clips it sideways (not a scroll box, so nothing else changes) */
+#main-content td:has(.aun-cell-inline),
+#main-content [role='cell']:has(.aun-cell-inline) {
+  overflow-x: clip;
+}
 @media (hover: none) {
   .aun-cell-inline > .aun-copy {
     position: relative;
