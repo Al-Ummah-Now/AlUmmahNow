@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ALLOWLIST, lowered, problems, scanRepo, scanText, type Allowlist } from '../check-brand-names.ts';
+import { ALLOWLIST, lowered, problems, scanRepo, scanText, type Allowlist } from '../../check-brand-names.ts';
 
-const root = resolve(import.meta.dirname, '..', '..', '..');
+const root = resolve(import.meta.dirname, '..', '..', '..', '..');
 
 test('finds the name and the domains where a visitor or a request would meet them', () => {
   const bad = [
