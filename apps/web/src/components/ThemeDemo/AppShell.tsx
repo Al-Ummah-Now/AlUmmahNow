@@ -23,7 +23,7 @@ import { getEnvironment } from '@/lib/runtime-config';
 import { IdentityTour } from '@/components/help/IdentityTour';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useIslamic } from '@/lib/islamic/useIslamic';
-import { islamicTranslations } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { isStudioVideoEditPath } from '@/lib/studio/links';
 import { CREDITS_COPY } from '@/lib/credits/copy';
 import { APPS_COPY } from '@/lib/apps/copy';

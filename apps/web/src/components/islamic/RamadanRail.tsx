@@ -8,7 +8,8 @@
  */
 import { useEffect, useState } from 'react';
 import { MoonStar } from 'lucide-react';
-import { fillTemplate, islamicTranslations, type FivePrayer, type VideoObject } from '@al-ummah/shared-types';
+import { fillTemplate, type FivePrayer, type VideoObject } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { HomeRailRow } from '@/components/home/HomeRails';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';

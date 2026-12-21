@@ -9,7 +9,8 @@
  */
 import { useEffect, useState } from 'react';
 import { MoonStar, X } from 'lucide-react';
-import { FIVE_PRAYERS, formatPrayerReminder, islamicTranslations, type FivePrayer } from '@al-ummah/shared-types';
+import { FIVE_PRAYERS, formatPrayerReminder, type FivePrayer } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { useLanguage } from '@/hooks/useLanguage';
 import { cityName } from '@/lib/islamic/cities';

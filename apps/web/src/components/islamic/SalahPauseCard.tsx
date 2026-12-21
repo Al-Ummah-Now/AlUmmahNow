@@ -8,7 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, MoonStar, Play } from 'lucide-react';
 import type { Player } from 'video.js';
-import { fillTemplate, islamicTranslations, metaSeparator, type FivePrayer } from '@al-ummah/shared-types';
+import { fillTemplate, metaSeparator, type FivePrayer } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { cityName } from '@/lib/islamic/cities';
 import { dayKey } from '@/lib/islamic/prayer-api';
 import { useIslamic, useNow, usePrayerToday } from '@/lib/islamic/useIslamic';

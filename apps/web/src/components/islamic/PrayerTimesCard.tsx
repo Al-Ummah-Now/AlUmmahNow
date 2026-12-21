@@ -15,8 +15,8 @@ import {
   formatDate,
   formatHijriDate,
   formatQiblaBearing,
-  islamicTranslations,
 } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import Link from '@/components/common/AppLink';
 import { MetaSep } from '@/components/ui/MetaSep';
 import { useLanguage } from '@/hooks/useLanguage';

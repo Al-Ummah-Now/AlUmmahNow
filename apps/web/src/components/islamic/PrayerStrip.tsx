@@ -7,7 +7,8 @@
  * while the month is loading or unavailable.
  */
 import { ChevronRight, MoonStar } from 'lucide-react';
-import { fillTemplate, islamicTranslations } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { cityName } from '@/lib/islamic/cities';

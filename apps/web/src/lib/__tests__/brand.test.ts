@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { API_ERROR_CATALOGUE, HELP_AR, HELP_EN } from '@al-ummah/shared-types';
 import { MADE_UP_TENANT, alUmmahNowIn, registerMadeUpTenant } from '@al-ummah/tenancy/testing';
 import { getTranslations } from '@/lib/i18n';
-import { apiErrorMessage, errorPageTitle, errorScreenStrings, pageCopy, publicProfileTranslations, viewerBlocksTranslations } from '@/lib/brand';
+import { apiErrorMessage, errorPageTitle, errorScreenStrings, islamicTranslations, pageCopy, publicProfileTranslations, viewerBlocksTranslations } from '@/lib/brand';
 
 const LANGS = ['en', 'ar'] as const;
 const g = globalThis as { __AUN_BRAND__?: unknown };
@@ -24,6 +24,7 @@ const pageTexts = (lang: 'en' | 'ar'): string[] => [
   ...texts(getTranslations(lang)),
   ...texts(errorScreenStrings(lang)),
   errorPageTitle(lang, 'Title'),
+  ...texts(islamicTranslations(lang)),
   ...texts(publicProfileTranslations(lang)),
   ...texts(viewerBlocksTranslations(lang)),
   ...texts(pageCopy(lang === 'ar' ? HELP_AR : HELP_EN, lang)),
@@ -54,7 +55,7 @@ describe('the page brand', () => {
   });
 
   it('is read through lib/brand.ts, never straight from shared-types', () => {
-    const filled = /\b(?:apiErrorMessage|errorPageTitle|errorScreenStrings|publicProfileTranslations|viewerBlocksTranslations)\b/;
+    const filled = /\b(?:apiErrorMessage|errorPageTitle|errorScreenStrings|islamicTranslations|publicProfileTranslations|viewerBlocksTranslations)\b/;
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {

@@ -9,7 +9,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { islamicTranslations } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import type { Profile } from '@/interfaces';
 import Link from '@/components/common/AppLink';
 import { fetchProfile } from '@/lib/api/profiles-client';
