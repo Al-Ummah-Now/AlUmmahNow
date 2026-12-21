@@ -7,7 +7,8 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { LocateFixed, Search } from 'lucide-react';
-import { fillTemplate, islamicTranslations } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 import { cityPlace, cityName, loadCatalogue, type CityCatalogue, type PrayerCity } from '@/lib/islamic/cities';

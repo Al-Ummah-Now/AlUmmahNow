@@ -1,4 +1,5 @@
-import { fillTemplate, formatDurationWords, formatTime, islamicTranslations } from '@al-ummah/shared-types';
+import { fillTemplate, formatDurationWords, formatTime } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 
 /** A prayer time in the city's zone: "2:47 PM", «٢:٤٧ م» */
 export function prayerTime(lang: string, iso: string | number, timeZone: string): string {

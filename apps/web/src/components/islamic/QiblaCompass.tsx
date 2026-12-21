@@ -10,7 +10,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { CircleCheck, CompassIcon, CornerUpLeft, CornerUpRight, MapPin, X } from 'lucide-react';
-import { fillTemplate, formatDegrees, formatQiblaBearing, islamicTranslations } from '@al-ummah/shared-types';
+import { fillTemplate, formatDegrees, formatQiblaBearing } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { useLanguage } from '@/hooks/useLanguage';
 import { turnBetween, useCompass } from '@/lib/islamic/compass';
 

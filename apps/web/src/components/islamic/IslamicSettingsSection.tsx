@@ -14,12 +14,12 @@ import {
   PRAYER_METHOD_CHOICES,
   fillTemplate,
   formatHijriShift,
-  islamicTranslations,
   type AsrMethod,
   type HijriShift,
   type PrayerMethod,
   type PrayerMethodId,
 } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { Switch } from '@/components/common/Switch';
 import { useLanguage } from '@/hooks/useLanguage';
 import { updateIslamicPrefs } from '@/lib/islamic/prefs';

@@ -6,9 +6,12 @@ import {
   apiErrorMessage as sharedApiErrorMessage,
   errorPageTitle as sharedErrorPageTitle,
   errorScreenStrings as sharedErrorScreenStrings,
+  islamicTranslations as sharedIslamicTranslations,
   publicProfileTranslations as sharedPublicProfileTranslations,
   viewerBlocksTranslations as sharedViewerBlocksTranslations,
   type ErrorScreenStrings,
+  type FormatLocale,
+  type IslamicTranslations,
   type PublicProfileTranslations,
   type ViewerBlocksTranslations,
 } from '@al-ummah/shared-types';
@@ -21,6 +24,8 @@ const lang = (locale: string | null | undefined): string => (locale === 'ar' ? '
 export const errorScreenStrings = (locale: string | undefined): ErrorScreenStrings => pageCopy(sharedErrorScreenStrings(locale), lang(locale));
 
 export const errorPageTitle = (locale: string | undefined, title: string): string => pageText(sharedErrorPageTitle(locale, title), lang(locale));
+
+export const islamicTranslations = (locale: FormatLocale): IslamicTranslations => pageCopy(sharedIslamicTranslations(locale), lang(locale));
 
 export const publicProfileTranslations = (locale: string): PublicProfileTranslations => pageCopy(sharedPublicProfileTranslations(locale), lang(locale));
 

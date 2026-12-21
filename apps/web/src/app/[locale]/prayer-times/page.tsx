@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { islamicTranslations } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { PrayerTimesPage } from '@/components/islamic/PrayerTimesCard';
 
 /**

@@ -34,7 +34,7 @@ import {
   MoonStar,
 } from 'lucide-react';
 import { publicProfileTranslations } from '@/lib/brand';
-import { islamicTranslations } from '@al-ummah/shared-types';
+import { islamicTranslations } from '@/lib/brand';
 import { useIslamic } from '@/lib/islamic/useIslamic';
 
 export default function SettingsPage() {
