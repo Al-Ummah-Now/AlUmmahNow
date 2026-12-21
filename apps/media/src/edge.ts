@@ -17,6 +17,7 @@ import {
 	parsePrivatePath,
 	verifyMediaFileToken,
 	verifyMediaToken,
+	tenantCacheKey,
 } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
 
@@ -98,7 +99,7 @@ export async function handlePrivate(request: Request, env: Env, ctx: ExecutionCo
 	if (!allowed) return text(403, 'Link expired');
 
 	const objectKey = `priv/${parsed.videoId}/${parsed.rev}/${parsed.rest}`;
-	const cacheKey = new Request(`https://${url.host}/__media/${objectKey}`, { method: 'GET', headers: request.headers.get('range') ? { range: request.headers.get('range')! } : {} });
+	const cacheKey = new Request(tenantCacheKey(`https://${url.host}/__media/${objectKey}`), { method: 'GET', headers: request.headers.get('range') ? { range: request.headers.get('range')! } : {} });
 	const hit = await cacheStore.match(cacheKey);
 	if (hit) return withHeaders(hit, 'HIT', request.method);
 

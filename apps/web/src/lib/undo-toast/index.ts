@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The app-wide Undo toast (owner rule: undo over confirm). A reversible action (a soft delete,
  * restorable for 30 days) happens at once and offers Undo here instead of asking first. One toast

@@ -11,27 +11,28 @@ import { createTranslator, TRANSLATOR_DEFAULTS, type TranslatorDefaults } from '
 import { getI18n, type ServerI18n } from '@/i18n/server';
 import { logger } from '@/lib/logger';
 import { toTranslatorDefaults, type WindowsInForce } from '@/lib/retention-defaults';
+import { perTenant } from '@al-ummah/shared-types/per-tenant';
 
 export { toTranslatorDefaults };
 
 const TTL_MS = 30_000;
-let cached: { at: number; value: TranslatorDefaults } | null = null;
+const cached = perTenant<{ at: number; value: TranslatorDefaults } | null>(() => null);
 
 /** After a save in this isolate: the next page shows the new values at once. */
 export function rememberRetention(view: WindowsInForce, now = Date.now()): void {
-  cached = { at: now, value: toTranslatorDefaults(view) };
+  cached.value = { at: now, value: toTranslatorDefaults(view) };
 }
 
 export const retentionParams = cache(async (): Promise<TranslatorDefaults> => {
   const now = Date.now();
-  if (cached && now - cached.at < TTL_MS) return cached.value;
+  if (cached.value && now - cached.value.at < TTL_MS) return cached.value.value;
   if (!(await getAdminSession())) return { ...TRANSLATOR_DEFAULTS };
   try {
     rememberRetention(await fetchAdmin<RetentionView>('/api/retention'), now);
-    return cached!.value;
+    return cached.value!.value;
   } catch (error) {
     logger.warn('[Retention] Using the default windows', { error: error instanceof Error ? error.message : String(error) });
-    return cached?.value ?? { ...TRANSLATOR_DEFAULTS };
+    return cached.value?.value ?? { ...TRANSLATOR_DEFAULTS };
   }
 });
 

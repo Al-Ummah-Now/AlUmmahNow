@@ -12,6 +12,7 @@
 import type { D1Database } from './types';
 import { normalizeRoles } from './roles';
 import { likePattern } from './contact-store';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export const STAFF_ROLES = ['super_admin', 'admin', 'moderator'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -36,7 +37,7 @@ export function staffRoleOf(roles: readonly string[] | undefined): StaffRole | n
 }
 
 /** Last write per user in this isolate: skips even the conditional upsert on most requests. */
-const recent = new Map<string, { at: number; key: string }>();
+const recent = tenantMap<string, { at: number; key: string }>();
 const RECENT_MAX = 5_000;
 
 /** Forget the in-memory throttle (tests). */

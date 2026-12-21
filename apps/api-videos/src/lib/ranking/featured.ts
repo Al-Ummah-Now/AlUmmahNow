@@ -48,6 +48,8 @@ import {
 	type FeaturedSource,
 	type FeaturedSurface,
 	type VideoObject,
+	perTenant,
+	tenantMap,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { subscribedChannelIds, subscriptionsAsChannel, type ChannelWithLegacySubscriptions } from '../subscription-store';
@@ -122,16 +124,16 @@ export interface FeaturedResult {
 
 const DEFAULT_CONFIG = (): FeaturedConfig => ({ modes: { home: 'automatic', explore: 'automatic' }, pins: [], never: new Set() });
 
-let cached: { at: number; config: FeaturedConfig } | null = null;
+const cached = perTenant<{ at: number; config: FeaturedConfig } | null>(() => null);
 
 export function resetFeaturedCacheForTests(): void {
-	cached = null;
+	cached.value = null;
 	autoCache.clear();
 }
 
 /** The surfaces' modes, live pins and the never list; fails soft (Automatic, no pins) before migration 0145. */
 export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Date.now(), fresh = false): Promise<FeaturedConfig> {
-	if (!fresh && cached && now - cached.at < FEATURED_CACHE_MS) return cached.config;
+	if (!fresh && cached.value && now - cached.value.at < FEATURED_CACHE_MS) return cached.value.config;
 	const db = env.SEARCH_DB as Db | undefined;
 	if (!db) return DEFAULT_CONFIG();
 	try {
@@ -151,7 +153,7 @@ export async function loadFeaturedConfig(env: { SEARCH_DB?: unknown }, now = Dat
 		}
 		config.pins = (pins.results ?? []).map((p) => ({ ...p, priority: Number(p.priority), starts_at: p.starts_at === null ? null : Number(p.starts_at), ends_at: p.ends_at === null ? null : Number(p.ends_at), created_at: Number(p.created_at), updated_at: p.updated_at === undefined || p.updated_at === null ? Number(p.created_at) : Number(p.updated_at) }));
 		config.never = new Set((never.results ?? []).map((r) => r.video_id));
-		if (!fresh) cached = { at: now, config };
+		if (!fresh) cached.value = { at: now, config };
 		return config;
 	} catch (error) {
 		logger.warn('[Featured] Config unavailable; Automatic with no pins', { error: error instanceof Error ? error.message : String(error) });
@@ -285,7 +287,7 @@ export async function watchStateOf(env: FeaturedEnv, userId: string, videoId: st
 	}
 }
 
-const autoCache = new Map<string, { at: number; entries: RailEntry[] }>();
+const autoCache = tenantMap<string, { at: number; entries: RailEntry[] }>();
 
 /** The ranked candidates for a language ('top' rail, the viewer's language first), cached 60 s. */
 async function rankedCandidates(env: FeaturedEnv, language: 'en' | 'ar', now: number, fresh: boolean): Promise<{ entries: RailEntry[]; fromCache: boolean }> {

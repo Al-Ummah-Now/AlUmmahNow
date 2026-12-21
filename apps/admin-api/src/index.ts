@@ -11,7 +11,7 @@ import { runWithSteps, timedBindings } from '@al-ummah/shared-types/request-step
 import { adminRequestOrigin } from './lib/request-origin';
 import { Hono } from "hono";
 import { cors } from 'hono/cors';
-import { authMiddleware, adminMiddleware } from "./middleware/auth";
+import { authMiddleware, adminMiddleware, platformAdminRequest } from "./middleware/auth";
 import { passkeyMiddleware } from "./middleware/passkeys";
 import { pageLimitMiddleware } from "./middleware/page-limit";
 import { registerStepUpRoutes } from "./middleware/step-up-routes";
@@ -606,5 +606,6 @@ const fetchHandler: typeof app.fetch = (request, env, ctx) =>
     runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 
-export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }), { brandSettings: savedSettingsFromSearchDb });
+// A paused brand's admin API stays open to platform admins (wiki AUN-TENANTS 4)
+export default withTenancy(withLogging({ fetch: fetchHandler, scheduled, queue }), { pausedAccess: platformAdminRequest, brandSettings: savedSettingsFromSearchDb });
 export { app };

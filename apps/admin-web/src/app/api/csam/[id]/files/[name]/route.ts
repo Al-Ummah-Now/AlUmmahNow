@@ -10,7 +10,7 @@ import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { csamDownloadRedirect, csamEvidenceHeaders, isCsamEvidenceName } from '@/app/(protected)/moderation/csam/model';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 const CASE_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; name: string }> }): Promise<Response> {
@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!session) return Response.redirect(new URL(`/login?return=${encodeURIComponent(casePage)}`, request.url), 303);
   let upstream: Response;
   try {
-    upstream = await fetch(`${ADMIN_API_URL}/api/csam/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`, {
+    upstream = await fetch(`${adminApiUrl()}/api/csam/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
       cache: 'no-store',
       signal: request.signal,

@@ -4,7 +4,7 @@
  * alummahnow.org), bound as SITES_SAAS_TOKEN. Certificates are DV with TXT validation, so the
  * owner can add every record at once; the CNAME to sites.alummahnow.org carries the traffic.
  */
-import { siteSaasTarget, type SiteDnsRecord, type SiteDomainStatus } from '@al-ummah/shared-types';
+import { siteSaasTarget, type SiteDnsRecord, type SiteDomainStatus, perTenant } from '@al-ummah/shared-types';
 import { type Brand } from '@al-ummah/tenancy';
 
 export const SITES_ZONE_ID = 'bf6f04be29651e2d846448a392dc3bd7';
@@ -118,12 +118,12 @@ export function errorOf(h: CfCustomHostname): string | null {
   return reason ? String(reason).slice(0, 300) : null;
 }
 
-let readiness: { at: number; ok: boolean } | null = null;
+const readiness = perTenant<{ at: number; ok: boolean } | null>(() => null);
 const READINESS_TTL_MS = 10 * 60_000;
 
 /** Drops the cached readiness (tests, and after a call shows SaaS is off). */
 export function forgetSaasReadiness(): void {
-  readiness = null;
+  readiness.value = null;
 }
 
 /**
@@ -132,7 +132,7 @@ export function forgetSaasReadiness(): void {
  * (api-videos GET /api/me/features → siteDomains); the admin keeps the readiness message.
  */
 export async function saasReady(env: SaasEnv, fetchImpl: Fetch = fetch, now = Date.now()): Promise<boolean> {
-  if (readiness && now - readiness.at < READINESS_TTL_MS) return readiness.ok;
+  if (readiness.value && now - readiness.value.at < READINESS_TTL_MS) return readiness.value.ok;
   let ok = false;
   try {
     await call<unknown>(env, 'GET', '?per_page=1', undefined, fetchImpl);
@@ -141,10 +141,10 @@ export async function saasReady(env: SaasEnv, fetchImpl: Fetch = fetch, now = Da
     ok = false;
     if (error instanceof SaasError && error.code !== 'not_configured' && error.code !== 'saas_unavailable') {
       // Unreachable or refused for another reason: look again soon rather than in 10 minutes
-      readiness = { at: now - READINESS_TTL_MS + 60_000, ok: false };
+      readiness.value = { at: now - READINESS_TTL_MS + 60_000, ok: false };
       return false;
     }
   }
-  readiness = { at: now, ok };
+  readiness.value = { at: now, ok };
   return ok;
 }

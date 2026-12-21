@@ -13,6 +13,7 @@
  */
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
 import { bodyText, pushEndpoint, readSecret, retryableStatus, type FetchLike, type SecretBinding } from './common';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface WnsEnv {
   WNS_PACKAGE_SID?: SecretBinding;
@@ -22,7 +23,7 @@ export interface WnsEnv {
 export const WNS_TOKEN_URL = 'https://login.live.com/accesstoken.srf';
 export const WNS_REVIEW_GROUP = 'review';
 
-const tokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+const tokenCache = tenantMap<string, { accessToken: string; expiresAt: number }>();
 
 export function resetWnsTokenCache(): void {
   tokenCache.clear();

@@ -206,7 +206,7 @@ describe('GET /api/tenants', () => {
     assert.equal(all.platformAdmin, true);
     assert.deepEqual(all.tenants.map((b: any) => [b.id, b.current, b.adminUrl, b.settingsRead]), [
       ['default', true, 'https://admin.alummahnow.net', true],
-      ['testbrand', false, null, true],
+      ['testbrand', false, 'https://admin.testbrand.test', true],
     ]);
     const own = (await setup(['super_admin'], extra).list()).body.result;
     assert.equal(own.platformAdmin, false);

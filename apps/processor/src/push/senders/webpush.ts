@@ -21,6 +21,7 @@ import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
 import { base64url, bodyText, nowSeconds, pushEndpoint, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
 import { wnsTag } from './wns';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface WebPushEnv {
   VAPID_PUBLIC_KEY?: SecretBinding;
@@ -127,7 +128,7 @@ interface VapidKeys {
   publicKey: string;
 }
 
-const jwtCache = new Map<string, { jwt: string; expiresAt: number }>();
+const jwtCache = tenantMap<string, { jwt: string; expiresAt: number }>();
 
 export function resetVapidJwtCache(): void {
   jwtCache.clear();

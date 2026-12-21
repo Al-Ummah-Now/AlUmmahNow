@@ -13,6 +13,7 @@ import {
 	normaliseDownloadRateLimit,
 	validateDownloadRateLimit,
 	type DownloadRateLimitSettings,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import type { RateLimitConfig } from '../../middleware/rate-limit';
@@ -22,17 +23,17 @@ interface SettingsBucket {
 	put(key: string, value: string, options?: unknown): Promise<unknown>;
 }
 
-let cache: { at: number; value: DownloadRateLimitSettings } | null = null;
+const cache = perTenant<{ at: number; value: DownloadRateLimitSettings } | null>(() => null);
 
 export function clearDownloadRateLimitCache(): void {
-	cache = null;
+	cache.value = null;
 }
 
 export async function readDownloadRateLimit(
 	env: { global_settings?: unknown },
 	fresh = false,
 ): Promise<DownloadRateLimitSettings> {
-	if (!fresh && cache && Date.now() - cache.at < DOWNLOAD_RATE_LIMIT_CACHE_MS) return cache.value;
+	if (!fresh && cache.value && Date.now() - cache.value.at < DOWNLOAD_RATE_LIMIT_CACHE_MS) return cache.value.value;
 	let value: DownloadRateLimitSettings = { ...DEFAULT_DOWNLOAD_RATE_LIMIT };
 	try {
 		const obj = await (env.global_settings as SettingsBucket | undefined)?.get(DOWNLOAD_RATE_LIMIT_KEY);
@@ -42,7 +43,7 @@ export async function readDownloadRateLimit(
 			error: error instanceof Error ? error.message : String(error),
 		});
 	}
-	cache = { at: Date.now(), value };
+	cache.value = { at: Date.now(), value };
 	return value;
 }
 
@@ -70,7 +71,7 @@ export async function writeDownloadRateLimit(
 	await bucket.put(DOWNLOAD_RATE_LIMIT_KEY, JSON.stringify(value), {
 		httpMetadata: { contentType: 'application/json' },
 	});
-	cache = { at: Date.now(), value };
+	cache.value = { at: Date.now(), value };
 	return value;
 }
 

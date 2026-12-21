@@ -10,9 +10,10 @@ import { cache } from 'react';
 import { siteAlternates, siteUrl, type PublicSiteLink } from '@al-ummah/shared-types';
 import { buildApiUrl } from '@/lib/api/api-client';
 import { logger } from '@/lib/logger-server';
+import { tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 const MEMO_MS = 60_000;
-const memo = new Map<string, { at: number; link: PublicSiteLink | null }>();
+const memo = tenantMap<string, { at: number; link: PublicSiteLink | null }>();
 
 /** Tests: forget the per-isolate memo. */
 export function resetSiteLinkMemo(): void {

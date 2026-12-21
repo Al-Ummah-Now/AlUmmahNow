@@ -7,7 +7,9 @@
  * - a Durable Object that takes an `env` doesn't get its tenant's through `tenantObjectEnv`;
  * - any other file reaches for the plain `env`: `env` from `cloudflare:workers`, or the functions
  *   that make a tenant's env;
- * - a file not listed here asks for the platform's store (`platformStore`).
+ * - a file not listed here asks for the platform's store (`platformStore`);
+ * - a module remembers something for every tenant at once, keeps HTTP cache entries under a key without
+ *   the tenant, or reads a tenant's setting from process.env while it loads (tenant-state.ts).
  *
  * Usage: node --experimental-strip-types scripts/ci/check-tenancy.ts
  */
@@ -17,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { bindingKinds, isPlatformBinding, PLATFORM_BINDINGS, TENANT_BINDINGS, type BindingKind } from '../../packages/tenancy/src/worker/bindings.ts';
 import { SECRETS_MANIFEST } from '../release/secrets-manifest.ts';
 import { parseJsonc } from '../release/jsonc.ts';
+import { cacheKeysApart, loadTimeEnv, moduleState } from './tenant-state.ts';
 
 /** Files besides the entry files that make a tenant's env, with the reason. */
 export const ENV_MAKERS: Record<string, string> = {
@@ -115,6 +118,22 @@ export function sourceProblems(file: string, text: string): string[] {
   return problems;
 }
 
+/** Packages and apps whose code a Worker runs. The others run on a developer's computer or in CI. */
+const WORKER_CODE = /^(?:apps\/(?!log-service\/)|packages\/(?:api-client|logger|shared-types|theme-packages)\/)/;
+
+/** What one file would mix up between the tenants an isolate serves. */
+export function isolateProblems(file: string, text: string): string[] {
+  if (!WORKER_CODE.test(file)) return [];
+  const problems = moduleState(file, text)
+    .filter((state) => !state.safe)
+    .map(({ name, line }) => `${file}:${line}: ${name} is shared by every tenant; make it with perTenant or tenantMap, or say why that is right (// tenant-safe: …)`);
+  if (!cacheKeysApart(text)) problems.push(`${file}: HTTP cache keys need tenantCacheKey, or the reason they don't (// tenant-safe cache: …)`);
+  for (const name of loadTimeEnv(file, text)) {
+    if (bindingKinds(name).length) problems.push(`${file}: process.env.${name} is read while the module loads, so every tenant gets Al Ummah Now's; read it in a function`);
+  }
+  return problems;
+}
+
 export function entryProblem(file: string, text: string): string | null {
   return /^export default withTenancy\(/m.test(text) ? null : `${file}: the Worker's handlers must be exported through withTenancy (@al-ummah/tenancy/worker)`;
 }
@@ -127,7 +146,9 @@ export function objectProblem(file: string, className: string, text: string): st
   const next = rest.slice(1).search(/^export (?:abstract )?class /m);
   const body = next < 0 ? rest : rest.slice(0, next + 1);
   const usesEnv = /\bthis\.env\b|constructor\([^)]*\benv\b/.test(body);
-  return usesEnv && !body.includes('tenantObjectEnv(') ? `${file}: ${className} uses its env without tenantObjectEnv(ctx, env)` : null;
+  if (!usesEnv) return null;
+  if (!body.includes('tenantObjectEnv(')) return `${file}: ${className} uses its env without tenantObjectEnv(ctx, env)`;
+  return text.includes(`objectRunsForTenant(${className});`) ? null : `${file}: ${className} needs objectRunsForTenant(${className}) after it, or its caches and log lines don't know the tenant`;
 }
 
 const SKIP_DIR = new Set(['node_modules', 'dist', '.wrangler', '.open-next', '.next', '__tests__', 'test', 'tests', 'e2e', '__mocks__']);
@@ -192,6 +213,7 @@ export function checkRepo(root: string): string[] {
         const text = readFileSync(path, 'utf8');
         for (const [word] of text.matchAll(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g)) read.add(word);
         if (!entries.has(file)) sourceProblems(file, text).forEach((p) => problems.add(p));
+        isolateProblems(file, text).forEach((p) => problems.add(p));
       }
     }
   }
@@ -207,5 +229,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(`Tenancy check failed:\n${problems.map((p) => `- ${p}`).join('\n')}`);
     process.exit(1);
   }
-  console.log('Tenancy: every binding is classified, and only entry files touch the plain env.');
+  console.log('Tenancy: every binding is classified, only entry files touch the plain env, and nothing is kept for all tenants at once.');
 }

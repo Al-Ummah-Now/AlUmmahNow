@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { DEFAULT_SITE_THEME, isBuiltInSiteTheme, resolveSiteTheme, type PublicSiteTheme } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger';
 import { safeSameOriginPath } from '@/lib/security/safe-input';
+import { perTenant, tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 /** How long a change may take to reach visitors. */
 const TTL_SECONDS = 30;
@@ -53,19 +54,19 @@ interface KeptTheme {
   at: number;
 }
 
-let lastGood: KeptTheme | null = null;
+const lastGood = perTenant<KeptTheme | null>(() => null);
 /** When the last background read started (REFRESH_WINDOW_MS). */
-let refreshStartedAt = 0;
+const refreshStartedAt = perTenant(() => 0);
 /** Reads in a row that did not answer in time. One slow answer (a cold admin-api) is expected and invisible. */
-let slowReads = 0;
+const slowReads = perTenant(() => 0);
 const SLOW_READS_BEFORE_WARNING = 3;
-const packages = new Map<string, string>();
+const packages = tenantMap<string, string>();
 
 /** Forgets the isolate's last theme and package CSS (tests). */
 export function resetSiteThemeCache(): void {
-  lastGood = null;
-  refreshStartedAt = 0;
-  slowReads = 0;
+  lastGood.value = null;
+  refreshStartedAt.value = 0;
+  slowReads.value = 0;
   packages.clear();
 }
 
@@ -93,6 +94,7 @@ async function edge(): Promise<{ cache: EdgeCache; after: AfterResponse } | null
 }
 
 /** No request can have this URL (.invalid is reserved, RFC 2606): only this code reads or writes it. */
+// tenant-safe cache: the admin address is the brand's own
 const keptKey = (adminApi: string) => `https://site-theme.cache.invalid/v1?of=${encodeURIComponent(adminApi)}`;
 
 const isHexDigit = (ch: string) =>
@@ -305,17 +307,17 @@ async function keep(cache: EdgeCache, adminApi: string, kept: KeptTheme): Promis
 }
 
 function rendered(theme: ActiveSiteTheme): ActiveSiteTheme {
-  slowReads = 0;
-  lastGood = { theme, at: Date.now() };
+  slowReads.value = 0;
+  lastGood.value = { theme, at: Date.now() };
   return theme;
 }
 
 /** A read that did not answer (slow, down, or not OK): the last theme while recent, else the default. */
 function unanswered(what: string, detail: unknown): ActiveSiteTheme {
-  const recent = lastGood && Date.now() - lastGood.at < LAST_GOOD_MS ? lastGood.theme : null;
+  const recent = lastGood.value && Date.now() - lastGood.value.at < LAST_GOOD_MS ? lastGood.value.theme : null;
   const slow = (detail as { name?: unknown } | null)?.name === 'TimeoutError';
-  slowReads = slow ? slowReads + 1 : 0;
-  const log = slow && slowReads < SLOW_READS_BEFORE_WARNING ? logger.info : logger.warn;
+  slowReads.value = slow ? slowReads.value + 1 : 0;
+  const log = slow && slowReads.value < SLOW_READS_BEFORE_WARNING ? logger.info : logger.warn;
   log.call(logger, '[site-theme] read failed: rendering the last theme or the default', { what, detail: String(detail), rendering: (recent ?? fallback).id });
   return recent ?? fallback;
 }
@@ -355,23 +357,23 @@ export const getSiteTheme = cache(async (): Promise<ActiveSiteTheme> => {
   // The theme this isolate read in the last TTL_SECONDS is the answer (a change may take that long
   // anyway): one read per isolate per 30 s instead of one per page, which timed out under load
   // (prod 2026-11-16..18: 30 "[site-theme] read failed" in 72 h). A settled value, never a promise.
-  if (lastGood && Date.now() - lastGood.at < TTL_SECONDS * 1000) return lastGood.theme;
+  if (lastGood.value && Date.now() - lastGood.value.at < TTL_SECONDS * 1000) return lastGood.value.theme;
   const at = await edge();
   if (!at) return readTheme(adminApi, TIMEOUT_MS);
-  if (!lastGood) {
+  if (!lastGood.value) {
     const kept = await readKept(at.cache, adminApi);
     // Another request of this isolate may have read it meanwhile
-    lastGood ??= kept;
+    lastGood.value ??= kept;
   }
   /** Reads again after the page, one at a time. */
   const refresh = () => {
     const now = Date.now();
-    if (now - refreshStartedAt < REFRESH_WINDOW_MS) return;
-    refreshStartedAt = now;
+    if (now - refreshStartedAt.value < REFRESH_WINDOW_MS) return;
+    refreshStartedAt.value = now;
     at.after(readAndKeep(at.cache, adminApi));
   };
   // A theme this isolate or this data centre had: rendered now, read again after the page
-  const known = lastGood;
+  const known = lastGood.value;
   if (known && Date.now() - known.at < KEEP_MS) {
     if (Date.now() - known.at >= TTL_SECONDS * 1000) refresh();
     return known.theme;
@@ -380,7 +382,7 @@ export const getSiteTheme = cache(async (): Promise<ActiveSiteTheme> => {
   // the colo instead of aborting it at the render deadline and starting it again.
   const reading = readTheme(adminApi, REFRESH_TIMEOUT_MS);
   at.after(reading.then(async () => {
-    if (lastGood && lastGood !== known) await keep(at.cache, adminApi, lastGood);
+    if (lastGood.value && lastGood.value !== known) await keep(at.cache, adminApi, lastGood.value);
   }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -393,10 +395,10 @@ export const getSiteTheme = cache(async (): Promise<ActiveSiteTheme> => {
 });
 
 async function readAndKeep(cache: EdgeCache, adminApi: string): Promise<void> {
-  const before = lastGood;
+  const before = lastGood.value;
   await readTheme(adminApi, REFRESH_TIMEOUT_MS);
   // Only a read that answered: the kept theme stays as it was otherwise
-  if (lastGood && lastGood !== before) await keep(cache, adminApi, lastGood);
+  if (lastGood.value && lastGood.value !== before) await keep(cache, adminApi, lastGood.value);
 }
 
 /** Reads the setting (and a package's CSS); a read that does not answer is the last theme, else the default. */

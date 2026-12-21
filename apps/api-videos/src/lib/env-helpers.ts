@@ -49,6 +49,7 @@ export async function getSecret(
 }
 
 const SECRET_TTL_MS = 5 * 60_000;
+// tenant-safe: kept by binding, and each tenant has its own
 const secretCache = new WeakMap<object, { value: string; expiresAt: number }>();
 
 /** Opt in for configuration reads that can tolerate a short secret rotation delay. */

@@ -1,6 +1,7 @@
 import type { AdminHelpBundle, AdminHelpLocale } from '@al-ummah/shared-types';
 import { logger } from '@/lib/logger';
 import { indexGuide, type HelpGuide } from './guide-model';
+import { tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 /** GET /api/help/copy (admin-api routers/help.router.ts copyView) */
 export interface HelpCopy {
@@ -21,7 +22,7 @@ export type GuideState =
   | { state: 'error' };
 
 const MAX_KEPT = 4;
-const kept = new Map<string, HelpGuide>();
+const kept = tenantMap<string, HelpGuide>();
 
 function keep(key: string, guide: HelpGuide) {
   kept.delete(key);

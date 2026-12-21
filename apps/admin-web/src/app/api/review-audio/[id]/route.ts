@@ -6,7 +6,7 @@
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const session = await getAdminSession();
@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const range = request.headers.get('range');
   if (range && /^bytes=\d*-\d*$/.test(range)) headers.range = range;
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}/api/review/${encodeURIComponent(id)}/audio`, { headers, cache: 'no-store', signal: request.signal });
+    const upstream = await fetch(`${adminApiUrl()}/api/review/${encodeURIComponent(id)}/audio`, { headers, cache: 'no-store', signal: request.signal });
     const out = new Headers({ 'content-type': upstream.headers.get('content-type') ?? 'audio/mp4', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' });
     for (const h of ['content-length', 'content-range']) {
       const v = upstream.headers.get(h);

@@ -25,6 +25,10 @@
       "types": "./dist/release-check.d.ts",
       "default": "./dist/release-check.js"
     },
+    "./per-tenant": {
+      "types": "./dist/per-tenant.d.ts",
+      "default": "./dist/per-tenant.js"
+    },
     "./request-steps": {
       "types": "./dist/request-steps.d.ts",
       "default": "./dist/request-steps.js"

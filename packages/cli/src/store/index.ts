@@ -1,7 +1,7 @@
 /**
  * Where sign-ins are kept (wiki AUN-AGENTS §4.4): the OS credential store (macOS Keychain, Linux
  * Secret Service, Windows Credential Manager), one entry per profile and resource
- * (`aun:<profile>:api`, `aun:<profile>:mcp`). Without one (a headless server), an encrypted file,
+ * (`aun:<profile>:api`, `aun:<profile>:mcp`; `aun:<brand>.<profile>:api` for a brand other than Al Ummah Now). Without one (a headless server), an encrypted file,
  * <config dir>/credentials.enc (0600), whose key comes from $AUN_KEYRING_PASSPHRASE. With neither,
  * nothing is stored and sign-in fails: no key file ever sits beside the credentials.
  *
@@ -35,6 +35,7 @@ export class StoreError extends Error {
 
 export const SERVICE = 'alummahnow-aun';
 
+/** `profile` is its profileKey. */
 export function accountFor(profile: string, kind: 'api' | 'mcp'): string {
 	return `aun:${profile}:${kind}`;
 }

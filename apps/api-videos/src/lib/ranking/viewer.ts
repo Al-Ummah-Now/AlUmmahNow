@@ -13,7 +13,7 @@
  * (search_meta 'discovery:salt:<day>'; the ranking job deletes old salts), so
  * the stored keys can't be linked across days or back to an address.
  */
-import { isStaff } from '@al-ummah/shared-types';
+import { isStaff, perTenant } from '@al-ummah/shared-types';
 import { isTestOwnerEmail } from './job';
 
 export type RankExclusion = 'owner' | 'staff' | 'test_account' | 'bot' | 'autoplay';
@@ -47,26 +47,26 @@ interface SaltDb {
 }
 
 /** This isolate's salt for the current day (one D1 read per isolate per day). */
-let cached: { day: string; salt: string } | null = null;
+const cached = perTenant<{ day: string; salt: string } | null>(() => null);
 
 export const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** The day's random salt: created by the first view of the day, shared by every isolate. */
 export async function dailySalt(db: SaltDb, now = Date.now()): Promise<string> {
 	const day = utcDay(now);
-	if (cached?.day === day) return cached.salt;
+	if (cached.value?.day === day) return cached.value.salt;
 	const key = `${SALT_KEY_PREFIX}${day}`;
 	const fresh = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 	await db.prepare('INSERT INTO search_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING').bind(key, fresh, now).run();
 	const row = await db.prepare('SELECT value FROM search_meta WHERE key = ?').bind(key).first<{ value: string }>();
 	const salt = row?.value ?? fresh;
-	cached = { day, salt };
+	cached.value = { day, salt };
 	return salt;
 }
 
 /** Test hook: forget the cached salt. */
 export function resetSaltCache(): void {
-	cached = null;
+	cached.value = null;
 }
 
 async function sha256Hex(text: string): Promise<string> {

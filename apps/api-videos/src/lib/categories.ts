@@ -20,9 +20,10 @@ import {
 	invalidateVideoCategories,
 	loadVideoCategories,
 	type SearchDb,
+	tenantCacheKey,
 } from '@al-ummah/shared-types';
 
-const CACHE_KEY = 'https://videos.internal/api/categories';
+const cacheKey = () => tenantCacheKey('https://videos.internal/api/categories');
 const MAX_AGE = Math.floor(VIDEO_CATEGORY_CACHE_TTL_MS / 1000);
 
 function searchDb(c: Context): SearchDb | null {
@@ -44,7 +45,7 @@ export async function videoCategoriesMiddleware(c: Context, next: Next) {
 
 export async function handleListCategories(c: Context) {
 	const cache = edgeCache();
-	const hit = cache ? await cache.match(CACHE_KEY).catch(() => undefined) : undefined;
+	const hit = cache ? await cache.match(cacheKey()).catch(() => undefined) : undefined;
 	if (hit) return new Response(hit.body, hit);
 	await loadVideoCategories(searchDb(c));
 	const categories = getVideoCategories().map((cat) => ({
@@ -60,7 +61,7 @@ export async function handleListCategories(c: Context) {
 		},
 	});
 	if (cache) {
-		const put = cache.put(CACHE_KEY, res.clone()).catch(() => undefined);
+		const put = cache.put(cacheKey(), res.clone()).catch(() => undefined);
 		const ctx = (c as unknown as { executionCtx?: { waitUntil(p: Promise<unknown>): void } }).executionCtx;
 		try {
 			ctx?.waitUntil(put);
@@ -73,7 +74,7 @@ export async function handleListCategories(c: Context) {
 
 export async function handleInvalidateCategories(c: Context) {
 	invalidateVideoCategories();
-	await edgeCache()?.delete(CACHE_KEY).catch(() => false);
+	await edgeCache()?.delete(cacheKey()).catch(() => false);
 	await loadVideoCategories(searchDb(c), { force: true });
 	return c.json({ success: true });
 }

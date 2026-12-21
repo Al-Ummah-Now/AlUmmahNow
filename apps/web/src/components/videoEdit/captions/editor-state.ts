@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The caption draft editor's edits (AUN-CAPTIONS §3.3), as pure functions over the cue list.
  * Quran spans are references: text edits never touch them, and "Not Quran" turns a span back

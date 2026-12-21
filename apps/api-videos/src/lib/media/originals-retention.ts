@@ -14,15 +14,16 @@ import {
 	type OriginalsRetentionField,
 	type OriginalsRetentionProblem,
 	type OriginalsRetentionView,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export type OriginalsRetentionEnv = { global_settings?: R2Bucket };
 
-let cache: { at: number; doc: OriginalsRetentionDoc | null } | null = null;
+const cache = perTenant<{ at: number; doc: OriginalsRetentionDoc | null } | null>(() => null);
 
 export function clearOriginalsRetentionCache(): void {
-	cache = null;
+	cache.value = null;
 }
 
 export class OriginalsRetentionError extends Error {
@@ -37,7 +38,7 @@ export class OriginalsRetentionError extends Error {
  * by the defaults could delete originals an admin chose to keep longer. Otherwise (the admin view) it reads as the defaults.
  */
 async function readDoc(env: OriginalsRetentionEnv, fresh: boolean, now: number, strict = false): Promise<OriginalsRetentionDoc | null> {
-	if (!fresh && cache && now - cache.at < ORIGINALS_RETENTION_CACHE_MS) return cache.doc;
+	if (!fresh && cache.value && now - cache.value.at < ORIGINALS_RETENTION_CACHE_MS) return cache.value.doc;
 	let doc: OriginalsRetentionDoc | null = null;
 	try {
 		const obj = await env.global_settings?.get(ORIGINALS_RETENTION_KEY);
@@ -47,7 +48,7 @@ async function readDoc(env: OriginalsRetentionEnv, fresh: boolean, now: number, 
 		logger.warn('[Originals] Could not read the retention setting; showing the default', { error: error instanceof Error ? error.message : String(error) });
 		return null;
 	}
-	cache = { at: now, doc };
+	cache.value = { at: now, doc };
 	return doc;
 }
 
@@ -81,7 +82,7 @@ export async function saveOriginalsRetention(
 		updatedBy: actorId,
 	};
 	await env.global_settings.put(ORIGINALS_RETENTION_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
-	cache = { at: now, doc };
+	cache.value = { at: now, doc };
 	logger.warn('[Originals] Retention changed', { actorId, retentionDays: doc.retentionDays, maxDays: doc.maxDays });
 	return originalsRetentionView(doc);
 }

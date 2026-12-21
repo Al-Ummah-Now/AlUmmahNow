@@ -12,9 +12,10 @@ import {
   I18nMetadata,
   SupportedLanguage,
 } from "@al-ummah/shared-types";
+import { tenantMap } from "@al-ummah/shared-types/per-tenant";
 
 // Last-fetched translations cache (used for synchronous reads via getCachedTranslations)
-const translationsCache = new Map<string, { data: TranslationData | null; timestamp: number }>();
+const translationsCache = tenantMap<string, { data: TranslationData | null; timestamp: number }>();
 const CACHE_TTL = 1000 * 60 * 60; // 1 hour
 
 export interface TranslationsResponse {

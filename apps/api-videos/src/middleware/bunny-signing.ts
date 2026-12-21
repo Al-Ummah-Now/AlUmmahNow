@@ -6,6 +6,7 @@ import { logger } from '../lib/logger';
 import { videoIdForRef } from '../lib/media/refs';
 import { signMediaFramesInText } from '../lib/media/frame-signing';
 import { getSecret } from '../lib/env-helpers';
+import { tenantMap } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
 
 /**
@@ -15,7 +16,7 @@ import { brandOfEnv } from '@al-ummah/tenancy';
  */
 const OWNER_CACHE_MAX = 5000;
 const MISS_TTL_MS = 5 * 60 * 1000;
-const ownerCache = new Map<string, { id: string | null; at: number }>();
+const ownerCache = tenantMap<string, { id: string | null; at: number }>();
 
 function ownerResolver(env: { SEARCH_DB?: D1Database }): ((guid: string) => Promise<string | null>) | undefined {
 	if (!env.SEARCH_DB) return undefined;

@@ -97,7 +97,6 @@
   "Al Ummah Now's own command-line tool and its sign-in hosts": {
     "packages/cli/src/config.ts": 2,
     "packages/cli/src/copy.ts": 4,
-    "packages/cli/src/envs.ts": 9,
     "packages/cli/src/store/index.ts": 1,
     "packages/cli/src/store/linux.ts": 1
   },

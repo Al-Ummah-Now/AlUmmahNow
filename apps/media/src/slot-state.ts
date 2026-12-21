@@ -16,7 +16,7 @@
  * next retry while it waits for one), given back when the job is ready, failed for good or cancelled.
  * A lease nobody renews lapses after LEASE_MS, so a slot is never lost for good.
  */
-import { effectiveTranscodeRange, parseTranscodeLimitDoc, scaleStep, transcodeCeilingOf, TRANSCODE_LIMIT_CACHE_MS, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY, type TranscodeRange } from '@al-ummah/shared-types';
+import { effectiveTranscodeRange, parseTranscodeLimitDoc, scaleStep, transcodeCeilingOf, TRANSCODE_LIMIT_CACHE_MS, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY, type TranscodeRange, perTenant } from '@al-ummah/shared-types';
 import { errorText, log, type Env } from './env';
 import type { TranscodeSlots } from './slots';
 
@@ -133,15 +133,15 @@ export function releaseSlot(prev: SlotState, videoId: string, jobId: string, now
 // The admin's setting, read by the consumer (cached per isolate)
 // ---------------------------------------------------------------------------
 
-let limitCache: { at: number; value: TranscodeRange } | null = null;
+const limitCache = perTenant<{ at: number; value: TranscodeRange } | null>(() => null);
 
 export function clearTranscodeLimitCache(): void {
-	limitCache = null;
+	limitCache.value = null;
 }
 
 /** The admin's range under MEDIA_TRANSCODE_CEILING; the defaults when unset or unreadable. Cached TRANSCODE_LIMIT_CACHE_MS. */
 export async function readTranscodeLimit(env: Pick<Env, 'GLOBAL_SETTINGS' | 'MEDIA_TRANSCODE_CEILING'>, now = Date.now()): Promise<TranscodeRange> {
-	if (limitCache && now - limitCache.at < TRANSCODE_LIMIT_CACHE_MS) return limitCache.value;
+	if (limitCache.value && now - limitCache.value.at < TRANSCODE_LIMIT_CACHE_MS) return limitCache.value.value;
 	const ceiling = transcodeCeilingOf(env.MEDIA_TRANSCODE_CEILING);
 	let doc = null;
 	try {
@@ -151,7 +151,7 @@ export async function readTranscodeLimit(env: Pick<Env, 'GLOBAL_SETTINGS' | 'MED
 		log.warn('[MediaSlots] Could not read the transcode limit; using the default', { error: errorText(error) });
 	}
 	const value = effectiveTranscodeRange(doc, ceiling);
-	limitCache = { at: now, value };
+	limitCache.value = { at: now, value };
 	return value;
 }
 

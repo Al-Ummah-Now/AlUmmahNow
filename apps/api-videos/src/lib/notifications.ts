@@ -40,6 +40,7 @@ import {
 	MAX_PRAYER_QUIET_WINDOWS,
 	normaliseNotificationPlatformSettings,
 	normaliseNotificationQuietHours,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
@@ -542,14 +543,14 @@ interface SettingsBucket {
 	put(key: string, value: string, options?: unknown): Promise<unknown>;
 }
 
-let platformCache: { at: number; value: NotificationPlatformSettings } | null = null;
+const platformCache = perTenant<{ at: number; value: NotificationPlatformSettings } | null>(() => null);
 
 export function clearNotificationPlatformSettingsCache(): void {
-	platformCache = null;
+	platformCache.value = null;
 }
 
 export async function readNotificationPlatformSettings(env: { global_settings?: unknown }, fresh = false): Promise<NotificationPlatformSettings> {
-	if (!fresh && platformCache && Date.now() - platformCache.at < PLATFORM_SETTINGS_TTL_MS) return platformCache.value;
+	if (!fresh && platformCache.value && Date.now() - platformCache.value.at < PLATFORM_SETTINGS_TTL_MS) return platformCache.value.value;
 	let value = DEFAULT_NOTIFICATION_PLATFORM_SETTINGS;
 	try {
 		const obj = await (env.global_settings as SettingsBucket | undefined)?.get(NOTIFICATION_SETTINGS_KEY);
@@ -557,7 +558,7 @@ export async function readNotificationPlatformSettings(env: { global_settings?: 
 	} catch (error) {
 		logger.warn('[Notifications] Could not read the platform settings; using defaults', { error: error instanceof Error ? error.message : String(error) });
 	}
-	platformCache = { at: Date.now(), value };
+	platformCache.value = { at: Date.now(), value };
 	return value;
 }
 
@@ -571,6 +572,6 @@ export async function writeNotificationPlatformSettings(
 	const current = await readNotificationPlatformSettings(env, true);
 	const value = normaliseNotificationPlatformSettings({ ...current, ...input, updatedAt: new Date().toISOString(), updatedBy: actorId });
 	await bucket.put(NOTIFICATION_SETTINGS_KEY, JSON.stringify(value), { httpMetadata: { contentType: 'application/json' } });
-	platformCache = { at: Date.now(), value };
+	platformCache.value = { at: Date.now(), value };
 	return value;
 }

@@ -4,7 +4,9 @@
 
 import type { SubtitleData, SubtitleCue, ValidationError, ValidationResult } from '../subtitle.ts';
 
+// tenant-safe: kept by cue
 const sourceCueNumbers = new WeakMap<SubtitleCue, number>();
+// tenant-safe: kept by cue
 const zeroDurationRepaired = new WeakSet<SubtitleCue>();
 
 /** Maximum duration of a single spoken cue (10 minutes, aligned with CAPTION_LIMITS.cueMaxMs). */

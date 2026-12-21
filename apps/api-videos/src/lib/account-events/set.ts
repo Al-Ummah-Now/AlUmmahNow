@@ -5,6 +5,7 @@
  * exactly one event we know.
  */
 import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { perTenant } from '@al-ummah/shared-types';
 
 export const EVENT_TYPES = {
 	'https://schemas.openid.net/secevent/risc/event-type/account-disabled': 'account-disabled',
@@ -52,20 +53,20 @@ const KEYS_AGAIN_MS = 30_000;
 const KEYS_TIMEOUT_MS = 5_000;
 
 type Keys = ReturnType<typeof createLocalJWKSet>;
-let cached: { issuer: string; keys: Keys; at: number } | null = null;
+const cached = perTenant<{ issuer: string; keys: Keys; at: number } | null>(() => null);
 
 async function fetchKeys(issuer: string): Promise<Keys> {
 	const res = await fetch(new URL('/.well-known/jwks.json', issuer).href, { signal: AbortSignal.timeout(KEYS_TIMEOUT_MS) });
 	if (!res.ok) throw new Error(`The keys could not be read (${res.status})`);
 	const keys = createLocalJWKSet((await res.json()) as JSONWebKeySet);
-	cached = { issuer, keys, at: Date.now() };
+	cached.value = { issuer, keys, at: Date.now() };
 	return keys;
 }
 
 /** Auth's key for a token, from this isolate's copy of its JWKS. */
 function keyOf(issuer: string): JWTVerifyGetKey {
 	return async (header, token) => {
-		const mine = cached?.issuer === issuer && Date.now() - cached.at < KEYS_TTL_MS ? cached : null;
+		const mine = cached.value?.issuer === issuer && Date.now() - cached.value.at < KEYS_TTL_MS ? cached.value : null;
 		try {
 			return await (mine?.keys ?? (await fetchKeys(issuer)))(header, token);
 		} catch (error) {
@@ -77,7 +78,7 @@ function keyOf(issuer: string): JWTVerifyGetKey {
 
 /** Tests only. */
 export function forgetKeys(): void {
-	cached = null;
+	cached.value = null;
 }
 
 function refusalOf(error: unknown): SetError | null {

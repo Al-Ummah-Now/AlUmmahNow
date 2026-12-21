@@ -11,6 +11,7 @@
 import { readSecret, type Env } from '../env';
 import { logger } from '../logger';
 import type { Principal } from './token';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export const TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
 export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
@@ -27,7 +28,7 @@ export class ExchangeError extends Error {
 
 const MAX_CACHED = 1_000;
 const EARLY_S = 60;
-const cache = new Map<string, { token: string; until: number }>();
+const cache = tenantMap<string, { token: string; until: number }>();
 
 async function cacheKey(subjectToken: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(subjectToken));

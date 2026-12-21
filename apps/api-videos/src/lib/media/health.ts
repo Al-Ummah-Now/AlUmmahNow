@@ -27,6 +27,7 @@ import {
 	type MediaHealthSnapshot,
 	type MediaProviderId,
 	type ProviderHealth,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { edgeCacheUrl, putEdgeCache, readEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -50,10 +51,10 @@ export type HealthEnv = ProvidersEnv & { SEARCH_DB?: D1Database; global_settings
 /** The colo's copy of the snapshot, keyed on this API's own origin (settings.ts) */
 const coloUrl = (env: { VIDEOS_API_URL?: string }) => (env.VIDEOS_API_URL ? edgeCacheUrl(env.VIDEOS_API_URL, `media/${HEALTH_KEY}`) : null);
 
-let cache: { at: number; value: MediaHealthSnapshot | null } | null = null;
+const cache = perTenant<{ at: number; value: MediaHealthSnapshot | null } | null>(() => null);
 
 export function clearHealthCache(): void {
-	cache = null;
+	cache.value = null;
 }
 
 const minuteOf = (ms: number) => new Date(Math.floor(ms / 60_000) * 60_000).toISOString().slice(0, 16);
@@ -103,7 +104,7 @@ export async function countProviderFailure(env: Pick<HealthEnv, 'SEARCH_DB'>, pr
 }
 
 export async function readHealth(env: Pick<HealthEnv, 'global_settings' | 'VIDEOS_API_URL'>, fresh = false): Promise<MediaHealthSnapshot | null> {
-	if (!fresh && cache && Date.now() - cache.at < HEALTH_TTL_MS) return cache.value;
+	if (!fresh && cache.value && Date.now() - cache.value.at < HEALTH_TTL_MS) return cache.value.value;
 	let value: MediaHealthSnapshot | null = null;
 	try {
 		// A fresh read (the health pass) asks R2, and shares what it learns
@@ -119,7 +120,7 @@ export async function readHealth(env: Pick<HealthEnv, 'global_settings' | 'VIDEO
 	} catch (error) {
 		logger.warn('[Media] Could not read provider health', { error: error instanceof Error ? error.message : String(error) });
 	}
-	cache = { at: Date.now(), value };
+	cache.value = { at: Date.now(), value };
 	return value;
 }
 
@@ -201,11 +202,11 @@ export async function runHealthCheck(env: HealthEnv & ErrorReporterEnv, ctx?: Ex
 		// Write only what matters: a change, a forced check, or the idle cadence (checkedAt is the stored pass)
 		const changed = healthFingerprint(snapshot) !== healthFingerprint(prev);
 		if (!opts.force && !changed && minutesSince(prev?.checkedAt, now) < IDLE_CHECK_MINUTES - 0.5) {
-			cache = { at: Date.now(), value: prev };
+			cache.value = { at: Date.now(), value: prev };
 			return prev;
 		}
 		await env.global_settings?.put(HEALTH_KEY, JSON.stringify(snapshot), { httpMetadata: { contentType: 'application/json' } });
-		cache = { at: Date.now(), value: snapshot };
+		cache.value = { at: Date.now(), value: snapshot };
 		const colo = coloUrl(env);
 		if (colo) await putEdgeCache(colo, { value: snapshot }, HEALTH_TTL_SECONDS);
 		// Old minute rows go on the first stored pass of each hour

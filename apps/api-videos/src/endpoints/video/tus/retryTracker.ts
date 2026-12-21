@@ -10,6 +10,7 @@
  *   TUS_GLOBAL_RETRY_ESCALATE_THRESHOLD within TUS_RETRY_WINDOW_MS (default: 20 in 2 minutes),
  *   firing at most once per window so an upstream outage is surfaced without flooding.
  */
+import { perTenant, tenantMap } from '@al-ummah/shared-types';
 
 export const TUS_RETRY_WINDOW_MS = 2 * 60_000;
 export const TUS_UPLOAD_RETRY_ESCALATE_THRESHOLD = 5;
@@ -27,9 +28,9 @@ export interface TusRetryDecision {
   reason?: 'upload_retries' | 'global_rate';
 }
 
-const perUpload = new Map<string, number[]>();
-let globalEvents: number[] = [];
-let lastGlobalEscalationAt = -Infinity;
+const perUpload = tenantMap<string, number[]>();
+const globalEvents = perTenant<number[]>(() => []);
+const lastGlobalEscalationAt = perTenant(() => -Infinity);
 
 function prune(timestamps: number[], cutoff: number): number[] {
   let i = 0;
@@ -44,9 +45,9 @@ function prune(timestamps: number[], cutoff: number): number[] {
 export function recordTusTransientRetry(key: string, now: number = Date.now()): TusRetryDecision {
   const cutoff = now - TUS_RETRY_WINDOW_MS;
 
-  globalEvents = prune(globalEvents, cutoff);
-  globalEvents.push(now);
-  const globalCount = globalEvents.length;
+  globalEvents.value = prune(globalEvents.value, cutoff);
+  globalEvents.value.push(now);
+  const globalCount = globalEvents.value.length;
 
   const prev = perUpload.get(key);
   const list = prev ? prune(prev, cutoff) : [];
@@ -68,8 +69,8 @@ export function recordTusTransientRetry(key: string, now: number = Date.now()): 
     perUpload.delete(oldest);
   }
 
-  if (globalCount >= TUS_GLOBAL_RETRY_ESCALATE_THRESHOLD && now - lastGlobalEscalationAt >= TUS_RETRY_WINDOW_MS) {
-    lastGlobalEscalationAt = now;
+  if (globalCount >= TUS_GLOBAL_RETRY_ESCALATE_THRESHOLD && now - lastGlobalEscalationAt.value >= TUS_RETRY_WINDOW_MS) {
+    lastGlobalEscalationAt.value = now;
     return { count, globalCount, escalate: true, reason: 'global_rate' };
   }
 
@@ -84,6 +85,6 @@ export function resetTusTransientRetries(key: string): void {
 /** Test hook: clears all tracked retry windows. */
 export function clearTusRetryTracker(): void {
   perUpload.clear();
-  globalEvents = [];
-  lastGlobalEscalationAt = -Infinity;
+  globalEvents.value = [];
+  lastGlobalEscalationAt.value = -Infinity;
 }

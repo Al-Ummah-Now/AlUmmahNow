@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bindingProblem, bindingsOf, checkRepo, entryProblem, objectProblem, sourceProblems } from '../check-tenancy.ts';
+import { bindingProblem, bindingsOf, checkRepo, entryProblem, isolateProblems, objectProblem, sourceProblems } from '../../check-tenancy.ts';
 
 const problemsOf = (config: Record<string, unknown>) => bindingsOf(config, 'w').map(bindingProblem).filter(Boolean);
 
 describe('check-tenancy', () => {
   it('passes on the repo', () => {
-    assert.deepEqual(checkRepo(resolve(dirname(fileURLToPath(import.meta.url)), '../../..')), []);
+    assert.deepEqual(checkRepo(resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')), []);
   });
 
   it('wants every binding classified, in named environments too, and with its kind', () => {
@@ -28,7 +28,9 @@ describe('check-tenancy', () => {
     const object = (body: string) => `export class A extends DurableObject {\n${body}\n}\nexport class B { x = tenantObjectEnv(ctx, env) }`;
     assert.ok(objectProblem('f', 'A', object('run() { return this.env.DB }')));
     assert.ok(objectProblem('f', 'A', object('constructor(state: S, env: Env) {}')));
-    assert.equal(objectProblem('f', 'A', object('constructor(ctx: S, env: Env) { super(ctx, tenantObjectEnv(ctx, env)); }')), null);
+    const made = object('constructor(ctx: S, env: Env) { super(ctx, tenantObjectEnv(ctx, env)); }');
+    assert.match(objectProblem('f', 'A', made)!, /objectRunsForTenant\(A\)/);
+    assert.equal(objectProblem('f', 'A', `${made}\nobjectRunsForTenant(A);`), null);
     assert.equal(objectProblem('f', 'A', object('run() { return this.ctx.storage }')), null);
     assert.ok(objectProblem('f', 'C', object('')));
   });
@@ -41,5 +43,14 @@ describe('check-tenancy', () => {
     assert.equal(sourceProblems('f', "otherTenantEnv(c.env, 'testbrand')").length, 1);
     assert.equal(sourceProblems('apps/admin-api/src/routers/tenants.router.ts', "otherTenantEnv(c.env, 'testbrand')").length, 0);
     assert.equal(sourceProblems('f', 'const id = tenantIdOf(env);').length, 0);
+  });
+
+  it('wants what a Worker remembers kept apart by tenant', () => {
+    const problems = (text: string, file = 'apps/api-videos/src/a.ts') => isolateProblems(file, text);
+    assert.match(problems('let a = 0; function f() { a = 1; }')[0]!, /^apps\/api-videos\/src\/a\.ts:1: a is shared by every tenant/);
+    assert.match(problems('caches.default.match(url)')[0]!, /tenantCacheKey/);
+    assert.match(problems('const A = process.env.API_URL;')[0]!, /process\.env\.API_URL is read while the module loads/);
+    assert.deepEqual(problems('const A = process.env.NODE_ENV;'), [], 'the same for every tenant');
+    assert.deepEqual(problems('let a = 0; function f() { a = 1; }', 'packages/cli/src/a.ts'), [], 'a command line serves one person');
   });
 });

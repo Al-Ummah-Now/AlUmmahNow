@@ -46,6 +46,7 @@ export const PullBodySchema = z
 export type PullBody = z.infer<typeof PullBodySchema>;
 
 /** Test seam: the link checks' network (production uses fetch and DNS over HTTPS). */
+// tenant-safe: set by tests only
 let preflightDeps: PreflightDeps | undefined;
 export function setPullPreflightDeps(deps: PreflightDeps | undefined): void {
 	preflightDeps = deps;

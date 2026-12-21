@@ -19,6 +19,7 @@ import { AuthenticatedRoute, type AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { apiError } from '../../lib/api-error';
 import { listDownloadRevocations, REVOCATIONS_PAGE_SIZE } from '../../lib/downloads/revocations';
+import { tenantCacheKey } from '@al-ummah/shared-types';
 
 const RevocationEntrySchema = z.object({
 	seq: z.number().int().positive(),
@@ -49,7 +50,7 @@ function defaultCache(env: unknown): RevocationsCacheLike | undefined {
 }
 
 export function revocationsInternalCacheKey(since: number): Request {
-	return new Request(`https://downloads-revocations.internal/api/v1/downloads/revocations?since=${since}`, {
+	return new Request(tenantCacheKey(`https://downloads-revocations.internal/api/v1/downloads/revocations?since=${since}`), {
 		method: 'GET',
 	});
 }

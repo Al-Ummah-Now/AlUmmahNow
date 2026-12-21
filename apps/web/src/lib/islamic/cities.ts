@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The city catalogue (wiki E21 §3, E21-D3): every GeoNames city of 15,000 people or more, read from
  * the API only when the viewer opens the city search or uses their location. Searching and finding

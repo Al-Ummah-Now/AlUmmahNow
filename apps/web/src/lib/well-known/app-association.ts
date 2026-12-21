@@ -14,6 +14,7 @@
  * ten minutes (an outage of admin-api must not make the apps lose their links), else a 503 the
  * fetchers retry, never an empty file that would unlink the apps.
  */
+import { tenantMap } from '@al-ummah/shared-types/per-tenant';
 
 export const AASA_PATH = '/.well-known/apple-app-site-association';
 export const ASSET_LINKS_PATH = '/.well-known/assetlinks.json';
@@ -33,7 +34,7 @@ interface Kept {
   at: number;
 }
 
-const kept = new Map<FileName, Kept>();
+const kept = tenantMap<FileName, Kept>();
 
 /** Forget the isolate's answers (tests). */
 export function resetAppAssociationCache(): void {

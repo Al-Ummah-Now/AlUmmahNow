@@ -14,6 +14,7 @@ module.exports = {
     '^@al-ummah/shared-types$': '<rootDir>/../../packages/shared-types/src/index.ts',
     '^@al-ummah/shared-types/analytics-lake$': '<rootDir>/../../packages/shared-types/src/analytics-lake.ts',
     '^@al-ummah/shared-types/error-trail$': '<rootDir>/../../packages/shared-types/src/error-reporting/trail.ts',
+    '^@al-ummah/tenancy$': '<rootDir>/../../packages/tenancy/src/index.ts',
     '^@al-ummah/tenancy/worker$': '<rootDir>/../../packages/tenancy/src/worker/index.ts',
     '^@al-ummah/logger$': '<rootDir>/../../packages/logger/src/index.ts',
     '^@al-ummah/tenancy$': '<rootDir>/../../packages/tenancy/src/index.ts',

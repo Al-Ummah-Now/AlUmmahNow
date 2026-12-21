@@ -1,5 +1,5 @@
 /** Container uploads into R2 (Transcoder's media and mp4 outbound handlers). */
-import { isTransientStorageError, mediaCacheControl, mediaContentType, storageErrorCode } from '@al-ummah/shared-types';
+import { isTransientStorageError, mediaCacheControl, mediaContentType, storageErrorCode, tenantMap } from '@al-ummah/shared-types';
 import { errorText, log } from './env';
 
 /** The container waits at least this long before it sends the PUT again (it backs off 1 s, 2 s, 4 s …). */
@@ -14,7 +14,7 @@ export const UPLOAD_RETRY_AFTER_SECONDS = 1;
 /** How long a failed write waits for the body copy to stop before it answers. */
 const COPY_GRACE_MS = 5_000;
 
-const inFlight = new Map<string, { until: number }>();
+const inFlight = tenantMap<string, { until: number }>();
 export class UploadBusy extends Error {
 	override name = 'UploadBusy';
 }

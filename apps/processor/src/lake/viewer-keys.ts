@@ -13,6 +13,7 @@
  * can no longer be linked to a member or to another day.
  */
 import type { LakeBucket } from './bucket';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export const VIEWER_KEY_PREFIX = 'keys/viewer/';
 /** Day D's key is usable before D + this many days (00:00 UTC) and purged from then on. */
@@ -27,7 +28,7 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text.trim()), (c) => c
 export type Clock = () => number;
 
 /** Per-isolate cache of imported keys (a key never changes once stored); expired days are dropped. */
-const cache = new Map<string, CryptoKey>();
+const cache = tenantMap<string, CryptoKey>();
 
 /** For tests: forget the cached keys. */
 export function clearViewerKeyCache(): void {

@@ -14,6 +14,7 @@ import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { analyticsCredentials, analyticsQuery, AnalyticsEngineError, flagAnalyticsFailure, newErrorRef, resolveAnalyticsFailure } from '../lib/analytics-engine';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { tenantCacheKey } from '@al-ummah/shared-types';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -80,7 +81,7 @@ app.get('/summary', async (c) => {
 		return apiError(c, 503, 'not_configured', { error: 'Abuse counters are not configured here' });
 	}
 
-	const cacheKey = new Request(`https://abuse.cache.invalid/summary?env=${env}&hours=${hours}`);
+	const cacheKey = new Request(tenantCacheKey(`https://abuse.cache.invalid/summary?env=${env}&hours=${hours}`));
 	const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
 	const hit = cache ? await cache.match(cacheKey).catch(() => undefined) : undefined;
 	if (hit) return c.json({ success: true, result: await hit.json() });

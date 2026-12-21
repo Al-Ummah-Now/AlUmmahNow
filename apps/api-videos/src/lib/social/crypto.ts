@@ -9,6 +9,7 @@
  * copied to another row fails to decrypt. Stored form: `v<version>.<base64 iv>.<base64 ciphertext+tag>`.
  */
 import { getSecret } from '../env-helpers';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export class SocialKeyError extends Error {}
 
@@ -20,7 +21,7 @@ interface Keys {
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const unb64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-const cache = new Map<string, Keys>();
+const cache = tenantMap<string, Keys>();
 
 export async function parseSocialKeys(secret: string | null | undefined): Promise<Keys> {
 	const byVersion = new Map<number, CryptoKey>();

@@ -34,6 +34,7 @@ const encoder = new TextEncoder();
 const minuteOf = (now: number) => Math.floor(now / 60_000);
 
 /** A settled key, never a promise: a promise of another request can't be awaited in a Worker. */
+// tenant-safe: kept by the secret it is made from
 let cached: { secret: string; key: CryptoKey } | null = null;
 
 async function hopKey(env: SkewHopEnv): Promise<CryptoKey | null> {
@@ -48,6 +49,7 @@ async function hopKey(env: SkewHopEnv): Promise<CryptoKey | null> {
   return key;
 }
 
+// tenant-safe: kept by the text it is read from, the same for every brand
 let mapping: { text: string; builds: Map<string, unknown> } | null = null;
 
 /** Whether OpenNext forwards a request of this build: it is mapped to another version. Read from env, so it holds from an isolate's first request. */

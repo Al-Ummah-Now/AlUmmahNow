@@ -15,7 +15,7 @@ import { fetchAdminResponse } from './response';
 
 export { envelopeError, problemsOf };
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 export type ApiEnvelope = {
   success?: boolean;
@@ -62,7 +62,7 @@ async function originHints(): Promise<Record<string, string>> {
 export async function requestAdmin(endpoint: string, options: RequestInit = {}): Promise<ApiEnvelope> {
   const method = options.method || 'GET';
   const requestId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-  const url = `${ADMIN_API_URL}${endpoint}`;
+  const url = `${adminApiUrl()}${endpoint}`;
 
   logger.debug(`[API Request] ${method} ${endpoint}`, { requestId, url, method, hasBody: !!options.body });
 

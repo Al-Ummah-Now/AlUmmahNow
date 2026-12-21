@@ -17,7 +17,7 @@
  *       If D1 fails, a 60s D1 backoff marker (isolate + Cache API) and stale-if-error fallback
  *       prevent D1 failures from repeating per request.
  */
-import { discoveryVisibilityEpochs, DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
 import { channelNamesByIds } from '../channelNames';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -130,11 +130,12 @@ export interface HomeCacheEnv {
 	global_settings?: R2Bucket;
 }
 
+// tenant-safe: kept by bucket, and each tenant has its own
 let snapshotMemByBucket = new WeakMap<object, { snapshot: HomeSnapshot; readAt: number }>();
 // A cancelled request may never run its finally block.
 const BUILD_LEASE_MS = 15_000;
-const buildingByOrigin = new Map<string, { until: number }>();
-const d1BackoffByOrigin = new Map<string, number>();
+const buildingByOrigin = tenantMap<string, { until: number }>();
+const d1BackoffByOrigin = tenantMap<string, number>();
 
 function claimHomeBuild(requestUrl: string): (() => void) | null {
 	const origin = originOfUrl(requestUrl);
@@ -1045,7 +1046,7 @@ function writeHomeEdgeCache(url: string, value: HomeApiResponse, ttlSeconds: num
 	if (!cache) return;
 	const write = cache
 		.put(
-			url,
+			tenantCacheKey(url),
 			new Response(JSON.stringify(value), {
 				headers: {
 					'Content-Type': 'application/json',
@@ -1063,7 +1064,7 @@ function writeHomeEdgeCache(url: string, value: HomeApiResponse, ttlSeconds: num
 async function readHomeEdgeCache(url: string, now = Date.now()): Promise<{ body: HomeApiResponse; cacheControl: string } | null> {
 	try {
 		const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
-		const hit = await cache?.match(url);
+		const hit = await cache?.match(tenantCacheKey(url));
 		if (!hit) return null;
 		const storedControl = hit.headers.get('Cache-Control') || `public, max-age=${HOME_TTL}`;
 		const match = /max-age=(\d+)/i.exec(storedControl);

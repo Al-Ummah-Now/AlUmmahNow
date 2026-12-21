@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Autoplay intent for in-app advances (docs/specs/PLAYLIST-PLAYBACK.md section 4.1).
  *

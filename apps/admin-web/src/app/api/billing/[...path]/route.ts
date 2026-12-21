@@ -12,7 +12,7 @@ import { logger } from '@/lib/logger';
 import { MAX_BODY_BYTES, MAX_QUERY_LENGTH } from '@/lib/api/content-proxy';
 import { isAllowedBillingPath, upstreamBillingPath } from '@/lib/api/billing-proxy';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 const json = (status: number, body: Record<string, unknown>) =>
   Response.json({ success: false, ...body }, { status, headers: { 'cache-control': 'no-store' } });
@@ -46,7 +46,7 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   const route = path.join('/');
   const started = Date.now();
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}${upstreamBillingPath(path, url.search)}`, {
+    const upstream = await fetch(`${adminApiUrl()}${upstreamBillingPath(path, url.search)}`, {
       method,
       headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body || undefined,

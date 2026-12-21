@@ -12,7 +12,7 @@
  *   RTMP/SRT need Cloudflare Spectrum → Workers `connect()` (private beta);
  *   see REPORT.md.
  */
-import { shortVideoTitle, type LiveIngest, type LiveProviderId } from '@al-ummah/shared-types';
+import { shortVideoTitle, type LiveIngest, type LiveProviderId, perTenant } from '@al-ummah/shared-types';
 import { getSecret } from '../env-helpers';
 import { BunnyStreamClient } from '../bunny/stream';
 import { uploadCollection } from '../channelCollection';
@@ -190,10 +190,10 @@ export const selfHostedAdapter: LiveProviderAdapter = {
 
 const BUNNY_API = 'https://video.bunnycdn.com';
 const AVAILABILITY_TTL_MS = 10 * 60_000;
-let bunnyAvailability: { at: number; ok: boolean; lib: string } | null = null;
+const bunnyAvailability = perTenant<{ at: number; ok: boolean; lib: string } | null>(() => null);
 
 export function forgetBunnyAvailability(): void {
-	bunnyAvailability = null;
+	bunnyAvailability.value = null;
 }
 
 async function bunnyCreds(env: LiveEnv): Promise<{ key: string; lib: string }> {
@@ -211,7 +211,7 @@ async function bunnyCall<T>(env: LiveEnv, method: string, path: string, body?: u
 		body: body ? JSON.stringify(body) : undefined,
 	});
 	if (res.status === 401 || res.status === 403) {
-		bunnyAvailability = { at: Date.now(), ok: false, lib };
+		bunnyAvailability.value = { at: Date.now(), ok: false, lib };
 		throw new LiveProviderError('bunny', 'forbidden', `Bunny live API ${method} ${path.split('/').slice(0, 3).join('/')}: ${res.status}`);
 	}
 	if (!res.ok) throw new LiveProviderError('bunny', `http_${res.status}`, `Bunny live API ${method}: ${res.status}`);
@@ -247,7 +247,7 @@ export const bunnyAdapter: LiveProviderAdapter = {
 			return false;
 		}
 		const now = Date.now();
-		if (bunnyAvailability && bunnyAvailability.lib === creds.lib && now - bunnyAvailability.at < AVAILABILITY_TTL_MS) return bunnyAvailability.ok;
+		if (bunnyAvailability.value && bunnyAvailability.value.lib === creds.lib && now - bunnyAvailability.value.at < AVAILABILITY_TTL_MS) return bunnyAvailability.value.ok;
 		let ok = false;
 		try {
 			const res = await fetch(`${BUNNY_API}/library/${creds.lib}/live?page=1&itemsPerPage=1`, { headers: { AccessKey: creds.key, accept: 'application/json' } });
@@ -256,7 +256,7 @@ export const bunnyAdapter: LiveProviderAdapter = {
 		} catch (error) {
 			logger.warn('[Live] Bunny live availability check failed', { error: error instanceof Error ? error.message : String(error) });
 		}
-		bunnyAvailability = { at: now, ok, lib: creds.lib };
+		bunnyAvailability.value = { at: now, ok, lib: creds.lib };
 		return ok;
 	},
 	async provision(env, input) {

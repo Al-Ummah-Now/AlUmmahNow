@@ -9,12 +9,13 @@ import { legacyRoute } from './lib/legacy-routes';
 import { refreshSessionMiddleware } from './lib/session-middleware';
 import { isAdminTokenRevoked } from './lib/token-revocation';
 import type { VerifyToken } from './lib/verified-refresh';
+import { perTenant } from '@al-ummah/shared-types/per-tenant';
 
-let verifier: VerifyToken | null = null;
+const verifier = perTenant<VerifyToken | null>(() => null);
 /** The auth client is loaded when the first refreshed token is verified. */
 const verify: VerifyToken = async (accessToken) => {
-  verifier ??= (await import('./lib/auth-client')).adminAuth((message, fields) => console.warn(message, fields)).verifyAccessToken;
-  return verifier(accessToken);
+  verifier.value ??= (await import('./lib/auth-client')).adminAuth((message, fields) => console.warn(message, fields)).verifyAccessToken;
+  return verifier.value(accessToken);
 };
 
 export function middleware(request: NextRequest) {

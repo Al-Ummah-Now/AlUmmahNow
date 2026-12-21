@@ -13,6 +13,7 @@
  * videos API with a revoked sign-in.
  */
 import { logger } from '../logger';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface RevocationEntry {
 	v: number;
@@ -34,7 +35,7 @@ export interface TokenTimes {
 const CACHE_MS = 10_000;
 const KV_CACHE_TTL_S = 30;
 const MAX_CACHED = 5_000;
-const cache = new Map<string, { entry: RevocationEntry | null; until: number }>();
+const cache = tenantMap<string, { entry: RevocationEntry | null; until: number }>();
 
 export function isRevoked(entry: RevocationEntry | null | undefined, token: Pick<TokenTimes, 'authTime' | 'iat'>): boolean {
 	if (!entry || entry.before === undefined) return false;

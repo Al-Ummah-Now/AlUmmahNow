@@ -19,6 +19,7 @@ import {
   type ErrorReporterEnv,
   type ShortLinkClickEvent,
   type ShortLinkTarget,
+  tenantCacheKey,
 } from '@al-ummah/shared-types';
 import { brandOfEnv, isBrandSiteHost, ownHostsOfEnv } from '@al-ummah/tenancy';
 import { logger } from './logger';
@@ -50,7 +51,7 @@ export interface Deps {
 
 function cacheKey(target: ShortLinkTarget): string {
   const id = target.kind === 'home' ? '' : target.kind === 'handle' ? target.handle.toLowerCase() : target.id;
-  return `https://short-links.cache/lookup/${target.kind}/${encodeURIComponent(id)}`;
+  return tenantCacheKey(`https://short-links.cache/lookup/${target.kind}/${encodeURIComponent(id)}`);
 }
 
 /** The lookup, from the edge cache when it has it. */

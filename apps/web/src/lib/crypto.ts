@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * Client-side encryption primitives (Story 1.3, AC 1)
  *

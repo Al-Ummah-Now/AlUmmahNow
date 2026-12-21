@@ -32,6 +32,7 @@ import {
   type ExecutionContextLike,
   type MaskedCue,
   type TranslationPromptContext,
+  tenantMap,
 } from '@al-ummah/shared-types';
 import type { Logger } from '@al-ummah/logger';
 import { ProviderError, assertRealAiAllowed, chatText, isRateLimitMessage, tokenUsage, type AiRunner, type Usage } from '../review/provider';
@@ -219,7 +220,7 @@ export async function deeplKey(env: TranslatorEnv): Promise<string | null> {
 export const withoutDeepl = <E extends TranslatorEnv>(env: E): E => ({ ...env, AI_KEY_DEEPL: '', SEARCH_DB: undefined });
 
 const DEEPL_FLAG_EVERY_MS = 5 * 60_000;
-const lastFlag = new Map<string, number>();
+const lastFlag = tenantMap<string, number>();
 
 const DEEPL_FAILURE_COPY: Partial<Record<DeeplTestCode, { title: string; message: string }>> = {
   invalid: {

@@ -35,6 +35,7 @@ export interface StepSummary {
 }
 
 const als = new AsyncLocalStorage<Run>();
+// tenant-safe: the isolate's age
 let firstRequestAt = 0;
 
 /** Kinds kept per request, and named in its line. */
@@ -112,6 +113,7 @@ const METHODS: Record<string, readonly string[]> = {
 const LABEL: Record<string, string> = { R2Bucket: 'r2', KvNamespace: 'kv', Fetcher: 'service', D1Database: 'd1' };
 
 /** The native statement behind a timed one: D1's batch takes only its own. */
+// tenant-safe: kept by statement
 const nativeStatements = new WeakMap<object, object>();
 
 type AnyObject = Record<PropertyKey, any>;
@@ -155,6 +157,7 @@ function timedMethods(target: AnyObject, kind: string, methods: readonly string[
 }
 
 /** One wrapper per binding, so a cache keyed by a binding keeps working. */
+// tenant-safe: kept by binding, and each tenant has its own
 const timed = new WeakMap<object, AnyObject>();
 
 function timedBinding(name: string, binding: AnyObject): AnyObject {
@@ -167,6 +170,7 @@ function timedBinding(name: string, binding: AnyObject): AnyObject {
 	return wrapper;
 }
 
+// tenant-safe: kept by env, and each tenant has its own
 const timedEnvs = new WeakMap<object, object>();
 
 /**
@@ -193,6 +197,7 @@ export function timedBindings<E>(env: E): E {
 	return proxy as E;
 }
 
+// tenant-safe: whether the code below is installed
 let fetchInstalled = false;
 
 /** Wraps globalThis.fetch once; a call outside a run is passed on untouched. */

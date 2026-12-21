@@ -6,7 +6,7 @@
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const session = await getAdminSession();
@@ -15,7 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const key = new URL(request.url).searchParams.get('key') ?? '';
   if (!key.startsWith('review/') || key.length > 500) return new Response(null, { status: 400 });
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}/api/review/${encodeURIComponent(id)}/media?${new URLSearchParams({ key })}`, { headers: { Authorization: `Bearer ${session.accessToken}` }, cache: 'no-store', signal: request.signal });
+    const upstream = await fetch(`${adminApiUrl()}/api/review/${encodeURIComponent(id)}/media?${new URLSearchParams({ key })}`, { headers: { Authorization: `Bearer ${session.accessToken}` }, cache: 'no-store', signal: request.signal });
     return new Response(upstream.body, { status: upstream.status, headers: { 'content-type': upstream.headers.get('content-type') ?? 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 });

@@ -2,6 +2,7 @@
  * The MCP server's bindings and settings (wrangler.jsonc, wrangler.qa.jsonc).
  */
 import type { ErrorReporterEnv } from '@al-ummah/shared-types';
+import { tenantMap } from '@al-ummah/shared-types';
 
 /** A Secrets Store binding, or a plain Worker secret in local development. */
 export type SecretBinding = string | { get(): Promise<string> };
@@ -34,7 +35,7 @@ export interface Env extends ErrorReporterEnv {
 	DOCS_URL?: string;
 }
 
-const secretCache = new Map<string, string>();
+const secretCache = tenantMap<string, string>();
 
 /**
  * What ensure-resources.ts (scripts/release) stores in a Secrets Store secret before its real value

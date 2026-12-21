@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * The anonymous prayer and Hijri months (wiki E21 §3, §5.2; docs/islamic-features/CONTRACT.md). Only
  * the city id, the month, the method and Asr leave the device: no Authorization header, no cookies,

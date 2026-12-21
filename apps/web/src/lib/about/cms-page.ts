@@ -76,6 +76,7 @@ export interface PageDeps {
 
 type Stored = { notFound: true } | { notFound?: false; page: CmsPage };
 
+// tenant-safe cache: keys are the page's address on the brand's own CMS
 async function readCache(deps: PageDeps, key: string): Promise<{ value: Stored; ageMs: number } | null> {
   if (!deps.cache) return null;
   try {

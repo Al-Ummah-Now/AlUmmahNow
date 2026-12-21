@@ -2,13 +2,15 @@
  * Short-lived JSON cache on the Cache API (per colo, no KV writes).
  *
  * Keys are built on the request's own origin because qa, stage and production
- * share one Cloudflare zone, and a fixed hostname would mix their entries.
+ * share one Cloudflare zone, and a fixed hostname would mix their entries. A brand's are kept apart too: a
+ * request from another Worker comes in on one internal host for all of them.
  * Values are stored before bunnySigningMiddleware runs, so cached bodies hold
  * plain URLs and every response is signed with a fresh token.
  *
  * Fails open: a cache error is a miss, never a failed request.
  */
 import { logger } from './logger';
+import { tenantCacheKey } from '@al-ummah/shared-types';
 
 type WaitUntil = ((promise: Promise<unknown>) => void) | null;
 
@@ -23,7 +25,7 @@ export function edgeCacheUrl(requestUrl: string, path: string): string {
 
 export async function readEdgeCache<T>(url: string): Promise<T | null> {
   try {
-    const hit = await edgeCache()?.match(url);
+    const hit = await edgeCache()?.match(tenantCacheKey(url));
     return hit ? await hit.json<T>() : null;
   } catch (error) {
     logger.warn('[EdgeCache] Read failed', { url, error: error instanceof Error ? error.message : String(error) });
@@ -36,7 +38,7 @@ export async function putEdgeCache(url: string, value: unknown, ttlSeconds: numb
   const cache = edgeCache();
   if (!cache) return;
   try {
-    await cache.put(url, new Response(JSON.stringify(value), {
+    await cache.put(tenantCacheKey(url), new Response(JSON.stringify(value), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttlSeconds}` },
     }));
   } catch (error) {
@@ -54,7 +56,7 @@ export function writeEdgeCache(url: string, value: unknown, ttlSeconds: number, 
 export function deleteEdgeCache(url: string, waitUntil: WaitUntil): void {
   const cache = edgeCache();
   if (!cache) return;
-  const removal = cache.delete(url).catch(error => {
+  const removal = cache.delete(tenantCacheKey(url)).catch(error => {
     logger.warn('[EdgeCache] Delete failed', { url, error: error instanceof Error ? error.message : String(error) });
   });
   waitUntil?.(removal);

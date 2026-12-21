@@ -9,6 +9,7 @@
 import { CATEGORY_SLUG_PATTERN, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { getApiUrl } from '@/lib/runtime-config';
 import { logger } from '@/lib/logger-client';
+import { perTenant } from '@al-ummah/shared-types/per-tenant';
 
 export interface WebVideoCategory {
   value: string;
@@ -24,18 +25,18 @@ export const FALLBACK_CATEGORIES: WebVideoCategory[] = VIDEO_CATEGORIES.map((c) 
 
 export const CATEGORY_REFRESH_MS = 60_000;
 
-let current: WebVideoCategory[] = FALLBACK_CATEGORIES;
-let inflight: Promise<WebVideoCategory[]> | null = null;
-let lastFetch = 0;
-const listeners = new Set<(list: WebVideoCategory[]) => void>();
+const current = perTenant<WebVideoCategory[]>(() => FALLBACK_CATEGORIES);
+const inflight = perTenant<Promise<WebVideoCategory[]> | null>(() => null);
+const lastFetch = perTenant(() => 0);
+const listeners = perTenant(() => new Set<(list: WebVideoCategory[]) => void>());
 
 export function getCachedCategories(): WebVideoCategory[] {
-  return current;
+  return current.value;
 }
 
 export function subscribeCategories(listener: (list: WebVideoCategory[]) => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  listeners.value.add(listener);
+  return () => listeners.value.delete(listener);
 }
 
 function parse(body: unknown): WebVideoCategory[] | null {
@@ -51,37 +52,37 @@ function parse(body: unknown): WebVideoCategory[] | null {
 
 /** The live list (cached for a minute; the last good list or the built-in one when it cannot be read). */
 export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Promise<WebVideoCategory[]> {
-  if (inflight) return inflight;
+  if (inflight.value) return inflight.value;
   const doFetch = fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
-  if (!doFetch) return Promise.resolve(current);
-  if (lastFetch && now - lastFetch < CATEGORY_REFRESH_MS) return Promise.resolve(current);
-  lastFetch = now;
-  inflight = (async () => {
+  if (!doFetch) return Promise.resolve(current.value);
+  if (lastFetch.value && now - lastFetch.value < CATEGORY_REFRESH_MS) return Promise.resolve(current.value);
+  lastFetch.value = now;
+  inflight.value = (async () => {
     try {
       const res = await doFetch(`${getApiUrl()}/api/categories`);
       const list = res.ok ? parse(await res.json()) : null;
       if (list) {
-        current = list;
-        for (const listener of listeners) listener(list);
+        current.value = list;
+        for (const listener of listeners.value) listener(list);
       } else {
         logger.warn('Video categories not read; keeping the current list', { status: res.status });
       }
     } catch (error) {
       logger.warn('Video categories not read; keeping the current list', { error: error instanceof Error ? error.message : String(error) });
     } finally {
-      inflight = null;
+      inflight.value = null;
     }
-    return current;
+    return current.value;
   })();
-  return inflight;
+  return inflight.value;
 }
 
 /** Tests: back to the built-in list. */
 export function resetCategoriesForTests(): void {
-  current = FALLBACK_CATEGORIES;
-  inflight = null;
-  lastFetch = 0;
-  listeners.clear();
+  current.value = FALLBACK_CATEGORIES;
+  inflight.value = null;
+  lastFetch.value = 0;
+  listeners.value.clear();
 }
 
 /** A category's label in a language (retired ones keep theirs); null when the value is unknown. */

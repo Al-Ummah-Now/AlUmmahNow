@@ -17,6 +17,7 @@
  * first, else the Secrets Store binding it always had. Each isolate keeps the answer for a minute,
  * so a replaced value reaches every Worker within a minute.
  */
+import { tenantMap } from './per-tenant.ts';
 
 export const PLATFORM_CREDENTIAL_IDS = ['cloudflare-media', 'cloudflare-token-manager'] as const;
 export type PlatformCredentialId = (typeof PLATFORM_CREDENTIAL_IDS)[number];
@@ -273,7 +274,7 @@ export async function readPlatformCredential(env: CredentialEnv, id: PlatformCre
 
 const CACHE_MS = 60_000;
 /** The admin-set value per id ('' when none or unreadable); the binding is read every time, as before. */
-const cache = new Map<string, { admin: string; at: number }>();
+const cache = tenantMap<string, { admin: string; at: number }>();
 
 async function adminValue(env: CredentialEnv, id: PlatformCredentialId): Promise<string> {
   const sealed = await readSealedPlatformCredential(env, id);

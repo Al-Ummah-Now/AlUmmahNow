@@ -3,6 +3,7 @@
  * and so a release, anyway. What an admin may edit is a setting in the tenant's own database, with the
  * values here as Al Ummah Now's own (never another tenant's default).
  */
+import { AL_UMMAH_NOW_MARK } from './marks.ts';
 import type { Tenant, TenantEnvironment, TenantHosts, TenantId } from './types.ts';
 
 export const DEFAULT_TENANT_ID: TenantId = 'default';
@@ -83,6 +84,15 @@ const AL_UMMAH_NOW: Tenant = {
       linux: { viewer: 'net.alummahnow.AlUmmahNow', studio: 'net.alummahnow.Studio' },
       samsungTv: { viewer: 'net.alummahnow.tv' },
       urlSchemes: { viewer: 'alummahnow', studio: 'alummahnow-studio' },
+    },
+    // The site's default theme, Fawanees (packages/fanous-tokens/generated/fawanees/web/tokens.css), and its fonts
+    look: {
+      colors: {
+        light: { background: '#f3eee5', text: '#16232b', accent: '#8a4900' },
+        dark: { background: '#09151e', text: '#f7f1e8', accent: '#f4ae3a' },
+      },
+      font: { en: "'Inter', 'Noto Kufi Arabic'", ar: "'Noto Kufi Arabic', 'Inter'" },
+      inlineMark: AL_UMMAH_NOW_MARK,
     },
   },
 };

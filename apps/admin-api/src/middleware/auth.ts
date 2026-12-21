@@ -8,7 +8,7 @@ import { logger } from '../lib/logger';
 import { audienceMode, checkAudience, isTokenOfTenant, tokenTenantOf, decodeTokenClaims } from '@al-ummah/shared-types';
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { normalizeRoles, hasAdminRole, hasModeratorRole } from '../lib/roles';
-import { isReviewer } from '@al-ummah/shared-types';
+import { isPlatformAdmin, isReviewer } from '@al-ummah/shared-types';
 import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '../lib/token-revocation';
 import { decodeJwtPayload, passkeyClaimsFromPayload } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
@@ -265,6 +265,17 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
  */
 export async function verifyAccessToken(token: string, env: unknown, route?: string): Promise<AuthPayload | null> {
   return validateJWTWithSignature(token, env, route);
+}
+
+/**
+ * Whether a request may still use a paused brand's admin API (wiki AUN-TENANTS 4): its bearer token
+ * verifies and names a platform admin. Anyone else gets the 503.
+ */
+export async function platformAdminRequest(request: Request, env: unknown): Promise<boolean> {
+  const token = /^Bearer\s+(\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+  if (!token) return false;
+  const payload = await validateJWTWithSignature(token, env, `${request.method} paused brand`);
+  return isPlatformAdmin(payload?.roles);
 }
 
 export function getAuthContext(c: Context): AuthContext | null {

@@ -38,6 +38,7 @@ export async function copyText(text: string): Promise<boolean> {
 export const COPIED_TOAST_ID = 'aun-copied-toast';
 export const COPIED_TOAST_MS = 1800;
 
+// tenant-safe: runs in the browser, for the one toast on the page
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**

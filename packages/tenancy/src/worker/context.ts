@@ -9,3 +9,6 @@ export const runWithTenant = <T>(tenantId: TenantId, fn: () => T): T => running.
 
 /** Null outside an entry point (module load, unit tests of a function). */
 export const currentTenantId = (): TenantId | null => running.getStore() ?? null;
+
+/** For packages that can't depend on this one: the per-tenant caches of shared-types, and the logger. */
+(globalThis as { [key: symbol]: unknown })[Symbol.for('aun.currentTenant')] = currentTenantId;

@@ -15,7 +15,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { tenantObjectEnv } from '@al-ummah/tenancy/worker';
+import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { authenticateToken, canPublish, canSubscribe, canSubscribeAnonymously, isLiveChat, isPublicFeed, type AuthPayload } from './auth';
 import { isTokenRevoked } from './token-revocation';
 import { TicketStore, WS_TICKET_DO_NAME, isWebSocketTicket, type TicketClaims } from './tickets';
@@ -1057,6 +1057,8 @@ export class WebSocketDurableObject extends DurableObject {
     });
   }
 }
+
+objectRunsForTenant(WebSocketDurableObject);
 
 /** The shard name the Worker put on an internal or upgrade request. */
 function shardNameOf(request: Request): string | undefined {

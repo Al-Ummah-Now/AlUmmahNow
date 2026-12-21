@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 // A response can reveal a newer API before the frontend build changes.
 let requested = false;
 const listeners = new Set<() => void>();

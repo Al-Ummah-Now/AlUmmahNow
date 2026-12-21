@@ -42,6 +42,7 @@ export function intlLocale(locale: FormatLocale | null | undefined): string {
   }
 }
 
+// tenant-safe: the runtime's formatters
 const cache = new Map<string, unknown>();
 function cached<T>(kind: string, locale: FormatLocale, options: object | undefined, make: (tag: string) => T): T {
   const tag = intlLocale(locale);

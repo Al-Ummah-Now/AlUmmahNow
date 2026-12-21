@@ -21,11 +21,14 @@ type Command = (ctx: Context) => Promise<void>;
 /** What `aun` can use (the --scope to sign in with when a command needs more than the defaults). */
 const ALL_SCOPES = 'videos:read videos:write videos:publish videos:delete channels:read channels:write captions:write playlists:write live:write comments:moderate analytics:read social:write import:write sites:write';
 
-function profileFlag(argv: readonly string[]): string {
+/** The `--brand` and `--profile` this command had, to sign in again with. */
+function signInFlags(argv: readonly string[]): string {
 	const i = argv.indexOf('--profile');
 	const inline = argv.find((a) => a.startsWith('--profile='));
 	const name = inline ? inline.slice('--profile='.length) : i !== -1 ? argv[i + 1] : undefined;
-	return name && name !== 'default' ? ` --profile ${name}` : '';
+	const b = argv.indexOf('--brand');
+	const brand = argv.find((a) => a.startsWith('--brand='))?.slice('--brand='.length) ?? (b !== -1 ? argv[b + 1] : undefined);
+	return `${brand ? ` --brand ${brand}` : ''}${name && name !== 'default' ? ` --profile ${name}` : ''}`;
 }
 
 /** `aun <group> <command>` → handler; a group's handler gets the rest as positionals. */
@@ -126,7 +129,7 @@ export async function main(argv: readonly string[], makeIo: (verbose: boolean) =
 		}
 		if (isApiClientError(error)) {
 			io.err(describeError(error, lang));
-			if (error.code === 'insufficient_scope') io.err(t(lang, 'scope_hint', { flags: profileFlag(argv), scopes: ALL_SCOPES }));
+			if (error.code === 'insufficient_scope') io.err(t(lang, 'scope_hint', { flags: signInFlags(argv), scopes: ALL_SCOPES }));
 			io.debug(`${error.operationId} ${error.status} ${error.code}`);
 			// The person can fix these by changing the command (bad input, wrong channel, a choice)
 			return error.status === 400 || error.status === 404 || error.status === 409 || error.status === 422 ? 2 : 1;

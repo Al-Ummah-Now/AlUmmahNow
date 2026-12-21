@@ -31,6 +31,7 @@ export interface RuleChangePayload {
 }
 
 /** Floors raised per action at run time (payout batches and ledger adjustments: MEM-D24). Set by the feature. */
+// tenant-safe: code, registered at start
 const minApprovalsHooks = new Map<WorkflowActionType, () => Promise<number>>();
 export function setRuleMinApprovals(type: WorkflowActionType, hook: () => Promise<number>): void {
   minApprovalsHooks.set(type, hook);
@@ -134,6 +135,7 @@ export const ruleChangeExecutor: WorkflowExecutor<RuleChangePayload, { version: 
   },
 };
 
+// tenant-safe: whether the code below is registered
 let registered = false;
 export function registerRuleChangeExecutor(): void {
   if (registered) return;

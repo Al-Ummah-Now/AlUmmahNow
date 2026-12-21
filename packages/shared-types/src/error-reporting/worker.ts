@@ -16,6 +16,7 @@ import { idsFromRoute, normalizeRouteForOrigin } from './context';
 import { originOf, type OriginOptions, type OwnHosts, type RequestOrigin } from '../request-origin';
 import type { ErrorContext } from './context';
 import type { ErrorApp, ErrorEventInput, ErrorKind, ErrorReportBatch, NeedsActionInput } from './types';
+import { tenantMap } from '../per-tenant.ts';
 
 type SecretBinding = string | { get(): Promise<string> } | undefined;
 
@@ -51,6 +52,7 @@ export interface ServerErrorDetails {
  * imports `@al-ummah/shared-types/error-trail`; without it events carry only
  * the context the caller passes.
  */
+// tenant-safe: code, registered at start
 let trailHooks: {
   current(): ErrorContext | undefined;
   run<T>(init: { videoId?: string; channelId?: string; origin?: RequestOrigin; ctx?: ExecutionContextLike }, fn: () => T): T;
@@ -85,7 +87,7 @@ async function resolveKey(binding: SecretBinding): Promise<string> {
 }
 
 const DEDUPE_MS = 10_000;
-const recent = new Map<string, { at: number; suppressed: number }>();
+const recent = tenantMap<string, { at: number; suppressed: number }>();
 
 /** Exposed for tests. */
 export function resetServerReporterState(): void {

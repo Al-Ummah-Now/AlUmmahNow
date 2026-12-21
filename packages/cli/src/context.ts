@@ -5,10 +5,11 @@
  * choice or a fix to the command.
  */
 import { createApiClient, isApiClientError, type ApiClient } from '@al-ummah/api-client';
+import { brandName, DEFAULT_TENANT_ID, findTenant, listTenants, type TenantId } from '@al-ummah/tenancy';
 import { Args, UsageError } from './args';
-import { DEFAULT_PROFILE, isProfileName, readConfig, type ConfigFile, type Profile } from './config';
+import { DEFAULT_PROFILE, isProfileName, profileKey, readConfig, type ConfigFile, type Profile } from './config';
 import { t, type CopyKey, type Lang } from './copy';
-import { ENVS, type EnvName, type ResourceKind } from './envs';
+import { knownEnv, type EnvName, type ResourceKind } from './envs';
 import type { Io } from './io';
 import { openSession, SignInNeeded, type SessionHandle } from './auth/session';
 import { openStore, StoreError, type CredentialStore } from './store/index';
@@ -37,6 +38,10 @@ export interface AccessChannel {
 
 export class Context {
 	readonly profileName: string;
+	/** The brand: --brand, else AUN_BRAND, else the one last signed in to with --brand */
+	readonly tenantId: TenantId;
+	/** The profile's name in the config and the credential store */
+	readonly profileKey: string;
 	readonly json: boolean;
 	readonly yes: boolean;
 	/** --channel, read up front so every command accepts it */
@@ -55,6 +60,10 @@ export class Context {
 		const name = args.str('profile') ?? io.env.AUN_PROFILE ?? DEFAULT_PROFILE;
 		if (!isProfileName(name)) throw new UsageError(`Invalid profile name ${name}`);
 		this.profileName = name;
+		const brand = args.str('brand') ?? io.env.AUN_BRAND;
+		if (brand && !findTenant(brand)) throw new UsageError(t(lang, 'bad_brand', { brand, brands: listTenants().map((b) => b.id).join(', ') }));
+		this.tenantId = brand || config.brand || DEFAULT_TENANT_ID;
+		this.profileKey = profileKey(name, this.tenantId);
 		this.json = args.bool('json');
 		this.yes = args.bool('yes');
 		this.channelFlag = args.str('channel');
@@ -69,7 +78,7 @@ export class Context {
 	}
 
 	get profile(): Profile | undefined {
-		return this.config.profiles[this.profileName];
+		return this.config.profiles[this.profileKey];
 	}
 
 	/** The environment of the signed-in profile (production when the profile has none yet). */
@@ -79,12 +88,19 @@ export class Context {
 
 	/** The videos API origin of this profile's environment */
 	envApi(): string {
-		return ENVS[this.envName].api;
+		return knownEnv(this.envName, this.tenantId).api;
 	}
 
 	/** ` --profile x` for "run aun auth login…" messages (the --mcp ones say --mcp themselves) */
 	loginFlags(): string {
-		return this.profileName !== DEFAULT_PROFILE ? ` --profile ${this.profileName}` : '';
+		const profile = this.profileName !== DEFAULT_PROFILE ? ` --profile ${this.profileName}` : '';
+		return this.tenantId !== DEFAULT_TENANT_ID ? ` --brand ${this.tenantId}${profile}` : profile;
+	}
+
+	/** The open brand's name, or '' while there is only one. */
+	brandShown(): string {
+		const tenant = listTenants().length > 1 ? findTenant(this.tenantId) : null;
+		return tenant ? brandName(tenant.brand, this.lang) : '';
 	}
 
 	async store(): Promise<CredentialStore> {
@@ -112,7 +128,7 @@ export class Context {
 		if (!pending) {
 			pending = (async () => {
 				if (!this.profile) throw new SignInNeeded('missing', kind);
-				return openSession(this.io, await this.store(), this.profileName, kind);
+				return openSession(this.io, await this.store(), this.profileKey, kind);
 			})();
 			this.sessions.set(kind, pending);
 		}
@@ -127,7 +143,7 @@ export class Context {
 		if (this.client) return this.client;
 		const session = await this.session('api');
 		this.client = createApiClient({
-			baseUrl: ENVS[this.envName].api,
+			baseUrl: knownEnv(this.envName, this.tenantId).api,
 			token: async () => {
 				try {
 					return await session.token();
@@ -186,6 +202,9 @@ export class Context {
 	/** Goes ahead when --yes was given or the person types yes; exit 2 without a terminal. */
 	async confirm(message: string): Promise<void> {
 		if (this.yes) return;
+		// Nobody should delete something on the wrong brand
+		const brand = this.brandShown();
+		if (brand) message = `${brand}: ${message}`;
 		if (!this.io.interactive) throw new CliError(2, this.t('confirm_needed', { message }));
 		const answer = await this.io.ask(this.t('confirm_prompt', { message }));
 		const a = (answer ?? '').trim().toLowerCase();

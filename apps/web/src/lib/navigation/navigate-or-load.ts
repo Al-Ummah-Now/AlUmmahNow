@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 /**
  * A client-side move to another watch page that never silently does nothing.
  *

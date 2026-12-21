@@ -18,15 +18,16 @@ import {
 	type TranscodeLimitProblem,
 	type TranscodeLimitView,
 	type TranscodeRange,
+	perTenant,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 
 export type TranscodeLimitEnv = { global_settings?: R2Bucket; MEDIA_TRANSCODE_CEILING?: string };
 
-let cache: { at: number; doc: TranscodeLimitDoc | null } | null = null;
+const cache = perTenant<{ at: number; doc: TranscodeLimitDoc | null } | null>(() => null);
 
 export function clearTranscodeLimitCache(): void {
-	cache = null;
+	cache.value = null;
 }
 
 export class TranscodeLimitError extends Error {
@@ -37,7 +38,7 @@ export class TranscodeLimitError extends Error {
 }
 
 async function readDoc(env: TranscodeLimitEnv, fresh: boolean, now: number): Promise<TranscodeLimitDoc | null> {
-	if (!fresh && cache && now - cache.at < TRANSCODE_LIMIT_CACHE_MS) return cache.doc;
+	if (!fresh && cache.value && now - cache.value.at < TRANSCODE_LIMIT_CACHE_MS) return cache.value.doc;
 	let doc: TranscodeLimitDoc | null = null;
 	try {
 		const obj = await env.global_settings?.get(TRANSCODE_LIMIT_KEY);
@@ -45,7 +46,7 @@ async function readDoc(env: TranscodeLimitEnv, fresh: boolean, now: number): Pro
 	} catch (error) {
 		logger.warn('[Media] Could not read the transcode limit; using the default', { error: error instanceof Error ? error.message : String(error) });
 	}
-	cache = { at: now, doc };
+	cache.value = { at: now, doc };
 	return doc;
 }
 
@@ -66,7 +67,7 @@ export async function saveTranscodeLimit(env: TranscodeLimitEnv, range: { min?: 
 	if (problem) throw new TranscodeLimitError(problem.problem, problem.field, ceiling);
 	const doc: TranscodeLimitDoc = { min: range.min as number, max: range.max as number, updatedAt: new Date(now).toISOString(), updatedBy: actorId };
 	await env.global_settings.put(TRANSCODE_LIMIT_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
-	cache = { at: now, doc };
+	cache.value = { at: now, doc };
 	logger.warn('[Media] Concurrent transcodes range changed', { actorId, min: doc.min, max: doc.max, ceiling });
 	return transcodeLimitView(doc, ceiling);
 }

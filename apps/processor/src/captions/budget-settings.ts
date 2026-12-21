@@ -14,6 +14,7 @@ import {
   type CaptionBudgetSpec,
   type CaptionSettingPath,
   type D1Database,
+  perTenant,
 } from '@al-ummah/shared-types';
 import { USD_PER_NEURON } from '../moderation/pricing';
 import type { BudgetPeriod } from '../moderation/budget';
@@ -38,17 +39,17 @@ interface WarnLogger {
 }
 
 const CACHE_MS = 60_000;
-let cache: { at: number; rows: Map<string, unknown> } | null = null;
+const cache = perTenant<{ at: number; rows: Map<string, unknown> } | null>(() => null);
 
 /** Tests: forget the cached rows. */
 export function resetLiveBudgetCache(): void {
-  cache = null;
+  cache.value = null;
 }
 
 const PATHS: CaptionSettingPath[] = ['budgetDailyShare', 'monthlyBudgetUsd', 'inline.monthlyBudgetUsd'];
 
 async function settingRows(db: D1Database | undefined, now: number, logger?: WarnLogger): Promise<Map<string, unknown>> {
-  if (cache && now - cache.at < CACHE_MS) return cache.rows;
+  if (cache.value && now - cache.value.at < CACHE_MS) return cache.value.rows;
   const rows = new Map<string, unknown>();
   if (!db) return rows;
   try {
@@ -66,7 +67,7 @@ async function settingRows(db: D1Database | undefined, now: number, logger?: War
       const checked = checkCaptionSetting(row.path as CaptionSettingPath, parsed);
       if (checked.ok) rows.set(row.path, checked.value);
     }
-    cache = { at: now, rows };
+    cache.value = { at: now, rows };
   } catch (error) {
     // Unreadable settings never stop a job: the budget it was queued with applies
     (logger ?? console).warn('[Captions] Caption settings unreadable; using the queued budget', { error: error instanceof Error ? error.message : String(error) });

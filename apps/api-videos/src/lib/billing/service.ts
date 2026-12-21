@@ -78,6 +78,7 @@ import {
 
 export type ServiceEnv = BillingEnv & JobEnv & ErrorReporterEnv;
 
+// tenant-safe: code; only tests change it
 const ADAPTERS: Record<PaymentProviderId, PaymentProviderAdapter> = { paygood: paygoodAdapter, fake: fakeAdapter };
 
 export function adapterFor(id: PaymentProviderId): PaymentProviderAdapter {

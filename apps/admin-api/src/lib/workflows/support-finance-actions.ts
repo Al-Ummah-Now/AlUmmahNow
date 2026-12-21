@@ -121,6 +121,7 @@ export const techUnmarkExecutor: WorkflowExecutor<TechUnmarkPayload, { userId: s
   },
 };
 
+// tenant-safe: whether the code below is registered
 let registered = false;
 export function registerSupportFinanceExecutors(): void {
   if (registered) return;

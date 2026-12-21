@@ -14,6 +14,7 @@
 import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface FcmEnv {
   FCM_SERVICE_ACCOUNT?: SecretBinding;
@@ -45,7 +46,7 @@ interface FcmCredentials {
   tokenUri: string;
 }
 
-const tokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+const tokenCache = tenantMap<string, { accessToken: string; expiresAt: number }>();
 
 export function resetFcmTokenCache(): void {
   tokenCache.clear();

@@ -8,7 +8,7 @@ import { ADMIN_NAMES_MAX } from '@al-ummah/shared-types';
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 const ID = /^[^\s]{1,200}$/;
 
 export async function GET(request: Request): Promise<Response> {
@@ -25,7 +25,7 @@ export async function GET(request: Request): Promise<Response> {
     .filter((r): r is { kind: string; id: string } => !!r && ID.test(r.id))
     .slice(0, ADMIN_NAMES_MAX);
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}/api/names`, {
+    const upstream = await fetch(`${adminApiUrl()}/api/names`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ users, items }),

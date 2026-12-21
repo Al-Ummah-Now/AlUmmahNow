@@ -98,6 +98,7 @@ export function currentErrorContext(): ErrorContext | undefined {
   return Object.keys(c).length ? c : undefined;
 }
 
+// tenant-safe: whether the code below is installed
 let installed = false;
 
 /**

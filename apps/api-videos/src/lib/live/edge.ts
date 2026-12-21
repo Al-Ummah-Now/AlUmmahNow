@@ -21,6 +21,7 @@ import { logger } from '../logger';
 import { isViewToken, mayFetch, sessionState, type SessionState } from './access';
 import { verifySelfHostedKey, type LiveEnv } from './providers';
 import { addSessionCounters, readSession, recordEvent, updateSession, type LiveSessionRow } from './store';
+import { perTenant, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
 
 const SESSION_TTL_MS = 5_000;
 const FLUSH_MS = 30_000;
@@ -40,7 +41,7 @@ const CORS = {
 };
 
 type SessionInfo = Pick<LiveSessionRow, 'id' | 'provider' | 'status' | 'key_version' | 'stream_id' | 'channel_id' | 'first_segment_at' | 'ingest_connected_at' | 'last_segment_at' | 'segments'>;
-const sessions = new Map<string, { at: number; s: SessionInfo | null }>();
+const sessions = tenantMap<string, { at: number; s: SessionInfo | null }>();
 
 async function sessionInfo(db: D1Database, id: string, now: number, fresh = false): Promise<SessionInfo | null> {
 	const hit = sessions.get(id);
@@ -52,8 +53,8 @@ async function sessionInfo(db: D1Database, id: string, now: number, fresh = fals
 }
 
 type Counters = { edge_requests: number; delivered_bytes: number; cache_hits: number; r2_reads: number; ingest_bytes: number; r2_writes: number };
-const counters = new Map<string, Counters>();
-let lastFlush = Date.now();
+const counters = tenantMap<string, Counters>();
+const lastFlush = perTenant(() => 0);
 
 function count(sessionId: string, add: Partial<Counters>): void {
 	const c = counters.get(sessionId) ?? { edge_requests: 0, delivered_bytes: 0, cache_hits: 0, r2_reads: 0, ingest_bytes: 0, r2_writes: 0 };
@@ -63,8 +64,8 @@ function count(sessionId: string, add: Partial<Counters>): void {
 
 /** Writes the summed counters (all sessions) when 30 s have passed, or when forced. */
 export async function flushEdgeCounters(db: D1Database, force = false, now = Date.now()): Promise<void> {
-	if (!force && now - lastFlush < FLUSH_MS) return;
-	lastFlush = now;
+	if (!force && now - lastFlush.value < FLUSH_MS) return;
+	lastFlush.value = now;
 	const batch = [...counters.entries()];
 	counters.clear();
 	for (const [id, c] of batch) {
@@ -284,7 +285,7 @@ async function deliver(request: Request, env: LiveEnv, ctx: ExecutionContext, pa
 	if (!(await mayFetch(env, sessionId, state, token))) return new Response('Not found', { status: 404, headers: { ...CORS, 'cache-control': 'no-store' } });
 	const url = new URL(request.url);
 	// One copy per file, whoever asks for it
-	const cacheKey = new Request(`${url.origin}/hls/${sessionId}/${rest.join('/')}`, { method: 'GET' });
+	const cacheKey = new Request(tenantCacheKey(`${url.origin}/hls/${sessionId}/${rest.join('/')}`), { method: 'GET' });
 	const cache = (caches as unknown as { default: Cache }).default;
 	let response = await cache.match(cacheKey);
 	let hit = true;

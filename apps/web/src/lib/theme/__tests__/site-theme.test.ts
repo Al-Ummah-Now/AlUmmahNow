@@ -55,6 +55,26 @@ describe('getSiteTheme', () => {
     await expect(getSiteTheme()).resolves.toEqual({ id: 'zujaj', css: null });
   });
 
+  it('keeps the last theme per brand: a brand whose read fails never gets another brand\'s theme', async () => {
+    // The hook @al-ummah/tenancy/worker sets for the brand at work (shared-types per-tenant.ts)
+    const hook = Symbol.for('aun.currentTenant');
+    let brand = 'default';
+    (globalThis as Record<symbol, unknown>)[hook] = () => brand;
+    try {
+      const t0 = 1_800_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(t0);
+      answer({ theme: 'nahas' });
+      await expect(getSiteTheme()).resolves.toEqual({ id: 'nahas', css: null });
+      brand = 'testbrand';
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('down'));
+      await expect(getSiteTheme()).resolves.toEqual(fawanees);
+      brand = 'default';
+      await expect(getSiteTheme()).resolves.toEqual({ id: 'nahas', css: null });
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[hook];
+    }
+  });
+
   it('is fawanees when the setting cannot be read', async () => {
     delete process.env.ADMIN_API_URL;
     await expect(getSiteTheme()).resolves.toEqual(fawanees);

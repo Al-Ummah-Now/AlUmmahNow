@@ -1,3 +1,4 @@
+// tenant-safe file: its state is used in the browser only, where a page is one brand's
 // Simple global set to track which user IDs are currently being fetched
 const currentlyFetching = new Set<string>();
 

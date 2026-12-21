@@ -8,6 +8,7 @@ import type { LiveEnv } from './providers';
 import type { LiveSessionRow } from './store';
 
 type Listener = (env: LiveEnv, session: LiveSessionRow) => Promise<void>;
+// tenant-safe: code, registered at start
 let listener: Listener | null = null;
 
 export function setOnVodReady(fn: Listener | null): void {

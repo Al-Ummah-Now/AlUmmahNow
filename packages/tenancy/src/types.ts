@@ -82,6 +82,23 @@ export interface BrandApps {
   urlSchemes?: { viewer?: string; studio?: string };
 }
 
+/** Colours of the brand's site theme in one mode, as CSS colours. */
+export interface BrandColors {
+  background: string;
+  text: string;
+  /** Links and highlights; it reads on the background (WCAG AA) */
+  accent: string;
+}
+
+/** The brand's look, for the pages served outside its site (a paused brand's page). */
+export interface BrandLook {
+  colors: { light: BrandColors; dark: BrandColors };
+  /** CSS font families. Only fonts the visitor has installed are used: these pages load nothing. */
+  font?: LocalizedText;
+  /** The mark as a data: URI (marks.ts). Without one the page shows the brand's name. */
+  inlineMark?: string;
+}
+
 export interface Brand {
   name: LocalizedText;
   /** The brand's domain as people say it: `alummahnow.net`. */
@@ -97,6 +114,8 @@ export interface Brand {
   icons: BrandIcons;
   email: BrandEmail;
   apps: BrandApps;
+  /** Without one, those pages are plain black and white */
+  look?: BrandLook;
   /** Legal pages an admin set elsewhere (settings.ts), with `{lang}` for the page's language. Unset: brandLinks' own. */
   legal?: { terms?: string; privacy?: string; guidelines?: string };
 }

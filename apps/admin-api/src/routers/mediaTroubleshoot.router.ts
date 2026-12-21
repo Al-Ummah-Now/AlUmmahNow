@@ -21,7 +21,7 @@
 import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { platformStore, tenantIdOf } from '@al-ummah/tenancy/worker';
 import { Hono, type Context } from 'hono';
-import { TROUBLESHOOT_FILTER, TROUBLESHOOT_LOG_HOURS, type TroubleshootJobs, type TroubleshootLogs, type TroubleshootStatus } from '@al-ummah/shared-types';
+import { TROUBLESHOOT_FILTER, TROUBLESHOOT_LOG_HOURS, type TroubleshootJobs, type TroubleshootLogs, type TroubleshootStatus, perTenant } from '@al-ummah/shared-types';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { mediaNames, readContainers, readLogs, readQueues, testToken, type CfContext } from '../lib/media-troubleshoot/cloudflare';
@@ -56,16 +56,16 @@ async function cfContext(c: C): Promise<{ ctx: CfContext | null; tokenState: Tro
   return { ctx: { token, accountId: c.env.CLOUDFLARE_ACCOUNT_ID, fetchImpl: deps.fetch }, tokenState: 'ok' };
 }
 
-let statusCache: { key: string; at: number; value: Pick<TroubleshootStatus, 'containers' | 'queues'> } | null = null;
+const statusCache = perTenant<{ key: string; at: number; value: Pick<TroubleshootStatus, 'containers' | 'queues'> } | null>(() => null);
 export const clearStatusCache = () => {
-  statusCache = null;
+  statusCache.value = null;
 };
 
 async function cloudflareStatus(c: C, ctx: CfContext | null): Promise<Pick<TroubleshootStatus, 'containers' | 'queues'>> {
   const names = mediaNames(c.env.ENVIRONMENT);
   if (!ctx || !names) return { containers: null, queues: null };
   const key = `${c.env.ENVIRONMENT}:${ctx.token.slice(-6)}`;
-  if (statusCache && statusCache.key === key && Date.now() - statusCache.at < STATUS_CACHE_MS) return statusCache.value;
+  if (statusCache.value && statusCache.value.key === key && Date.now() - statusCache.value.at < STATUS_CACHE_MS) return statusCache.value.value;
   const [containers, queues] = await Promise.all([
     readContainers(ctx, names).catch((error) => {
       logger.warn('[MediaTroubleshoot] Containers read failed', { error: error instanceof Error ? error.message : String(error) });
@@ -77,7 +77,7 @@ async function cloudflareStatus(c: C, ctx: CfContext | null): Promise<Pick<Troub
     }),
   ]);
   const value = { containers, queues };
-  statusCache = { key, at: Date.now(), value };
+  statusCache.value = { key, at: Date.now(), value };
   return value;
 }
 

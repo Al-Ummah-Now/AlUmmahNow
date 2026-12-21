@@ -17,6 +17,7 @@
 import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
+import { tenantMap } from '@al-ummah/shared-types';
 
 export interface ApnsEnv {
   APNS_KEY_P8?: SecretBinding;
@@ -38,7 +39,7 @@ interface ApnsCredentials {
 export const APNS_TOKEN_RENEW_SECONDS = 40 * 60;
 
 /** Per isolate: one token per key id, shared by every send. */
-const tokenCache = new Map<string, { jwt: string; iat: number }>();
+const tokenCache = tenantMap<string, { jwt: string; iat: number }>();
 
 export function resetApnsTokenCache(): void {
   tokenCache.clear();

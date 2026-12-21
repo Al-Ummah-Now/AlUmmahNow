@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger';
 import { MAX_BODY_BYTES, MAX_QUERY_LENGTH } from '@/lib/api/content-proxy';
 import { upstreamJobsPath } from '@/lib/api/jobs-proxy';
 
-const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
+const adminApiUrl = () => process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 
 const json = (status: number, code: string) => Response.json({ success: false, code }, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -38,7 +38,7 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   const key = request.headers.get('Idempotency-Key');
   const locale = request.headers.get('X-App-Locale');
   try {
-    const upstream = await fetch(`${ADMIN_API_URL}${target}`, {
+    const upstream = await fetch(`${adminApiUrl()}${target}`, {
       method,
       headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(key ? { 'Idempotency-Key': key } : {}), ...(locale ? { 'X-App-Locale': locale } : {}) },
       body: body || undefined,
