@@ -11,7 +11,7 @@ export type VhsAudioPlayer = Player & {
 export function isHlsAudioSource(url: string, contentType?: string): boolean {
   if (contentType && /mpegurl/i.test(contentType)) return true;
   try {
-    const pathname = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'https://alummahnow.com').pathname;
+    const pathname = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost').pathname;
     return /\.m3u8$/i.test(pathname);
   } catch {
     return /\.m3u8(?:$|\?)/i.test(url);

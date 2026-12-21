@@ -11,6 +11,7 @@
  * apps/web/src/lib/version-skew/skew-hop.ts is the original: keep them in step.
  */
 import { isPreviewHost, SKEW_HOST_HEADER, withPublicHost } from './skew-host';
+import { brandHostSet, tenantForHost } from '@al-ummah/tenancy';
 
 export const SKEW_SIGNATURE_HEADER = 'x-aun-skew-signature';
 
@@ -22,10 +23,11 @@ export interface SkewHopEnv {
   INTERNAL_API_KEY?: string | { get(): Promise<string> };
 }
 
-/** Each app's own hostnames (production, stage, QA) */
-const WEB_HOST = /^videos(?:\.(?:qa|stage))?\.alummahnow\.net$/;
-const ADMIN_HOST = /^admin(?:\.(?:qa|stage))?\.alummahnow\.net$/;
-const isOwnHost = (host: string, env: SkewHopEnv) => (env.CF_WORKER_NAME?.includes('admin') ? ADMIN_HOST : WEB_HOST).test(host);
+/** This app's own hostnames (production, stage, QA) in the brand the host belongs to */
+function isOwnHost(host: string, env: SkewHopEnv): boolean {
+  const brand = tenantForHost(host)?.brand;
+  return !!brand && brandHostSet(brand, env.CF_WORKER_NAME?.includes('admin') ? 'admin' : 'web').has(host);
+}
 
 const LABEL = 'aun skew hop v1';
 const encoder = new TextEncoder();

@@ -8,6 +8,8 @@
 import type { ButtonHTMLAttributes, ElementType, ImgHTMLAttributes, MouseEventHandler } from 'react';
 import { HEADER_LABELS, MENU_ICON_BODY, samePath } from '../../../../../packages/fanous-tokens/nav/header.js';
 import { MODE_ICON_ATTRS, modeIconSvg, modeToggleLabel } from '../../../../../packages/fanous-tokens/nav/mode-toggle.js';
+import { brandName } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 export type HeaderLang = 'en' | 'ar';
 const labels = (lang: string) => HEADER_LABELS[lang === 'ar' ? 'ar' : 'en'];
@@ -32,9 +34,9 @@ export function HeaderBrand({
   return (
     <L className="aun-brand" href={href}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a 36px logo; next/image adds nothing here */}
-      <img className="aun-brand-mark" src="/brand/logo-64.webp" alt="" width={36} height={36} {...img} />
+      <img className="aun-brand-mark" src={pageBrand().logo.mark} alt="" width={36} height={36} {...img} />
       <span className="aun-brand-text">
-        <span className="aun-brand-name">{labels(lang).siteName}</span>
+        <span className="aun-brand-name">{brandName(pageBrand(), lang)}</span>
         {app ? <span className="aun-brand-app">{app}</span> : null}
       </span>
     </L>

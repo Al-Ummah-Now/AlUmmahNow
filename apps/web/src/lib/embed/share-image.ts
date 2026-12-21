@@ -10,6 +10,8 @@
  */
 
 import { isValidContentId } from './params';
+import { isBrandSiteHost, brandHostSet } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 const FILE = /^(.+)\.jpg$/;
 
@@ -26,8 +28,9 @@ export function thumbWidth(value: string | null | undefined): ThumbWidth | null 
   return (THUMB_WIDTHS as readonly number[]).includes(n) ? (n as ThumbWidth) : null;
 }
 
-/** Image hosts behind Bunny's Optimizer (custom thumbnails): they resize on ?width=, unsigned */
-const RESIZING_HOSTS = new Set(['images.alummahnow.net', 'al-ummah-now-images.b-cdn.net']);
+/** Image hosts behind Bunny's Optimizer (custom thumbnails): the brand's image hosts and the image zone's own Bunny host. They resize on ?width=, unsigned */
+const BUNNY_IMAGE_ZONE = 'al-ummah-now-images.b-cdn.net';
+const isResizingHost = (host: string): boolean => host === BUNNY_IMAGE_ZONE || brandHostSet(pageBrand(), 'images').has(host);
 
 /**
  * The source to fetch for one width: a custom thumbnail on the Optimizer image host is resized there
@@ -38,7 +41,7 @@ export function sizedImageSource(source: string, width: ThumbWidth | null): stri
   if (!width) return source;
   try {
     const url = new URL(source);
-    if (!RESIZING_HOSTS.has(url.hostname.toLowerCase())) return source;
+    if (!isResizingHost(url.hostname.toLowerCase())) return source;
     url.searchParams.set('width', String(width));
     url.searchParams.set('quality', width <= 480 ? '80' : '85');
     return url.toString();
@@ -86,7 +89,7 @@ export function isAllowedImageSource(url: string): boolean {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
-    return host.endsWith('.b-cdn.net') || host === 'alummahnow.net' || host.endsWith('.alummahnow.net');
+    return host.endsWith('.b-cdn.net') || isBrandSiteHost(pageBrand(), host);
   } catch {
     return false;
   }

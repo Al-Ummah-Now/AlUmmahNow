@@ -24,6 +24,7 @@ import {
   type ListenTrack,
   type SleepTimerSetting,
 } from './listen-context';
+import { pageBrand } from '@/lib/brand';
 
 export { LISTEN_SPEEDS, SLEEP_PRESETS, useListenAudio };
 export type { ListenAudioContextValue, ListenQueueItem, ListenTrack, SleepTimerSetting };
@@ -492,7 +493,7 @@ export function ListenAudioProvider({ children }: { children: React.ReactNode })
         try {
           const parsed = new URL(
             current.thumbnailUrl,
-            typeof window !== 'undefined' ? window.location.origin : 'https://alummahnow.com',
+            typeof window !== 'undefined' ? window.location.origin : `https://${pageBrand().site}`,
           );
           if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'data:') {
             artwork = [{ src: parsed.href, sizes: '512x512' }];

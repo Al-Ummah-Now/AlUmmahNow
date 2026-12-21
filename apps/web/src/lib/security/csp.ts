@@ -16,13 +16,19 @@
  * Next.js dev server (HMR / React Refresh) depends on them.
  */
 
+import { brandHostSet } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
+
 export const CSP_REPORT_PATH = '/api/security/csp-report';
 
 /**
  * Self-hosted live edges (api-videos LIVE_PUBLIC_HOST per environment): live
  * HLS playlists/segments, recordings and the /time clock for QoE latency.
  */
-export const LIVE_EDGE_ORIGINS = ['https://live.alummahnow.net', 'https://live.stage.alummahnow.net', 'https://live.qa.alummahnow.net'] as const;
+export const liveEdgeOrigins = (): string[] => brandOrigins('live');
+
+/** The page's brand's hosts for one app in every environment, as origins (production, stage, QA). */
+const brandOrigins = (app: 'live' | 'media'): string[] => [...brandHostSet(pageBrand(), app)].map((host) => `https://${host}`);
 
 export interface CspEnv {
   apiUrl?: string;
@@ -83,14 +89,14 @@ export function generateNonce(): string {
   return btoa(binary);
 }
 
-/** R2 media hosts (docs/media-delivery/RUNBOOK.md); fixed per env, so listed rather than read from config. */
-const MEDIA_HOSTS = ['https://media.alummahnow.net', 'https://media.stage.alummahnow.net', 'https://media.qa.alummahnow.net'];
 
 export function buildContentSecurityPolicy({ isDevelopment, insecureOrigin = false, nonce, env = {}, frameAncestors = "'none'" }: CspOptions): string {
   const apiOrigin = origin(env.apiUrl);
   const authOrigin = origin(env.authUrl);
   const bunny = env.bunnyPullZone ? `https://${env.bunnyPullZone.replace(/^https?:\/\//, '')}` : '';
-  const mediaHosts = Array.from(new Set([...MEDIA_HOSTS, ...(env.mediaHost ? [`https://${env.mediaHost.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`] : [])]));
+  // R2 media hosts (docs/media-delivery/RUNBOOK.md): the brand's, fixed per env, so listed rather than read from config
+  const liveEdges = liveEdgeOrigins();
+  const mediaHosts = Array.from(new Set([...brandOrigins('media'), ...(env.mediaHost ? [`https://${env.mediaHost.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}`] : [])]));
 
   const connectSrc = [
     "'self'",
@@ -100,7 +106,7 @@ export function buildContentSecurityPolicy({ isDevelopment, insecureOrigin = fal
     bunny,
     apiOrigin,
     authOrigin,
-    ...LIVE_EDGE_ORIGINS,
+    ...liveEdges,
     // Caption tracks of an owner-only video, fetched with the viewer's token and handed to the
     // player as blob URLs, which video.js loads over XHR (hooks/useVideoSubtitles.ts)
     'blob:',
@@ -123,7 +129,7 @@ export function buildContentSecurityPolicy({ isDevelopment, insecureOrigin = fal
     // Inline event-handler attributes are never needed: React attaches handlers via addEventListener.
     "script-src-attr 'none'",
     "style-src 'self' 'unsafe-inline' https://vjs.zencdn.net",
-    `media-src 'self' https://cdn.bunny.net https://bunny-cdn.b-cdn.net https://*.b-cdn.net ${mediaHosts.join(' ')} ${LIVE_EDGE_ORIGINS.join(' ')} blob:`,
+    `media-src 'self' https://cdn.bunny.net https://bunny-cdn.b-cdn.net https://*.b-cdn.net ${mediaHosts.join(' ')} ${liveEdges.join(' ')} blob:`,
     `connect-src ${Array.from(new Set(connectSrc)).join(' ')}`,
     "img-src 'self' data: https: blob:",
     "font-src 'self' data:",

@@ -4,6 +4,8 @@
  * and the header for its own actions.
  */
 import { formatNumber } from '@al-ummah/shared-types';
+import { brandOrigin, tenantForHost } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 export const SIDEBAR_PATHS = {
   home: '/',
   explore: '/explore',
@@ -34,12 +36,14 @@ export const HEADER_PATHS = {
 } as const;
 
 /**
- * The public status page (apps/status) for the env this site runs in: status[.qa|.stage].alummahnow.net,
- * production otherwise (local dev included). Arabic opens /ar.
+ * The public status page (apps/status) of this site's brand, for the env it runs in (status[.qa|.stage].…),
+ * production otherwise (local dev included). Arabic opens /ar. '' when the brand has none.
  */
 export function statusPageUrl(hostname: string, lang: string): string {
-  const env = /(?:^|\.)(qa|stage)\.alummahnow\.net$/.exec(hostname)?.[1];
-  return `https://status${env ? `.${env}` : ''}.alummahnow.net${lang === 'ar' ? '/ar' : '/'}`;
+  const brand = tenantForHost(hostname)?.brand ?? pageBrand();
+  const env = (['qa', 'stage'] as const).find((e) => Object.values(brand.domains[e]).includes(hostname.toLowerCase())) ?? 'production';
+  const origin = brandOrigin(brand, 'status', env);
+  return origin ? `${origin}${lang === 'ar' ? '/ar' : '/'}` : '';
 }
 
 /** Unread badge text: past 9 the exact number is noise. */

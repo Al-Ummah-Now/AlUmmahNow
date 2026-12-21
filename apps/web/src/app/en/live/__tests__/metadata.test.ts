@@ -2,8 +2,10 @@
 jest.mock('../LivePageClient', () => ({ LivePageClient: () => null }));
 jest.mock('../../../ar/live/LivePageClientRTL', () => ({ LivePageClientRTL: () => null }));
 
-import { metadata as en } from '../page';
-import { metadata as ar } from '../../../ar/live/page';
+import { generateMetadata as enMetadata } from '../page';
+import { generateMetadata as arMetadata } from '../../../ar/live/page';
+
+const [en, ar] = [enMetadata(), arMetadata()];
 
 describe('live page metadata', () => {
   it('each language is its own canonical with x-default English, and og:url stays on this site', () => {
@@ -13,5 +15,8 @@ describe('live page metadata', () => {
     expect(JSON.stringify([en, ar])).not.toContain('alummahnow.com');
     expect(en.title).toEqual({ absolute: 'Live Streams | Al Ummah Now' });
     expect(ar.title).toEqual({ absolute: 'البث المباشر | الأمة الآن' });
+    // Unchanged for Al Ummah Now since the descriptions say {brand}
+    expect(en.description).toBe('Watch live streams from channels in the Al Ummah Now community, and see what’s coming up.');
+    expect(ar.description).toBe('شاهد البث المباشر من قنوات مجتمع الأمة الآن، واطّلع على البث القادم.');
   });
 });

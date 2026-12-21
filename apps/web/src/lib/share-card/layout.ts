@@ -11,6 +11,7 @@
 
 import { stableSourceKey } from './source-key';
 import fanousTokens from '../../../../../packages/fanous-tokens/tokens/fanous.tokens.json';
+import { pageBrand } from '@/lib/brand';
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -162,5 +163,5 @@ export function fromBase64Url(value: string): string | null {
 /** A card for any public image on our hosts (a post's picture, an article cover) */
 export const imageCardUrl = (origin: string, imageUrl: string) => `${trimOrigin(origin)}/og/i/${base64Url(imageUrl)}.jpg`;
 
-/** The site's own card: the owner's brand art (1200x630, as supplied), used when a page has no image */
-export const SITE_CARD_PATH = '/brand/og-default.jpg';
+/** The site's own card: the brand's art (1200x630, as supplied), used when a page has no image */
+export const siteCardPath = (): string => pageBrand().logo.shareImage;

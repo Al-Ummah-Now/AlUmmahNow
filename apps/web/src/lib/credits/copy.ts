@@ -3,6 +3,7 @@
  * own attribution line comes from the API (shared-types QURAN_ATTRIBUTION), never from here.
  */
 import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { brandedCopy } from '@/lib/brand';
 
 export interface CreditsCopy {
   title: string;
@@ -22,11 +23,11 @@ export interface CreditsCopy {
   };
 }
 
-export const CREDITS_COPY: Record<'en' | 'ar', CreditsCopy> = {
+export const CREDITS_COPY: Record<'en' | 'ar', CreditsCopy> = brandedCopy({
   en: {
     title: 'Credits',
     navLabel: 'Credits',
-    lead: 'Where the content Al Ummah Now shows comes from.',
+    lead: 'Where the content {brand} shows comes from.',
     quran: {
       heading: 'Quran',
       text: 'Quran verses in captions are shown in the official Uthmani text (Hafs), exactly as Quran Foundation provides it.',
@@ -40,7 +41,7 @@ export const CREDITS_COPY: Record<'en' | 'ar', CreditsCopy> = {
   ar: {
     title: 'المصادر',
     navLabel: 'المصادر',
-    lead: 'مصادر المحتوى الذي يعرضه موقع الأمة الآن.',
+    lead: 'مصادر المحتوى الذي يعرضه موقع {brand}.',
     quran: {
       heading: 'القرآن الكريم',
       text: 'تُعرض الآيات في الترجمة النصية بالرسم العثماني الرسمي (حفص) كما تقدّمه مؤسسة القرآن تمامًا.',
@@ -52,4 +53,4 @@ export const CREDITS_COPY: Record<'en' | 'ar', CreditsCopy> = {
       unaltered: 'لا يُترجَم نص القرآن ولا ترجماته آليًا ولا يُغيَّر أبدًا. وبجوار الترجمة النصية التي فيها آيات يعرض المشغّل «المصدر: مؤسسة القرآن» مع رابط إلى موقع مؤسسة القرآن.',
     },
   },
-};
+});

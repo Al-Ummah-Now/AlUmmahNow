@@ -27,3 +27,18 @@ export const publicProfileTranslations = (locale: string): PublicProfileTranslat
 export const viewerBlocksTranslations = (locale: string | null | undefined): ViewerBlocksTranslations => pageCopy(sharedViewerBlocksTranslations(locale), lang(locale));
 
 export const apiErrorMessage = (...args: Parameters<typeof sharedApiErrorMessage>): string => pageText(sharedApiErrorMessage(...args), args[2]);
+
+/**
+ * A copy table by language whose `en` and `ar` are read filled with the page's brand. Callers keep reading
+ * `TABLE[locale]`; the table itself says `{brand}`.
+ */
+export function brandedCopy<T extends { en: object; ar: object }>(table: T): T {
+  return {
+    get en() {
+      return pageCopy(table.en, 'en');
+    },
+    get ar() {
+      return pageCopy(table.ar, 'ar');
+    },
+  } as T;
+}

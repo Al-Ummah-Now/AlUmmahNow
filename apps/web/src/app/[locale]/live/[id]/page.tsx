@@ -7,7 +7,7 @@ import { LiveWatch } from '@/components/live/LiveWatch';
 import { loadPublicLiveStream } from '@/lib/embed/content';
 import { originFromHost } from '@/lib/embed/request-origin';
 import { loadChannelById } from '@/lib/channel-loaders';
-import { LARGE_CARD, ogImages, ogLocale, TWITTER_SITE, twitterImages } from '@/lib/seo/site-share-image';
+import { LARGE_CARD, ogImages, ogLocale, twitterSite, twitterImages } from '@/lib/seo/site-share-image';
 import { siteName } from '@/lib/seo/structured-data';
 import { channelCardUrl, channelPicturesVersion } from '@/lib/share-card/layout';
 import { getTranslations } from '@/lib/i18n';
@@ -47,7 +47,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description,
     ...(url ? { alternates: { canonical: url } } : {}),
     openGraph: { type: 'video.other', siteName: siteName(lang), ...ogLocale(lang), ...(url ? { url } : {}), title: name, description, images: ogImages(image, name) },
-    twitter: { card: LARGE_CARD, site: TWITTER_SITE, title: name, description, images: twitterImages(image) },
+    twitter: { card: LARGE_CARD, site: twitterSite(), title: name, description, images: twitterImages(image) },
   };
 }
 

@@ -24,6 +24,7 @@ import { useHydrated } from '@/hooks/useHydrated';
 import { shareLink } from '@/lib/share/short-link';
 import { EventsService } from '@/services/api/events';
 import { EVENTS_COPY, eventTypeLabel, formatEventSchedule } from '@/lib/events/events-copy';
+import { pageBrand } from '@/lib/brand';
 
 interface EventsCalendarPageProps {
   locale: 'en' | 'ar';
@@ -172,7 +173,7 @@ export function EventsCalendarPage({
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={EventsService.icsUrl(null, locale)}
-                  download="alummahnow-events.ics"
+                  download={`${pageBrand().site.split('.')[0]}-events.ics`}
                   data-testid="events-ics-link"
                   className={flatBtnClass}
                 >

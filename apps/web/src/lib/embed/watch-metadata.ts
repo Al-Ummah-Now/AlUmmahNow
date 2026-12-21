@@ -9,12 +9,14 @@ import type { Metadata } from 'next';
 import { isPublicMp4Url, videoAspect, type EmbedVideo } from './content';
 import { canonicalWatchUrl, embedUrl, oembedEndpointUrl } from './snippets';
 import { xStreamUrl } from './x-stream';
-import { cardOgImages, channelCardVersion, SITE_CARD_PATH, videoCardUrl } from '@/lib/share-card/layout';
-import { LARGE_CARD, ogLocale, SITE_OTHER_META, TWITTER_SITE } from '@/lib/seo/site-share-image';
+import { cardOgImages, channelCardVersion, siteCardPath, videoCardUrl } from '@/lib/share-card/layout';
+import { LARGE_CARD, ogLocale, SITE_OTHER_META, twitterSite } from '@/lib/seo/site-share-image';
 import { watchFallbackDescription } from '@/lib/seo/structured-data';
 import type { siteWatchCanonical } from '@/lib/seo/site-link';
 import { shortVideoTitle } from '@al-ummah/shared-types';
 import { metaDescription } from '@/lib/seo/description';
+import { brandName } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 const PLAYER_WIDTH = 1280;
 const PLAYER_HEIGHT = 720;
@@ -75,7 +77,7 @@ export function xPlayerStreamUrl(video: Pick<EmbedVideo, 'id' | 'contentUrl' | '
 function watchCardImage(video: EmbedVideo, origin: string): string {
   return video.poster
     ? videoCardUrl(origin, video.id, video.thumbnailSource ? channelCardVersion(video.thumbnailSource) : null)
-    : `${origin.replace(/\/+$/, '')}${SITE_CARD_PATH}`;
+    : `${origin.replace(/\/+$/, '')}${siteCardPath()}`;
 }
 
 /**
@@ -114,14 +116,14 @@ export function buildWatchMetadata(video: EmbedVideo | null, locale: string, ori
     // is on the ?card=player variant that "Share to X" sends (buildXPlayerMetadata).
     openGraph: {
       type: 'video.other',
-      siteName: 'Al Ummah Now',
+      siteName: brandName(pageBrand(), 'en'),
       title,
       description,
       url: pageUrl,
       ...ogLocale(lang),
       images,
     },
-    twitter: { card: LARGE_CARD, site: TWITTER_SITE, title, description, images: [image] },
+    twitter: { card: LARGE_CARD, site: twitterSite(), title, description, images: [image] },
   };
 }
 
@@ -148,7 +150,7 @@ export function buildXPlayerMetadata(video: EmbedVideo | null, locale: string, o
   return {
     twitter: {
       card: 'player',
-      site: TWITTER_SITE,
+      site: twitterSite(),
       title,
       description,
       images: [image],
