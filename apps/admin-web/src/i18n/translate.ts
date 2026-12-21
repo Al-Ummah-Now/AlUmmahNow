@@ -9,13 +9,15 @@ import en, { type Messages } from './messages/en';
 import ar from './messages/ar';
 import type { Locale } from './config';
 import { DEFAULT_ERROR_RETENTION_DAYS, SOFT_DELETE_RETENTION_DAYS, dateTimeFormat, fillTemplate, formatCompact, formatCountNoun, isArabicLocale, numberFormat, type CountNoun } from '@al-ummah/shared-types';
+import { pageCopy } from '@al-ummah/tenancy';
 
 export type { Messages };
 
 const dictionaries: Record<Locale, Messages> = { en, ar };
 
+/** The messages in one language, with the page's brand in them (packages/tenancy page.ts). */
 export function getMessages(locale: Locale): Messages {
-  return dictionaries[locale];
+  return pageCopy(dictionaries[locale], locale);
 }
 
 type Join<K, P> = K extends string ? (P extends string ? `${K}.${P}` : never) : never;
@@ -59,7 +61,7 @@ export function createTranslator(locale: Locale, defaults: Partial<TranslatorDef
   const messages = getMessages(locale);
   const base: TranslateParams = { ...TRANSLATOR_DEFAULTS, ...defaults };
   return (key, params) => {
-    const template = lookup(messages, key) ?? lookup(en, key) ?? key;
+    const template = lookup(messages, key) ?? lookup(getMessages('en'), key) ?? key;
     return fillTemplate(locale, template, params ? { ...base, ...params } : base);
   };
 }

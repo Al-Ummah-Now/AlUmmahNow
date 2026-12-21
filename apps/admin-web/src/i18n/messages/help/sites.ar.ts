@@ -31,7 +31,7 @@ const sites: DeepStringRecord<typeof en> = {
     primary: {
       label: 'العنوان الرئيسي',
       tip: 'النطاق المضبوط عنوانًا رئيسيًّا للموقع.',
-      body: 'حذف النطاق الرئيسي يعيد عنوان الموقع على alummahnow.org عنوانًا رئيسيًّا.',
+      body: 'حذف النطاق الرئيسي يعيد عنوان الموقع على {brandChannelSites} عنوانًا رئيسيًّا.',
     },
   },
 };

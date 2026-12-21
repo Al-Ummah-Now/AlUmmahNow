@@ -10,7 +10,7 @@ import { errorGroupsQuery, errorsBadgeCount, errorsHref, hasErrorFilters, indexI
 import { shapesMatch } from '@al-ummah/shared-types';
 import { groupActionsFor, itemActionsFor, itemHref } from '../src/app/(protected)/errors/permissions';
 import { countryName, sourceLabel } from '../src/app/(protected)/errors/origin';
-import { createTranslator } from '../src/i18n/translate';
+import { createTranslator, getMessages } from '../src/i18n/translate';
 import { CLIENT_SURFACES, DEVICE_CLASSES } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -230,7 +230,8 @@ describe('errors labels', () => {
   it('every errors string exists in Arabic, translated', () => {
     for (const ns of ['errorsPage', 'errorStatus', 'itemStatus', 'itemSource', 'errorActivity', 'originSurface', 'originDevice', 'originSource'] as const) {
       const enNs = en[ns] as unknown as Record<string, unknown>;
-      const arNs = ar[ns] as unknown as Record<string, unknown>;
+      // As shown: with the brand's name in place of {brand}
+      const arNs = getMessages('ar')[ns] as unknown as Record<string, unknown>;
       assert.deepEqual(Object.keys(arNs).sort(), Object.keys(enNs).sort(), ns);
       for (const [key, value] of Object.entries(arNs)) {
         if (key === 'timelineHour') continue;

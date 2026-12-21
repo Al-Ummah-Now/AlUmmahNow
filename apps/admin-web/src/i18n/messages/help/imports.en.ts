@@ -2,7 +2,7 @@
 const imports = {
   area: {
     title: 'Imports',
-    intro: 'Files the team sends with Al Ummah Now Tools, the staff import app: each batch, its files and what became of each one.',
+    intro: 'Files the team sends with {brand} Tools, the staff import app: each batch, its files and what became of each one.',
   },
   items: {
     'item-state': {

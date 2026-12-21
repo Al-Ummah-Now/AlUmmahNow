@@ -271,11 +271,11 @@ const help = {
       billing: {
         label: 'Cloudflare account billing',
         tip: 'The whole Cloudflare account’s invoice lines for the billing period, as Cloudflare reports them.',
-        body: 'Cloudflare’s own billing view for the account’s current period: each line’s usage, how much of it is billable after the included amount, and its cost. It covers every project on the account, not only Al Ummah Now. When the token cannot read billing the card says so.',
+        body: 'Cloudflare’s own billing view for the account’s current period: each line’s usage, how much of it is billable after the included amount, and its cost. It covers every project on the account, not only {brand}. When the token cannot read billing the card says so.',
       },
       cloudflare: {
         label: 'Calendar-month breakdown',
-        tip: 'This month’s Cloudflare usage per invoice line for Al Ummah Now, at list price and as billed after the included usage.',
+        tip: 'This month’s Cloudflare usage per invoice line for {brand}, at list price and as billed after the included usage.',
         body: 'Per meter: what our resources used, what the whole account used, the included allowance with how much of it is used, the list price and the projection. Cloudflare bills a line only past the account’s included usage, in whole units, so the billed figure is what the budget counts. The tiles total it.',
       },
       'cf-billed': {
@@ -295,7 +295,7 @@ const help = {
       },
       'cf-account': {
         label: 'Whole account, billed so far',
-        tip: 'The whole Cloudflare account priced the same way, including projects that are not Al Ummah Now.',
+        tip: 'The whole Cloudflare account priced the same way, including projects that are not {brand}.',
         body: 'Shown when Cloudflare gave the account’s usage. The line under it is how much of the account’s bill comes from other projects.',
       },
       'allowance-bar': {

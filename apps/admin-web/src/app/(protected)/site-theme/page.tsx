@@ -12,6 +12,8 @@ import { UserName } from '@/components/audit/UserName';
 import { Sep } from '@/components/Sep';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { brandName } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -56,7 +58,7 @@ export default async function SiteThemePage() {
       </div>
       {!state && <ErrorAlert testId="site-theme-error">{t('siteTheme.failed')}</ErrorAlert>}
       {state && <SiteThemePicker initial={{ theme: state.theme, version: state.version ?? null }} previews={previews} canEdit={canEdit} />}
-      <ThemeLibrary themes={themes} canEdit={canEdit} author="Al Ummah Now" />
+      <ThemeLibrary themes={themes} canEdit={canEdit} author={brandName(pageBrand(), 'en')} />
       <HelpCard help="site-theme.history" className={`${cardClass} mt-8`} aria-labelledby="site-theme-history-title" data-testid="site-theme-history">
         <h2 id="site-theme-history-title" className="text-lg font-semibold text-fg mb-3">{t('siteTheme.history')}</h2>
         {!history && <p className="text-fg-muted" data-testid="site-theme-history-error">{t('siteTheme.historyUnavailable')}</p>}

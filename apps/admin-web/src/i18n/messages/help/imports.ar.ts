@@ -5,7 +5,7 @@ import type { DeepStringRecord } from './types';
 const imports: DeepStringRecord<typeof en> = {
   area: {
     title: 'الاستيراد',
-    intro: 'ملفات يرسلها الفريق بتطبيق «أدوات الأمة الآن» لاستيراد المحتوى: كل دفعة وملفاتها وما جرى لكل ملف.',
+    intro: 'ملفات يرسلها الفريق بتطبيق «أدوات {brand}» لاستيراد المحتوى: كل دفعة وملفاتها وما جرى لكل ملف.',
   },
   items: {
     'item-state': {
