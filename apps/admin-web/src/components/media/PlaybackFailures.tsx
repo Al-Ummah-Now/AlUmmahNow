@@ -14,7 +14,7 @@ import { formatNumber, translateDynamic, type Translator } from '@/i18n/translat
 import type { Locale } from '@/i18n/config';
 import { linkClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
-import { LongValue } from './LongValue';
+import { CellValue } from '@/components/list/Cell';
 import type { PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 
 export interface PlaybackFailuresView {
@@ -78,12 +78,15 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
           <h4 className="mb-2 text-sm font-semibold text-fg">{t('playbackFailures.request')}</h4>
           <dl className="space-y-1 text-sm">
             <Row label={t('playbackFailures.address')} testId="playback-request-url">
-              <LongValue value={`${request.method} ${request.url}`} label={t('playbackFailures.address')} testId="playback-url" />
+              <span className="flex min-w-0 items-baseline gap-1.5" data-testid="playback-url">
+                <Code>{request.method}</Code>
+                <CellValue value={request.url} kind="url" short={request.url} mono className="min-w-0 text-xs text-fg" testId="playback-url-value" />
+              </span>
             </Row>
-            {request.refererOrigin && <Row label={t('playbackFailures.referer')}><LongValue value={request.refererOrigin} label={t('playbackFailures.referer')} /></Row>}
-            {request.origin && <Row label={t('playbackFailures.origin')}><LongValue value={request.origin} label={t('playbackFailures.origin')} /></Row>}
+            {request.refererOrigin && <Row label={t('playbackFailures.referer')}><CellValue value={request.refererOrigin} kind="url" short={request.refererOrigin} className="text-xs text-fg" /></Row>}
+            {request.origin && <Row label={t('playbackFailures.origin')}><CellValue value={request.origin} kind="url" short={request.origin} className="text-xs text-fg" /></Row>}
             {request.range && <Row label={t('playbackFailures.range')}><Code>{request.range}</Code></Row>}
-            {request.userAgent && <Row label={t('playbackFailures.userAgent')}><LongValue value={request.userAgent} label={t('playbackFailures.userAgent')} testId="playback-user-agent" /></Row>}
+            {request.userAgent && <Row label={t('playbackFailures.userAgent')}><CellValue value={request.userAgent} mono className="block text-xs text-fg" testId="playback-user-agent" /></Row>}
             <Row label={t('playbackFailures.provider')}><Code>{item.provider} {item.reason}</Code></Row>
           </dl>
         </section>
@@ -98,7 +101,7 @@ export function RequestResponse({ item, t, locale }: { item: PlaybackFailureReco
               {headers.length ? (
                 <ul className="min-w-0 space-y-0.5">
                   {headers.map(([name, value]) => (
-                    <li key={name}><LongValue value={`${name}: ${value}`} label={name} testId="playback-header" /></li>
+                    <li key={name}><CellValue value={`${name}: ${value}`} mono className="block text-xs text-fg" testId="playback-header" /></li>
                   ))}
                 </ul>
               ) : (

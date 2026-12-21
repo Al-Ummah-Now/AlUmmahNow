@@ -5,7 +5,7 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { BackLink } from '@/components/content/parts';
 import { PLAYBACK_FAILURE_DAYS, PlaybackSplit, RequestResponse } from '@/components/media/PlaybackFailures';
 import { tryPlaybackFailures } from '@/lib/api/playback-failures';
-import { TruncatedName } from '@/components/TruncatedName';
+import { CellValue } from '@/components/list/Cell';
 import { requireTab } from '@/lib/area-access';
 import { PLAYBACK_FAILURES_PER_VIDEO_MAX } from '@/lib/playback-failures';
 
@@ -31,7 +31,7 @@ export default async function PlaybackFailuresPage({ params }: { params: Promise
         {view?.title && <p className="mt-1 font-medium text-fg" data-testid="playback-failures-title"><bdi>{view.title}</bdi></p>}
         <div className="mt-1 flex min-w-0 items-baseline gap-1 text-sm text-fg-muted">
           <span className="shrink-0">{t('playbackFailures.video')}:</span>
-          <span className="min-w-0 flex-1 font-mono text-xs"><TruncatedName name={videoId} /></span>
+          <CellValue value={videoId} kind="id" short={videoId} className="min-w-0 flex-1 text-xs" testId="playback-failures-video-id" />
         </div>
         <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.intro', { max: PLAYBACK_FAILURES_PER_VIDEO_MAX, days: PLAYBACK_FAILURE_DAYS })}</p>
         <p className="mt-1 text-sm text-fg-muted">{t('playbackFailures.quiet')}</p>

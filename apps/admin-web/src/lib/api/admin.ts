@@ -468,8 +468,8 @@ export async function getVideoFailures(ids: string[]): Promise<ActionResult<{ it
 }
 
 /** Videos with playback failures in the last 30 days, real viewers first; bot-only ones are listed here only */
-export async function getPlaybackFailureVideos(who: 'all' | 'viewer' | 'bot-only'): Promise<ActionResult<{ items: { videoId: string; title: string | null; split: PlaybackFailureSplit; lastAt: string }[]; counts: { videos: number; viewerAny: number; botOnly: number }; at: string }>> {
-  return readResult(`/api/media/playback-failures?who=${encodeURIComponent(who)}`);
+export async function getPlaybackFailureVideos(who: 'all' | 'viewer' | 'bot-only', page: { limit: number; offset: number }): Promise<ActionResult<{ items: { videoId: string; title: string | null; split: PlaybackFailureSplit; lastAt: string }[]; counts: { videos: number; viewerAny: number; botOnly: number }; at: string }>> {
+  return readResult(`/api/media/playback-failures?${new URLSearchParams({ who, limit: String(page.limit), offset: String(page.offset) })}`);
 }
 
 /** One video's playback failures: who saw them and each attempt's request and response (newest 20, 30 days) */

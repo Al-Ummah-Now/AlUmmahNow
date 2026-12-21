@@ -236,13 +236,15 @@ export interface PlaybackFailureVideo {
 /**
  * Videos with playback failures in the last 30 days (Media › Playback failures): real-viewer videos
  * first, then by the latest failure. Bot-only videos are listed here and nowhere else (they raise no
- * item). Counts are { viewer-any, bot-only } over every video, not just the page.
+ * item). A page at a time (`limit`, `offset`); counts are { viewer-any, bot-only } over every video,
+ * not just the page.
  */
 export async function listPlaybackFailureVideos(
 	env: Pick<PlaybackFailureEnv, 'SEARCH_DB'>,
 	who: PlaybackFailureWho = 'all',
 	now = Date.now(),
 	limit = PLAYBACK_FAILURE_VIDEOS_MAX,
+	offset = 0,
 ): Promise<{ items: PlaybackFailureVideo[]; counts: { videos: number; viewerAny: number; botOnly: number }; at: string }> {
 	const at = new Date(now).toISOString();
 	if (!env.SEARCH_DB) return { items: [], counts: { videos: 0, viewerAny: 0, botOnly: 0 }, at };
@@ -250,8 +252,8 @@ export async function listPlaybackFailureVideos(
 	const having = who === 'viewer' ? 'HAVING viewer > 0' : who === 'bot-only' ? 'HAVING viewer = 0' : '';
 	const [videos, counts] = await env.SEARCH_DB.batch([
 		env.SEARCH_DB.prepare(
-			`SELECT d.video_id AS video_id, SUM(CASE WHEN d.client = 'viewer' THEN d.n ELSE 0 END) AS viewer, MAX(d.last_at) AS last_at, (SELECT o.title FROM content_ownership o WHERE o.kind = 'video' AND o.id = d.video_id) AS title FROM playback_failure_daily d WHERE d.day >= ?1 GROUP BY d.video_id ${having} ORDER BY (viewer > 0) DESC, last_at DESC, d.video_id LIMIT ?2`,
-		).bind(since, Math.max(1, Math.min(limit, PLAYBACK_FAILURE_VIDEOS_MAX))),
+			`SELECT d.video_id AS video_id, SUM(CASE WHEN d.client = 'viewer' THEN d.n ELSE 0 END) AS viewer, MAX(d.last_at) AS last_at, (SELECT o.title FROM content_ownership o WHERE o.kind = 'video' AND o.id = d.video_id) AS title FROM playback_failure_daily d WHERE d.day >= ?1 GROUP BY d.video_id ${having} ORDER BY (viewer > 0) DESC, last_at DESC, d.video_id LIMIT ?2 OFFSET ?3`,
+		).bind(since, Math.max(1, Math.min(limit, PLAYBACK_FAILURE_VIDEOS_MAX)), Math.max(0, offset)),
 		env.SEARCH_DB.prepare(
 			`SELECT COUNT(*) AS videos, COALESCE(SUM(viewer > 0), 0) AS viewer_any, COALESCE(SUM(viewer = 0), 0) AS bot_only FROM (SELECT video_id, SUM(CASE WHEN client = 'viewer' THEN n ELSE 0 END) AS viewer FROM playback_failure_daily WHERE day >= ?1 GROUP BY video_id)`,
 		).bind(since),
