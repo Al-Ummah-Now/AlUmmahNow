@@ -3,7 +3,7 @@ import type { SubtitleData, ValidationError, ValidationResult } from '../subtitl
 import { cueOrdinal, isValidTiming, overlapWarnings } from './parser.ts';
 export * from './parser.ts';
 export * from './cue-file.ts';
-export { MAX_SUBTITLE_CUES, MAX_SUBTITLE_FILE_SIZE, normalizeSubtitleLanguage } from '../subtitle.ts';
+export { MAX_SUBTITLE_CUES, MAX_SUBTITLE_FILE_SIZE, MAX_SUBTITLE_FILE_SIZE_MB, normalizeSubtitleLanguage } from '../subtitle.ts';
 
 export function validateParsedCues(data: SubtitleData): ValidationResult {
   const errors: ValidationError[] = [];

@@ -48,8 +48,28 @@ export function describeContainerStop(exitCode?: number, reason?: string): strin
 }
 
 export const SILENCE_LIMIT_MS = 20 * 60 * 1000;
-/** Hard ceiling for one attempt (a 3 h lecture at 1x is well inside). */
+/**
+ * Time one attempt may take before it is stopped, scaled with the probed source length: a fixed
+ * allowance for the download, upload and stills, plus encode time per source second, kept between
+ * a floor and a ceiling. Before the probe (or when it found no length) the floor applies. A 40 GB
+ * 4K source of 3-4 h encodes slower than real time on a standard-4 container, so the old fixed 4 h
+ * failed it three times; stuck jobs are still caught by SILENCE_LIMIT_MS, not by this.
+ */
 export const ATTEMPT_LIMIT_MS = 4 * 60 * 60 * 1000;
+export const ATTEMPT_LIMIT_MAX_MS = 24 * 60 * 60 * 1000;
+export const ATTEMPT_OVERHEAD_MS = 60 * 60 * 1000;
+/** Wall time allowed per second of source (4K on standard-4 runs well under 1x) */
+export const ATTEMPT_MS_PER_SOURCE_SECOND = 4 * 1000;
+export function attemptLimitMs(sourceSeconds: number | undefined): number {
+	if (!(typeof sourceSeconds === 'number' && Number.isFinite(sourceSeconds) && sourceSeconds > 0)) return ATTEMPT_LIMIT_MS;
+	const scaled = ATTEMPT_OVERHEAD_MS + sourceSeconds * ATTEMPT_MS_PER_SOURCE_SECOND;
+	return Math.min(ATTEMPT_LIMIT_MAX_MS, Math.max(ATTEMPT_LIMIT_MS, Math.round(scaled)));
+}
+/** The probed length from the container's 'started' event, or undefined when it is not a usable number. */
+export function probedSourceSeconds(source: unknown): number | undefined {
+	const seconds = (source as { durationSeconds?: unknown } | null | undefined)?.durationSeconds;
+	return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
 export const WATCHDOG_SECONDS = 60;
 /**
  * A launch that never got the container's answer within this long is lost: the Durable Object or
@@ -109,6 +129,8 @@ export interface JobState {
 	sha256?: string;
 	/** The uploader's plan limit on length (#1429): the container refuses a longer source */
 	maxDurationSeconds?: number;
+	/** The source's probed length (s), from the container's 'started' event; sets the attempt limit (attemptLimitMs) */
+	sourceSeconds?: number;
 }
 
 const iso = (ms: number | undefined) => (ms && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
@@ -228,7 +250,7 @@ export function watchdogVerdict(
 	now: number,
 ): { kind: 'ok' } | { kind: 'ready'; result: TranscodeResult } | { kind: 'failed'; error: string; fatal: boolean } {
 	if (job.status !== 'running') return { kind: 'ok' };
-	if (now - job.attemptStartedAt > ATTEMPT_LIMIT_MS) return { kind: 'failed', error: 'attempt_timeout', fatal: false };
+	if (now - job.attemptStartedAt > attemptLimitMs(job.sourceSeconds)) return { kind: 'failed', error: 'attempt_timeout', fatal: false };
 	if (status && status.jobId === job.jobId) {
 		if (status.status === 'ready' && status.result) return { kind: 'ready', result: status.result };
 		if (status.status === 'failed') return { kind: 'failed', error: status.error || 'container_failed', fatal: false };

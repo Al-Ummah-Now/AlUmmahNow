@@ -135,7 +135,13 @@ for (const locale of ['en', 'ar'] as const) {
       const auto = page.getByTestId('transcription-auto');
       const before = await auto.isChecked();
       await expect(page.locator('[data-testid^="caption-settings-unsaved-"]')).toHaveCount(0);
-      await auto.click();
+      // Pressed by its label, as people do. Not the 16 px box itself: in Arabic WebKit puts the page's
+      // scrollbar on the left, and Playwright's WebKit checks the click point without taking it off
+      // (the point lands one scrollbar width to the right). The box sits at the card's inner right
+      // edge, so the check saw the card's padding and the click never went (main, run 50693748914).
+      // The label is the checkbox's own: pressing it still has to turn the checkbox over.
+      await page.locator('label').filter({ has: auto }).click();
+      await expect(auto).toBeChecked({ checked: !before });
       await expect(page.getByTestId('caption-settings-unsaved-transcription')).toBeVisible();
       await pressTab(page, 'translation');
       await expect(page.getByTestId('caption-settings-saves-other-tabs')).toBeVisible();
