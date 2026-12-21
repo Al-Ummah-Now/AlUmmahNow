@@ -25,6 +25,7 @@ import {
 	type SocialEvent,
 	type SocialNetwork,
 	type SocialWebhookEvent,
+	trimTrailingSlashes,
 	type SocialWebhookPayload,
 } from '@al-ummah/shared-types';
 import { openJson, openText, sealJson } from './crypto';
@@ -395,7 +396,7 @@ export async function buildWebhookPayload(env: SocialEnv, row: Pick<WebhookDeliv
 	const createdAt = new Date().toISOString();
 	if (row.event === 'ping') {
 		const channel = await new (await import('../r2Repo')).default<{ name?: string; handle?: string }>(env.channels).getObject(row.channel_id);
-		const origin = (env.VIDEOS_WEB_URL || videosWebOrigin(env)).replace(/\/+$/, '');
+		const origin = trimTrailingSlashes(env.VIDEOS_WEB_URL || videosWebOrigin(env));
 		return {
 			id: row.id,
 			event: 'ping',

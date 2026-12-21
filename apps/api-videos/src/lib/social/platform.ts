@@ -5,7 +5,7 @@
  * Credentials live in D1 (encrypted with SOCIAL_TOKEN_KEK) rather than as Worker secrets so that the owner can
  * create the X app and the Telegram bot and switch them on without a deploy, and replace them the same way.
  */
-import { webhookUrlProblem, type ErrorReporterEnv, type SocialNetwork } from '@al-ummah/shared-types';
+import { webhookUrlProblem, type ErrorReporterEnv, type SocialNetwork, trimTrailingSlashes } from '@al-ummah/shared-types';
 import { openJson, sealJson, socialCryptoReady, type SocialCryptoEnv } from './crypto';
 import { deleteSetting, readSetting, writeSetting, type SocialDbEnv } from './store';
 import type { SocialContentEnv } from './content';
@@ -41,7 +41,7 @@ export function socialWebhookUrlProblem(env: SocialEnv, raw: string): string | n
 }
 
 export function apiOrigin(env: Pick<SocialEnv, 'VIDEOS_API_URL'>, fallback?: string): string {
-	return (env.VIDEOS_API_URL || fallback || videosApiOrigin(env)).replace(/\/+$/, '');
+	return trimTrailingSlashes(env.VIDEOS_API_URL || fallback || videosApiOrigin(env));
 }
 
 export const callbackPath = (network: SocialNetwork) => `/api/social/oauth/${network}/callback`;
