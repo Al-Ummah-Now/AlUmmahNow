@@ -6,7 +6,7 @@
  * Editing: language, name and type. Not a <form>: the panel sits inside the video editor's form.
  */
 import React, { useId, useRef, useState } from 'react';
-import { AUDIO_TRACK_LANGUAGES, apiErrorMessage, audioTrackLanguageMeta, normalizeAudioTrackLanguage, defaultAudioTrackLabel, detectedStreamLanguage, AUDIO_LABEL_MAX, type AudioTrackKind, type AudioTrackLanguage, type AudioTracksTranslations, fillTemplate } from '@al-ummah/shared-types';
+import { AUDIO_TRACK_LANGUAGES, audioTrackLanguageMeta, normalizeAudioTrackLanguage, defaultAudioTrackLabel, detectedStreamLanguage, AUDIO_LABEL_MAX, type AudioTrackKind, type AudioTrackLanguage, type AudioTracksTranslations, fillTemplate } from '@al-ummah/shared-types';
 import { Loader2, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
@@ -15,6 +15,7 @@ import { addAudioTrack, detectAudioStreams, updateAudioTrack, type AudioTracksVi
 import { addLimitMessage, fileProblem, languageName, maxFileSize, streamText } from './audio-track-model';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { apiErrorMessage } from '@/lib/brand';
 export type AudioTrackDialogResult = { type: 'added'; track: StudioAudioTrack; file?: File } | { type: 'saved'; track: StudioAudioTrack };
 
 export interface AudioTrackDialogProps {

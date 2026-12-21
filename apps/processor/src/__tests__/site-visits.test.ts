@@ -4,6 +4,7 @@ import { MessageProcessor } from '../messageProcessor';
 import { MessageType, type AlUmmahMessage, type QueueEnvironment } from '../types';
 import { createSqliteD1 } from './sqlite-d1';
 import { shortLinkIncrements, visitIncrements, SHORT_LINKS_ENTITY_ID, SITE_ENTITY_ID } from '../lib/site-visits';
+import { brandOf, isBrandSiteHost } from '@al-ummah/tenancy';
 
 describe('site visit counters (D-SEO-9)', () => {
   it('counts a visit, its landing kind, its source and the referrer host', () => {
@@ -113,7 +114,7 @@ describe('every source the classifier names is counted', () => {
     'www.google.com', 'bing.com', 'duckduckgo.com', 'chatgpt.com', 'x.com', 't.co', 'twitter.com', 'facebook.com', 'l.instagram.com',
     'wa.me', 't.me', 'youtube.com', 'tiktok.com', 'lnkd.in', 'reddit.com', 'threads.net', 'www.alummahnow.net', 'example.org',
   ])('%s', (host) => {
-    const source = visitSourceOf(host);
+    const source = visitSourceOf(host, (h) => isBrandSiteHost(brandOf(), h));
     expect(isSiteVisitEvent({ landing: 'home', source, referrerHost: host })).toBe(true);
     expect(isShortLinkClickEvent({ type: 'video', source })).toBe(true);
     expect(visitIncrements([{ landing: 'home', source, referrerHost: host }], '2026-11-15').filter((r) => r.metric === 'visits')).toHaveLength(1);

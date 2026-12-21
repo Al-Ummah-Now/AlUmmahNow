@@ -15,8 +15,8 @@ import { requireEnvVar, requireSecret } from '../env-helpers';
 import { logger } from '../logger';
 import { readMediaSettings } from '../media/settings';
 import { THUMBNAIL_SIZES, thumbnailProcessor } from './processor';
+import { imagesOrigin } from '../brand';
 
-export const IMAGE_CDN_BASE_URL = 'https://images.alummahnow.net';
 
 /** Key prefix of a video's custom thumbnails in the public media bucket */
 export function r2ThumbnailPrefix(videoId: string): string {
@@ -57,6 +57,7 @@ export async function storeCustomThumbnail(
 		return { thumbnailUrl: url, thumbnailSizes, store };
 	}
 	const path = `/thumbnails/${videoId}/${name}`;
+	const origin = imagesOrigin(env);
 	const storage = new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), await requireSecret(env.image_storage_key as never, 'image_storage_key'));
 	const body = new ReadableStream({
 		start(controller) {
@@ -65,7 +66,7 @@ export async function storeCustomThumbnail(
 		},
 	});
 	if (!(await storage.putFile(path, body))) throw new Error('Bunny image storage refused the thumbnail');
-	const thumbnailSizes = thumbnailProcessor.generateBunnyUrls(`${IMAGE_CDN_BASE_URL}${path}`);
+	const thumbnailSizes = thumbnailProcessor.generateBunnyUrls(`${origin}${path}`);
 	logger.debug('[Thumbnail] Custom thumbnail stored on Bunny', { videoId, path });
-	return { thumbnailUrl: thumbnailSizes.hd || `${IMAGE_CDN_BASE_URL}${path}`, thumbnailSizes, store: 'bunny' };
+	return { thumbnailUrl: thumbnailSizes.hd || `${origin}${path}`, thumbnailSizes, store: 'bunny' };
 }

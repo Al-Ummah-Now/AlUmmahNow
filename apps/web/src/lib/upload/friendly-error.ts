@@ -3,8 +3,9 @@
  * the server's raw text. Creator tiers answer with a `code` (and `retryAfter`
  * for a limit); everything else falls back to the caller's generic message.
  */
-import { apiErrorMessage, CREATOR_ERROR_CODES, fillTemplate, VIDEO_TITLE_TOO_LONG, VIDEOS_ACCOUNT_PENDING_DELETION_CODE } from '@al-ummah/shared-types';
+import { CREATOR_ERROR_CODES, fillTemplate, VIDEO_TITLE_TOO_LONG, VIDEOS_ACCOUNT_PENDING_DELETION_CODE } from '@al-ummah/shared-types';
 import type { AppTranslations } from '@al-ummah/shared-types';
+import { apiErrorMessage } from '@/lib/brand';
 
 export interface RefusedCall {
   code?: string;

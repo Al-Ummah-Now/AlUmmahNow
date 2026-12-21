@@ -7,6 +7,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import type { AccountEmailContact } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import contentRouter from '../src/routers/content.router';
 import { contactMailConsumer } from '../src/lib/contact-mail-queue';
 import { processTierRequestMailJob, renderTierRequestEmail, tierRequestMailJob, type TierRequestMailJob } from '../src/lib/tier-request-mail';
@@ -206,10 +207,10 @@ describe('tier requests: delivery', () => {
   const decided = (s: ReturnType<typeof setup>, over: Partial<Req> = {}) => s.videos.add({ id: 'r1', status: 'approved', decidedAt: '2026-11-14T10:00:00.000Z', ...over });
 
   it('renders the approval and the decline (with its note) in English and Arabic, linking to /upgrade, never a price', () => {
-    const en = renderTierRequestEmail({ to: 'a@b.c', name: 'Yusuf', locale: 'en', approved: true, tierName: 'Creator', reason: null, origin: 'https://alummahnow.net', environment: 'qa' });
+    const en = renderTierRequestEmail({ brand: brandOf(), to: 'a@b.c', name: 'Yusuf', locale: 'en', approved: true, tierName: 'Creator', reason: null, origin: 'https://alummahnow.net', environment: 'qa' });
     assert.equal(en.subject, '[qa] Your request for Creator was approved');
     assert.match(en.text, /https:\/\/alummahnow\.net\/en\/upgrade/);
-    const ar = renderTierRequestEmail({ to: 'a@b.c', name: 'يوسف', locale: 'ar', approved: false, tierName: 'صانع محتوى', reason: 'أضف رابط قناتك', origin: 'https://alummahnow.net' });
+    const ar = renderTierRequestEmail({ brand: brandOf(), to: 'a@b.c', name: 'يوسف', locale: 'ar', approved: false, tierName: 'صانع محتوى', reason: 'أضف رابط قناتك', origin: 'https://alummahnow.net' });
     assert.equal(ar.subject, 'بخصوص طلبك للحصول على صانع محتوى');
     assert.match(ar.text, /ملاحظة من الفريق: أضف رابط قناتك/);
     assert.match(ar.html, /dir="rtl"/);

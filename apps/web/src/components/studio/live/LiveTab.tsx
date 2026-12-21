@@ -7,7 +7,7 @@ import { filterToggle } from '@/lib/studio/filter-state';
  * "New live stream" form. Creating a stream assigns its provider (Bunny or
  * self-hosted, D3) on the server; nothing here depends on which one.
  */
-import { VIDEO_TITLE_TOO_LONG, apiErrorMessage, dateTimeFormat } from '@al-ummah/shared-types';
+import { VIDEO_TITLE_TOO_LONG, dateTimeFormat } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { useRouter } from 'next/navigation';
@@ -31,6 +31,7 @@ import { LiveQuota } from './LiveQuota';
 import { PremiereForm } from './PremiereForm';
 import { NO_START, StartFields, readStart } from './StartFields';
 import { studioLiveHref } from './href';
+import { apiErrorMessage } from '@/lib/brand';
 
 interface Props {
   locale: string;

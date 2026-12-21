@@ -10,7 +10,7 @@
  * Every query names `user_id` first, so it runs on idx_video_notes_user_video or
  * idx_video_notes_user_updated (migration 0095); nothing scans the table.
  */
-import { formatClock } from '@al-ummah/shared-types';
+import { formatClock, trimTrailingSlashes } from '@al-ummah/shared-types';
 
 export const NOTE_BODY_MAX = 2000;
 /** Longest video we accept a time in (24 h); a note past the video's end is the client's problem */
@@ -271,12 +271,12 @@ export function notesMarkdown(
 	notes: VideoNote[],
 	videos: Map<string, ExportVideo | null>,
 	siteUrl: string,
-	heading = 'Al Ummah Now notes',
+	heading = 'Notes',
 	unavailable = 'Unavailable video',
 	language: 'en' | 'ar' = 'en',
 ): string {
 	const clock = (ms: number) => formatClock(language, Math.floor(ms / 1000));
-	const base = siteUrl.replace(/\/+$/, '');
+	const base = trimTrailingSlashes(siteUrl);
 	const lines: string[] = [`# ${escapeMarkdown(heading)}`, ''];
 	const byVideo = new Map<string, VideoNote[]>();
 	for (const note of notes) {

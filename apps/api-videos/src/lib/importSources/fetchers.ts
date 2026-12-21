@@ -270,7 +270,7 @@ async function blueskyPds(did: string, f: typeof fetch): Promise<string | null> 
 }
 
 /** A handle as its DID (the stored address is the DID, so a renamed handle keeps importing). */
-export async function resolveBlueskyAddress(address: string, f: typeof fetch = fetch): Promise<string> {
+export async function resolveBlueskyAddress(address: string, f: typeof fetch): Promise<string> {
 	if (address.startsWith('did:')) return address;
 	const out = await getJson<{ did?: string }>(`${BSKY_RESOLVER}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(address)}`, f);
 	if (!out.did) throw new SourceError(422, 'source_not_found', 'No Bluesky account has that handle');
@@ -412,7 +412,7 @@ async function fetchYoutube(address: string, f: typeof fetch): Promise<FetchResu
 }
 
 /** Reads the source's new items. Telegram items come by webhook, so it has nothing to fetch. */
-export async function fetchSource(network: ImportSourceNetwork, address: string, cursor: string | null, f: typeof fetch = fetch): Promise<FetchResult> {
+export async function fetchSource(network: ImportSourceNetwork, address: string, cursor: string | null, f: typeof fetch): Promise<FetchResult> {
 	switch (network) {
 		case 'rss':
 			return fetchRss(address, f);

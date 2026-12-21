@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { Copyright } from '@/components/ui/lucide-legacy-icons';
 import type { ContactTopicKey } from '@al-ummah/shared-types';
-import { errorScreenStrings, parseErrorRef, formatNumber } from '@al-ummah/shared-types';
+import { parseErrorRef, formatNumber } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { MAIN_CONTENT_ID } from '@/components/SkipLinks';
@@ -50,6 +50,7 @@ import {
   type ContactField,
   type ContactFormValues,
 } from '@/lib/contact/form';
+import { errorScreenStrings } from '@/lib/brand';
 
 const TOPIC_ICONS: Record<ContactTopicKey, LucideIcon> = {
   general: MessageCircle,

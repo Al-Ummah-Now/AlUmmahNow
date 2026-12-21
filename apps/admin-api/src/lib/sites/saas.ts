@@ -4,7 +4,8 @@
  * alummahnow.org), bound as SITES_SAAS_TOKEN. Certificates are DV with TXT validation, so the
  * owner can add every record at once; the CNAME to sites.alummahnow.org carries the traffic.
  */
-import { SITE_SAAS_TARGET, type SiteDnsRecord, type SiteDomainStatus } from '@al-ummah/shared-types';
+import { siteSaasTarget, type SiteDnsRecord, type SiteDomainStatus } from '@al-ummah/shared-types';
+import { type Brand } from '@al-ummah/tenancy';
 
 export const SITES_ZONE_ID = 'bf6f04be29651e2d846448a392dc3bd7';
 const API = 'https://api.cloudflare.com/client/v4';
@@ -100,8 +101,9 @@ export function statusOf(h: CfCustomHostname): SiteDomainStatus {
 }
 
 /** The records the owner adds: the traffic CNAME, the ownership TXT and the certificate TXT(s). */
-export function recordsOf(h: CfCustomHostname): SiteDnsRecord[] {
-  const out: SiteDnsRecord[] = [{ type: 'CNAME', name: h.hostname, value: SITE_SAAS_TARGET, purpose: 'traffic' }];
+export function recordsOf(h: CfCustomHostname, brand: Brand): SiteDnsRecord[] {
+  if (!brand.channelSites) throw new Error('This brand has no channel sites');
+  const out: SiteDnsRecord[] = [{ type: 'CNAME', name: h.hostname, value: siteSaasTarget({ zone: brand.channelSites.production }), purpose: 'traffic' }];
   const own = h.ownership_verification;
   if (own?.type === 'txt' && own.name && own.value) out.push({ type: 'TXT', name: own.name, value: own.value, purpose: 'ownership' });
   for (const r of h.ssl?.validation_records ?? []) {

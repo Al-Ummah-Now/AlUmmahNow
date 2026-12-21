@@ -212,9 +212,9 @@ describe('the play item', () => {
 	});
 
 	it('watch links go to the environment\'s videos web app', () => {
-		assert.equal(webOrigin('https://videos.alummahnow.net,https://www.alummahnow.net'), 'https://videos.alummahnow.net');
-		assert.equal(webOrigin('https://admin.stage.alummahnow.net,https://videos.stage.alummahnow.net'), 'https://videos.stage.alummahnow.net');
-		assert.equal(webOrigin(undefined), 'https://videos.alummahnow.net');
+		assert.equal(webOrigin({ CORS_ORIGINS: 'https://videos.alummahnow.net,https://www.alummahnow.net' }), 'https://videos.alummahnow.net');
+		assert.equal(webOrigin({ CORS_ORIGINS: 'https://admin.stage.alummahnow.net,https://videos.stage.alummahnow.net' }), 'https://videos.stage.alummahnow.net');
+		assert.equal(webOrigin({ CORS_ORIGINS: undefined }), 'https://videos.alummahnow.net');
 	});
 });
 

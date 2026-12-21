@@ -23,12 +23,13 @@
  * The pages are the error/info card family (connect-page.ts). Studio's confirm
  * step (social) and oauth/finish (YouTube import) still refuse anyone but the person who started.
  */
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { basicAuth } from './auth/exchange';
 import { decodeClaims, verifiedUserId } from './auth/token';
 import { logger } from './logger';
 import { originOf, readSecret, type Env } from './env';
 import type { Lang } from './tools/types';
-import { CONNECT_COPY, CONNECT_NOTICES, CONNECT_PAGE_STATUS, renderConnectPage, siteLinks, type ConnectAction, type ConnectNotice } from './connect-page';
+import { connectCopy, CONNECT_NOTICES, CONNECT_PAGE_STATUS, renderConnectPage, siteLinks, type ConnectAction, type ConnectNotice } from './connect-page';
 
 export const CONNECT_TTL_S = 600;
 export const CALLBACK_PATH = '/connect/callback';
@@ -110,24 +111,26 @@ const otherLang = (lang: Lang): Lang => (lang === 'ar' ? 'en' : 'ar');
 
 /** The way back: the videos site's home in the page language. */
 function backAction(ctx: PageContext, primary: boolean): ConnectAction {
-	return { label: CONNECT_COPY.back[ctx.lang], icon: primary ? 'home' : undefined, href: siteLinks(ctx.env.OPENAUTH_ISSUER, ctx.lang).videos, testId: 'connect-back' };
+	return { label: connectCopy('back', ctx.lang, brandOfEnv(ctx.env)), icon: primary ? 'home' : undefined, href: siteLinks(ctx.env.OPENAUTH_ISSUER, ctx.lang, brandOfEnv(ctx.env)).videos, testId: 'connect-back' };
 }
 
 /** A notice page (gone, mismatch, signin, unavailable, cancelled) with its actions. */
 function notice(kind: ConnectNotice, ctx: PageContext, status = CONNECT_PAGE_STATUS[kind].status): Response {
 	const { lang, nonce } = ctx;
+	const brand = brandOfEnv(ctx.env);
 	// Acting on the link again (it still exists for these three): sign in, choose another account, try again
 	const again = (extra: string) => withLang(`/connect?e=${nonce}${extra}`, lang);
 	const next: Partial<Record<ConnectNotice, ConnectAction>> = nonce
 		? {
-				mismatch: { label: CONNECT_COPY.switch[lang], icon: 'userSwitch', href: again('&switch=1'), testId: 'connect-switch' },
-				signin: { label: CONNECT_COPY.signin[lang], icon: 'session', href: again('&signin=1'), testId: 'connect-signin' },
-				unavailable: { label: CONNECT_COPY.retry[lang], icon: 'retry', href: again(''), testId: 'connect-retry' },
+				mismatch: { label: connectCopy('switch', lang, brand), icon: 'userSwitch', href: again('&switch=1'), testId: 'connect-switch' },
+				signin: { label: connectCopy('signin', lang, brand), icon: 'session', href: again('&signin=1'), testId: 'connect-signin' },
+				unavailable: { label: connectCopy('retry', lang, brand), icon: 'retry', href: again(''), testId: 'connect-retry' },
 			}
 		: {};
 	const primary = next[kind] ?? null;
 	const self = `/connect/notice?k=${kind}${nonce ? `&e=${nonce}` : ''}`;
 	const html = renderConnectPage({
+		brand,
 		kind,
 		lang,
 		environment: ctx.env.ENVIRONMENT ?? '',
@@ -144,7 +147,9 @@ function notice(kind: ConnectNotice, ctx: PageContext, status = CONNECT_PAGE_STA
 /** The page before the other site: Continue (POST, uses the link up) or Cancel (POST, ends it). */
 function continuePage(ctx: PageContext & { nonce: string }): Response {
 	const { lang, nonce } = ctx;
+	const brand = brandOfEnv(ctx.env);
 	const html = renderConnectPage({
+		brand,
 		kind: 'continue',
 		lang,
 		environment: ctx.env.ENVIRONMENT ?? '',
@@ -152,8 +157,8 @@ function continuePage(ctx: PageContext & { nonce: string }): Response {
 		docsUrl: ctx.env.DOCS_URL,
 		otherLangHref: withLang(`/connect?e=${nonce}`, otherLang(lang)),
 		values: ctx.values,
-		primary: { label: CONNECT_COPY.continue[lang], icon: 'external', post: { e: nonce }, testId: 'connect-continue' },
-		secondary: [{ label: CONNECT_COPY.cancel[lang], post: { e: nonce, cancel: '1', lang }, testId: 'connect-cancel' }],
+		primary: { label: connectCopy('continue', lang, brand), icon: 'external', post: { e: nonce }, testId: 'connect-continue' },
+		secondary: [{ label: connectCopy('cancel', lang, brand), post: { e: nonce, cancel: '1', lang }, testId: 'connect-cancel' }],
 	});
 	return htmlResponse(html, 200);
 }

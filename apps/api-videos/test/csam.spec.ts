@@ -533,7 +533,7 @@ describe('mapping a matched URL', () => {
 		const post = await resolveCsamUrl(env as never, 'images.alummahnow.net/community-posts/chan-synth-01/b.jpg');
 		assert.deepEqual(post, { ok: true, resolution: { kind: 'post_image', channelId: 'chan-synth-01', imagePath: '/community-posts/chan-synth-01/b.jpg', postId: 'post-synth-01', uploaderId: OWNER } });
 		assert.deepEqual(await resolveCsamUrl(env as never, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg'), { ok: false, reason: 'not_found', target: { kind: 'image', path: '/avatar-placeholder_avatar.jpeg' } });
-		await recordImageOwner(db as never, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
+		await recordImageOwner({ SEARCH_DB: db as never }, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
 		const avatar = await resolveCsamUrl(env as never, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg');
 		assert.deepEqual(avatar, { ok: true, resolution: { kind: 'profile_image', imagePath: '/avatar-placeholder_avatar.jpeg', imageField: 'avatarUrl', channelId: null, uploaderId: OWNER } });
 		assert.deepEqual(await resolveCsamUrl(env as never, 'https://example.com/x.jpg'), { ok: false, reason: 'not_ours' });
@@ -1499,7 +1499,7 @@ describe('taking a video down', () => {
 	it('a case on an erased profile names no account, bans none, and holds the image all the same', async () => {
 		for (const how of ['url', 'hand', 'erased after it was mapped'] as const) {
 			const t = setup();
-			await recordImageOwner(t.db as never, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
+			await recordImageOwner({ SEARCH_DB: t.db as never }, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
 			const resolve = async () => (how === 'hand' ? (await t.json('POST', '/resolve-by-hand', { kind: 'profile_image', id: OWNER, field: 'avatarUrl' })).body.result : (await t.json('POST', '/resolve', { url: 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg' })).body.result.resolution);
 			const early = await resolve();
 			assert.equal(early.uploaderId, OWNER, 'while the profile is there');
@@ -1779,7 +1779,7 @@ describe('taking images down', () => {
 
 	it('an avatar: the field is cleared at once (kept on the takedown mark), the file kept then deleted, its index row gone', async () => {
 		const t = setup();
-		await recordImageOwner(t.db as never, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
+		await recordImageOwner({ SEARCH_DB: t.db as never }, 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', { kind: 'profile_avatar', ownerId: OWNER });
 		const resolved = (await t.json('POST', '/resolve', { url: 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg' })).body.result;
 		await t.json('POST', '/contain', { caseId: CASE, matchedUrl: 'https://images.alummahnow.net/avatar-placeholder_avatar.jpeg', resolution: resolved.resolution });
 		const profile = t.env.profiles.read(OWNER);

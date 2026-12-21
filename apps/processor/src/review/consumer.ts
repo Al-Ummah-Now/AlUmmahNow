@@ -20,6 +20,7 @@ import {
   type VideoReviewAppealPayload,
   type VideoReviewScanPayload,
 } from '@al-ummah/shared-types';
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor, usdFor, USD_PER_NEURON } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
@@ -188,7 +189,7 @@ export async function handleVideoReviewScan(
       const provider = providerFor(env, p);
       // Quran recitation is left out of violence and hate scoring (AUN-CAPTIONS matcher, #1271)
       const quranMatcher = createReviewQuranMatcher(env.REVIEW_MEDIA, (error) => logger.warn('[Review] Quran index unavailable; no spans excluded', { videoId: p.videoId, error: error instanceof Error ? error.message : String(error) }));
-      const result = await runReviewPipeline(p, { provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, usage }, quranMatcher);
+      const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, usage }, quranMatcher);
       findings = result.findings;
       partial = result.partial;
       // A partial upload check never approves: frames and speech were not seen (fail safe)
@@ -293,7 +294,7 @@ export async function handleImageReviewScan(
     try {
       const provider = providerFor(env, { ...asVideo, metadataText: `${p.text ?? ''} ${p.images.join(' ')}` });
       for (const url of p.images.slice(0, 10)) {
-        const image = provider.kind === 'fixture' ? { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' } : await fetchReviewImage(opts.fetchImpl ?? fetch, url);
+        const image = provider.kind === 'fixture' ? { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' } : await fetchReviewImage(opts.fetchImpl ?? fetch, url, brandOfEnv(env));
         if (!image) throw new ProviderError('Image could not be read from the delivery service', false);
         const verdict = await provider.reviewImage(image, usage);
         if (verdict.category !== 'none') findings.push({ source: 'image', category: verdict.category, score: verdict.score, mediaKey: url, model: m.imageReview, rationale: verdict.rationale });

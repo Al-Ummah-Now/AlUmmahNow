@@ -15,6 +15,8 @@ import {
   shortLinksAssetLinks,
 } from '../src/mobile-apps.ts';
 
+const BRAND_APPS = { apple: { viewer: 'net.alummahnow.viewer', viewerClip: 'net.alummahnow.viewer.clip', viewerMac: 'net.alummahnow.viewer.mac', studio: 'net.alummahnow.studio', studioMac: 'net.alummahnow.studio.mac' }, android: { viewer: 'net.alummahnow.app', studio: 'net.alummahnow.studio' } };
+
 test('/e/<streamId> builds and parses live/event short links and click events', () => {
   assert.equal(shortLinkPath({ kind: 'live', id: 'stream-42' }), '/e/stream-42');
   assert.equal(
@@ -27,7 +29,7 @@ test('/e/<streamId> builds and parses live/event short links and click events', 
 });
 
 test('MobileAppsSettings emits appclips and short-links domain associations when configured', () => {
-  const s = defaultMobileAppsSettings('production');
+  const s = defaultMobileAppsSettings('production', BRAND_APPS);
   assert.equal(s.apple.appClipBundleId, 'net.alummahnow.viewer.clip');
   assert.equal(appleAppSiteAssociation(s), null);
   assert.equal(shortLinksAppleAppSiteAssociation(s), null);

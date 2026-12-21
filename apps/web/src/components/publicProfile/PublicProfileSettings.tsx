@@ -11,7 +11,7 @@ import React, { useEffect, useId, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import { PageSave } from '@/components/common/PageSave';
 import { Switch } from '@/components/common/Switch';
-import { fillTemplate, publicProfileTranslations } from '@al-ummah/shared-types';
+import { fillTemplate } from '@al-ummah/shared-types';
 import { HANDLE_MAX_LENGTH, localHandleProblem } from '@/lib/channel-url';
 import { userProfilePath } from '@/lib/user-url';
 import type { HandleProblem } from '@/lib/api/channel-profile';
@@ -23,6 +23,7 @@ import {
 } from '@/lib/api/public-profile';
 import { logger } from '@/lib/logger-client';
 import { reportError } from '@/lib/errors/reporter';
+import { publicProfileTranslations } from '@/lib/brand';
 
 type HandleStatus = { state: 'idle' | 'checking' | 'available' | 'current' } | { state: 'unavailable'; reason: HandleProblem };
 type Toggle = 'showSubscriptions' | 'showPlaylists';

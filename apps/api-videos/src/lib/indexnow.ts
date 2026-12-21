@@ -11,6 +11,7 @@
  */
 import { webOrigin } from './media/public-play';
 import { logger } from './logger';
+import { trimTrailingSlashes } from '@al-ummah/shared-types';
 
 /** The same key as www (CMS src/lib/indexnow.ts): one key file per host. */
 export const INDEXNOW_KEY = '9e1b0c3eec45ae20f6d905e0d4c5b004';
@@ -43,7 +44,7 @@ export interface IndexNowEnv {
  * /shorts and now redirects there. Removed videos are sent the same way: IndexNow takes gone URLs.
  */
 export function indexNowUrls(origin: string, videos: PendingVideo[]): string[] {
-	const base = origin.replace(/\/+$/, '');
+	const base = trimTrailingSlashes(origin);
 	const urls: string[] = [];
 	for (const v of videos) {
 		if (!SAFE_ID.test(v.video_id)) continue;
@@ -100,7 +101,7 @@ export async function flushIndexNow(env: IndexNowEnv, fetcher: typeof fetch = fe
 		.all<PendingVideo>();
 	const rows = results ?? [];
 	if (rows.length === 0) return { sent: 0, videos: 0 };
-	const origin = webOrigin(env.CORS_ORIGINS);
+	const origin = webOrigin(env);
 	const urlList = indexNowUrls(origin, rows);
 	let status: number | undefined;
 	if (urlList.length > 0) {

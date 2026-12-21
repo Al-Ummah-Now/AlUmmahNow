@@ -5,13 +5,15 @@
  * Credentials live in D1 (encrypted with SOCIAL_TOKEN_KEK) rather than as Worker secrets so that the owner can
  * create the X app and the Telegram bot and switch them on without a deploy, and replace them the same way.
  */
-import { webhookUrlProblem, type ErrorReporterEnv, type SocialNetwork } from '@al-ummah/shared-types';
+import { webhookUrlProblem, type ErrorReporterEnv, type SocialNetwork, trimTrailingSlashes } from '@al-ummah/shared-types';
 import { openJson, sealJson, socialCryptoReady, type SocialCryptoEnv } from './crypto';
 import { deleteSetting, readSetting, writeSetting, type SocialDbEnv } from './store';
 import type { SocialContentEnv } from './content';
 import { generateEs256, publicOf, type BlueskyClient } from './adapters/bluesky';
 import type { XCredentials } from './adapters/x';
 import type { TelegramCredentials } from './adapters/telegram';
+import { videosApiOrigin } from '../brand';
+import { brandOfEnv, isBrandShortLinkHost, isBrandSiteHost } from '@al-ummah/tenancy';
 
 export interface SocialEnv extends SocialDbEnv, SocialCryptoEnv, SocialContentEnv, ErrorReporterEnv {
 	queue?: { send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown> };
@@ -33,12 +35,13 @@ export function socialWebhookUrlProblem(env: SocialEnv, raw: string): string | n
 	if (url.username || url.password) return 'credentials_not_allowed';
 	if (raw.length > 2000) return 'too_long';
 	url.hostname = url.hostname.replace(/\.$/, '');
+	const brand = brandOfEnv(env);
 	const allowed = (env.SOCIAL_WEBHOOK_ALLOW_HOSTS ?? '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean);
-	return webhookUrlProblem(url.toString(), allowed);
+	return webhookUrlProblem(url.toString(), (host) => isBrandSiteHost(brand, host) || isBrandShortLinkHost(brand, host), allowed);
 }
 
 export function apiOrigin(env: Pick<SocialEnv, 'VIDEOS_API_URL'>, fallback?: string): string {
-	return (env.VIDEOS_API_URL || fallback || 'https://videos.api.alummahnow.net').replace(/\/+$/, '');
+	return trimTrailingSlashes(env.VIDEOS_API_URL || fallback || videosApiOrigin(env));
 }
 
 export const callbackPath = (network: SocialNetwork) => `/api/social/oauth/${network}/callback`;

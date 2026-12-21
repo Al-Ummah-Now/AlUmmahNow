@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { STUDIO_AR, STUDIO_EN } from '@al-ummah/shared-types';
 import { InviteWelcome } from '../InviteWelcome';
+import { pageCopy } from '@/lib/brand';
 
 const replace = jest.fn();
 let search = '';
-let mockStudio = STUDIO_EN;
+let mockStudio = pageCopy(STUDIO_EN, 'en');
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/en/studio/c1/dashboard',
@@ -16,7 +17,7 @@ jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: { studio: moc
 beforeEach(() => {
   replace.mockClear();
   search = '';
-  mockStudio = STUDIO_EN;
+  mockStudio = pageCopy(STUDIO_EN, 'en');
 });
 
 describe('InviteWelcome', () => {
@@ -29,26 +30,26 @@ describe('InviteWelcome', () => {
   it('welcomes the invited creator in the Studio, as a labelled region', () => {
     search = 'welcome=invite';
     render(<InviteWelcome variant="studio" />);
-    const region = screen.getByRole('region', { name: STUDIO_EN.dashboard.inviteWelcome.title });
-    expect(region).toHaveTextContent(STUDIO_EN.dashboard.inviteWelcome.studio);
+    const region = screen.getByRole('region', { name: mockStudio.dashboard.inviteWelcome.title });
+    expect(region).toHaveTextContent(mockStudio.dashboard.inviteWelcome.studio);
   });
 
   it('on the account page says the account is ready', () => {
     search = 'welcome=invite';
     render(<InviteWelcome variant="account" />);
-    expect(screen.getByTestId('invite-welcome')).toHaveTextContent(STUDIO_EN.dashboard.inviteWelcome.account);
+    expect(screen.getByTestId('invite-welcome')).toHaveTextContent(mockStudio.dashboard.inviteWelcome.account);
   });
 
   it('Dismiss drops only the welcome query, so it never shows again', () => {
     search = 'welcome=invite&tab=x';
     render(<InviteWelcome variant="studio" />);
-    fireEvent.click(screen.getByRole('button', { name: STUDIO_EN.dashboard.inviteWelcome.dismiss }));
+    fireEvent.click(screen.getByRole('button', { name: mockStudio.dashboard.inviteWelcome.dismiss }));
     expect(replace).toHaveBeenCalledWith('/en/studio/c1/dashboard?tab=x', { scroll: false });
   });
 
   it('speaks Arabic', () => {
     search = 'welcome=invite';
-    mockStudio = STUDIO_AR;
+    mockStudio = pageCopy(STUDIO_AR, 'ar');
     render(<InviteWelcome variant="studio" />);
     expect(screen.getByRole('button', { name: 'إغلاق' })).toBeInTheDocument();
     expect(screen.getByText('مرحبًا بك في الأمة الآن')).toBeInTheDocument();

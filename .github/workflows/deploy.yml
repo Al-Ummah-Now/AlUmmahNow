@@ -59,6 +59,13 @@ jobs:
         run: pnpm lint
         timeout-minutes: 3
 
+      # The check and its tests read TypeScript's parser: here after the install, not in the release checks (no install)
+      - name: A brand's name and domains come from its tenant
+        run: |
+          pnpm test:brand-names
+          pnpm check:brand-names
+        timeout-minutes: 2
+
       # apps/media tests real FFmpeg colour output and the server’s downloaded/ranged job completion.
       - name: Install ffmpeg for the media tests
         uses: ./.github/actions/apt-install
@@ -269,7 +276,7 @@ jobs:
   validate-api:
     needs: build-shared-packages
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -302,8 +309,9 @@ jobs:
 
       - name: API unit tests
         run: pnpm --filter @al-ummah/api-videos test:unit
-        # The suite grows with every feature: ~180 s on 2026-11-23, ~355 s on 2026-11-28, when 6 min killed green runs
-        timeout-minutes: 12
+        # The suite grows with every feature: ~180 s on 2026-11-23, ~355 s on 2026-11-28, when 6 min killed green runs;
+        # ~450-490 s on 2026-12-20, when slow runners took 721 s and 12 min killed green runs
+        timeout-minutes: 20
 
       - name: Validate API deployment
         run: |

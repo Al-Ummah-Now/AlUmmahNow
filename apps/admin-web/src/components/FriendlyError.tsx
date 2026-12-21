@@ -1,11 +1,12 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ERROR_KIND_STATUS, ERROR_PAGE_ICONS, errorBodySentences, errorCodeLabel, errorKindIcon, errorPageTitle, errorScreenStrings, type ErrorPageIcon, type FriendlyErrorKind } from '@al-ummah/shared-types';
+import { ERROR_KIND_STATUS, ERROR_PAGE_ICONS, errorBodySentences, errorCodeLabel, errorKindIcon, type ErrorPageIcon, type FriendlyErrorKind } from '@al-ummah/shared-types';
 import { boundaryOutcome, handleBoundaryError } from '@/lib/errors/boundary';
 import { reportError } from '@/lib/errors/reporter';
 import { recoverFromVersionSkew } from '@/lib/version-skew';
 import { useErrorTabTitle } from '@/hooks/useErrorTabTitle';
+import { errorPageTitle, errorScreenStrings } from '@/lib/brand';
 
 interface FriendlyErrorProps {
   locale: string;

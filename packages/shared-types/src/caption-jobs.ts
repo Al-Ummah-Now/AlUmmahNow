@@ -236,6 +236,10 @@ export const captionSourceWorkKey = (jobId: string) => `${captionWorkPrefix(jobI
  * original or Bunny's source. The media worker writes the chunks and
  * `<out>manifest.json` (CaptionAudioManifest) to the private media bucket and
  * reports to api-videos `POST /internal/captions/jobs/:jobId/audio`.
+ *
+ * Any length: the audio is extracted a window of chunks at a time (CAPTION_AUDIO_WINDOW_CHUNKS), and
+ * when a delivery's time is up the worker sends the job on from the next chunk (`fromChunk`), so a
+ * retry redoes one window, never the whole video.
  */
 export interface CaptionAudioJobMessage {
   kind: 'caption_audio';
@@ -244,7 +248,14 @@ export interface CaptionAudioJobMessage {
   /** `captions-work/<jobId>/` */
   out: string;
   queuedAt: string;
+  /** The first chunk this delivery extracts (absent: 0, the start) */
+  fromChunk?: number;
+  /** The source's length as the first delivery probed it (absent: probe it) */
+  durationSeconds?: number;
 }
+
+/** Chunks one extraction pass writes: an hour of audio, read with a seek into the source. */
+export const CAPTION_AUDIO_WINDOW_CHUNKS = 6;
 
 export interface CaptionAudioManifest {
   jobId: string;
@@ -271,7 +282,9 @@ export function isCaptionAudioJobMessage(value: unknown): value is CaptionAudioJ
     typeof m.videoId === 'string' &&
     SAFE_VIDEO_ID.test(m.videoId) &&
     m.out === captionWorkPrefix(m.jobId) &&
-    typeof m.queuedAt === 'string'
+    typeof m.queuedAt === 'string' &&
+    (m.fromChunk === undefined || (Number.isSafeInteger(m.fromChunk) && m.fromChunk >= 0)) &&
+    (m.durationSeconds === undefined || (typeof m.durationSeconds === 'number' && Number.isFinite(m.durationSeconds) && m.durationSeconds > 0))
   );
 }
 

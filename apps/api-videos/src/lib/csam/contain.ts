@@ -57,28 +57,29 @@ import { coveredBy, deleteBunny, deleteSessionMedia, forgetRemovedRecordings, la
 import { appendDownloadRevocation } from '../downloads/revocations';
 import { DESIGN_IMAGE_PATH_PREFIX, rejectDesignImageByPath } from '../channel-design/images';
 import { bumpVideoListGenerationNow } from '../videoListCache';
+import { brandOfEnv, isBrandImageHost, type Brand } from '@al-ummah/tenancy';
+import { imagesOrigin } from '../brand';
 
 export type ContainEnv = AdminServiceEnv & EvidenceEnv & Partial<MediaEnv> & ErrorReporterEnv & Record<string, unknown>;
 
 /** The actor every CSAM action is recorded under (the admin's id is in admin-api's audit log). */
 export const CSAM_ACTOR = 'csam-response';
-export const IMAGES_HOST = 'images.alummahnow.net';
 
 type Row = Record<string, any>;
 const repo = <T = Row>(bucket: R2Bucket) => new R2Repository<T>(bucket);
 const now = () => new Date().toISOString();
 const postKey = (channelId: string, postId: string) => `posts/${channelId}/${postId}.json`;
 const postIndexKey = (channelId: string) => `posts/${channelId}/index.json`;
-const imagePathOfUrl = (url: unknown): string | null => {
+const imagePathOfUrl = (url: unknown, brand: Brand): string | null => {
 	if (typeof url !== 'string') return null;
 	try {
 		const u = new URL(url);
-		return /^images\.alummahnow\.(?:net|org)$/.test(u.hostname) ? decodeURIComponent(u.pathname) : null;
+		return isBrandImageHost(brand, u.hostname) ? decodeURIComponent(u.pathname) : null;
 	} catch {
 		return null;
 	}
 };
-const imageUrlOf = (path: string) => `https://${IMAGES_HOST}${path.split('/').map(encodeURIComponent).join('/')}`;
+const imageUrlOf = (env: object, path: string) => `${imagesOrigin(env)}${path.split('/').map(encodeURIComponent).join('/')}`;
 
 /** The job starts once the request has hidden the item. */
 const HIDE_FIRST_SECONDS = 15;
@@ -150,7 +151,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 		});
 		hidden = !!saved;
 		if (saved) {
-			await bumpVideoListGenerationNow();
+			await bumpVideoListGenerationNow(env);
 			await queue.send(MessageType.VideoEdit, { videoId: r.videoId, userId: saved.userId, channelId: saved.channelId, action: 'deleted' }).catch(() => undefined);
 			// Public renditions are served with no Worker: start the move to the private bucket now
 			if (accessDrift(saved as never) === 'priv') await queueMediaMove(env as unknown as MediaEnv, r.videoId, 'priv').catch(() => false);
@@ -180,7 +181,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 			const current = record[r.imageField!];
 			const pending = record.pendingImages?.[r.imageField!]?.url;
 			// Clear the field only when it still shows the matched image (or the path is unknown)
-			const shows = (url: unknown) => !r.imagePath || imagePathOfUrl(url) === r.imagePath;
+			const shows = (url: unknown) => !r.imagePath || imagePathOfUrl(url, brandOfEnv(env)) === r.imagePath;
 			let changed = false;
 			const removed: Record<string, unknown> = {};
 			if (current && shows(current)) {
@@ -200,7 +201,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 		});
 		hidden = !!saved || hidden;
 		if (saved) {
-			if (r.kind === 'channel_image') await bumpVideoListGenerationNow();
+			if (r.kind === 'channel_image') await bumpVideoListGenerationNow(env);
 			const type = r.kind === 'channel_image' ? MessageType.ChannelUpdate : MessageType.ProfileUpdate;
 			await queue.send(type, r.kind === 'channel_image' ? { channelId: key, userId: saved.userId, timestamp: now() } : { userId: key!, timestamp: now() }).catch(() => undefined);
 		}
@@ -208,7 +209,7 @@ export async function hideNow(env: ContainEnv, caseId: string, matchedUrl: strin
 	if (r.kind === 'comment') hidden = (await hideComment(env, caseId, r)) || hidden;
 	if (r.kind === 'live_stream' && r.streamId) hidden = (await hideStream(env, caseId, r.streamId)) || hidden;
 	// A bare image (no record shows it any more): nothing to hide; the file goes in purge-public
-	const urls = [matchedUrl, ...(r.imagePath ? [imageUrlOf(r.imagePath)] : [])].filter((u) => /^https?:\/\//.test(u));
+	const urls = [matchedUrl, ...(r.imagePath ? [imageUrlOf(env, r.imagePath)] : [])].filter((u) => /^https?:\/\//.test(u));
 	const cdn = await purgeCdn(env as never, { files: [...new Set(urls)] });
 	return { hidden, cdn };
 }
@@ -479,13 +480,13 @@ async function imagePathsOf(env: ContainEnv, r: CsamResolution): Promise<string[
 	if (r.kind === 'post_image' && r.channelId && r.postId) {
 		const post = (await recordOf(env, env.community_posts, postKey(r.channelId, r.postId), { kind: 'post', id: `${r.channelId}/${r.postId}` })) as { images?: Array<{ url?: string }> } | null;
 		for (const image of post?.images ?? []) {
-			const path = imagePathOfUrl(image.url);
+			const path = imagePathOfUrl(image.url, brandOfEnv(env));
 			if (path && under(path, `/community-posts/${r.channelId}/`)) paths.add(path);
 		}
 	}
 	if (r.videoId) {
 		const video = await recordOf(env, env.videos, r.videoId, { kind: 'video', id: r.videoId });
-		const path = imagePathOfUrl(video?.thumbnailUrl);
+		const path = imagePathOfUrl(video?.thumbnailUrl, brandOfEnv(env));
 		if (path && under(path, `/thumbnails/${r.videoId}/`)) paths.add(path);
 	}
 	return [...paths];
@@ -539,7 +540,7 @@ async function purgePublic(env: ContainEnv, p: ContainParams): Promise<ContainPa
 		purge.recordings = Number(purge.recordings ?? 0) + recordings.removed;
 		if (recordings.more) return { ...p, purge };
 	}
-	const urls = paths.map(imageUrlOf);
+	const urls = paths.map((path) => imageUrlOf(env, path));
 	purge.cdn = await purgeCdnOrThrow(env as never, { files: urls });
 	purge.bunnyEdge = await purgeBunnyEdge(env as never, urls);
 	if (purge.bunnyEdge === 'failed') throw new Error('Bunny edge purge failed');

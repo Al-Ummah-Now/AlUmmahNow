@@ -5,9 +5,10 @@
  */
 import type { MiddlewareHandler } from 'hono';
 import { envelopeResponse } from '@al-ummah/shared-types';
+import { brandOfEnv, brandText } from '@al-ummah/tenancy';
 
 export const errorEnvelope: MiddlewareHandler = async (c, next) => {
   await next();
   if (c.res.status < 400) return;
-  c.res = await envelopeResponse(c.res, c.req.raw);
+  c.res = await envelopeResponse(c.res, c.req.raw, (text, lang) => brandText(text, brandOfEnv(c.env ?? {}), lang));
 };

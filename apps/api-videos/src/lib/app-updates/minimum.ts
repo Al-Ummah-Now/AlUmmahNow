@@ -12,6 +12,7 @@
 import { APP_CONFIG_PLATFORMS, compareAppVersions, type AppReleaseRepo } from '@al-ummah/shared-types';
 import type { AvailabilityDocument } from './answer';
 import { appStoreBundleFor, type ReleaseEntry, type ReleasesDocument } from './releases';
+import { type BrandApps } from '@al-ummah/tenancy';
 
 export interface MinimumProblem {
 	key: string;
@@ -35,14 +36,14 @@ function releasesFor(app: string, platform: string, channels: readonly string[],
 }
 
 /** What a pair's install sources can give users now, and what each one lacks. */
-function checkPair(app: string, platform: string, minimum: string, channels: readonly string[], releases: ReleasesDocument, availability: AvailabilityDocument, noKeys: ReadonlySet<AppReleaseRepo>): { known: boolean; problems: Problem[] } {
+function checkPair(app: string, platform: string, minimum: string, channels: readonly string[], releases: ReleasesDocument, availability: AvailabilityDocument, apps: BrandApps, noKeys: ReadonlySet<AppReleaseRepo>): { known: boolean; problems: Problem[] } {
 	const problems: Problem[] = [];
 	const release = (e: ReleaseEntry): Problem => ({ message: `${newestName(e)} (${platform}) is ${e.version}, below ${minimum}.`, code: e.signed ? 'minimum_signed_release' : 'minimum_published_release', params: { platform, version: e.version, minimum } });
 	let known = false;
 	const signed = releasesFor(app, platform, channels, releases, noKeys);
 	const newest = signed.reduce<ReleaseEntry | null>((a, b) => (!a || compareAppVersions(b.version, a.version) > 0 ? b : a), null);
 	const stores = new Set(signed.flatMap((e) => e.stores));
-	const bundle = appStoreBundleFor(app as never, platform as never);
+	const bundle = appStoreBundleFor(apps, app as never, platform as never);
 	if (bundle) stores.add('appstore');
 
 	if (newest && (newest.artifacts.length || !newest.signed)) {
@@ -74,7 +75,7 @@ function checkPair(app: string, platform: string, minimum: string, channels: rea
 	return { known, problems };
 }
 
-export function minimumProblems(doc: Record<string, { minimumVersion: string }>, releases: ReleasesDocument, availability: AvailabilityDocument, noKeys: ReadonlySet<AppReleaseRepo> = new Set()): MinimumProblem[] {
+export function minimumProblems(doc: Record<string, { minimumVersion: string }>, releases: ReleasesDocument, availability: AvailabilityDocument, apps: BrandApps, noKeys: ReadonlySet<AppReleaseRepo> = new Set()): MinimumProblem[] {
 	const problems: MinimumProblem[] = [];
 	for (const [key, policy] of Object.entries(doc)) {
 		if (compareAppVersions(policy.minimumVersion, '0.0.0') <= 0) continue;
@@ -83,11 +84,11 @@ export function minimumProblems(doc: Record<string, { minimumVersion: string }>,
 		const channels = channel === 'beta' ? ['beta', 'stable'] : ['stable'];
 		const platforms =
 			platform === '*'
-				? APP_CONFIG_PLATFORMS.filter((p) => releasesFor(app, p, channels, releases, noKeys).length || appStoreBundleFor(app as never, p))
+				? APP_CONFIG_PLATFORMS.filter((p) => releasesFor(app, p, channels, releases, noKeys).length || appStoreBundleFor(apps, app as never, p))
 				: [platform];
 		let known = false;
 		for (const p of platforms) {
-			const r = checkPair(app, p, policy.minimumVersion, channels, releases, availability, noKeys);
+			const r = checkPair(app, p, policy.minimumVersion, channels, releases, availability, apps, noKeys);
 			known ||= r.known;
 			for (const p of r.problems) problems.push({ key, field: 'minimumVersion', ...p });
 		}

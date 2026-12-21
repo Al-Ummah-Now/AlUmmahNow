@@ -105,6 +105,7 @@ import brandSettingsRouter from './routers/brandSettings.router';
 import tenantsRouter from './routers/tenants.router';
 import { applyFeatureGates } from './middleware/require-feature';
 import { apiError, isExpected503 } from './lib/api-error';
+import { brandOfEnv, rebrandDocument } from '@al-ummah/tenancy';
 
 // ==========================================
 // APP SETUP
@@ -126,7 +127,7 @@ app.use('*', async (c, next) => {
   const env = c.env as { APP_CONFIG?: import('./lib/write-freeze').FreezeConfig };
   // Keep the authenticated Errors ingest open for the migration's backlog reports, until the freeze seals it.
   if (c.req.path === '/internal/errors' && c.req.method === 'POST' && !await errorIngestSealed(env.APP_CONFIG)) return next();
-  return await writeFreezeResponse(c.req.raw, env.APP_CONFIG) ?? await next();
+  return await writeFreezeResponse(c.req.raw, brandOfEnv(env), env.APP_CONFIG) ?? await next();
 });
 app.use('*', errorEnvelope);
 
@@ -161,15 +162,11 @@ app.use('*', async (c, next) => {
 // ==========================================
 
 // CORS origin validation
-const isAllowedOrigin = (origin: string): boolean => {
+const isAllowedOrigin = (origin: string, env: object): boolean => {
+  const { production } = brandOfEnv(env).domains;
   const allowedOrigins = [
-    // Production
-    'https://alummahnow.net',
-    'https://www.alummahnow.net',
-    'https://admin.alummahnow.net',
-    // Staging
-    'https://staging.alummahnow.net',
-    'https://admin-staging.alummahnow.net',
+    // The brand's own site and admin
+    ...new Set([brandOfEnv(env).site, production.www, production.admin].filter(Boolean).map((host) => `https://${host}`)),
     // Development
     'http://localhost:3000',
     'http://localhost:3001',
@@ -184,7 +181,7 @@ const isAllowedOrigin = (origin: string): boolean => {
 
 // Setup CORS
 app.use('*', cors({
-  origin: (origin) => isAllowedOrigin(origin) ? origin : '',
+  origin: (origin, c) => isAllowedOrigin(origin, c.env) ? origin : '',
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-App-Locale'],
   exposeHeaders: ['Content-Length', 'Content-Language', 'Retry-After', 'X-Error-Ref'],
@@ -195,7 +192,7 @@ app.use('*', cors({
 // OPTIONS handler for API endpoints
 app.options('/api/*', (c) => {
   const origin = c.req.header('Origin') || '';
-  const allowedOrigin = isAllowedOrigin(origin) ? origin : '';
+  const allowedOrigin = isAllowedOrigin(origin, c.env as object) ? origin : '';
   if (allowedOrigin) {
     c.header('Access-Control-Allow-Origin', allowedOrigin);
   }
@@ -227,14 +224,14 @@ app.get('/public/features', (c) => publicFeaturesRoute(c as never));
 // the videos site serves AASA / assetlinks.json from them and api-videos reads the attestation switches
 app.get('/public/mobile-apps', async (c) => {
   const env = c.env as AdminBindings;
-  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT));
+  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT), brandOfEnv(env).apps);
   return c.json({ settings }, 200, { 'Cache-Control': 'public, max-age=60' });
 });
 // The two domain association files, built here so the sites that serve them (videos web on its host)
 // only pass them through. 404 while they would list no app: empty means not served.
 app.get('/public/mobile-apps/:file{apple-app-site-association|assetlinks\\.json}', async (c) => {
   const env = c.env as AdminBindings;
-  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT));
+  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT), brandOfEnv(env).apps);
   const doc = c.req.param('file') === 'assetlinks.json' ? assetLinks(settings) : appleAppSiteAssociation(settings);
   if (!doc) return c.json({ error: 'not_configured' }, 404, { 'Cache-Control': 'public, max-age=60' });
   return c.json(doc, 200, { 'Cache-Control': 'public, max-age=60' });
@@ -242,7 +239,7 @@ app.get('/public/mobile-apps/:file{apple-app-site-association|assetlinks\\.json}
 // Domain association files for alummahnow.link (Viewer universal links + App Clips + Instant Apps, E22-D8)
 app.get('/public/mobile-apps/short-links/:file{apple-app-site-association|assetlinks\\.json}', async (c) => {
   const env = c.env as AdminBindings;
-  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT));
+  const { settings } = await readMobileApps(env.REPORTS_DB, mobileAppsEnvironment(env.ENVIRONMENT), brandOfEnv(env).apps);
   const doc = c.req.param('file') === 'assetlinks.json' ? shortLinksAssetLinks(settings) : shortLinksAppleAppSiteAssociation(settings);
   if (!doc) return c.json({ error: 'not_configured' }, 404, { 'Cache-Control': 'public, max-age=60' });
   return c.json(doc, 200, { 'Cache-Control': 'public, max-age=60' });
@@ -599,7 +596,7 @@ async function handleQueueBatch(batch: { queue: string; messages: readonly Queue
 /** Nothing on the admin API host is for search engines (lib/crawlers.ts) */
 // One error trail per request / queue batch: errors reported meanwhile carry the ids, failed upstream calls and steps
 const fetchHandler: typeof app.fetch = (request, env, ctx) =>
-  runWithErrorTrail({ ...idsFromRoute(new URL(request.url).pathname), origin: adminRequestOrigin(request, env) }, () =>
+  runWithErrorTrail({ ...idsFromRoute(new URL(request.url).pathname), origin: adminRequestOrigin(request, env as object) }, () =>
     runWithSteps(async () => robotsTxtResponse(request) ?? withNoIndex(await app.fetch(request, timedBindings(withDiscoveryVisibilityWrites(env)), ctx))),
   );
 

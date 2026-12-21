@@ -47,6 +47,7 @@ import {
 	type AppUpdateChannel,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
+import { brandOfEnv, type BrandApps } from '@al-ummah/tenancy';
 
 export const RELEASES_KEY = 'releases';
 const RUNNING_KEY = 'releases:running';
@@ -105,11 +106,11 @@ const KEY_REASONS: ReadonlySet<string> = new Set(['unknown_key', 'revoked', 'rev
 /** Repos whose staff-only admin builds are published to the private bucket */
 export const ADMIN_RELEASE_REPOS: readonly AppReleaseRepo[] = ['AlUmmahNowDesktop', 'AlUmmahNowApple'];
 
-/** Production App Store apps whose live version Apple's public lookup reports (wiki §3.3). */
-export const APP_STORE_BUNDLES: readonly { app: AppConfigApp; platforms: readonly AppConfigPlatform[]; bundleId: string; mac?: boolean }[] = [
-	{ app: 'viewer', platforms: ['ios', 'ipados'], bundleId: 'net.alummahnow.viewer' },
-	{ app: 'viewer', platforms: ['macos'], bundleId: 'net.alummahnow.viewer.mac', mac: true },
-	{ app: 'studio', platforms: ['ios', 'ipados'], bundleId: 'net.alummahnow.studio' },
+/** The brand's production App Store apps whose live version Apple's public lookup reports (wiki §3.3). */
+export const appStoreBundles = (apps: BrandApps): { app: AppConfigApp; platforms: readonly AppConfigPlatform[]; bundleId: string; mac?: boolean }[] => [
+	...(apps.apple?.viewer ? [{ app: 'viewer' as const, platforms: ['ios', 'ipados'] as const, bundleId: apps.apple.viewer }] : []),
+	...(apps.apple?.viewerMac ? [{ app: 'viewer' as const, platforms: ['macos'] as const, bundleId: apps.apple.viewerMac, mac: true }] : []),
+	...(apps.apple?.studio ? [{ app: 'studio' as const, platforms: ['ios', 'ipados'] as const, bundleId: apps.apple.studio }] : []),
 ];
 
 /** The App Store is asked once a day. */
@@ -1271,7 +1272,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 		}
 		if (dropYanked(doc)) changed = true;
 		// At most daily, and only for the bundles that are set up: Apple refuses more from a Worker (HTTP 403)
-		const bundles = APP_STORE_BUNDLES.filter((b) => opts.appStoreBundles?.includes(b.bundleId));
+		const bundles = appStoreBundles(brandOfEnv(env).apps).filter((b) => opts.appStoreBundles?.includes(b.bundleId));
 		const askedAt = Date.parse(doc.appStoreAskedAt ?? '');
 		const due = bundles.length > 0 && !(now().getTime() - askedAt < APP_STORE_EVERY_MS);
 		if (due) {
@@ -1306,6 +1307,6 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 }
 
 /** The App Store bundle of a pair, when it has one. */
-export function appStoreBundleFor(app: AppConfigApp, platform: AppConfigPlatform): string | null {
-	return APP_STORE_BUNDLES.find((b) => b.app === app && b.platforms.includes(platform))?.bundleId ?? null;
+export function appStoreBundleFor(apps: BrandApps, app: AppConfigApp, platform: AppConfigPlatform): string | null {
+	return appStoreBundles(apps).find((b) => b.app === app && b.platforms.includes(platform))?.bundleId ?? null;
 }

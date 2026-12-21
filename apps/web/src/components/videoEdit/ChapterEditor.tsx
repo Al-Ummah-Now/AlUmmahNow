@@ -3,9 +3,10 @@ import { Plus, X, MoveUp, MoveDown, AlertCircle } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import { v4 as uuidv4 } from 'uuid';
 import type { Chapter } from '@/lib/api/chapters';
-import { apiErrorMessage, CHAPTER_TITLE_MAX, formatClock, longerThan, TITLE_TOO_LONG } from '@al-ummah/shared-types';
+import { CHAPTER_TITLE_MAX, formatClock, longerThan, TITLE_TOO_LONG } from '@al-ummah/shared-types';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { apiErrorMessage } from '@/lib/brand';
 /** What the page's Save asks of the open editor */
 export interface ChapterEditorHandle {
   /** The chapters to save, or null when one is wrong: its error is shown and scrolled to */

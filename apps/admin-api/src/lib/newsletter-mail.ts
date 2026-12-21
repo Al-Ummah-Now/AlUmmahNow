@@ -14,6 +14,7 @@
  * ("newsletter-email" in lib/errors-actions.ts). Idempotent: a delivery already sent is never sent
  * again, and Resend gets an Idempotency-Key per email.
  */
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { newErrorRef, scrubEvent } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { logger } from './logger';
@@ -131,7 +132,7 @@ async function processConfirm(env: AdminBindings, job: Extract<NewsletterMailJob
   // Gone, confirmed meanwhile or unsubscribed: nothing to send
   if (!sub || sub.status !== 'pending') return 'done';
   if (sub.confirm_status === 'sent' || sub.confirm_status === 'sunk') return 'done';
-  const email = renderConfirmEmail({ to: sub.email, locale: sub.locale, token: job.token, site: siteUrlOf(env as never), environment: env.ENVIRONMENT });
+  const email = renderConfirmEmail({ brand: brandOfEnv(env), to: sub.email, locale: sub.locale, token: job.token, site: siteUrlOf(env as never), environment: env.ENVIRONMENT });
   // The token changes on every new sign-up request, so the key does too
   const result = await sendContactEmail(env, email, { idempotencyKey: `newsletter-confirm-${sub.id}-${job.token.slice(0, 12)}` });
   if (result.status !== 'failed') {
@@ -175,7 +176,7 @@ async function processSend(env: AdminBindings, job: Extract<NewsletterMailJob, {
     await finishIfDone(db, job.issueId, now());
     return 'done';
   }
-  const email = renderIssueEmail({ to: sub.email, locale: sub.locale, issue, unsubscribeToken: sub.unsubscribe_token, site: siteUrlOf(env as never), environment: env.ENVIRONMENT });
+  const email = renderIssueEmail({ brand: brandOfEnv(env), to: sub.email, locale: sub.locale, issue, unsubscribeToken: sub.unsubscribe_token, site: siteUrlOf(env as never), environment: env.ENVIRONMENT });
   const result = await sendContactEmail(env, email, { idempotencyKey: `newsletter-${issue.id}-${sub.id}` });
   if (result.status !== 'failed') {
     await setDelivery(db, job.issueId, job.subscriberId, result.status === 'sunk' ? 'sunk' : 'sent', now(), { providerId: result.id });

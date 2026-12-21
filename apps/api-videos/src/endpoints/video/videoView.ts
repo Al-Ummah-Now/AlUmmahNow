@@ -13,6 +13,7 @@ import { countView } from "../../lib/view-counter";
 import { logger } from "../../lib/logger";
 import { rankExclusion, viewerKey } from "../../lib/ranking/viewer";
 import { isClosedTo } from '../../lib/videoReadAccess';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 export class VideoView extends OptionalAuthRoute {
 	schema = {
@@ -154,7 +155,7 @@ export class VideoView extends OptionalAuthRoute {
 		// Send detailed analytics event
 		// May this view count toward Trending / Popular (wiki E07 "Discovery ranking")? Never the owner,
 		// staff, test accounts, crawlers or autoplay; the processor counts a viewer once per video per day.
-		const origin = viewOrigin(c.req.raw, viewData.source === "embed");
+		const origin = viewOrigin(c.req.raw, viewData.source === "embed", c.env);
 		const auth = this.getAuth(c);
 		const excluded = rankExclusion({
 			userId,
@@ -217,8 +218,8 @@ export class VideoView extends OptionalAuthRoute {
 }
 
 /** The view's origin dimensions: surface, device, country, and the watch page's utm_source. */
-export function viewOrigin(request: Request, embed: boolean): { originSurface: string; originDevice: string; originCountry?: string; originCampaign?: string } {
-	const origin = originOf(request, { app: "api", embed });
+export function viewOrigin(request: Request, embed: boolean, env: object): { originSurface: string; originDevice: string; originCountry?: string; originCampaign?: string } {
+	const origin = originOf(request, { app: "api", embed, ours: ownHostsOfEnv(env) });
 	let campaign: string | undefined;
 	try {
 		const page = request.headers.get("referer");

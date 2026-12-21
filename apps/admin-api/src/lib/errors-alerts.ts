@@ -6,6 +6,7 @@
  * mails per hour in all (the rest are recorded in the group's activity only). Never
  * for child safety and CSAM case items: those go to super admins (lib/moderation/safetyMail.ts).
  */
+import { brandName, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { sendContactEmail, type MailerEnv, type RenderedEmail } from './contact-email';
 import { renderEmail, type EmailDoc } from './email/layout';
 import { bumpRate, recordAlert, type ErrorGroupRow, type IngestOutcome } from './errors-store';
@@ -37,7 +38,7 @@ export interface AlertEnv extends MailerEnv {
   ADMIN_WEB_URL?: string;
 }
 
-export function renderErrorAlert(group: ErrorGroupRow, reason: 'new' | 'spike', opts: { to: string; adminUrl?: string; environment?: string }): RenderedEmail {
+export function renderErrorAlert(group: ErrorGroupRow, reason: 'new' | 'spike', opts: { brand: Brand; to: string; adminUrl?: string; environment?: string }): RenderedEmail {
   const link = opts.adminUrl ? `${opts.adminUrl.replace(/\/$/, '')}/errors/${encodeURIComponent(group.id)}` : null;
   const what = reason === 'new' ? 'New error' : 'Error spike';
   const env = opts.environment && opts.environment !== 'production' ? `[${opts.environment}] ` : '';
@@ -54,6 +55,7 @@ export function renderErrorAlert(group: ErrorGroupRow, reason: 'new' | 'spike', 
     ['First seen', group.first_seen],
   ];
   const doc: EmailDoc = {
+    brand: opts.brand,
     locale: 'en',
     subject,
     preheader: `${group.occurrences} occurrence${group.occurrences === 1 ? '' : 's'}, ${group.users} user${group.users === 1 ? '' : 's'} affected in ${group.environment}.`,
@@ -63,7 +65,7 @@ export function renderErrorAlert(group: ErrorGroupRow, reason: 'new' | 'spike', 
       { kind: 'facts', rows: facts },
     ],
     ...(link ? { cta: { label: 'Open in the admin Errors page', url: link } } : {}),
-    reason: `You got this email because this address receives Al Ummah Now error alerts (videos admin → Platform settings → Alert recipients). Spike alerts for one error repeat at most every ${ERROR_ALERT_LIMITS.perGroupHours} hours.`,
+    reason: `You got this email because this address receives ${brandName(opts.brand, 'en')} error alerts (videos admin → Platform settings → Alert recipients). Spike alerts for one error repeat at most every ${ERROR_ALERT_LIMITS.perGroupHours} hours.`,
   };
   return { to: opts.to, ...renderEmail(doc) };
 }
@@ -71,7 +73,7 @@ export function renderErrorAlert(group: ErrorGroupRow, reason: 'new' | 'spike', 
 /** Sends the alerts an ingest batch earned. Never throws. */
 export async function sendErrorAlerts(db: D1Database, env: AlertEnv, outcome: Pick<IngestOutcome, 'created' | 'spiking'>, now: Date, fetchImpl?: typeof fetch): Promise<number> {
   if (env.ENVIRONMENT !== 'production') return 0;
-  const [to, ...alsoTo] = await alertRecipientsFor(db, 'errors');
+  const [to, ...alsoTo] = await alertRecipientsFor(db, 'errors', brandOfEnv(env).email.support);
   if (!to) return 0;
   const candidates: [ErrorGroupRow, 'new' | 'spike'][] = [
     ...outcome.created.filter((g) => !g.test && isAlertWorthy(g)).map((g) => [g, 'new'] as [ErrorGroupRow, 'new']),
@@ -89,7 +91,7 @@ export async function sendErrorAlerts(db: D1Database, env: AlertEnv, outcome: Pi
         await recordAlert(db, group.id, `${reason === 'new' ? 'New error' : 'Spike'}: alert not mailed (hourly limit)`, now);
         continue;
       }
-      const result = await sendContactEmail(env, { ...renderErrorAlert(group, reason, { to, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), alsoTo }, {
+      const result = await sendContactEmail(env, { ...renderErrorAlert(group, reason, { brand: brandOfEnv(env), to, adminUrl: env.ADMIN_WEB_URL, environment: env.ENVIRONMENT }), alsoTo }, {
         idempotencyKey: `error-alert-${group.id}-${reason}-${hour}`,
         fetchImpl,
       });

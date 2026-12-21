@@ -10,6 +10,7 @@
  * (`resolveEmailCopy`), so Auth never reads this DB; Auth keeps its built-in copy only for a
  * request without it and logs when it uses it.
  */
+import { rebrandSeedText, type Brand } from '@al-ummah/tenancy';
 import {
   EMAIL_TEMPLATES,
   type EmailTemplateContent,
@@ -46,28 +47,34 @@ export class TemplateConflictError extends Error {
   }
 }
 
-const parse = (s: string): EmailTemplateContent => JSON.parse(s) as EmailTemplateContent;
+/** The migrations wrote the first versions ('system') in Al Ummah Now's words, whatever the tenant. */
+function parse(json: string, writtenBy: string, brand: Brand): EmailTemplateContent {
+  const content = JSON.parse(json) as EmailTemplateContent;
+  if (writtenBy !== 'system') return content;
+  const own = (lang: EmailTemplateLang) => Object.fromEntries(Object.entries(content.copy[lang]).map(([id, text]) => [id, rebrandSeedText(text, brand, lang)]));
+  return { ...content, copy: { en: own('en'), ar: own('ar') } };
+}
 
-const toState = (r: TemplateRow): EmailTemplateState => ({
+const toState = (r: TemplateRow, brand: Brand): EmailTemplateState => ({
   key: r.key as EmailTemplateKey,
   version: r.version,
-  content: parse(r.content),
+  content: parse(r.content, r.updated_by, brand),
   updatedAt: r.updated_at,
   updatedBy: r.updated_by,
 });
 
-const toVersion = (r: VersionRow): EmailTemplateVersion => ({
+const toVersion = (r: VersionRow, brand: Brand): EmailTemplateVersion => ({
   version: r.version,
   action: r.action as EmailTemplateVersionAction,
   sourceVersion: r.source_version,
-  content: parse(r.content),
+  content: parse(r.content, r.created_by, brand),
   createdAt: r.created_at,
   createdBy: r.created_by,
 });
 
-export async function getTemplate(db: D1Database, key: EmailTemplateKey): Promise<EmailTemplateState | null> {
+export async function getTemplate(db: D1Database, key: EmailTemplateKey, brand: Brand): Promise<EmailTemplateState | null> {
   const row = await db.prepare('SELECT key, version, content, updated_at, updated_by FROM email_templates WHERE key = ?').bind(key).first<TemplateRow>();
-  return row ? toState(row) : null;
+  return row ? toState(row, brand) : null;
 }
 
 export async function listTemplates(db: D1Database): Promise<Omit<EmailTemplateState, 'content'>[]> {
@@ -75,23 +82,23 @@ export async function listTemplates(db: D1Database): Promise<Omit<EmailTemplateS
   return (results ?? []).filter((r) => r.key in EMAIL_TEMPLATES).map((r) => ({ key: r.key as EmailTemplateKey, version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by }));
 }
 
-export async function getVersion(db: D1Database, key: EmailTemplateKey, version: number): Promise<EmailTemplateVersion | null> {
+export async function getVersion(db: D1Database, key: EmailTemplateKey, version: number, brand: Brand): Promise<EmailTemplateVersion | null> {
   const row = await db
     .prepare('SELECT version, action, source_version, content, created_at, created_by FROM email_template_versions WHERE key = ? AND version = ?')
     .bind(key, version)
     .first<VersionRow>();
-  return row ? toVersion(row) : null;
+  return row ? toVersion(row, brand) : null;
 }
 
 /** Newest first; `before` pages back (a version number). */
-export async function listVersions(db: D1Database, key: EmailTemplateKey, opts: { limit?: number; before?: number } = {}): Promise<EmailTemplateVersion[]> {
+export async function listVersions(db: D1Database, key: EmailTemplateKey, brand: Brand, opts: { limit?: number; before?: number } = {}): Promise<EmailTemplateVersion[]> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   const before = opts.before && opts.before > 0 ? opts.before : Number.MAX_SAFE_INTEGER;
   const { results } = await db
     .prepare('SELECT version, action, source_version, content, created_at, created_by FROM email_template_versions WHERE key = ? AND version < ? ORDER BY version DESC LIMIT ?')
     .bind(key, before, limit)
     .all<VersionRow>();
-  return (results ?? []).map(toVersion);
+  return (results ?? []).map((row) => toVersion(row, brand));
 }
 
 /**
@@ -117,7 +124,7 @@ export async function writeVersion(
       .bind(key, next, body, input.action, input.sourceVersion ?? null, now, input.actorId, key, next, now),
   ]);
   if (!(results[0]?.meta as { changes?: number } | undefined)?.changes) {
-    const current = await getTemplate(db, key);
+    const current = await db.prepare('SELECT version FROM email_templates WHERE key = ?').bind(key).first<{ version: number }>();
     throw new TemplateConflictError(current?.version ?? 0);
   }
   return { key, version: next, content: input.content, updatedAt: now, updatedBy: input.actorId };
@@ -127,10 +134,10 @@ export async function writeVersion(
  * The copy a send carries: the template's current text in the email's one language. Null when
  * the template is missing or unreadable (the sender then uses its built-in copy and logs it).
  */
-export async function resolveEmailCopy(db: D1Database, key: EmailTemplateKey, locale: string): Promise<ResolvedEmailCopy | null> {
+export async function resolveEmailCopy(db: D1Database, key: EmailTemplateKey, locale: string, brand: Brand): Promise<ResolvedEmailCopy | null> {
   const lang: EmailTemplateLang = locale === 'ar' ? 'ar' : 'en';
   try {
-    const t = await getTemplate(db, key);
+    const t = await getTemplate(db, key, brand);
     if (!t) {
       logger.warn('[EmailTemplates] Template missing; the sender will use its built-in copy', { key });
       return null;
@@ -147,8 +154,8 @@ export async function resolveEmailCopy(db: D1Database, key: EmailTemplateKey, lo
  * prefills a new invite's video picker (GET /api/email-templates/creator_invite/default-videos); an
  * invite whose picker was cleared has no video, so this is never a send-time fallback.
  */
-export async function getInviteDefaultVideoId(db: D1Database, locale: 'en' | 'ar'): Promise<string | null> {
-  const t = await getTemplate(db, 'creator_invite').catch(() => null);
+export async function getInviteDefaultVideoId(db: D1Database, locale: 'en' | 'ar', brand: Brand): Promise<string | null> {
+  const t = await getTemplate(db, 'creator_invite', brand).catch(() => null);
   return t?.content.defaultVideos?.[locale === 'ar' ? 'ar' : 'en'] ?? null;
 }
 

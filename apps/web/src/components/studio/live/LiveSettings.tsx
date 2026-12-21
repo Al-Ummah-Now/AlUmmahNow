@@ -2,7 +2,6 @@
 
 /** The settings of one stream or premiere, changed on its own page (wiki E17). The chat's apply at once. */
 import { useId, useState, type FormEvent } from 'react';
-import { apiErrorMessage } from '@al-ummah/shared-types';
 import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -11,6 +10,7 @@ import { logger } from '@/lib/logger-client';
 import type { LiveOffers } from '@/lib/studio/nav';
 import { LiveOptionsFields, optionsOf } from './LiveOptionsFields';
 import { StartFields, readStart, startOf } from './StartFields';
+import { apiErrorMessage } from '@/lib/brand';
 
 export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRow; offers: LiveOffers; onSaved: () => void }) {
   const { t, lang } = useLanguage();

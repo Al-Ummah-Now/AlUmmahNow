@@ -1,11 +1,16 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
-import { HELP_AR, HELP_EN } from '@al-ummah/shared-types';
+import { HELP_AR as HELP_AR_TEXT, HELP_EN as HELP_EN_TEXT } from '@al-ummah/shared-types';
+import { pageCopy } from '@al-ummah/tenancy';
 import { test as fixturesTest, expect } from './fixtures';
 import { useOwnData, type Creator } from './release/builders';
 import { apiFetch } from './release/web-session';
 import { consentCookie } from './test-utils/consent';
 import { drawerOpener } from './test-utils/navigation';
+
+// The texts as the site shows them: with its brand in them
+const HELP_EN = pageCopy(HELP_EN_TEXT, 'en');
+const HELP_AR = pageCopy(HELP_AR_TEXT, 'ar');
 
 /**
  * Help and the identity tour (docs/features/HELP-AND-TOUR.md; owner-approved 2026-11-13):

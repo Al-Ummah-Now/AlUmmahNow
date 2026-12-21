@@ -1,6 +1,6 @@
 import { clearClientCache, createClient } from "@al-ummah-now/openauth/client"
 import { audienceMode, withAudienceCheck, withCrossRequestRetry, withTenantCheck } from "@al-ummah/shared-types"
-import { tenantForHost } from "@al-ummah/tenancy"
+import { authHostsOf, pageBrand, tenantForHost } from "@al-ummah/tenancy"
 import { logger } from "../logger-server"
 
 type OpenAuthClient = ReturnType<typeof createClient>
@@ -26,7 +26,7 @@ export function getOpenAuthClient(now: () => number = Date.now): OpenAuthClient 
   if (!cached || cached.key !== key || t - cached.createdAt >= CLIENT_TTL_MS || t < cached.createdAt) {
     // verify() also checks aud: only this site's own client's tokens (AUD_MODE log|enforce|off)
     const warn = (message: string, fields: Record<string, unknown>) => logger.warn(message, fields)
-    const audience = withAudienceCheck(withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache), { service: "web", issuer, mode: () => audienceMode(process.env.AUD_MODE), route: "web session" }, warn)
+    const audience = withAudienceCheck(withCrossRequestRetry(createClient({ clientID, issuer }), clearClientCache), { service: "web", issuer, authHosts: authHostsOf(pageBrand()), mode: () => audienceMode(process.env.AUD_MODE), route: "web session" }, warn)
     // ...and its brand: the brand of this issuer (process.env is the request brand's, tenancy installTenantProcessEnv)
     const tenant = issuerTenant(issuer)
     const client = withTenantCheck(audience, () => tenant, warn)

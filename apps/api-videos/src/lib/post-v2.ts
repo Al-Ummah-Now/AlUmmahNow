@@ -3,6 +3,7 @@
  * where post images may come from, and the error text for a refused field.
  */
 import type { PostFieldError } from '@al-ummah/shared-types';
+import { brandOfEnv, isBrandSiteHost } from '@al-ummah/tenancy';
 
 /**
  * Images in a post (covers, cards, link previews, image posts) come from the platform's own media
@@ -13,9 +14,10 @@ import type { PostFieldError } from '@al-ummah/shared-types';
 export function platformMediaHost(env: unknown): (host: string) => boolean {
 	const e = (env ?? {}) as { ENVIRONMENT?: string };
 	const strict = e.ENVIRONMENT === 'production' || e.ENVIRONMENT === 'stage';
+	const brand = brandOfEnv(e);
 	return (host) => {
 		const h = host.toLowerCase();
-		if (h === 'alummahnow.net' || h.endsWith('.alummahnow.net')) return true;
+		if (isBrandSiteHost(brand, h)) return true;
 		return !strict && (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.test'));
 	};
 }

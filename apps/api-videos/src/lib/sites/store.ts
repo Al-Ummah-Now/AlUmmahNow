@@ -7,17 +7,9 @@
  *                     site-canonicals.json                    live sites, for the platform's canonicals (canonical.ts)
  * Every read is "this channel's site" or "this host": never a list or a scan.
  */
-import {
-	SITE_PREVIEW_TTL_MS,
-	siteHostKey,
-	sitePreviewKey,
-	siteSettingsKey,
-	type SiteEnvironment,
-	type SiteHostEntry,
-	type SiteSettings,
-	type SiteSettingsUpdate,
-} from '@al-ummah/shared-types';
+import { SITE_PREVIEW_TTL_MS, siteHostKey, sitePreviewKey, siteSettingsKey, type SiteEnvironment, type SiteHostEntry, type SiteSettings, type SiteSettingsUpdate, LOCAL_SITE_SUFFIX, type SiteZone } from '@al-ummah/shared-types';
 import { syncSiteCanonical } from './canonical';
+import { brandOfEnv, isBrandHost, isBrandShortLinkHost } from '@al-ummah/tenancy';
 
 export interface SitesBucket {
 	get(key: string): Promise<{ etag: string; json<T>(): Promise<T> } | null>;
@@ -43,6 +35,18 @@ export class SiteError extends Error {
 export function siteEnvironment(env: Pick<SitesEnv, 'SITES_ENV'>): SiteEnvironment {
 	const v = env.SITES_ENV;
 	return v === 'production' || v === 'stage' || v === 'qa' ? v : 'local';
+}
+
+/** Where this brand's channel sites live in this environment. */
+export function siteZone(env: Pick<SitesEnv, 'SITES_ENV'>): SiteZone {
+	const brand = brandOfEnv(env);
+	const environment = siteEnvironment(env);
+	if (!brand.channelSites) throw new SiteError(404, 'site_not_found');
+	return {
+		suffix: environment === 'local' ? LOCAL_SITE_SUFFIX : brand.channelSites[environment],
+		zone: brand.channelSites.production,
+		isOurs: (host) => isBrandHost(brand, host) || isBrandShortLinkHost(brand, host),
+	};
 }
 
 export const CHANNEL_ID = /^[A-Za-z0-9_-]{1,80}$/;

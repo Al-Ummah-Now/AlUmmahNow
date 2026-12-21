@@ -17,6 +17,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { AppContext } from '../base';
 import { auditOriginJson } from './request-origin';
+import { type BrandApps } from '@al-ummah/tenancy';
 
 type Db = AppContext['env']['REPORTS_DB'];
 
@@ -36,13 +37,13 @@ export function mobileAppsEnvironment(value: string | undefined): MobileAppsEnvi
   return 'local';
 }
 
-export async function readMobileApps(db: Db, environment: MobileAppsEnvironment): Promise<MobileAppsState> {
+export async function readMobileApps(db: Db, environment: MobileAppsEnvironment, apps: BrandApps): Promise<MobileAppsState> {
   const row = await db
     .prepare('SELECT value, updated_by, updated_at FROM site_settings WHERE key = ?')
     .bind(MOBILE_APPS_SETTING_KEY)
     .first<{ value: string; updated_by: string; updated_at: string }>();
-  if (!row) return { settings: defaultMobileAppsSettings(environment), isDefault: true, updatedBy: null, updatedAt: null };
-  return { settings: parseMobileAppsSettings(row.value, environment), isDefault: false, updatedBy: row.updated_by, updatedAt: row.updated_at };
+  if (!row) return { settings: defaultMobileAppsSettings(environment, apps), isDefault: true, updatedBy: null, updatedAt: null };
+  return { settings: parseMobileAppsSettings(row.value, environment, apps), isDefault: false, updatedBy: row.updated_by, updatedAt: row.updated_at };
 }
 
 /** Saves the document and its audit row in one batch. False when nothing changed (no row written). */
@@ -73,15 +74,15 @@ export interface MobileAppsChange {
 }
 
 /** The latest changes from the audit log, newest first. */
-export async function readMobileAppsHistory(db: Db, environment: MobileAppsEnvironment, limit: number): Promise<MobileAppsChange[]> {
+export async function readMobileAppsHistory(db: Db, environment: MobileAppsEnvironment, apps: BrandApps, limit: number): Promise<MobileAppsChange[]> {
   const { results } = await db
     .prepare('SELECT id, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
     .bind(MOBILE_APPS_SETTING_KEY, limit)
     .all<{ id: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }>();
   return results.map((r) => ({
     id: r.id,
-    oldValue: r.old_value === null ? null : parseMobileAppsSettings(r.old_value, environment),
-    newValue: parseMobileAppsSettings(r.new_value, environment),
+    oldValue: r.old_value === null ? null : parseMobileAppsSettings(r.old_value, environment, apps),
+    newValue: parseMobileAppsSettings(r.new_value, environment, apps),
     actorId: r.actor_id,
     createdAt: r.created_at,
   }));

@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react';
 import {
-  apiErrorMessage,
   CHANNEL_SECTION_CONSTRAINTS as LIMITS,
   longerThan,
   TITLE_TOO_LONG,
@@ -23,6 +22,7 @@ import { VideoPicker, toPickedVideo } from './pickers/VideoPicker';
 import { PlaylistPicker, toPickedPlaylist } from './pickers/PlaylistPicker';
 import { ChannelPicker } from './pickers/ChannelPicker';
 import type { PickedItem } from './pickers/SelectedList';
+import { apiErrorMessage } from '@/lib/brand';
 
 /** Options a dialog card sets before the form opens (Past live streams is its own card) */
 export interface SectionPreset {

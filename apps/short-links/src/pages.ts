@@ -5,12 +5,14 @@
  * shows; they follow the redirect and read the real page's Open Graph tags.
  */
 
+import { brandText, type Brand } from '@al-ummah/tenancy';
+
 /** Previewers that check robots.txt before they build a card; search crawlers are refused. */
 const PREVIEW_AGENTS = ['Twitterbot', 'LinkedInBot', 'Slackbot', 'Slackbot-LinkExpanding', 'TelegramBot', 'Discordbot', 'WhatsApp', 'facebookexternalhit', 'Pinterestbot'];
 
-export function robotsTxt(): string {
+export function robotsTxt(brand: Brand): string {
   return [
-    '# Short share links: each one redirects to its page on alummahnow.net, which is the one to index.',
+    `# Short share links: each one redirects to its page on ${brand.site}, which is the one to index.`,
     ...PREVIEW_AGENTS.flatMap((agent) => [`User-agent: ${agent}`, 'Allow: /', '']),
     'User-agent: *',
     'Disallow: /',
@@ -22,25 +24,25 @@ const STRINGS = {
   en: {
     title: 'Link not found',
     body: 'This link does not lead anywhere. The page may have been removed or made private, or the link may be mistyped.',
-    home: 'Go to Al Ummah Now',
+    home: 'Go to {brand}',
   },
   ar: {
     title: 'الرابط غير موجود',
     body: 'هذا الرابط لا يؤدي إلى أي صفحة. ربما حُذفت الصفحة أو صارت خاصة، أو أن في الرابط خطأ.',
-    home: 'الذهاب إلى الأمة الآن',
+    home: 'الذهاب إلى {brand}',
   },
 } as const;
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The 404 page, in the link's ?lang= (Arabic) or English, with both texts so either reader understands it. */
-export function notFoundPage(lang: 'en' | 'ar' | null, homeUrl: string): string {
+export function notFoundPage(lang: 'en' | 'ar' | null, homeUrl: string, brand: Brand): string {
   const primary = lang === 'ar' ? 'ar' : 'en';
   const secondary = primary === 'ar' ? 'en' : 'ar';
   const block = (l: 'en' | 'ar', heading: boolean) => {
     const s = STRINGS[l];
     const tag = heading ? 'h1' : 'h2';
-    return `<section lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}"><${tag}>${escapeHtml(s.title)}</${tag}><p>${escapeHtml(s.body)}</p><p><a href="${escapeHtml(homeUrl)}${l === 'ar' ? '/ar/' : '/en/'}">${escapeHtml(s.home)}</a></p></section>`;
+    return `<section lang="${l}" dir="${l === 'ar' ? 'rtl' : 'ltr'}"><${tag}>${escapeHtml(s.title)}</${tag}><p>${escapeHtml(s.body)}</p><p><a href="${escapeHtml(homeUrl)}${l === 'ar' ? '/ar/' : '/en/'}">${escapeHtml(brandText(s.home, brand, l))}</a></p></section>`;
   };
   return `<!doctype html>
 <html lang="${primary}" dir="${primary === 'ar' ? 'rtl' : 'ltr'}">

@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isLiveReviewJobMessage } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { reviewVariant } from '../container/review.mjs';
 import { fetchLiveVod, liveReviewPrefix, liveReviewQueueAction, liveVodSource, liveVodTarget } from '../src/jobs';
 
@@ -14,28 +15,28 @@ const BUNNY = 'https://vz-cb79844a-c5d.b-cdn.net/bcdn_token=abc_-&expires=176300
 
 describe('the recording the container may read', () => {
 	it('self-hosted: the session directory and vod.m3u8', () => {
-		assert.deepEqual(liveVodSource('https://live.qa.alummahnow.net/hls/sess-1/vod.m3u8'), { base: 'https://live.qa.alummahnow.net/hls/sess-1/', file: 'vod.m3u8' });
+		assert.deepEqual(liveVodSource('https://live.qa.alummahnow.net/hls/sess-1/vod.m3u8', brandOf()), { base: 'https://live.qa.alummahnow.net/hls/sess-1/', file: 'vod.m3u8' });
 		// Signed for the review: the token is part of the directory, so every file under it keeps it
 		const token = `r.1764000000.${'a'.repeat(40)}`;
-		const signed = liveVodSource(`https://live.qa.alummahnow.net/hls/sess-1/${token}/vod.m3u8`)!;
+		const signed = liveVodSource(`https://live.qa.alummahnow.net/hls/sess-1/${token}/vod.m3u8`, brandOf())!;
 		assert.deepEqual(signed, { base: `https://live.qa.alummahnow.net/hls/sess-1/${token}/`, file: 'vod.m3u8' });
 		assert.equal(liveVodTarget(signed.base, '720/seg_1.m4s'), `https://live.qa.alummahnow.net/hls/sess-1/${token}/720/seg_1.m4s`);
 	});
 
 	it('Bunny: the signed token path is kept verbatim, so relative segments stay signed', () => {
-		const s = liveVodSource(BUNNY)!;
+		const s = liveVodSource(BUNNY, brandOf())!;
 		assert.equal(s.file, 'playlist.m3u8');
 		assert.ok(s.base.includes('token_path=%2Faaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee%2F/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/'));
 		assert.equal(liveVodTarget(s.base, '720p/video.m3u8'), `${s.base}720p/video.m3u8`);
 	});
 
 	it('refuses anything but an https playlist', () => {
-		for (const bad of ['http://x.example/a/vod.m3u8', 'https://u:p@x.example/a/vod.m3u8', 'https://x.example/a/video.mp4', 'not a url', 'https://x.example/a/v d.m3u8']) assert.equal(liveVodSource(bad), null, bad);
+		for (const bad of ['http://x.example/a/vod.m3u8', 'https://u:p@x.example/a/vod.m3u8', 'https://x.example/a/video.mp4', 'not a url', 'https://x.example/a/v d.m3u8']) assert.equal(liveVodSource(bad, brandOf()), null, bad);
 	});
 
 	it('only accepts recordings on the platform delivery hosts', () => {
-		assert.equal(liveVodSource('https://other.example.test/recordings/vod.m3u8'), null);
-		assert.equal(liveVodSource('https://live.qa.alummahnow.net:8443/recordings/vod.m3u8'), null);
+		assert.equal(liveVodSource('https://other.example.test/recordings/vod.m3u8', brandOf()), null);
+		assert.equal(liveVodSource('https://live.qa.alummahnow.net:8443/recordings/vod.m3u8', brandOf()), null);
 	});
 
 	it('vod.internal serves only relative paths under the recording', () => {

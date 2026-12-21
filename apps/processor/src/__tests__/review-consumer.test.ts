@@ -5,6 +5,7 @@
  */
 import { createLogger } from '@al-ummah/logger';
 import { DEFAULT_VIDEO_REVIEW_SETTINGS, MessageType, normaliseVideoReviewSettings, type VideoReviewScanPayload } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, type ReviewConsumerEnv } from '../review/consumer';
 import { fetchReviewImage } from '../review/pipeline';
 import { parseTextPolicyVerdict, reviewPolicyInput, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
@@ -313,13 +314,13 @@ describe('review text policy boundary', () => {
 describe('review image fetch', () => {
   it('fetches a recognised delivery origin without following redirects', async () => {
     const fetcher = jest.fn(async () => new Response(null, { status: 302, headers: { Location: 'https://other.example.test/image.jpg' } }));
-    await expect(fetchReviewImage(fetcher, 'https://images.alummahnow.net/image.jpg')).resolves.toBeNull();
+    await expect(fetchReviewImage(fetcher, 'https://images.alummahnow.net/image.jpg', brandOf())).resolves.toBeNull();
     expect(fetcher).toHaveBeenCalledWith('https://images.alummahnow.net/image.jpg', expect.objectContaining({ redirect: 'manual' }));
   });
 
   it('refuses an unrecognised origin before sending a request', async () => {
     const fetcher = jest.fn();
-    await expect(fetchReviewImage(fetcher, 'https://other.example.test/image.jpg')).resolves.toBeNull();
+    await expect(fetchReviewImage(fetcher, 'https://other.example.test/image.jpg', brandOf())).resolves.toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

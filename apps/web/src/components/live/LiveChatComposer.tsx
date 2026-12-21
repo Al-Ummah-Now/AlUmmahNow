@@ -2,7 +2,7 @@
 
 /** Writing in a live chat (wiki E17 §5.2): pace, length and the account's first-message check are the server's; their answers are shown here. */
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { LIVE_CHAT_MAX_LENGTH, apiErrorMessage, fillTemplate, formatNumber, type LiveChatMessage } from '@al-ummah/shared-types';
+import { LIVE_CHAT_MAX_LENGTH, fillTemplate, formatNumber, type LiveChatMessage } from '@al-ummah/shared-types';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@ import { loginRoutePath } from '@/lib/auth/silent-sign-in';
 import { userDisplayName } from '@/lib/display-name';
 import { LiveApiError, postChat, type LiveChatView } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
+import { apiErrorMessage } from '@/lib/brand';
 
 /** The count is shown only near the end. */
 const COUNT_FROM = 100;

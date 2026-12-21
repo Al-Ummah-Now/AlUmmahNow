@@ -14,6 +14,7 @@ import { emptyReleases, type ReleasesDocument } from './app-updates/releases';
 import { updateAnswer, type AvailabilityDocument, type UpdateInput } from './app-updates/answer';
 import type { AppConfigApp, AppConfigPlatform } from '@al-ummah/shared-types';
 import { readAppConfigDocument } from './app-config-store';
+import { type BrandApps } from '@al-ummah/tenancy';
 
 // One list of platforms and apps, one version format, shared with the videos admin's editor (#413)
 export const PLATFORMS = APP_CONFIG_PLATFORMS;
@@ -79,6 +80,8 @@ export interface UpdateDocuments {
 	releases?: ReleasesDocument;
 	availability?: AvailabilityDocument;
 	adminAppsUrl?: string;
+	/** The brand's app IDs, for the App Store's answer */
+	apps?: BrandApps;
 	noKeys?: ReadonlySet<AppReleaseRepo>;
 	/** The release index hasn't read this build's repo in full for hours (releases.ts indexStaleness) */
 	stale?: boolean;
@@ -103,6 +106,7 @@ export function buildAppConfig(
 				availability: updates.availability ?? {},
 				checkHours: remote.config?.['updates.checkHours'],
 				adminAppsUrl: updates.adminAppsUrl,
+				apps: updates.apps,
 				noKeys: updates.noKeys,
 				stale: updates.stale,
 			},

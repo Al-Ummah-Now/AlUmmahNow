@@ -11,7 +11,6 @@
 import { useMemo, useState } from 'react';
 import Link from '@/components/common/AppLink';
 import {
-  apiErrorMessage,
   SITE_BLOCK_TYPES,
   longerThan,
   SITE_PAGE_TITLE_MAX,
@@ -36,6 +35,7 @@ import { deleteSitePage, previewSiteSettings, restoreSitePage, saveSitePage, upl
 import { safeHttpUrl, safeImageUrl } from '@/lib/security/safe-input';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { apiErrorMessage } from '@/lib/brand';
 interface Props {
   locale: string;
   channelId: string;

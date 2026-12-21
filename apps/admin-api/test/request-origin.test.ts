@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignOf, deviceClassOf, originOf, parseClientHeader, scrubOrigin, sourceOf, surfaceOf } from '@al-ummah/shared-types';
+import { brandOf, ownHostsOf } from '@al-ummah/tenancy';
 
 const UA = {
   iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
@@ -53,33 +54,35 @@ describe('request origin: client', () => {
 });
 
 describe('request origin: source', () => {
+  const ours = ownHostsOf(brandOf());
   const at = (q = '') => new URL(`https://alummahnow.net/en/video/abc${q}`);
   it('classifies referrers by host only', () => {
-    assert.deepEqual(sourceOf({ url: at() }), { source: 'direct' });
-    assert.deepEqual(sourceOf({ referrer: 'https://www.google.com/search?q=secret', url: at() }), { source: 'search:google', referrerHost: 'www.google.com' });
-    assert.deepEqual(sourceOf({ referrer: 'https://t.co/abc', url: at() }), { source: 'social:x', referrerHost: 't.co' });
-    assert.deepEqual(sourceOf({ referrer: 'https://www.alummahnow.net/scholars', url: at() }), { source: 'platform', referrerHost: 'www.alummahnow.net' });
-    assert.deepEqual(sourceOf({ referrer: 'https://alummahnow.link/v/abc', url: at() }), { source: 'short_link' });
-    assert.deepEqual(sourceOf({ referrer: 'https://blog.example.org/post/1?token=x', url: at() }), { source: 'site', referrerHost: 'blog.example.org' });
+    assert.deepEqual(sourceOf({ ours, url: at() }), { source: 'direct' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://www.google.com/search?q=secret', url: at() }), { source: 'search:google', referrerHost: 'www.google.com' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://t.co/abc', url: at() }), { source: 'social:x', referrerHost: 't.co' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://www.alummahnow.net/scholars', url: at() }), { source: 'platform', referrerHost: 'www.alummahnow.net' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://alummahnow.link/v/abc', url: at() }), { source: 'short_link' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://blog.example.org/post/1?token=x', url: at() }), { source: 'site', referrerHost: 'blog.example.org' });
   });
 
   it('UTM source only, email and push, embeds', () => {
-    assert.deepEqual(sourceOf({ url: at('?utm_source=Ramadan Newsletter&utm_campaign=secret&utm_content=x') }), { source: 'campaign', campaign: 'ramadan-newsletter' });
-    assert.deepEqual(sourceOf({ url: at('?utm_medium=email&utm_source=weekly') }), { source: 'email', campaign: 'weekly' });
-    assert.deepEqual(sourceOf({ referrer: 'https://mail.google.com/', url: at() }), { source: 'email' });
-    assert.deepEqual(sourceOf({ url: at('?src=push') }), { source: 'push' });
-    assert.deepEqual(sourceOf({ embed: true, embedHost: 'masjid.example.com', url: at() }), { source: 'embed', referrerHost: 'masjid.example.com' });
+    assert.deepEqual(sourceOf({ ours, url: at('?utm_source=Ramadan Newsletter&utm_campaign=secret&utm_content=x') }), { source: 'campaign', campaign: 'ramadan-newsletter' });
+    assert.deepEqual(sourceOf({ ours, url: at('?utm_medium=email&utm_source=weekly') }), { source: 'email', campaign: 'weekly' });
+    assert.deepEqual(sourceOf({ ours, referrer: 'https://mail.google.com/', url: at() }), { source: 'email' });
+    assert.deepEqual(sourceOf({ ours, url: at('?src=push') }), { source: 'push' });
+    assert.deepEqual(sourceOf({ ours, embed: true, embedHost: 'masjid.example.com', url: at() }), { source: 'embed', referrerHost: 'masjid.example.com' });
     assert.equal(campaignOf('  ../../etc  '), 'etc');
   });
 });
 
 describe('request origin: originOf + scrub', () => {
+  const ours = ownHostsOf(brandOf());
   it('keeps no IP, UA, query or path, and reads cf.country', () => {
     const req = new Request('https://videos.api.alummahnow.net/api/videos/abc?token=secret', {
       headers: { 'user-agent': UA.iphone, referer: 'https://www.google.com/search?q=x', 'cf-connecting-ip': '203.0.113.9', 'x-aun-client': 'aun-ios/1.4.0 (iOS 18.1)' },
     });
     Object.defineProperty(req, 'cf', { value: { country: 'EG' } });
-    const o = originOf(req, { app: 'api', release: 'v2026.11.18.2', entry: '/api/videos/:id' });
+    const o = originOf(req, { ours, app: 'api', release: 'v2026.11.18.2', entry: '/api/videos/:id' });
     assert.deepEqual(o, { surface: 'ios', app: 'aun-ios', appVersion: '1.4.0', release: 'v2026.11.18.2', source: 'search:google', referrerHost: 'www.google.com', entry: '/api/videos/:id', country: 'EG', device: 'phone' });
     const text = JSON.stringify(o);
     for (const leak of ['203.0.113', 'Mozilla', 'secret', 'q=x']) assert.ok(!text.includes(leak), leak);

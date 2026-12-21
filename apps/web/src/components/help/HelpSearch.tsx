@@ -10,12 +10,13 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useFeatures } from '@/hooks/useFeatures';
 import { helpHref, helpSearchEntries } from '@/lib/help/content';
 import { useHelp } from './HelpNetworks';
+import { pageCopy } from '@/lib/brand';
 
 export function HelpSearch() {
   const { t, lang } = useLanguage();
   const router = useRouter();
   const [value, setValue] = useState('');
-  const { help, other } = useHelp(lang === 'ar' ? HELP_EN : HELP_AR);
+  const { help, other } = useHelp(lang === 'ar' ? pageCopy(HELP_EN, 'en') : pageCopy(HELP_AR, 'ar'));
   const { features } = useFeatures();
   const options = useMemo<AutocompleteOption[]>(() => {
     return helpSearchEntries(help, other, features).map((entry) => ({

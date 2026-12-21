@@ -21,6 +21,8 @@ import {
 } from '../src/play-integrity-key.ts';
 import { PLAY_INTEGRITY_KEY_PROBLEM_PATH, defaultMobileAppsSettings, mobileAppsSaveSchema } from '../src/mobile-apps.ts';
 
+const BRAND_APPS = { apple: { viewer: 'net.alummahnow.viewer', viewerClip: 'net.alummahnow.viewer.clip', viewerMac: 'net.alummahnow.viewer.mac', studio: 'net.alummahnow.studio', studioMac: 'net.alummahnow.studio.mac' }, android: { viewer: 'net.alummahnow.app', studio: 'net.alummahnow.studio' } };
+
 const MASTER = 'internal-api-key-for-tests-0123456789';
 const EMAIL = 'integrity@project-1.iam.gserviceaccount.com';
 
@@ -133,7 +135,7 @@ describe('resolvePlayIntegrityKey (the verifier’s key)', () => {
 
 describe('mobileAppsSaveSchema', () => {
   const on = (cloudProjectNumber: string) => {
-    const s = defaultMobileAppsSettings('qa');
+    const s = defaultMobileAppsSettings('qa', BRAND_APPS);
     s.android.playIntegrity = { enabled: true, cloudProjectNumber };
     return s;
   };
@@ -147,6 +149,6 @@ describe('mobileAppsSaveSchema', () => {
   });
 
   it('off needs neither', () => {
-    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false }).safeParse(defaultMobileAppsSettings('qa')).success, true);
+    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false }).safeParse(defaultMobileAppsSettings('qa', BRAND_APPS)).success, true);
   });
 });

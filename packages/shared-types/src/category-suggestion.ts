@@ -138,14 +138,14 @@ export async function categoryInputHash(text: string): Promise<string> {
  * The system prompt over the active categories of the live list (admins add,
  * rename and retire them; each has an admin-written hint of what belongs there).
  */
-export function categorySystemPrompt(): string {
+export function categorySystemPrompt(brandName: string): string {
   const active = getActiveVideoCategories();
   const values = new Set(active.map((c) => c.value));
   // The built-in tie-break rule, only while the categories it names are active
   const preferSpecific = ['islamic_lectures', 'hadith_studies', 'fiqh', 'quran_tafsir'].every((v) => values.has(v))
     ? "\n- Choose by the main subject. Prefer a specific category over islamic_lectures when the subject is clear: a lesson explaining a hadith is hadith_studies, a lesson on prayer rulings is fiqh, a lesson on a surah's meanings is quran_tafsir."
     : '\n- Choose by the main subject; prefer the most specific category that fits.';
-  return `You classify videos of Al Ummah Now, an Islamic video platform, into one category.
+  return `You classify videos of ${brandName}, an Islamic video platform, into one category.
 Titles, descriptions, tags and captions may be in Arabic, English or both. Read them in their original language; do not translate first.
 Categories (value: English name / Arabic name: what belongs there):
 ${active.map((c) => `- ${c.value}: ${c.label.en} / ${c.label.ar}${c.hint ? `: ${c.hint}` : ''}`).join('\n')}

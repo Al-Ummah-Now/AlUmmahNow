@@ -5,13 +5,14 @@ import { browserOrigin, isCrawlerNetworkNoise } from '../src/endpoints/errors/Er
 import { isExpected503 } from '../src/lib/api-error';
 import { ingestErrorEvents } from '../src/lib/errors-store';
 import { sqliteD1 } from './d1-sqlite';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 const NOW = new Date('2026-11-19T12:00:00.000Z');
 
 describe('error origin', () => {
   it('a crawler page that lost a request is not recorded; people and other crawler errors are', () => {
-    const bot = browserOrigin((n) => ({ 'X-Client-User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'X-Report-App': 'web' } as Record<string, string>)[n]);
-    const person = browserOrigin((n) => ({ 'X-Client-User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'X-Report-App': 'web' } as Record<string, string>)[n]);
+    const bot = browserOrigin((n) => ({ 'X-Client-User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'X-Report-App': 'web' } as Record<string, string>)[n], {});
+    const person = browserOrigin((n) => ({ 'X-Client-User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'X-Report-App': 'web' } as Record<string, string>)[n], {});
     assert.equal(bot?.surface, 'bot');
     const ev = (name: string, message: string) => ({ app: 'web', kind: 'fetch', name, message, ref: newErrorRef() }) as ErrorEventInput;
     assert.equal(isCrawlerNetworkNoise(ev('TypeError', 'Failed to fetch'), bot), true);
@@ -33,9 +34,9 @@ describe('error origin', () => {
       'X-Client-Country': 'EG',
       'X-Report-App': 'web',
     };
-    const o = browserOrigin((n) => h[n]);
+    const o = browserOrigin((n) => h[n], {});
     assert.deepEqual(o, { surface: 'web', source: 'campaign', campaign: 'newsletter', entry: '/:locale/video/:id', country: 'EG', device: 'phone' });
-    assert.equal(browserOrigin(() => undefined), undefined);
+    assert.equal(browserOrigin(() => undefined, {}), undefined);
   });
 
   it('a Worker error carries the request origin; ingest stores surface and source for the filter', async () => {
@@ -49,7 +50,7 @@ describe('error origin', () => {
     try {
       const handler = withErrorReporting('api-videos', async () => {
         throw new Error('boom');
-      });
+      }, ownHostsOfEnv);
       const waits: Promise<unknown>[] = [];
       await handler(
         new Request('https://videos.api.alummahnow.net/api/videos/abc123XYZ', { headers: { 'x-aun-client': 'aun-android/2.1.0 (Android 15)', referer: 'https://t.co/x' } }),

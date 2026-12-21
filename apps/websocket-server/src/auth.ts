@@ -14,6 +14,7 @@ import { logger } from './lib/logger';
 import { audienceMode, checkAudience, isAdminLiveChannel, isTokenOfTenant, tokenTenantOf } from '@al-ummah/shared-types';
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { clientIdOf, isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
+import { authHostsOf, brandOfEnv } from '@al-ummah/tenancy';
 
 /** Identity established for a connection. */
 export interface AuthPayload {
@@ -109,7 +110,7 @@ function clientMayConnect(aud: JWTPayload['aud'], issuer: string, env: AuthEnv):
     logger.warn('WebSocket token rejected: client not allowed', { aud });
     return false;
   }
-  const verdict = checkAudience({ service: 'websocket-server', aud, issuer, mode: audienceMode(env.AUD_MODE), route: 'WS authenticate' });
+  const verdict = checkAudience({ service: 'websocket-server', aud, issuer, authHosts: authHostsOf(brandOfEnv(env)), mode: audienceMode(env.AUD_MODE), route: 'WS authenticate' });
   if (verdict.log) logger.warn("Access token audience is not one of this service's clients", verdict.log);
   return verdict.ok;
 }

@@ -28,6 +28,7 @@ import { collectUserData, eraseUserData, type PrivacyBuckets } from '../../lib/p
 import { RESUME_TOKEN_MAX, ResumeUnavailableError } from '../../lib/privacy/resume-state';
 import { flagResumeUnavailable, flagUnreadableChannel } from '../../lib/privacy/notices';
 import { apiError } from '../../lib/api-error';
+import { brandSlug } from '../../lib/brand';
 
 export const CONSENT_HISTORY_LIMIT = 50;
 
@@ -100,7 +101,7 @@ export class PrivacyExport extends AuthenticatedRoute {
 		}
 		logger.debug('[Privacy] Data export generated', { userId, complete: data.complete, operations: budget.spent });
 		return c.json(data, 200, {
-			'Content-Disposition': `attachment; filename="al-ummah-now-data-${new Date().toISOString().slice(0, 10)}.json"`,
+			'Content-Disposition': `attachment; filename="${brandSlug(c.env)}-data-${new Date().toISOString().slice(0, 10)}.json"`,
 			'Cache-Control': 'no-store',
 		});
 	}

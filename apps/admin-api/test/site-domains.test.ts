@@ -13,6 +13,7 @@ import { runDomainChecks } from '../src/lib/sites/domains';
 import { sqliteD1 } from './d1-sqlite';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { __resetClientForTests } from '../src/lib/openauth-client';
+import { brandOf } from '@al-ummah/tenancy';
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
@@ -102,7 +103,7 @@ describe('site domains (admin-api)', () => {
     assert.equal(statusOf({ id: '1', hostname: 'a.com', status: 'blocked' }), 'failed');
     assert.equal(statusOf({ id: '1', hostname: 'a.com', status: 'pending', ssl: { status: 'validation_timed_out' } }), 'failed');
     assert.deepEqual(
-      recordsOf({ id: '1', hostname: 'a.com', ownership_verification: { type: 'txt', name: '_cf.a.com', value: 'o' }, ssl: { validation_records: [{ txt_name: '_acme.a.com', txt_value: 'c' }] } }).map((r) => `${r.type} ${r.name} ${r.value} ${r.purpose}`),
+      recordsOf({ id: '1', hostname: 'a.com', ownership_verification: { type: 'txt', name: '_cf.a.com', value: 'o' }, ssl: { validation_records: [{ txt_name: '_acme.a.com', txt_value: 'c' }] } }, brandOf()).map((r) => `${r.type} ${r.name} ${r.value} ${r.purpose}`),
       ['CNAME a.com sites.alummahnow.org traffic', 'TXT _cf.a.com o ownership', 'TXT _acme.a.com c certificate'],
     );
   });

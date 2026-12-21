@@ -1,10 +1,22 @@
-import { STATUS_PAGE_URLS } from '@al-ummah/shared-types';
+import { brandOf, brandOrigin, tenantForHost, type TenantEnvironment } from '@al-ummah/tenancy';
 
-/** The public page for this admin's environment, from its admin-api host (admin.api[.env] → status[.env]); the local stack's on localhost. */
+const ENVIRONMENTS: TenantEnvironment[] = ['production', 'stage', 'qa'];
+
+/**
+ * The public page for this admin's brand and environment, from its admin-api host (admin.api[.env] →
+ * status[.env]); the local stack's on localhost. An unknown host gets the QA page. '' when the brand has none.
+ */
 export function publicStatusUrl(adminApiUrl = process.env.ADMIN_API_URL ?? ''): string {
-  const m = /^https:\/\/admin\.api(\.qa|\.stage)?\.alummahnow\.net/.exec(adminApiUrl);
-  if (m) return m[1] === '.qa' ? STATUS_PAGE_URLS.qa : m[1] === '.stage' ? STATUS_PAGE_URLS.stage : STATUS_PAGE_URLS.production;
-  return /^https?:\/\/(localhost|127\.0\.0\.1)/.test(adminApiUrl) ? 'http://localhost:3095' : STATUS_PAGE_URLS.qa;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(adminApiUrl)) return 'http://localhost:3095';
+  let host = '';
+  try {
+    host = new URL(adminApiUrl).hostname;
+  } catch {
+    host = '';
+  }
+  const brand = tenantForHost(host)?.brand ?? brandOf();
+  const env = ENVIRONMENTS.find((e) => brand.domains[e].adminApi === host) ?? 'qa';
+  return brandOrigin(brand, 'status', env) ?? '';
 }
 
 /**

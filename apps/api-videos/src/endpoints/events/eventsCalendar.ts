@@ -26,6 +26,8 @@ import {
 } from '../../lib/events/calendar';
 import R2Repository from '../../lib/r2Repo';
 import { ResponseError } from '../../lib/types';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
+import { videosWebOrigin, brandSlug } from '../../lib/brand';
 
 const EventsQuerySchema = z.object({
 	channelId: Str({ description: 'Filter to one channel' }).optional(),
@@ -67,11 +69,13 @@ function parseOptionalBoundMs(raw: string | undefined): number | undefined | 'in
 	return Number.isFinite(ms) ? ms : 'invalid';
 }
 
+const calendarBrand = (c: AppContext) => ({ name: brandName(brandOfEnv(c.env), 'en'), site: brandOfEnv(c.env).site });
+
 function siteOriginFor(c: AppContext): string {
 	const configured = (c.env as unknown as { SITE_URL?: string; WEB_URL?: string }).SITE_URL
 		?? (c.env as unknown as { WEB_URL?: string }).WEB_URL;
 	if (configured && configured.trim()) return configured.trim().replace(/\/+$/, '');
-	return 'https://videos.alummahnow.net';
+	return videosWebOrigin(c.env);
 }
 
 export class EventsCalendarList extends OptionalAuthRoute {
@@ -150,15 +154,16 @@ export class EventsCalendarIcs extends OptionalAuthRoute {
 			viewerId,
 		});
 		const ics = buildEventsIcsFeed(page.items, {
+			brand: calendarBrand(c),
 			locale,
-			calendarName: locale === 'ar' ? 'الأمة الآن — الفعاليات القادمة' : 'Al Ummah Now — Upcoming Events',
+			calendarName: `${brandName(brandOfEnv(c.env), locale)} — ${locale === 'ar' ? 'الفعاليات القادمة' : 'Upcoming Events'}`,
 			siteOrigin: siteOriginFor(c),
 		});
 		return new Response(ics, {
 			status: 200,
 			headers: {
 				'Content-Type': 'text/calendar; charset=utf-8',
-				'Content-Disposition': 'inline; filename="al-ummah-now-events.ics"',
+				'Content-Disposition': `inline; filename="${brandSlug(c.env)}-events.ics"`,
 				'Cache-Control': subscribedOnly || viewerId ? 'private, no-store' : 'public, max-age=300',
 				Vary: 'Accept-Language',
 			},
@@ -202,6 +207,7 @@ export class ChannelEventsCalendarIcs extends OptionalAuthRoute {
 			? (channelArName ? `${channelArName} — الفعاليات القادمة` : 'الفعاليات القادمة للقناة')
 			: (channel.name ? `${channel.name} — Upcoming Events` : 'Channel Upcoming Events');
 		const ics = buildEventsIcsFeed(page.items, {
+			brand: calendarBrand(c),
 			locale,
 			calendarName,
 			siteOrigin: siteOriginFor(c),

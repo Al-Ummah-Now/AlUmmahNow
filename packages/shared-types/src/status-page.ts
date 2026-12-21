@@ -87,13 +87,6 @@ export const STATUS_LABELS: Record<ComponentState | IncidentStatus | 'none', { e
 /** Field limits for incident text (admin-api validates; the admin form shows them). */
 export const STATUS_TEXT_LIMITS = { title: 140, body: 4000 } as const;
 
-/** Public status page host per environment. */
-export const STATUS_PAGE_URLS = {
-  production: 'https://status.alummahnow.net',
-  stage: 'https://status.stage.alummahnow.net',
-  qa: 'https://status.qa.alummahnow.net',
-} as const;
-
 /*
  * Subscriptions (docs/status-page/README.md "Subscriptions"): email subscribers sign up on the
  * public page (double opt-in, one language each); webhooks are registered by admins on the videos

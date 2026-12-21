@@ -443,17 +443,18 @@ export function matchTakeoutFiles(
 // Link back (the creator pastes it into YouTube themselves)
 // ---------------------------------------------------------------------------
 
-export function linkBackLine(url: string, locale: 'en' | 'ar'): string {
-  return locale === 'ar' ? `شاهده أيضًا على الأمة الآن: ${url}` : `Also on Al Ummah Now: ${url}`;
+/** `brandName`: the brand's name in `locale`. */
+export function linkBackLine(url: string, locale: 'en' | 'ar', brandName: string): string {
+  return locale === 'ar' ? `شاهده أيضًا على ${brandName}: ${url}` : `Also on ${brandName}: ${url}`;
 }
 
 function csvField(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** youtube_video_id,youtube_url,al_ummah_now_url,title — one line per imported video. */
-export function linkBackCsv(rows: readonly { ytVideoId: string; url: string; title: string }[]): string {
-  const lines = ['youtube_video_id,youtube_url,al_ummah_now_url,title'];
+/** youtube_video_id,youtube_url,<brand>_url,title (`al_ummah_now_url`) — one line per imported video. */
+export function linkBackCsv(rows: readonly { ytVideoId: string; url: string; title: string }[], brandName: string): string {
+  const lines = [`youtube_video_id,youtube_url,${brandName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_url,title`];
   for (const r of rows) lines.push([r.ytVideoId, `https://www.youtube.com/watch?v=${r.ytVideoId}`, r.url, r.title].map(csvField).join(','));
   return `${lines.join('\r\n')}\r\n`;
 }

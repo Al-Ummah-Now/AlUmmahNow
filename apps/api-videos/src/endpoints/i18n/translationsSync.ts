@@ -24,6 +24,7 @@ import {
   applyTranslationOverrides,
   storedOverrides,
 } from '@al-ummah/shared-types';
+import { brandCopy, brandOfEnv } from '@al-ummah/tenancy';
 
 const INITIAL_VERSION = '1.0.0';
 
@@ -141,7 +142,7 @@ export class SyncTranslationsEndpoint extends PublicRoute {
         version,
         locale: 'en',
         updatedAt: now,
-        ...seedLocale(EN_TRANSLATIONS, storedEn),
+        ...seedLocale(brandCopy(EN_TRANSLATIONS, brandOfEnv(c.env), 'en'), storedEn),
       };
 
       // Upload English translations
@@ -157,7 +158,7 @@ export class SyncTranslationsEndpoint extends PublicRoute {
         version,
         locale: 'ar',
         updatedAt: now,
-        ...seedLocale(AR_TRANSLATIONS, storedAr),
+        ...seedLocale(brandCopy(AR_TRANSLATIONS, brandOfEnv(c.env), 'ar'), storedAr),
       };
 
       // Upload Arabic translations

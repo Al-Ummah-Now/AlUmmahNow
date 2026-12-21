@@ -6,8 +6,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	AR_TRANSLATIONS,
-	EN_TRANSLATIONS,
+	AR_TRANSLATIONS as AR_COPY,
+	EN_TRANSLATIONS as EN_COPY,
 	applyTranslationOverrides,
 	differingTranslationPaths,
 	effectiveOverrides,
@@ -16,6 +16,11 @@ import {
 import { GetTranslationsEndpoint } from '../src/endpoints/i18n/translationsGet';
 import { SyncTranslationsEndpoint } from '../src/endpoints/i18n/translationsSync';
 import { MemoryBucket, buildApp } from './helpers';
+import { brandCopy, brandOf } from '@al-ummah/tenancy';
+
+// The repo's text as Al Ummah Now says it
+const AR_TRANSLATIONS = brandCopy(AR_COPY, brandOf(), 'ar');
+const EN_TRANSLATIONS = brandCopy(EN_COPY, brandOf(), 'en');
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 

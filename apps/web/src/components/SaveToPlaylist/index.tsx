@@ -11,7 +11,7 @@
  * on the server (hooks/usePlaylistPages.ts).
  */
 
-import { apiErrorMessage, playlistTextTooLong } from '@al-ummah/shared-types';
+import { playlistTextTooLong } from '@al-ummah/shared-types';
 import { playlistName } from '@/lib/playlists/playlist-names';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListPlus, Lock, Plus, Search, X } from 'lucide-react';
@@ -28,6 +28,7 @@ import {
 import { usePlaylistPages } from '@/hooks/usePlaylistPages';
 import { normalizePlaylistTitle } from '@/lib/playlists/playlist-utils';
 import { menuShift } from './menu-shift';
+import { apiErrorMessage } from '@/lib/brand';
 
 interface SaveToPlaylistProps {
   videoId: string;

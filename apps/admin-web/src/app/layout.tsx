@@ -15,6 +15,7 @@ import { KeepTypedBeforeHydration } from '@/components/forms/KeepTypedBeforeHydr
 import { FanousStreet } from '@/components/FanousStreet';
 // The lantern street's tile variant, picked per request on the server (shared street module)
 import { pickStreetVariant } from '../../../../packages/fanous-tokens/street/fanous-street.js';
+import { brandScript } from '@/lib/brand';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -54,6 +55,8 @@ export default async function RootLayout({
   // Lantern street: one of the theme's tile variants at random per request, in the server HTML so it
   // never swaps after paint (the aun_street_variant cookie pins it for visual tests)
   const streetVariant = pickStreetVariant(requestHeaders.get('cookie'));
+  // The page's brand for the browser, for a tenant other than Al Ummah Now (packages/tenancy page.ts)
+  const brand = brandScript();
 
   // data-theme: the site's theme (the admin follows it). data-color-mode: the admin's light/dark
   // preference; MODE_SCRIPT turns it into the .dark class before first paint (src/lib/color-mode.ts).
@@ -61,6 +64,7 @@ export default async function RootLayout({
     <html lang={locale} dir={dir} data-theme={siteTheme.id} data-color-mode={theme ?? undefined} data-fanous-street-variant={streetVariant} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: MODE_SCRIPT }} />
+        {brand && <script dangerouslySetInnerHTML={{ __html: brand }} />}
         {/* Text typed before hydration is kept (#1462, src/lib/forms/keep-typed-before-hydration.ts) */}
         <script dangerouslySetInnerHTML={{ __html: TYPED_RECORDER_SCRIPT }} />
         {siteTheme.css && <style data-site-theme={siteTheme.id} dangerouslySetInnerHTML={{ __html: siteTheme.css }} />}

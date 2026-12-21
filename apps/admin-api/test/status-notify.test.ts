@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import type { StatusNotifyJob, StatusWebhookPayload } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import statusRouter from '../src/routers/status.router';
 import { BUILTIN_RETRIES } from '../src/lib/errors-actions';
 import { processStatusNotifyJob, renderIncidentEmail, signWebhook, validateWebhookUrl, STATUS_MAX_ATTEMPTS } from '../src/lib/status-notify';
@@ -269,7 +270,7 @@ describe('fan-out and deliveries', () => {
 
 describe('email rendering', () => {
   it('maintenance mail shows the window; text is escaped in HTML', () => {
-    const mail = renderIncidentEmail({
+    const mail = renderIncidentEmail({ brand: brandOf(),
       to: 'x@example.com',
       locale: 'en',
       token: 'tok',

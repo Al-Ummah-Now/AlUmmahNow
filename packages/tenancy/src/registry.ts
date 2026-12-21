@@ -39,11 +39,15 @@ const AL_UMMAH_NOW: Tenant = {
   zones: ['alummahnow.net', 'alummahnow.link'],
   brand: {
     name: { en: 'Al Ummah Now', ar: 'الأمة الآن' },
+    site: 'alummahnow.net',
     domains: {
       production: alUmmahNowHosts('production'),
       stage: alUmmahNowHosts('stage'),
       qa: alUmmahNowHosts('qa'),
     },
+    channelSites: { production: 'alummahnow.org', stage: 'stage.alummahnow.org', qa: 'qa.alummahnow.org' },
+    otherDomains: ['alummahnow.com', 'alummahnow.app'],
+    social: { x: '@alummahnow' },
     logo: {
       mark: '/brand/logo-64.webp',
       markSrcSet: '/brand/logo-64.webp 1x, /brand/logo-96.webp 2x',

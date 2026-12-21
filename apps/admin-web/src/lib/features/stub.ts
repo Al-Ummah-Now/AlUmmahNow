@@ -13,10 +13,11 @@
  *   approval      Live streaming has a change waiting; switching Newsletter off is sent for approval
  */
 import { cookies } from 'next/headers';
-import { FEATURE_REGISTRY, apiErrorBody, apiErrorMessage, blockedBy, isFeatureKey, withDefaults, type FeatureHistoryEntry, type FeatureItem, type FeatureKey } from '@al-ummah/shared-types';
+import { FEATURE_REGISTRY, apiErrorBody, blockedBy, isFeatureKey, withDefaults, type FeatureHistoryEntry, type FeatureItem, type FeatureKey } from '@al-ummah/shared-types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin, normalizeRole } from '@/lib/roles';
+import { apiErrorMessage } from '@/lib/brand';
 
 type Scenario = 'default' | 'uploadsOff' | 'conflict' | 'loadError' | 'slow' | 'approval';
 const SCENARIOS: readonly Scenario[] = ['default', 'uploadsOff', 'conflict', 'loadError', 'slow', 'approval'];
