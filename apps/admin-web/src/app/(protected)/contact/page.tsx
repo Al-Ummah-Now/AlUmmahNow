@@ -7,11 +7,13 @@ import { getI18n } from '@/i18n/server';
 import { formatCount } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { trashHref } from '@/lib/trash';
 import { ContactFilterBar } from './ContactFilterBar';
 import { ContactInbox } from './ContactInbox';
 import { LiveRefresh } from '@/components/LiveRefresh';
-import { CONTACT_PAGE_SIZE, contactHref, hasContactFilters, parseContactFilters, type ContactViewId } from './filters';
+import { hasContactFilters, parseContactFilters, type ContactViewId } from './filters';
 import { Sep } from '@/components/Sep';
 
 export const dynamic = 'force-dynamic';
@@ -19,9 +21,6 @@ export const dynamic = 'force-dynamic';
 interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
-
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 
 /** The views' counts, from the status counts (not narrowed by search or other filters). */
 function viewCounts(c: ContactCounts | null): Partial<Record<ContactViewId, number | null>> {
@@ -37,7 +36,9 @@ function viewCounts(c: ContactCounts | null): Partial<Record<ContactViewId, numb
 }
 
 export default async function ContactInboxPage({ searchParams }: PageProps) {
-  const filters = parseContactFilters(await searchParams);
+  const sp = await searchParams;
+  const filters = parseContactFilters(sp);
+  const pageSize = await tablePageSize('contact', sp);
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
 
@@ -54,8 +55,8 @@ export default async function ContactInboxPage({ searchParams }: PageProps) {
       q: filters.q,
       assignee: filters.assignee,
       read: filters.read,
-      limit: CONTACT_PAGE_SIZE,
-      offset: (filters.page - 1) * CONTACT_PAGE_SIZE,
+      limit: pageSize,
+      offset: (filters.page - 1) * pageSize,
     }).catch((e: unknown) => {
       logger.error('[contact] Failed to load messages', { error: e instanceof Error ? e.message : String(e) });
       return null as ContactListResponse | null;
@@ -66,7 +67,6 @@ export default async function ContactInboxPage({ searchParams }: PageProps) {
     }),
   ]);
   const data = list;
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / CONTACT_PAGE_SIZE)) : 0;
 
   return (
     <div className="min-w-0">
@@ -110,23 +110,7 @@ export default async function ContactInboxPage({ searchParams }: PageProps) {
         </div>
       )}
 
-      {data && totalPages > 1 && (
-        <nav aria-label={t('contact.paginationLabel')} className="flex flex-wrap justify-center items-center gap-2 mt-6">
-          {filters.page > 1 && (
-            <Link href={contactHref({ ...filters, page: filters.page - 1 })} className={pagerClass} rel="prev">
-              {t('contact.previous')}
-            </Link>
-          )}
-          <span className="px-4 py-2 text-fg-muted" aria-current="page">
-            {t('contact.pageOf', { page: filters.page, total: totalPages })}
-          </span>
-          {filters.page < totalPages && (
-            <Link href={contactHref({ ...filters, page: filters.page + 1 })} className={pagerClass} rel="next">
-              {t('contact.next')}
-            </Link>
-          )}
-        </nav>
-      )}
+      {data && <TablePager table="contact" position={{ kind: 'page', page: filters.page, total: data.total }} pageSize={pageSize} shown={data.messages.length} />}
     </div>
   );
 }

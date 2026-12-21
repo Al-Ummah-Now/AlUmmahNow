@@ -23,6 +23,7 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import type { D1Database } from './types';
+import { pageLimit } from '../middleware/page-limit';
 
 interface TemplateRow {
   key: string;
@@ -92,7 +93,7 @@ export async function getVersion(db: D1Database, key: EmailTemplateKey, version:
 
 /** Newest first; `before` pages back (a version number). */
 export async function listVersions(db: D1Database, key: EmailTemplateKey, brand: Brand, opts: { limit?: number; before?: number } = {}): Promise<EmailTemplateVersion[]> {
-  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  const limit = pageLimit(opts.limit, 20);
   const before = opts.before && opts.before > 0 ? opts.before : Number.MAX_SAFE_INTEGER;
   const { results } = await db
     .prepare('SELECT version, action, source_version, content, created_at, created_by FROM email_template_versions WHERE key = ? AND version < ? ORDER BY version DESC LIMIT ?')

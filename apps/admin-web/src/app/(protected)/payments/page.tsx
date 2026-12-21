@@ -10,6 +10,7 @@ import { PaymentsView, type PaymentsTab } from '@/components/payments/PaymentsVi
 import { PAYMENTS_TABS, PaymentsHeader } from '@/components/payments/PaymentsHeader';
 import { logger } from '@/lib/logger';
 import { tierLabel } from '@/lib/creator-tiers';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
   const tab = PAYMENTS_TABS.includes(params.tab as PaymentsTab) ? (params.tab as PaymentsTab) : 'providers';
   const filter = (ADMIN_BILLING_FILTERS as readonly string[]).includes(String(params.filter)) ? (params.filter as AdminBillingFilter) : 'active';
 
+  const pageSize = await tablePageSize('payments.subscriptions', params);
   const fail = (part: string) => (e: unknown) => {
     logger.error('[payments] Failed to load', { part, error: e instanceof Error ? e.message : String(e) });
     return null;
@@ -40,7 +42,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
   const [overview, tiers, subscriptions] = await Promise.all([
     getBillingOverview().catch(fail('overview')) as Promise<BillingOverview | null>,
     tab === 'prices' || tab === 'subscriptions' ? listCreatorTierDefinitions().catch(fail('tiers')) : Promise.resolve([]),
-    tab === 'subscriptions' ? listBillingSubscriptions({ filter }).catch(fail('subscriptions')) : Promise.resolve(null),
+    tab === 'subscriptions' ? listBillingSubscriptions({ filter, limit: pageSize }).catch(fail('subscriptions')) : Promise.resolve(null),
   ]);
 
   return (
@@ -51,6 +53,7 @@ export default async function PaymentsPage({ searchParams }: PageProps) {
         <ErrorAlert testId="payments-error">{t('payments.loadFailed')}</ErrorAlert>
       ) : (
         <PaymentsView
+          pageSize={pageSize}
           key={`${tab}-${filter}`}
           tab={tab}
           overview={overview}

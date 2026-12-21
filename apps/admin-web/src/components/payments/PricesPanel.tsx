@@ -34,6 +34,7 @@ import { Select } from '@/components/select/Select';
 import { EditorDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 export interface TierOption {
   id: string;
   name: string;
@@ -275,7 +276,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                     const amountText = formatBillingAmount(price.amount, price.currency, locale);
                     return (
                       <tr key={price.id} className="border-t border-border align-top max-sm:block max-sm:py-2" data-testid="payments-price-row" data-price-id={price.id} data-currency={price.currency} data-period={price.period}>
-                        <td className="px-3 py-2 whitespace-nowrap max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-3 max-sm:before:content-[attr(data-label)] max-sm:before:text-fg-muted max-sm:before:font-medium max-sm:before:shrink-0" data-label={t('payments.prices.period')}>{periodName(price.period)}</td>
+                        <td className="px-3 py-2 whitespace-nowrap max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-3 max-sm:before:content-[attr(data-label)] max-sm:before:text-fg-muted max-sm:before:font-medium max-sm:before:shrink-0" data-label={t('payments.prices.period')}><CellValue value={periodName(price.period)} /></td>
                         <td className="px-3 py-2 whitespace-nowrap font-medium max-sm:flex max-sm:items-start max-sm:justify-between max-sm:gap-3 max-sm:before:content-[attr(data-label)] max-sm:before:text-fg-muted max-sm:before:font-medium max-sm:before:shrink-0" data-label={t('payments.prices.amount')}>
                           <span className="inline-block" dir="auto">
                             {amountText}
@@ -307,9 +308,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
                                     {t('payments.prices.linkLabel', { provider: providerName(t, p.id), mode: t(`payments.modes.${p.mode}`), state: t(`payments.prices.link.${state}`) })}
                                   </ToneChip>
                                   {link?.error && (
-                                    <span className="block mt-1 max-w-[16rem] break-words text-xs text-danger-fg" dir="auto">
-                                      {link.error}
-                                    </span>
+                                    <CellValue value={link.error} kind="error" className="aun-cell-wrap text-xs text-danger-fg" />
                                   )}
                                 </li>
                               );

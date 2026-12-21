@@ -8,9 +8,11 @@ import { logger } from '@/lib/logger';
 import { AlertsToggle } from './AlertsToggle';
 import { formatMoney } from '@al-ummah/shared-types';
 
-import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 const TABS: ReviewTab[] = ['action_needed', 'checking', 'history', 'shadow'];
@@ -26,6 +28,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   const { t, locale } = await getI18n();
   const tab: ReviewTab = TABS.includes(raw.tab as ReviewTab) ? (raw.tab as ReviewTab) : 'action_needed';
   const cursor = typeof raw.cursor === 'string' ? raw.cursor : undefined;
+  const pageSize = await tablePageSize('review', raw);
 
   let items: ReviewRowView[] = [];
   let nextCursor: string | null = null;
@@ -33,7 +36,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   let alerts = false;
   let failed = false;
   try {
-    const [queue, s, a] = await Promise.all([listReviewQueue(tab, cursor), getReviewStats(), getReviewAlerts()]);
+    const [queue, s, a] = await Promise.all([listReviewQueue(tab, cursor, pageSize), getReviewStats(), getReviewAlerts()]);
     items = queue.items;
     nextCursor = queue.nextCursor;
     stats = s;
@@ -97,26 +100,24 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
               {items.map((row) => (
                 <tr key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
                   <td className="px-4 py-3">
-                    <Link href={`/moderation/review/${encodeURIComponent(row.id)}`} className={linkClass}>{row.subject_id}</Link>
-                    <span className="ms-2 inline-flex gap-1">
+                    <CellValue value={row.subject_id} kind="id" href={`/moderation/review/${encodeURIComponent(row.id)}`} />
+                    <span className="inline-flex flex-wrap gap-1">
                       {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
                       {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
                       {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}
                       {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</Tip> : null}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-fg">{row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')}</td>
-                  <td className="px-4 py-3 text-fg">{translateDynamic(t, 'review.status', row.status)}</td>
-                  <td className="px-4 py-3 text-fg-muted whitespace-nowrap"><LocalTime value={row.decided_at ?? row.sla_due_at ?? row.created_at} withTime /></td>
+                  <td className="px-4 py-3 text-fg"><CellValue value={row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')} /></td>
+                  <td className="px-4 py-3 text-fg"><CellValue value={translateDynamic(t, 'review.status', row.status)} /></td>
+                  <td className="px-4 py-3 text-fg-muted whitespace-nowrap"><CellTime value={row.decided_at ?? row.sla_due_at ?? row.created_at} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </HelpCard>
-      {nextCursor && (
-        <Link href={`/moderation/review?tab=${tab}&cursor=${encodeURIComponent(nextCursor)}`} className={linkClass} data-testid="review-more">{t('review.loadMore')}</Link>
-      )}
+      {!failed && <TablePager table="review" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor }} pageSize={pageSize} shown={items.length} testId="review-pager" />}
     </div>
   );
 }

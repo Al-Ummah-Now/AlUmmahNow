@@ -130,6 +130,24 @@ export function formatDate(value: DateValue, locale: Locale, withTime = false, t
   return render(dateTimeFormat(locale, { ...(withTime ? TIME_FIELDS : DAY_FIELDS), ...(timeZone ? { timeZone } : {}) }), date, display);
 }
 
+/** The calendar year of `date` in `timeZone` (the viewer's), for "is it this year". */
+function yearIn(date: Date, timeZone?: string): string {
+  return dateTimeFormat('en', { year: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(date);
+}
+
+/**
+ * A table cell's date (owner 2026-12-20): the day and month alone in the viewer's zone ("Dec 20",
+ * «٢٠ ديسمبر»), with the year only when it is not this year ("Dec 20, 2025"). The full time with
+ * its zone, and UTC, are the cell's tooltip (CellTime). A calendar day stays that day.
+ */
+export function formatShortDate(value: DateValue, locale: Locale, timeZone?: string, now: Date = new Date()): string {
+  const date = toDate(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const zone = isCalendarDay(value) ? 'UTC' : timeZone;
+  const sameYear = yearIn(date, zone) === yearIn(now, zone);
+  return render(dateTimeFormat(locale, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), ...(zone ? { timeZone: zone } : {}) }), date, { whole: true });
+}
+
 /**
  * The same instant in UTC, with "UTC" in the text: the hover title of every admin time (with seconds
  * for a `clock` time). Empty for a calendar day.

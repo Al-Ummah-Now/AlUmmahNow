@@ -1,10 +1,10 @@
 import Link from '@/components/AppLink';
-import { getMediaLive, getProcessingCounts, listMediaJobs, listProcessingVideos } from '@/lib/api/admin';
+import { getMediaLive, getProcessingCounts, listMediaJobs, listMediaJobsPage, listProcessingVideos } from '@/lib/api/admin';
 import type { MediaJob, MediaLive, ProcessingCounts, ProcessingVideosResponse } from '@/lib/api/types';
 import { requireTab } from '@/lib/area-access';
 import { getI18n } from '@/i18n/server';
 import { formatStat, type MessageKey } from '@/i18n/translate';
-import { cardClass, linkClass, secondaryButtonClass } from '@/components/ui';
+import { cardClass, linkClass } from '@/components/ui';
 import { SectionLoadError } from '@/components/SectionLoadError';
 import { logger } from '@/lib/logger';
 import { videoFailuresById } from '@/lib/api/failures';
@@ -13,9 +13,11 @@ import { CHIP_FILTERS, type ChipFilter } from '@/lib/processing-status';
 import { LiveRefresh } from '@/components/LiveRefresh';
 import { JobsTable } from '../JobsTable';
 import { JOB_FILTERS, JOB_STATUS_LABEL } from '../metrics';
-import { FILTER_LABEL, RETRY_ALL_FILTERS, listsReadyVideos, parseView, viewQuery, type ProcessingFilter, type ProcessingView } from './labels';
+import { FILTER_LABEL, RETRY_ALL_FILTERS, listsReadyVideos, parseView, type ProcessingFilter } from './labels';
 import { ProcessingTable } from './ProcessingTable';
 import { ProcessingSummary } from './ProcessingSummary';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +30,6 @@ const JOB_IDS_PER_READ = 100;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const pageHref = (view: ProcessingView, offset: number) => `/media/processing?${new URLSearchParams({ ...viewQuery(view), ...(offset ? { offset: String(offset) } : {}) })}`;
 
 const CHIP_LABEL: Record<ChipFilter, MessageKey> = {
   stuck: 'processing.chipAll',
@@ -72,10 +73,11 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const view = parseView(params);
   const offset = Math.max(0, Number.parseInt(String(params.offset ?? ''), 10) || 0);
+  const pageSize = await tablePageSize(view.kind === 'job' ? 'media.jobs' : 'processing', params);
   const { t, locale } = await getI18n();
 
   const [listResult, countsResult, liveResult] = await Promise.allSettled([
-    view.kind === 'upload' ? listProcessingVideos({ status: view.filter, offset }) : listMediaJobs({ status: view.status === 'all' ? undefined : view.status, limit: 50 }),
+    view.kind === 'upload' ? listProcessingVideos({ status: view.filter, offset, limit: pageSize }) : listMediaJobsPage({ status: view.status === 'all' ? undefined : view.status, limit: pageSize, offset }),
     getProcessingCounts(),
     getMediaLive(),
   ]);
@@ -83,7 +85,8 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
   if (countsResult.status === 'rejected') logger.error('[media] Failed to load the processing counts', { error: message(countsResult.reason) });
   if (liveResult.status === 'rejected') logger.error('[media] Failed to load the live transcodes', { error: message(liveResult.reason) });
   const data = view.kind === 'upload' && listResult.status === 'fulfilled' ? (listResult.value as ProcessingVideosResponse) : null;
-  const jobRows = view.kind === 'job' && listResult.status === 'fulfilled' ? (listResult.value as MediaJob[]) : null;
+  const jobPage = view.kind === 'job' && listResult.status === 'fulfilled' ? (listResult.value as { items: MediaJob[]; more: boolean }) : null;
+  const jobRows = jobPage?.items ?? null;
   const counts: ProcessingCounts | null = countsResult.status === 'fulfilled' ? countsResult.value : null;
   const live: MediaLive | null = liveResult.status === 'fulfilled' && liveResult.value.ok ? liveResult.value.data : null;
 
@@ -194,12 +197,7 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
               retryAllAllowed={RETRY_ALL_FILTERS.has(view.filter)}
             />
           )}
-          {(offset > 0 || typeof data.nextOffset === 'number') && (
-            <nav className="mt-4 flex flex-wrap items-center justify-between gap-2" aria-label={t('processing.pages')} data-testid="processing-pages">
-              {offset > 0 ? <Link href={pageHref(view, 0)} className={secondaryButtonClass} data-testid="processing-first">{t('processing.firstPage')}</Link> : <span />}
-              {typeof data.nextOffset === 'number' && <Link href={pageHref(view, data.nextOffset)} className={secondaryButtonClass} data-testid="processing-next">{t('processing.nextPage')}</Link>}
-            </nav>
-          )}
+          <TablePager table="processing" position={{ kind: 'offset', offset, total: null, more: typeof data.nextOffset === 'number' }} pageSize={pageSize} shown={items.length} testId="processing-pages" />
         </>
       )}
 
@@ -207,6 +205,9 @@ export default async function MediaProcessingPage({ searchParams }: PageProps) {
         jobRows.length === 0
           ? <div data-help-exempt="an empty state: its text says there is nothing to show" className={`${cardClass} text-center text-fg-muted`} data-testid="delivery-jobs-empty">{t('mediaDelivery.jobsEmpty')}</div>
           : <JobsTable jobs={jobRows} failures={failures} />
+      )}
+      {view.kind === 'job' && jobPage && (jobRows!.length > 0 || offset > 0) && (
+        <TablePager table="media.jobs" position={{ kind: 'offset', offset, total: null, more: jobPage.more }} pageSize={pageSize} shown={jobRows!.length} testId="delivery-jobs-pages" />
       )}
     </section>
   );

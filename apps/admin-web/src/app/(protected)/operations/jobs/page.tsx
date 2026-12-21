@@ -2,7 +2,7 @@ import { shownViews } from '@/lib/list/shown-views';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { formatNumber } from '@/i18n/translate';
 import { ADMIN_JOB_KINDS, ADMIN_JOB_STATUSES, isSuperAdminOnlyJob } from '@al-ummah/shared-types';
-import { getContentPermissions, getJobCounts, getJobsWatchdog, listJobs } from '@/lib/api/content';
+import { getContentPermissions, getJobCounts, getJobsWatchdog, listJobsPage } from '@/lib/api/content';
 import type { AdminContentPermission, AdminJob, JobCounts, WatchdogRun } from '@/lib/api/content-types';
 import { jobsDashboardOn } from '@/lib/jobs/switch';
 import { JobsDashboard } from '@/components/jobs-dashboard/JobsDashboard';
@@ -23,6 +23,8 @@ import { FilterForm } from '@/components/content/FilterForm';
 import { RetryAllFailed } from '@/components/content/RetryAllFailed';
 import { JOB_KIND_LABEL } from '@/lib/admin-jobs';
 import type { MessageKey } from '@/i18n/translate';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,9 +52,9 @@ async function stalledJobCheck(): Promise<{ superAdmin: boolean; watchdog: { las
 }
 
 async function LiveJobs() {
-  const [{ t }, { superAdmin, watchdog }] = await Promise.all([getI18n(), stalledJobCheck()]);
+  const [{ t }, { superAdmin, watchdog }, pageSize] = await Promise.all([getI18n(), stalledJobCheck(), tablePageSize('jobs.live', {})]);
   return (
-    <JobsDashboard superAdmin={superAdmin}>
+    <JobsDashboard superAdmin={superAdmin} pageSize={pageSize}>
       {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
       {watchdog && <JobsWatchdog initial={watchdog.last} />}
     </JobsDashboard>
@@ -78,7 +80,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   if (!access) return null;
   if (access.ops && (await jobsDashboardOn())) return <LiveJobs />;
   const raw = await searchParams;
-  const params = pickParams(raw, { status: [...ADMIN_JOB_STATUSES, 'all'], kind: [...ADMIN_JOB_KINDS], targetKind: ['channel', 'video', 'user'], targetId: 'text' });
+  const params = pickParams(raw, { status: [...ADMIN_JOB_STATUSES, 'all'], kind: [...ADMIN_JOB_KINDS], targetKind: ['channel', 'video', 'user'], targetId: 'text', cursor: 'text' });
+  const cursor = params.cursor?.slice(0, 200);
+  const pageSize = await tablePageSize('jobs', raw);
   // Failed first: that is what needs an admin
   const status = params.status === 'all' ? undefined : (params.status ?? 'failed');
   const { t, locale } = await getI18n();
@@ -89,10 +93,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const tabHref = (s: string) => `/operations/jobs?${new URLSearchParams({ status: s, ...filter }).toString()}`;
 
   let jobs: AdminJob[] | null = null;
+  let nextCursor: string | null = null;
   let counts: JobCounts | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [jobs, counts, permissions] = await Promise.all([listJobs({ status, ...filter, limit: 100 }), getJobCounts(), getContentPermissions()]);
+    let page: Awaited<ReturnType<typeof listJobsPage>>;
+    [page, counts, permissions] = await Promise.all([listJobsPage({ status, ...filter, cursor, limit: pageSize }), getJobCounts(), getContentPermissions()]);
+    jobs = page.items;
+    nextCursor = page.nextCursor;
   } catch (e) {
     logger.error('[jobs] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -161,6 +169,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {!jobs && <ErrorAlert testId="jobs-error">{t('content.loadFailed')}</ErrorAlert>}
       {jobs && jobs.length === 0 && <EmptyState>{status === 'failed' ? t('jobs.emptyFailed') : t('jobs.empty')}</EmptyState>}
       {jobs && jobs.length > 0 && <JobsTable jobs={jobs} permissions={permissions} />}
+      {jobs && <TablePager table="jobs" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor }} pageSize={pageSize} shown={jobs.length} testId="jobs-pager" />}
       {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
       {watchdog && <JobsWatchdog initial={watchdog.last} />}
     </div>

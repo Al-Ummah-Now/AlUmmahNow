@@ -98,14 +98,14 @@ describe('errors list filters → admin-api query string', () => {
       to: '2026-11-09',
       q: 'TypeError',
       sort: 'users',
-      limit: '25',
-      offset: '50',
+      limit: '10',
+      offset: '20',
     });
   });
 
   it('drops values admin-api would reject and defaults the sort', () => {
     const f = parseErrorFilters({ app: 'cms', environment: 'Prod Env', release: 'a b', status: 'deleted', from: 'yesterday', sort: 'random', page: '-2' });
-    assert.equal(errorGroupsQuery(f), 'sort=last_seen&limit=25&offset=0');
+    assert.equal(errorGroupsQuery(f), 'sort=last_seen&limit=10&offset=0');
   });
 
   it('the Needs action tab filters on open items', () => {
@@ -119,7 +119,7 @@ describe('errors list filters → admin-api query string', () => {
   it('keeps the dead-letter page separate from the error group page and filters', () => {
     const f = parseErrorFilters({ tab: 'needs-action', app: 'processor', page: '2', deadLetterPage: '3' });
     assert.equal(f.deadLetterPage, 3);
-    assert.equal(new URLSearchParams(errorGroupsQuery(f)).get('offset'), '25');
+    assert.equal(new URLSearchParams(errorGroupsQuery(f)).get('offset'), '10');
     assert.equal(errorsHref(f), '/errors?tab=needs-action&app=processor&page=2&deadLetterPage=3');
     assert.equal(parseErrorFilters({ deadLetterPage: '-1' }).deadLetterPage, 1);
   });
@@ -151,14 +151,14 @@ describe('errors list filters → admin-api query string', () => {
 
   it('the Needs action tab asks for causes with its own filters', () => {
     const f = parseErrorFilters({ tab: 'needs-action', app: 'processor', release: 'r1', status: 'new', from: '2026-11-30', page: '2' });
-    assert.equal(errorCausesQuery(f), 'app=processor&from=2026-11-30&limit=25&offset=25');
+    assert.equal(errorCausesQuery(f), 'app=processor&from=2026-11-30&limit=10&offset=10');
     assert.equal(hasErrorFilters(parseErrorFilters({ tab: 'needs-action', release: 'r1' })), false, 'group-only filters do not apply to causes');
   });
 
   it('a group page shows one cause\'s items a page at a time', () => {
     const view = parseGroupItemsView({ cause: 'ec_0123456789abcdef', itemsPage: '3' });
     assert.deepEqual(view, { cause: 'ec_0123456789abcdef', itemsPage: 3 });
-    assert.equal(groupItemsQuery(view), 'cause=ec_0123456789abcdef&itemsOffset=50&itemsLimit=25');
+    assert.equal(groupItemsQuery(view), 'cause=ec_0123456789abcdef&itemsOffset=20&itemsLimit=10');
     assert.deepEqual(parseGroupItemsView({ cause: "x' OR 1", itemsPage: '-1' }), { cause: null, itemsPage: 1 });
     assert.equal(parseGroupItemsView({ cause: 'none' }).cause, 'none');
     assert.equal(groupItemsHref('eg_0123456789abcdef', 'ec_0123456789abcdef', 2), '/errors/eg_0123456789abcdef?cause=ec_0123456789abcdef&itemsPage=2#items');

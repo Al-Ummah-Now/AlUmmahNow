@@ -8,7 +8,7 @@ import { canManageImports } from '@/lib/roles';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
-import { BackLink, EmptyState, smallButtonClass } from '@/components/content/parts';
+import { BackLink, EmptyState } from '@/components/content/parts';
 import { hrefWith, pickParams, type SearchParams } from '@/components/content/query';
 import { LocalTime } from '@/components/LocalTime';
 import { UserName } from '@/components/audit/UserName';
@@ -20,6 +20,8 @@ import { getImportBatchPage, type ImportBatchPage } from '@/lib/api/imports';
 import { AdminApiError } from '@/lib/api/errors';
 import { logger } from '@/lib/logger';
 import { BatchName } from '../BatchName';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +32,10 @@ export const dynamic = 'force-dynamic';
  */
 export default async function ImportBatchPageView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SearchParams> }) {
   const { id } = await params;
-  const query = pickParams(await searchParams, { page: 'page', state: IMPORT_ITEM_STATES });
+  const sp = await searchParams;
+  const query = pickParams(sp, { page: 'page', state: IMPORT_ITEM_STATES });
   const page = Number(query.page ?? 1);
+  const pageSize = await tablePageSize('imports.items', sp);
   const state = query.state as ImportItemState | undefined;
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
@@ -40,7 +44,7 @@ export default async function ImportBatchPageView({ params, searchParams }: { pa
   let data: ImportBatchPage | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [data, permissions] = await Promise.all([getImportBatchPage(id, page, state), getContentPermissions()]);
+    [data, permissions] = await Promise.all([getImportBatchPage(id, page, state, pageSize), getContentPermissions()]);
   } catch (e) {
     if (e instanceof AdminApiError && e.status === 404) notFound();
     logger.error('[imports] Failed to load the batch', { batchId: id, error: e instanceof Error ? e.message : String(e) });
@@ -56,7 +60,6 @@ export default async function ImportBatchPageView({ params, searchParams }: { pa
 
   const { batch, counts } = data;
   const all = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const base = `/imports/${encodeURIComponent(batch.id)}`;
   // A state with no files is left out, except the one shown (shownViews)
   const filters: { state?: ImportItemState; label: string; count: number }[] = shownViews(
@@ -111,25 +114,7 @@ export default async function ImportBatchPageView({ params, searchParams }: { pa
       ) : (
         <ImportItems items={data.items} statuses={data.statuses} permissions={permissions} />
       )}
-      {pages > 1 && (
-        <nav aria-label={t('imports.pagination')} className="mt-4 flex flex-wrap items-center justify-between gap-2" data-testid="import-pages">
-          {page > 1 ? (
-            <Link href={hrefWith(base, { state, page: page > 2 ? String(page - 1) : undefined })} className={smallButtonClass} rel="prev">
-              {t('imports.previous')}
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span className="text-sm text-fg-muted">{t('imports.pageOf', { page: formatNumber(page, locale), pages: formatNumber(pages, locale) })}</span>
-          {page < pages ? (
-            <Link href={hrefWith(base, { state, page: String(page + 1) })} className={smallButtonClass} rel="next">
-              {t('imports.next')}
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      )}
+      <TablePager table="imports.items" position={{ kind: 'page', page, total: data.total }} pageSize={data.pageSize} shown={data.items.length} testId="import-pages" />
     </div>
   );
 }

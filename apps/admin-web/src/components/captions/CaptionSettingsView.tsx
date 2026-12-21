@@ -47,6 +47,7 @@ import { TabMark } from '@/components/TabMark';
 import { CAPTION_FORM_TABS, captionTabHref, changedTabs, errorTabToShow, parseDeeplLanguages, tabsWithProblems, type CaptionTab } from '@/app/(protected)/captions-settings/tabs';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 import { CompactCount, Money } from '@/components/ExactNumber';
 const checkbox = 'mt-1 h-4 w-4 shrink-0 accent-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const LANG = /^[a-z]{2,3}$/;
@@ -736,9 +737,9 @@ function UsageSection() {
                 return (
                   <tr key={kind} className="border-t border-border">
                     <th scope="row" className="text-start py-2 pe-4 font-normal text-fg">{t(`captionSettings.kind_${kind}`)}</th>
-                    <td className="py-2 pe-4 text-fg">{n(row?.requests ?? 0)}</td>
-                    <td className="py-2 pe-4 text-fg">{n(row?.items ?? 0)}</td>
-                    <td className="py-2 text-fg">{n(row?.cached ?? 0)}</td>
+                    <td className="py-2 pe-4 text-fg"><CellValue value={n(row?.requests ?? 0)} /></td>
+                    <td className="py-2 pe-4 text-fg"><CellValue value={n(row?.items ?? 0)} /></td>
+                    <td className="py-2 text-fg"><CellValue value={n(row?.cached ?? 0)} /></td>
                   </tr>
                 );
               })}

@@ -6,11 +6,10 @@ import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 
-import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
-import { TruncatedName } from '@/components/TruncatedName';
+import { CellTime, CellValue } from '@/components/list/Cell';
 export const dynamic = 'force-dynamic';
 
 const thClass = 'text-start px-4 sm:px-6 py-3 text-fg-muted font-medium whitespace-nowrap';
@@ -78,10 +77,10 @@ export default async function IndicesPage() {
                 <tbody {...stackTable.rowgroup} className="divide-y divide-border">
                   {stats.indices.map((index) => (
                     <tr {...stackTable.row} key={index.name} data-testid="index-row" data-index={index.name}>
-                      <td {...stackTable.cell(t('indices.colName'))} className="px-4 sm:px-6 py-4 font-mono text-sm text-fg"><TruncatedName name={index.name} /></td>
-                      <td {...stackTable.cell(t('indices.colCount'))} className="px-4 sm:px-6 py-4 text-fg">{formatNumber(index.count, locale)}</td>
+                      <td {...stackTable.cell(t('indices.colName'))} className="px-4 sm:px-6 py-4 font-mono text-sm text-fg"><CellValue value={index.name} kind="key" className="aun-cell-line" /></td>
+                      <td {...stackTable.cell(t('indices.colCount'))} className="px-4 sm:px-6 py-4 text-fg"><CellValue value={formatNumber(index.count, locale)} /></td>
                       <td {...stackTable.cell(t('indices.colUpdated'))} className="px-4 sm:px-6 py-4 text-fg-muted text-sm whitespace-nowrap">
-                        <LocalTime value={index.lastUpdated} withTime />
+                        <CellTime value={index.lastUpdated} />
                       </td>
                       <td {...stackTable.cell(t('indices.colState'))} className="px-4 sm:px-6 py-4">
                         <Tip

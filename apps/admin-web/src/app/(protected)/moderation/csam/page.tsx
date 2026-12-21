@@ -14,6 +14,9 @@ import { IntakeDialog, SettingsCard } from './CsamAdmin';
 import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -22,12 +25,16 @@ export const dynamic = 'force-dynamic';
  * and the owner's settings (retention, Cloudflare webhook). Super admins only; every read is
  * logged by admin-api.
  */
-export default async function CsamCasesPage({ searchParams }: { searchParams: Promise<{ prefill?: string | string[] }> }) {
+export default async function CsamCasesPage({ searchParams }: { searchParams: Promise<{ prefill?: string | string[]; offset?: string | string[]; pageSize?: string | string[] }> }) {
   const { t, locale } = await getI18n();
   const session = await getAdminSession();
   if (!isSuperAdmin(session?.user.role)) return <ErrorAlert testId="csam-no-access">{t('csamPage.noAccess')}</ErrorAlert>;
 
-  const [cases, settings, settingsLog] = await Promise.all([getCsamCases(), getCsamSettingsSafe(), getCsamSettingsLogSafe()]);
+  const raw = await searchParams;
+  const pageSize = await tablePageSize('csam', raw);
+  const offset = Math.max(0, Number.parseInt(String(raw.offset ?? ''), 10) || 0);
+  const [page, settings, settingsLog] = await Promise.all([getCsamCases({ limit: pageSize, offset }), getCsamSettingsSafe(), getCsamSettingsLogSafe()]);
+  const cases = page?.items ?? null;
 
   return (
     <div>
@@ -36,7 +43,7 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
         <p className="text-fg-muted mt-1">{t('csamPage.subtitle')}</p>
       </div>
 
-      <IntakeDialog initialText={prefillOf((await searchParams).prefill)} />
+      <IntakeDialog initialText={prefillOf(raw.prefill)} />
 
       <HelpCard help="moderation.csam-cases" className={`${cardClass} mb-6`} aria-labelledby="csam-cases-title" data-testid="csam-cases">
         <h2 id="csam-cases-title" className="text-lg font-semibold text-fg mb-3">
@@ -51,6 +58,7 @@ export default async function CsamCasesPage({ searchParams }: { searchParams: Pr
         ) : (
           <CaseTable cases={cases} locale={locale} t={t} />
         )}
+        {page && <TablePager table="csam" position={{ kind: 'offset', offset, total: null, more: page.more }} pageSize={pageSize} shown={page.items.length} testId="csam-pager" />}
       </HelpCard>
 
       <HelpCard help="moderation.csam-settings-log" className={`${cardClass} mb-6`} aria-labelledby="csam-settings-log-title" data-testid="csam-settings-log">
@@ -128,9 +136,7 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
             {sorted.map((c) => (
               <tr key={c.id} className="border-t border-border align-top" data-testid="csam-case-row" data-status={c.status}>
                 <th scope="row" className="p-2 text-start font-normal max-w-md">
-                  <Link className={`${linkClass} break-all`} href={`/moderation/csam/${encodeURIComponent(c.id)}`} dir="ltr" data-testid="csam-case-link">
-                    {c.matchedUrl}
-                  </Link>
+                  <CellValue value={c.matchedUrl} kind="url" short={c.matchedUrl} className="aun-cell-wrap" href={`/moderation/csam/${encodeURIComponent(c.id)}`} linkTestId="csam-case-link" />
                   {needsReport(c.status) && (
                     <span className="block text-xs text-danger-fg mt-1" data-testid="csam-needs-report">
                       {t('csamPage.list.needsReport')}
@@ -141,8 +147,8 @@ function CaseTable({ cases, t }: { cases: CsamCaseSummary[]; locale: Locale; t: 
                   {status(c)}
                   {c.legalHold && <Tip help="moderation.csam-hold" as="div" className="text-xs text-fg-muted mt-1">{t('csamPage.list.hold')}</Tip>}
                 </td>
-                <td className="p-2 text-fg-muted">{c.itemKind ? t(`csamPage.kinds.${c.itemKind}` as MessageKey) : '—'}</td>
-                <td className="p-2 whitespace-nowrap text-fg-muted"><LocalTime value={c.detectedAt} withTime /></td>
+                <td className="p-2 text-fg-muted"><CellValue value={c.itemKind ? t(`csamPage.kinds.${c.itemKind}` as MessageKey) : '—'} /></td>
+                <td className="p-2 whitespace-nowrap text-fg-muted"><CellTime value={c.detectedAt} /></td>
                 <td className="p-2 whitespace-nowrap text-fg-muted">{retention(c)}</td>
               </tr>
             ))}

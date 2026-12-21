@@ -11,7 +11,7 @@ import { ADMIN_BILLING_FILTERS, formatBillingAmount, type AdminBillingFilter, ty
 import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { secondaryButtonClass, linkClass, cardClass } from '@/components/ui';
+import { linkClass, cardClass } from '@/components/ui';
 import { primarySmallButtonClass, smallButtonClass } from '@/components/content/parts';
 import { billingRequest } from '@/lib/list/api-client';
 import { SUBSCRIPTION_TONE } from '@/lib/payments';
@@ -22,25 +22,30 @@ import type { TierOption } from './PricesPanel';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { HelpCard } from '@/components/help/HelpCard';
-const PAGE_SIZE = 25;
+import { TablePager } from '@/components/list/TablePager';
+import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list/page-size';
 
-export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }: { initial: AdminBillingSubscriptionsPage | null; initialFilter: AdminBillingFilter; tiers: TierOption[]; canManage: boolean }) {
+export function SubscriptionsPanel({ initial, initialFilter, initialPageSize = DEFAULT_PAGE_SIZE, tiers, canManage }: { initial: AdminBillingSubscriptionsPage | null; initialFilter: AdminBillingFilter; initialPageSize?: number; tiers: TierOption[]; canManage: boolean }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
   const [filter, setFilter] = useState<AdminBillingFilter>(initialFilter);
   const [items, setItems] = useState<AdminBillingSubscriptionRow[]>(initial?.items ?? []);
   const [next, setNext] = useState<string | null>(initial?.next ?? null);
+  // The page on screen (null: the first) and its size: the shared pager's cursor list
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState(initialPageSize);
   const [failed, setFailed] = useState(initial === null);
   const { busy, error, run } = useBillingAction('payments-subscriptions');
 
   const load = useCallback(
-    async (f: AdminBillingFilter, cursor: string | null) => {
-      const ok = await run(cursor ? 'more' : 'load', async () => {
-        const page = await billingRequest<AdminBillingSubscriptionsPage>('GET', 'subscriptions', { query: { filter: f, cursor: cursor ?? undefined, limit: PAGE_SIZE } });
-        setItems((prev) => (cursor ? [...prev, ...page.items] : page.items));
+    async (f: AdminBillingFilter, at: string | null, size: number) => {
+      const ok = await run(at ? 'more' : 'load', async () => {
+        const page = await billingRequest<AdminBillingSubscriptionsPage>('GET', 'subscriptions', { query: { filter: f, cursor: at ?? undefined, limit: size } });
+        setItems(page.items);
         setNext(page.next);
+        setCursor(at);
       });
-      setFailed(!ok && !cursor);
+      setFailed(!ok && !at);
     },
     [run],
   );
@@ -54,13 +59,13 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
     } catch {
       // the address bar keeps the old filter; the list is still right
     }
-    void load(f, null);
+    void load(f, null, pageSize);
   };
 
   return (
     <div className="space-y-4" data-testid="payments-subscriptions">
       {/* After a grant: the list and the page's counts (Active subscriptions) both read again */}
-      {canManage && <CompForm tiers={tiers} onDone={async () => { router.refresh(); await load(filter, null); }} />}
+      {canManage && <CompForm tiers={tiers} onDone={async () => { router.refresh(); await load(filter, null, pageSize); }} />}
 
       <div role="group" aria-label={t('payments.subs.filterLabel')} className="flex flex-wrap gap-2">
         {ADMIN_BILLING_FILTERS.map((f) => (
@@ -155,11 +160,20 @@ export function SubscriptionsPanel({ initial, initialFilter, tiers, canManage }:
         </HelpCard>
       )}
 
-      {next && (
-        <button type="button" className={secondaryButtonClass} disabled={busy !== null} onClick={() => void load(filter, next)} data-testid="payments-subs-more">
-          {busy === 'more' ? t('payments.subs.loading') : t('payments.subs.loadMore')}
-        </button>
-      )}
+      <TablePager
+        table="payments.subscriptions"
+        position={{ kind: 'cursor', cursor, nextCursor: next }}
+        pageSize={pageSize}
+        shown={items.length}
+        busy={busy !== null}
+        testId="payments-subs-pager"
+        onNavigate={(changes) => {
+          const size = parsePageSize(changes.pageSize) ?? pageSize;
+          if (size !== pageSize) setPageSize(size);
+          // A new size starts again from the first page; Next and First carry their cursor
+          void load(filter, 'pageSize' in changes ? null : (changes.cursor ?? null), size);
+        }}
+      />
     </div>
   );
 }

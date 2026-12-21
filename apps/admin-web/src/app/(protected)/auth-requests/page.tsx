@@ -8,20 +8,25 @@ import { AuthRequestStatusChip, DeliveryChip } from '@/components/auth-requests/
 import { logger } from '@/lib/logger';
 import { Select } from '@/components/select/Select';
 
-import { LocalTime } from '@/components/LocalTime';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 /** Every moderation request sent to auth, newest first, with live status. */
-export default async function AuthRequestsPage({ searchParams }: { searchParams: Promise<{ status?: string; delivery?: string }> }) {
+export default async function AuthRequestsPage({ searchParams }: { searchParams: Promise<{ status?: string; delivery?: string; offset?: string; pageSize?: string }> }) {
   const { t } = await getI18n();
-  const { status: rawStatus, delivery: rawDelivery } = await searchParams;
+  const sp = await searchParams;
+  const { status: rawStatus, delivery: rawDelivery } = sp;
+  const offset = Math.max(0, Math.floor(Number(sp.offset)) || 0);
+  const pageSize = await tablePageSize('auth-requests', sp);
   const status = (AUTH_REQUEST_STATUSES as readonly string[]).includes(rawStatus ?? '') ? (rawStatus as AuthRequestStatus) : undefined;
   const delivery = rawDelivery === 'failed' ? 'failed' : undefined;
   let list: AuthRequestList | null = null;
   try {
-    list = await listAuthRequests({ status, delivery, limit: 100 });
+    list = await listAuthRequests({ status, delivery, limit: pageSize, offset });
   } catch (error) {
     logger.error('[auth-requests] Failed to load', { error: error instanceof Error ? error.message : String(error) });
   }
@@ -73,11 +78,11 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
             <tbody>
               {list.requests.map((r) => (
                 <tr key={r.id} className="border-t border-border" data-testid="auth-requests-row" data-request-id={r.id} data-auth-request-id={r.authRequestId ?? ''} data-delivery={r.delivery.status} data-status={r.status ?? ''}>
-                  <td className="p-3 whitespace-nowrap"><LocalTime value={r.createdAt} withTime /></td>
+                  <td className="p-3 whitespace-nowrap"><CellTime value={r.createdAt} /></td>
                   <td className="p-3">
-                    <Link href={`/auth-requests/users/${encodeURIComponent(r.subjectUserId)}`} className={linkClass} dir="ltr">{r.subjectUserId}</Link>
+                    <CellValue value={r.subjectUserId} kind="id" href={`/auth-requests/users/${encodeURIComponent(r.subjectUserId)}`} />
                   </td>
-                  <td className="p-3">{translateDynamic(t, 'authRequests.actions', r.action)}</td>
+                  <td className="p-3"><CellValue value={translateDynamic(t, 'authRequests.actions', r.action)} /></td>
                   <td className="p-3">
                     {r.delivery.status === 'sent' && r.status ? (
                       <AuthRequestStatusChip status={r.status} help="auth-requests.status" label={translateDynamic(t, 'authRequests.status', r.status)} />
@@ -86,13 +91,14 @@ export default async function AuthRequestsPage({ searchParams }: { searchParams:
                     )}
                     {authRequestNeedsAttention(r) && r.delivery.status !== 'failed' && <Tip help="auth-requests.needs-attention" className="ms-1 text-danger-fg" data-testid="auth-request-attention">!</Tip>}
                   </td>
-                  <td className="p-3 text-fg-muted">{r.decisionNote ?? '—'}</td>
+                  <td className="p-3 text-fg-muted"><CellValue value={r.decisionNote ?? '—'} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </HelpCard>
       )}
+      {list && <TablePager table="auth-requests" position={{ kind: 'offset', offset, total: list.total }} pageSize={pageSize} shown={list.requests.length} />}
     </div>
   );
 }

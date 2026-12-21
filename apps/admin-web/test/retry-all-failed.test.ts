@@ -164,7 +164,7 @@ describe('the Jobs page wiring', () => {
     assert.match(page, /status === 'failed' && jobs && params\.kind !== 'jobs\.retry-failed' && <RetryAllFailed filter=\{filter\}/);
   });
   it('lists and tabs keep the kind and item filters', () => {
-    assert.match(page, /listJobs\(\{ status, \.\.\.filter, limit: 100 \}\)/);
+    assert.match(page, /listJobsPage\(\{ status, \.\.\.filter, cursor, limit: pageSize \}\)/);
     assert.match(page, /href: tabHref\(f\.status \?\? 'all'\)/);
   });
 });

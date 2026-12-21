@@ -30,6 +30,7 @@ import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 const METRIC_HELP: Record<VitalsMetric, HelpId> = { LCP: 'web-vitals.lcp', CLS: 'web-vitals.cls', INP: 'web-vitals.inp' };
 export const dynamic = 'force-dynamic';
@@ -233,7 +234,7 @@ export default async function WebVitalsPage({ searchParams }: PageProps) {
                     {summary.rows.map((r) => (
                       <tr {...stackTable.row} key={`${r.kind}|${r.device}`} className="border-b border-border" data-testid="vitals-row" data-kind={r.kind} data-device={r.device}>
                         <th {...stackTable.rowheader} scope="row" className="py-2 pe-4 text-start font-normal">{label('kinds', r.kind, VITALS_KINDS)}</th>
-                        <td {...stackTable.cell(t('vitalsPage.device'))} className="py-2 pe-4">{label('devices', r.device, VITALS_DEVICES)}</td>
+                        <td {...stackTable.cell(t('vitalsPage.device'))} className="py-2 pe-4"><CellValue value={label('devices', r.device, VITALS_DEVICES)} /></td>
                         {VITALS_METRICS.map((m) => (
                           <td {...stackTable.cell(m)} key={m} className="py-2 pe-4">
                             <Cell metric={m} value={r.metrics[m]} t={t} locale={locale} />

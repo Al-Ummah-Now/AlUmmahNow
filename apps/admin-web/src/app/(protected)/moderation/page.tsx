@@ -6,10 +6,14 @@ import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, StatusChip, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { FilterBar } from './FilterBar';
-import { PAGE_SIZE, moderationHref, parseModerationFilters } from './filters';
+import { moderationHref, parseModerationFilters } from './filters';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { LiveRefresh } from '@/components/LiveRefresh';
 
-import { LocalTime } from '@/components/LocalTime';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
@@ -20,11 +24,11 @@ interface PageProps {
 
 const thClass = 'text-start px-4 sm:px-6 py-3 text-fg-muted font-medium whitespace-nowrap';
 const isOpenReport = (status: string) => status === 'pending' || status === 'reviewing';
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 
 export default async function ModerationPage({ searchParams }: PageProps) {
-  const filters = parseModerationFilters(await searchParams);
+  const sp = await searchParams;
+  const filters = parseModerationFilters(sp);
+  const pageSize = await tablePageSize('moderation', sp);
   const { t } = await getI18n();
   const { page } = filters;
 
@@ -38,15 +42,14 @@ export default async function ModerationPage({ searchParams }: PageProps) {
       reason: filters.reason,
       entity_id: filters.entity_id,
       reporter_id: filters.reporter_id,
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
     });
   } catch (e) {
     failed = true;
     logger.error('[moderation] Failed to load reports', { error: e instanceof Error ? e.message : String(e) });
   }
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 0;
 
   return (
     <div>
@@ -85,28 +88,28 @@ export default async function ModerationPage({ searchParams }: PageProps) {
 
       {data && data.reports.length > 0 && (
         <>
-          <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-            <table className="w-full" data-testid="reports-table">
+          <div className="relative bg-surface border border-border rounded-lg">
+            <table {...stackTable.table} className={`${stackTable.className} aun-fit w-full`} data-testid="reports-table">
               <caption className="sr-only">{t('moderation.tableCaption')}</caption>
-              <thead className="bg-surface-2">
-                <tr>
-                  <th scope="col" className={thClass}>{t('moderation.colType')}</th>
+              <thead {...stackTable.rowgroup} className="bg-surface-2">
+                <tr {...stackTable.row}>
+                  <th scope="col" className={`${thClass} md:w-[24%]`}>{t('moderation.colType')}</th>
                   <th scope="col" className={thClass}>{t('moderation.colReason')}</th>
-                  <th scope="col" className={thClass}>{t('moderation.colStatus')}</th>
-                  <th scope="col" className={thClass}>{t('moderation.colDate')}</th>
-                  <th scope="col" className={thClass}>{t('moderation.colActions')}</th>
+                  <th scope="col" className={`${thClass} ${col.short}`}>{t('moderation.colStatus')}</th>
+                  <th scope="col" className={`${thClass} ${col.date}`}>{t('moderation.colDate')}</th>
+                  <th scope="col" className={`${thClass} md:w-24`}>{t('moderation.colActions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody {...stackTable.rowgroup} className="divide-y divide-border">
                 {data.reports.map((report) => (
-                  <tr key={report.id} className="hover:bg-surface-hover" data-testid="report-row" data-report-id={report.id}>
-                    <td className="px-4 sm:px-6 py-4">
+                  <tr {...stackTable.row} key={report.id} className="hover:bg-surface-hover" data-testid="report-row" data-report-id={report.id}>
+                    <td {...stackTable.cell(t('moderation.colType'))} className="px-4 sm:px-6 py-4">
                       <span className="text-fg">{translateDynamic(t, 'entityType', report.entity_type)}</span>
-                      <span className="block text-xs text-fg-subtle font-mono">
-                        <bdi dir="ltr">{report.entity_id.length > 12 ? `${report.entity_id.slice(0, 12)}…` : report.entity_id}</bdi>
+                      <span className="block text-xs text-fg-subtle">
+                        <CellValue value={report.entity_id} kind="id" copyTestId="report-entity-copy" />
                       </span>
                     </td>
-                    <td className="px-4 sm:px-6 py-4">
+                    <td {...stackTable.cell(t('moderation.colReason'))} className="px-4 sm:px-6 py-4">
                       {report.reason === 'child_safety' ? (
                         <Tip help="moderation.child-safety-badge" className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-sm font-medium ${isOpenReport(report.status) ? 'bg-danger-bg border-danger-border text-danger-fg' : 'border-border text-fg-muted'}`} data-testid="child-safety-badge">
                           {translateDynamic(t, 'reason', report.reason)}
@@ -118,18 +121,20 @@ export default async function ModerationPage({ searchParams }: PageProps) {
                         <span className="block text-xs text-fg-muted max-w-xs" data-testid="report-taken-down">{t('moderation.takenDown')}</span>
                       )}
                       {report.description && (
-                        <span className="block text-xs text-fg-subtle truncate max-w-xs">
-                          <bdi>{report.description}</bdi>
+                        <span className="block text-xs text-fg-subtle">
+                          <CellValue value={report.description}><bdi>{report.description}</bdi></CellValue>
                         </span>
                       )}
                     </td>
-                    <td className="px-4 sm:px-6 py-4">
-                      <StatusChip status={report.status} label={translateDynamic(t, 'status', report.status)} help="moderation.report-status" />
+                    <td {...stackTable.cell(t('moderation.colStatus'))} className="px-4 sm:px-6 py-4">
+                      <CellRich value={translateDynamic(t, 'status', report.status)}>
+                        <StatusChip status={report.status} label={translateDynamic(t, 'status', report.status)} help="moderation.report-status" />
+                      </CellRich>
                     </td>
-                    <td className="px-4 sm:px-6 py-4 text-fg-muted text-sm whitespace-nowrap">
-                      <LocalTime value={report.created_at} />
+                    <td {...stackTable.cell(t('moderation.colDate'))} className="px-4 sm:px-6 py-4 text-fg-muted text-sm">
+                      <CellTime value={report.created_at} />
                     </td>
-                    <td className="px-4 sm:px-6 py-4">
+                    <td {...stackTable.cell(t('moderation.colActions'))} className="px-4 sm:px-6 py-4">
                       <Link
                         href={`/moderation/reports/${encodeURIComponent(report.id)}`}
                         className={linkClass}
@@ -144,23 +149,7 @@ export default async function ModerationPage({ searchParams }: PageProps) {
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <nav aria-label={t('moderation.paginationLabel')} className="flex justify-center items-center gap-2 mt-6">
-              {page > 1 && (
-                <Link href={moderationHref({ ...filters, page: page - 1 })} className={pagerClass} rel="prev">
-                  {t('moderation.previous')}
-                </Link>
-              )}
-              <span className="px-4 py-2 text-fg-muted" data-testid="page-indicator" aria-current="page">
-                {t('moderation.pageOf', { page, total: totalPages })}
-              </span>
-              {page < totalPages && (
-                <Link href={moderationHref({ ...filters, page: page + 1 })} className={pagerClass} rel="next">
-                  {t('moderation.next')}
-                </Link>
-              )}
-            </nav>
-          )}
+          <TablePager table="moderation" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.reports.length} />
         </>
       )}
     </div>

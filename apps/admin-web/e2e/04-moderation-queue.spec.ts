@@ -1,5 +1,5 @@
 import { test, expect } from './support/fixtures';
-import { listReports } from './support/api';
+import { adminApi, listReports } from './support/api';
 import { pickOption, optionTexts } from './support/ui';
 
 test.describe('moderation queue', () => {
@@ -92,9 +92,11 @@ test.describe('moderation queue', () => {
 
   test('MOD-06 pagination moves between pages and keeps the filters', async ({ page }) => {
     const api = await listReports('status=pending&entity_type=comment&limit=1');
-    test.skip(api.total <= 20, 'needs more than one page of pending comment reports (seeded by global setup)');
+    test.skip(api.total <= 10, 'needs more than one page of pending comment reports (seeded by global setup)');
     await page.goto('/moderation?status=pending&entity_type=comment');
-    await expect(page.getByTestId('report-row')).toHaveCount(20);
+    // 10 rows a page by default (owner 2026-12-20)
+    await expect(page.getByTestId('report-row')).toHaveCount(10);
+    await expect(page.getByTestId('table-pager-range')).toHaveText(new RegExp(`^1–10 of ${api.total}$`));
     await expect(page.getByTestId('page-indicator')).toHaveText(/^Page 1 of \d+$/);
     await expect(page.getByRole('link', { name: 'Previous' })).toHaveCount(0);
 
@@ -103,6 +105,7 @@ test.describe('moderation queue', () => {
     await expect(page).toHaveURL(/status=pending/);
     await expect(page).toHaveURL(/entity_type=comment/);
     await expect(page.getByTestId('page-indicator')).toHaveText(/^Page 2 of \d+$/);
+    await expect(page.getByTestId('table-pager-range')).toHaveText(/^11–/);
     await expect(page.getByTestId('report-row').first()).toBeVisible();
     const chips = page.getByTestId('status-chip');
     for (let i = 0; i < (await chips.count()); i++) {
@@ -112,6 +115,46 @@ test.describe('moderation queue', () => {
     await page.getByRole('link', { name: 'Previous' }).click();
     await expect(page.getByTestId('page-indicator')).toHaveText(/^Page 1 of \d+$/);
     await expect(page).toHaveURL(/entity_type=comment/);
+  });
+
+  test('MOD-06b rows per page: a new size keeps the first row in view, stays in the URL and is remembered', async ({ page }) => {
+    const api = await listReports('status=pending&entity_type=comment&limit=1');
+    test.skip(api.total <= 10, 'needs more than one page of pending comment reports (seeded by global setup)');
+    // Page 2 at 10 a page shows rows 11–20; at 25 a page row 11 is on page 1
+    await page.goto('/moderation?status=pending&entity_type=comment&page=2');
+    await expect(page.getByTestId('table-pager-range')).toHaveText(/^11–/);
+    await page.getByRole('combobox', { name: 'Rows per page' }).click();
+    await page.getByRole('option', { name: '25', exact: true }).click();
+    await expect(page).toHaveURL(/pageSize=25/);
+    await expect(page).not.toHaveURL(/page=2/);
+    await expect(page).toHaveURL(/entity_type=comment/);
+    await expect(page.getByTestId('report-row')).toHaveCount(Math.min(25, api.total));
+    await expect(page.getByTestId('table-pager-range')).toHaveText(new RegExp(`^1–${Math.min(25, api.total)} of ${api.total}$`));
+
+    // Next keeps the size
+    if (api.total > 25) {
+      await page.getByRole('link', { name: 'Next' }).click();
+      await expect(page).toHaveURL(/pageSize=25/);
+      await expect(page.getByTestId('table-pager-range')).toHaveText(/^26–/);
+    }
+
+    // Remembered for this table: the plain URL opens on 25, other tables stay on 10
+    await page.goto('/moderation?status=pending&entity_type=comment');
+    await expect(page.getByTestId('report-row')).toHaveCount(Math.min(25, api.total));
+    await expect(page.getByRole('combobox', { name: 'Rows per page' })).toHaveAttribute('data-value', '25');
+
+    // Back to 10 for the next runs on this device
+    await page.getByRole('combobox', { name: 'Rows per page' }).click();
+    await page.getByRole('option', { name: '10', exact: true }).click();
+    await expect(page).toHaveURL(/pageSize=10/);
+    await expect(page.getByTestId('report-row')).toHaveCount(10);
+  });
+
+  test('MOD-06c the list API refuses more than 100 rows instead of clamping', async () => {
+    const res = await adminApi('/api/moderation/reports?status=pending&limit=101');
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'invalid_request', field: 'limit', max: 100 });
+    expect((await adminApi('/api/moderation/reports?status=pending&limit=100')).status).toBe(200);
   });
 
   test('MOD-07 invalid query values are ignored instead of erroring', async ({ page }) => {

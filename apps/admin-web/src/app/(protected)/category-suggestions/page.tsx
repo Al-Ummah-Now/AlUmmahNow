@@ -1,6 +1,7 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { shownViews } from '@/lib/list/shown-views';
-import Link from '@/components/AppLink';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { formatMoney, formatPercent, VIDEO_CATEGORIES } from '@al-ummah/shared-types';
 import { listVideoCategoriesAdmin } from '@/lib/api/categories';
 import { getCategorySuggestionStats, listCategorySuggestions } from '@/lib/api/admin';
@@ -9,7 +10,7 @@ import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { CategorySuggestionsReview } from '@/components/CategorySuggestionsReview';
 import { categoryLabel, type CategoryOption } from '@/lib/category-label';
-import { ErrorAlert, cardClass, fieldClass, linkClass, secondaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { CategorizeSettings, CategoryBackfill } from './CategorizeControls';
 import { featureStates, type FeatureStates } from '@/lib/features/states';
@@ -19,7 +20,6 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 export const dynamic = 'force-dynamic';
 
-const PAGE_SIZE = 25;
 const VIEWS: CategorySuggestionQueue[] = ['review', 'needs_category', 'flagged', 'reviewed', 'all'];
 
 interface PageProps {
@@ -28,6 +28,7 @@ interface PageProps {
 
 export default async function CategorySuggestionsPage({ searchParams }: PageProps) {
   const raw = await searchParams;
+  const pageSize = await tablePageSize('category-suggestions', raw);
   const { t, locale } = await getI18n();
   // The admin-managed list (Categories page); the built-in list if it cannot be read
   const categories: CategoryOption[] = await listVideoCategoriesAdmin()
@@ -47,7 +48,7 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
   let features: FeatureStates = {};
   try {
     [list, stats, features] = await Promise.all([
-      listCategorySuggestions({ view, category, videoId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+      listCategorySuggestions({ view, category, videoId, limit: pageSize, offset: (page - 1) * pageSize }),
       getCategorySuggestionStats(),
       featureStates(),
     ]);
@@ -64,7 +65,6 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
     if (next.page && next.page > 1) q.set('page', String(next.page));
     return `/category-suggestions?${q.toString()}`;
   };
-  const totalPages = list ? Math.max(1, Math.ceil(list.total / PAGE_SIZE)) : 1;
 
   return (
     <div className="space-y-6">
@@ -168,13 +168,7 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
 
       {list && <CategorySuggestionsReview key={`${view}-${category ?? ''}-${videoId ?? ''}-${page}`} items={list.items} view={view} canEdit={list.canEdit} categories={categories} />}
 
-      {list && totalPages > 1 && (
-        <div className="flex items-center gap-4 text-sm">
-          {page > 1 && <Link className={linkClass} href={href({ page: page - 1 })}>{t('categorySuggestions.prev')}</Link>}
-          <span className="text-fg-muted">{t('categorySuggestions.pageOf', { page: n(page), total: n(totalPages) })}</span>
-          {page < totalPages && <Link className={linkClass} href={href({ page: page + 1 })}>{t('categorySuggestions.next')}</Link>}
-        </div>
-      )}
+      {list && <TablePager table="category-suggestions" position={{ kind: 'page', page, total: list.total }} pageSize={pageSize} shown={list.items.length} />}
 
       {stats?.canEdit && (
         <>

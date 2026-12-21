@@ -16,6 +16,7 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import { readAlertRecipientsHistory, readAlertRecipientsState, staffAddressesAmong, writeAlertRecipients } from '../lib/alert-recipients';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -47,7 +48,7 @@ async function view(c: C, fresh = false) {
 app.get('/', async (c) => c.json({ success: true, result: await view(c, true) }));
 
 app.get('/history', async (c) => {
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '10', 10) || 10, 1), 50);
+  const limit = pageLimit(c.req.query('limit'), 10);
   return c.json({ success: true, result: { entries: await readAlertRecipientsHistory(c.env.REPORTS_DB, limit) } });
 });
 

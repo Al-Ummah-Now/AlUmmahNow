@@ -26,8 +26,13 @@ export type CsamHandMapping =
   | { kind: 'post'; channelId: string; postId: string }
   | { kind: 'profile_image' | 'channel_image'; id: string; field: 'avatarUrl' | 'coverUrl' };
 
-export async function listCsamCases(): Promise<CsamCaseSummary[]> {
-  return (await fetchAdmin<{ items: CsamCaseSummary[] }>('/api/csam')).items;
+/** A page of cases, newest first; `more` when another page follows. */
+export async function listCsamCases(page: { limit?: number; offset?: number } = {}): Promise<{ items: CsamCaseSummary[]; more: boolean }> {
+  const query = new URLSearchParams();
+  if (page.limit) query.set('limit', String(page.limit));
+  if (page.offset) query.set('offset', String(page.offset));
+  const res = await fetchAdmin<{ items: CsamCaseSummary[]; more?: boolean }>(`/api/csam${query.size ? `?${query}` : ''}`);
+  return { items: res.items, more: res.more === true };
 }
 
 export async function getCsamSettings(): Promise<CsamSettings> {

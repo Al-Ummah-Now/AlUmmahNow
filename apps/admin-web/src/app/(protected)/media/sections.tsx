@@ -29,6 +29,7 @@ import {
 
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
+import { CellValue } from '@/components/list/Cell';
 /** When the plan's list prices (the unit-cost fallback) were taken. */
 const PLAN_PRICES_AS_OF = '2026-11-01T00:00:00Z';
 
@@ -124,7 +125,7 @@ export function PlaybackSection({ summary, t, locale }: SectionProps) {
               <tr key={row.key} className="border-b border-border last:border-0" data-measure={row.key}>
                 <th scope="row" className="px-3 py-2 text-start font-normal text-fg">{row.label}</th>
                 {PROVIDERS.map((p) => (
-                  <td key={p} className="px-3 py-2 text-end tabular-nums text-fg" data-provider={p}>{row.value(totals[p], p)}</td>
+                  <td key={p} className="px-3 py-2 text-end tabular-nums text-fg" data-provider={p}><CellValue value={row.value(totals[p], p)} /></td>
                 ))}
               </tr>
             ))}
@@ -241,9 +242,7 @@ export function CostSection({ summary, t, locale, budgetUsd, prices, pricesAsOf 
               <tr {...stackTable.row} key={row.key} className="border-b border-border last:border-0" data-row={row.key}>
                 <th {...stackTable.rowheader} scope="row" className={`px-3 py-2 text-start text-fg ${row.strong ? 'font-semibold' : 'font-normal'}`}>{row.label}</th>
                 {projections.map((p) => (
-                  <td {...stackTable.cell(scaleName[p.scale.id])} key={p.scale.id} className={`px-3 py-2 text-end tabular-nums text-fg ${row.strong ? 'font-semibold' : ''}`} data-scale={p.scale.id}>
-                    {row.cell(p)}
-                  </td>
+                  <td {...stackTable.cell(scaleName[p.scale.id])} key={p.scale.id} className={`px-3 py-2 text-end tabular-nums text-fg ${row.strong ? 'font-semibold' : ''}`} data-scale={p.scale.id}>{row.cell(p)}</td>
                 ))}
               </tr>
             ))}

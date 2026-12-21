@@ -22,10 +22,10 @@ import { UserAvatar } from './UserAvatar';
 import { Select } from '@/components/select/Select';
 
 
-import { LocalTime } from '@/components/LocalTime';
-import { EmailText } from '@/components/EmailText';
 import { Sep } from '@/components/Sep';
 import { Tip } from '@/components/help/Tip';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
 /** Banned / active, profile deleted, and the invite's status when not signed in yet. */
 function StatusChips({ user, t }: { user: AdminUserRow; t: Translator }) {
   return (
@@ -154,12 +154,12 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
       {notice && <p role="status" className="text-success-fg text-sm" data-testid="users-bulk-notice">{notice}</p>}
 
       <div className={`${tableWrapClass} max-md:overflow-visible`}>
-        <table role="table" className="w-full max-md:block" data-testid="users-table">
+        <table role="table" className="aun-fit w-full max-md:block" data-testid="users-table">
           <caption className="sr-only">{t('users.tableCaption')}</caption>
           <thead role="rowgroup" className={bulk ? "border-b border-border max-md:block" : "border-b border-border max-md:sr-only"}>
             <tr role="row" className="max-md:block">
               {bulk && (
-                <th role="columnheader" scope="col" className={`${thClass} w-10 max-md:block max-md:w-auto`}>
+                <th role="columnheader" scope="col" className={`${thClass} w-10 ${col.check} max-md:block max-md:w-auto`}>
                   <label className="inline-flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -175,10 +175,10 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                 </th>
               )}
               <th role="columnheader" className={`${thClass} max-md:sr-only`} scope="col">{t('users.colUser')}</th>
-              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colEmail')}</th>
-              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colStatus')}</th>
-              <th role="columnheader" className={`${thClass} max-md:sr-only`} scope="col">{t('creators.colTier')}</th>
-              <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('users.colCreated')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly} md:w-[25%]`} scope="col">{t('users.colEmail')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly} ${col.status}`} scope="col">{t('users.colStatus')}</th>
+              <th role="columnheader" className={`${thClass} max-md:sr-only md:w-44`} scope="col">{t('creators.colTier')}</th>
+              <th role="columnheader" className={`${thClass} ${wideOnly} ${col.date}`} scope="col">{t('users.colCreated')}</th>
             </tr>
           </thead>
           <tbody role="rowgroup" className="max-md:block">
@@ -225,22 +225,30 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                         testId="user-avatar-fallback"
                       />
                       <div className="min-w-0">
-                        <Link href={`/users/${encodeURIComponent(u.id)}`} className={`${linkClass} font-medium [overflow-wrap:anywhere]`} dir="auto" data-testid="user-link">
-                          {name}
-                        </Link>
-                        {u.email && <EmailText email={u.email} className="block md:hidden text-xs text-fg-muted ![overflow-wrap:anywhere]" />}
+                        <CellValue value={name} className="aun-cell-two" testId="user-name-cell">
+                          <Link href={`/users/${encodeURIComponent(u.id)}`} className={`${linkClass} font-medium`} dir="auto" data-testid="user-link">
+                            {name}
+                          </Link>
+                        </CellValue>
+                        {u.email && (
+                          <div className="md:hidden text-xs text-fg-muted">
+                            <CellValue value={u.email} kind="email" className="aun-cell-wrap" />
+                          </div>
+                        )}
                         {/* Phones: the status column is hidden, so its chips sit under the name */}
                         <div className="md:hidden mt-1"><StatusChips user={u} t={t} /></div>
                       </div>
                     </div>
                   </td>
-                  <td role="cell" className={`${tdClass} ${wideOnly} w-1/4 max-w-0 text-sm text-fg`}>
-                    {u.email ? <EmailText email={u.email} className="block truncate" /> : t('content.none')}
+                  <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg`}>
+                    {u.email ? <CellValue value={u.email} kind="email" copyTestId="user-email-copy" /> : t('content.none')}
                   </td>
                   <td role="cell" className={`${tdClass} ${wideOnly}`}>
-                    <StatusChips user={u} t={t} />
+                    <CellRich value={[u.isBanned ? t('users.banned') : t('users.active'), u.profileDeleted ? t('users.profileDeleted') : null].filter(Boolean).join(t('common.sep'))}>
+                      <StatusChips user={u} t={t} />
+                    </CellRich>
                   </td>
-                  <td role="cell" className={`${tdClass} text-sm max-md:col-span-full min-w-0 md:min-w-52`} data-testid="user-tier-cell">
+                  <td role="cell" className={`${tdClass} text-sm max-md:col-span-full min-w-0 `} data-testid="user-tier-cell">
                     {creator && tiers ? (
                       <CreatorTierControl
                         userId={u.id}
@@ -252,7 +260,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                         setTier={setTier}
                         pendingRequest={pendingFor(pending, `user:${u.id}`)}
                         floatingPicker
-                        noticeClassName="max-w-36 sm:max-w-52"
+                        noticeClassName="max-w-36"
                       />
                     ) : (
                       <span className="text-fg-muted">{t('content.none')}</span>
@@ -271,7 +279,7 @@ export function UsersTable({ items, tiers, canManage, setTier, bulkSetTier, pend
                       </div>
                     )}
                   </td>
-                  <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>{u.createdAt ? <LocalTime value={u.createdAt} /> : t('content.none')}</td>
+                  <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>{u.createdAt ? <CellTime value={u.createdAt} /> : t('content.none')}</td>
                 </tr>
               );
             })}

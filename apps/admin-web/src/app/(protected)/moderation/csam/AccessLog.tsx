@@ -6,6 +6,7 @@ import { UserName } from '@/components/audit/UserName';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { CellTime, CellValue } from '@/components/list/Cell';
 /** A CSAM access log (append-only in admin-api): who did what, when, with the details logged. */
 export function AccessLog({ entries, t }: { entries: CsamAccessLogEntry[]; t: Translator; locale: Locale }) {
   if (!entries.length) return <p className="text-fg-muted">{t('csamPage.log.empty')}</p>;
@@ -48,9 +49,9 @@ export function AccessLog({ entries, t }: { entries: CsamAccessLogEntry[]; t: Tr
           <tbody>
             {entries.map((e) => (
               <tr key={e.id} className="border-t border-border align-top" data-testid="csam-log-row" data-action={e.action}>
-                <td className="p-2 whitespace-nowrap text-fg-muted"><LocalTime value={e.createdAt} withTime /></td>
-                <td className="p-2"><UserName id={e.actorId} /></td>
-                <td className="p-2">{action(e)}</td>
+                <td className="p-2 whitespace-nowrap text-fg-muted"><CellTime value={e.createdAt} /></td>
+                <td className="p-2"><UserName id={e.actorId} copy /></td>
+                <td className="p-2"><CellValue value={action(e)} /></td>
                 <td className="p-2 text-fg-muted break-words">{logDetailText(e.detail) ? <bdi dir="ltr">{logDetailText(e.detail)}</bdi> : '—'}</td>
               </tr>
             ))}

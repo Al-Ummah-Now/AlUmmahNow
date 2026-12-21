@@ -16,9 +16,10 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { formatUnit } from '@al-ummah/shared-types';
 
-import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { Tip } from '@/components/help/Tip';
+import { LocalTime } from '@/components/LocalTime';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-3 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-3 py-3 align-top text-sm';
 
@@ -154,9 +155,9 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                   <td {...stackTable.cell(t('staleUploads.colVideo'))} className={tdClass}>
                     {/* The title in its own direction, on the page's start side like the id under it */}
                     <div className="font-medium text-fg"><bdi>{title}</bdi></div>
-                    <Tip as="div" text={item.videoId} className="text-fg-subtle text-xs truncate" dir="ltr">{item.videoId}</Tip>
+                    <CellValue value={item.videoId} kind="id" className="text-fg-subtle text-xs" />
                   </td>
-                  <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}>{t(TYPE_LABEL[item.target])}</td>
+                  <td {...stackTable.cell(t('staleUploads.colType'))} className={tdClass}><CellValue value={t(TYPE_LABEL[item.target])} /></td>
                   <td {...stackTable.cell(t('staleUploads.colBunny'))} className={tdClass}>
                     <div>{bunnyLabel(t, item.bunny)}</div>
                     {typeof item.offset?.value === 'number' && <div className="text-fg-subtle text-xs tabular-nums">{formatUnit(locale, item.offset.value, 'byte', { maximumFractionDigits: 0 })}</div>}
@@ -164,7 +165,7 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                   <td {...stackTable.cell(t('staleUploads.colAge'))} className={`${tdClass} tabular-nums`}>
                     {createdAt(item) ? <Tip text={formatDate(createdAt(item)!, locale, true)}>{formatAge(t, createdAt(item), now)}</Tip> : formatAge(t, createdAt(item), now)}
                   </td>
-                  <td {...stackTable.cell(t('staleUploads.colActivity'))} className={tdClass}>{activity ? <LocalTime value={activity} withTime /> : t('staleUploads.unknown')}</td>
+                  <td {...stackTable.cell(t('staleUploads.colActivity'))} className={tdClass}>{activity ? <CellTime value={activity} /> : t('staleUploads.unknown')}</td>
                   <td {...stackTable.cell(t('staleUploads.colState'))} className={tdClass}>
                     <span className={`px-2 py-1 text-sm rounded font-medium whitespace-nowrap ${STATE_TONE[item.status]}`} data-testid="stale-state">
                       {t(STATE_LABEL[item.status])}
@@ -173,9 +174,9 @@ export function StaleUploadsTable({ items, locale, now }: { items: StaleUploadIt
                     {item.status === 'checking' && item.nextCheckAt && (
                       <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.nextCheck'), { date: <LocalTime value={item.nextCheckAt} withTime /> })}</div>
                     )}
-                    {item.status === 'kept' && item.keptBy && <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.keptBy'), { actor: <UserName id={item.keptBy} showEmail={false} /> })}</div>}
+                    {item.status === 'kept' && item.keptBy && <div className="text-fg-subtle text-xs mt-1">{fillNodes(t('staleUploads.keptBy'), { actor: <UserName id={item.keptBy} showEmail={false} copy /> })}</div>}
                     {item.lastError && (
-                      <div className="text-danger-fg text-xs mt-1 max-w-xs">{t('staleUploads.attempts', { count: item.attempts ?? 0, error: item.lastError })}</div>
+                      <CellRich value={item.lastError} kind="error" className="aun-cell-wrap text-danger-fg text-xs mt-1 max-w-xs">{t('staleUploads.attempts', { count: item.attempts ?? 0, error: item.lastError })}</CellRich>
                     )}
                   </td>
                 </tr>

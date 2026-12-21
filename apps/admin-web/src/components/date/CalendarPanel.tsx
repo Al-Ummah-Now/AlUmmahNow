@@ -154,7 +154,7 @@ export function CalendarPanel({ id, locale, t, value, time, min, max, required, 
           </button>
         </div>
 
-        <table ref={grid} role="grid" aria-labelledby={headingId} className="mt-2 w-full table-fixed border-collapse text-center">
+        <table ref={grid} role="grid" aria-labelledby={headingId} className="aun-free mt-2 w-full table-fixed border-collapse text-center">
           <thead>
             <tr>
               {weekdayOrder(firstDay).map((d) => (

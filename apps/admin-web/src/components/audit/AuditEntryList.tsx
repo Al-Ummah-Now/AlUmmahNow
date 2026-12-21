@@ -6,13 +6,14 @@
 import { auditViaLabel, type AdminNames, type AuditViaOrigin } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { type MessageKey, type Translator } from '@/i18n/translate';
-import { MonoId } from '@/components/content/parts';
+import { CellValue } from '@/components/list/Cell';
 import { actionLabel, detailKeyLabel, detailValue, detailViews, itemView, paymentsLine, personView, settingLabel, splitTemplate, type AuditTierNames } from './audit-model';
 import { ItemName, PersonName } from './Named';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { Tip } from '@/components/help/Tip';
+import type { CellKind } from '@/lib/list/cells';
 export interface AuditEntryLike {
   id: string;
   action: string;
@@ -43,6 +44,15 @@ export function AuditVia({ via, locale }: { via: AuditViaOrigin | null | undefin
   );
 }
 
+/** Which stored details someone would paste, by the detail's name ("jobId", "sourceUrl", "lastError"). */
+function detailCopyKind(key: string): CellKind {
+  if (/(error|failureReason)$/i.test(key)) return 'error';
+  if (/url$/i.test(key)) return 'url';
+  if (/email$/i.test(key)) return 'email';
+  if (/version$/i.test(key)) return 'version';
+  return /(^id|Id|_id|[kK]ey|[hH]ash|[sS]ha)$/.test(key) ? 'key' : 'text';
+}
+
 function Details({ entry, names, t, locale, tiers }: { entry: AuditEntryLike; names: AdminNames | null; t: Translator; locale?: Locale; tiers?: AuditTierNames }) {
   const context = { locale, tiers, action: entry.action };
   const views = detailViews(entry.details, names, t, context);
@@ -59,12 +69,12 @@ function Details({ entry, names, t, locale, tiers }: { entry: AuditEntryLike; na
               <dd className="text-fg-muted min-w-0 break-words">
                 {d.type === 'ref' ? (
                   d.item.kind === 'user' ? (
-                    <PersonName person={personView(d.item.id, names, t)} showEmail={false} testId="audit-detail-ref" />
+                    <PersonName person={personView(d.item.id, names, t)} showEmail={false} copy testId="audit-detail-ref" />
                   ) : (
-                    <ItemName item={d.item} testId="audit-detail-ref" />
+                    <ItemName item={d.item} copy testId="audit-detail-ref" />
                   )
                 ) : (
-                  <span dir="auto">{d.value}</span>
+                  detailCopyKind(d.key) === 'text' ? <span dir="auto">{d.value}</span> : <CellValue value={d.value} kind={detailCopyKind(d.key)} short={d.value} className="aun-cell-wrap aun-cell-inline" />
                 )}
               </dd>
             </div>
@@ -90,7 +100,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
         <p className="text-fg" data-testid="audit-payments-line">
           <span className="font-medium" data-testid="audit-action-label">
             {splitTemplate(pay.template, ['user']).map((part, i) =>
-              typeof part === 'string' ? <span key={i}>{part}</span> : <PersonName key={i} person={personView(pay.user ?? '', names, t)} showEmail={false} testId="audit-target" />,
+              typeof part === 'string' ? <span key={i}>{part}</span> : <PersonName key={i} person={personView(pay.user ?? '', names, t)} showEmail={false} copy testId="audit-target" />,
             )}
           </span>
           {pay.undone && <Tip help="audit.undone" className="ms-2 rounded bg-surface-2 px-1.5 py-0.5 text-xs text-fg-muted" data-testid="audit-undone">{t('auditLog.payments.undone')}</Tip>}
@@ -105,7 +115,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
         {showTarget && entry.target && (
           <>
             <span className="text-fg-muted"><Sep />{kindLabel(entry.target.kind, t)} </span>
-            <ItemName item={itemView(entry.target.kind, entry.target.id, names, t, { locale, tiers, action: entry.action })} testId="audit-target" />
+            <ItemName item={itemView(entry.target.kind, entry.target.id, names, t, { locale, tiers, action: entry.action })} copy testId="audit-target" />
           </>
         )}
       </p>
@@ -118,7 +128,7 @@ export function AuditWhat({ entry, names, t, showTarget, locale, tiers }: { entr
           {JSON.stringify({ action: entry.action, details: entry.details, previous: entry.previous ?? null }, null, 2)}
         </pre>
         <p className="mt-1">
-          <MonoId value={entry.id} max={60} />
+          <CellValue value={entry.id} kind="key" className="aun-cell-wrap text-fg-subtle" />
         </p>
       </details>
     </div>
@@ -141,7 +151,7 @@ export function AuditEntryList({ entries, names, t, locale, showTarget = false, 
             <AuditWhat entry={e} names={names} t={t} showTarget={showTarget} locale={locale} tiers={tiers} />
             <p className="text-fg-subtle text-xs mt-0.5 flex flex-wrap gap-x-1 items-baseline">
               <span>{t('auditLog.by')}</span>
-              <PersonName person={personView(e.actorId, names, t, e.actorEmail ?? null)} testId="audit-actor" />
+              <PersonName person={personView(e.actorId, names, t, e.actorEmail ?? null)} copy testId="audit-actor" />
               {viaLabel && (
                 <>
                   <Sep gap="0.25rem" />

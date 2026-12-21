@@ -7,24 +7,30 @@ import { formatCount, formatNumber } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
 import { DeleteRowButton } from '@/components/content/actions';
-import { Chip, CursorPager, EmptyState, MetaLine, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
-import { PAGE_SIZE, hrefWith, pickParams, type SearchParams } from '@/components/content/query';
+import { Chip, EmptyState, MetaLine, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { pickParams, type SearchParams } from '@/components/content/query';
+import { TablePager } from '@/components/list/TablePager';
+import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { adminUserName } from '@/lib/user-name';
 import { getNames } from '@/lib/api/audit';
 
-import { LocalTime } from '@/components/LocalTime';
 export const dynamic = 'force-dynamic';
 
 export default async function PlaylistsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = pickParams(await searchParams, { q: 'text', channelId: 'text', ownerId: 'text', cursor: 'text' });
+  const sp = await searchParams;
+  const pageSize = await tablePageSize('playlists', sp);
+  const params = pickParams(sp, { q: 'text', channelId: 'text', ownerId: 'text', cursor: 'text' });
   const { t, locale } = await getI18n();
   const { cursor, ...filters } = params;
 
   let data: CursorPage<AdminPlaylistRow> | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [data, permissions] = await Promise.all([listPlaylists({ ...params, pageSize: PAGE_SIZE }), getContentPermissions()]);
+    [data, permissions] = await Promise.all([listPlaylists({ ...params, pageSize }), getContentPermissions()]);
   } catch (e) {
     logger.error('[playlists] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -60,11 +66,11 @@ export default async function PlaylistsPage({ searchParams }: { searchParams: Pr
             <thead role="rowgroup" className={`${cardTable.head} border-b border-border`}>
               <tr role="row">
                 <th role="columnheader" className={thClass} scope="col">{t('playlists.colPlaylist')}</th>
-                <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('playlists.colChannel')}</th>
-                <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('playlists.colOwner')}</th>
-                <th role="columnheader" className={`${thClass} ${wideOnly} text-end`} scope="col">{t('playlists.colVideos')}</th>
-                <th role="columnheader" className={`${thClass} ${wideOnly}`} scope="col">{t('playlists.colCreated')}</th>
-                {canDelete && <th role="columnheader" className={thClass} scope="col"><span className="sr-only">{t('content.actions')}</span></th>}
+                <th role="columnheader" className={`${thClass} ${wideOnly} md:w-[20%]`} scope="col">{t('playlists.colChannel')}</th>
+                <th role="columnheader" className={`${thClass} ${wideOnly} md:w-[16%]`} scope="col">{t('playlists.colOwner')}</th>
+                <th role="columnheader" className={`${thClass} ${wideOnly} ${col.num} text-end`} scope="col">{t('playlists.colVideos')}</th>
+                <th role="columnheader" className={`${thClass} ${wideOnly} ${col.date}`} scope="col">{t('playlists.colCreated')}</th>
+                {canDelete && <th role="columnheader" className={`${thClass} md:w-28`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>}
               </tr>
             </thead>
             <tbody role="rowgroup" className={cardTable.body}>
@@ -76,7 +82,7 @@ export default async function PlaylistsPage({ searchParams }: { searchParams: Pr
                 return (
                   <tr role="row" key={p.id} className={cardTable.row} data-testid="playlist-row" data-playlist-id={p.id}>
                     <td role="cell" className={cardTable.cell}>
-                      <span className="block font-medium text-fg break-words">{title ? <bdi>{title}</bdi> : <span className="italic text-fg-muted">{t('content.untitled')}</span>}</span>
+                      <span className="block font-medium text-fg">{title ? <CellValue value={title}><bdi>{title}</bdi></CellValue> : <span className="italic text-fg-muted">{t('content.untitled')}</span>}</span>
                       <div className="mt-1 flex flex-wrap gap-1">
                         <Chip help="playlists.visibility" tone="neutral">{p.isPublic ? t('videos.public') : p.isUnlisted ? t('playlists.unlisted') : t('videos.private')}</Chip>
                         {/* Phones hide the Channel column: a personal playlist says so here */}
@@ -94,14 +100,14 @@ export default async function PlaylistsPage({ searchParams }: { searchParams: Pr
                         ]}
                       />
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm md:min-w-[11rem]`}>
-                      {channelName && p.channelId ? <Link href={`/channels/${encodeURIComponent(p.channelId)}`} className={`${linkClass} [overflow-wrap:anywhere]`} dir="auto" data-testid="playlist-channel-link">{channelName}</Link> : <Chip help="playlists.personal" tone="neutral">{t('playlists.personal')}</Chip>}
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}>
+                      {channelName && p.channelId ? <CellValue value={channelName}><Link href={`/channels/${encodeURIComponent(p.channelId)}`} className={linkClass} dir="auto" data-testid="playlist-channel-link">{channelName}</Link></CellValue> : <Chip help="playlists.personal" tone="neutral">{t('playlists.personal')}</Chip>}
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm md:min-w-[11rem]`}>
-                      {ownerName && p.ownerId ? <Link href={`/users/${encodeURIComponent(p.ownerId)}`} className={`${linkClass} [overflow-wrap:anywhere]`} dir="auto" data-testid="playlist-owner-link">{ownerName}</Link> : <span className="text-fg-subtle">{t('content.none')}</span>}
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm`}>
+                      {ownerName && p.ownerId ? <CellValue value={ownerName}><Link href={`/users/${encodeURIComponent(p.ownerId)}`} className={linkClass} dir="auto" data-testid="playlist-owner-link">{ownerName}</Link></CellValue> : <span className="text-fg-subtle">{t('content.none')}</span>}
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}>{formatNumber(p.videoCount, locale)}</td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>{p.createdAt ? <LocalTime value={p.createdAt} /> : t('content.none')}</td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}><CellValue value={formatNumber(p.videoCount, locale)} className="justify-end" /></td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>{p.createdAt ? <CellTime value={p.createdAt} /> : t('content.none')}</td>
                     {canDelete && (
                       <td role="cell" className={cardTable.actions}>
                         <DeleteRowButton title={t('playlists.deleteTitle')} body={t('playlists.deleteBody')} testId="playlist-delete" onDelete={deletePlaylist.bind(null, p.id)} />
@@ -115,13 +121,7 @@ export default async function PlaylistsPage({ searchParams }: { searchParams: Pr
         </div>
       )}
       {data && (
-        <CursorPager
-          hasCursor={!!cursor}
-          nextHref={data.nextCursor ? hrefWith('/playlists', filters, { cursor: data.nextCursor }) : null}
-          firstHref={hrefWith('/playlists', filters)}
-          labels={{ first: t('playlists.firstPage'), next: t('playlists.morePages') }}
-          t={t}
-        />
+        <TablePager table="playlists" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: data.nextCursor }} pageSize={pageSize} shown={data.items.length} />
       )}
     </div>
   );

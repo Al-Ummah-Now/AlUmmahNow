@@ -220,7 +220,7 @@ describe('each tab loads only its own data', () => {
     '/operations/page.tsx': { uses: ['getOpsOverview', 'getCostDatabases'], never: ['getOpsSeries', 'listOpsResources'] },
     '/operations/[kind]/page.tsx': { uses: ['getOpsSeries', 'listOpsResources', 'getCostDatabases'], never: ['getOpsOverview'] },
     '/operations/abuse/page.tsx': { uses: ['getAbuseSummary'], never: ['getOpsOverview', 'getOpsSeries', 'listJobs', 'getIndexStatus'] },
-    '/operations/jobs/page.tsx': { uses: ['listJobs'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'getIndexStatus'] },
+    '/operations/jobs/page.tsx': { uses: ['listJobsPage'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'getIndexStatus'] },
     '/operations/indices/page.tsx': { uses: ['getIndexStatus'], never: ['getOpsOverview', 'getOpsSeries', 'getAbuseSummary', 'listJobs'] },
     '/newsletter/page.tsx': { uses: ['listNewsletterIssues'], never: ['listNewsletterSubscribers'] },
     '/newsletter/subscribers/page.tsx': { uses: ['listNewsletterSubscribers'], never: ['listNewsletterIssues', 'getNewsletterIssue'] },
@@ -297,7 +297,7 @@ describe('data tables on a phone (2026-11-30: no box of cut-off columns)', () =>
     assert.match(jobs, /stackTable\.className/);
     for (const col of ['colStatus', 'colVideo', 'colTime', 'colRungs', 'colContainer', 'colError']) assert.match(jobs, new RegExp(`stackTable\\.cell\\(t\\('mediaDelivery\\.${col}'\\)\\)`), col);
     assert.doesNotMatch(jobs, /break-all`\}>\{job\.video_id\}/, 'the id is never broken every few characters');
-    assert.match(jobs, /truncate align-bottom font-mono text-xs`\} title=\{job\.video_id\}/);
+    assert.match(jobs, /<CellValue value=\{job\.video_id\} kind="id"/);
     const projection = read('/media/sections.tsx');
     assert.match(projection, /data-testid="delivery-projection"/);
     assert.match(projection, /stackTable\.cell\(scaleName\[p\.scale\.id\]\)/);

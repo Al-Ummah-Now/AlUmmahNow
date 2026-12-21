@@ -6,19 +6,24 @@ import { getI18n } from '@/i18n/server';
 import { formatCount, formatNumber } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
-import { Chip, EmptyState, MetaLine, Notice, PageHeader, Pager, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
-import { PAGE_SIZE, hrefWith, pickParams, type SearchParams } from '@/components/content/query';
+import { Chip, EmptyState, MetaLine, Notice, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { pickParams, type SearchParams } from '@/components/content/query';
+import { TablePager } from '@/components/list/TablePager';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
+import { col } from '@/components/list/columns';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { getNames } from '@/lib/api/audit';
 import { adminUserName } from '@/lib/user-name';
 
-import { LocalTime } from '@/components/LocalTime';
 export const dynamic = 'force-dynamic';
 
 const YES_NO = ['yes', 'no'] as const;
 
 export default async function ChannelsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = pickParams(await searchParams, {
+  const sp = await searchParams;
+  const pageSize = await tablePageSize('channels', sp);
+  const params = pickParams(sp, {
     q: 'text',
     ownerId: 'text',
     verified: YES_NO,
@@ -34,7 +39,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
 
   let data: AdminPage<AdminChannelRow> | null = null;
   try {
-    data = await listChannels({ ...params, page, pageSize: PAGE_SIZE });
+    data = await listChannels({ ...params, page, pageSize });
   } catch (e) {
     logger.error('[channels] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
@@ -89,11 +94,11 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
               <thead role="rowgroup" className={`${cardTable.head} bg-surface-2`}>
                 <tr role="row">
                   <th role="columnheader" scope="col" className={thClass}>{t('channels.colChannel')}</th>
-                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly}`}>{t('channels.colOwner')}</th>
-                  <th role="columnheader" scope="col" className={thClass}>{t('channels.colStatus')}</th>
-                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} text-end`}>{t('channels.colSubscribers')}</th>
-                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} text-end`}>{t('channels.colViews')}</th>
-                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly}`}>{t('channels.colCreated')}</th>
+                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} ${col.medium}`}>{t('channels.colOwner')}</th>
+                  <th role="columnheader" scope="col" className={`${thClass} md:w-44`}>{t('channels.colStatus')}</th>
+                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} ${col.num} text-end`}>{t('channels.colSubscribers')}</th>
+                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} ${col.num} text-end`}>{t('channels.colViews')}</th>
+                  <th role="columnheader" scope="col" className={`${thClass} ${wideOnly} ${col.date}`}>{t('channels.colCreated')}</th>
                 </tr>
               </thead>
               <tbody role="rowgroup" className={`${cardTable.body} md:divide-y md:divide-border`}>
@@ -111,12 +116,14 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                           </span>
                         )}
                         <div className="min-w-0">
-                          <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`${linkClass} font-medium break-words`} dir="auto">
-                            {ch.name || t('content.unnamedChannel')}
-                          </Link>
+                          <CellValue value={ch.name || t('content.unnamedChannel')}>
+                            <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`${linkClass} font-medium`} dir="auto">
+                              {ch.name || t('content.unnamedChannel')}
+                            </Link>
+                          </CellValue>
                           {ch.handle && (
                             <span className="block text-sm text-fg-muted">
-                              <bdi dir="ltr">@{ch.handle}</bdi>
+                              <CellValue value={`@${ch.handle}`} kind="id" short={`@${ch.handle}`} />
                             </span>
                           )}
                           {/* Phone: the owner, subscribers and views (their columns are hidden) */}
@@ -134,14 +141,17 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                     </td>
                     <td role="cell" className={`${tdClass} ${wideOnly}`}>
                       {ch.ownerId ? (
-                        <Link href={`/users/${encodeURIComponent(ch.ownerId)}`} className={`${linkClass} text-sm break-words`} dir="auto" data-testid="channel-owner-link">
-                          {ownerName(ch)}
-                        </Link>
+                        <CellValue value={ownerName(ch)}>
+                          <Link href={`/users/${encodeURIComponent(ch.ownerId)}`} className={`${linkClass} text-sm`} dir="auto" data-testid="channel-owner-link">
+                            {ownerName(ch)}
+                          </Link>
+                        </CellValue>
                       ) : (
                         <span className="text-fg-subtle">{t('content.none')}</span>
                       )}
                     </td>
                     <td role="cell" className={cardTable.cell}>
+                      <CellRich value={[ch.isSuspended && t('channels.suspended'), ch.isVerified && t('channels.verified'), ch.isPrivate && t('channels.private'), ch.isDeleted && t('channels.deleted'), ch.openReports ? t('content.openReports', { count: ch.openReports }) : null].filter(Boolean).join(t('common.sep')) || t('channels.active')}>
                       <div className="flex flex-wrap gap-1">
                         {ch.isSuspended && <Chip help="channels.suspended" tone="bad" testId="chip-suspended">{t('channels.suspended')}</Chip>}
                         {ch.isVerified && <Chip help="channels.verified" tone="good" testId="chip-verified">{t('channels.verified')}</Chip>}
@@ -156,18 +166,19 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                           <span className="text-fg-subtle text-sm">{t('channels.active')}</span>
                         )}
                       </div>
+                      </CellRich>
                     </td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}>{formatNumber(ch.subscribers, locale)}</td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}>{formatNumber(ch.views, locale)}</td>
-                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>
-                      {ch.createdAt ? <LocalTime value={ch.createdAt} /> : t('content.none')}
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}><CellValue value={formatNumber(ch.subscribers, locale)} className="justify-end" /></td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-end tabular-nums`}><CellValue value={formatNumber(ch.views, locale)} className="justify-end" /></td>
+                    <td role="cell" className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>
+                      {ch.createdAt ? <CellTime value={ch.createdAt} /> : t('content.none')}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pager page={page} pageSize={PAGE_SIZE} total={data.total} t={t} href={(p) => hrefWith('/channels', params, { page: p > 1 ? String(p) : undefined })} />
+          <TablePager table="channels" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.items.length} />
         </>
       )}
     </div>

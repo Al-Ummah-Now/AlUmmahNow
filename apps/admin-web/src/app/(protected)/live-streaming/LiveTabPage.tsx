@@ -2,7 +2,8 @@ import { getAdminSession } from '@/lib/auth';
 import { canManageLive } from '@/lib/roles';
 import { requireTab } from '@/lib/area-access';
 import { LiveStreamingView, type LiveTab } from '@/components/live/LiveStreamingView';
-import { getLiveAudit, getLiveComparison, getLiveSessions, getLiveSettings } from '@/lib/api/live';
+import { getLiveAudit, getLiveComparison, getLiveSessions, getLiveSessionsPage, getLiveSettings } from '@/lib/api/live';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { defaultRange, isDay } from '@/lib/live-streaming';
 import { logger } from '@/lib/logger';
 
@@ -27,18 +28,26 @@ export async function LiveTabPage({ tab, params = {} }: { tab: LiveTab; params?:
   const tests = params.tests === '1';
   const sessions = tab === 'sessions';
   const needsSettings = tab !== 'comparison' && tab !== 'history';
-  const [view, active, recent, comparison, audit] = await Promise.all([
+  const recentSize = sessions ? await tablePageSize('live.recent', {}) : undefined;
+  const [view, active, recentPage, comparison, audit] = await Promise.all([
     needsSettings ? read('settings', getLiveSettings) : null,
-    sessions ? read('active sessions', () => getLiveSessions('active')) : [],
-    sessions ? read('recent sessions', () => getLiveSessions('recent')) : [],
+    sessions ? read('active sessions', () => getLiveSessions('active', 100)) : [],
+    sessions && recentSize ? read('recent sessions', () => getLiveSessionsPage('recent', recentSize)) : null,
     tab === 'comparison' ? read('comparison', () => getLiveComparison(from, to, tests)) : null,
     tab === 'history' ? read('audit', getLiveAudit) : [],
   ]);
   return (
     <LiveStreamingView
       tab={tab}
-      initial={{ view, active: active ?? [], recent: recent ?? [], comparison, audit: audit ?? [] }}
-      loadFailed={!active || !recent || !audit || (tab === 'comparison' && !comparison)}
+      initial={{
+        view,
+        active: active ?? [],
+        recent: recentPage?.items ?? [],
+        ...(recentSize ? { recentPage: { pageSize: recentSize, more: recentPage?.more ?? false } } : {}),
+        comparison,
+        audit: audit ?? [],
+      }}
+      loadFailed={!active || (sessions && !recentPage) || !audit || (tab === 'comparison' && !comparison)}
       range={{ from, to, tests }}
       canManage={canManageLive(session?.user.role)}
     />

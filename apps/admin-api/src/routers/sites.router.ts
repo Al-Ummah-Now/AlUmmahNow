@@ -31,6 +31,7 @@ import { readSiteTheme } from '../lib/siteSettings';
 import { logger } from '../lib/logger';
 import type { VideosClientEnv } from '../lib/content/videosClient';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -123,7 +124,7 @@ function parseLimits(input: unknown, tier: SiteTier): SiteLimits {
 const body = async (c: C) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
 app.get('/', async (c) => {
-  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 100);
+  const limit = pageLimit(c.req.query('limit'), 50);
   const { results = [] } = await (c.env.REPORTS_DB as unknown as Db)
     .prepare("SELECT subject_id, value_json, reason, created_by, created_at FROM entitlement_overrides WHERE key = 'site.enabled' AND subject_type = 'channel' ORDER BY created_at DESC LIMIT ?")
     .bind(limit)

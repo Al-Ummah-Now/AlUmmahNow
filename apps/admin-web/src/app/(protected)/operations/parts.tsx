@@ -10,6 +10,7 @@ import { TAB_CHARTS, worstBacklog, type OpsFormats } from './model';
 import { HelpCard } from '@/components/help/HelpCard';
 import { ChartTips } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
+import { CellValue } from '@/components/list/Cell';
 
 export const ENV_ORDER: OpsEnv[] = ['production', 'stage', 'qa'];
 export function pillClass(active: boolean) {
@@ -97,9 +98,9 @@ export function ResourcesTable({ kind, resources, t, f }: { kind: OpsKind; resou
                     hyphens; a name that still does not fit ends in an ellipsis, full on hover or tap (AUDIT-2 round 15).
                     The cell follows the page (an Arabic name column starts on the right). */}
                 <th scope="row" className="w-full max-w-0 p-2 text-start font-normal text-fg">
-                  <TruncatedName name={r.name} testId="ops-resource-name" />
+                  <CellValue value={r.name} kind="key" className="aun-cell-line" testId="ops-resource-name" />
                 </th>
-                <td className="whitespace-nowrap p-2 text-end tabular-nums">{fmt(r.metrics[spec.metric])}</td>
+                <td className="whitespace-nowrap p-2 text-end tabular-nums"><CellValue value={fmt(r.metrics[spec.metric])} /></td>
                 <td className="whitespace-nowrap p-2 text-end">{spark(r)}</td>
               </tr>
             );

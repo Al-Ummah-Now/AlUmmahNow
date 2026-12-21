@@ -26,13 +26,11 @@ export interface DataColumn<T> {
   align?: 'start' | 'end';
   className?: string;
   /**
-   * The column's minimum width from md up (Tailwind classes). An auto-layout table squeezes a
-   * column to its min-content, so a title cell with a long unbreakable word (or an id) collapsed
-   * to one letter per line. The primary column defaults to md:min-w-[16rem].
+   * The column's width from md up (a whole Tailwind class such as `md:w-32`, see columns.ts). The
+   * table's columns are fixed, so a min-width does nothing and every column without a width takes an
+   * equal share: give one to each column except the main text ones, which then share what is left.
    */
-  minWidth?: string;
-  /** Short values (counts, dates, badges): never wrap from md up, so they take only their width. */
-  nowrap?: boolean;
+  width?: string;
   /**
    * Shown only when the table itself is at least this wide (a container query: the space beside
    * the sidebar, not the viewport). Lower-priority columns step out before the table overflows;
@@ -60,14 +58,6 @@ export function columnDisplayClass(c: { wide?: boolean; from?: ColumnFrom; foote
   if (c.footer && cell) return 'flex justify-end md:table-cell';
   if (c.wide) return 'hidden md:table-cell';
   return cell ? 'block md:table-cell' : '';
-}
-
-/** The primary (title) column's minimum width when it sets none. */
-export const PRIMARY_MIN_WIDTH = 'md:min-w-[16rem]';
-
-/** The width classes of a column's cells (exported for the unit tests). */
-export function columnWidthClass(c: { primary?: boolean; minWidth?: string; nowrap?: boolean }): string {
-  return [c.minWidth ?? (c.primary ? PRIMARY_MIN_WIDTH : ''), c.nowrap ? 'md:whitespace-nowrap' : ''].filter(Boolean).join(' ');
 }
 
 export interface DataTableProps<T extends { id: string }> {
@@ -107,7 +97,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, caption, te
 
   return (
     <div className={`relative @container bg-transparent md:bg-surface md:border md:border-border md:rounded-lg transition-opacity ${stale ? 'opacity-60' : ''}`} aria-busy={stale || undefined}>
-      <table ref={tableRef} role="table" className="block md:table w-full" data-testid={testId}>
+      <table ref={tableRef} role="table" className="aun-fit block md:table w-full" data-testid={testId}>
         <caption className="sr-only">
           {caption}
           {selection && `. ${t('list.keyboardHint')}`}
@@ -115,7 +105,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, caption, te
         <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
           <tr role="row" className="md:border-b md:border-border">
             {selection && (
-              <th role="columnheader" scope="col" className={`${th} w-10 sticky top-[var(--app-header-height,0px)] z-10 bg-surface rounded-ss-lg`}>
+              <th role="columnheader" scope="col" className={`${th} w-12 sticky top-[var(--app-header-height,0px)] z-10 bg-surface rounded-ss-lg`}>
                 <input
                   type="checkbox"
                   className="h-6 w-6 md:h-4 md:w-4"
@@ -130,7 +120,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, caption, te
               </th>
             )}
             {columns.map((c) => (
-              <th key={c.id} role="columnheader" scope="col" className={`${th} ${columnWidthClass(c)} ${columnDisplayClass(c, false)} ${c.align === 'end' ? 'text-end' : ''} sticky top-[var(--app-header-height,0px)] z-10 bg-surface`}>
+              <th key={c.id} role="columnheader" scope="col" className={`${th} ${c.width ?? ''} ${columnDisplayClass(c, false)} ${c.align === 'end' ? 'text-end' : ''} sticky top-[var(--app-header-height,0px)] z-10 bg-surface`}>
                 {c.header}
               </th>
             ))}
@@ -166,7 +156,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, caption, te
                   <td
                     key={c.id}
                     role="cell"
-                    className={`${td} p-0 ${columnWidthClass(c)} ${c.primary ? 'basis-[calc(100%-2.5rem)] md:basis-auto min-w-0' : 'basis-full md:basis-auto'} ${columnDisplayClass(c, true)} ${c.align === 'end' ? 'md:text-end tabular-nums' : ''} ${c.className ?? ''}`}
+                    className={`${td} p-0 ${c.primary ? 'basis-[calc(100%-2.5rem)] md:basis-auto min-w-0' : 'basis-full md:basis-auto'} ${columnDisplayClass(c, true)} ${c.align === 'end' ? 'md:text-end tabular-nums' : ''} ${c.className ?? ''}`}
                   >
                     {/* A box of its own (inline-block): Arabic letters join across inline elements, so «مسندة إلى» would join
                         the value's first letter («لا») and lose its last one */}

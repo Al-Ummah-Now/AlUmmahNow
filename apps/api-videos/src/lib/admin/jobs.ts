@@ -229,7 +229,25 @@ async function log(env: JobEnv, jobId: string, entry: Omit<AdminJobLogEntry, 'at
 
 const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 
-export async function listJobs(env: JobEnv, query: { status?: string; kind?: string; targetKind?: string; targetId?: string; limit?: number; shown?: 'all' | 'admins' }): Promise<AdminJob[]> {
+type JobListQuery = { status?: string; kind?: string; targetKind?: string; targetId?: string; limit?: number; shown?: 'all' | 'admins'; cursor?: string };
+
+/** A page's cursor: the last row's created_at and id (newest first), so the next page starts after it. */
+export const jobCursor = (job: { createdAt: string; id: string }): string => `${job.createdAt}~${job.id}`;
+function parseJobCursor(raw: string | undefined): { createdAt: string; id: string } | null {
+	if (!raw) return null;
+	const at = raw.lastIndexOf('~');
+	if (at <= 0) return null;
+	const createdAt = raw.slice(0, at);
+	const id = raw.slice(at + 1);
+	return !Number.isNaN(Date.parse(createdAt)) && /^[\w-]{1,80}$/.test(id) ? { createdAt, id } : null;
+}
+
+export async function listJobs(env: JobEnv, query: JobListQuery): Promise<AdminJob[]> {
+	return (await listJobsPage(env, query)).items;
+}
+
+/** One page of the admin jobs, newest first, with the cursor of the next (null on the last). */
+export async function listJobsPage(env: JobEnv, query: JobListQuery): Promise<{ items: AdminJob[]; nextCursor: string | null }> {
 	const where: string[] = [];
 	const args: unknown[] = [];
 	// An admin's list: not the jobs only super admins see
@@ -246,12 +264,20 @@ export async function listJobs(env: JobEnv, query: { status?: string; kind?: str
 		where.push('target_kind = ? AND target_id = ?');
 		args.push(query.targetKind, query.targetId);
 	}
+	const after = parseJobCursor(query.cursor);
+	if (after) {
+		where.push('(created_at < ? OR (created_at = ? AND id < ?))');
+		args.push(after.createdAt, after.createdAt, after.id);
+	}
+	// The route refuses more than 100 (zod); one more row says whether a next page exists
 	const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
 	const { results } = await db(env)
 		.prepare(`SELECT ${COLUMNS} FROM admin_jobs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
-		.bind(...args, limit)
+		.bind(...args, limit + 1)
 		.all<JobRow>();
-	return (results ?? []).map(toJob);
+	const rows = (results ?? []).map(toJob);
+	const items = rows.slice(0, limit);
+	return { items, nextCursor: rows.length > limit && items.length ? jobCursor(items[items.length - 1]) : null };
 }
 
 type JobTarget = Pick<AdminJob, 'kind' | 'targetKind' | 'targetId'>;

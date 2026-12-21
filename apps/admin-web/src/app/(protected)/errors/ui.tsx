@@ -8,6 +8,7 @@ import { translateDynamic, type Translator } from '@/i18n/translate';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
 import { HourBars } from './HourBars';
+import { CellValue } from '@/components/list/Cell';
 /** Localize Qaf's fixed reports while preserving the stored diagnostics. */
 export function localizedQafError(t: Translator, text: string): string {
   switch (text) {
@@ -95,7 +96,7 @@ export function Sparkline({ values, label, width = 112, height = 28, rtl = false
   const points = values.map((v, i) => `${(rtl ? width - i * step : i * step).toFixed(1)},${(height - 2 - (v / max) * (height - 4)).toFixed(1)}`).join(' ');
   return (
     <Tip help="errors.sparkline" icon aria-label={label} text={label} className="inline-block align-middle">
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="text-chart-1 overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="max-w-full text-chart-1 overflow-visible" style={{ direction: 'ltr' }} data-testid="error-sparkline">
         <line x1="0" y1={height - 1} x2={width} y2={height - 1} className="stroke-border" strokeWidth="1" />
         {values.length > 0 && <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />}
       </svg>
@@ -202,7 +203,7 @@ export function HourlyChart({
             {hours.map((h) => (
               <tr key={h.hour} className="border-t border-border">
                 <td className="p-1">{hourLabel(h.hour)}</td>
-                <td className="p-1 text-end tabular-nums">{number.format(h.occurrences)}</td>
+                <td className="p-1 text-end tabular-nums"><CellValue value={number.format(h.occurrences)} /></td>
               </tr>
             ))}
           </tbody>

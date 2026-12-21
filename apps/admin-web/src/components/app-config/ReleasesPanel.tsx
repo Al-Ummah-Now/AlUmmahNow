@@ -26,6 +26,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { ReleaseSource } from './ReleaseSource';
 import { fillNodes } from '@/components/audit/fill';
 import { logger } from '@/lib/logger-client';
+import { CellTime, CellValue } from '@/components/list/Cell';
 import { pageBrand } from '@/lib/brand';
 
 /** Production App Store bundles the server looks up (api-videos lib/app-updates/releases.ts appStoreBundles): the brand's. */
@@ -315,11 +316,11 @@ export function ReleasesPanel({ initial, versions, canEdit, onEdit }: Props) {
                         <td role="cell" className={`${cell} text-fg-muted`} data-testid="app-releases-channel">{label('colChannel')}{channelLabel}</td>
                         <td role="cell" className={cell}>
                           {label('colLatest')}
-                          <bdi dir="ltr" className="text-fg">{e.version}</bdi>
+                          <CellValue value={e.version} kind="version" className="text-fg" />
                         </td>
                         <td role="cell" className={`${cell} text-fg-muted`}>
                           {label('colReleased')}
-                          <LocalTime value={e.publishedAt} />
+                          <CellTime value={e.publishedAt} />
                         </td>
                         <td role="cell" className={cell}>
                           {label('colSignature')}

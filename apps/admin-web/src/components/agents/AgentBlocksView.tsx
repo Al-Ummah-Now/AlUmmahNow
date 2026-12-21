@@ -8,12 +8,11 @@ import { cardClass, ErrorAlert, fieldClass } from '@/components/ui';
 import { Chip, EmptyState, dangerButtonClass, smallButtonClass } from '@/components/content/parts';
 import { stackTable } from '@/components/stack-table';
 import { UserName } from '@/components/audit/UserName';
-import { LocalTime } from '@/components/LocalTime';
 import { useAgentBlock, type SetAgentBlock } from './useAgentBlock';
 import { appLabel } from './app-label';
 import { FormDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
-import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
 
 const TH = 'text-start px-3 sm:px-4 py-3 text-fg-muted font-medium whitespace-nowrap text-sm';
 const TD = 'px-3 sm:px-4 py-3 align-top text-sm';
@@ -74,13 +73,13 @@ export function AgentBlocksView({ blocks, canManage, setBlock }: { blocks: Agent
                 return (
                 <tr {...stackTable.row} key={`${b.kind}:${b.target}`} className="border-b border-border last:border-0" data-testid="agent-block-row" data-kind={b.kind}>
                   <th {...stackTable.rowheader} scope="row" className={`${TD} text-start font-normal`}>
-                    {label.detail ? <Tip text={b.target} dir="ltr" className="block w-fit font-medium text-fg break-all">{label.name}</Tip> : <span className="block font-medium text-fg break-all" dir="ltr">{label.name}</span>}
+                    <CellValue value={b.target} kind="key" short={label.name} className="aun-cell-wrap font-medium text-fg" />
                     {label.detail && <span className="block text-xs font-mono text-fg-muted break-all" dir="ltr">{label.detail}</span>}
                     <Chip tone="bad" help="operations.agent-status">{t(b.kind === 'client' ? 'agents.kindApp' : 'agents.kindDomain')}</Chip>
                   </th>
                   <td {...stackTable.cell(t('agents.colBy'))} className={`${TD} text-fg-muted`}>
-                    {b.by ? <UserName id={b.by} showEmail={false} /> : null}
-                    {b.at ? <span className="block text-xs"><LocalTime value={b.at} withTime /></span> : null}
+                    {b.by ? <UserName id={b.by} showEmail={false} copy /> : null}
+                    {b.at ? <span className="block text-xs"><CellTime value={b.at} /></span> : null}
                   </td>
                   <td {...stackTable.cell(t('agents.colReason'))} className={`${TD} text-fg`}>{b.reason || <span className="text-fg-muted">{t('agents.noReason')}</span>}</td>
                   <td {...stackTable.cell(t('content.actions'))} className={`${TD} empty:hidden`}>

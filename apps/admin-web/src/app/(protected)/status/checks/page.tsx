@@ -6,10 +6,10 @@ import { cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { getCostDatabases } from '@/lib/api/costs';
 import { DatabaseCapacityGauge } from '@/components/capacity/DatabaseCapacityGauge';
-import { LocalTime } from '@/components/LocalTime';
 import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CellTime, CellValue } from '@/components/list/Cell';
 import { opsFormats } from '../../operations/model';
 import { loadOverview } from '../load';
 
@@ -66,9 +66,9 @@ export default async function StatusChecksPage() {
                       <tr {...stackTable.row} key={c.id} className="border-t border-border" data-testid="status-check-row" data-component={c.id} data-public={c.public ? 'true' : 'false'} data-state={row?.state ?? 'none'}>
                         <th scope="row" {...stackTable.rowheader} className="p-2 text-start font-normal text-fg">{name(c.id)}</th>
                         <td {...stackTable.cell(t('statusPage.checks.state'))} className={`p-2 font-medium ${row ? STATE_CLASS[row.state] : 'text-fg-muted'}`}>{row ? <Tip help="status.state">{t(`statusPage.states.${row.state}` as MessageKey)}</Tip> : '—'}</td>
-                        <td {...stackTable.cell(t('statusPage.checks.since'))} className="p-2 whitespace-nowrap text-fg-muted">{row ? <LocalTime value={row.since} withTime /> : '—'}</td>
+                        <td {...stackTable.cell(t('statusPage.checks.since'))} className="p-2 whitespace-nowrap text-fg-muted">{row ? <CellTime value={row.since} /> : '—'}</td>
                         <td {...stackTable.cell(t('statusPage.checks.uptime'))} className="p-2 text-end tabular-nums text-fg-muted">{typeof up === 'number' ? <Tip help="status.uptime">{percent(up)}</Tip> : '—'}</td>
-                        <td {...stackTable.cell(t('statusPage.checks.detail'))} className="p-2 text-fg-muted break-words" dir="ltr">{row?.detail ?? '—'}</td>
+                        <td {...stackTable.cell(t('statusPage.checks.detail'))} className="p-2 text-fg-muted break-words" dir="ltr"><CellValue value={row?.detail} kind="error" /></td>
                       </tr>
                     );
                   })}

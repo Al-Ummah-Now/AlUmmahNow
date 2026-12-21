@@ -12,6 +12,8 @@ import { listWorkflowRequests, type WorkflowListItem } from '@/lib/api/workflows
 import { logger } from '@/lib/logger';
 import { WORKFLOW_STATUS_CHIP, WORKFLOW_STATUS_RAIL, WORKFLOW_VIEWS, parseWorkflowView, statusLabel, workflowsHref } from '@/lib/workflows';
 import { Tip } from '@/components/help/Tip';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,13 +24,15 @@ const ROW_CARD = cardClass.replace('p-6', 'p-4 sm:p-5');
  * every open one and the history. Each row says what changes, who asked, how many approvals it has
  * and until when it waits; the request page has the diff and the Approve and Reject buttons.
  */
-export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ view?: string; cursor?: string }> }) {
+export default async function ApprovalsPage({ searchParams }: { searchParams: Promise<{ view?: string; cursor?: string; pageSize?: string }> }) {
   const { t, locale } = await getI18n();
-  const { view: rawView, cursor } = await searchParams;
+  const sp = await searchParams;
+  const { view: rawView, cursor } = sp;
+  const pageSize = await tablePageSize('approvals', sp);
   const view = parseWorkflowView(rawView);
   let page: { items: WorkflowListItem[]; next: string | null } | null = null;
   try {
-    page = await listWorkflowRequests({ view, cursor });
+    page = await listWorkflowRequests({ view, cursor, limit: pageSize });
   } catch (error) {
     logger.error('[approvals] Failed to load', { view, error: error instanceof Error ? error.message : String(error) });
   }
@@ -72,13 +76,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
           ))}
         </ul>
       )}
-      {page?.next && (
-        <p className="mt-6">
-          <Link href={workflowsHref(view, page.next)} className={secondaryButtonClass} data-testid="approvals-more">
-            {t('workflows.more')}
-          </Link>
-        </p>
-      )}
+      {page && <TablePager table="approvals" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor: page.next }} pageSize={pageSize} shown={page.items.length} testId="approvals-pager" />}
     </div>
   );
 }

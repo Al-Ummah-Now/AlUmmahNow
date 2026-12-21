@@ -6,8 +6,13 @@ import { getContentPermissions, listDeletions } from '@/lib/api/content';
 import type { AdminContentPermission, AdminDeletion, AdminDeletionKind, AdminDeletionPage } from '@/lib/api/content-types';
 import { type MessageKey } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
-import { Chip, CursorPager, EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
-import { hrefWith, PAGE_SIZE, pickParams, type SearchParams } from '@/components/content/query';
+import { Chip, EmptyState, PageHeader, tableWrapClass, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { hrefWith, pickParams, type SearchParams } from '@/components/content/query';
+import { TablePager } from '@/components/list/TablePager';
+import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
+import { stackTable } from '@/components/stack-table';
+import { col } from '@/components/list/columns';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { DeletionActions } from './DeletionActions';
 import { UserName } from '@/components/audit/UserName';
@@ -40,21 +45,22 @@ function itemHref(d: AdminDeletion): string | null {
  * "Delete permanently now" queues it for the next cleanup run instead.
  */
 export default async function DeletedPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = pickParams(await searchParams, { kind: 'text', cursor: 'text' });
+  const sp = await searchParams;
+  const pageSize = await tablePageSize('deleted', sp);
+  const params = pickParams(sp, { kind: 'text', cursor: 'text' });
   const kind = (ADMIN_DELETION_KINDS as readonly string[]).includes(params.kind ?? '') ? (params.kind as AdminDeletionKind) : undefined;
   const { t, locale } = await getI18nWithRetention();
 
   let data: AdminDeletionPage | null = null;
   let permissions: AdminContentPermission[] = [];
   try {
-    [data, permissions] = await Promise.all([listDeletions({ kind, cursor: params.cursor, pageSize: PAGE_SIZE }), getContentPermissions()]);
+    [data, permissions] = await Promise.all([listDeletions({ kind, cursor: params.cursor, pageSize }), getContentPermissions()]);
   } catch (e) {
     logger.error('[deleted] Failed to load', { error: e instanceof Error ? e.message : String(e) });
   }
   const canRestore = permissions.includes('content:delete');
   const canPurge = permissions.includes('content:purge');
   const canManageUsers = permissions.includes('users:manage');
-  const filters = kind ? { kind } : {};
   const now = Date.now();
 
   return (
@@ -89,46 +95,48 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
       {data && data.items.length === 0 && <EmptyState>{t('deleted.empty')}</EmptyState>}
       {data && data.items.length > 0 && (
         <div className={tableWrapClass}>
-          <table className="w-full" data-testid="deleted-table">
+          <table {...stackTable.table} className={`${stackTable.className} aun-fit w-full`} data-testid="deleted-table">
             <caption className="sr-only">{t('deleted.tableCaption')}</caption>
-            <thead className="border-b border-border">
-              <tr>
-                <th className={thClass} scope="col">{t('deleted.colItem')}</th>
-                <th className={`${thClass} ${wideOnly}`} scope="col">{t('deleted.colDeletedBy')}</th>
-                <th className={`${thClass} ${wideOnly}`} scope="col">{t('deleted.colDeletedAt')}</th>
-                <th className={thClass} scope="col">{t('deleted.colStatus')}</th>
-                <th className={thClass} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
+            <thead {...stackTable.rowgroup} className="border-b border-border">
+              <tr {...stackTable.row}>
+                <th {...stackTable.columnheader} className={thClass} scope="col">{t('deleted.colItem')}</th>
+                <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} ${col.medium}`} scope="col">{t('deleted.colDeletedBy')}</th>
+                <th {...stackTable.columnheader} className={`${thClass} ${wideOnly} ${col.date}`} scope="col">{t('deleted.colDeletedAt')}</th>
+                <th {...stackTable.columnheader} className={`${thClass} md:w-40`} scope="col">{t('deleted.colStatus')}</th>
+                <th {...stackTable.columnheader} className={`${thClass} md:w-48`} scope="col"><span className="sr-only">{t('content.actions')}</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...stackTable.rowgroup}>
               {data.items.map((d) => {
                 const href = itemHref(d);
                 const daysLeft = deletionDaysLeft(d, now);
                 return (
-                  <tr key={`${d.kind}:${d.id}`} className="border-b border-border last:border-0" data-testid="deleted-row" data-kind={d.kind} data-id={d.id} data-status={d.status}>
-                    <td className={tdClass}>
+                  <tr {...stackTable.row} key={`${d.kind}:${d.id}`} className="border-b border-border last:border-0" data-testid="deleted-row" data-kind={d.kind} data-id={d.id} data-status={d.status}>
+                    <td {...stackTable.cell(t('deleted.colItem'))} className={tdClass}>
                       <Chip help="deleted.kind" tone="neutral">{t(KIND_LABEL[d.kind])}</Chip>
-                      <span className="block font-medium text-fg break-words mt-1" dir="auto">
-                        {href ? <Link href={href} className={linkClass}>{d.title || t('content.untitled')}</Link> : d.title || t('content.untitled')}
+                      <span className="block font-medium text-fg mt-1" dir="auto">
+                        <CellValue value={d.title || t('content.untitled')}>{href ? <Link href={href} className={linkClass}>{d.title || t('content.untitled')}</Link> : d.title || t('content.untitled')}</CellValue>
                       </span>
                       {d.reason && <span className="block text-sm text-fg-muted mt-1" dir="auto">{t('deleted.reason', { reason: d.reason })}</span>}
                       <span className="md:hidden block text-xs text-fg-muted mt-1">
-                        {fillNodes(t('deleted.byOn'), { when: <LocalTime value={d.deletedAt} withTime />, who: <UserName id={d.deletedBy} showEmail={false} /> })}
+                        {fillNodes(t('deleted.byOn'), { when: <LocalTime value={d.deletedAt} withTime />, who: <UserName id={d.deletedBy} showEmail={false} copy /> })}
                       </span>
                     </td>
-                    <td className={`${tdClass} ${wideOnly} text-sm`}>
-                      <UserName id={d.deletedBy} showEmail={false} />
+                    <td {...stackTable.cell(t('deleted.colDeletedBy'))} className={`${tdClass} ${wideOnly} text-sm`}>
+                      <UserName id={d.deletedBy} showEmail={false} copy />
                     </td>
-                    <td className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>
-                      <LocalTime value={d.deletedAt} withTime />
+                    <td {...stackTable.cell(t('deleted.colDeletedAt'))} className={`${tdClass} ${wideOnly} text-sm text-fg-muted`}>
+                      <CellTime value={d.deletedAt} />
                     </td>
-                    <td className={`${tdClass} text-sm`}>
+                    <td {...stackTable.cell(t('deleted.colStatus'))} className={`${tdClass} text-sm`}>
+                      <CellRich value={d.status === 'deleted' ? t('deleted.daysLeft', { count: daysLeft }) : d.status === 'queued' ? t('deleted.queued') : t('deleted.purging')}>
                       {d.status === 'deleted' && <Chip help="deleted.status" tone="info" testId="deleted-days-left">{t('deleted.daysLeft', { count: daysLeft })}</Chip>}
                       {d.status === 'queued' && <Chip help="deleted.status" tone="warn" testId="deleted-queued">{t('deleted.queued')}</Chip>}
                       {d.status === 'purging' && <Chip help="deleted.status" tone="bad" testId="deleted-purging">{t('deleted.purging')}</Chip>}
+                      </CellRich>
                       {d.lastError && d.attempts > 0 && <span className="block text-xs text-danger-fg mt-1">{t('deleted.retrying', { count: d.attempts })}</span>}
                     </td>
-                    <td className={tdClass}>
+                    <td {...stackTable.cell(t('content.actions'))} className={tdClass}>
                       <DeletionActions
                         kind={d.kind}
                         id={d.id}
@@ -145,13 +153,7 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
         </div>
       )}
       {data && (
-        <CursorPager
-          hasCursor={!!params.cursor}
-          nextHref={data.nextCursor ? hrefWith('/deleted', filters, { cursor: data.nextCursor }) : null}
-          firstHref={hrefWith('/deleted', filters)}
-          labels={{ first: t('deleted.firstPage'), next: t('deleted.morePages') }}
-          t={t}
-        />
+        <TablePager table="deleted" position={{ kind: 'cursor', cursor: params.cursor ?? null, nextCursor: data.nextCursor }} pageSize={pageSize} shown={data.items.length} />
       )}
     </div>
   );

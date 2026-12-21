@@ -4,7 +4,6 @@ import { cardClass } from '@/components/ui';
 import { HelpCard } from '@/components/help/HelpCard';
 import { DeletedIncidents, IncidentCard } from './StatusAdmin';
 import { loadOverview } from './load';
-
 export const dynamic = 'force-dynamic';
 
 /** Status › Incidents, the area's own page: what is open (each takes updates), what closed lately, and the recently deleted. */

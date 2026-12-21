@@ -22,6 +22,7 @@ import { logger } from '../lib/logger';
 import { hiddenFrom, hiddenVideoIds, isHiddenItem, withoutHiddenVideos } from '../lib/moderation/takedown';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & UploadsClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -114,7 +115,7 @@ app.get('/', async (c) => {
 
 /** Recent admin actions on stale uploads (audit), newest first. */
 app.get('/audit', async (c) => {
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '50', 10) || 50, 1), 200);
+  const limit = pageLimit(c.req.query('limit'), 50);
   const db = c.env.REPORTS_DB;
   const { results = [] } = await db
     .prepare("SELECT id, key, new_value, actor_id, created_at FROM site_settings_log WHERE key >= ? AND key < ? ORDER BY created_at DESC LIMIT ?")

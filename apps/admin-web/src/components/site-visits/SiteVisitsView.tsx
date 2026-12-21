@@ -33,6 +33,7 @@ import {
   type VisitFormats,
   type VisitPeriod,
 } from '@/lib/site-visits';
+import { CellValue } from '@/components/list/Cell';
 
 export const siteVisitsKey = (days: number) => ['admin-site-visits', days] as const;
 const STALE_MS = 60_000;
@@ -82,8 +83,8 @@ function Breakdown({ id, title, help, rows, total, empty, t, f, testId }: { id: 
                 <tr {...stackTable.row} key={r.key} className={r.nested ? '' : 'border-t border-border'} data-testid={r.testId} data-visits={r.visits}>
                   <th {...stackTable.rowheader} scope="row" className={`p-1 text-start break-words ${r.nested ? 'ps-5 font-normal text-fg-muted' : 'font-medium text-fg'}`}>{r.ltr ? <bdi dir="ltr">{r.label}</bdi> : r.label}</th>
                   <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 align-middle"><Bar share={share} label={f.percent(share)} /></td>
-                  <td {...stackTable.cell(t('siteVisits.table.visits'))} className="p-1 text-end tabular-nums text-fg">{f.count(r.visits)}</td>
-                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 text-end tabular-nums text-fg-muted">{f.percent(share)}</td>
+                  <td {...stackTable.cell(t('siteVisits.table.visits'))} className="p-1 text-end tabular-nums text-fg"><CellValue value={f.count(r.visits)} /></td>
+                  <td {...stackTable.cell(t('siteVisits.table.share'))} className="p-1 text-end tabular-nums text-fg-muted"><CellValue value={f.percent(share)} /></td>
                 </tr>
               );
             })}

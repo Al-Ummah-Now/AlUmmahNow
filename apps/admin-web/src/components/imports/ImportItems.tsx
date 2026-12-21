@@ -13,7 +13,6 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { pageStart } from '@/i18n/config';
 import { translateDynamic, type MessageKey } from '@/i18n/translate';
 import { linkClass } from '@/components/ui';
-import { LocalTime } from '@/components/LocalTime';
 import { ActionFeedback, useContentAction } from '@/components/content/actions';
 import { Chip, cardTable, thClass, type ChipTone } from '@/components/content/parts';
 import { fillNodes } from '@/components/audit/fill';
@@ -21,7 +20,8 @@ import { JobStatusChip } from '@/components/content/job-status-chip';
 import { useRefreshWhile } from '@/components/content/jobs';
 import { JobActionButtons, JobErrorText, JobTiming, useJobCancel } from '@/components/content/job-parts';
 import { isActiveJob } from '@/components/content/job-helpers';
-import { Tip } from '@/components/help/Tip';
+import { LocalTime } from '@/components/LocalTime';
+import { CellValue } from '@/components/list/Cell';
 
 const STATE_TONE: Record<AdminImportItem['state'], ChipTone> = { initiated: 'warn', uploaded: 'good', failed: 'bad' };
 const VIDEO_TONE: Record<string, ChipTone> = { completed: 'good', failed: 'bad', archived: 'neutral' };
@@ -70,7 +70,7 @@ function Sidecars({ status, permissions, action, onCancelAsk }: { status: AdminI
           {attach.captionFailures.map(({ language, reason }) => (
             <li key={language} className="break-words">
               <span className="me-2 font-medium">{languageName(language, locale)}</span>
-              <bdi>{reason}</bdi>
+              <CellValue value={reason} kind="error" className="aun-cell-wrap aun-cell-inline" />
             </li>
           ))}
         </ul>
@@ -170,9 +170,7 @@ export function ImportItems({ items, statuses, permissions }: { items: AdminImpo
                 <tr key={item.id} id={`item-${item.id}`} className={`${cardTable.row} scroll-mt-24 ${marked === item.id ? 'bg-surface-hover outline-2 outline-solid -outline-offset-2 outline-focus' : ''}`} data-testid="import-item" data-item-id={item.id} data-state={item.state} data-marked={marked === item.id ? 'true' : undefined}>
                   <td className={`${cardTable.cell} md:min-w-56`}>
                     {/* A file name stays whole: one line, an ellipsis when the column is narrow, the full name on hover */}
-                    <Tip text={item.fileName} className="block max-w-full md:max-w-72 font-medium text-fg truncate" dir="auto" style={{ textAlign: start }} data-testid="import-file-name">
-                      {item.fileName}
-                    </Tip>
+                    <CellValue value={item.fileName} className="aun-cell-two md:max-w-72 font-medium text-fg" testId="import-file-name" />
                     <span className="block text-xs text-fg-muted mt-0.5">
                       {/* File sizes stay exact; Arabic is never grouped and joins with «،» (number rule O38) */}
                       {fillNodes(t('imports.fileMeta'), { size: formatBytes(locale, item.fileSize), date: <LocalTime value={item.createdAt} withTime /> })}
@@ -184,7 +182,7 @@ export function ImportItems({ items, statuses, permissions }: { items: AdminImpo
                     </span>
                     {item.state === 'failed' && item.error && (
                       <div className="mt-1 text-xs">
-                        <p className="text-danger-fg">{t('imports.appGaveUp')}</p>
+                        <CellValue value={item.error} kind="error" short={t('imports.appGaveUp')} className="aun-cell-wrap text-danger-fg" />
                         <details className="mt-1 text-fg-muted">
                           <summary className="cursor-pointer select-none hover:text-fg">{t('jobs.technical')}</summary>
                           <code dir="ltr" className="block mt-1 font-mono whitespace-pre-wrap text-start">

@@ -40,4 +40,3 @@ export function hrefWith(base: string, params: Record<string, string | undefined
   return query ? `${base}?${query}` : base;
 }
 
-export const PAGE_SIZE = 20;

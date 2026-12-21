@@ -165,6 +165,24 @@ describe('case emails', () => {
   });
 });
 
+describe('the case list pages', () => {
+  it('reads a page of cases with `more`, at the asked size, and refuses an odd offset', async () => {
+    const t = setup();
+    // Three cases: two URLs that are not mapped and one video
+    await t.json('/api/csam/intake', { method: 'POST', json: { text: `${VIDEO_URL}\n${AVATAR_URL}\nhttps://images.alummahnow.net/synthetic-placeholder_banner.jpeg` } });
+    const all = (await t.json('/api/csam')).body.result;
+    assert.equal(all.items.length, 3);
+    assert.equal(all.more, false);
+    const first = (await t.json('/api/csam?limit=2')).body.result;
+    assert.deepEqual([first.items.length, first.more], [2, true]);
+    const second = (await t.json('/api/csam?limit=2&offset=2')).body.result;
+    assert.deepEqual([second.items.length, second.more], [1, false]);
+    assert.deepEqual([...first.items, ...second.items].map((c: { id: string }) => c.id), all.items.map((c: { id: string }) => c.id), 'the pages follow each other');
+    assert.equal((await t.call('/api/csam?offset=-1')).status, 400);
+    assert.equal((await t.call('/api/csam?offset=two')).status, 400);
+  });
+});
+
 describe('intake', () => {
   it('opens one case per matched URL, takes mapped ones down at once and freezes the uploader', async () => {
     const t = setup();

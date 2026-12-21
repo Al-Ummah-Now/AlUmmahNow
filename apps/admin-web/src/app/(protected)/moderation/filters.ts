@@ -3,7 +3,6 @@ import { REPORT_REASONS as REASONS, type AdminSuggestKind, type ReportReason, ty
 export const REPORT_STATUSES: ReportStatus[] = ['pending', 'reviewing', 'resolved', 'dismissed'];
 export const ENTITY_TYPES: ReportableEntityType[] = ['video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat'];
 export const REPORT_REASONS: readonly ReportReason[] = REASONS;
-export const PAGE_SIZE = 20;
 
 export interface ModerationFilters {
   status?: ReportStatus;

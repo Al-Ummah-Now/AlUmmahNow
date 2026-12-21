@@ -17,6 +17,7 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
+import { pageLimit } from '../middleware/page-limit';
 
 type Env = { Bindings: AdminBindings & ProcessingClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -48,7 +49,7 @@ app.get('/', async (c) => {
 });
 
 app.get('/history', async (c) => {
-  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '10', 10) || 10, 1), 50);
+  const limit = pageLimit(c.req.query('limit'), 10);
   const { results } = await c.env.REPORTS_DB
     .prepare(
       'SELECT id, old_value, new_value, actor_id, created_at FROM site_settings_log WHERE key = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',

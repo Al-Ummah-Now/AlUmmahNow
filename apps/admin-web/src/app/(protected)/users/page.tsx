@@ -12,8 +12,10 @@ import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
-import { EmptyState, Notice, Pager } from '@/components/content/parts';
-import { PAGE_SIZE, hrefWith, pickParams, type SearchParams } from '@/components/content/query';
+import { EmptyState, Notice } from '@/components/content/parts';
+import { pickParams, type SearchParams } from '@/components/content/query';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 import { LimitHitsNotice } from '@/components/creators/LimitHitsNotice';
 import { UsersTable } from '@/components/users/UsersTable';
 import { UsersFrame } from './frame';
@@ -29,7 +31,9 @@ export const dynamic = 'force-dynamic';
  */
 export default async function UsersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   if (!(await requireTab('/users', 'users'))) return null;
-  const params = pickParams(await searchParams, { q: 'text', banned: ['yes', 'no'], tier: 'text', sort: ADMIN_USER_SORTS, page: 'page' });
+  const sp = await searchParams;
+  const pageSize = await tablePageSize('users', sp);
+  const params = pickParams(sp, { q: 'text', banned: ['yes', 'no'], tier: 'text', sort: ADMIN_USER_SORTS, page: 'page' });
   const tierFilter = parseUserTierFilter(params.tier);
   if (tierFilter) params.tier = tierFilter;
   else delete params.tier;
@@ -47,7 +51,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   try {
     let choices: { items: CreatorTier[]; defaultTierId: string } | null;
     [data, choices] = await Promise.all([
-      listUsers({ ...params, page, pageSize: PAGE_SIZE }),
+      listUsers({ ...params, page, pageSize }),
       listCreatorTierChoices().catch((e) => {
         logger.warn('[users] Could not load tier definitions', { error: e instanceof Error ? e.message : String(e) });
         return null;
@@ -97,7 +101,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       {data && data.items.length > 0 && (
         <>
           <UsersTable items={data.items} tiers={tiers} canManage={canManage} setTier={setUserCreatorTier} bulkSetTier={bulkSetCreatorTier} pending={pending} />
-          <Pager page={page} pageSize={PAGE_SIZE} total={data.total} t={t} href={(p) => hrefWith('/users', params, { page: p > 1 ? String(p) : undefined })} />
+          <TablePager table="users" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.items.length} />
         </>
       )}
       <div id={settingAnchorId('users-directory')} className={`${SETTING_SECTION_CLASS} mt-6`}>

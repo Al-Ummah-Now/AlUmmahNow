@@ -15,9 +15,12 @@ import { InviteStatusChip } from '@/components/invites/InviteStatusChip';
 import { UsersFrame } from '../frame';
 import { logger } from '@/lib/logger';
 
-import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
+import { TablePager } from '@/components/list/TablePager';
+import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
 
 const DAY = 86_400_000;
@@ -28,12 +31,13 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
   const params = pickParams(await searchParams, { q: 'text', status: INVITE_STATUSES, cursor: 'text' });
   const { t, locale } = await getI18n();
 
+  const pageSize = await tablePageSize('invites', params);
   let data: { items: InviteView[]; nextCursor: string | null } | null = null;
   let canManage = false;
   // Each invite shows the tier it gave (no tier stored: the current default tier)
   let choices: Awaited<ReturnType<typeof listCreatorTierChoices>> | null = null;
   try {
-    const [list, permissions] = await Promise.all([listInvites({ status: params.status as InviteListStatus | undefined, q: params.q, cursor: params.cursor }), getContentPermissions()]);
+    const [list, permissions] = await Promise.all([listInvites({ status: params.status as InviteListStatus | undefined, q: params.q, cursor: params.cursor, limit: pageSize }), getContentPermissions()]);
     data = list;
     canManage = permissions.includes('users:manage');
     choices = await listCreatorTierChoices().catch(() => null);
@@ -80,9 +84,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={inv.id} className="border-b border-border last:border-0 max-md:flex max-md:flex-col max-md:gap-2 max-md:p-4" data-testid="invite-row" data-invite-id={inv.id} data-user-id={inv.userId} data-status={inv.status}>
                     <td className={`${tdClass} max-md:p-0`}>
-                      <Link href={`/users/${encodeURIComponent(inv.userId)}`} className={`${linkClass} font-medium break-words`} dir="ltr" data-testid="invite-user-link">
-                        {inv.email}
-                      </Link>
+                      <CellValue value={inv.email} kind="email" className="aun-cell-wrap font-medium" href={`/users/${encodeURIComponent(inv.userId)}`} linkTestId="invite-user-link" />
                       {inv.name && <span className="block text-sm text-fg-muted" dir="auto">{inv.name}</span>}
                     </td>
                     <td className={`${tdClass} max-md:p-0`}>
@@ -91,7 +93,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                         {inv.status === 'invited' && inv.expiresAt && <span className="text-xs text-fg-muted">{fillNodes(t('invites.expiresAt'), { date: <LocalTime value={inv.expiresAt} /> })}</span>}
                         {inv.delivery === 'sent' && <span className="text-xs text-fg-muted">{inv.emailSent ? t('invites.emailSent', { count: inv.sendCount }) : t('invites.emailNotSent')}</span>}
                         {inv.pendingOp && !inv.opError && <span className="text-xs text-fg-muted">{t('invites.pending')}</span>}
-                        {(inv.deliveryError || inv.opError) && <span className="text-xs text-danger-fg break-words" dir="ltr">{inv.opError ?? inv.deliveryError}</span>}
+                        {(inv.deliveryError || inv.opError) && <CellValue value={inv.opError ?? inv.deliveryError} kind="error" className="aun-cell-wrap text-xs text-danger-fg" />}
                         {inv.deletedAt && <span className="text-xs text-fg-muted">{inv.purgeRequestedAt ? t('invites.queuedPurge') : t('invites.daysLeft', { days: daysLeft ?? 0 })}</span>}
                         {inv.deletedReason && <span className="text-xs text-fg-muted" dir="auto">{inv.deletedReason}</span>}
                       </div>
@@ -107,7 +109,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                       </div>
                     </td>
                     <td className={`${tdClass} ${wideOnly} text-sm text-fg-muted whitespace-nowrap`}>
-                      <LocalTime value={inv.createdAt} />
+                      <CellTime value={inv.createdAt} />
                       {inv.createdByEmail && <span className="block text-xs" dir="ltr">{t('invites.byWhom', { who: inv.createdByEmail })}</span>}
                     </td>
                     <td className={`${tdClass} max-md:p-0`}>
@@ -120,13 +122,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       )}
-      {data?.nextCursor && (
-        <nav className="flex justify-center mt-6" aria-label={t('content.pagination')}>
-          <Link className={linkClass} href={`/users/invites?${new URLSearchParams({ ...(params.q ? { q: params.q } : {}), ...(params.status ? { status: params.status } : {}), cursor: data.nextCursor })}`}>
-            {t('content.next')}
-          </Link>
-        </nav>
-      )}
+      {data && <TablePager table="invites" position={{ kind: 'cursor', cursor: params.cursor ?? null, nextCursor: data.nextCursor }} pageSize={pageSize} shown={data.items.length} testId="invites-pager" />}
       <div id={settingAnchorId('users-invites')} className={`${SETTING_SECTION_CLASS} mt-6`}>
         <RelatedSettings settingId="users-invites" className="rounded-lg border border-border bg-surface p-4" />
       </div>

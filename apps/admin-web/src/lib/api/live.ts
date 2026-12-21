@@ -20,7 +20,10 @@ async function get<T>(endpoint: string): Promise<T> {
 }
 
 export const getLiveSettings = () => get<LiveSettingsView>('/api/content/live/settings');
-export const getLiveSessions = (status: 'active' | 'recent', limit = 50) => get<{ items: LiveSessionItem[] }>(`/api/content/live/sessions?status=${status}&limit=${limit}`).then((r) => r.items);
+export const getLiveSessions = (status: 'active' | 'recent', limit = 50) => getLiveSessionsPage(status, limit).then((r) => r.items);
+/** A page of sessions, newest first; `more` when another page follows. */
+export const getLiveSessionsPage = (status: 'active' | 'recent', limit: number, offset = 0) =>
+  get<{ items: LiveSessionItem[]; more?: boolean }>(`/api/content/live/sessions?status=${status}&limit=${limit}${offset ? `&offset=${offset}` : ''}`).then((r) => ({ items: r.items, more: r.more === true }));
 export const getLiveComparison = (from: string, to: string, tests: boolean) =>
   get<LiveComparison>(`/api/content/live/compare?${new URLSearchParams({ from, to, tests: tests ? '1' : '0' })}`);
 export const getLiveAudit = () => get<{ items: LiveAuditEntry[] }>('/api/content/live/audit?limit=50').then((r) => r.items);

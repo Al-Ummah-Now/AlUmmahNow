@@ -15,7 +15,7 @@ import { UserName } from '@/components/audit/UserName';
 
 /** Revoked invites stay 30 days whatever Retention says (admin-api INVITE_RETENTION_DAYS; Auth deletes them then). */
 const INVITE_RESTORE_DAYS = 30;
-import { LocalTime } from '@/components/LocalTime';
+import { CellTime, CellValue } from '@/components/list/Cell';
 const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
 const tdClass = 'px-4 py-3 align-top';
 
@@ -60,14 +60,12 @@ export function RecentlyDeleted({ kind, items }: { kind: TrashKind; items: Trash
                 <tr key={item.id} className="border-t border-border" data-testid="trash-row" data-id={item.id} data-queued={item.purgeRequestedAt ? 'true' : 'false'}>
                   <td className={tdClass}>
                     <div className="font-medium text-fg" dir="auto">{name}</div>
-                    <div className="text-xs text-fg-subtle" dir="ltr">{item.id}</div>
+                    <CellValue value={item.id} kind="id" className="text-xs text-fg-subtle" />
                   </td>
-                  <td className={tdClass}>{item.deletedBy ? <UserName id={item.deletedBy} showEmail={false} /> : '—'}</td>
-                  <td className={`${tdClass} whitespace-nowrap`}><LocalTime value={item.deletedAt} withTime /></td>
+                  <td className={tdClass}>{item.deletedBy ? <UserName id={item.deletedBy} showEmail={false} copy /> : '—'}</td>
+                  <td className={`${tdClass} whitespace-nowrap`}><CellTime value={item.deletedAt} /></td>
                   <td className={tdClass} dir="auto">{item.reason ?? <span className="text-fg-subtle">{t('trash.noReason')}</span>}</td>
-                  <td className={`${tdClass} whitespace-nowrap`} data-testid="trash-remaining">
-                    {trashRemaining(item, now, t)}
-                  </td>
+                  <td className={`${tdClass} whitespace-nowrap`} data-testid="trash-remaining"><CellValue value={trashRemaining(item, now, t)} /></td>
                   <td className={tdClass}>
                     <div className="flex flex-wrap gap-2">
                       <ConfirmButton

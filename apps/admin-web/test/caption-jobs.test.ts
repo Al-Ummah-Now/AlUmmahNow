@@ -93,7 +93,7 @@ const VIEW = {
     { kind: 'translate' as const, origin: 'import' as const, count: 730 },
   ],
 };
-const NAMES = { usr_owner: 'Owner Name', usr_admin: 'Import Admin' };
+const NAMES = { users: { usr_owner: { id: 'usr_owner', userName: null, name: 'Owner Name', email: 'owner@example.org', found: true }, usr_admin: { id: 'usr_admin', userName: null, name: 'Import Admin', email: null, found: true } }, items: {} };
 
 describe('Captions jobs view', () => {
   let dom: JSDOM;
@@ -174,17 +174,27 @@ describe('Captions jobs view', () => {
     assert.ok(split.textContent!.includes('Jobs people start one at a time go first, then bulk runs, with creators taking turns. Automatic and imported jobs go last and use at most 80% of the budget'));
     // The related settings link: the budget section of Captions & translation, its anchor kept through sign-in
     assert.equal(r.q('caption-jobs-budget-settings')!.getAttribute('href'), '/captions-settings?focus=caption-budget#caption-budget');
+    // As shown: without the closed tooltips
+    const shown = (el: HTMLElement) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[popover]').forEach((tip) => tip.remove());
+      return copy.textContent;
+    };
     const started = (id: string) => r.q('caption-job-started-by', r.row(id))!;
-    assert.equal(started('mine').textContent, 'Started by Owner Name');
+    assert.equal(shown(started('mine')), 'Started by Owner Name');
     assert.equal(started('mine').querySelector('a')!.getAttribute('href'), '/users/usr_owner');
-    assert.equal(started('run').textContent, 'Started by Owner Name in a bulk run');
-    assert.equal(started('w').textContent, 'Imported by Import Admin');
+    assert.equal(shown(started('run')), 'Started by Owner Name in a bulk run');
+    assert.equal(shown(started('w')), 'Imported by Import Admin');
+    // The shared cell's copy button: the email, else the id; nothing to copy for the automatic captions
+    assert.equal(started('mine').querySelector('button')!.getAttribute('aria-label'), 'Copy owner@example.org');
+    assert.equal(started('w').querySelector('button')!.getAttribute('aria-label'), 'Copy usr_admin');
+    assert.ok(!started('auto').querySelector('button'));
     assert.equal(started('auto').textContent, en.captionJobs.startedAuto);
-    assert.equal(started('auto').querySelector('a'), null);
+    assert.ok(!started('auto').querySelector('a'));
     await r.unmount();
     // Arabic: Arabic digits and the percent sign in Arabic
     const a = await mount(false, 'ar');
-    assert.equal(a.q('caption-job-started-by', a.row('run'))!.textContent, 'بدأها Owner Name مع عدة مرئيات');
+    assert.equal(shown(a.q('caption-job-started-by', a.row('run'))!), 'بدأها Owner Name مع عدة مرئيات');
     const arGroups = [...a.container.querySelectorAll<HTMLElement>('[data-testid="caption-jobs-waiting-group"]')].map((g) => g.textContent);
     assert.ok(arGroups[3]!.includes('٧٣٠'), arGroups[3]);
     assert.ok(a.q('caption-jobs-waiting-split')!.textContent!.includes('٨٠'), 'Arabic digits in the share');
@@ -207,9 +217,11 @@ describe('Captions jobs view', () => {
     const r = await mount(true);
     for (const id of ['q', 'w', 'mine', 't']) {
       assert.ok(r.q('caption-job-cancel', r.row(id)), `cancel on ${id}`);
-      assert.equal(r.q('caption-job-retry', r.row(id)), null);
+      assert.ok(!r.q('caption-job-retry', r.row(id)), id);
     }
-    for (const id of ['r', 'c']) assert.equal(r.row(id).querySelector('button'), null, `no action on ${id}`);
+    // Copy buttons only (a value's, or an unknown user's id); no row action on a finished job
+    const actions = (root: ParentNode) => [...root.querySelectorAll('button')].filter((b) => !b.matches('.aun-copy') && !b.closest('[data-testid="unknown-user-id"]')).length;
+    for (const id of ['r', 'c']) assert.equal(actions(r.row(id)), 0, `no action on ${id}`);
     assert.ok(r.q('caption-job-retry', r.row('f')));
     await r.click(r.q('caption-job-retry', r.row('f'))!);
     assert.deepEqual(calls.retry, ['f']);
@@ -223,8 +235,8 @@ describe('Captions jobs view', () => {
     await r.unmount();
 
     const reader = await mount(false);
-    assert.equal(reader.container.querySelectorAll('[data-testid="caption-jobs-table"] button').length, 0);
-    assert.equal(reader.q('caption-jobs-cancel-duplicates'), null);
+    assert.equal(actions(reader.q('caption-jobs-table')!), 0);
+    assert.ok(!reader.q('caption-jobs-cancel-duplicates'));
     await reader.unmount();
   });
 
@@ -240,9 +252,9 @@ describe('Captions jobs view', () => {
 
   it('the Arabic page writes Arabic digits, says مرئي and never فيديو', async () => {
     const r = await mount(true, 'ar');
-    // Ids and model names stay as they are (left to right, monospace)
+    // Ids and model names stay as they are (left to right, monospace), as does an id in a closed tooltip
     const clone = r.container.cloneNode(true) as HTMLElement;
-    for (const el of clone.querySelectorAll('[dir="ltr"]')) el.remove();
+    for (const el of clone.querySelectorAll('[dir="ltr"], [popover]')) el.remove();
     assert.doesNotMatch(clone.textContent!, /[0-9]/);
     assert.match(clone.textContent!, /٣ من ٧/);
     assert.equal(r.q('caption-job-status', r.row('w'))!.textContent, ar.captionJobs.statuses.waiting_budget);

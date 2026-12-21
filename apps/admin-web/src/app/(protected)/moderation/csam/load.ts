@@ -17,7 +17,8 @@ async function quiet<T>(what: string, read: () => Promise<T>, context: Record<st
   }
 }
 
-export const getCsamCases = (): Promise<CsamCaseSummary[] | null> => quiet('the cases', listCsamCases);
+export const getCsamCases = (page: { limit: number; offset: number }): Promise<{ items: CsamCaseSummary[]; more: boolean } | null> =>
+  quiet('the cases', () => listCsamCases(page), page);
 export const getCsamSettingsSafe = (): Promise<CsamSettings | null> => quiet('the settings', getCsamSettings);
 export const getCsamSettingsLogSafe = (): Promise<CsamAccessLogEntry[] | null> => quiet('the settings log', getCsamSettingsLog);
 

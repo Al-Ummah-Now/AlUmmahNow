@@ -4,8 +4,8 @@
  * cache entry. The query part is the canonical query string from params.ts.
  */
 
-/** A list page for `query` (the list's canonical query string, page size included by the hook). */
-export const listKey = (resource: string, query: string) => ['admin-list', resource, query] as const;
+/** A list page for `query` (the list's canonical query string) at `pageSize` rows. */
+export const listKey = (resource: string, query: string, pageSize: number) => ['admin-list', resource, query, pageSize] as const;
 /** Every page of a resource (for invalidation). */
 export const listRootKey = (resource: string) => ['admin-list', resource] as const;
 /** A saved view's count. */
@@ -18,5 +18,3 @@ export const overridesKey = (resource: string) => ['admin-overrides', resource] 
 /** A list shown again within this time is not refetched (it refreshes in the background after). */
 export const LIST_STALE_MS = 30_000;
 export const COUNT_STALE_MS = 60_000;
-/** The admin lists' page size. */
-export const LIST_PAGE_SIZE = 20;

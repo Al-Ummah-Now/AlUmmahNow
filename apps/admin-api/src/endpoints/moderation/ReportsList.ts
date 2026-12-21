@@ -8,6 +8,7 @@ import { listReports } from "../../lib/moderation/reportList";
 import type { D1Database } from "../../lib/types";
 import { hiddenFrom, isHiddenItem, withoutCopies } from "../../lib/moderation/takedown";
 import { logger } from "../../lib/logger";
+import { pageLimit } from '../../middleware/page-limit';
 
 export class ReportsList extends AdminRoute {
   schema = addAuthToSchema({
@@ -61,7 +62,7 @@ export class ReportsList extends AdminRoute {
 
     try {
       const db = c.env.REPORTS_DB as unknown as D1Database;
-      const pageSize = Math.min(limit || 50, 100);
+      const pageSize = pageLimit(limit, 50);
       const page = await listReports(db, { status, entity_type, reason, entity_id, reporter_id }, pageSize, offset || 0);
 
       const hidden = await hiddenFrom(db, this.getRoles(c), page.reports.map((r) => ({ type: r.entity_type, id: r.entity_id })));

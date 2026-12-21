@@ -19,6 +19,7 @@ import {
   type ModerationSignal,
 } from '@al-ummah/shared-types';
 import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
+import { pageLimit } from '../middleware/page-limit';
 
 export interface D1StatementLike {
   bind(...values: unknown[]): D1StatementLike;
@@ -80,7 +81,7 @@ export async function listSignals(db: D1Like, filters: SignalFilters, withheld =
   add('language', filters.language);
   add('top_category', filters.category);
   const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
-  const limit = Math.min(Math.max(Number(filters.limit) || 50, 1), 100);
+  const limit = pageLimit(filters.limit, 50);
   const offset = Math.max(Number(filters.offset) || 0, 0);
 
   const rows = await db

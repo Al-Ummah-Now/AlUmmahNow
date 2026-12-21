@@ -1,4 +1,5 @@
 import Link from '@/components/AppLink';
+import { TablePager } from '@/components/list/TablePager';
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
 import { linkClass } from '@/components/ui';
@@ -9,14 +10,12 @@ import { canManageErrors } from '@/lib/roles';
 import { CauseActions } from './CauseActions';
 import { RawDetails } from './RawDetails';
 import { NeedsActionItemButtons } from './[id]/NeedsActionItemButtons';
-import { CAUSES_PAGE_SIZE, errorsHref, groupItemsHref, reporterLabel, type ErrorListFilters } from './filters';
+import { CAUSES_PAGE_SIZE, groupItemsHref, reporterLabel, type ErrorListFilters } from './filters';
 import { itemActionsFor, itemHref } from './permissions';
 import { ErrorStatusChip, TestChip, appName, environmentName } from './ui';
 import { needsActionReason, needsActionTitle, retryResultText } from './needs-action-copy';
 
 import { Tip } from '@/components/help/Tip';
-const pagerClass =
-  'px-4 py-2 bg-surface border border-border text-fg rounded hover:bg-surface-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-focus';
 const chipClass = 'px-2 py-0.5 text-xs rounded bg-surface-2 border border-border text-fg-muted whitespace-nowrap';
 
 /**
@@ -26,7 +25,6 @@ const chipClass = 'px-2 py-0.5 text-xs rounded bg-surface-2 border border-border
  */
 export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }: { data: NeedsActionCauseList; filters: ErrorListFilters; role: string | undefined; t: Translator; locale: Locale; webOrigin: string }) {
   const start = pageStart(locale);
-  const totalPages = Math.max(1, Math.ceil(data.total / CAUSES_PAGE_SIZE));
   const manage = canManageErrors(role);
   return (
     <section aria-labelledby="causes-heading" data-testid="needs-action-causes" data-causes={data.total} data-items={data.items}>
@@ -162,23 +160,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
         })}
       </ul>
 
-      {totalPages > 1 && (
-        <nav aria-label={t('errorsPage.causesPaginationLabel')} className="flex justify-center items-center gap-2 mt-6">
-          {filters.page > 1 && (
-            <Link href={errorsHref({ ...filters, page: filters.page - 1 })} className={pagerClass} rel="prev">
-              {t('errorsPage.previous')}
-            </Link>
-          )}
-          <span className="px-4 py-2 text-fg-muted" aria-current="page">
-            {t('errorsPage.pageOf', { page: filters.page, total: totalPages })}
-          </span>
-          {filters.page < totalPages && (
-            <Link href={errorsHref({ ...filters, page: filters.page + 1 })} className={pagerClass} rel="next">
-              {t('errorsPage.next')}
-            </Link>
-          )}
-        </nav>
-      )}
+      <TablePager table="errors.causes" position={{ kind: 'page', page: filters.page, total: data.total }} pageSize={filters.pageSize ?? CAUSES_PAGE_SIZE} shown={data.causes.length} />
     </section>
   );
 }
