@@ -5,6 +5,7 @@
  */
 import { cache } from 'react';
 import type {
+  ImportSourceView,
   SocialAccountView,
   SocialDeliveryView,
   SocialFeedKind,
@@ -22,9 +23,10 @@ export interface SocialOverview {
   templates: SocialTemplate[];
   deliveries: SocialDeliveryView[];
   webhooks: SocialWebhookView[];
+  rssSources?: ImportSourceView[];
   networks: Record<SocialNetwork, { available: boolean; configured: boolean }>;
   feeds: Record<SocialFeedKind, Record<SocialLanguage, string>>;
-  limits: { webhooks: number };
+  limits: { webhooks: number; rssSources?: number };
   /** Sample content for the Post text preview; null when it couldn't be read */
   preview?: SocialPreview | null;
 }

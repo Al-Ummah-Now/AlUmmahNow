@@ -9,6 +9,7 @@ import type { SocialLanguage } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import type { SocialOverview } from '@/lib/studio/social';
 import { SocialAccounts } from './SocialAccounts';
+import { SocialBlogImports } from './SocialBlogImports';
 import { SocialTemplates } from './SocialTemplates';
 import { SocialDeliveries } from './SocialDeliveries';
 import { SocialFeeds } from './SocialFeeds';
@@ -62,6 +63,13 @@ export function SocialStudio({ channelId, locale, initial, outcome }: Props) {
       {error ? <Notice tone="error">{(s.errors as Record<string, string>)[error] ?? s.errors.generic}</Notice> : null}
       <SocialAccounts channelId={channelId} locale={locale} accounts={view.accounts} networks={view.networks} onAccounts={(accounts) => setView((v) => ({ ...v, accounts }))} />
       <SocialDeliveries channelId={channelId} locale={locale} deliveries={view.deliveries} onDeliveries={(deliveries) => setView((v) => ({ ...v, deliveries }))} />
+      <SocialBlogImports
+        channelId={channelId}
+        locale={locale}
+        sources={view.rssSources ?? []}
+        limit={view.limits.rssSources}
+        onSources={(rssSources) => setView((v) => ({ ...v, rssSources }))}
+      />
       <SocialFeeds locale={locale} feeds={view.feeds} />
       <SocialWebhooks channelId={channelId} locale={locale} webhooks={view.webhooks} limit={view.limits.webhooks} onWebhooks={(webhooks) => setView((v) => ({ ...v, webhooks }))} />
       {/* Last: its Save ends the page */}

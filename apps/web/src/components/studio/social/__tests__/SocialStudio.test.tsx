@@ -10,6 +10,7 @@ jest.mock('../SocialAccounts', () => ({
 }));
 jest.mock('../SocialTemplates', () => ({ SocialTemplates: () => null }));
 jest.mock('../SocialDeliveries', () => ({ SocialDeliveries: () => null }));
+jest.mock('../SocialBlogImports', () => ({ SocialBlogImports: () => null }));
 jest.mock('../SocialFeeds', () => ({ SocialFeeds: () => null }));
 jest.mock('../SocialWebhooks', () => ({ SocialWebhooks: () => null }));
 
