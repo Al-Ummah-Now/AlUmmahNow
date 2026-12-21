@@ -2,8 +2,9 @@
  * Reading a source's new items (wiki TOOLS-ADMIN TA-9, "Social import"). Each network through its
  * public API or feed, never a web page:
  *
- *   rss       the feed (RSS 2.0, Atom; podcast enclosures): a video enclosure → video, an image → image,
- *             else a link post to the item
+ *   rss       the feed (RSS 2.0, Atom; podcast enclosures): a video enclosure → video; otherwise in
+ *             summary_link mode an image enclosure → image else a summary + link card, and in full_post
+ *             mode a full PostV2 article (markdown + re-hosted images) with a link back in importedFrom
  *   bluesky   app.bsky.feed.getAuthorFeed (posts without replies; reposts left out): images, link cards,
  *             videos (the blob from the account's server)
  *   mastodon  /api/v1/accounts/lookup, then the account's statuses without replies and boosts
@@ -13,7 +14,7 @@
  *
  * Every URL fetched passes the link preview's public-address check (lib/link-preview.ts checkUrl).
  */
-import { IMPORT_MAX_VIDEO_BYTES, type ImportItemKind, type ImportItemNote, type ImportSourceNetwork } from '@al-ummah/shared-types';
+import { IMPORT_MAX_VIDEO_BYTES, POST_LIMITS, plainText, type ImportItemKind, type ImportItemNote, type ImportRssMode, type ImportSourceNetwork } from '@al-ummah/shared-types';
 import { checkUrl, readLimited, safeFetch, PreviewError } from '../link-preview';
 import { sourceErrorFromPreview } from './errors';
 import { BSKY_RESOLVER } from '../social/adapters/bluesky';
@@ -35,6 +36,15 @@ export interface FetchedVideo {
 	mimeType?: string | null;
 }
 
+export interface FetchedArticle {
+	title: string;
+	excerpt: string | null;
+	/** Markdown with `[[AUN_IMG_N]]` placeholders for inline images to re-host before publishing. */
+	markdown: string;
+	inlineImages: FetchedImage[];
+	coverImage: FetchedImage | null;
+}
+
 /** One item as read from the network, kept as the item's payload until it is posted. */
 export interface FetchedItem {
 	itemId: string;
@@ -45,6 +55,7 @@ export interface FetchedItem {
 	images: FetchedImage[];
 	link: { url: string; title?: string | null; description?: string | null; image?: string | null } | null;
 	video: FetchedVideo | null;
+	article?: FetchedArticle | null;
 	/** Not imported, and why */
 	skip?: ImportItemNote;
 	/** Waits for its file from the owner, and why */
@@ -59,6 +70,7 @@ export interface FetchResult {
 
 export function itemKind(item: FetchedItem): ImportItemKind | null {
 	if (item.video) return 'video';
+	if (item.article) return 'article';
 	if (item.images.length) return 'image';
 	if (item.link) return 'link';
 	return item.text.trim() ? 'text' : null;
@@ -109,9 +121,22 @@ function withoutTags(text: string): string {
 	return kept + text.slice(from);
 }
 
-/** HTML (a feed's description, a Mastodon status) as plain text: paragraphs and line breaks kept. */
-export function htmlToText(html: string): string {
-	let text = html.slice(0, HTML_MAX_CHARS).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+/** Drops HTML comments ("<!--…-->") in one linear walk; an unclosed comment drops to the end. */
+function withoutComments(text: string): string {
+	let kept = '';
+	let from = 0;
+	for (let open = text.indexOf('<!--'); open >= 0; open = text.indexOf('<!--', from)) {
+		kept += text.slice(from, open);
+		const close = text.indexOf('-->', open + 4);
+		if (close < 0) return kept;
+		from = close + 3;
+	}
+	return kept + text.slice(from);
+}
+
+/** Caps input, unwraps CDATA, drops comments, and strips <script>/<style> blocks across multiple passes. */
+function stripUnsafeBlocks(html: string): string {
+	let text = withoutComments(html.slice(0, HTML_MAX_CHARS).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
 	// Repeated, so a block hidden inside another ("<scr<script>…</script>ipt>") goes too; a few passes at most, and
 	// whatever still opens a block after them is dropped to the end
 	for (let pass = 0, before = ''; before !== text; pass++) {
@@ -123,12 +148,253 @@ export function htmlToText(html: string): string {
 		before = text;
 		text = withoutBlocks(text);
 	}
-	text = withoutTags(text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|blockquote)\s*>/gi, '\n\n'));
+	return text;
+}
+
+/** HTML (a feed's description, a Mastodon status) as plain text: paragraphs and line breaks kept. */
+export function htmlToText(html: string): string {
+	const text = withoutTags(stripUnsafeBlocks(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|blockquote)\s*>/gi, '\n\n'));
 	return decodeEntities(text)
-		.replace(/[ \t\f\v ]+/g, ' ')
+		.replace(/[ \t\f\v\u00a0]+/g, ' ')
 		.replace(/ *\n */g, '\n')
 		.replace(/\n{3,}/g, '\n\n')
 		.trim();
+}
+
+const IMG_PLACEHOLDER = /\[\[AUN_IMG_\d+\]\]/;
+const SUMMARY_MAX_CHARS = 600;
+
+function cutWord(s: string, max: number): string {
+	if (s.length <= max) return s;
+	const head = s.slice(0, max - 1);
+	const space = head.lastIndexOf(' ');
+	return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}\u2026`;
+}
+
+const HEADING_TAGS: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
+const BLOCK_TAGS = new Set(['p', 'div', 'section', 'article', 'figure', 'figcaption', 'tr', 'pre']);
+
+/**
+ * HTML (a blog post's content:encoded / content) as safe PostV2 Markdown matching PostMarkdown.tsx
+ * (headings, paragraphs, lists, blockquotes, links, bold/italic, inline code, and `[[AUN_IMG_N]]`
+ * placeholders for inline https images to be re-hosted before publishing).
+ *
+ * Uses a single linear walk over `<…>` tokens (no tag-matching regexes), decoding HTML entities once
+ * per text run so escaped text like `&amp;lt;b&amp;gt;` stays literal and malformed tags cannot sneak through.
+ */
+export function htmlToMarkdown(html: string, baseUrl?: string): { markdown: string; inlineImages: FetchedImage[] } {
+	const input = stripUnsafeBlocks(html);
+	const inlineImages: FetchedImage[] = [];
+	const seen = new Map<string, number>();
+
+	let out = '';
+	const stack: Array<{ tag: string; buf: string; url?: string | null; level?: number }> = [];
+	const listStack: Array<{ ordered: boolean; count: number }> = [];
+
+	const emit = (chunk: string) => {
+		if (stack.length) stack[stack.length - 1]!.buf += chunk;
+		else out += chunk;
+	};
+
+	const closeInline = (entry: { tag: string; buf: string; url?: string | null; level?: number }) => {
+		const raw = entry.buf;
+		if (entry.tag === 'a') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const label = raw.replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (!label) return;
+			if (!entry.url || /\s/.test(entry.url)) {
+				emit(label);
+				return;
+			}
+			const safeMdUrl = entry.url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+			emit(`[${label}](${safeMdUrl})`);
+			return;
+		}
+		if (entry.tag === 'code') {
+			const s = raw.replace(/[`\r\n]+/g, ' ').trim();
+			if (s) emit(`\`${s}\``);
+			return;
+		}
+		if (entry.tag === 'strong') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const s = raw.replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (s) emit(`**${s}**`);
+			return;
+		}
+		if (entry.tag === 'em') {
+			if (IMG_PLACEHOLDER.test(raw)) {
+				emit(raw);
+				return;
+			}
+			const s = raw.replace(/[*_\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+			if (s) emit(`*${s}*`);
+			return;
+		}
+		if (entry.tag === 'heading') {
+			const s = raw.replace(/\s+/g, ' ').trim();
+			if (s) emit(`\n\n${'#'.repeat(entry.level ?? 2)} ${s}\n\n`);
+			return;
+		}
+		if (entry.tag === 'blockquote') {
+			const lines = raw
+				.split('\n')
+				.map((l) => l.replace(/[ \t\f\v\u00a0]+/g, ' ').trim())
+				.filter(Boolean);
+			if (lines.length) emit(`\n\n${lines.map((l) => `> ${l}`).join('\n')}\n\n`);
+			return;
+		}
+		if (entry.tag === 'li') {
+			const s = raw.replace(/\s+/g, ' ').trim();
+			if (s) {
+				const top = listStack[listStack.length - 1];
+				const prefix = top?.ordered ? `${++top.count}. ` : '- ';
+				emit(`${prefix}${s}\n`);
+			}
+		}
+	};
+
+	const popTag = (tag: string) => {
+		for (let i = stack.length - 1; i >= 0; i--) {
+			if (stack[i]!.tag === tag) {
+				while (stack.length > i) closeInline(stack.pop()!);
+				return;
+			}
+		}
+	};
+
+	let pos = 0;
+	while (pos < input.length) {
+		const open = input.indexOf('<', pos);
+		if (open < 0) {
+			emit(decodeEntities(input.slice(pos)));
+			break;
+		}
+		if (open > pos) emit(decodeEntities(input.slice(pos, open)));
+		const close = input.indexOf('>', open + 1);
+		if (close < 0) break;
+		const token = input.slice(open + 1, close).trim();
+		pos = close + 1;
+		if (!token || token.startsWith('!')) continue;
+
+		const closing = token.startsWith('/');
+		const bodyToken = closing ? token.slice(1).trim() : token;
+		const nameMatch = /^[a-z0-9:-]+/i.exec(bodyToken);
+		if (!nameMatch) continue;
+		const name = nameMatch[0].toLowerCase();
+
+		if (name === 'br') {
+			emit('\n');
+			continue;
+		}
+		if (!closing && name === 'img') {
+			const a = attrs(`<${token}>`);
+			const url = safeUrl(a.src, baseUrl);
+			if (!url || !/^https:\/\//i.test(url)) continue;
+			let idx = seen.get(url);
+			if (idx === undefined) {
+				if (inlineImages.length >= POST_LIMITS.images) continue;
+				idx = inlineImages.length;
+				seen.set(url, idx);
+				const alt = (a.alt ?? '').replace(/[\r\n\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, POST_LIMITS.alt) || null;
+				inlineImages.push({ url, alt });
+			}
+			emit(`\n\n[[AUN_IMG_${idx}]]\n\n`);
+			continue;
+		}
+		if (name in HEADING_TAGS) {
+			if (!closing) stack.push({ tag: 'heading', buf: '', level: HEADING_TAGS[name] });
+			else popTag('heading');
+			continue;
+		}
+		if (name === 'blockquote') {
+			if (!closing) stack.push({ tag: 'blockquote', buf: '' });
+			else popTag('blockquote');
+			continue;
+		}
+		if (name === 'ol' || name === 'ul') {
+			if (!closing) {
+				emit('\n\n');
+				listStack.push({ ordered: name === 'ol', count: 0 });
+			} else {
+				popTag('li');
+				if (listStack.length) listStack.pop();
+				emit('\n\n');
+			}
+			continue;
+		}
+		if (name === 'li') {
+			if (!closing) {
+				popTag('li');
+				stack.push({ tag: 'li', buf: '' });
+			} else {
+				popTag('li');
+			}
+			continue;
+		}
+		if (name === 'a') {
+			if (!closing) {
+				const a = attrs(`<${token}>`);
+				stack.push({ tag: 'a', buf: '', url: safeUrl(a.href, baseUrl) });
+			} else {
+				popTag('a');
+			}
+			continue;
+		}
+		if (name === 'code') {
+			if (!closing) stack.push({ tag: 'code', buf: '' });
+			else popTag('code');
+			continue;
+		}
+		if (name === 'strong' || name === 'b') {
+			if (!closing) stack.push({ tag: 'strong', buf: '' });
+			else popTag('strong');
+			continue;
+		}
+		if (name === 'em' || name === 'i') {
+			if (!closing) stack.push({ tag: 'em', buf: '' });
+			else popTag('em');
+			continue;
+		}
+		if (closing && BLOCK_TAGS.has(name)) {
+			emit(stack.some((s) => s.tag === 'blockquote') ? '\n' : '\n\n');
+		}
+	}
+
+	while (stack.length) closeInline(stack.pop()!);
+
+	const markdown = out
+		.replace(/[ \t\f\v\u00a0]+/g, ' ')
+		.replace(/ *\n */g, '\n')
+		.replace(/\n{3,}/g, '\n\n')
+		.trim()
+		.slice(0, POST_LIMITS.articleBody);
+
+	return { markdown, inlineImages };
+}
+
+/** First public https <img src> inside an HTML snippet, for summary link-card thumbnails when media:thumbnail is absent. */
+function firstHtmlImage(html: string, baseUrl?: string): string | null {
+	const input = stripUnsafeBlocks(html);
+	let pos = 0;
+	while (pos < input.length) {
+		const open = input.indexOf('<', pos);
+		if (open < 0) break;
+		const close = input.indexOf('>', open + 1);
+		if (close < 0) break;
+		const token = input.slice(open + 1, close).trim();
+		pos = close + 1;
+		if (/^img(?:\s|$|\/)/i.test(token)) {
+			const url = safeUrl(attrs(`<${token}>`).src, baseUrl);
+			if (url && /^https:\/\//i.test(url)) return url;
+		}
+	}
+	return null;
 }
 
 const toMs = (value: string | null | undefined): number | null => {
@@ -181,7 +447,7 @@ const attrs = (tagText: string): Record<string, string> => {
 const selfClosing = (xml: string, name: string): Array<Record<string, string>> => [...xml.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'gi'))].map((m) => attrs(m[0]));
 
 /** Parses an RSS 2.0 or Atom feed (no namespaces needed beyond media: and the podcast enclosure). */
-export function parseFeed(xml: string, feedUrl: string): FetchedItem[] {
+export function parseFeed(xml: string, feedUrl: string, mode: ImportRssMode = 'summary_link'): FetchedItem[] {
 	const atom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
 	const blocks = [...xml.matchAll(atom ? /<entry[\s>][\s\S]*?<\/entry>/gi : /<item[\s>][\s\S]*?<\/item>/gi)].map((m) => m[0]);
 	const items: FetchedItem[] = [];
@@ -196,7 +462,8 @@ export function parseFeed(xml: string, feedUrl: string): FetchedItem[] {
 		}
 		const id = decodeEntities(tag(block, atom ? 'id' : 'guid') ?? '') || link || '';
 		if (!id) continue;
-		const body = htmlToText(tag(block, 'content:encoded') ?? tag(block, 'content') ?? tag(block, 'description') ?? tag(block, 'summary') ?? '');
+		const rawFull = tag(block, 'content:encoded') ?? tag(block, 'content');
+		const rawSummary = tag(block, 'description') ?? tag(block, 'summary');
 		const postedAt = toMs(tag(block, 'pubDate') ?? tag(block, 'published') ?? tag(block, 'updated') ?? tag(block, 'dc:date'));
 		// Enclosures (RSS, podcasts), Atom enclosure links and Media RSS
 		const media = [
@@ -209,17 +476,54 @@ export function parseFeed(xml: string, feedUrl: string): FetchedItem[] {
 		const thumb = safeUrl(selfClosing(block, 'media:thumbnail')[0]?.url, feedUrl);
 		const videoUrl = videoEnc ? safeUrl(videoEnc.url, feedUrl) : null;
 		const bytes = videoEnc?.length ? Number(videoEnc.length) || null : null;
+
+		if (mode === 'full_post' && !videoUrl) {
+			const rawHtml = rawFull ?? rawSummary ?? '';
+			const { markdown, inlineImages } = htmlToMarkdown(rawHtml, link ?? feedUrl);
+			const coverUrl = thumb ?? images[0] ?? null;
+			if (markdown) {
+				const bodyPlain = plainText(markdown.replace(/\[\[AUN_IMG_\d+\]\]/g, ''));
+				const fallbackTitle = bodyPlain.split('\n').find((l) => l.trim()) ?? (link ? new URL(link).hostname.replace(/^www\./, '') : '');
+				const articleTitle = cutWord((title || fallbackTitle || 'Article').trim(), POST_LIMITS.title);
+				const summaryPlain = rawFull && rawSummary ? htmlToText(rawSummary) : bodyPlain;
+				const excerpt = summaryPlain ? cutWord(summaryPlain.replace(/\s+/g, ' ').trim(), POST_LIMITS.excerpt) : null;
+				const item: FetchedItem = {
+					itemId: id.slice(0, 500),
+					url: link,
+					postedAt,
+					title: articleTitle,
+					text: articleTitle,
+					images: [],
+					link: null,
+					video: null,
+					article: {
+						title: articleTitle,
+						excerpt,
+						markdown,
+						inlineImages,
+						coverImage: coverUrl ? { url: coverUrl, alt: articleTitle } : null,
+					},
+				};
+				if (!itemKind(item)) item.skip = 'empty';
+				items.push(item);
+				continue;
+			}
+		}
+
+		// summary_link mode (or video / photo-only / link-only fallback in full_post mode)
+		const body = htmlToText((mode === 'summary_link' ? (rawSummary ?? rawFull) : (rawFull ?? rawSummary)) ?? '');
 		// A link post shows the title on its card, so the text is the summary alone (never the title twice)
 		const linkCard = !videoUrl && !images.length && !!link;
-		const text = (linkCard ? body : [title, body].filter(Boolean).join('\n\n')).slice(0, 5000);
+		const summaryText = linkCard ? cutWord(body, SUMMARY_MAX_CHARS) : [title, body].filter(Boolean).join('\n\n').slice(0, 5000);
+		const linkImage = linkCard ? (thumb ?? firstHtmlImage(rawSummary ?? rawFull ?? '', link ?? feedUrl)) : null;
 		const item: FetchedItem = {
 			itemId: id.slice(0, 500),
 			url: link,
 			postedAt,
 			title: title || null,
-			text,
+			text: summaryText,
 			images: videoUrl ? [] : [...new Set(images)].slice(0, 10).map((url) => ({ url })),
-			link: linkCard ? { url: link, title: title || null, description: null, image: thumb } : null,
+			link: linkCard ? { url: link, title: title || null, description: null, image: linkImage } : null,
 			video: videoUrl ? { url: videoUrl, bytes, mimeType: videoEnc!.type ?? null } : null,
 		};
 		if (item.video?.bytes && item.video.bytes > IMPORT_MAX_VIDEO_BYTES) item.awaiting = 'too_large';
@@ -229,10 +533,10 @@ export function parseFeed(xml: string, feedUrl: string): FetchedItem[] {
 	return items.sort((a, b) => (b.postedAt ?? 0) - (a.postedAt ?? 0)).slice(0, FETCH_LIMIT);
 }
 
-async function fetchRss(address: string, f: typeof fetch): Promise<FetchResult> {
+async function fetchRss(address: string, f: typeof fetch, mode: ImportRssMode = 'summary_link'): Promise<FetchResult> {
 	const xml = await getText(address, 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8', FEED_MAX_BYTES, f);
 	if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new SourceError(502, 'source_not_a_feed', 'The address is not an RSS or Atom feed');
-	const items = parseFeed(xml, address);
+	const items = parseFeed(xml, address, mode);
 	return { items, cursor: items[0]?.postedAt ? String(items[0].postedAt) : null };
 }
 
@@ -412,10 +716,10 @@ async function fetchYoutube(address: string, f: typeof fetch): Promise<FetchResu
 }
 
 /** Reads the source's new items. Telegram items come by webhook, so it has nothing to fetch. */
-export async function fetchSource(network: ImportSourceNetwork, address: string, cursor: string | null, f: typeof fetch): Promise<FetchResult> {
+export async function fetchSource(network: ImportSourceNetwork, address: string, cursor: string | null, f: typeof fetch, importMode?: ImportRssMode): Promise<FetchResult> {
 	switch (network) {
 		case 'rss':
-			return fetchRss(address, f);
+			return fetchRss(address, f, importMode ?? 'summary_link');
 		case 'bluesky':
 			return fetchBluesky(address, cursor, f);
 		case 'mastodon':

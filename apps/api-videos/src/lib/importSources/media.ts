@@ -48,29 +48,37 @@ export interface CopyImagesInput {
 }
 
 /**
- * Copies the images; one that is missing, too big or not an image is left out (the caller skips an item
- * that had images and kept none). A storage failure throws, so the job retries.
+ * Copies the images in order, returning null for any slot that is missing, too big or not an image so
+ * callers that reference images by index (such as inline article placeholders) keep exact alignment.
+ * A storage failure throws, so the job retries.
  */
-export async function copyImages(env: Record<string, unknown>, input: CopyImagesInput, f: typeof fetch = fetch): Promise<PostImage[]> {
-	const out: PostImage[] = [];
+export async function copyImagesIndexed(env: Record<string, unknown>, input: CopyImagesInput, f: typeof fetch = fetch): Promise<Array<PostImage | null>> {
+	const out: Array<PostImage | null> = [];
 	let storage: BunnyStorageClient | null = null;
 	for (const [index, image] of input.images.slice(0, 10).entries()) {
 		let bytes: Uint8Array;
 		try {
 			const source = await resolveSourceUrl(env, input.network, image.url, f);
-			if (!source) continue;
+			if (!source) {
+				out.push(null);
+				continue;
+			}
 			const res = await safeFetch(source.url, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9', fetchAs(brandOfEnv(env), f));
 			bytes = await readLimited(res, IMPORT_MAX_IMAGE_BYTES, true);
 		} catch (error) {
 			if (error instanceof PreviewError) {
 				logger.debug('[ImportSources] Image left out', { key: input.key, index, code: error.code });
+				out.push(null);
 				continue;
 			}
 			throw error;
 		}
 		const check = validateImageMagicBytes(bytes);
 		const type = check.detectedMimeType ?? '';
-		if (!check.isValid || !EXT[type]) continue;
+		if (!check.isValid || !EXT[type]) {
+			out.push(null);
+			continue;
+		}
 		const dims = imageSize(bytes);
 		const path = `/community-posts/${input.channelId}/import-${(await sha256Hex(`${input.key}:${index}`)).slice(0, 32)}.${EXT[type]}`;
 		storage ??= new BunnyStorageClient(requireEnvVar(env as never, 'ZONE'), await requireSecret(env.image_storage_key as never, 'image_storage_key'));
@@ -81,4 +89,12 @@ export async function copyImages(env: Record<string, unknown>, input: CopyImages
 		out.push({ url, width: dims?.width ?? 0, height: dims?.height ?? 0, mimeType: type, size: bytes.byteLength });
 	}
 	return out;
+}
+
+/**
+ * Copies the images; one that is missing, too big or not an image is left out (the caller skips an item
+ * that had images and kept none). A storage failure throws, so the job retries.
+ */
+export async function copyImages(env: Record<string, unknown>, input: CopyImagesInput, f: typeof fetch = fetch): Promise<PostImage[]> {
+	return (await copyImagesIndexed(env, input, f)).filter((img): img is PostImage => img !== null);
 }

@@ -7,6 +7,7 @@ import {
 	type D1Database,
 	type ImportItemKind,
 	type ImportItemNote,
+	type ImportRssMode,
 	type SourceItemState,
 	type ImportSourceAuth,
 	type ImportSourceItemView,
@@ -52,6 +53,8 @@ export interface SourceRow {
 	permission_note: string | null;
 	permission_at: number | null;
 	schedule: ImportSourceSchedule;
+	/** RSS / blog import mode (search/0179; undefined before it -> summary_link) */
+	import_mode?: ImportRssMode | null;
 	enabled: number;
 	cursor: string | null;
 	next_sync_at: number | null;
@@ -94,6 +97,7 @@ export function sourceView(row: SourceRow, counts: Partial<Record<SourceItemStat
 		ytImportId: row.yt_import_id,
 		permission: row.auth_kind === 'recorded' && row.permission_by ? { by: row.permission_by, note: row.permission_note ?? '', at: iso(row.permission_at)! } : null,
 		schedule: row.schedule,
+		importMode: row.network === 'rss' ? (row.import_mode === 'full_post' ? 'full_post' : 'summary_link') : null,
 		enabled: !!row.enabled,
 		nextSyncAt: iso(row.next_sync_at),
 		lastSyncAt: iso(row.last_sync_at),
@@ -167,16 +171,18 @@ export interface NewSource {
 	ytImportId: string | null;
 	permission: { by: string; note: string } | null;
 	schedule: ImportSourceSchedule;
+	importMode?: ImportRssMode;
 	createdBy: string;
 }
 
 /** Adds a source; 409 when the channel already imports that address. */
 export async function insertSource(env: SourceDbEnv, input: NewSource, now = Date.now()): Promise<SourceRow> {
 	const id = `isrc_${crypto.randomUUID().replace(/-/g, '')}`;
+	const importMode: ImportRssMode = input.network === 'rss' && input.importMode === 'full_post' ? 'full_post' : 'summary_link';
 	const result = await sourceDb(env)
 		.prepare(
-			`INSERT INTO import_sources (id, channel_id, network, address, label, auth_kind, social_account_id, yt_import_id, permission_by, permission_note, permission_at, schedule, enabled, next_sync_at, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+			`INSERT INTO import_sources (id, channel_id, network, address, label, auth_kind, social_account_id, yt_import_id, permission_by, permission_note, permission_at, schedule, import_mode, enabled, next_sync_at, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
 			 ON CONFLICT (channel_id, network, address) DO NOTHING`,
 		)
 		.bind(
@@ -192,6 +198,7 @@ export async function insertSource(env: SourceDbEnv, input: NewSource, now = Dat
 			input.permission?.note ?? null,
 			input.permission ? now : null,
 			input.schedule,
+			importMode,
 			nextImportSyncAt(input.schedule, now),
 			input.createdBy,
 			now,
@@ -202,16 +209,17 @@ export async function insertSource(env: SourceDbEnv, input: NewSource, now = Dat
 	return (await readSource(env, id))!;
 }
 
-export async function updateSource(env: SourceDbEnv, id: string, patch: { label?: string; schedule?: ImportSourceSchedule; enabled?: boolean }, now = Date.now()): Promise<SourceRow> {
+export async function updateSource(env: SourceDbEnv, id: string, patch: { label?: string; schedule?: ImportSourceSchedule; importMode?: ImportRssMode; enabled?: boolean }, now = Date.now()): Promise<SourceRow> {
 	const row = await readSource(env, id);
 	if (!row) throw new SourceError(404, 'source_not_found');
 	const schedule = patch.schedule ?? row.schedule;
+	const importMode: ImportRssMode = patch.importMode ?? (row.import_mode === 'full_post' ? 'full_post' : 'summary_link');
 	const enabled = patch.enabled ?? !!row.enabled;
 	// A changed schedule (or a source turned back on) counts from now; otherwise the next sync stays
 	const next = !enabled ? null : patch.schedule !== undefined || (patch.enabled && !row.enabled) ? nextImportSyncAt(schedule, now) : row.next_sync_at;
 	await sourceDb(env)
-		.prepare('UPDATE import_sources SET label = ?, schedule = ?, enabled = ?, next_sync_at = ?, updated_at = ? WHERE id = ?')
-		.bind(patch.label ?? row.label, schedule, enabled ? 1 : 0, next, now, id)
+		.prepare('UPDATE import_sources SET label = ?, schedule = ?, import_mode = ?, enabled = ?, next_sync_at = ?, updated_at = ? WHERE id = ?')
+		.bind(patch.label ?? row.label, schedule, importMode, enabled ? 1 : 0, next, now, id)
 		.run();
 	return (await readSource(env, id))!;
 }
