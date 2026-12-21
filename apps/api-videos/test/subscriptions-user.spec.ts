@@ -46,6 +46,7 @@ function env(withDb = true) {
 			target: channel('target', { userId: 'creator', name: 'Target' }),
 			other: channel('other', { userId: 'creator2', name: 'Other' }),
 			'me-ch': channel('me-ch', { userId: 'me', name: 'My channel' }),
+			'managed-ch': channel('managed-ch', { userId: 'creator2', name: 'Managed', members: [{ userId: 'me', role: 'admin' }] }),
 			'creator-ch': channel('creator-ch', { userId: 'creator', name: 'Creator 2nd' }),
 		}),
 		profiles: new MemoryBucket({ viewer: { id: 'viewer' }, me: { id: 'me' } }),
@@ -224,6 +225,21 @@ describe('member and channel subscriptions side by side', () => {
 	it('still refuses subscribing as someone else\'s channel', async () => {
 		const e = env();
 		assert.equal((await subscribe(e, 'viewer', 'target', 'me-ch')).status, 403);
+	});
+
+	it('allows a channel member with channel.speak to subscribe and unsubscribe as that channel', async () => {
+		const e = env();
+		const created = await subscribe(e, 'me', 'target', 'managed-ch');
+		assert.equal(created.status, 201);
+		assert.deepEqual(created.body.result, { channelId: 'target', isSubscribed: true, subscriberCount: 1 });
+		assert.equal((await status(e, 'me', 'target', 'managed-ch')).isSubscribed, true);
+
+		// Still cannot subscribe the managed channel to itself
+		assert.equal((await subscribe(e, 'me', 'managed-ch', 'managed-ch')).status, 400);
+
+		const removed = await unsubscribe(e, 'me', 'target', 'managed-ch');
+		assert.equal(removed.status, 200);
+		assert.equal(removed.body.result.subscriberCount, 0);
 	});
 });
 
