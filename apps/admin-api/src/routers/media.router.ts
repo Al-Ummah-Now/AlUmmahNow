@@ -47,7 +47,7 @@ import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
 import { logger } from '../lib/logger';
 import troubleshootRouter from './mediaTroubleshoot.router';
-import { withoutHidden, withoutHiddenVideos } from '../lib/moderation/takedown';
+import { hiddenVideoIds, withoutHidden, withoutHiddenVideos } from '../lib/moderation/takedown';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
 
@@ -141,20 +141,19 @@ app.get('/summary', async (c) => {
 app.get('/playback-failures', async (c) => {
   const who = c.req.query('who') ?? 'all';
   if (!['all', 'viewer', 'bot-only'].includes(who)) return apiError(c, 400, 'bad_request');
-  type Row = { videoId: string; split?: { viewer?: { total?: number } } };
-  const result = await callVideosInternal<{ items?: Row[]; counts?: { videos: number; viewerAny: number; botOnly: number } }>(c.env, '/internal/media/playback/failures', { query: { who, limit: c.req.query('limit'), offset: c.req.query('offset') } });
-  // A video under a takedown is listed for super admins only (as on every media list), and is left
-  // out of the counts too
-  const all = result.items ?? [];
-  const items = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, all, (i) => i.videoId);
-  const shown = new Set(items.map((i) => i.videoId));
-  const hidden = all.filter((i) => !shown.has(i.videoId));
-  const counts = result.counts && {
-    videos: Math.max(0, result.counts.videos - hidden.length),
-    viewerAny: Math.max(0, result.counts.viewerAny - hidden.filter((i) => (i.split?.viewer?.total ?? 0) > 0).length),
-    botOnly: Math.max(0, result.counts.botOnly - hidden.filter((i) => (i.split?.viewer?.total ?? 0) === 0).length),
-  };
-  return c.json({ success: true, result: { ...result, items, ...(counts ? { counts } : {}) } });
+  type Row = { videoId: string };
+  type List = { items?: Row[]; counts?: { videos: number; viewerAny: number; botOnly: number } };
+  // A video under a takedown is listed for super admins only (as on every media list). api-videos leaves
+  // those out before it cuts the page and from the counts, so a page is full and "1–10 of 245" is right
+  const hide = await hiddenVideoIds(c.env.REPORTS_DB, c.get('auth')?.roles);
+  const query = { who, limit: c.req.query('limit'), offset: c.req.query('offset') };
+  const path = '/internal/media/playback/failures';
+  const result = hide.length
+    ? await callVideosInternal<List>(c.env, path, { method: 'POST', json: { ...Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined)), hide } })
+    : await callVideosInternal<List>(c.env, path, { query });
+  // And again on what comes back (fails closed: a case opened meanwhile is not shown)
+  const items = await withoutHiddenVideos(c.env.REPORTS_DB, c.get('auth')?.roles, result.items ?? [], (i) => i.videoId);
+  return c.json({ success: true, result: { ...result, items } });
 });
 
 app.get('/playback-failures/:videoId', async (c) => {
