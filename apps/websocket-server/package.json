@@ -22,7 +22,7 @@
     "@al-ummah/tenancy": "workspace:*",
     "hono": "^4.13.26",
     "jose": "6.2.19",
-    "ws": "^8.23.2",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -30,6 +30,6 @@
     "@types/node": "24.10.0",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   }
 }
