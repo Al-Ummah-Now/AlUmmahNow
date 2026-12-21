@@ -15,6 +15,7 @@ import { callVideos, type VideosClientEnv } from '../lib/content/videosClient';
 import { mobileAppsEnvironment, readMobileApps } from '../lib/mobileApps';
 import { playIntegrityKeyView, removePlayIntegrityKey, savePlayIntegrityKey, testPlayIntegrityKey } from '../lib/play-integrity-key';
 import type { AdminBindings, AuthContext } from '../base/types';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 type Env = { Bindings: AdminBindings & VideosClientEnv; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -107,7 +108,7 @@ app.delete('/', async (c) => {
   const before = await playIntegrityKeyView(c.env);
   if (!before.set) return apiError(c, 404, 'not_set', { error: 'No key is set' });
   // While Play Integrity is on, the key it uses cannot go unless the worker secret takes over
-  const { settings } = await readMobileApps(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT));
+  const { settings } = await readMobileApps(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT), brandOfEnv(c.env).apps);
   const bound = await playIntegrityBound(c.env, actorOf(c));
   if (settings.android.playIntegrity.enabled && bound !== true) {
     return apiError(c, 409, 'in_use', { error: 'Turn Play Integrity off and save before removing its key' });

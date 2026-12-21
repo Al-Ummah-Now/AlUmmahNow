@@ -15,6 +15,7 @@
  *                                   to prefill a new invite's video pickers; also open to users:manage
  *                                   (whoever may invite). Clearing a picker on an invite means no video.
  */
+import { brandOfEnv, brandOrigin } from '@al-ummah/tenancy';
 import { Hono, type Context } from 'hono';
 import {
   EMAIL_TEMPLATES,
@@ -105,7 +106,7 @@ async function findPublicVideo(env: VideosClientEnv, id: string, actorId: string
 }
 
 app.get('/creator_invite/default-videos', async (c) => {
-  const state = await getTemplate(c.env.REPORTS_DB, 'creator_invite');
+  const state = await getTemplate(c.env.REPORTS_DB, 'creator_invite', brandOfEnv(c.env));
   const out: Record<EmailTemplateLang, AdminSuggestion | null> = { en: null, ar: null };
   for (const lang of ['en', 'ar'] as const) {
     const id = state?.content.defaultVideos?.[lang];
@@ -117,12 +118,14 @@ app.get('/creator_invite/default-videos', async (c) => {
   return c.json({ success: true, result: out });
 });
 
+const webOrigin = (c: C) => videosWebOrigin(c.env) ?? brandOrigin(brandOfEnv(c.env), 'web');
+
 /** The preview's video card for a default video: the web app's stable picture and watch pages. */
 async function previewVideo(c: C, id: string | null | undefined): Promise<InviteVideoInfo | null> {
   if (!id) return null;
   const v = await findPublicVideo(c.env as unknown as VideosClientEnv, id, actorOf(c)).catch(() => null);
   if (!v) return null;
-  const origin = videosWebOrigin(c.env) ?? 'https://videos.alummahnow.net';
+  const origin = webOrigin(c);
   return { title: v.title, channel: v.channelName, imageUrl: `${origin}/og/v/${v.id}.jpg`, urls: { en: `${origin}/en/video/${v.id}`, ar: `${origin}/ar/video/${v.id}` } };
 }
 
@@ -131,7 +134,7 @@ app.get('/', async (c) => c.json({ success: true, result: { items: await listTem
 app.get('/:key', async (c) => {
   const t = defOf(c);
   if (!t) return notFound(c);
-  const state = await getTemplate(c.env.REPORTS_DB, t.key);
+  const state = await getTemplate(c.env.REPORTS_DB, t.key, brandOfEnv(c.env));
   return state ? c.json({ success: true, result: state }) : notFound(c);
 });
 
@@ -168,7 +171,7 @@ app.get('/:key/versions', async (c) => {
   if (!t) return notFound(c);
   const before = Number(c.req.query('before'));
   const limit = Number(c.req.query('limit'));
-  const items = await listVersions(c.env.REPORTS_DB, t.key, { before: Number.isInteger(before) ? before : undefined, limit: Number.isInteger(limit) ? limit : undefined });
+  const items = await listVersions(c.env.REPORTS_DB, t.key, brandOfEnv(c.env), { before: Number.isInteger(before) ? before : undefined, limit: Number.isInteger(limit) ? limit : undefined });
   const last = items[items.length - 1];
   return c.json({ success: true, result: { items, next: last && last.version > 1 && items.length ? last.version : null } });
 });
@@ -178,7 +181,7 @@ app.post('/:key/restore', async (c) => {
   if (!t) return notFound(c);
   const body = (await c.req.json().catch(() => null)) as { version?: unknown; baseVersion?: unknown; undo?: unknown } | null;
   if (!body || !Number.isInteger(body.version) || !Number.isInteger(body.baseVersion)) return bad(c, 'invalid_request');
-  const source = await getVersion(c.env.REPORTS_DB, t.key, body.version as number);
+  const source = await getVersion(c.env.REPORTS_DB, t.key, body.version as number, brandOfEnv(c.env));
   if (!source) return c.json({ success: false, code: 'not_found', error: 'No such version' }, 404);
   const undo = body.undo === true;
   try {
@@ -208,7 +211,7 @@ type Sample = 'none' | 'one' | 'many' | 'transferred';
 const SAMPLE_NAMES = { en: { name: 'Aisha Rahman', channels: ['Daily Reminders', 'Friday Khutbahs'] }, ar: { name: 'عائشة الرحمن', channels: ['تذكير يومي', 'خطب الجمعة'] } };
 
 /** The made-up invite the preview and the test email show (never a real person). */
-export function sampleInvite(lang: EmailTemplateLang, opts: { channels?: Sample; withName?: boolean; withNote?: boolean; link: string; email?: string }, now = Date.now()): InviteEmailData {
+export function sampleInvite(lang: EmailTemplateLang, opts: { channels?: Sample; withName?: boolean; withNote?: boolean; link: string; email?: string }, now = Date.now()): Omit<InviteEmailData, 'brand'> {
   const s = SAMPLE_NAMES[lang];
   const kind = opts.channels ?? 'one';
   const channels: InviteChannelInfo[] =
@@ -241,9 +244,9 @@ app.post('/:key/preview', async (c) => {
   const lang = langOf(body.locale);
   const issues = checkEmailTemplate(t.def, body.content).filter((i) => i.lang === lang);
   const content = contentFrom(t.def, body.content);
-  const link = `${videosWebOrigin(c.env) ?? 'https://videos.alummahnow.net'}/${lang}`;
+  const link = `${webOrigin(c)}/${lang}`;
   const video = await previewVideo(c, content.defaultVideos?.[lang]);
-  const rendered = renderInviteFromCopy(content.copy[lang], { ...sampleInvite(lang, { ...body.sample, link }), video });
+  const rendered = renderInviteFromCopy(content.copy[lang], { brand: brandOfEnv(c.env), ...sampleInvite(lang, { ...body.sample, link }), video });
   return c.json({ success: true, result: { ...rendered, issues } });
 });
 
@@ -262,10 +265,10 @@ app.post('/:key/test', async (c) => {
     return c.json({ success: false, code: 'rate_limited', error: 'rate_limited', limit: EMAIL_TEST_SENDS_PER_HOUR }, 429);
   }
   const content = contentFrom(t.def, body.content);
-  const link = `${videosWebOrigin(c.env) ?? 'https://videos.alummahnow.net'}/${lang}`;
+  const link = `${webOrigin(c)}/${lang}`;
   const banner: EmailBlock = { kind: 'notice', text: TEST_COPY[lang].banner, tone: 'info' };
   const video = await previewVideo(c, content.defaultVideos?.[lang]);
-  const rendered = renderInviteFromCopy(content.copy[lang], { ...sampleInvite(lang, { link, email: to, withNote: true }), video }, [banner]);
+  const rendered = renderInviteFromCopy(content.copy[lang], { brand: brandOfEnv(c.env), ...sampleInvite(lang, { link, email: to, withNote: true }), video }, [banner]);
   const env = c.env as unknown as MailerEnv;
   const result = await sendContactEmail(env, { to, subject: `${envTag(env.ENVIRONMENT)}${TEST_COPY[lang].prefix}${rendered.subject}`, html: rendered.html, text: rendered.text });
   if (result.status === 'failed') {

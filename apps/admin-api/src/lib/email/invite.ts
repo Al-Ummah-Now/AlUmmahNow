@@ -6,6 +6,7 @@
  * live preview and "Send test to me" in the same layout (./layout.ts, itself a twin of Auth's).
  * Keep the two builders identical: same blocks, same order, same placeholder values.
  */
+import { type Brand } from '@al-ummah/tenancy';
 import { fillPlaceholders, formatList, type EmailCopy } from '@al-ummah/shared-types';
 import { formatEmailDate, renderEmail, type EmailBlock, type EmailDoc, type EmailLocale, type RenderedEmailParts } from './layout';
 
@@ -25,6 +26,7 @@ export interface InviteVideoInfo {
 }
 
 export interface InviteEmailData {
+  brand: Brand;
   email: string;
   name: string | null;
   link: string;
@@ -55,6 +57,7 @@ export function inviteEmailDocFromCopy(copy: EmailCopy, data: InviteEmailData, b
     .filter(Boolean)
     .join(' ');
   return {
+    brand: data.brand,
     locale,
     subject: fill('subject'),
     preheader: all ? fill('preheaderChannels') : fill('preheader'),

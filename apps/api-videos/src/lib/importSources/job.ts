@@ -35,6 +35,8 @@ import {
 	type SourceRow,
 } from './store';
 import { logger } from '../logger';
+import { brandOfEnv } from '@al-ummah/tenancy';
+import { fetchAs } from '../link-preview';
 
 export const SOURCE_SYNC_JOB_KIND = 'import.source-sync' as const;
 /** Due sources queued per cron tick. */
@@ -96,7 +98,7 @@ function stepContext(): { ctx: ExecutionContext; settle(): Promise<unknown> } {
 }
 
 async function fetchPhase(env: SourceSyncEnv, source: SourceRow, params: SyncParams, f: typeof fetch): Promise<number> {
-	const { items, cursor } = await fetchSource(source.network, source.address, source.cursor, f);
+	const { items, cursor } = await fetchSource(source.network, source.address, source.cursor, fetchAs(brandOfEnv(env), f));
 	const ours = await ourRemoteIds(env, source.network, items.map((i) => i.itemId));
 	const added = await insertItems(
 		env,

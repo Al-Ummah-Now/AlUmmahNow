@@ -17,10 +17,11 @@ import { editableRow, useBatchRowValues } from '@/hooks/useBatchRowValues';
 import type { BulkFormState } from '@/lib/bulk-edit/form';
 import { defaultsForNewFiles, initiateFields, reorderWithin, subjectOf, type QueueRowRef, type RowValues } from '@/lib/upload/set-values';
 import { loadChannelTitles } from '@/lib/bulk-edit/channel-titles';
-import { apiErrorMessage, fillTemplate, formatNumber, orderedSubjects, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
+import { fillTemplate, formatNumber, orderedSubjects, VIDEO_TITLE_TOO_LONG } from '@al-ummah/shared-types';
 import { inputClass } from '@/components/bulkEdit/RenameFields';
 import type { PlaylistSource } from '@/components/bulkEdit/BulkFieldsForm';
 import { BatchSetValuesPanel, type SetScope } from './BatchSetValuesPanel';
+import { apiErrorMessage } from '@/lib/brand';
 
 export interface SetValuesSeed {
   seeded: WeakMap<File, RowValues>;

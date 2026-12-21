@@ -14,6 +14,7 @@ import {
   warningEscalation,
   type AccountEmailContact,
 } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import contentRouter from '../src/routers/content.router';
 import { contactMailConsumer } from '../src/lib/contact-mail-queue';
 import { parseWarningRequest, WarningInputError, getWarning } from '../src/lib/content/warnings';
@@ -259,13 +260,13 @@ describe('warn user: email', () => {
   });
 
   it('renders in English and Arabic with the reason in plain words and the guidelines link', () => {
-    const en = renderWarningEmail({ to: 'a@b.c', name: 'Amina', locale: 'en', reasonCode: 'spam', count: 2, origin: 'https://alummahnow.net', environment: 'qa' });
+    const en = renderWarningEmail({ brand: brandOf(), to: 'a@b.c', name: 'Amina', locale: 'en', reasonCode: 'spam', count: 2, origin: 'https://alummahnow.net', environment: 'qa' });
     assert.equal(en.subject, '[qa] Your Al Ummah Now account received a warning');
     assert.match(en.text, /Reason: spam or misleading content/);
     assert.match(en.text, /Warnings on your account: 2/);
     assert.match(en.text, /https:\/\/alummahnow\.net\/en\/community-guidelines/);
     assert.match(en.html, /dir="ltr"/);
-    const ar = renderWarningEmail({ to: 'a@b.c', name: 'أمينة', locale: 'ar', reasonCode: 'harassment', count: 3, origin: 'https://alummahnow.net', environment: 'production' });
+    const ar = renderWarningEmail({ brand: brandOf(), to: 'a@b.c', name: 'أمينة', locale: 'ar', reasonCode: 'harassment', count: 3, origin: 'https://alummahnow.net', environment: 'production' });
     assert.equal(ar.subject, 'تلقّى حسابك في الأمة الآن تحذيرًا');
     assert.match(ar.text, /السبب: التحرش أو التنمر/);
     assert.match(ar.text, /https:\/\/alummahnow\.net\/ar\/community-guidelines/);

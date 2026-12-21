@@ -632,7 +632,7 @@ async function processThumbnail(
 			return fallback;
 		}
 		const stored = await storeCustomThumbnail(c.env as never, videoId, processed.original, { type: 'image/jpeg', extension: 'jpg' });
-		await recordImageOwner(c.env.SEARCH_DB, stored.thumbnailUrl, {
+		await recordImageOwner(c.env, stored.thumbnailUrl, {
 			kind: 'video_thumbnail', ownerId: userId, mediaHost: c.env.MEDIA_PUBLIC_HOST,
 		});
 		logger.debug('[UploadInitiate] Thumbnail stored', { videoId, store: stored.store, sizes: Object.keys(stored.thumbnailSizes) });

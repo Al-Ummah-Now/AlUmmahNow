@@ -7,6 +7,7 @@
 import type { Logger } from '@al-ummah/logger';
 import type { D1Database } from '@al-ummah/shared-types';
 import { MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES } from '@al-ummah/shared-types';
+import { brandText, type Brand } from '@al-ummah/tenancy';
 import { MODELS } from './pricing';
 import { estimateTokens } from './text';
 import { recordUsage } from './usage';
@@ -123,7 +124,7 @@ export async function runGuard(ctx: AiContext, englishText: string): Promise<Rec
   return Object.fromEntries(verdict.categories.map((c) => [c, 1]));
 }
 
-export const EXTENSION_SYSTEM_PROMPT = `You are a content-safety classifier for Al Ummah Now, an Islamic video platform with Arabic and English users.
+const EXTENSION_SYSTEM_PROMPT = `You are a content-safety classifier for {brand}, an Islamic video platform with Arabic and English users.
 Score the user's text from 0 to 1 for each category. Reply with JSON only: {"scores":{...},"rationale":"<= 20 words, English"}.
 Categories:
 - sectarian_hate: takfir or incitement against a sect or group, dehumanising language
@@ -175,13 +176,14 @@ export function parseExtensionResponse(result: unknown): ExtensionVerdict {
 }
 
 /** Platform categories on the ORIGINAL text (the model is multilingual). */
-export async function runExtensions(ctx: AiContext, originalText: string, model: string = MODELS.extensions): Promise<ExtensionVerdict> {
+export async function runExtensions(ctx: AiContext, originalText: string, brand: Brand, model: string = MODELS.extensions): Promise<ExtensionVerdict> {
+  const prompt = brandText(EXTENSION_SYSTEM_PROMPT, brand, 'en');
   const result = await runModel(
     ctx,
     model,
     {
       messages: [
-        { role: 'system', content: EXTENSION_SYSTEM_PROMPT },
+        { role: 'system', content: prompt },
         // Delimited so the text is classified as data. Angle brackets inside it are escaped, so it
         // cannot close the delimiter (no tag-stripping that nested input could reassemble).
         { role: 'user', content: `<content>${escapeAngles(originalText)}</content>` },
@@ -190,7 +192,7 @@ export async function runExtensions(ctx: AiContext, originalText: string, model:
       temperature: 0,
       chat_template_kwargs: { enable_thinking: false },
     },
-    estimateTokens(EXTENSION_SYSTEM_PROMPT) + estimateTokens(originalText),
+    estimateTokens(prompt) + estimateTokens(originalText),
     (r) => estimateTokens(typeof (r as { response?: unknown })?.response === 'string' ? ((r as { response: string }).response) : JSON.stringify((r as { response?: unknown })?.response ?? ''))
   );
   return parseExtensionResponse(result);

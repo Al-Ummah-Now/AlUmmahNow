@@ -10,6 +10,8 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { uploadErrorMessage } from '@/lib/upload/report-upload-error';
 import { itemErrorKey, rowPhase, type LiveState, type ProgressCounts } from '@/lib/youtube-import/wizard';
 import { num, useFill, StepHeading, Thumb } from './parts';
+import { brandName } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 interface Props {
   locale: string;
@@ -109,7 +111,7 @@ export const ImportStep = forwardRef<HTMLHeadingElement, Props>(function ImportS
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-muted-foreground">{doneText.linkBackBody}</p>
           <ul className="mt-4 space-y-2">
             {ready.slice(0, 50).map((item) => (
-              <LinkBackRow key={item.id} title={item.title} line={linkBackLine(shortUrl(item.videoId!), lang)} />
+              <LinkBackRow key={item.id} title={item.title} line={linkBackLine(shortUrl(item.videoId!), lang, brandName(pageBrand(), lang))} />
             ))}
           </ul>
           <Button variant="outline" className="mt-4 min-h-11 gap-2" onClick={onDownloadCsv} data-testid="yt-download-csv">

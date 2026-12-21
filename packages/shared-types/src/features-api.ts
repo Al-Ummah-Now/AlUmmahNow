@@ -41,6 +41,10 @@ export interface FeatureItem {
   canToggle: boolean;
   /** A change waiting for approval (wiki AUN-WORKFLOWS WF-9): the switch moves once it is approved */
   pending?: { requestId: string; enabled: boolean } | null;
+  /** The registry default ("Use default" goes back to it). Absent from an older admin-api */
+  default?: boolean;
+  /** Where `enabled` comes from: the default, an old settings page's value, or an admin (updatedBy, updatedAt) */
+  source?: 'default' | 'legacy' | 'admin';
 }
 
 export interface FeatureList {

@@ -8,8 +8,9 @@
  *   PUT  /          { recipients }  → { changed, statusMirrored, result }; every kind, 1–10 addresses (cost 0–10); audited in site_settings_log
  *   GET  /history   the latest changes, newest first
  */
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { Hono, type Context } from 'hono';
-import { ALERT_RECIPIENT_LIMITS, alertRecipientsProblemMessage, DEFAULT_ALERT_RECIPIENTS, validateAlertRecipients } from '@al-ummah/shared-types';
+import { ALERT_RECIPIENT_LIMITS, alertRecipientsProblemMessage, defaultAlertRecipients, validateAlertRecipients } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
@@ -38,9 +39,10 @@ app.use('*', async (c, next) => {
 });
 
 async function view(c: C, fresh = false) {
-  const state = await readAlertRecipientsState(c.env.REPORTS_DB, fresh);
+  const { support } = brandOfEnv(c.env).email;
+  const state = await readAlertRecipientsState(c.env.REPORTS_DB, support, fresh);
   const staffAddresses = await staffAddressesAmong(c.env.REPORTS_DB, Object.values(state.recipients).flat());
-  return { ...state, staffAddresses, defaults: DEFAULT_ALERT_RECIPIENTS, limits: ALERT_RECIPIENT_LIMITS, canEdit: hasPermission(c.get('auth')?.roles, 'ops:manage') };
+  return { ...state, staffAddresses, defaults: defaultAlertRecipients(support), limits: ALERT_RECIPIENT_LIMITS, canEdit: hasPermission(c.get('auth')?.roles, 'ops:manage') };
 }
 
 app.get('/', async (c) => c.json({ success: true, result: await view(c, true) }));

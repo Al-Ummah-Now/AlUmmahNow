@@ -20,6 +20,7 @@
  * package, so keep the two copies identical (same tokens, same blocks).
  */
 
+import { brandCopy, brandName, brandOrigin, brandText, type Brand } from '@al-ummah/tenancy';
 import { formatDate } from '@al-ummah/shared-types';
 
 export type EmailLocale = 'en' | 'ar';
@@ -47,6 +48,8 @@ export type EmailBlock =
   | { kind: 'video'; url: string; imageUrl: string; title: string; channel?: string | null; alt: string };
 
 export interface EmailDoc {
+  /** Whose email it is: the name, logo and site in the header and footer. */
+  brand: Brand;
   locale: EmailLocale;
   /** <title>, also the header's accessible name of the message */
   subject: string;
@@ -84,8 +87,9 @@ export interface EmailThemeOverrides {
  * from www and shown at 64 px. A 128 px copy (alummah-now-logo-email.png) ships
  * with the next www release; switch to it then (it is ~25 KB instead of ~1 MB).
  */
-export const EMAIL_LOGO_URL = 'https://www.alummahnow.net/brand/alummah-now-logo.png';
-export const SITE_URL = 'https://www.alummahnow.net';
+const logoUrl = (brand: Brand) => brand.logo.email;
+/** The brand's main site, or its videos site when it has no other. */
+export const brandSiteUrl = (brand: Brand): string => brandOrigin(brand, 'www') ?? brandOrigin(brand, 'web') ?? `https://${brand.site}`;
 
 /** www's tokens (AlUmmahNowUI src/styles/global.css), as email-safe hex. */
 export const EMAIL_COLORS = {
@@ -131,10 +135,9 @@ const FONT = {
   ar: "'Noto Naskh Arabic','Geeza Pro','Segoe UI',Tahoma,Arial,sans-serif",
 } as const;
 
-const BRAND = { en: 'Al Ummah Now', ar: 'الأمة الآن' } as const;
 const FOOTER = {
-  en: { visit: 'Visit Al Ummah Now', auto: 'This is an automated message.' },
-  ar: { visit: 'زيارة الأمة الآن', auto: 'هذه رسالة آلية.' },
+  en: { visit: 'Visit {brand}', auto: 'This is an automated message.' },
+  ar: { visit: 'زيارة {brand}', auto: 'هذه رسالة آلية.' },
 } as const;
 
 export function escapeHtml(value: string): string {
@@ -293,10 +296,11 @@ export function renderEmailHtml(doc: EmailDoc): string {
   const page = safeValue(doc.theme?.background) ?? EMAIL_COLORS.light.page;
   const c: Palette = { ...EMAIL_COLORS.light, page, text: safeValue(doc.theme?.text) ?? EMAIL_COLORS.light.text };
   const font = FONT[locale];
-  const logo = doc.theme?.headerImage && /^https:\/\/[^\s"'<>]+$/.test(doc.theme.headerImage) ? doc.theme.headerImage : EMAIL_LOGO_URL;
-  const site = safeUrl(doc.siteUrl ?? SITE_URL);
+  const logo = doc.theme?.headerImage && /^https:\/\/[^\s"'<>]+$/.test(doc.theme.headerImage) ? doc.theme.headerImage : logoUrl(doc.brand);
+  const site = safeUrl(doc.siteUrl ?? brandSiteUrl(doc.brand));
   const siteHome = `${site.replace(/\/$/, '')}/${locale}`;
-  const f = FOOTER[locale];
+  const f = brandCopy(FOOTER[locale], doc.brand, locale);
+  const name = brandName(doc.brand, locale);
   const body = doc.blocks.map((b) => blockHtml(b, locale, c)).join('\n');
   const after = (doc.after ?? []).map((b) => blockHtml(b, locale, c)).join('\n');
   // Inbox preview: the preheader, then invisible padding so body text does not follow it
@@ -339,8 +343,8 @@ ${DARK_CSS.ogsc}
 <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" class="card" width="100%" cellpadding="0" cellspacing="0" border="0" dir="${dir}" lang="${locale}" style="max-width:600px;background:${c.card};border:1px solid ${c.line};border-radius:16px;overflow:hidden;font-family:${font};">
 <tr><td align="center" bgcolor="${EMAIL_COLORS.header}" style="background:${EMAIL_COLORS.header};padding:28px 24px 22px;border-bottom:3px solid ${EMAIL_COLORS.lantern};">
-<a href="${escapeHtml(siteHome)}" style="text-decoration:none;"><img src="${escapeHtml(logo)}" width="64" height="64" alt="${escapeHtml(BRAND[locale])}" style="display:block;margin:0 auto 10px;width:64px;height:64px;border-radius:32px;"></a>
-<p style="margin:0;font-size:${locale === 'ar' ? 22 : 20}px;line-height:1.3;font-weight:700;color:${EMAIL_COLORS.headerText};letter-spacing:${locale === 'ar' ? 0 : 0.3}px;">${escapeHtml(BRAND[locale])}</p>
+<a href="${escapeHtml(siteHome)}" style="text-decoration:none;"><img src="${escapeHtml(logo)}" width="64" height="64" alt="${escapeHtml(name)}" style="display:block;margin:0 auto 10px;width:64px;height:64px;border-radius:32px;"></a>
+<p style="margin:0;font-size:${locale === 'ar' ? 22 : 20}px;line-height:1.3;font-weight:700;color:${EMAIL_COLORS.headerText};letter-spacing:${locale === 'ar' ? 0 : 0.3}px;">${escapeHtml(name)}</p>
 </td></tr>
 <tr><td class="pad" style="padding:32px 36px 12px;text-align:${start};">
 ${doc.heading ? `<h1 class="t" style="margin:0 0 16px;font-size:${locale === 'ar' ? 24 : 22}px;line-height:1.35;font-weight:700;color:${c.text};">${escapeHtml(doc.heading)}</h1>` : ''}
@@ -366,7 +370,7 @@ ${doc.signoff ? `<p class="t" style="margin:8px 0 16px;font-size:15px;line-heigh
 
 /** The plain-text part: the same blocks, in the same order. */
 export function renderEmailText(doc: EmailDoc): string {
-  const site = `${(doc.siteUrl ?? SITE_URL).replace(/\/$/, '')}/${doc.locale}`;
+  const site = `${(doc.siteUrl ?? brandSiteUrl(doc.brand)).replace(/\/$/, '')}/${doc.locale}`;
   const parts = [
     doc.heading ?? '',
     doc.greeting ?? '',
@@ -376,7 +380,7 @@ export function renderEmailText(doc: EmailDoc): string {
     doc.signoff ?? '',
     '—',
     doc.reason,
-    `${FOOTER[doc.locale].visit}: ${site}`,
+    `${brandText(FOOTER[doc.locale].visit, doc.brand, doc.locale)}: ${site}`,
   ];
   return parts.filter((p) => p !== '').join('\n\n');
 }

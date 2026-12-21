@@ -1,6 +1,7 @@
 import { PublicRoute, AppContext } from "../../base";
 import { } from "chanfana";
 import { z } from "zod";
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 
 export class StatusPage extends PublicRoute {
 	schema = {
@@ -26,7 +27,7 @@ export class StatusPage extends PublicRoute {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Al-Ummah Now Videos API - Status Page</title>
+    <title>${brandName(brandOfEnv(c.env), 'en')} Videos API - Status Page</title>
     <style>
         * {
             margin: 0;
@@ -264,7 +265,7 @@ export class StatusPage extends PublicRoute {
 <body>
     <div class="container">
         <div class="header">
-            <h1>🎥 Al-Ummah Now Videos API</h1>
+            <h1>🎥 ${brandName(brandOfEnv(c.env), 'en')} Videos API</h1>
             <p>Complete API Status Dashboard</p>
         </div>
 

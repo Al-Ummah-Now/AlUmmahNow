@@ -5,12 +5,14 @@ import { Context, Next } from 'hono';
 import { AUTH_CONFIG, getAuthConfig } from './auth-config';
 import { getClient } from '../lib/openauth-client';
 import { logger } from '../lib/logger';
-import { audienceMode, checkAudience } from '@al-ummah/shared-types';
+import { audienceMode, checkAudience, isTokenOfTenant, tokenTenantOf, decodeTokenClaims } from '@al-ummah/shared-types';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { normalizeRoles, hasAdminRole, hasModeratorRole } from '../lib/roles';
 import { isReviewer } from '@al-ummah/shared-types';
 import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '../lib/token-revocation';
 import { decodeJwtPayload, passkeyClaimsFromPayload } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
+import { authHostsOf, brandOfEnv } from '@al-ummah/tenancy';
 
 interface AuthPayload {
   sub: string;
@@ -199,9 +201,14 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
 
     if ('subject' in result && result.subject) {
       // aud = the client the token was issued to: only this service's clients (AUD_MODE log|enforce|off)
-      const audience = checkAudience({ service: 'admin-api', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route });
+      const audience = checkAudience({ service: 'admin-api', aud: (result as { aud?: unknown }).aud, issuer: authConfig.JWT.ISSUER, authHosts: authHostsOf(brandOfEnv(env)), mode: audienceMode(env.AUD_MODE), route });
       if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
       if (!audience.ok) return null;
+      // Only this brand's tokens (wiki AUN-TENANTS 3.4); one from before brands is Al Ummah Now's
+      if (!isTokenOfTenant(token, tenantIdOf(env))) {
+        logger.warn('Access token belongs to another brand', { expected: tenantIdOf(env), named: tokenTenantOf(decodeTokenClaims(token)), route });
+        return null;
+      }
 
       const openAuthPayload = result.subject.properties as { id?: string; email?: string; roles?: string[] };
       // The token's own times (signature already verified above)

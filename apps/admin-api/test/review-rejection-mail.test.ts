@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { clearVideoReviewSettingsCache, type AccountEmailContact } from '@al-ummah/shared-types';
+import { brandOf } from '@al-ummah/tenancy';
 import reviewRouter from '../src/routers/review.router';
 import { adminMiddleware } from '../src/middleware/auth';
 import { contactMailConsumer } from '../src/lib/contact-mail-queue';
@@ -101,14 +102,14 @@ describe('video not approved: email', () => {
   }
 
   it('renders in one language with the reason Studio shows and the Studio link', () => {
-    const en = renderRejectionEmail({ to: 'a@b.c', name: 'Amina', locale: 'en', videoId: 'v1', title: 'Friday talk', reasonCode: 'misleading_metadata', origin: 'https://alummahnow.net', environment: 'qa' });
+    const en = renderRejectionEmail({ brand: brandOf(), to: 'a@b.c', name: 'Amina', locale: 'en', videoId: 'v1', title: 'Friday talk', reasonCode: 'misleading_metadata', origin: 'https://alummahnow.net', environment: 'qa' });
     assert.equal(en.subject, '[qa] Your video was not approved');
     assert.match(en.text, /"Friday talk"/);
     assert.match(en.text, /Reason: a title, thumbnail or description that does not match the video/);
     assert.match(en.text, /https:\/\/alummahnow\.net\/en\/studio\/video\/v1\/edit/);
     assert.match(en.text, /appeal/i);
     assert.match(en.html, /dir="ltr"/);
-    const ar = renderRejectionEmail({ to: 'a@b.c', name: 'أمينة', locale: 'ar', videoId: 'v1', title: 'خطبة', reasonCode: 'not-a-code', origin: 'https://alummahnow.net', environment: 'production' });
+    const ar = renderRejectionEmail({ brand: brandOf(), to: 'a@b.c', name: 'أمينة', locale: 'ar', videoId: 'v1', title: 'خطبة', reasonCode: 'not-a-code', origin: 'https://alummahnow.net', environment: 'production' });
     assert.equal(ar.subject, 'لم تتم الموافقة على مرئيك');
     assert.match(ar.text, /السبب: /);
     assert.match(ar.text, /\/ar\/studio\/video\/v1\/edit/);

@@ -15,7 +15,6 @@ import {
 	SITE_TIERS,
 	currentThemeRef,
 	isChoosableThemeRef,
-	isPlatformHost,
 	normalizeSiteHost,
 	primarySiteHost,
 	siteSubdomainHost,
@@ -34,7 +33,7 @@ import {
 import { logger } from '../logger';
 import { repairSiteCanonical } from './canonical';
 import { publicDesign, type DesignEnv } from '../channel-design/service';
-import { CHANNEL_ID, SiteError, claimHost, readHost, readPreview, readSettings, releaseHost, siteEnvironment, writeSettings, type SitesEnv } from './store';
+import { CHANNEL_ID, SiteError, claimHost, readHost, readPreview, readSettings, releaseHost, siteEnvironment, siteZone, writeSettings, type SitesEnv } from './store';
 
 /** A renamed subdomain keeps redirecting for 12 months (SS12, recommended). */
 export const RENAME_REDIRECT_MS = 365 * 24 * 60 * 60 * 1000;
@@ -105,7 +104,7 @@ export interface GrantInput {
 
 /** Is this slug free in this environment? (format, reserved words, host index) */
 export async function slugAvailability(env: SitesEnv, slug: string, channelId?: string): Promise<{ available: boolean; reason: string | null; host: string }> {
-	const host = siteSubdomainHost(slug, siteEnvironment(env));
+	const host = siteSubdomainHost(slug, siteZone(env));
 	const problem = validateSiteSlug(slug);
 	if (problem) return { available: false, reason: problem, host };
 	const held = await readHost(env, host);
@@ -128,7 +127,7 @@ export async function grantSite(env: SitesEnv, channelId: string, input: GrantIn
 	const existing = await readSettings(env, channelId);
 	if (existing && existing.settings.status !== 'revoked') throw new SiteError(409, 'site_exists');
 
-	const host = siteSubdomainHost(slug, siteEnvironment(env));
+	const host = siteSubdomainHost(slug, siteZone(env));
 	const at = now.toISOString();
 	await claimHost(env, { host, channelId, kind: 'subdomain', createdAt: at });
 	const settings: SiteSettings = {
@@ -167,7 +166,7 @@ export async function grantSite(env: SitesEnv, channelId: string, input: GrantIn
 		throw error;
 	}
 	// A re-grant on a new slug frees the revoked site's old subdomain
-	if (existing && existing.settings.slug !== slug) await releaseHost(env, siteSubdomainHost(existing.settings.slug, siteEnvironment(env)), channelId);
+	if (existing && existing.settings.slug !== slug) await releaseHost(env, siteSubdomainHost(existing.settings.slug, siteZone(env)), channelId);
 	return settings;
 }
 
@@ -197,12 +196,12 @@ export async function adminUpdateSite(env: SitesEnv, channelId: string, input: A
 	if (input.limits !== undefined) after.limits = validateLimits(input.limits);
 	if (after.navigation.length > after.limits.navigationMax) after.navigation = after.navigation.slice(0, after.limits.navigationMax);
 
-	const env_ = siteEnvironment(env);
+	const zone = siteZone(env);
 	let claimed: string | null = null;
 	if (input.slug !== undefined && input.slug !== before.slug) {
 		const slug = checkSlug(input.slug);
-		const oldHost = siteSubdomainHost(before.slug, env_);
-		const newHost = siteSubdomainHost(slug, env_);
+		const oldHost = siteSubdomainHost(before.slug, zone);
+		const newHost = siteSubdomainHost(slug, zone);
 		await claimHost(env, { host: newHost, channelId, kind: 'subdomain', createdAt: now.toISOString() });
 		claimed = newHost;
 		const until = new Date(now.getTime() + RENAME_REDIRECT_MS).toISOString();
@@ -345,13 +344,15 @@ export type HostLookup =
  */
 export async function publicSiteForHost(env: SitesEnv & { VIDEOS_WEB_URL?: string }, rawHost: string, previewToken: string | null, now = new Date()): Promise<HostLookup> {
 	const host = normalizeSiteHost(rawHost);
-	if (!host || isPlatformHost(host)) return { kind: 'not_found' };
+	const zone = siteZone(env);
+	// The brand's other hosts are never a channel's site
+	if (!host || (zone.isOurs(host) && !host.endsWith(`.${zone.zone}`))) return { kind: 'not_found' };
 	const entry = await readHost(env, host);
 	if (!entry) return { kind: 'not_found' };
 	const current = await readSettings(env, entry.channelId);
 	if (!current) return { kind: 'not_found' };
 	const s = current.settings;
-	const primary = primarySiteHost(s, siteEnvironment(env));
+	const primary = primarySiteHost(s, siteZone(env));
 	// The sites Worker asks every minute: puts right an index entry a failed sync left wrong
 	await repairSiteCanonical(env, s).catch((error) => logger.warn('[Sites] canonical index repair failed', { channelId: s.channelId, error: error instanceof Error ? error.message : String(error) }));
 

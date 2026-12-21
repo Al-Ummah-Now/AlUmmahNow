@@ -1,3 +1,4 @@
+import { brandOfEnv, brandOrigin } from '@al-ummah/tenancy';
 /**
  * Agent tokens (wiki AUN-AGENTS §4.2): an access token whose `aud` is this API's own resource
  * URL (RFC 8707). Auth issues them to the `aun` CLI and to assistants (directly, or through the
@@ -34,8 +35,10 @@ export function agentResourceFor(env: AgentResourceEnv | undefined): string | un
 	} catch {
 		return undefined;
 	}
-	const match = /^auth\.((?:qa\.|stage\.)?)alummahnow\.net$/.exec(host);
-	return match ? `https://videos.api.${match[1] ?? ''}alummahnow.net` : undefined;
+	// The issuer is this Worker's setting: its brand's sign-in host names the environment
+	const brand = brandOfEnv(env ?? {});
+	const environment = (['production', 'stage', 'qa'] as const).find((e) => brand.domains[e].auth === host);
+	return (environment && brandOrigin(brand, 'api', environment)) ?? undefined;
 }
 
 const SCOPE_TOKEN = /^[\x21\x23-\x5b\x5d-\x7e]{1,64}$/;

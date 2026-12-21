@@ -6,10 +6,12 @@ import BunnyStorageClient from '../../lib/bunny/storage';
 import { requireSecret, requireEnvVar } from '../../lib/env-helpers';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { validateImageMagicBytes } from '../../lib/security/magic-bytes';
-import { IMAGE_MAX_BYTES, PreviewError, fetchPreview, readLimited, safeFetch } from '../../lib/link-preview';
+import { IMAGE_MAX_BYTES, PreviewError, fetchPreview, readLimited, safeFetch, fetchAs } from '../../lib/link-preview';
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
 import { getChannelObject } from './post-comment-helpers';
+import { imagesOrigin } from '../../lib/brand';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
 
@@ -51,7 +53,7 @@ export class CommunityLinkPreview extends AuthenticatedRoute {
 
     let page;
     try {
-      page = await fetchPreview(request.body.url);
+      page = await fetchPreview(request.body.url, fetchAs(brandOfEnv(c.env)));
     } catch (error) {
       const code = error instanceof PreviewError ? error.code : 'unreachable';
       return c.json({ error: code }, 422);
@@ -70,7 +72,7 @@ export class CommunityLinkPreview extends AuthenticatedRoute {
 /** Copies the page's preview image to our storage; null when it is missing, too big or not an image. */
 async function copyImage(c: AppContext, imageUrl: string, channelId: string, userId: string): Promise<PostMedia | null> {
   try {
-    const res = await safeFetch(imageUrl, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9');
+    const res = await safeFetch(imageUrl, 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9', fetchAs(brandOfEnv(c.env)));
     const bytes = await readLimited(res, IMAGE_MAX_BYTES, true);
     const check = validateImageMagicBytes(bytes);
     const type = check.detectedMimeType ?? '';
@@ -80,8 +82,8 @@ async function copyImage(c: AppContext, imageUrl: string, channelId: string, use
     const path = `/community-posts/${channelId}/link-${crypto.randomUUID()}.${EXT[type]}`;
     const body = new Blob([bytes]).stream() as ReadableStream;
     if (!(await new BunnyStorageClient(zone, key).putFile(path, body))) return null;
-    await recordImageOwner(c.env.SEARCH_DB, `https://images.alummahnow.net${path}`, { kind: 'post_image', ownerId: userId, channelId });
-    return { url: `https://images.alummahnow.net${path}`, alt: null, width: null, height: null };
+    await recordImageOwner(c.env, `${imagesOrigin(c.env)}${path}`, { kind: 'post_image', ownerId: userId, channelId });
+    return { url: `${imagesOrigin(c.env)}${path}`, alt: null, width: null, height: null };
   } catch (error) {
     if (!(error instanceof PreviewError)) logger.warn('[link-preview] image copy failed', { channelId, userId, error });
     return null;

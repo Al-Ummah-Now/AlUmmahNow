@@ -19,6 +19,7 @@ import { apiError } from '../../lib/api-error';
 import { cancelPremiere, isPremiere, premiereTimeProblem } from '../../lib/live/premieres';
 import { streamIsRemoved } from '../../lib/live/streams';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
+import { channelSuspendedError } from '../../lib/brand';
 
 export class LiveStreamUpdate extends AuthenticatedRoute {
 	schema = addAuthToSchema({
@@ -142,7 +143,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 					{
 						success: false,
 						code: CHANNEL_SUSPENDED_CODE,
-						error: "This channel is suspended on Al Ummah Now videos",
+						error: channelSuspendedError(c.env),
 					},
 					403
 				);

@@ -25,6 +25,7 @@ import {
 	type SocialEvent,
 	type SocialNetwork,
 	type SocialWebhookEvent,
+	trimTrailingSlashes,
 	type SocialWebhookPayload,
 } from '@al-ummah/shared-types';
 import { openJson, openText, sealJson } from './crypto';
@@ -61,6 +62,8 @@ import { blueskyAdapter, blueskyRefresh } from './adapters/bluesky';
 import { mastodonAdapter } from './adapters/mastodon';
 import { logger } from '../logger';
 import { originOf } from '../importSources/store';
+import { videosWebOrigin, brandToken } from '../brand';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 async function enqueue(env: SocialEnv, payload: SocialDeliveryPayload, delaySeconds?: number): Promise<void> {
 	if (!env.queue) throw new Error('queue not bound');
@@ -393,7 +396,7 @@ export async function buildWebhookPayload(env: SocialEnv, row: Pick<WebhookDeliv
 	const createdAt = new Date().toISOString();
 	if (row.event === 'ping') {
 		const channel = await new (await import('../r2Repo')).default<{ name?: string; handle?: string }>(env.channels).getObject(row.channel_id);
-		const origin = (env.VIDEOS_WEB_URL || 'https://videos.alummahnow.net').replace(/\/+$/, '');
+		const origin = trimTrailingSlashes(env.VIDEOS_WEB_URL || videosWebOrigin(env));
 		return {
 			id: row.id,
 			event: 'ping',
@@ -457,7 +460,7 @@ export async function attemptWebhook(env: SocialEnv, deliveryId: string, f: type
 			redirect: 'manual',
 			headers: {
 				'Content-Type': 'application/json',
-				'User-Agent': 'AlUmmahNow-Webhooks/1.0',
+				'User-Agent': `${brandToken(brandOfEnv(env))}-Webhooks/1.0`,
 				'X-AUN-Event': payload.event,
 				'X-AUN-Delivery': row.id,
 				'X-AUN-Signature': signature,

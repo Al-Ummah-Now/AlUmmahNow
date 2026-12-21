@@ -106,9 +106,11 @@ export function foldIcsLine(line: string): string {
 }
 
 export interface BuildEventsIcsOptions {
-  calendarName?: string;
+  /** Whose calendar it is: its English name and domain go into the feed's ids */
+  brand: { name: string; site: string };
+  calendarName: string;
   locale?: 'en' | 'ar';
-  siteOrigin?: string;
+  siteOrigin: string;
   now?: string | number;
   defaultDurationMinutes?: number;
 }
@@ -124,19 +126,18 @@ function stripTrailingSlashes(value: string): string {
  */
 export function buildEventsIcsFeed(
   events: readonly CalendarEventItem[],
-  options: BuildEventsIcsOptions = {},
+  options: BuildEventsIcsOptions,
 ): string {
   const locale = options.locale === 'ar' ? 'ar' : 'en';
-  const siteOrigin = stripTrailingSlashes((options.siteOrigin ?? 'https://videos.alummahnow.net').trim());
-  const defaultCalName = locale === 'ar' ? 'الأمة الآن — الفعاليات القادمة' : 'Al Ummah Now — Upcoming Events';
-  const calName = options.calendarName?.trim() || defaultCalName;
+  const siteOrigin = stripTrailingSlashes(options.siteOrigin.trim());
+  const calName = options.calendarName.trim();
   const dtStamp = toIcsUtc(options.now ?? Date.now()) ?? '20260101T000000Z';
   const defaultDurationMs = Math.max(15, options.defaultDurationMinutes ?? 60) * 60_000;
 
   const rawLines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    `PRODID:-//Al Ummah Now//Event Calendar//${locale === 'ar' ? 'AR' : 'EN'}`,
+    `PRODID:-//${options.brand.name}//Event Calendar//${locale === 'ar' ? 'AR' : 'EN'}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsValue(calName)}`,
@@ -162,7 +163,7 @@ export function buildEventsIcsFeed(
 
     rawLines.push(
       'BEGIN:VEVENT',
-      `UID:${escapeIcsValue(`live-${sanitizeIcsRawValue(ev.streamId)}@alummahnow.net`)}`,
+      `UID:${escapeIcsValue(`live-${sanitizeIcsRawValue(ev.streamId)}@${options.brand.site}`)}`,
       `DTSTAMP:${dtStamp}`,
       `DTSTART:${dtStart}`,
       `DTEND:${dtEnd}`,

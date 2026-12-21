@@ -243,7 +243,7 @@ export class TrendingGet extends OptionalAuthRoute {
     try {
       // The web app calls this from the server, past the browser cache: keep the answer at the edge briefly.
       // Keyed by videoListGeneration so a deleted/hidden video drops from /api/trending at once (#1776).
-      const generation = await videoListGeneration();
+      const generation = await videoListGeneration(c.env);
       const cacheUrl = edgeCacheUrl(c.req.url, `trending/v2/${generation}/${encodeURIComponent(window)}/${encodeURIComponent(query.category || "")}/${encodeURIComponent(query.language || "")}/${limit}/${encodeURIComponent(query.cursor || "")}`);
       const cached = await readEdgeCache<TrendingBody>(cacheUrl);
       if (cached) {
@@ -359,7 +359,7 @@ export class RecommendationsGet extends OptionalAuthRoute {
       const historyPaused = userId
         ? await isWatchHistoryPaused(c.env.profiles, userId).catch(() => false)
         : false;
-      const generation = await videoListGeneration();
+      const generation = await videoListGeneration(c.env);
       const cacheUrl = edgeCacheUrl(c.req.url, `${generation}/${await recommendationsCachePath({
         videoId: query.videoId, limit, userId, historyPaused, excludeWatched,
       })}`);

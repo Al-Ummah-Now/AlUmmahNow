@@ -20,6 +20,7 @@ import {
   type ShortLinkClickEvent,
   type ShortLinkTarget,
 } from '@al-ummah/shared-types';
+import { brandOfEnv, isBrandSiteHost, ownHostsOfEnv } from '@al-ummah/tenancy';
 import { logger } from './logger';
 import { notFoundPage, robotsTxt } from './pages';
 import { lookupDuplicateAlias, lookupTarget, redirectUrl, trim, type FetchLike, type Lookup, type ResolveEnv } from './resolve';
@@ -89,7 +90,7 @@ function countClick(request: Request, type: Lookup['type'], env: Env, ctx: Ctx, 
   } catch {
     host = null;
   }
-  const event: ShortLinkClickEvent = { type, source: visitSourceOf(host) };
+  const event: ShortLinkClickEvent = { type, source: visitSourceOf(host, (h) => isBrandSiteHost(brandOfEnv(env), h)) };
   ctx.waitUntil(
     deps
       .fetch(`${trim(env.API_ORIGIN)}/api/analytics/events`, {
@@ -128,7 +129,7 @@ function fallbackPath(target: ShortLinkTarget): (Lookup & { path: string }) | nu
 }
 
 function notFound(url: URL, env: Env, method: string): Response {
-  return new Response(method === 'HEAD' ? null : notFoundPage(shortLinkLang(url.searchParams), trim(env.WWW_ORIGIN)), {
+  return new Response(method === 'HEAD' ? null : notFoundPage(shortLinkLang(url.searchParams), trim(env.WWW_ORIGIN), brandOfEnv(env)), {
     status: 404,
     headers: { ...NOINDEX, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': `public, max-age=${NOT_FOUND_TTL_S}` },
   });
@@ -142,7 +143,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
     return new Response(null, { status: 405, headers: { ...NOINDEX, Allow: 'GET, HEAD' } });
   }
   if (url.pathname === '/robots.txt') {
-    return new Response(robotsTxt(), { headers: { ...NOINDEX, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    return new Response(robotsTxt(brandOfEnv(env)), { headers: { ...NOINDEX, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
   }
   if (url.pathname === '/favicon.ico') {
     return Response.redirect(`${trim(env.SITE_ORIGIN)}/favicon.ico`, 301);
@@ -181,6 +182,7 @@ export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): 
 
 const fetchHandler = withErrorReporting<Env, ExecutionContext>('short-links', (request, env, ctx) =>
   handle(request, env, ctx, { fetch: (input, init) => fetch(input, init), cache: typeof caches === 'undefined' ? null : caches.default }),
+  ownHostsOfEnv,
 );
 
 export default withTenancy(withLogging({ fetch: fetchHandler }));

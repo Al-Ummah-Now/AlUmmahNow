@@ -39,8 +39,8 @@ export const SERVER_COPY = Object.freeze({
 		ar: 'لا يشمل وصول هذا التطبيق الصلاحية {scope}. وافق على الوصول الأوسع عند طلبه، ثم أعد المحاولة.',
 	},
 	connect_again: {
-		en: 'Your connection to Al Ummah Now has ended. Connect again to continue.',
-		ar: 'انتهى اتصالك بالأمة الآن. اتصل مرة أخرى للمتابعة.',
+		en: 'Your connection to {brand} has ended. Connect again to continue.',
+		ar: 'انتهى اتصالك {bBrand}. اتصل مرة أخرى للمتابعة.',
 	},
 	upload_bytes_hint: {
 		en: 'The upload is ready for its file. Send the file with the aun CLI (aun videos upload) or Studio; a link can be pulled with aun_pull_video_from_url instead.',
@@ -51,8 +51,8 @@ export const SERVER_COPY = Object.freeze({
 		ar: 'أصبح المسار الصوتي جاهزًا لاستقبال ملفه. أرسله بأداة aun: aun videos audio upload <معرّف المرئي> <معرّف المسار> <الملف>.',
 	},
 	captions_too_large: {
-		en: 'The captions are too large: a caption file can be 1 MB at most.',
-		ar: 'الترجمات كبيرة جدًا: لا يتجاوز ملف الترجمة ١ ميجابايت.',
+		en: 'The captions are too large: a caption file can be 16 MB at most.',
+		ar: 'الترجمات كبيرة جدًا: لا يتجاوز ملف الترجمة ١٦ ميجابايت.',
 	},
 	thumbnail_fetch_failed: {
 		en: 'The image link couldn’t be used: it must be a public HTTPS link to a JPEG, PNG or WebP image of 2 MB or less.',

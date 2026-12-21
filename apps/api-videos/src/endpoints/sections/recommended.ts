@@ -9,6 +9,7 @@ import { FeedVideoFields, RailInfoSchema, feedItem, railItems, readRail } from "
 import { decodeRailCursor, encodeRailCursor, railIds, railLabelFields, railScope } from "../../lib/ranking/serve";
 import { personalOrder } from "../../lib/ranking/personal";
 import { RAIL_LIMIT } from "../../lib/ranking/job";
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 
 const VideoResponseSchema = z.object({
   ...FeedVideoFields,
@@ -138,7 +139,7 @@ export class RecommendedVideosSection extends OptionalAuthRoute {
           success: true,
           data: railItems(ranked, (entry) => ({ recommendationScore: entry.score })),
           cursor: ranked.nextCursor,
-          metadata: { strategy, basedOn: 'Top on Al Ummah Now', lastUpdated: ranked.meta.computedAt, personal: false, rail: railLabelFields(ranked.meta) },
+          metadata: { strategy, basedOn: `Top on ${brandName(brandOfEnv(c.env), 'en')}`, lastUpdated: ranked.meta.computedAt, personal: false, rail: railLabelFields(ranked.meta) },
         });
       }
       // Before the first ranking run: newest videos from the index

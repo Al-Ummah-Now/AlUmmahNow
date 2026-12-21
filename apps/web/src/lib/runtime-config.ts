@@ -5,8 +5,8 @@
  * This allows environment-specific values without rebuilding.
  */
 
-import { shortLinkOriginFor } from '@al-ummah/shared-types';
 import { deriveCmsUrl, deriveWwwUrl } from './scholars/sites';
+import { shortLinkOriginFor } from '@al-ummah/tenancy';
 
 export interface RuntimeConfig {
   API_URL?: string;

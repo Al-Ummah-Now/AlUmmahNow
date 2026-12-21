@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AdminJob } from '@al-ummah/shared-types';
+import { MAX_SUBTITLE_FILE_SIZE, type AdminJob } from '@al-ummah/shared-types';
 import { ATTACH_MAX_WAITS, ATTACH_WAIT_SECONDS, MAX_THUMBNAIL_BYTES, resumeImportAttachments, runImportAttach, stageImportSidecars, validateSidecars } from '../src/lib/admin/importAttach';
 import { SubtitleFileError, SubtitleService } from '../src/lib/subtitles';
 import { errorEnvelope } from '../src/middleware/error-envelope';
@@ -72,7 +72,7 @@ describe('validateSidecars', () => {
 			assert.equal(checked.value.captions?.[0].language, expected);
 		}
 		assert.equal(validateSidecars({ captions: ['ar_EG', 'ar-eg'].map(language => ({ language, content: VTT })) }).ok, false);
-		const speech = 'ب'.repeat(1024 * 512);
+		const speech = 'ب'.repeat(MAX_SUBTITLE_FILE_SIZE / 2);
 		assert.equal(validateSidecars({ captions: [{ language: 'ar', content: speech }] }).ok, true);
 		const oversized = validateSidecars({ captions: [{ language: 'ar', content: speech + 'a' }] });
 		assert.ok(!oversized.ok);

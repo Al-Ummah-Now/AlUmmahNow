@@ -1,3 +1,4 @@
+import { brandHostSet, type Brand } from '@al-ummah/tenancy';
 /**
  * Thumbnail shape rules shared by every path that sets a video's thumbnail
  * (2026-11-10: "thumbs don't match aspect", owner: "don't let it happen in
@@ -103,9 +104,6 @@ export function checkThumbnailShape(image: Size | null, video: Size | null): Sha
 	};
 }
 
-/** Where our thumbnails live: custom uploads and imported art, and Bunny's CDN. */
-export const IMAGE_HOST = 'images.alummahnow.net';
-
 const hostOf = (url: string): string | null => {
 	try {
 		const u = new URL(url);
@@ -120,9 +118,9 @@ const hostOf = (url: string): string | null => {
  * a user is only fetched (to read its size) when it is, so the worker never
  * requests an address of the user's choosing.
  */
-export function isOwnImageHost(url: string, hosts: readonly (string | undefined)[]): boolean {
+export function isOwnImageHost(url: string, hosts: readonly (string | undefined)[], brand: Brand): boolean {
 	const host = hostOf(url);
-	return !!host && [IMAGE_HOST, ...hosts].some((h) => !!h && h.toLowerCase() === host);
+	return !!host && (brandHostSet(brand, 'images').has(host) || hosts.some((h) => !!h && h.toLowerCase() === host));
 }
 
 /** True when `url` is https on exactly `host`. */

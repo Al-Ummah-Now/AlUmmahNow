@@ -64,6 +64,7 @@ import { appIcons } from "@/lib/favicon";
 import { WebVitalsBeacon } from "@/components/analytics/WebVitalsBeacon";
 import { originFromHost } from '@/lib/embed/request-origin';
 import { LARGE_CARD, SITE_OTHER_META, SITE_SHARE_IMAGE } from '@/lib/seo/site-share-image';
+import { brandScript, pageBrand } from '@/lib/brand';
 
 /** Worker version id and environment for client error reports (admin Errors page). */
 async function errorReportingContext(): Promise<{ workerVersion?: string; environment?: string }> {
@@ -191,7 +192,8 @@ function RuntimeConfigScript({ nonce }: { nonce?: string }) {
     <script
       nonce={nonce}
       dangerouslySetInnerHTML={{
-        __html: `window.__RUNTIME_CONFIG__ = ${serializeForInlineScript(serverRuntimeConfig())};`,
+        // Then the page's brand, for a tenant other than Al Ummah Now (packages/tenancy page.ts)
+        __html: `window.__RUNTIME_CONFIG__ = ${serializeForInlineScript(serverRuntimeConfig())};${brandScript() ?? ''}`,
       }}
     />
   );
@@ -300,7 +302,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
         <VersionSkewProvider />
         {/* Sampled, cookieless field Core Web Vitals (D-SEO-9, #1207) */}
         <WebVitalsBeacon />
-        <RuntimeConfigBootstrap config={serverRuntimeConfig()} />
+        <RuntimeConfigBootstrap config={serverRuntimeConfig()} {...(brandScript() ? { brand: pageBrand() } : {})} />
         {/* No <Suspense> around the app: with one, the shell (and a 200 status)
             streamed before a page or layout could call notFound(), so unknown
             channels/handles/playlists were soft 404s rendered twice. Every route

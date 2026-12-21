@@ -260,13 +260,16 @@ it('keeps Quran verse references (2:255, 3:18, punctuated, and ranges) in SBV sp
     '0:00:05.000,0:00:06-000',
     '0:00:05.000,0:06.000',
     '0:05.000,0:06.000',
-    '100:00:00.000,100:00:01.000',
   ]) {
     const brokenSbv = `0:00:00.000,0:00:03.000\nFine\n\n${brokenLine}\nBroken`;
     const bad = converter.parseAndValidate(brokenSbv);
     assert.equal(bad.validation.valid, false, brokenLine);
     assert.equal(bad.validation.errors[0]?.cueIndex, 1, brokenLine);
   }
+  // A track has no length limit: hour 100 is a time like any other (owner 2026-12-20)
+  const late = converter.parseAndValidate('0:00:00.000,0:00:03.000\nFine\n\n100:00:00.000,100:00:01.000\nLate');
+  assert.equal(late.validation.valid, true);
+  assert.equal(late.data.cues[1]?.startTime, 360_000);
 });
 
 it('skips harmless formatting-only and 0ms spacer cues across SRT, VTT, and SBV while rejecting dangerous markup', async () => {
@@ -340,17 +343,17 @@ it('repairs isolated zero-duration speech cues in mixed valid files to 1ms with 
   assert.equal(bad.validation.valid, false);
   assert.match(bad.validation.errors[0]?.message ?? '', /Invalid timing for cue 1/);
 
-  // Zero-duration repair respects the 24h track bound (round-trippable & accepted by captionCuesFromVtt)
+  // Zero-duration repair at any time: a track has no length limit (round-trippable & accepted by captionCuesFromVtt)
   const atMaxRepairable = '1\n00:00:00,000 --> 00:00:01,000\nOk\n\n2\n23:59:59,999 --> 23:59:59,999\nEdge';
   const edgeOut = await new SubtitleService().processSubtitle(atMaxRepairable, 'en', 'owner');
   const edgeReparsed = converter.parseAndValidate(edgeOut.webvttContent);
   assert.equal(edgeReparsed.validation.valid, true);
   assert.equal(edgeReparsed.data.cues.length, 2);
 
-  for (const outOfRange of ['24:00:00,000 --> 24:00:00,000', '99:59:59,999 --> 99:59:59,999']) {
-    const badBound = converter.parseAndValidate(`1\n00:00:00,000 --> 00:00:01,000\nOk\n\n2\n${outOfRange}\nToo late`);
-    assert.equal(badBound.validation.valid, false, outOfRange);
-    assert.match(badBound.validation.errors[0]?.message ?? '', /Invalid timing for cue 2/, outOfRange);
+  for (const late of ['24:00:00,000 --> 24:00:00,000', '99:59:59,999 --> 99:59:59,999']) {
+    const repaired = converter.parseAndValidate(`1\n00:00:00,000 --> 00:00:01,000\nOk\n\n2\n${late}\nLate`);
+    assert.equal(repaired.validation.valid, true, late);
+    assert.equal(repaired.data.cues.length, 2, late);
   }
 });
 

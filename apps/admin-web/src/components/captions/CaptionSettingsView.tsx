@@ -6,12 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   CAPTION_ASR_MODELS,
   CAPTION_AUDIO_CHUNK_MINUTES,
-  CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS,
+  CAPTION_AUTO_MAX_VIDEO_MINUTES_MIN,
   CAPTION_BUDGET_DAILY_SHARES,
   CAPTION_JOB_ATTEMPTS,
   CAPTION_LANGUAGE_CODES,
   CAPTION_MAX_LANGUAGES_PER_VIDEO_BOUNDS,
-  CAPTION_MAX_VIDEO_HOURS,
   CAPTION_MONTHLY_BUDGET_MAX_USD,
   CAPTION_PERSON_RESERVE_SHARE,
   CAPTION_TRANSLATE_MODEL_CHOICES,
@@ -38,6 +37,9 @@ import type { FeatureStates } from '@/lib/features/states';
 import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { SettingSource } from './SettingSource';
+
+/** The limit the field starts at when an admin turns automatic transcription's length limit on. */
+const AUTO_LIMIT_START_MINUTES = 180;
 import { TargetLanguages, languageName } from './TargetLanguages';
 import { DeeplKeyPanel } from './DeeplKeyPanel';
 import { PageTabMarksContext, type PageTabMarks } from '@/components/PageTabs';
@@ -516,8 +518,16 @@ function TranscriptionSection() {
         </label>
         {src('transcription.autoTranscribe')}
         <div className="mt-3">
-          <label className={label} htmlFor={`${ids}-max-min`}>{t('captionSettings.maxVideoMinutes')}</label>
-          <NumberField id={`${ids}-max-min`} min={CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS.min} max={CAPTION_AUTO_MAX_VIDEO_MINUTES_BOUNDS.max} step={1} className={`${fieldClass} mt-1 w-40`} value={form.transcription.maxVideoMinutes} onChange={(e) => setTranscription({ maxVideoMinutes: Math.round(Number(parseDigits(e.target.value))) })} data-testid="transcription-max-minutes" />
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className={checkbox} checked={form.transcription.maxVideoMinutes === null} onChange={(e) => setTranscription({ maxVideoMinutes: e.target.checked ? null : AUTO_LIMIT_START_MINUTES })} data-testid="transcription-max-minutes-none" />
+            <span className="text-fg">{t('captionSettings.maxVideoMinutesNone')}</span>
+          </label>
+          {form.transcription.maxVideoMinutes !== null && (
+            <>
+              <label className={`${label} mt-2`} htmlFor={`${ids}-max-min`}>{t('captionSettings.maxVideoMinutes')}</label>
+              <NumberField id={`${ids}-max-min`} min={CAPTION_AUTO_MAX_VIDEO_MINUTES_MIN} step={1} className={`${fieldClass} mt-1 w-40`} value={form.transcription.maxVideoMinutes} onChange={(e) => setTranscription({ maxVideoMinutes: Math.round(Number(parseDigits(e.target.value))) })} data-testid="transcription-max-minutes" />
+            </>
+          )}
           <span className={hint}>{t('captionSettings.maxVideoMinutesHint')}</span>
           {src('transcription.maxVideoMinutes')}
           {fieldError('transcription.maxVideoMinutes')}
@@ -531,7 +541,7 @@ function TranscriptionSection() {
         </div>
         <div>
           <dt className="text-fg-muted">{t('captionSettings.maxLength')}</dt>
-          <dd className="text-fg">{t('captionSettings.maxLengthValue', { n: CAPTION_MAX_VIDEO_HOURS })}</dd>
+          <dd className="text-fg">{t('captionSettings.maxLengthValue')}</dd>
           <dd className="text-xs text-fg-muted">{t('captionSettings.sourceCode')}</dd>
         </div>
         <div>

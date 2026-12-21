@@ -7,6 +7,7 @@
  */
 import { getSecret } from '../env-helpers';
 import { forgetImageOwner } from '../csam/imageOwners';
+import { isBrandImageHost, type Brand } from '@al-ummah/tenancy';
 
 export type ImageFilesEnv = { image_storage_key?: unknown; ZONE?: string; SEARCH_DB?: unknown };
 
@@ -26,11 +27,11 @@ async function storageKey(env: ImageFilesEnv): Promise<string> {
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 /** The path of one of our image URLs (`/…`, decoded), or null for any other URL. */
-export function imagePathOfUrl(url: unknown): string | null {
+export function imagePathOfUrl(url: unknown, brand: Brand): string | null {
 	if (typeof url !== 'string' || !url) return null;
 	try {
 		const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url.replace(/^\/+/, '')}`);
-		return /^images\.alummahnow\.(?:net|org)$/i.test(u.hostname) ? decodeURIComponent(u.pathname) || null : null;
+		return isBrandImageHost(brand, u.hostname) ? decodeURIComponent(u.pathname) || null : null;
 	} catch {
 		return null;
 	}

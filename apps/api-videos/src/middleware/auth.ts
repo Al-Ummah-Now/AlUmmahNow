@@ -3,7 +3,8 @@ import { Context, Next } from 'hono';
 import { AUTH_CONFIG, getAuthConfig } from './auth-config';
 import { getClient } from '../lib/openauth-client';
 import { logger } from '../lib/logger';
-import { audienceMode, checkAudience } from '@al-ummah/shared-types';
+import { audienceMode, checkAudience, isTokenOfTenant, tokenTenantOf, decodeTokenClaims } from '@al-ummah/shared-types';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { isUserScopedRoute } from '../lib/reactions';
 import { channelRoleOf } from '@al-ummah/shared-types';
 import { memberMayActAs } from '../lib/channelAccess';
@@ -12,6 +13,8 @@ import { apiError } from '../lib/api-error';
 import { agentClaimsOf, agentResourceFor, type AgentClaims } from '../lib/agents/token';
 import { gateAgentCall } from '../lib/agents/gate';
 import { agentCallerOf } from '../lib/agents/studio';
+import { channelSuspendedError } from '../lib/brand';
+import { authHostsOf, brandOfEnv } from '@al-ummah/tenancy';
 
 // Type for the decoded JWT payload from OpenAuth
 interface AuthPayload {
@@ -127,9 +130,14 @@ async function validateJWTWithSignature(token: string, env?: any, route?: string
       // aud = the client the token was issued to: only this service's clients (AUD_MODE log|enforce|off)
       const rawAud = (result as { aud?: unknown }).aud;
       const verifiedAud = Array.isArray(rawAud) ? (rawAud.length === 1 ? rawAud[0] : undefined) : rawAud;
-      const audience = checkAudience({ service: 'api-videos', aud: rawAud, issuer: authConfig.JWT.ISSUER, mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
+      const audience = checkAudience({ service: 'api-videos', aud: rawAud, issuer: authConfig.JWT.ISSUER, authHosts: authHostsOf(brandOfEnv(env)), mode: audienceMode(env.AUD_MODE), route, resource: agentResourceFor(env) });
       if (audience.log) logger.warn('Access token audience is not one of this service\'s clients', audience.log);
       if (!audience.ok) return null;
+      // Only this brand's tokens (wiki AUN-TENANTS 3.4); one from before brands is Al Ummah Now's
+      if (!isTokenOfTenant(token, tenantIdOf(env))) {
+        logger.warn('Access token belongs to another brand', { expected: tenantIdOf(env), named: tokenTenantOf(decodeTokenClaims(token)), route });
+        return null;
+      }
       // An agent token names the app it was granted to; without one it can't be gated
       const agent = audience.resource ? agentClaimsOf(token) : undefined;
       if (agent === null) return null;
@@ -353,7 +361,7 @@ export async function channelIdMiddleware(c: Context, next: Next) {
     // A channel an admin suspended (or deleted) publishes nothing new
     if ((channelData.isSuspended || channelData.isDeleted) && channelRefusesWrite(c.req.method, c.req.path)) {
       logger.warn(`User ${auth.userId} attempted a write as suspended channel ${channelId}`);
-      return apiError(c, 403, CHANNEL_SUSPENDED_CODE, { error: 'This channel is suspended on Al Ummah Now videos' });
+      return apiError(c, 403, CHANNEL_SUSPENDED_CODE, { error: channelSuspendedError(c.env) });
     }
 
     // Set channelId in context for use by endpoints, with the caller's role

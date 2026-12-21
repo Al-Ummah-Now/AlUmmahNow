@@ -9,7 +9,7 @@
  * (staff) arrive rendered. The strings are part of the script, so a copy change changes the
  * bytes and browsers pick up the new worker.
  */
-import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/i18n/translations';
+import { getTranslations } from '@/lib/i18n/utils/getTranslations';
 import { notificationTemplates } from '@/lib/websocket/notification-text';
 
 export { PUSH_SW_PATH, PUSH_SW_SCOPE } from './service-worker-paths';
@@ -139,8 +139,9 @@ self.addEventListener('notificationclick', (event) => {
 });
 `;
 
-/** The worker script: the templates for both languages, then the code. */
+/** The worker script: the templates for both languages (in the request's brand), then the code. */
 export function pushServiceWorkerSource(): string {
+  const [EN_TRANSLATIONS, AR_TRANSLATIONS] = [getTranslations('en'), getTranslations('ar')];
   const strings = {
     en: { fallbackTitle: EN_TRANSLATIONS.notifications.systemNotification, keys: notificationTemplates(EN_TRANSLATIONS) },
     ar: { fallbackTitle: AR_TRANSLATIONS.notifications.systemNotification, keys: notificationTemplates(AR_TRANSLATIONS) },

@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
-import { apiErrorMessage, parseApiError, type DuplicateJob } from '@al-ummah/shared-types';
+import { parseApiError, type DuplicateJob } from '@al-ummah/shared-types';
 import { refreshFeatures } from '@/hooks/useFeatures';
 import { fetchClientAuthToken } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
+import { apiErrorMessage } from '@/lib/brand';
 
 export type DuplicateLocale = 'en' | 'ar';
 

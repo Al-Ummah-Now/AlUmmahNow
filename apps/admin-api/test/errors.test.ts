@@ -26,6 +26,7 @@ import {
   SUPER_ADMIN_ACTION_JOB_KINDS,
   type ErrorEventInput,
 } from '@al-ummah/shared-types';
+import { brandOf, ownHostsOfEnv } from '@al-ummah/tenancy';
 import { hasPermission, permissionsFor } from '../src/lib/roles';
 import {
   ERROR_RATE_LIMITS,
@@ -727,10 +728,10 @@ describe('alerts', () => {
     assert.match(mails[0], /^New error in web: Cannot read properties/);
     // The recipients are an admin setting (Platform settings → Alert recipients, #1433), the support inbox by default
     clearAlertRecipientsCache();
-    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['support@alummahnow.net']);
+    assert.deepEqual(await alertRecipientsFor(db, 'errors', 'support@alummahnow.net'), ['support@alummahnow.net']);
     await db.prepare("INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('alert-recipients', ?, 'owner', '')").bind(JSON.stringify({ errors: ['ops@alummahnow.net'], status: ['support@alummahnow.net'], cost: [], contact: ['support@alummahnow.net'] })).run();
     clearAlertRecipientsCache();
-    assert.deepEqual(await alertRecipientsFor(db, 'errors'), ['ops@alummahnow.net']);
+    assert.deepEqual(await alertRecipientsFor(db, 'errors', 'support@alummahnow.net'), ['ops@alummahnow.net']);
     clearAlertRecipientsCache();
     await db.prepare("DELETE FROM site_settings WHERE key = 'alert-recipients'").run();
 
@@ -761,7 +762,7 @@ describe('alerts', () => {
   });
 
   it('links to the group in the admin', () => {
-    const mail = renderErrorAlert({ id: 'eg_0123456789abcdef', app: 'web', environment: 'production', kind: 'unhandled', name: 'TypeError', message: 'x', culprit: null, route: '/:locale', occurrences: 1, users: 1, last_release: 'r', first_seen: NOW.toISOString() } as never, 'new', { to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' });
+    const mail = renderErrorAlert({ id: 'eg_0123456789abcdef', app: 'web', environment: 'production', kind: 'unhandled', name: 'TypeError', message: 'x', culprit: null, route: '/:locale', occurrences: 1, users: 1, last_release: 'r', first_seen: NOW.toISOString() } as never, 'new', { brand: brandOf(), to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' });
     assert.match(mail.text, /https:\/\/admin\.alummahnow\.net\/errors\/eg_0123456789abcdef/);
   });
 });
@@ -840,19 +841,19 @@ describe('reporters', () => {
       const env = { ERRORS_INGEST_URL: 'https://admin.api/internal/errors', INTERNAL_API_KEY: 'k' };
       const crash = withErrorReporting('websocket', async () => {
         throw new Error('secret token=abc in stack');
-      });
+      }, ownHostsOfEnv);
       const res = await crash(new Request('https://realtime/ws'), env, c);
       assert.equal(res.status, 500);
       const text = await res.text();
       assert.doesNotMatch(text, /secret|stack/);
       assert.match(res.headers.get('X-Error-Ref') ?? '', /^ERR-/);
-      const five = withErrorReporting('websocket', async () => new Response('x', { status: 502 }));
+      const five = withErrorReporting('websocket', async () => new Response('x', { status: 502 }), ownHostsOfEnv);
       const r2 = await five(new Request('https://realtime/health'), env, c);
       assert.match(r2.headers.get('X-Error-Ref') ?? '', /^ERR-/);
       // An expected busy answer is not an error group; the mark does not hide a real 500
-      const busy = withErrorReporting('api-videos', async () => new Response('x', { status: 503, headers: { 'X-Error-Expected': 'busy' } }));
+      const busy = withErrorReporting('api-videos', async () => new Response('x', { status: 503, headers: { 'X-Error-Expected': 'busy' } }), ownHostsOfEnv);
       assert.equal((await busy(new Request('https://api/x'), env, c)).headers.has('X-Error-Ref'), false);
-      const hidden = withErrorReporting('api-videos', async () => new Response('x', { status: 500, headers: { 'X-Error-Expected': 'busy' } }));
+      const hidden = withErrorReporting('api-videos', async () => new Response('x', { status: 500, headers: { 'X-Error-Expected': 'busy' } }), ownHostsOfEnv);
       assert.equal((await hidden(new Request('https://api/x'), env, c)).headers.has('X-Error-Ref'), true);
       await Promise.all(waits);
       assert.equal(bodies.length, 3);

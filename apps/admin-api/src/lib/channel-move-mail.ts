@@ -11,6 +11,7 @@
  * that it was sent, so a later Retry sends nothing); a final failure is on the admin Errors page with Retry
  * ("channel-move-mail" in lib/errors-actions.ts).
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { accountEmailDecision, newErrorRef, scrubEvent, stripBidiControls, type AccountEmailContact, type ChannelMoveMail, type ChannelMoveMailEvent, type ChannelMoveMailJob, type NotificationEmailLocale } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
@@ -40,34 +41,34 @@ const COPY = {
       until: (date: string) => `The offer is open until ${date}.`,
       cta: 'View offer',
       unexpected: 'Nothing changes unless you accept.',
-      footer: 'You received this email because a channel was offered to your Al Ummah Now account.',
+      footer: 'You received this email because a channel was offered to your {brand} account.',
     },
     moved_in: {
       subject: (channel: string) => `You are now the owner of ${channel}`,
       preheader: 'The channel is yours.',
       heading: 'You own a new channel',
       own: (channel: string, who: string) => `The move from ${who} is done, and you are now the owner of ${channel}.`,
-      team: (channel: string) => `The Al Ummah Now team moved ${channel} to your account. You are now its owner.`,
+      team: (channel: string) => `The {brand} team moved ${channel} to your account. You are now its owner.`,
       what: 'Its videos, playlists and posts are yours too. Live stream keys were replaced.',
       cta: 'Open the channel',
-      footer: 'You received this email because a channel was moved to your Al Ummah Now account.',
+      footer: 'You received this email because a channel was moved to your {brand} account.',
     },
     moved_out: {
       subject: (channel: string) => `${channel} moved to another account`,
       preheader: 'You are no longer its owner.',
       heading: 'Your channel moved',
       own: (channel: string, who: string) => `${who} accepted your offer, and ${channel} is now theirs.`,
-      team: (channel: string) => `The Al Ummah Now team moved ${channel} to another account.`,
+      team: (channel: string) => `The {brand} team moved ${channel} to another account.`,
       reason: 'Reason',
       lost: 'You no longer have access to it.',
       kept: 'You are no longer its owner, and you stay on its team as a channel admin.',
       unexpected: 'If you didn’t expect this, tell us:',
       contact: 'Contact us',
-      footer: 'You received this email because a channel of yours on Al Ummah Now moved to another account.',
+      footer: 'You received this email because a channel of yours on {brand} moved to another account.',
     },
     settings: 'You can turn these emails off in your notification settings:',
     settingsLink: 'Notification settings',
-    sign: 'Al Ummah Now',
+    sign: '{brand}',
   },
   ar: {
     someone: 'أحد الأشخاص',
@@ -84,38 +85,39 @@ const COPY = {
       until: (date: string) => `العرض مفتوح حتى ${date}.`,
       cta: 'عرض التفاصيل',
       unexpected: 'لا يتغيّر شيء ما لم تقبل.',
-      footer: 'وصلتك هذه الرسالة لأن قناة عُرضت على حسابك في الأمة الآن.',
+      footer: 'وصلتك هذه الرسالة لأن قناة عُرضت على حسابك في {brand}.',
     },
     moved_in: {
       subject: (channel: string) => `انتقلت ملكية ${channel} إليك`,
       preheader: 'انتقلت ملكية القناة إليك.',
       heading: 'انتقلت إليك قناة',
       own: (channel: string, who: string) => `اكتمل النقل من ${who}، وانتقلت ملكية ${channel} إليك.`,
-      team: (channel: string) => `نقل فريق الأمة الآن ${channel} إلى حسابك، وانتقلت ملكيتها إليك.`,
+      team: (channel: string) => `نقل فريق {brand} ${channel} إلى حسابك، وانتقلت ملكيتها إليك.`,
       what: 'انتقلت إليك أيضًا مرئياتها وقوائم تشغيلها ومنشوراتها، واستُبدلت مفاتيح البث المباشر.',
       cta: 'فتح القناة',
-      footer: 'وصلتك هذه الرسالة لأن قناة نُقلت إلى حسابك في الأمة الآن.',
+      footer: 'وصلتك هذه الرسالة لأن قناة نُقلت إلى حسابك في {brand}.',
     },
     moved_out: {
       subject: (channel: string) => `نُقلت ${channel} إلى حساب آخر`,
       preheader: 'لم تعد ملكية القناة لك.',
       heading: 'نُقلت قناتك',
       own: (channel: string, who: string) => `قُبل عرضك، وانتقلت ملكية ${channel} إلى ${who}.`,
-      team: (channel: string) => `نقل فريق الأمة الآن ${channel} إلى حساب آخر.`,
+      team: (channel: string) => `نقل فريق {brand} ${channel} إلى حساب آخر.`,
       reason: 'السبب',
       lost: 'لم يعد لديك وصول إليها.',
       kept: 'لم تعد ملكيتها لك، وتبقى ضمن فريقها بدور مشرف قناة.',
       unexpected: 'إن كان هذا غير متوقع، فيمكنك التواصل معنا:',
       contact: 'اتصل بنا',
-      footer: 'وصلتك هذه الرسالة لأن قناة لك في الأمة الآن نُقلت إلى حساب آخر.',
+      footer: 'وصلتك هذه الرسالة لأن قناة لك في {brand} نُقلت إلى حساب آخر.',
     },
     settings: 'يمكنك إيقاف هذه الرسائل من إعدادات الإشعارات:',
     settingsLink: 'إعدادات الإشعارات',
-    sign: 'الأمة الآن',
+    sign: '{brand}',
   },
 } as const;
 
 export interface ChannelMoveEmailInput {
+  brand: Brand;
   to: string;
   name: string;
   locale: NotificationEmailLocale;
@@ -127,7 +129,7 @@ export interface ChannelMoveEmailInput {
 /** One move email in one language on the shared branded layout. */
 export function renderChannelMoveEmail(input: ChannelMoveEmailInput): RenderedEmail {
   const { mail, locale, origin } = input;
-  const s = COPY[locale];
+  const s = brandCopy(COPY[locale], input.brand, locale);
   const nameOf = (n: { name: string | null; nameLocalized?: Record<string, string> } | null, fallback: string) =>
     stripBidiControls(n?.nameLocalized?.[locale] ?? '').trim() || stripBidiControls(n?.name ?? '').trim() || fallback;
   // A channel is named as "the channel X" in Arabic, so the sentence agrees with it; a missing name reads as itself
@@ -170,6 +172,7 @@ export function renderChannelMoveEmail(input: ChannelMoveEmailInput): RenderedEm
     if (contact) after.push({ kind: 'small', text: c.unexpected }, { kind: 'link', label: c.contact, url: contact });
   }
   const doc: EmailDoc = {
+    brand: input.brand,
     locale,
     subject: `${envTag(input.environment)}${subject.charAt(0).toUpperCase()}${subject.slice(1)}`,
     preheader: copy.preheader,
@@ -290,7 +293,7 @@ async function send(env: AdminBindings & VideosClientEnv, msg: QueueMessageLike<
       await record(env, job, decision.status);
       return 'done';
     }
-    const email = renderChannelMoveEmail({ to: decision.to, name: contact.displayName, locale: decision.locale, mail, origin: videosWebOrigin(env), environment: env.ENVIRONMENT });
+    const email = renderChannelMoveEmail({ brand: brandOfEnv(env), to: decision.to, name: contact.displayName, locale: decision.locale, mail, origin: videosWebOrigin(env), environment: env.ENVIRONMENT });
     const result = await sendContactEmail(env, email, { idempotencyKey: `channel-move-${job.event}-${job.id}` });
     if (result.status !== 'failed') {
       delivered = true;

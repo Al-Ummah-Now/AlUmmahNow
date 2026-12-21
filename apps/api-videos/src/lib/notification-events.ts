@@ -166,7 +166,7 @@ export async function announceAndRecordProcessingResult(
 	// Non-public uploads (private, unlisted, draft, scheduled, review-held) stay out of
 	// public lists and must not evict the shared caches.
 	if (status === 'ready' && isVideoPubliclyVisible({ ...video, uploadStatus: 'ready' })) {
-		await bumpVideoListGenerationNow();
+		await bumpVideoListGenerationNow(env);
 	}
 	await announceProcessingResult(env, video, status);
 	await new R2Repository<AnnounceableRecord>(env.videos).updateObject(video.id, (fresh) => {

@@ -1,3 +1,4 @@
+import { isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
 /**
  * Contact us: what a message may contain, spam checks and rate limits.
  * No imports, so it is unit tested without the Workers runtime.
@@ -74,14 +75,14 @@ export function isValidEmail(email: string): boolean {
  * link somewhere else. Anything else becomes null rather than an error: the
  * page URL is captured automatically, the sender never typed it.
  */
-export function cleanPageUrl(raw: unknown): string | null {
+export function cleanPageUrl(raw: unknown, brand: Brand): string | null {
   const value = str(raw).trim();
   if (!value || value.length > CONTACT_LIMITS.pageUrlMax) return null;
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     const host = url.hostname;
-    const ours = host === 'alummahnow.net' || host.endsWith('.alummahnow.net') || host === 'localhost' || host === '127.0.0.1';
+    const ours = isBrandSiteHost(brand, host) || host === 'localhost' || host === '127.0.0.1';
     return ours ? url.toString() : null;
   } catch {
     return null;
@@ -92,7 +93,7 @@ export function cleanPageUrl(raw: unknown): string | null {
  * Validates a submission. `accountEmail` is the signed-in account's email:
  * when set it replaces whatever email the form sent.
  */
-export function validateContactInput(raw: unknown, accountEmail?: string | null): ValidationResult {
+export function validateContactInput(raw: unknown, brand: Brand, accountEmail?: string | null): ValidationResult {
   const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const errors: Partial<Record<ContactField, ContactFieldError>> = {};
 
@@ -116,7 +117,7 @@ export function validateContactInput(raw: unknown, accountEmail?: string | null)
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const locale = (CONTACT_LOCALES as readonly string[]).includes(str(body.locale)) ? (str(body.locale) as ContactLocale) : 'en';
-  return { ok: true, value: { name, email, topic: topic as ContactTopic, message, locale, pageUrl: cleanPageUrl(body.pageUrl) } };
+  return { ok: true, value: { name, email, topic: topic as ContactTopic, message, locale, pageUrl: cleanPageUrl(body.pageUrl, brand) } };
 }
 
 /**

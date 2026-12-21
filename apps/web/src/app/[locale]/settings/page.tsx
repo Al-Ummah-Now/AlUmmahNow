@@ -10,7 +10,6 @@
 'use client';
 
 import { useLanguage } from '@/hooks/useLanguage';
-import { publicProfileTranslations } from '@al-ummah/shared-types';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useFeatures } from '@/hooks/useFeatures';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
@@ -34,6 +33,7 @@ import {
   Ban,
   MoonStar,
 } from 'lucide-react';
+import { publicProfileTranslations } from '@/lib/brand';
 import { islamicTranslations } from '@al-ummah/shared-types';
 import { useIslamic } from '@/lib/islamic/useIslamic';
 

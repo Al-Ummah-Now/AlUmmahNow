@@ -6,6 +6,7 @@ import { logger } from '../lib/logger';
 import { videoIdForRef } from '../lib/media/refs';
 import { signMediaFramesInText } from '../lib/media/frame-signing';
 import { getSecret } from '../lib/env-helpers';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 /**
  * A new video's Bunny GUID → our id (lib/media/refs.ts). A mapping never changes once written, so
@@ -57,7 +58,7 @@ export const bunnySigningMiddleware: MiddlewareHandler = async (c, next) => {
 	try {
 		const original = await response.clone().text();
 		// Legacy scheme-less image URLs become loadable https:// URLs (lib/image-urls.ts), with or without signing
-		let text = absoluteImageUrlsInText(original);
+		let text = absoluteImageUrlsInText(original, brandOfEnv(env));
 		const libraries = env.BUNNY_SIGN_URLS === 'true' ? (await bunnyLibraries(env)).filter((l) => l.host) : [];
 		const resolveOwner = ownerResolver(env);
 		for (const library of libraries) {

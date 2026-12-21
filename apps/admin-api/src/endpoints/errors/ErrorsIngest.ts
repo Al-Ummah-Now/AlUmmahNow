@@ -27,6 +27,7 @@ import { addAdminNotifications, type NotificationInput } from '../../lib/admin-n
 import { symbolicateFrames } from '../../lib/sourcemaps';
 import { logger } from '../../lib/logger';
 import type { SafetyMailEnv } from '../../lib/moderation/safetyMail';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 export type ErrorIngestEnv = SafetyMailEnv & AdminLiveEnv & Pick<AdminBindings, 'ERRORS_QUEUE' | 'SOURCEMAPS'>;
 
@@ -69,7 +70,7 @@ export function constrainBrowserEvents(
  * User-Agent (classified here, never stored), its Sec-CH-UA-Mobile, Cloudflare's country and the
  * page it was on (path and utm_source only matter). Undefined without a forwarded User-Agent.
  */
-export function browserOrigin(header: (name: string) => string | undefined): RequestOrigin | undefined {
+export function browserOrigin(header: (name: string) => string | undefined, env: object): RequestOrigin | undefined {
   const ua = header('X-Client-User-Agent');
   if (!ua) return undefined;
   let page = 'https://invalid.local/';
@@ -90,7 +91,7 @@ export function browserOrigin(header: (name: string) => string | undefined): Req
   if (country && /^[A-Z]{2}$/.test(country)) headers.set('cf-ipcountry', country);
   const app = header('X-Report-App') === 'admin-web' ? 'admin' : 'web';
   const path = new URL(page).pathname;
-  const origin = originOf(new Request(page, { headers }), { app, entry: hasPage ? normalizeRouteForOrigin(path) : undefined, embed: app === 'web' && path.startsWith('/embed') });
+  const origin = originOf(new Request(page, { headers }), { app, entry: hasPage ? normalizeRouteForOrigin(path) : undefined, embed: app === 'web' && path.startsWith('/embed'), ours: ownHostsOfEnv(env) });
   // The page posted to its own site: a same-site "referrer" says nothing about where the visit came from
   return origin.source === 'platform' ? { ...origin, source: 'direct', referrerHost: undefined } : origin;
 }
@@ -278,7 +279,7 @@ export async function errorsIngest(c: Context<{ Bindings: AdminBindings }>): Pro
       environment: env.ENVIRONMENT || 'development',
     });
     // The page's own claims are dropped: the origin is what the proxy saw of the browser
-    const origin = browserOrigin((name) => c.req.header(name));
+    const origin = browserOrigin((name) => c.req.header(name), c.env);
     if (origin) events = events.map((e) => ({ ...e, context: { ...(e.context ?? {}), origin } }));
     const fromPeople = events.filter((e) => !isCrawlerNetworkNoise(e, origin));
     if (fromPeople.length < events.length) {
@@ -336,7 +337,7 @@ export function reportAdminApiError(
       method: c.req.method,
       status,
       requestId: c.req.header('cf-ray') || c.req.header('x-request-id'),
-      ...(c.req.raw ? { context: { origin: requestOriginFor('admin-api', c.req.raw, c.env as never) } } : {}),
+      ...(c.req.raw ? { context: { origin: requestOriginFor('admin-api', c.req.raw, c.env as never, ownHostsOfEnv(c.env)) } } : {}),
     },
     { ENVIRONMENT: c.env.ENVIRONMENT, CF_VERSION_METADATA: (c.env as { CF_VERSION_METADATA?: { id?: string } }).CF_VERSION_METADATA },
   );

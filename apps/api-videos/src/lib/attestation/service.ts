@@ -23,6 +23,7 @@ import { logger } from '../logger';
 import { verifyAppleAssertion, verifyAppleAttestation, type AttestedKey } from './apple';
 import { verifyPlayIntegrity } from './android';
 import { base64url, bytesFromBase64, hex, sha256 } from './encoding';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 export const CHALLENGE_TTL_SECONDS = 300;
 export const PROOF_TTL_SECONDS = 3600;
@@ -67,7 +68,7 @@ export async function loadMobileAppsSettings(env: AttestationEnv, fetcher: Fetch
       const response = await fetcher(`${base}/public/mobile-apps`, { signal: AbortSignal.timeout(2000) });
       if (response.ok) {
         const body = (await response.json()) as { settings?: unknown };
-        const settings = parseMobileAppsSettings(body.settings, environment);
+        const settings = parseMobileAppsSettings(body.settings, environment, brandOfEnv(env).apps);
         settingsCache = { at: now, settings };
         return settings;
       }
@@ -77,7 +78,7 @@ export async function loadMobileAppsSettings(env: AttestationEnv, fetcher: Fetch
     }
   }
   if (settingsCache && now - settingsCache.at < SETTINGS_LAST_GOOD_MS) return settingsCache.settings;
-  return parseMobileAppsSettings(null, environment);
+  return parseMobileAppsSettings(null, environment, brandOfEnv(env).apps);
 }
 
 export async function attestationConfig(env: AttestationEnv, fetcher?: Fetch): Promise<PublicAttestationConfig> {

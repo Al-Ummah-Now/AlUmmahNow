@@ -12,6 +12,7 @@ import { callSites } from '../../routers/sites.router';
 import type { VideosClientEnv } from '../content/videosClient';
 import { logger } from '../logger';
 import { SaasError, createHostname, deleteHostname, errorOf, getHostname, recordsOf, statusOf, type Fetch, type SaasEnv } from './saas';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 export interface DomainsDb {
   prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; all<T>(): Promise<{ results?: T[] }>; first<T>(): Promise<T | null> } };
@@ -48,7 +49,7 @@ export async function addDomain(env: DomainsEnv, channelId: string, host: string
   const answer = await callSites<DomainAnswer>(env, 'PATCH', `/${channelId}/domains/${encodeURIComponent(h)}`, actor, {
     cfId: cf.id,
     status: statusOf(cf),
-    records: recordsOf(cf),
+    records: recordsOf(cf, brandOfEnv(env)),
     error: errorOf(cf),
   });
   await schedule(env.REPORTS_DB, channelId, answer.domain, now);
@@ -61,12 +62,12 @@ export async function refreshDomain(env: DomainsEnv, channelId: string, domain: 
   if (!domain.cfId) {
     // Creating it at Cloudflare failed half way: try again
     const cf = await createHostname(env, domain.host, fetchImpl);
-    const answer = await callSites<DomainAnswer>(env, 'PATCH', `/${channelId}/domains/${encodeURIComponent(domain.host)}`, actor, { cfId: cf.id, status: statusOf(cf), records: recordsOf(cf), error: errorOf(cf) });
+    const answer = await callSites<DomainAnswer>(env, 'PATCH', `/${channelId}/domains/${encodeURIComponent(domain.host)}`, actor, { cfId: cf.id, status: statusOf(cf), records: recordsOf(cf, brandOfEnv(env)), error: errorOf(cf) });
     await schedule(env.REPORTS_DB, channelId, answer.domain, now);
     return answer;
   }
   const cf = await getHostname(env, domain.cfId, fetchImpl);
-  const answer = await callSites<DomainAnswer>(env, 'PATCH', `/${channelId}/domains/${encodeURIComponent(domain.host)}`, actor, { status: statusOf(cf), records: recordsOf(cf), error: errorOf(cf) });
+  const answer = await callSites<DomainAnswer>(env, 'PATCH', `/${channelId}/domains/${encodeURIComponent(domain.host)}`, actor, { status: statusOf(cf), records: recordsOf(cf, brandOfEnv(env)), error: errorOf(cf) });
   await schedule(env.REPORTS_DB, channelId, answer.domain, now);
   return answer;
 }

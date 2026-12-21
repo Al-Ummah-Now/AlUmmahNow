@@ -77,6 +77,7 @@ import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
 import { eraseMoveOffers, exportMoveOffers, RECEIVED_OFFERS_SQL, withoutMoveMark } from '../channelMoveData';
 import { eraseAgentData } from '../agents/access';
 import { erasePullJobs } from '../agents/pull';
+import { brandName, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 /** Tombstone written in place of a user id on content kept after erasure. */
 export const DELETED_USER_ID = 'deleted-user';
@@ -492,20 +493,20 @@ export const EXPORT_LIST_FIELDS = [
 	'viewerBlocks',
 ] as const;
 
-const EXPORT_NOTES = [
-	'Your sign-in account (email, password, sessions) is held by the Al Ummah Now account service; export it from your account settings.',
+const exportNotes = (brand: Brand) => [
+	`Your sign-in account (email, password, sessions) is held by the ${brandName(brand, 'en')} account service; export it from your account settings.`,
 	'Pseudonymous event logs (views, likes, analytics beacons) are kept for 13 months for abuse prevention and statistics and are not individually exportable; see docs/compliance/GDPR.md.',
 	"Video metadata is included for videos you own; comments other people left on them are summarized as counts because they are those people's data.",
 	"Each report you filed has its outcome: 'open' (not decided yet), 'kept' (decided, the item stays as it was), 'action_taken' or 'dismissed', with the date it was decided. 'unavailable' means the outcome could not be read when this file was made; export again later.",
 ];
 
-function emptyExport(userId: string): UserDataExport {
+function emptyExport(userId: string, brand: Brand): UserDataExport {
 	const out = {
 		formatVersion: EXPORT_FORMAT_VERSION,
 		generatedAt: new Date().toISOString(),
 		userId,
 		complete: true,
-		notes: [...EXPORT_NOTES],
+		notes: exportNotes(brand),
 		profile: null,
 		privacyConsent: null,
 		creatorTermsAcceptance: null,
@@ -556,7 +557,7 @@ export async function collectUserData(
 	budget: OperationBudget,
 	options: RunOptions = {},
 ): Promise<UserDataExport> {
-	const out = emptyExport(userId);
+	const out = emptyExport(userId, brandOfEnv(env));
 	const userSuffix = `/${userId}.json`;
 	const community = asBucket(env.community_posts);
 	const own = ownershipOf(env, userId, (channelId) => {

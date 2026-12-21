@@ -14,6 +14,8 @@
  */
 import { isCrawlerUserAgent, landingKindOf, normalizeReferrerHost, originOf, visitSourceOf, type SiteVisitEvent } from '@al-ummah/shared-types';
 import { evaluateVisitGuard, type VisitGuardOptions } from './visit-guard';
+import { isBrandSiteHost, ownHostsOf } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 /** The visit event for a landing path and a Referer, or a direct visit without one. */
 export function classifyVisit(path: string, referrer: string | null | undefined): SiteVisitEvent {
@@ -24,7 +26,7 @@ export function classifyVisit(path: string, referrer: string | null | undefined)
     host = null;
   }
   const referrerHost = normalizeReferrerHost(host) ?? undefined;
-  const source = visitSourceOf(referrerHost);
+  const source = visitSourceOf(referrerHost, (host) => isBrandSiteHost(pageBrand(), host));
   return { landing: landingKindOf(path), source, ...(referrerHost && source !== 'direct' ? { referrerHost } : {}) };
 }
 
@@ -79,7 +81,7 @@ export function visitOrigin(request: RequestLike, url: URL): Pick<SiteVisitEvent
     const req = new Request(url.toString(), { headers });
     const cf = (request as { cf?: { country?: unknown } }).cf;
     if (cf) Object.defineProperty(req, 'cf', { value: cf });
-    const o = originOf(req, { app: 'web', embed: url.pathname.startsWith('/embed') });
+    const o = originOf(req, { app: 'web', ours: ownHostsOf(pageBrand()), embed: url.pathname.startsWith('/embed') });
     const finer = ['short_link', 'email', 'push', 'campaign'].includes(o.source) ? { source: o.source } : {};
     return { surface: o.surface, device: o.device, ...(o.country ? { country: o.country } : {}), ...(o.campaign ? { campaign: o.campaign } : {}), ...finer };
   } catch {

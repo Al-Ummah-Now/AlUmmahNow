@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { errorPageTitle, errorScreenStrings } from '@al-ummah/shared-types';
 import { getI18n } from '@/i18n/server';
 import { PublicShell } from '@/components/PublicShell';
 import { FriendlyError } from '@/components/FriendlyError';
+import { errorPageTitle, errorScreenStrings } from '@/lib/brand';
 
 /**
  * The family's tab title ("Page not found | Al Ummah Now", as on every app) instead of the admin's

@@ -12,6 +12,7 @@ import Queue, { MessageType } from "../../lib/queue";
 import { requireSecret, requireEnvVar } from "../../lib/env-helpers";
 import { logger } from '../../lib/logger';
 import { recordImageOwner } from '../../lib/csam/imageOwners';
+import { imagesOrigin } from '../../lib/brand';
 
 const app = new Hono();
 
@@ -65,7 +66,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
         const photoId = crypto.randomUUID();
         const path = `/${photoId}_avatar.${file.type.split("/")[1]}`;
 
-        const avatarUrl = `https://images.alummahnow.net${path}`;
+        const avatarUrl = `${imagesOrigin(c.env)}${path}`;
         // The key and the review settings together (VR16): each is a round trip, and the uploader waits for all of them
         const [key, gate] = await Promise.all([
             requireSecret(c.env.image_storage_key, 'image_storage_key'),
@@ -90,7 +91,7 @@ const handleAvatarUpdate = async (c: AppContext) => {
                 return reviewed.patch as never;
             }, { ownerId: channel.userId }),
             // Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts)
-            recordImageOwner(c.env.SEARCH_DB, avatarUrl, { kind: 'channel_avatar', ownerId: userId ?? null, channelId: id }),
+            recordImageOwner(c.env, avatarUrl, { kind: 'channel_avatar', ownerId: userId ?? null, channelId: id }),
         ]);
         if (saved.status === 'missing') {
             return c.json({ success: false, error: "Channel not found" }, 404);

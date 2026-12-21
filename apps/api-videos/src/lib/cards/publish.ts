@@ -137,7 +137,7 @@ export async function runCardPublish(env: AppBindings, job: AdminJob, ctx: Pick<
     }
     return { done: true, result: { postId: params.id } };
   }
-  const access = await communityPostAccess(env.channels, channelId, job.actorId);
+  const access = await communityPostAccess(env, channelId, job.actorId);
   if (access.ok === false) throw new Error(access.body.error);
   const { channel } = access;
   if (existing) {

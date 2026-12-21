@@ -5,10 +5,11 @@
  * (line breaks kept), never HTML.
  */
 import type { ComponentState, IncidentStatus } from '@al-ummah/shared-types';
+import { brandName, brandOrigin, brandText, type Brand } from '@al-ummah/tenancy';
 // The shared header (docs/design/NAV.md "Header"): the same builders and classes as every app
 import { brandHtml, envBadgeHtml, langButtonHtml, modeButtonHtml, samePath } from '../../../packages/fanous-tokens/nav/header.js';
 import { modeIconSvg, modeToggleLabel } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
-import { host, type StatusEnvName } from './checks';
+import type { StatusEnvName } from './checks';
 import { componentName, formatDay, formatPercent, formatTime, stateLabel, t, type Locale } from './i18n';
 import type { ComponentSummary, StatusSummary } from './model';
 import type { Incident } from './store';
@@ -42,6 +43,7 @@ function pill(locale: Locale, state: ComponentState): string {
 }
 
 export interface PageOptions {
+  brand: Brand;
   locale: Locale;
   /** Path without the locale prefix ('' or /incidents/<id>) */
   path: string;
@@ -68,15 +70,17 @@ function linkEnv(environment: string): StatusEnvName {
  * site in the page language, as the account menu's "Al Ummah Now apps" links them
  * (packages/shared-types app-links.ts: www `/<lang>/`, videos `/<lang>`).
  */
-export function siteLinks(locale: Locale, environment: string): { www: string; videos: string } {
+export function siteLinks(locale: Locale, environment: string, brand: Brand): { www: string | null; videos: string | null } {
   const env = linkEnv(environment);
-  return { www: `${host(env, 'www')}/${locale}/`, videos: `${host(env, 'videos')}/${locale}` };
+  const www = brandOrigin(brand, 'www', env);
+  const videos = brandOrigin(brand, 'web', env);
+  return { www: www && `${www}/${locale}/`, videos: videos && `${videos}/${locale}` };
 }
 
 /** The other sites' names, as the account menus' "Al Ummah Now apps" call them. */
 const SITE_NAMES = {
-  en: { apps: 'Al Ummah Now apps', www: 'Website', videos: 'Videos' },
-  ar: { apps: 'تطبيقات الأمة الآن', www: 'الموقع', videos: 'المرئيات' },
+  en: { apps: '{brand} apps', www: 'Website', videos: 'Videos' },
+  ar: { apps: 'تطبيقات {brand}', www: 'الموقع', videos: 'المرئيات' },
 } as const;
 
 /**
@@ -84,12 +88,12 @@ const SITE_NAMES = {
  * docs/design/NAV.md) and this page has no drawer or account menu, so the footer carries them at
  * every width: the app icons and names, as plain page links.
  */
-function footApps(locale: Locale, apps: { id: 'www' | 'videos'; href: string }[]): string {
+function footApps(locale: Locale, brand: Brand, apps: { id: 'www' | 'videos'; href: string }[]): string {
   const l = SITE_NAMES[locale];
   const items = apps
     .map((a) => `<a href="${esc(a.href)}"><img src="/aun-nav/icons/${a.id}.webp" alt="" width="20" height="20">${esc(l[a.id])}</a>`)
     .join(' ');
-  return `<nav class="foot-apps" aria-label="${esc(l.apps)}">${items}</nav>`;
+  return `<nav class="foot-apps" aria-label="${esc(brandText(l.apps, brand, locale))}">${items}</nav>`;
 }
 
 /**
@@ -112,22 +116,22 @@ function shell(o: PageOptions, title: string, main: string): string {
   // the same page and query in the other language; samePath keeps it on this host whatever the path
   const otherHref = samePath(`${prefix(other)}${o.path}` || '/') + query;
   const self = `${prefix(locale)}${o.path}` || '/';
-  const sites = siteLinks(locale, o.environment);
-  const apps = [{ id: 'www' as const, href: sites.www }, { id: 'videos' as const, href: sites.videos }];
+  const sites = siteLinks(locale, o.environment, o.brand);
+  const apps = (['www', 'videos'] as const).flatMap((id) => (sites[id] ? [{ id, href: sites[id] }] : []));
   return `<!doctype html>
 <html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<meta name="description" content="${esc(t(locale, 'description'))}">
+<meta name="description" content="${esc(t(locale, 'description', { brand: brandName(o.brand, locale) }))}">
 <meta name="color-scheme" content="light dark">
 <script src="/mode.js?v=${esc(o.assetVersion)}"></script>
 <link rel="stylesheet" href="/fanous/tokens.css?v=${esc(o.assetVersion)}">
 <link rel="stylesheet" href="/aun-nav/aun-nav.css?v=${esc(o.assetVersion)}">
 <link rel="stylesheet" href="/status.css?v=${esc(o.assetVersion)}">
-<link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="${esc(o.brand.icons.favicon)}" sizes="any">
+<link rel="apple-touch-icon" href="${esc(o.brand.icons.appleTouch)}">
 <link rel="canonical" href="${esc(self)}">
 <link rel="alternate" hreflang="en" href="${esc(o.path || '/')}">
 <link rel="alternate" hreflang="ar" href="/ar${esc(o.path)}">
@@ -138,7 +142,7 @@ function shell(o: PageOptions, title: string, main: string): string {
 <a class="skip" href="#main">${esc(t(locale, 'skip'))}</a>
 <header class="aun-header">
   <div class="aun-header-row">
-    ${brandHtml({ lang: locale, href: prefix(locale) || '/', app: t(locale, 'title') })}
+    ${brandHtml({ lang: locale, href: prefix(locale) || '/', app: t(locale, 'title'), name: brandName(o.brand, locale), logoSrc: o.brand.logo.mark })}
     ${envBadgeHtml(o.environment, locale)}
     <div class="aun-header-primary"></div>
     <div class="aun-header-tools">
@@ -151,7 +155,7 @@ function shell(o: PageOptions, title: string, main: string): string {
 ${main}
 </main>
 <footer class="wrap foot">
-  ${footApps(locale, apps)}
+  ${footApps(locale, o.brand, apps)}
   <p>${esc(t(locale, 'footerNote'))}</p>
   <p class="feeds"><span>${esc(t(locale, 'feeds'))}:</span> ${o.subscribe ? `<a href="${prefix(locale)}/subscribe" data-testid="footer-subscribe">${esc(t(locale, 'emailUpdates'))}</a> ` : ''}<a href="${prefix(locale)}/feed.atom">${esc(t(locale, 'atom'))}</a> <a href="${prefix(locale)}/feed.rss">${esc(t(locale, 'rss'))}</a> <a href="/api/status.json">${esc(t(locale, 'json'))}</a></p>
 </footer>
@@ -237,7 +241,7 @@ export function renderStatusPage(s: StatusSummary, o: PageOptions): string {
     history,
     o.subscribe ? subscribeCta(locale) : '',
   ].join('\n');
-  return shell(o, t(locale, 'pageTitle'), main);
+  return shell(o, t(locale, 'pageTitle', { brand: brandName(o.brand, locale) }), main);
 }
 
 export function renderIncidentPage(i: Incident | null, o: PageOptions): string {
@@ -245,7 +249,7 @@ export function renderIncidentPage(i: Incident | null, o: PageOptions): string {
   const back = `<p class="back"><a href="${prefix(locale) || '/'}">${esc(t(locale, 'back'))}</a></p>`;
   if (!i) return shell(o, t(locale, 'notFound'), `${back}<section class="card"><h1>${esc(t(locale, 'notFound'))}</h1><p>${esc(t(locale, 'notFoundBody'))}</p></section>`);
   const title = locale === 'ar' ? i.title_ar : i.title_en;
-  return shell(o, `${title} · ${t(locale, 'pageTitle')}`, `${back}${incidentCard(locale, i, { full: true })}`);
+  return shell(o, `${title} · ${t(locale, 'pageTitle', { brand: brandName(o.brand, locale) })}`, `${back}${incidentCard(locale, i, { full: true })}`);
 }
 
 const MAIL_ICON = '<svg class="icon big" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4.2-8 5-8-5V6l8 5 8-5z"/></svg>';
@@ -291,12 +295,12 @@ export function renderSubscribePage(o: PageOptions, state: { error?: SubscribeEr
   <button class="button" type="submit">${esc(t(locale, 'subscribeButton'))}</button>
   <p class="note">${esc(t(locale, 'subscribeNote'))}</p>
 </form>`;
-  return shell(o, `${t(locale, 'subscribeTitle')} · ${t(locale, 'pageTitle')}`, panel(locale, { title: t(locale, 'subscribeTitle'), body: [t(locale, 'subscribeIntro')], action: form, testId: 'subscribe-page' }));
+  return shell(o, `${t(locale, 'subscribeTitle')} · ${t(locale, 'pageTitle', { brand: brandName(o.brand, locale) })}`, panel(locale, { title: t(locale, 'subscribeTitle'), body: [t(locale, 'subscribeIntro')], action: form, testId: 'subscribe-page' }));
 }
 
 export function renderSentPage(o: PageOptions): string {
   const { locale } = o;
-  return shell(o, `${t(locale, 'sentTitle')} · ${t(locale, 'pageTitle')}`, panel(locale, { title: t(locale, 'sentTitle'), body: [t(locale, 'sentBody'), t(locale, 'sentSpam')], testId: 'subscribe-sent' }));
+  return shell(o, `${t(locale, 'sentTitle')} · ${t(locale, 'pageTitle', { brand: brandName(o.brand, locale) })}`, panel(locale, { title: t(locale, 'sentTitle'), body: [t(locale, 'sentBody'), t(locale, 'sentSpam')], testId: 'subscribe-sent' }));
 }
 
 const tokenForm = (locale: Locale, path: string, token: string, label: string, testId: string) =>
@@ -309,7 +313,7 @@ export function renderConfirmPage(o: PageOptions, state: 'pending' | 'active' | 
   // Without email notifications there is nowhere to subscribe again: no link and no invitation to (hidden when off)
   if (state === 'unknown') return shell(o, t(locale, 'expiredTitle'), panel(locale, { title: t(locale, 'expiredTitle'), body: [t(locale, o.subscribe ? 'expiredBody' : 'expiredBodyOff')], action: o.subscribe ? againLink(locale) : undefined, testId: 'subscribe-expired' }));
   if (state === 'active') return renderSubscribedPage(o);
-  return shell(o, t(locale, 'confirmTitle'), panel(locale, { title: t(locale, 'confirmTitle'), body: [t(locale, 'confirmBody')], action: tokenForm(locale, '/subscribe/confirm', token, t(locale, 'confirmButton'), 'confirm-form'), testId: 'subscribe-confirm' }));
+  return shell(o, t(locale, 'confirmTitle'), panel(locale, { title: t(locale, 'confirmTitle'), body: [t(locale, 'confirmBody', { brand: brandName(o.brand, locale) })], action: tokenForm(locale, '/subscribe/confirm', token, t(locale, 'confirmButton'), 'confirm-form'), testId: 'subscribe-confirm' }));
 }
 
 export function renderSubscribedPage(o: PageOptions): string {
@@ -320,7 +324,7 @@ export function renderSubscribedPage(o: PageOptions): string {
 export function renderUnsubscribePage(o: PageOptions, known: boolean, token: string): string {
   const { locale } = o;
   if (!known) return renderUnsubscribedPage(o);
-  return shell(o, t(locale, 'unsubscribeTitle'), panel(locale, { title: t(locale, 'unsubscribeTitle'), body: [t(locale, 'unsubscribeBody')], action: tokenForm(locale, '/unsubscribe', token, t(locale, 'unsubscribeButton'), 'unsubscribe-form'), testId: 'unsubscribe-page' }));
+  return shell(o, t(locale, 'unsubscribeTitle'), panel(locale, { title: t(locale, 'unsubscribeTitle'), body: [t(locale, 'unsubscribeBody', { brand: brandName(o.brand, locale) })], action: tokenForm(locale, '/unsubscribe', token, t(locale, 'unsubscribeButton'), 'unsubscribe-form'), testId: 'unsubscribe-page' }));
 }
 
 export function renderUnsubscribedPage(o: PageOptions): string {

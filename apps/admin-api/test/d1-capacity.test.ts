@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { brandOf } from '@al-ummah/tenancy';
 import { Hono } from 'hono';
 import costsRouter from '../src/routers/costs.router';
 import { CAPACITY_SQL, databasesOverview, parseD1LimitsInput, queueCapacityEmails } from '../src/lib/d1Capacity';
@@ -183,13 +184,13 @@ describe('capacity emails', () => {
 
   it('renders the database and the account alerts in English and Arabic, linking to Databases', () => {
     const base = { to: 'a@example.com', environment: 'qa', adminUrl: 'https://admin.qa.alummahnow.net' };
-    const db = renderCostEmail({ ...base, locale: 'en', payload: { type: 'capacity', metric: 'storage_days_to_70', env: 'qa', name: 'al-ummah-now-notifications-qa', value: 7, threshold: 60 } });
+    const db = renderCostEmail({ brand: brandOf(), ...base, locale: 'en', payload: { type: 'capacity', metric: 'storage_days_to_70', env: 'qa', name: 'al-ummah-now-notifications-qa', value: 7, threshold: 60 } });
     assert.equal(db.subject, '[qa] Capacity: al-ummah-now-notifications-qa needs attention');
     assert.match(db.text, /Days until 70% of the database limit/);
     assert.match(db.text, /7 days/);
     assert.match(db.html, /\/operations\/d1/);
     assert.doesNotMatch(db.text, /list prices/, 'no cost estimate note on a capacity email');
-    const acct = renderCostEmail({ ...base, locale: 'ar', payload: { type: 'capacity', metric: 'account_storage_pct', env: 'account', name: '', value: 0.72, threshold: 0.7 } });
+    const acct = renderCostEmail({ brand: brandOf(), ...base, locale: 'ar', payload: { type: 'capacity', metric: 'account_storage_pct', env: 'account', name: '', value: 0.72, threshold: 0.7 } });
     assert.match(acct.subject, /السعة: كل قواعد بيانات D1 في الحساب/);
     assert.match(acct.text, /٧٢/);
     assert.match(acct.html, /dir="rtl"/);

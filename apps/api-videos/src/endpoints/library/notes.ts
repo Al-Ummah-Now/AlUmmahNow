@@ -38,6 +38,8 @@ import {
 	writeTime,
 	type ExportVideo,
 } from '../../lib/notes';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
+import { brandSlug } from '../../lib/brand';
 
 /** Most notes one export holds; the tier limit is usually lower */
 const EXPORT_MAX = 5000;
@@ -274,10 +276,11 @@ export class NotesExport extends AuthenticatedRoute {
 			}),
 		);
 		const ar = query.lang === 'ar';
-		const markdown = notesMarkdown(notes, videos, webOrigin(c.env as never), ar ? 'ملاحظاتي في الأمة الآن' : 'My notes on Al Ummah Now', ar ? 'مرئي غير متاح' : 'Unavailable video', ar ? 'ar' : 'en');
+		const name = brandName(brandOfEnv(c.env), ar ? 'ar' : 'en');
+		const markdown = notesMarkdown(notes, videos, webOrigin(c.env as never), ar ? `ملاحظاتي في ${name}` : `My notes on ${name}`, ar ? 'مرئي غير متاح' : 'Unavailable video', ar ? 'ar' : 'en');
 		return c.body(markdown, 200, {
 			'Content-Type': 'text/markdown; charset=utf-8',
-			'Content-Disposition': `attachment; filename="al-ummah-now-notes-${new Date().toISOString().slice(0, 10)}.md"`,
+			'Content-Disposition': `attachment; filename="${brandSlug(c.env)}-notes-${new Date().toISOString().slice(0, 10)}.md"`,
 			'Cache-Control': 'private, no-store',
 		});
 	}

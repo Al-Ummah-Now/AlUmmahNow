@@ -8,6 +8,7 @@
  * Idempotency-Key per change; a stored final state is never sent again); a
  * final failure flags the admin Errors page with Retry.
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { accountEmailDecision, formatCountNoun, formatInteger, newErrorRef, scrubEvent, type AccountEmailContact, type NotificationEmailLocale, type PublicTier, type TierChange } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
@@ -47,7 +48,7 @@ const COPY = {
     subject: (to: string) => `Your tier is now ${to}`,
     preheader: (from: string, to: string) => `Your tier changed from ${from} to ${to}.`,
     heading: 'Your tier changed',
-    intro: (from: string, to: string) => `Your tier on Al Ummah Now changed from ${from} to ${to}.`,
+    intro: (from: string, to: string) => `Your tier on {brand} changed from ${from} to ${to}.`,
     why: { admin: 'Our team changed it.', subscription: 'Your subscription changed it.', request: 'Your request was approved.' },
     from: 'Before',
     to: 'Now',
@@ -56,14 +57,14 @@ const COPY = {
     greeting: (name: string) => (name ? `Assalamu alaikum ${name},` : 'Assalamu alaikum,'),
     settings: 'You can turn these emails off in your notification settings:',
     settingsLink: 'Notification settings',
-    footer: 'You received this email because your tier on Al Ummah Now changed.',
-    sign: 'Al Ummah Now',
+    footer: 'You received this email because your tier on {brand} changed.',
+    sign: '{brand}',
   },
   ar: {
     subject: (to: string) => `أصبحت فئتك ${to}`,
     preheader: (from: string, to: string) => `تغيّرت فئتك من ${from} إلى ${to}.`,
     heading: 'تغيّرت فئتك',
-    intro: (from: string, to: string) => `تغيّرت فئتك في الأمة الآن من ${from} إلى ${to}.`,
+    intro: (from: string, to: string) => `تغيّرت فئتك في {brand} من ${from} إلى ${to}.`,
     why: { admin: 'غيّرها فريقنا.', subscription: 'غيّرها اشتراكك.', request: 'تمت الموافقة على طلبك.' },
     from: 'قبل',
     to: 'الآن',
@@ -72,12 +73,13 @@ const COPY = {
     greeting: (name: string) => (name ? `السلام عليكم ${name}،` : 'السلام عليكم،'),
     settings: 'يمكنك إيقاف هذه الرسائل من إعدادات الإشعارات:',
     settingsLink: 'إعدادات الإشعارات',
-    footer: 'وصلتك هذه الرسالة لأن فئتك في الأمة الآن تغيّرت.',
-    sign: 'الأمة الآن',
+    footer: 'وصلتك هذه الرسالة لأن فئتك في {brand} تغيّرت.',
+    sign: '{brand}',
   },
 } as const;
 
 export interface TierChangeEmailInput {
+  brand: Brand;
   to: string;
   name: string;
   locale: NotificationEmailLocale;
@@ -88,13 +90,14 @@ export interface TierChangeEmailInput {
 
 /** The tier-change email in one language on the shared branded layout. */
 export function renderTierChangeEmail(input: TierChangeEmailInput): RenderedEmail {
-  const s = COPY[input.locale];
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const from = input.locale === 'ar' ? input.change.fromTierNameAr : input.change.fromTierName;
   const to = input.locale === 'ar' ? input.change.toTierNameAr : input.change.toTierName;
   const upgradeUrl = input.origin ? `${input.origin}/${input.locale}/upgrade` : null;
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const allows = tierAllowsFacts(input.change.toTier, input.locale);
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale,
     subject: `${envTag(input.environment)}${s.subject(to)}`,
     preheader: s.preheader(from, to),
@@ -196,7 +199,7 @@ export async function processTierChangeMailJob(env: AdminBindings & VideosClient
       await record(env, changeId, { emailStatus: decision.status });
       return 'done';
     }
-    const email = renderTierChangeEmail({ to: decision.to, name: contact.displayName, locale: decision.locale, change, origin: videosWebOrigin(env), environment: env.ENVIRONMENT });
+    const email = renderTierChangeEmail({ brand: brandOfEnv(env), to: decision.to, name: contact.displayName, locale: decision.locale, change, origin: videosWebOrigin(env), environment: env.ENVIRONMENT });
     const result = await sendContactEmail(env, email, { idempotencyKey: `tier-change-${changeId}` });
     if (result.status !== 'failed') {
       await record(env, changeId, { emailStatus: result.status === 'sunk' ? 'sunk' : 'sent' });

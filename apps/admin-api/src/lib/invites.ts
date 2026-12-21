@@ -14,11 +14,12 @@
  * auth client, which holds the invites:provision scope). Nothing talks to auth
  * inside an admin's request.
  */
+import { brandOfEnv, shortLinkOriginFor } from '@al-ummah/tenancy';
 import { logger } from './logger';
 import { resolveEmailCopy } from './email-templates';
 import type { D1Database } from './types';
 import { AuthApiError, AuthModerationClient, audit, cronSyncDue, isPermanentAuthError } from './authModeration';
-import { containsPattern, shortLinkOriginFor, shortLinkUrl, shortVideoTitle, type AdminVideoDetail } from '@al-ummah/shared-types';
+import { containsPattern, shortLinkUrl, shortVideoTitle, type AdminVideoDetail } from '@al-ummah/shared-types';
 import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 import { pageLimit } from '../middleware/page-limit';
 
@@ -450,7 +451,7 @@ export async function processInvite(env: InviteQueueEnv, msg: InviteMessage, att
         details: { tierId: row.tier_id, channels: parseJson(row.channels, []), ...(video ? { video } : {}) },
         actor: { id: row.created_by, email: row.created_by_email },
         // The admin-edited copy (Settings › Emails) in the invite's language; Auth falls back to its built-in copy without it
-        emailCopy: await resolveEmailCopy(db, 'creator_invite', row.locale),
+        emailCopy: await resolveEmailCopy(db, 'creator_invite', row.locale, brandOfEnv(env)),
       });
       await markDelivery(db, row.id, 'sent', attempt, null);
       await applyAuthState(db, row, invite, { emailSent });
@@ -481,7 +482,7 @@ export async function processInvite(env: InviteQueueEnv, msg: InviteMessage, att
     const sendLocale = typeof args.locale === 'string' ? args.locale : row.locale;
     const hasVideo = !!(row.video_en_id || row.video_ar_id);
     const body = msg.op === 'resend'
-      ? { ...args, emailCopy: await resolveEmailCopy(db, 'creator_invite', sendLocale), ...(hasVideo ? { video: await videoForLocale(env, row, sendLocale) } : {}) }
+      ? { ...args, emailCopy: await resolveEmailCopy(db, 'creator_invite', sendLocale, brandOfEnv(env)), ...(hasVideo ? { video: await videoForLocale(env, row, sendLocale) } : {}) }
       : args;
     const result = await auth().inviteOp(row.id, msg.op as 'resend', body);
     await clearPending();

@@ -8,9 +8,9 @@ describe('view origin and the traffic breakdown', () => {
     const req = new Request('https://videos.api.alummahnow.net/api/videos/v1/view', {
       headers: { 'x-aun-client': 'aun-android/2.1.0 (Android 15)', referer: 'https://alummahnow.net/en/video/v1?utm_source=Telegram&t=30', 'cf-ipcountry': 'EG' },
     });
-    assert.deepEqual(viewOrigin(req, false), { originSurface: 'android', originDevice: 'phone', originCountry: 'EG', originCampaign: 'telegram' });
+    assert.deepEqual(viewOrigin(req, false, {}), { originSurface: 'android', originDevice: 'phone', originCountry: 'EG', originCampaign: 'telegram' });
     const embed = new Request('https://videos.api.alummahnow.net/api/videos/v1/view', { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) Safari/605.1.15' } });
-    assert.deepEqual(viewOrigin(embed, true), { originSurface: 'embed', originDevice: 'desktop' });
+    assert.deepEqual(viewOrigin(embed, true, {}), { originSurface: 'embed', originDevice: 'desktop' });
   });
 
   it('sums surfaces, devices, countries and campaigns over the range', () => {

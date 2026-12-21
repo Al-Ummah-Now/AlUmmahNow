@@ -20,6 +20,7 @@ import { logger } from '../logger';
 import { recordTelegramPost, type TgChannelPost } from '../importSources/telegram';
 import { readSource } from '../importSources/store';
 import { startSourceSync, uploadsOn } from '../importSources/job';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 const OAUTH_TTL_MS = 10 * 60_000;
 const TELEGRAM_CODE_TTL_MS = 30 * 60_000;
@@ -102,7 +103,7 @@ export async function startConnect(env: SocialEnv, s: ConnectStart, fetchImpl: t
 			return { kind: 'redirect', authorizeUrl: xAuthorizeUrl(creds, redirectUri, state, await pkceChallenge(verifier)) };
 		}
 		case 'mastodon': {
-			const instance = normalizeInstance(s.instance ?? '');
+			const instance = normalizeInstance(s.instance ?? '', brandOfEnv(env));
 			if (!instance) throw new SocialError(400, 'invalid_instance');
 			const app = await mastodonApp(env, instance, redirectUri, fetchImpl);
 			const verifier = randomToken(48);
@@ -146,7 +147,7 @@ async function mastodonApp(env: SocialEnv, instance: string, redirectUri: string
 	if (row) return { clientId: row.client_id, clientSecret: await openJson<string>(env, row.client_secret_ciphertext, `instance:${instance}`) };
 	let app;
 	try {
-		app = await mastodonRegisterApp(f, instance, redirectUri, webOrigin(env));
+		app = await mastodonRegisterApp(f, instance, redirectUri, webOrigin(env), brandOfEnv(env));
 	} catch (error) {
 		throw networkToSocial(error);
 	}

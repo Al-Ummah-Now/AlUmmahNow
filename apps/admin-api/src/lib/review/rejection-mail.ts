@@ -15,6 +15,7 @@
  * ("review-rejection-email" in lib/errors-actions.ts). No migration: the Resend idempotency key
  * (review id + decision time) keeps a retried job from sending twice.
  */
+import { brandCopy, brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { noCaseAboutReviewSql } from '../csam';
 import {
   REVIEW_UNDO_MINUTES,
@@ -93,8 +94,8 @@ const COPY = {
     cta: 'Open in Studio',
     settings: 'You can turn these emails off in your notification settings:',
     settingsLink: 'Notification settings',
-    footer: 'You received this email because a reviewer decided on a video on your Al Ummah Now channel.',
-    sign: 'Al Ummah Now',
+    footer: 'You received this email because a reviewer decided on a video on your {brand} channel.',
+    sign: '{brand}',
   },
   ar: {
     subject: 'لم تتم الموافقة على مرئيك',
@@ -108,8 +109,8 @@ const COPY = {
     cta: 'فتح في الاستوديو',
     settings: 'يمكنك إيقاف هذه الرسائل من إعدادات الإشعارات:',
     settingsLink: 'إعدادات الإشعارات',
-    footer: 'وصلتك هذه الرسالة لأن أحد المراجعين قرّر بشأن مرئي في قناتك على الأمة الآن.',
-    sign: 'الأمة الآن',
+    footer: 'وصلتك هذه الرسالة لأن أحد المراجعين قرّر بشأن مرئي في قناتك على {brand}.',
+    sign: '{brand}',
   },
 } as const;
 
@@ -117,6 +118,7 @@ const COPY = {
 const REASONS = { en: STUDIO_EN.videos.review.reasons, ar: STUDIO_AR.videos.review.reasons } as const;
 
 export interface RejectionEmailInput {
+  brand: Brand;
   to: string;
   name: string;
   locale: NotificationEmailLocale;
@@ -129,13 +131,14 @@ export interface RejectionEmailInput {
 }
 
 export function renderRejectionEmail(input: RejectionEmailInput): RenderedEmail {
-  const s = COPY[input.locale];
+  const s = brandCopy(COPY[input.locale], input.brand, input.locale);
   const reasons = REASONS[input.locale];
   const reason = isReviewReasonCode(input.reasonCode) ? reasons[input.reasonCode] : reasons.other;
   const studioUrl = input.origin ? `${input.origin}/${input.locale}/studio/video/${encodeURIComponent(input.videoId)}/edit` : null;
   const guidelinesUrl = input.origin ? `${input.origin}/${input.locale}/community-guidelines` : null;
   const settingsUrl = input.origin ? `${input.origin}/${input.locale}/settings#notifications` : null;
   const doc: EmailDoc = {
+    brand: input.brand,
     locale: input.locale,
     subject: `${envTag(input.environment)}${s.subject}`,
     preheader: s.preheader,
@@ -248,6 +251,7 @@ export async function processRejectionMailJob(env: MailEnv, msg: QueueMessageLik
     }
     const video = env.videos ? await (await env.videos.get(row.subject_id))?.json<{ title?: string }>() : null;
     const email = renderRejectionEmail({
+      brand: brandOfEnv(env),
       to: decision.to,
       name: contact.displayName,
       locale: decision.locale,

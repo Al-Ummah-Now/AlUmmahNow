@@ -21,8 +21,8 @@ import { requireEnvVar, requireSecret } from '../env-helpers';
 import { imageGate, queueImageScan, type ImageGate, type ImageReviewEnv } from '../review/images';
 import { logger } from '../logger';
 import { readFileHeader, validateImageMagicBytes } from '../security/magic-bytes';
+import { imagesOrigin } from '../brand';
 
-export const DESIGN_IMAGE_HOST = 'https://images.alummahnow.net';
 /** The image CDN path prefix of design images (what a CSAM match resolves to). */
 export const DESIGN_IMAGE_PATH_PREFIX = '/channel-design/';
 
@@ -145,7 +145,7 @@ export async function uploadDesignImage(
 	const [storage, gate] = await Promise.all([opts.storage ?? bunnyStorage(env), opts.gate ?? imageGate(env)]);
 	const id = newImageId();
 	const path = designImagePath(channel.id, id, contentType);
-	const url = `${DESIGN_IMAGE_HOST}${path}`;
+	const url = `${imagesOrigin(env)}${path}`;
 	if (!(await storage.put(path, file.stream()))) throw new Error(`Image storage rejected the upload for ${path}`);
 
 	const reviewId = gate.scans ? crypto.randomUUID() : null;
@@ -173,7 +173,7 @@ export async function uploadDesignImage(
 		}),
 		// Who uploaded it (a CSAM match maps the image to its uploader; lib/csam/imageOwners.ts). The
 		// table's kinds are fixed: a design image is a channel image like the banner
-		recordImageOwner(env.SEARCH_DB, url, { kind: 'channel_cover', ownerId: userId, channelId: channel.id }),
+		recordImageOwner(env, url, { kind: 'channel_cover', ownerId: userId, channelId: channel.id }),
 	]);
 	if (full) {
 		await storage.remove(path).catch(() => undefined);

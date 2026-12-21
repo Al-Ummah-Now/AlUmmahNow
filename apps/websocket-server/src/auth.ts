@@ -11,8 +11,10 @@
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { logger } from './lib/logger';
-import { audienceMode, checkAudience, isAdminLiveChannel } from '@al-ummah/shared-types';
+import { audienceMode, checkAudience, isAdminLiveChannel, isTokenOfTenant, tokenTenantOf } from '@al-ummah/shared-types';
+import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { clientIdOf, isLegacyLongLivedToken, isTokenRevoked } from './token-revocation';
+import { authHostsOf, brandOfEnv } from '@al-ummah/tenancy';
 
 /** Identity established for a connection. */
 export interface AuthPayload {
@@ -108,7 +110,7 @@ function clientMayConnect(aud: JWTPayload['aud'], issuer: string, env: AuthEnv):
     logger.warn('WebSocket token rejected: client not allowed', { aud });
     return false;
   }
-  const verdict = checkAudience({ service: 'websocket-server', aud, issuer, mode: audienceMode(env.AUD_MODE), route: 'WS authenticate' });
+  const verdict = checkAudience({ service: 'websocket-server', aud, issuer, authHosts: authHostsOf(brandOfEnv(env)), mode: audienceMode(env.AUD_MODE), route: 'WS authenticate' });
   if (verdict.log) logger.warn("Access token audience is not one of this service's clients", verdict.log);
   return verdict.ok;
 }
@@ -162,6 +164,11 @@ async function verifySignedToken(
       return null;
     }
     if (!clientMayConnect(payload.aud, issuer, env)) return null;
+    // Only this brand's tokens (wiki AUN-TENANTS 3.4); one from before brands is Al Ummah Now's
+    if (!isTokenOfTenant(payload, tenantIdOf(env))) {
+      logger.warn('WebSocket token rejected: another brand', { expected: tenantIdOf(env), named: tokenTenantOf(payload) });
+      return null;
+    }
     // A legacy 30-day token carries the roles from its issue (#663); clients fetch a fresh token
     if (isLegacyLongLivedToken(payload)) {
       logger.warn('WebSocket token rejected: legacy long-lived token');

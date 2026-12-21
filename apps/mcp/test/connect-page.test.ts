@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { brandOf } from '@al-ummah/tenancy';
 import { CONNECT_COPY, renderConnectPage, siteLinks } from '../src/connect-page';
 
 const at = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
@@ -37,7 +38,7 @@ describe('public/ copies', () => {
 });
 
 describe('the page', () => {
-	const base = { lang: 'en' as const, environment: 'production', issuer: 'https://auth.alummahnow.net', docsUrl: 'https://alummahnow.dev/en/agents/', otherLangHref: '/connect/notice?k=gone&lang=ar' };
+	const base = { brand: brandOf(), lang: 'en' as const, environment: 'production', issuer: 'https://auth.alummahnow.net', docsUrl: 'https://alummahnow.dev/en/agents/', otherLangHref: '/connect/notice?k=gone&lang=ar' };
 
 	test('header, card, way back and assets', () => {
 		const html = renderConnectPage({ ...base, kind: 'gone', primary: { label: 'Back to Al Ummah Now', href: 'https://videos.alummahnow.net/en', testId: 'connect-back' } });
@@ -63,7 +64,7 @@ describe('the page', () => {
 	test('a QA page links QA’s sites and shows the QA badge', () => {
 		const html = renderConnectPage({ ...base, environment: 'qa', issuer: 'https://auth.qa.alummahnow.net', kind: 'gone', primary: { label: 'x', href: '/', testId: 't' } });
 		assert.match(html, /class="aun-env"/);
-		assert.deepEqual(siteLinks('https://auth.qa.alummahnow.net', 'ar'), { www: 'https://www.qa.alummahnow.net/ar/', videos: 'https://videos.qa.alummahnow.net/ar' });
+		assert.deepEqual(siteLinks('https://auth.qa.alummahnow.net', 'ar', brandOf()), { www: 'https://www.qa.alummahnow.net/ar/', videos: 'https://videos.qa.alummahnow.net/ar' });
 	});
 
 	test('the copy: every key in both languages; Arabic without Latin digits, «الأمة الآن» for the name', () => {

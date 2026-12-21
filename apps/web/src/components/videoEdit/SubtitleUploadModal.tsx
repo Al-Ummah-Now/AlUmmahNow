@@ -353,7 +353,7 @@ export default function SubtitleUploadModal({
                       dark:text-gray-400
                       mt-1
                     ">
-                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 1 MiB)'}
+                      {t.subtitle?.supportedFormats || 'Supported: SRT, VTT, SBV (Max 16 MiB)'}
                     </p>
                   </div>
                 </div>

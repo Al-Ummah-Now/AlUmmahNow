@@ -43,6 +43,7 @@ import { buildEvidence, getRow, insertSending, type MirrorRow } from './authMode
 import { enqueueSend, type QueueEnv } from './authModerationQueue';
 import { logger } from './logger';
 import { pageLimit } from '../middleware/page-limit';
+import { brandOriginOfEnv } from '@al-ummah/tenancy';
 
 export type CsamEnv = AdminBindings & VideosClientEnv & Omit<QueueEnv, 'REPORTS_DB'>;
 type Db = AdminBindings['REPORTS_DB'];
@@ -121,9 +122,7 @@ export async function retentionDays(db: Db): Promise<number> {
 }
 
 export function webhookUrlFor(env: Pick<AdminBindings, 'ENVIRONMENT'>): string {
-  const environment = (env.ENVIRONMENT ?? 'production').toLowerCase();
-  const host = environment === 'production' ? 'admin.api.alummahnow.net' : `admin.${environment === 'staging' ? 'stage' : environment}.api.alummahnow.net`;
-  return `https://${host}/webhooks/cloudflare/notifications`;
+  return `${brandOriginOfEnv(env, 'adminApi')}/webhooks/cloudflare/notifications`;
 }
 
 export async function readSettings(env: CsamEnv): Promise<CsamSettings> {

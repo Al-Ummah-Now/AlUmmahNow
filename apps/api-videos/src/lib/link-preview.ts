@@ -10,12 +10,18 @@
  * linear scans only (no backtracking regexes over page text).
  */
 import { POST_LIMITS } from '@al-ummah/shared-types';
+import { brandToken } from './brand';
+import { type Brand } from '@al-ummah/tenancy';
 
 export const PAGE_MAX_BYTES = 512 * 1024;
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 5000;
 export const MAX_REDIRECTS = 3;
-const UA = 'AlUmmahNowLinkPreview/1.0 (+https://alummahnow.net)';
+/** The brand that reads an outside page says so: `AlUmmahNowLinkPreview/1.0 (+https://alummahnow.net)`. */
+export const fetchAs =
+  (brand: Brand, fetchImpl: typeof fetch = fetch): typeof fetch =>
+  (input, init) =>
+    fetchImpl(input, { ...init, headers: { 'user-agent': `${brandToken(brand)}LinkPreview/1.0 (+https://${brand.site})`, ...(init?.headers as Record<string, string>) } });
 
 export interface PagePreview {
   url: string;
@@ -81,8 +87,8 @@ export function retryAfterSeconds(value: string | null, now = Date.now()): numbe
   return Number.isFinite(at) ? Math.max(0, Math.ceil((at - now) / 1000)) : undefined;
 }
 
-/** fetch with manual redirects, each hop checked, and a time limit. */
-export async function safeFetch(raw: string, accept: string, fetchImpl: typeof fetch = fetch): Promise<Response> {
+/** fetch (`fetchAs` the brand) with manual redirects, each hop checked, and a time limit. */
+export async function safeFetch(raw: string, accept: string, fetchImpl: typeof fetch): Promise<Response> {
   let url = checkUrl(raw);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
@@ -90,7 +96,7 @@ export async function safeFetch(raw: string, accept: string, fetchImpl: typeof f
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       let res: Response;
       try {
-        res = await fetchImpl(url.toString(), { redirect: 'manual', signal: ctl.signal, headers: { 'user-agent': UA, accept } });
+        res = await fetchImpl(url.toString(), { redirect: 'manual', signal: ctl.signal, headers: { accept } });
       } catch {
         throw new PreviewError('unreachable');
       }
@@ -240,7 +246,7 @@ export function parsePreview(html: string, pageUrl: string): PagePreview {
 }
 
 /** Fetches a page and reads its preview. */
-export async function fetchPreview(rawUrl: string, fetchImpl: typeof fetch = fetch): Promise<PagePreview> {
+export async function fetchPreview(rawUrl: string, fetchImpl: typeof fetch): Promise<PagePreview> {
   const res = await safeFetch(rawUrl, 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1', fetchImpl);
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
   const finalUrl = res.url || checkUrl(rawUrl).toString();

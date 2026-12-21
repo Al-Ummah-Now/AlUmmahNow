@@ -22,6 +22,7 @@
  */
 import type { MiddlewareHandler } from 'hono';
 import { edgeCacheUrl, putEdgeCache, readEdgeCache, writeEdgeCache } from './edge-cache';
+import { brandOfEnv } from '@al-ummah/tenancy';
 
 type WaitUntil = ((promise: Promise<unknown>) => void) | null;
 
@@ -30,12 +31,12 @@ export const FIRST_PAGE_TTL_SECONDS = 30;
 /** Outlives every first-page entry by far; an evicted stamp only means a fresh one */
 const GENERATION_TTL_SECONDS = 24 * 3600;
 
-/** One stamp for every origin (see above): the zone's apex, never a request's host. */
-const GENERATION_URL = edgeCacheUrl('https://alummahnow.net', 'videos/v1/first-page-generation');
+/** One stamp for every origin of a brand (see above): its zone's apex, never a request's host. */
+const generationUrl = (env: object) => edgeCacheUrl(`https://${brandOfEnv(env).site}`, 'videos/v1/first-page-generation');
 
 /** The current generation stamp ('0' before any change was seen in this colo). */
-export async function videoListGeneration(): Promise<string> {
-  const stamp = await readEdgeCache<{ generation?: string }>(GENERATION_URL);
+export async function videoListGeneration(env: object): Promise<string> {
+  const stamp = await readEdgeCache<{ generation?: string }>(generationUrl(env));
   return stamp?.generation || '0';
 }
 
@@ -44,8 +45,8 @@ function nextGeneration(): string {
 }
 
 /** Drops every cached first page, whichever host the change came in on (in this colo). Fails open. */
-export function bumpVideoListGeneration(waitUntil: WaitUntil): void {
-  writeEdgeCache(GENERATION_URL, { generation: nextGeneration() }, GENERATION_TTL_SECONDS, waitUntil);
+export function bumpVideoListGeneration(env: object, waitUntil: WaitUntil): void {
+  writeEdgeCache(generationUrl(env), { generation: nextGeneration() }, GENERATION_TTL_SECONDS, waitUntil);
 }
 
 /**
@@ -53,8 +54,8 @@ export function bumpVideoListGeneration(waitUntil: WaitUntil): void {
  * publicly visible outside the HTTP middleware (e.g. encoding finished -> ready,
  * R2 transcode promotion, premiere release). Settles when stored in the Cache API.
  */
-export async function bumpVideoListGenerationNow(): Promise<void> {
-  await putEdgeCache(GENERATION_URL, { generation: nextGeneration() }, GENERATION_TTL_SECONDS);
+export async function bumpVideoListGenerationNow(env: object): Promise<void> {
+  await putEdgeCache(generationUrl(env), { generation: nextGeneration() }, GENERATION_TTL_SECONDS);
 }
 
 const VIDEO_ID = '[^/]+';
@@ -96,5 +97,5 @@ export const videoListInvalidation: MiddlewareHandler = async (c, next) => {
   } catch {
     // no execution context (tests)
   }
-  bumpVideoListGeneration(waitUntil);
+  bumpVideoListGeneration(c.env, waitUntil);
 };

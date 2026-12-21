@@ -377,7 +377,7 @@ describe('group D: captions and Quran settings', () => {
 		assert.match(up.body, /name="subtitle"; filename="ar\.vtt"/);
 		assert.match(up.body, /name="isDefault"\r\n\r\ntrue/);
 
-		const big = 'ب'.repeat(600_000); // 1.2 MB in UTF-8, under the character limit
+		const big = 'ب'.repeat(8_400_000); // 16.8 MB in UTF-8, under the character limit
 		const tooBig = (await (await route(modernRequest('tools/call', { name: 'aun_upload_captions', arguments: { action: 'upload', video_id: 'v1', language: 'ar', content: big } }, { token: CAPTIONS }), makeEnv(), b)).json()) as any;
 		assert.equal(tooBig.result.isError, true);
 		assert.equal(b.apiCalls.filter((c) => c.url.endsWith('/subtitles')).length, 1);

@@ -78,7 +78,7 @@ export interface BillingTranslations {
 export const BILLING_EN: BillingTranslations = {
   providers: { paygood: 'PayGood', fake: 'Test provider', manual: 'Complimentary' },
   pay: {
-    lead: 'Pick the tier that fits what you want to do on Al Ummah Now, and subscribe to it.',
+    lead: 'Pick the tier that fits what you want to do on {brand}, and subscribe to it.',
     perMonth: '{price} / month',
     perYear: '{price} / year',
     periodLabel: 'Billing period',
@@ -148,7 +148,7 @@ export const BILLING_EN: BillingTranslations = {
 export const BILLING_AR: BillingTranslations = {
   providers: { paygood: 'PayGood', fake: 'جهة دفع تجريبية', manual: 'مجاني' },
   pay: {
-    lead: 'اختر الفئة التي تناسب ما تريد فعله في الأمة الآن، واشترك فيها.',
+    lead: 'اختر الفئة التي تناسب ما تريد فعله في {brand}، واشترك فيها.',
     perMonth: '{price} / شهريًا',
     perYear: '{price} / سنويًا',
     periodLabel: 'فترة الفوترة',

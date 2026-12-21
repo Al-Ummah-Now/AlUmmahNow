@@ -9,7 +9,8 @@
  * directly through Resend (production only). Internal components alert the
  * same way; only the public page leaves them out.
  */
-import { DEFAULT_ALERT_RECIPIENTS, isRecipientAddress, reportNeedsAction, resolveNeedsAction, STATUS_ALERT_RECIPIENTS_KEY, STATUS_PAGE_URLS, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
+import { brandName, brandOfEnv, brandOriginOfEnv } from '@al-ummah/tenancy';
+import { isRecipientAddress, reportNeedsAction, resolveNeedsAction, STATUS_ALERT_RECIPIENTS_KEY, type ErrorReporterEnv, type ExecutionContextLike } from '@al-ummah/shared-types';
 import { runChecks, type CheckDeps, type ComponentResult, type StatusEnvName } from './checks';
 import { componentName } from './i18n';
 import { logger } from './logger';
@@ -29,7 +30,7 @@ export interface StatusEnv extends ErrorReporterEnv {
  * recipients (#1433; admin-api copies them into status_settings), else the support inbox. Read only
  * when a mail goes out, never per check. A failed read is the default, so the alert still goes.
  */
-export async function statusAlertRecipients(db: D1Database): Promise<string[]> {
+export async function statusAlertRecipients(db: D1Database, supportInbox: string): Promise<string[]> {
   try {
     const row = await db.prepare('SELECT value FROM status_settings WHERE key = ?').bind(STATUS_ALERT_RECIPIENTS_KEY).first<{ value: string }>();
     const list = row ? (JSON.parse(row.value) as unknown) : null;
@@ -40,7 +41,7 @@ export async function statusAlertRecipients(db: D1Database): Promise<string[]> {
   } catch (error) {
     logger.warn('[status] Could not read the alert recipients; using the default', { error: error instanceof Error ? error.message : String(error) });
   }
-  return [...DEFAULT_ALERT_RECIPIENTS.status];
+  return [supportInbox];
 }
 
 export function statusEnvName(env: { ENVIRONMENT?: string }): StatusEnvName {
@@ -66,12 +67,13 @@ async function mailDirect(env: StatusEnv, subject: string, body: string, fetchIm
   if (env.ENVIRONMENT !== 'production') return;
   const key = await secret(env.RESEND_API_KEY);
   if (!key) return;
-  const to = await statusAlertRecipients(env.STATUS_DB);
+  const { email } = brandOfEnv(env);
+  const to = await statusAlertRecipients(env.STATUS_DB, email.support);
   try {
     const res = await fetchImpl('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.ALERT_EMAIL_FROM || 'Al Ummah Now <support@alummahnow.net>', to, subject, text: body }),
+      body: JSON.stringify({ from: env.ALERT_EMAIL_FROM || email.from, to, subject, text: body }),
     });
     if (!res.ok) logger.error('[status] Direct alert mail failed', { status: res.status });
   } catch (error) {
@@ -105,7 +107,7 @@ export async function runOnce(env: StatusEnv, ctx: ExecutionContextLike | undefi
   }
   await recordRun(env.STATUS_DB, writes, at);
 
-  const page = STATUS_PAGE_URLS[envName];
+  const page = brandOriginOfEnv(env, 'status');
   const adminOut = writes.some((w) => w.result.component === 'admin-api' && isOutage(w.next.state));
   for (const id of opened) {
     const w = writes.find((x) => x.result.component === id)!;
@@ -119,7 +121,7 @@ export async function runOnce(env: StatusEnv, ctx: ExecutionContextLike | undefi
       itemId: id,
       itemUrl: '/status',
     }, deps.fetch);
-    if (adminOut) ctx?.waitUntil(mailDirect(env, `[Al Ummah Now] ${title}`, `${title} since ${w.next.since}.\n\n${w.result.detail}\n\n${page}`, deps.fetch));
+    if (adminOut) ctx?.waitUntil(mailDirect(env, `[${brandName(brandOfEnv(env), 'en')}] ${title}`, `${title} since ${w.next.since}.\n\n${w.result.detail}\n\n${page}`, deps.fetch));
   }
   if (resolved.length) resolveNeedsAction(env, ctx, resolved.map((id) => `status:${id}`), deps.fetch);
   return { results, opened, resolved };

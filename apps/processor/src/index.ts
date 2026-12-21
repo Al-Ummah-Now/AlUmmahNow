@@ -48,6 +48,7 @@ import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, 
 import { CAPTION_BUDGET_RESUME_PATH, isCaptionBudgetResumeMessage, processCaptionBudgetResumeMessages, requestCaptionBudgetResume, type CaptionResumeEnv, type CaptionResumeQueueMessage } from './captions/budget-resume';
 import { purgeModelSlots } from './captions/model-pace';
 import { purgeCaptionJobSpendRows } from './captions/budget-order';
+import { ownHostsOfEnv } from '@al-ummah/tenancy';
 
 interface QueueMessage<T> {
   /** Queue message id (Cloudflare Queues). */
@@ -260,7 +261,7 @@ async function checkR2Health(env: QueueEnvironment): Promise<{ status: string; m
   }
 }
 
-async function checkQueueHealth(_env: QueueEnvironment): Promise<{ status: string; message?: string }> {
+async function checkQueueHealth(): Promise<{ status: string; message?: string }> {
   try {
     // Queue health is harder to check directly, but we can assume it's healthy
     // if the worker is running and processing messages
@@ -273,7 +274,7 @@ async function checkQueueHealth(_env: QueueEnvironment): Promise<{ status: strin
   }
 }
 
-async function checkDLQHealth(_env: QueueEnvironment): Promise<{ status: string; message?: string }> {
+async function checkDLQHealth(): Promise<{ status: string; message?: string }> {
   try {
     // Similar to queue health check
     return { status: 'healthy' };
@@ -496,7 +497,7 @@ export default withTenancy({
     }
   },
 
-  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx)),
+  fetch: withErrorReporting<QueueEnvironment, ExecutionContextLike>('processor', (request, env, ctx) => handleFetch(request, env, ctx), ownHostsOfEnv),
 });
 
 /** The databases whose job rows this batch's work changes (docs/admin/JOBS-DASHBOARD.md). Views, likes and the like have none. */
@@ -778,8 +779,8 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
         version: '1.0.0', // Could be read from package.json
         dependencies: {
           r2: await checkR2Health(env),
-          queue: await checkQueueHealth(env),
-          dlq: await checkDLQHealth(env),
+          queue: await checkQueueHealth(),
+          dlq: await checkDLQHealth(),
         }
       };
 

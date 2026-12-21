@@ -1,9 +1,17 @@
 /**
  * Child process of analytics-lake-rebuild.spec.ts ("stays under the memory ceiling"): runs one
  * shard at its worst case (SHARD_KEYS_MAX entries of the heaviest kind) through aggregation with
- * checkpoints and resumes, then the publish merge, under the heap limit the parent sets
- * (--max-old-space-size). The lake lives on disk so only the rebuild's own memory counts.
- * Prints one JSON line: { peak, rows, deliveries }.
+ * checkpoints and resumes, then the publish merge, under the heap limit the parent sets. The lake
+ * lives on disk so only the rebuild's own memory counts.
+ *
+ * Memory is measured as what is still in use after a full garbage collection, over what the process
+ * used before the rebuild: the heap as it stands also counts whatever garbage has not been
+ * collected yet. The shard is aggregated twice: once at its own pace, collecting only between
+ * deliveries (a collection at every read and write slows a delivery enough to hide what it leaves
+ * behind), then collecting at every read and write.
+ * Prints one JSON line: { live, carried, rows, deliveries, entries } (bytes):
+ *   live     the most the rebuild held at any read or write
+ *   carried  the most still held right after a delivery returned; the next one loads its own copy
  */
 import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync, existsSync, createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,17 +22,21 @@ import { LAKE_SCHEMA_VERSION, LAKE_SHARDS, compactShardPrefix, lakeShardOf, lake
 import { aggregateShardStep, mergePage, COMPACT_PART_EVENTS, LAKE_STATE_PREFIX, SHARD_KEYS_MAX, STEP_BYTES, type ShardFinal } from '../src/lib/analytics/lake-rebuild';
 
 class DiskBucket implements LakeBucket {
+	/** Called at every read and write */
+	onUse: () => void = () => undefined;
 	constructor(readonly dir: string) {}
 	private file(key: string) {
 		return join(this.dir, encodeURIComponent(key));
 	}
 	async put(key: string, value: string | ArrayBuffer | ArrayBufferView, options: { onlyIf?: { etagDoesNotMatch?: string } } = {}) {
+		this.onUse();
 		const file = this.file(key);
 		if (options.onlyIf?.etagDoesNotMatch === '*' && existsSync(file)) return null;
 		writeFileSync(file, typeof value === 'string' ? value : value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
 		return {};
 	}
 	async get(key: string) {
+		this.onUse();
 		const file = this.file(key);
 		if (!existsSync(file)) return null;
 		return {
@@ -66,11 +78,11 @@ const id21 = (prefix: string, i: number) => `${prefix}${i.toString(36).padStart(
 async function main() {
 	const dir = mkdtempSync(join(tmpdir(), 'lake-ceiling-'));
 	const bucket = new DiskBucket(dir);
-	let peak = 0;
-	const sample = () => {
-		peak = Math.max(peak, process.memoryUsage().heapUsed);
+	const inUse = () => {
+		(globalThis as unknown as { gc(): void }).gc();
+		const { heapUsed, external } = process.memoryUsage();
+		return heapUsed + external;
 	};
-	const timer = setInterval(sample, 2);
 	try {
 		// The worst case of each kind, all in shard 0:
 		//  pairs:  SHARD_KEYS_MAX viewer pairs, each of a different video (a Set per video: the heaviest entry)
@@ -100,23 +112,32 @@ async function main() {
 			if (part.length >= COMPACT_PART_EVENTS) await flush();
 		}
 		await flush();
-		(globalThis as { gc?: () => void }).gc?.();
-		peak = 0;
+		// The buffers of the parts just written are let go a little after the first collection
+		for (let i = 0; i < 5; i++) {
+			inUse();
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		const before = inUse();
+		let live = 0;
+		let carried = 0;
+		const sample = () => {
+			live = Math.max(live, inUse() - before);
+		};
 
 		// Aggregation in small deliveries: every one saves the whole working set and the next loads it
-		let deliveries = 0;
-		let resume = false;
-		for (;;) {
-			deliveries++;
-			const step = await aggregateShardStep(bucket, NOW, DAY, 0, { lists: 100, reads: 200, lines: 40_000, bytes: STEP_BYTES }, resume, mode === 'events');
-			sample();
-			if (process.env.LAKE_CEILING_TRACE) {
-				(globalThis as { gc?: () => void }).gc?.();
-				process.stderr.write(`delivery ${deliveries}: live ${Math.round(process.memoryUsage().heapUsed / 1e6)} MB\n`);
+		const aggregate = async (run: number, lines: number, delivered: () => void) => {
+			for (let deliveries = 1; ; deliveries++) {
+				const step = await aggregateShardStep(bucket, run, DAY, 0, { lists: 100, reads: 200, lines, bytes: STEP_BYTES }, deliveries > 1, mode === 'events');
+				delivered();
+				if (step.done) return deliveries;
 			}
-			if (step.done) break;
-			resume = true;
-		}
+		};
+		// 15,000 lines stop it inside a part, whose streams are then still closing
+		await aggregate(NOW - 1, 15_000, () => {
+			carried = Math.max(carried, inUse() - before);
+		});
+		bucket.onUse = sample;
+		const deliveries = await aggregate(NOW, 40_000, sample);
 		for (let shard = 1; shard < LAKE_SHARDS; shard++) await aggregateShardStep(bucket, NOW, DAY, shard, { lists: 100, reads: 200, lines: 40_000, bytes: STEP_BYTES }, false, mode === 'events');
 
 		// The publish merge, page by page
@@ -136,10 +157,8 @@ async function main() {
 				after = page.end;
 			}
 		}
-		clearInterval(timer);
-		process.stdout.write(`${JSON.stringify({ peak, rows, deliveries, entries: mode === 'pairs' ? target : target * 5 })}\n`);
+		process.stdout.write(`${JSON.stringify({ live, carried, rows, deliveries, entries: mode === 'pairs' ? target : target * 5 })}\n`);
 	} finally {
-		clearInterval(timer);
 		rmSync(dir, { recursive: true, force: true });
 	}
 }

@@ -334,7 +334,26 @@ describe('R2-only upload through our own TUS target', () => {
 		const uploadId = (await t.post()).headers.get('Location')!.split('/').pop()!;
 		await t.patch(uploadId, 0);
 		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'failed' }));
-		assert.equal((await t.patch(uploadId, CHUNK)).status, 409);
+		// Not "already completed" (409, which clients only ask HEAD about again): 410, so they open it again
+		const refused = await t.patch(uploadId, CHUNK);
+		assert.equal(refused.status, 410);
+		assert.equal(((await refused.json()) as { code?: string }).code, 'upload_stopped');
+		assert.equal((await t.head(uploadId)).headers.get('Upload-Offset'), String(CHUNK), 'the stored bytes stay');
+		// Opened again (initiate or resume set it back to uploading): the same upload goes on from there
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'uploading' }));
+		assert.equal((await t.patch(uploadId, CHUNK)).status, 204);
+		assert.equal((await t.patch(uploadId, 2 * CHUNK)).status, 204);
+		assert.equal(e.videos.read(ID).uploadStatus, 'processing');
+	});
+
+	it('a failed video that has every byte still answers 409: its bytes never change', async () => {
+		const e = env();
+		const t = await r2Upload(e);
+		const uploadId = (await t.post()).headers.get('Location')!.split('/').pop()!;
+		for (const offset of [0, CHUNK, 2 * CHUNK]) assert.equal((await t.patch(uploadId, offset)).status, 204);
+		await e.videos.put(ID, JSON.stringify({ ...e.videos.read(ID), uploadStatus: 'failed' }));
+		assert.equal((await t.patch(uploadId, 0)).status, 409);
+		assert.equal((await t.del(uploadId)).status, 409);
 	});
 
 	it('follows the channel at the last chunk and on a delete', async () => {

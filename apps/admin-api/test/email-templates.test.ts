@@ -6,11 +6,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { brandOf } from '@al-ummah/tenancy';
 import { renderAcknowledgement, renderInboxNotification, renderReply, replyLocaleOf, type RenderedEmail } from '../src/lib/contact-email';
 import { renderErrorAlert } from '../src/lib/errors-alerts';
 import { renderWarningEmail } from '../src/lib/warning-mail';
 import { renderRejectionEmail } from '../src/lib/review/rejection-mail';
-import { EMAIL_LOGO_URL, escapeHtml, renderEmail } from '../src/lib/email/layout';
+import { escapeHtml, renderEmail } from '../src/lib/email/layout';
 
 const ARABIC = /[؀-ۿ]/;
 /** The text a reader sees: skips <head>, comments and the hidden preheader, drops tags, decodes entities. */
@@ -42,7 +43,7 @@ function wellFormed(mail: RenderedEmail, locale: 'en' | 'ar') {
   assert.ok(mail.html.includes(`<html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"`));
   assert.ok(mail.html.includes('<meta name="color-scheme" content="light dark">'));
   assert.ok(mail.html.includes('@media (prefers-color-scheme:dark)'));
-  assert.ok(mail.html.includes(`src="${EMAIL_LOGO_URL}"`));
+  assert.ok(mail.html.includes(`src="${brandOf().logo.email}"`));
   assert.ok(mail.html.includes(`<title>${escapeHtml(mail.subject)}</title>`));
   assert.doesNotMatch(mail.text, /<(p|table|td|a|div|br)[ >]/i);
   if (locale === 'ar') assert.match(mail.subject, ARABIC);
@@ -73,7 +74,7 @@ const message = {
 describe('contact reply: one language, the admin\'s pick', () => {
   for (const locale of ['en', 'ar'] as const) {
     it(`${locale}`, () => {
-      const mail = renderReply(message, 'Try resetting your password.\nThen sign in again.', { locale, environment: 'production' });
+      const mail = renderReply(message, 'Try resetting your password.\nThen sign in again.', { brand: brandOf(), locale, environment: 'production' });
       wellFormed(mail, locale);
       parity(mail);
       if (locale === 'en') {
@@ -90,20 +91,20 @@ describe('contact reply: one language, the admin\'s pick', () => {
   }
 
   it('defaults to the message language and keeps the choice through the stored subject', () => {
-    assert.match(renderReply(message, 'Hi', {}).html, /<html lang="ar"/);
-    const en = renderReply(message, 'Hi', { locale: 'en', environment: 'qa' });
+    assert.match(renderReply(message, 'Hi', { brand: brandOf() }).html, /<html lang="ar"/);
+    const en = renderReply(message, 'Hi', { brand: brandOf(), locale: 'en', environment: 'qa' });
     assert.equal(en.subject, '[qa] Re: your message to Al Ummah Now');
-    assert.equal(replyLocaleOf(en.subject), 'en');
-    assert.equal(replyLocaleOf(renderReply(message, 'Hi', { locale: 'ar' }).subject), 'ar');
-    assert.equal(replyLocaleOf('Something else'), null);
-    assert.equal(replyLocaleOf(null), null);
+    assert.equal(replyLocaleOf(en.subject, brandOf()), 'en');
+    assert.equal(replyLocaleOf(renderReply(message, 'Hi', { brand: brandOf(), locale: 'ar' }).subject, brandOf()), 'ar');
+    assert.equal(replyLocaleOf('Something else', brandOf()), null);
+    assert.equal(replyLocaleOf(null, brandOf()), null);
   });
 });
 
 describe('contact acknowledgement: the language of the page they wrote from', () => {
   for (const locale of ['en', 'ar'] as const) {
     it(`${locale}`, () => {
-      const mail = renderAcknowledgement({ ...message, locale }, { environment: 'production' });
+      const mail = renderAcknowledgement({ ...message, locale }, { brand: brandOf(), environment: 'production' });
       wellFormed(mail, locale);
       parity(mail);
       if (locale === 'en') assert.doesNotMatch(norm(visibleText(mail.html)), ARABIC);
@@ -113,7 +114,7 @@ describe('contact acknowledgement: the language of the page they wrote from', ()
 
 describe('staff email (English)', () => {
   it('inbox notification', () => {
-    const mail = renderInboxNotification(message, { to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net', environment: 'production' });
+    const mail = renderInboxNotification(message, { brand: brandOf(), to: 'support@alummahnow.net', adminUrl: 'https://admin.alummahnow.net', environment: 'production' });
     wellFormed(mail, 'en');
     parity(mail);
     assert.ok(mail.html.includes('href="https://admin.alummahnow.net/contact/m1"'));
@@ -124,7 +125,7 @@ describe('staff email (English)', () => {
     const mail = renderErrorAlert(
       { id: 'eg_1', app: 'web', environment: 'production', kind: 'http', name: 'Error', message: '<img onerror=1>', culprit: null, route: '/x', occurrences: 3, users: 1, last_release: 'r1', first_seen: '2026-11-09T10:00:00.000Z' } as never,
       'spike',
-      { to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' },
+      { brand: brandOf(), to: 'a@alummahnow.net', adminUrl: 'https://admin.alummahnow.net' },
     );
     wellFormed(mail, 'en');
     parity(mail);
@@ -135,7 +136,7 @@ describe('staff email (English)', () => {
 
 describe('the layout', () => {
   it('hides the preheader, refuses non-http links and puts the reason in the footer', () => {
-    const mail = renderEmail({ locale: 'en', subject: 'S', preheader: 'Peek', blocks: [{ kind: 'link', label: 'Go', url: 'javascript:alert(1)' }], cta: { label: 'Do', url: 'data:x' }, reason: 'Why' });
+    const mail = renderEmail({ brand: brandOf(), locale: 'en', subject: 'S', preheader: 'Peek', blocks: [{ kind: 'link', label: 'Go', url: 'javascript:alert(1)' }], cta: { label: 'Do', url: 'data:x' }, reason: 'Why' });
     assert.match(mail.html, /<div style="display:none;[^"]*">Peek/);
     assert.ok(!mail.html.includes('javascript:'));
     assert.ok(!mail.html.includes('data:x'));
@@ -159,20 +160,20 @@ describe('direction controls typed by people', () => {
       { kind: 'link', label: bad('link'), url: 'https://www.alummahnow.net/x' },
       { kind: 'video', url: 'https://www.alummahnow.net/v', imageUrl: 'https://www.alummahnow.net/i.jpg', title: bad('title'), channel: bad('channel'), alt: bad('alt') },
     ] as const;
-    const mail = renderEmail({ locale: 'en', subject: bad('subject'), preheader: bad('peek'), greeting: bad('hi'), heading: bad('heading'), blocks: [...block], cta: { label: bad('do'), url: 'https://www.alummahnow.net/' }, after: [...block], signoff: bad('bye'), reason: bad('why') });
+    const mail = renderEmail({ brand: brandOf(), locale: 'en', subject: bad('subject'), preheader: bad('peek'), greeting: bad('hi'), heading: bad('heading'), blocks: [...block], cta: { label: bad('do'), url: 'https://www.alummahnow.net/' }, after: [...block], signoff: bad('bye'), reason: bad('why') });
     for (const part of [mail.subject, mail.html, mail.text]) assert.doesNotMatch(part, CONTROLS);
     assert.equal(mail.subject, 'subject');
-    assert.equal(renderEmail({ locale: 'en', subject: 'a\r\nb\u2029c', preheader: 'p', blocks: [], reason: 'r' }).subject, 'a b c');
+    assert.equal(renderEmail({ brand: brandOf(), locale: 'en', subject: 'a\r\nb\u2029c', preheader: 'p', blocks: [], reason: 'r' }).subject, 'a b c');
     assert.match(mail.text, /> one\n> two/, 'line breaks stay');
   });
 
   it('a row keeps the isolates the email builds it with, and nothing that overrides', () => {
-    const mail = renderEmail({ locale: 'en', subject: 's', preheader: 'p', blocks: [{ kind: 'facts', rows: [[bad('From'), '\u2068Amina\u202e\u2069 <a@example.com>']] }], reason: 'r' });
+    const mail = renderEmail({ brand: brandOf(), locale: 'en', subject: 's', preheader: 'p', blocks: [{ kind: 'facts', rows: [[bad('From'), '\u2068Amina\u202e\u2069 <a@example.com>']] }], reason: 'r' });
     assert.match(mail.text, /From: \u2068Amina\u2069 <a@example\.com>/);
     assert.doesNotMatch(mail.html, /[\u202a-\u202e]/);
     // A plain value whose isolates don't all close, or close more than they open, keeps none
     for (const v of ['x\u2067y', 'x\u2069y', '\u2069x\u2068y', '\u2068x\u2069\u2069y']) {
-      const one = renderEmail({ locale: 'en', subject: 's', preheader: 'p', blocks: [{ kind: 'facts', rows: [['Page', v]] }], reason: 'r' });
+      const one = renderEmail({ brand: brandOf(), locale: 'en', subject: 's', preheader: 'p', blocks: [{ kind: 'facts', rows: [['Page', v]] }], reason: 'r' });
       assert.match(one.text, /Page: xy\n/);
       assert.doesNotMatch(one.html, /[\u2066-\u2069]/);
     }
@@ -181,17 +182,17 @@ describe('direction controls typed by people', () => {
   it('in the emails that name people or quote them', () => {
     const name = bad('Amina');
     const mails = [
-      renderReply({ ...message, name }, bad('Reply'), { locale: 'en' }),
-      renderAcknowledgement({ ...message, name, message: bad('Hello') }, {}),
-      renderWarningEmail({ to: 'a@example.com', name, locale: 'ar', reasonCode: 'spam', count: 1, origin: null }),
-      renderRejectionEmail({ to: 'a@example.com', name, locale: 'en', videoId: 'v1', title: bad('Title'), reasonCode: 'other', origin: null }),
+      renderReply({ ...message, name }, bad('Reply'), { brand: brandOf(), locale: 'en' }),
+      renderAcknowledgement({ ...message, name, message: bad('Hello') }, { brand: brandOf() }),
+      renderWarningEmail({ brand: brandOf(), to: 'a@example.com', name, locale: 'ar', reasonCode: 'spam', count: 1, origin: null }),
+      renderRejectionEmail({ brand: brandOf(), to: 'a@example.com', name, locale: 'en', videoId: 'v1', title: bad('Title'), reasonCode: 'other', origin: null }),
     ];
     for (const mail of mails) for (const part of [mail.subject, mail.html, mail.text]) assert.doesNotMatch(part, CONTROLS);
     // Joiners and marks are part of the writing
-    const marked = renderWarningEmail({ to: 'a@example.com', name: 'می\u200cرا', locale: 'ar', reasonCode: 'spam', count: 1, origin: null });
+    const marked = renderWarningEmail({ brand: brandOf(), to: 'a@example.com', name: 'می\u200cرا', locale: 'ar', reasonCode: 'spam', count: 1, origin: null });
     assert.ok(marked.text.includes('می\u200cرا'));
     // Contact us: the sender's row stays balanced
-    const inbox = renderInboxNotification({ ...message, name: bad('Amina'), message: bad('Hello') }, { to: 'in@example.com' });
+    const inbox = renderInboxNotification({ ...message, name: bad('Amina'), message: bad('Hello') }, { brand: brandOf(), to: 'in@example.com' });
     assert.match(inbox.subject, /: Amina$/);
     assert.doesNotMatch(inbox.text, /[\u202a-\u202e]/);
     assert.equal((inbox.text.match(/[\u2066-\u2068]/g) ?? []).length, (inbox.text.match(/\u2069/g) ?? []).length);
@@ -202,7 +203,7 @@ describe('direction controls typed by people', () => {
 describe('user warning email (shared layout, one language)', () => {
   for (const locale of ['en', 'ar'] as const) {
     it(`${locale}: branded layout, one language, guidelines as the action, plain text matches`, () => {
-      const mail = renderWarningEmail({ to: 'a@b.c', name: 'Amina <b>', locale, reasonCode: 'spam', count: 3, origin: 'https://videos.alummahnow.net', environment: 'production' });
+      const mail = renderWarningEmail({ brand: brandOf(), to: 'a@b.c', name: 'Amina <b>', locale, reasonCode: 'spam', count: 3, origin: 'https://videos.alummahnow.net', environment: 'production' });
       wellFormed(mail, locale);
       parity(mail);
       assert.ok(mail.html.includes(`https://videos.alummahnow.net/${locale}/community-guidelines`));

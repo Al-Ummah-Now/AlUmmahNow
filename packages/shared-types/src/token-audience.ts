@@ -127,31 +127,34 @@ export function audienceMode(raw: string | undefined | null): AudienceMode {
   return v === 'enforce' || v === 'off' ? v : 'log';
 }
 
-/** Which registry an issuer's tokens belong to; null for an issuer outside it (fail closed when enforcing). */
-export function authEnvironmentOf(issuer: string | undefined | null): AuthEnvironment | null {
+/** The brand's sign-in hosts (packages/tenancy `authHostsOf`): the only issuers a service of it takes tokens from. */
+export type AuthHosts = Readonly<Partial<Record<'production' | 'stage' | 'qa', string>>>;
+
+/** Which registry an issuer's tokens belong to; null for an issuer outside the brand's own (fail closed when enforcing). */
+export function authEnvironmentOf(issuer: string | undefined | null, hosts: AuthHosts): AuthEnvironment | null {
   let host: string;
   try {
     host = new URL(issuer ?? '').hostname;
   } catch {
     return null;
   }
-  if (host === 'auth.qa.alummahnow.net') return 'qa';
-  if (host === 'auth.alummahnow.net' || host === 'auth.stage.alummahnow.net') return 'production';
+  if (host === hosts.qa) return 'qa';
+  if (host === hosts.production || host === hosts.stage) return 'production';
   // The local stack's Auth runs production's migrations (apps/auth/migrations)
   if (host === 'localhost' || host === '127.0.0.1') return 'production';
   return null;
 }
 
 /** The client ids `service` takes on `issuer`; empty when the issuer is unknown. */
-export function allowedClientIds(service: AudienceService, issuer: string | undefined | null): string[] {
-  const env = authEnvironmentOf(issuer);
+export function allowedClientIds(service: AudienceService, issuer: string | undefined | null, hosts: AuthHosts): string[] {
+  const env = authEnvironmentOf(issuer, hosts);
   if (!env) return [];
   return SERVICE_AUDIENCES[service].map((name) => FIRST_PARTY_CLIENT_IDS[env][name]);
 }
 
 /** The extra client ids `service` takes on `route` (`METHOD /path`) on `issuer`; usually none. */
-export function routeClientIds(service: AudienceService, route: string | undefined, issuer: string | undefined | null): string[] {
-  const env = authEnvironmentOf(issuer);
+export function routeClientIds(service: AudienceService, route: string | undefined, issuer: string | undefined | null, hosts: AuthHosts): string[] {
+  const env = authEnvironmentOf(issuer, hosts);
   const names = route ? ROUTE_AUDIENCES[service]?.[route] : undefined;
   if (!env || !names) return [];
   return names.map((name) => FIRST_PARTY_CLIENT_IDS[env][name]);
@@ -189,9 +192,9 @@ export function isUrlAudience(aud: string): boolean {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(aud);
 }
 
-/** The MCP gateway's resource (any environment): never accepted by a resource server. */
+/** The MCP gateway's resource (any brand, any environment): never accepted by a resource server. */
 export function isMcpAudience(aud: string): boolean {
-  return /^https:\/\/mcp\.(?:qa\.|stage\.)?alummahnow\.net\/mcp\/?$/i.test(aud);
+  return /^https:\/\/mcp\.[a-z0-9.-]+\/mcp\/?$/i.test(aud);
 }
 
 /**
@@ -202,6 +205,7 @@ export function checkAudience(input: {
   service: AudienceService;
   aud: unknown;
   issuer: string | undefined | null;
+  authHosts: AuthHosts;
   mode: AudienceMode;
   route?: string;
   /**
@@ -233,7 +237,7 @@ export function checkAudience(input: {
     };
   }
   if (input.mode === 'off') return { ok: true, mismatch: false };
-  const allowed = [...allowedClientIds(input.service, input.issuer), ...routeClientIds(input.service, input.route, input.issuer)];
+  const allowed = [...allowedClientIds(input.service, input.issuer, input.authHosts), ...routeClientIds(input.service, input.route, input.issuer, input.authHosts)];
   if (auds.some((a) => allowed.includes(a))) return { ok: true, mismatch: false };
   const clientId = auds[0] ?? null;
   return {
@@ -265,7 +269,7 @@ export class AudienceMismatchError extends Error {
  */
 export function applyAudienceCheck<R extends { aud?: unknown; err?: unknown }>(
   result: R,
-  ctx: { service: AudienceService; issuer: string | undefined | null; mode: AudienceMode; route?: string },
+  ctx: { service: AudienceService; issuer: string | undefined | null; authHosts: AuthHosts; mode: AudienceMode; route?: string },
   warn: (message: string, fields: Record<string, unknown>) => void,
 ): R | { err: AudienceMismatchError } {
   if (!result || result.err) return result;
@@ -281,7 +285,7 @@ export function applyAudienceCheck<R extends { aud?: unknown; err?: unknown }>(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function withAudienceCheck<C extends { verify: (...args: any[]) => Promise<any> }>(
   client: C,
-  ctx: { service: AudienceService; issuer: string | undefined | null; mode: () => AudienceMode; route?: string },
+  ctx: { service: AudienceService; issuer: string | undefined | null; authHosts: AuthHosts; mode: () => AudienceMode; route?: string },
   warn: (message: string, fields: Record<string, unknown>) => void,
 ): C {
   const verify = client.verify.bind(client);
@@ -289,6 +293,6 @@ export function withAudienceCheck<C extends { verify: (...args: any[]) => Promis
     ...client,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     verify: async (...args: any[]) =>
-      applyAudienceCheck(await verify(...args), { service: ctx.service, issuer: ctx.issuer, mode: ctx.mode(), route: ctx.route }, warn),
+      applyAudienceCheck(await verify(...args), { service: ctx.service, issuer: ctx.issuer, authHosts: ctx.authHosts, mode: ctx.mode(), route: ctx.route }, warn),
   };
 }

@@ -6,7 +6,7 @@
  * Worker (best effort: a failed mirror is logged, shown to the admin and retried by the next save,
  * even an unchanged one; the Worker keeps its previous copy until then).
  */
-import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
+import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import {
   ALERT_RECIPIENTS_CACHE_MS,
@@ -37,7 +37,7 @@ export function clearAlertRecipientsCache(): void {
   cacheVersion += 1;
 }
 
-const defaultState = (): AlertRecipientsState => ({ recipients: parseAlertRecipients(null), saved: false, updatedBy: null, updatedAt: null });
+const defaultState = (supportInbox: string): AlertRecipientsState => ({ recipients: parseAlertRecipients(null, supportInbox), saved: false, updatedBy: null, updatedAt: null });
 
 /** A copy, so a caller changing what it got never changes the cached setting. */
 const copyState = (state: AlertRecipientsState): AlertRecipientsState => ({
@@ -45,16 +45,16 @@ const copyState = (state: AlertRecipientsState): AlertRecipientsState => ({
   recipients: Object.fromEntries(Object.entries(state.recipients).map(([k, v]) => [k, [...v]])) as AlertRecipients,
 });
 
-/** The setting (cached); a failed read is the defaults, never an error, so alerts still go out. */
-export async function readAlertRecipientsState(db: D1Database | undefined, fresh = false): Promise<AlertRecipientsState> {
+/** The setting (cached); `supportInbox` is the brand's, for the defaults. A failed read is the defaults, never an error, so alerts still go out. */
+export async function readAlertRecipientsState(db: D1Database | undefined, supportInbox: string, fresh = false): Promise<AlertRecipientsState> {
   // No database (tests, a Worker without the binding): the defaults, never cached
-  if (!db) return defaultState();
+  if (!db) return defaultState(supportInbox);
   if (!fresh && cache && Date.now() - cache.at < ALERT_RECIPIENTS_CACHE_MS) return copyState(cache.state);
   const version = cacheVersion;
-  let state = defaultState();
+  let state = defaultState(supportInbox);
   try {
     const row = await db.prepare('SELECT value, updated_by, updated_at FROM site_settings WHERE key = ?').bind(ALERT_RECIPIENTS_SETTINGS_KEY).first<{ value: string; updated_by: string; updated_at: string }>();
-    if (row) state = { recipients: parseAlertRecipients(row.value), saved: true, updatedBy: row.updated_by, updatedAt: row.updated_at };
+    if (row) state = { recipients: parseAlertRecipients(row.value, supportInbox), saved: true, updatedBy: row.updated_by, updatedAt: row.updated_at };
   } catch (error) {
     logger.warn('[AlertRecipients] Could not read the setting; using the defaults', { error: error instanceof Error ? error.message : String(error) });
     return state;
@@ -64,8 +64,8 @@ export async function readAlertRecipientsState(db: D1Database | undefined, fresh
 }
 
 /** The addresses of one kind of alert. */
-export async function alertRecipientsFor(db: D1Database | undefined, kind: AlertRecipientKind): Promise<string[]> {
-  return [...(await readAlertRecipientsState(db)).recipients[kind]];
+export async function alertRecipientsFor(db: D1Database | undefined, kind: AlertRecipientKind, supportInbox: string): Promise<string[]> {
+  return [...(await readAlertRecipientsState(db, supportInbox)).recipients[kind]];
 }
 
 export interface AlertRecipientsWrite {
@@ -88,7 +88,7 @@ export async function writeAlertRecipients(
   const db = env.REPORTS_DB;
   // The status page is the platform's: its mail goes to Al Ummah Now's list, never another brand's
   const statusDb = tenantIdOf(env) === DEFAULT_TENANT_ID ? env.STATUS_DB : undefined;
-  const current = await readAlertRecipientsState(db, true);
+  const current = await readAlertRecipientsState(db, brandOfEnv(env).email.support, true);
   const next = JSON.stringify(value);
   if (current.saved && JSON.stringify(current.recipients) === next) {
     return { changed: false, statusMirrored: await mirrorStatusRecipients(statusDb, current.recipients.status, current.updatedAt ?? now.toISOString()) };

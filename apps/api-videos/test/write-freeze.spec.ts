@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {writeFreezeResponse, WRITE_FREEZE_KEY} from '../src/lib/write-freeze';
 import {withErrorReporting} from '@al-ummah/shared-types';
+import { brandOf, ownHostsOfEnv } from '@al-ummah/tenancy';
 
 test('write freeze blocks writes, preserves reads and exposes the bilingual message', async () => {
   const active = {get: async (key: string) => {
@@ -10,7 +11,7 @@ test('write freeze blocks writes, preserves reads and exposes the bilingual mess
   }};
   const url = 'https://example.test';
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    const response = await writeFreezeResponse(new Request(url + '/api/save', {method}), active);
+    const response = await writeFreezeResponse(new Request(url + '/api/save', {method}), brandOf(), active);
     assert.equal(response?.status, 503);
     assert.equal(response?.headers.get('Retry-After'), '120');
     const {message, messages} = await response!.json() as {message: string; messages: {en: string; ar: string}};
@@ -18,10 +19,10 @@ test('write freeze blocks writes, preserves reads and exposes the bilingual mess
     assert.match(messages.en, /maintenance/);
     assert.match(messages.ar, /صيانة/);
   }
-  assert.equal(await writeFreezeResponse(new Request(url + '/api/read'), active), undefined);
-  const probe = await writeFreezeResponse(new Request(url + '/public/maintenance'), active);
+  assert.equal(await writeFreezeResponse(new Request(url + '/api/read'), brandOf(), active), undefined);
+  const probe = await writeFreezeResponse(new Request(url + '/public/maintenance'), brandOf(), active);
   assert.equal((await probe!.json() as {active: boolean}).active, true);
-  assert.equal(await writeFreezeResponse(new Request(url + '/api/save', {method: 'POST'}), {get: async () => 'off'}), undefined);
+  assert.equal(await writeFreezeResponse(new Request(url + '/api/save', {method: 'POST'}), brandOf(), {get: async () => 'off'}), undefined);
 });
 
 test('a write refused by the freeze is not reported as a server error', async () => {
@@ -33,12 +34,12 @@ test('a write refused by the freeze is not reported as a server error', async ()
     const waits: Promise<unknown>[] = [];
     const ctx = {waitUntil: (promise: Promise<unknown>) => { waits.push(promise); }};
     const frozen = withErrorReporting('api-videos', async (request: Request) =>
-      (await writeFreezeResponse(request, {get: async () => 'on'})) ?? new Response('ok'));
+      (await writeFreezeResponse(request, brandOf(), {get: async () => 'on'})) ?? new Response('ok'), ownHostsOfEnv);
     const response = await frozen(new Request('https://videos.example.test/api/save', {method: 'POST'}), env, ctx);
     assert.equal(response.status, 503);
     assert.equal(response.headers.get('X-Error-Ref'), null);
     // The harness does see a plain 503 as an error
-    const broken = withErrorReporting('api-videos', async () => new Response('down', {status: 503}));
+    const broken = withErrorReporting('api-videos', async () => new Response('down', {status: 503}), ownHostsOfEnv);
     assert.ok((await broken(new Request('https://videos.example.test/api/save', {method: 'POST'}), env, ctx)).headers.get('X-Error-Ref'));
     await Promise.allSettled(waits);
     assert.equal(sent.length, 1);

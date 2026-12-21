@@ -5,11 +5,11 @@
 import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { apiErrorMessage } from '@al-ummah/shared-types';
 import MoveChannel from '../MoveChannel';
 import MoveOffers from '../MoveOffers';
 import OfferPage from '../OfferPage';
 import { isFreshSignIn, isolate, MoveApiError, moveErrorMessage } from '@/lib/channels/moves';
+import { apiErrorMessage } from '@/lib/brand';
 
 const EN = jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS;
 const AR = jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS;

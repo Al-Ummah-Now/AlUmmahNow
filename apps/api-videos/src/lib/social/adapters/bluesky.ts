@@ -11,6 +11,7 @@ import { SOCIAL_NETWORK_RULES, planSocialImages, shortVideoTitle } from '@al-umm
 import { checkUrl } from '../../link-preview';
 import { base64url, pkceChallenge, randomToken } from '../crypto';
 import { altText, call, download, downloadImage, failure, NetworkError, publishParts, type Adapter, type AdapterContext, type PostRequest, type PostResult, type PublishedPart, type TokenSet } from './types';
+import { brandName, type Brand } from '@al-ummah/tenancy';
 
 export const BLUESKY_SCOPE = 'atproto transition:generic';
 export const BSKY_RESOLVER = 'https://public.api.bsky.app';
@@ -58,10 +59,10 @@ function clientAssertion(client: BlueskyClient, audience: string): Promise<strin
 }
 
 /** The client metadata document (served at clientId). */
-export function clientMetadata(client: Pick<BlueskyClient, 'clientId' | 'redirectUri'>, jwksUri: string, clientUri: string): Record<string, unknown> {
+export function clientMetadata(client: Pick<BlueskyClient, 'clientId' | 'redirectUri'>, jwksUri: string, clientUri: string, brand: Brand): Record<string, unknown> {
 	return {
 		client_id: client.clientId,
-		client_name: 'Al Ummah Now',
+		client_name: brandName(brand, 'en'),
 		client_uri: clientUri,
 		application_type: 'web',
 		grant_types: ['authorization_code', 'refresh_token'],

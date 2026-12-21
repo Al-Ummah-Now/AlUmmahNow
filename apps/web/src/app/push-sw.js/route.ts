@@ -1,7 +1,7 @@
 import { pushServiceWorkerSource } from '@/lib/push/service-worker';
 
-// Built once per deploy: the script only changes with the code and the bundled strings
-export const dynamic = 'force-static';
+// Made per request: its strings name the request's brand (never baked into the build)
+export const dynamic = 'force-dynamic';
 
 /** The Web Push service worker (lib/push/service-worker.ts), registered with scope /push/. */
 export function GET(): Response {

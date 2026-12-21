@@ -9,6 +9,7 @@
  */
 import { brandHtml, envBadgeHtml, langButtonHtml, modeButtonHtml } from '../../../packages/fanous-tokens/nav/header.js';
 import { modeIconSvg, modeToggleLabel } from '../../../packages/fanous-tokens/nav/mode-toggle.js';
+import { brandName, brandText, type Brand } from '@al-ummah/tenancy';
 import type { Lang } from './tools/types';
 
 export type ConnectPageKind = 'continue' | 'gone' | 'mismatch' | 'signin' | 'unavailable' | 'cancelled';
@@ -24,8 +25,8 @@ export const CONNECT_COPY = {
 	app: { en: 'Assistants', ar: 'المساعدون' },
 	continue_title: { en: 'Continue to {label}', ar: 'المتابعة إلى {label}' },
 	continue_body: {
-		en: 'Your assistant asked to connect {label} to your Al Ummah Now channel. Continue only if you asked for this. You will sign in at {host}.',
-		ar: 'طلب مساعدك ربط {label} بقناتك على الأمة الآن. تابع فقط إذا كنت قد طلبت ذلك. ستسجّل الدخول في {host}.',
+		en: 'Your assistant asked to connect {label} to your {brand} channel. Continue only if you asked for this. You will sign in at {host}.',
+		ar: 'طلب مساعدك ربط {label} بقناتك على {brand}. تابع فقط إذا كنت قد طلبت ذلك. ستسجّل الدخول في {host}.',
 	},
 	continue: { en: 'Continue', ar: 'متابعة' },
 	cancel: { en: 'Cancel', ar: 'إلغاء' },
@@ -36,14 +37,14 @@ export const CONNECT_COPY = {
 	},
 	mismatch_title: { en: 'Signed in as someone else', ar: 'أنت مسجّل الدخول بحساب آخر' },
 	mismatch_body: {
-		en: 'This link is for a different Al Ummah Now account. Sign in as the person who asked your assistant, or ask again from your own account.',
-		ar: 'هذا الرابط لحساب آخر على الأمة الآن. سجّل الدخول بالحساب الذي طلب من مساعدك، أو اطلب من جديد من حسابك.',
+		en: 'This link is for a different {brand} account. Sign in as the person who asked your assistant, or ask again from your own account.',
+		ar: 'هذا الرابط لحساب آخر على {brand}. سجّل الدخول بالحساب الذي طلب من مساعدك، أو اطلب من جديد من حسابك.',
 	},
 	switch: { en: 'Sign in as someone else', ar: 'تسجيل الدخول بحساب آخر' },
 	signin_title: { en: 'Sign-in didn’t finish', ar: 'لم يكتمل تسجيل الدخول' },
 	signin_body: {
-		en: 'Sign in to Al Ummah Now as the person who asked your assistant, then continue.',
-		ar: 'سجّل الدخول إلى الأمة الآن بالحساب الذي طلب من مساعدك، ثم تابع.',
+		en: 'Sign in to {brand} as the person who asked your assistant, then continue.',
+		ar: 'سجّل الدخول إلى {brand} بالحساب الذي طلب من مساعدك، ثم تابع.',
 	},
 	signin: { en: 'Sign in', ar: 'تسجيل الدخول' },
 	unavailable_title: { en: 'Try again in a moment', ar: 'حاول مرة أخرى بعد قليل' },
@@ -57,12 +58,15 @@ export const CONNECT_COPY = {
 		en: 'You cancelled, and this link has ended. Ask your assistant again whenever you’re ready.',
 		ar: 'ألغيت الطلب وانتهت صلاحية هذا الرابط. اطلب من مساعدك من جديد متى شئت.',
 	},
-	back: { en: 'Back to Al Ummah Now', ar: 'العودة إلى الأمة الآن' },
-	help: { en: 'How assistants connect to Al Ummah Now', ar: 'كيف يتصل المساعدون بالأمة الآن' },
-	apps: { en: 'Al Ummah Now apps', ar: 'تطبيقات الأمة الآن' },
+	back: { en: 'Back to {brand}', ar: 'العودة إلى {brand}' },
+	help: { en: 'How assistants connect to {brand}', ar: 'كيف يتصل المساعدون {bBrand}' },
+	apps: { en: '{brand} apps', ar: 'تطبيقات {brand}' },
 	www: { en: 'Website', ar: 'الموقع' },
 	videos: { en: 'Videos', ar: 'المرئيات' },
 } as const satisfies Record<string, Copy>;
+
+/** One text in the page language, naming this brand. */
+export const connectCopy = (key: keyof typeof CONNECT_COPY, lang: Lang, brand: Brand): string => brandText(CONNECT_COPY[key][lang], brand, lang);
 
 /** The HTTP status and data-error of each page (data-error is what tests and support look for). */
 export const CONNECT_PAGE_STATUS: Record<ConnectPageKind, { status: number; error?: string }> = {
@@ -120,13 +124,13 @@ const sentences = (html: string) =>
 		.join(' ');
 
 /** The other sites, on this environment's hosts (as shared-types appUrlsFromIssuer): `auth.<domain>` → `www.<domain>`, `videos.<domain>`. */
-export function siteLinks(issuer: string, lang: Lang): { www: string; videos: string } {
-	let base = 'alummahnow.net';
+export function siteLinks(issuer: string, lang: Lang, brand: Brand): { www: string; videos: string } {
+	let base = brand.site;
 	try {
 		const host = new URL(issuer).host;
 		if (host.startsWith('auth.')) base = host.slice('auth.'.length);
 	} catch {
-		// the production hosts
+		// the brand's production hosts
 	}
 	return { www: `https://www.${base}/${lang}/`, videos: `https://videos.${base}/${lang}` };
 }
@@ -142,6 +146,7 @@ export interface ConnectAction {
 }
 
 export interface ConnectPageOptions {
+	brand: Brand;
 	kind: ConnectPageKind;
 	lang: Lang;
 	environment: string;
@@ -176,14 +181,14 @@ function modeToggle(lang: Lang): string {
 }
 
 export function renderConnectPage(o: ConnectPageOptions): string {
-	const { lang, kind } = o;
-	const c = (key: keyof typeof CONNECT_COPY) => CONNECT_COPY[key][lang];
+	const { lang, kind, brand } = o;
+	const c = (key: keyof typeof CONNECT_COPY) => connectCopy(key, lang, brand);
 	const values = o.values ?? {};
 	const titleKey = `${kind}_title` as keyof typeof CONNECT_COPY;
 	const title = fill(c(titleKey), values);
 	const body = fill(c(`${kind}_body` as keyof typeof CONNECT_COPY), values);
 	const plainTitle = fillPlain(c(titleKey), values);
-	const sites = siteLinks(o.issuer, lang);
+	const sites = siteLinks(o.issuer, lang, brand);
 	const v = CONNECT_ASSET_VERSION;
 	const meta = CONNECT_PAGE_STATUS[kind];
 	const actions = [...(o.secondary ?? []).map((a) => actionHtml(a, 'secondary')), actionHtml(o.primary, 'primary')].join('');
@@ -198,19 +203,19 @@ export function renderConnectPage(o: ConnectPageOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>${plainTitle} | ${lang === 'ar' ? 'الأمة الآن' : 'Al Ummah Now'}</title>
+<title>${plainTitle} | ${escapeHtml(brandName(brand, lang))}</title>
 <script src="/connect-mode.js?v=${v}"></script>
 <link rel="stylesheet" href="/fanous/fawanees.css?v=${v}">
 <link rel="stylesheet" href="/fanous/fanous-street.css?v=${v}">
 <link rel="stylesheet" href="/aun-nav/aun-nav.css?v=${v}">
 <link rel="stylesheet" href="/errors/aun-error-page.css?v=${v}">
 <link rel="stylesheet" href="/connect.css?v=${v}">
-<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="${escapeHtml(brand.icons.favicon)}" sizes="any">
 </head>
 <body>
 <header class="aun-header">
   <div class="aun-header-row">
-    ${brandHtml({ lang, href: sites.videos, app: c('app') })}
+    ${brandHtml({ lang, href: sites.videos, app: c('app'), name: brandName(brand, lang), logoSrc: brand.logo.mark })}
     ${envBadgeHtml(o.environment, lang)}
     <div class="aun-header-primary"></div>
     <div class="aun-header-tools">

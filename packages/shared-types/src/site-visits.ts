@@ -70,12 +70,12 @@ const SOCIAL_NETWORKS: [RegExp, string][] = [
   [/(^|\.)threads\.net$/, 'threads'],
 ];
 
-/** Where a visit came from, by the referrer's host (null: no referrer). */
-export function visitSourceOf(referrerHost: string | null | undefined): string {
+/** Where a visit came from, by the referrer's host (null: no referrer). `isOurs`: whether a host is one of the brand's own sites. */
+export function visitSourceOf(referrerHost: string | null | undefined, isOurs: (host: string) => boolean): string {
   if (!referrerHost) return 'direct';
   const host = referrerHost.toLowerCase();
   // Our own sites (www, scholar sites, the other apps)
-  if (host === 'alummahnow.net' || host.endsWith('.alummahnow.net')) return 'platform';
+  if (isOurs(host)) return 'platform';
   // Gemini is a Google host: check the AI answer engines before Google search
   const ai = SEARCH_ENGINES.find(([re, name]) => name === 'ai' && re.test(host));
   if (ai) return 'search:ai';

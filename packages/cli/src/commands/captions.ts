@@ -8,7 +8,8 @@ import { UsageError } from '../args';
 import { CliError, table, type Context } from '../context';
 
 /** The largest caption file the API takes (api-videos subtitle service). */
-const MAX_CAPTION_BYTES = 1024 * 1024;
+/** The largest caption file the API takes (shared-types MAX_SUBTITLE_FILE_SIZE, 16 MiB). */
+const MAX_CAPTION_BYTES = 16 * 1024 * 1024;
 const CAPTION_TYPES: Readonly<Record<string, string>> = { '.vtt': 'text/vtt', '.srt': 'application/x-subrip', '.sbv': 'text/plain' };
 const LANG = /^[a-z]{2}(-[A-Za-z]{2,4})?$/;
 

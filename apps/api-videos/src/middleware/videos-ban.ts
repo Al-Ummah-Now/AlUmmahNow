@@ -14,6 +14,7 @@ import { cachedBan } from '../lib/admin/bans';
 import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import { CHANNEL_MOVE_READS } from '../lib/channelMoveData';
+import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const ALWAYS_ALLOWED = [/^\/api\/privacy(\/|$)/];
@@ -40,5 +41,5 @@ export async function videosBanMiddleware(c: Context, next: Next) {
 	}
 	if (!ban) return next();
 	logger.debug('[VideosBan] Request refused for a banned user', { userId: auth.userId, method: c.req.method, path: c.req.path });
-	return apiError(c, 403, VIDEOS_BANNED_CODE, { error: 'This account is banned on Al Ummah Now videos.', ban: { reason: ban.reason, bannedAt: ban.bannedAt } }, { 'Cache-Control': 'private, no-store' });
+	return apiError(c, 403, VIDEOS_BANNED_CODE, { error: `This account is banned on ${brandName(brandOfEnv(c.env), 'en')} videos.`, ban: { reason: ban.reason, bannedAt: ban.bannedAt } }, { 'Cache-Control': 'private, no-store' });
 }

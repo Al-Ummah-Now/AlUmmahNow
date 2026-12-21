@@ -39,6 +39,8 @@ import { deleteSource, insertSource, listItems, listSources, readSource, SourceE
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import { optionalJson } from '../validation/legacy-request';
+import { brandOfEnv } from '@al-ummah/tenancy';
+import { fetchAs } from '../lib/link-preview';
 
 type Env = { Bindings: Record<string, unknown> };
 const app = new Hono<Env>();
@@ -93,7 +95,7 @@ app.post('/', async (c) => {
 	const channel = await loadChannelRecord(c.env as never, input.channelId);
 	if (!channel?.userId || channel.isDeleted) throw new SourceError(404, 'channel_not_found', 'No such channel');
 	let address = normalizeAddress(input.network, input.address);
-	if (input.network === 'bluesky') address = await resolveBlueskyAddress(address);
+	if (input.network === 'bluesky') address = await resolveBlueskyAddress(address, fetchAs(brandOfEnv(c.env)));
 	const auth = await authorizeSource(c.env, { channelId: input.channelId, network: input.network, address, permission: input.permission });
 	const row = await insertSource(c.env, {
 		channelId: input.channelId,

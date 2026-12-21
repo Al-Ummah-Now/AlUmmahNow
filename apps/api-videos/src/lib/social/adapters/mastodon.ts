@@ -7,26 +7,27 @@
  */
 import { SOCIAL_NETWORK_RULES, planSocialImages } from '@al-ummah/shared-types';
 import { altText, call, download, downloadImage, failure, imageFileName, NetworkError, publishParts, type Adapter, type AdapterContext, type PostRequest, type PostResult, type PublishedPart, type TokenSet } from './types';
+import { brandName, isBrandSiteHost, type Brand } from '@al-ummah/tenancy';
 
 export const MASTODON_SCOPES = 'read:accounts write:statuses write:media';
 
 /** An instance host the person typed: a public DNS name, no scheme, path, port or IP. */
-export function normalizeInstance(input: string): string | null {
+export function normalizeInstance(input: string, brand: Brand): string | null {
 	let host = input.trim().toLowerCase();
 	host = host.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 	if (host.startsWith('@')) host = host.split('@').pop() ?? '';
 	if (host.includes('@')) host = host.split('@').pop() ?? '';
 	if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host)) return null;
 	if (/^\d+(\.\d+){3}$/.test(host) || /\.(local|localhost|internal|lan|arpa)$/.test(host)) return null;
-	if (host === 'alummahnow.net' || host.endsWith('.alummahnow.net')) return null;
+	if (isBrandSiteHost(brand, host)) return null;
 	return host;
 }
 
-export async function mastodonRegisterApp(f: typeof fetch, instance: string, redirectUri: string, website: string): Promise<{ clientId: string; clientSecret: string }> {
+export async function mastodonRegisterApp(f: typeof fetch, instance: string, redirectUri: string, website: string, brand: Brand): Promise<{ clientId: string; clientSecret: string }> {
 	const res = await call(
 		f,
 		`https://${instance}/api/v1/apps`,
-		{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Al Ummah Now', redirect_uris: redirectUri, scopes: MASTODON_SCOPES, website }) },
+		{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: brandName(brand, 'en'), redirect_uris: redirectUri, scopes: MASTODON_SCOPES, website }) },
 		'Mastodon',
 		'app registration',
 	);

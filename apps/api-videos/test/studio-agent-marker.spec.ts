@@ -15,6 +15,7 @@ import { agentCallerOf, studioAgentClientIds, type VerifiedTokenFacts } from '..
 import { forgetFeatureCaches } from '../src/lib/features';
 import { FIRST_PARTY_CLIENT_IDS, auditViaLabel, forgetFeatureSwitches, writeFeatureSwitch, type RequestOrigin } from '@al-ummah/shared-types';
 import { currentRequestOrigin, runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
+import { brandOf } from '@al-ummah/tenancy';
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0, 30);
 const ISSUER = 'https://auth.alummahnow.net';
@@ -87,11 +88,11 @@ const usageRows = (d1: SqliteD1, userId: string) =>
 
 describe('Studio client ids', () => {
 	it('are the desktop Studio PKCE client of each environment (Windows, Linux and the Mac share it)', () => {
-		assert.deepEqual(studioAgentClientIds('https://auth.alummahnow.net'), ['950e2b3b-6353-4472-affe-7c1f57f4e6a4']);
-		assert.deepEqual(studioAgentClientIds('https://auth.stage.alummahnow.net'), ['950e2b3b-6353-4472-affe-7c1f57f4e6a4']);
-		assert.deepEqual(studioAgentClientIds('https://auth.qa.alummahnow.net'), ['29b4792a-caad-4814-a83f-4337bc6a1aeb']);
-		assert.deepEqual(studioAgentClientIds('https://auth.example.com'), []);
-		assert.deepEqual(studioAgentClientIds(undefined), []);
+		assert.deepEqual(studioAgentClientIds('https://auth.alummahnow.net', brandOf()), ['950e2b3b-6353-4472-affe-7c1f57f4e6a4']);
+		assert.deepEqual(studioAgentClientIds('https://auth.stage.alummahnow.net', brandOf()), ['950e2b3b-6353-4472-affe-7c1f57f4e6a4']);
+		assert.deepEqual(studioAgentClientIds('https://auth.qa.alummahnow.net', brandOf()), ['29b4792a-caad-4814-a83f-4337bc6a1aeb']);
+		assert.deepEqual(studioAgentClientIds('https://auth.example.com', brandOf()), []);
+		assert.deepEqual(studioAgentClientIds(undefined, brandOf()), []);
 	});
 });
 

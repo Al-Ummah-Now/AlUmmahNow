@@ -13,7 +13,7 @@ import { scrubEvent } from './scrub';
 import { fingerprint } from './fingerprint';
 import { newErrorRef } from './reference';
 import { idsFromRoute, normalizeRouteForOrigin } from './context';
-import { originOf, type OriginOptions, type RequestOrigin } from '../request-origin';
+import { originOf, type OriginOptions, type OwnHosts, type RequestOrigin } from '../request-origin';
 import type { ErrorContext } from './context';
 import type { ErrorApp, ErrorEventInput, ErrorKind, ErrorReportBatch, NeedsActionInput } from './types';
 
@@ -275,11 +275,12 @@ export function originAppOf(app: ErrorApp): OriginOptions['app'] {
 }
 
 /** The request's origin for an error report; never throws (undefined when it can't be read). */
-export function requestOriginFor(app: ErrorApp, req: Request, env: ErrorReporterEnv | undefined) {
+export function requestOriginFor(app: ErrorApp, req: Request, env: ErrorReporterEnv | undefined, ours: OwnHosts) {
   try {
     const path = new URL(req.url).pathname;
     return originOf(req, {
       app: originAppOf(app),
+      ours,
       release: env?.CF_VERSION_METADATA?.tag || undefined,
       entry: normalizeRouteForOrigin(path),
       embed: app === 'web' && path.startsWith('/embed'),
@@ -303,10 +304,22 @@ export function requestIdOf(req: Request): string | undefined {
 export function withErrorReporting<E extends ErrorReporterEnv, C extends ExecutionContextLike>(
   app: ErrorApp,
   handler: (req: Request, env: E, ctx: C) => Response | Promise<Response>,
+  /** The hosts of the brand the request is for (packages/tenancy `ownHostsOfEnv`) */
+  ownHosts: (env: E) => OwnHosts,
 ): (req: Request, env: E, ctx: C) => Promise<Response> {
+  // A missing env or an unknown tenant is the handler's error to report; reading its hosts must not throw over it
+  const originFor = (req: Request, env: E) => {
+    let ours: OwnHosts = { site: () => false, shortLink: () => false };
+    try {
+      ours = ownHosts(env);
+    } catch {
+      // reported without telling our hosts apart
+    }
+    return requestOriginFor(app, req, env, ours);
+  };
   const inner = async (req: Request, env: E, ctx: C): Promise<Response> => {
     const url = new URL(req.url);
-    const base = { route: url.pathname, method: req.method, requestId: requestIdOf(req), context: { origin: requestOriginFor(app, req, env) } };
+    const base = { route: url.pathname, method: req.method, requestId: requestIdOf(req), context: { origin: originFor(req, env) } };
     try {
       const res = await handler(req, env, ctx);
       // An expected, transient answer (a busy store: 503 with Retry-After) is not an error group
@@ -338,6 +351,6 @@ export function withErrorReporting<E extends ErrorReporterEnv, C extends Executi
     } catch {
       ids = {};
     }
-    return trailHooks.run({ ...ids, origin: requestOriginFor(app, req, env), ctx }, () => inner(req, env, ctx));
+    return trailHooks.run({ ...ids, origin: originFor(req, env), ctx }, () => inner(req, env, ctx));
   };
 }

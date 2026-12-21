@@ -6,6 +6,7 @@
 import { brandHtml, langButtonHtml, modeButtonHtml, searchHtml } from '../../../../../../../packages/fanous-tokens/nav/header.js';
 
 import { SIGN_IN_BANNER_AR, SIGN_IN_BANNER_EN } from '@al-ummah/shared-types';
+import { pageCopy } from '@/lib/brand';
 
 export type PreviewPage = 'home' | 'watch' | 'settings' | 'components';
 export interface PreviewOptions { themeId: string; css: string; page: PreviewPage; mode: 'light' | 'dark'; lang: 'en' | 'ar' }
@@ -66,7 +67,7 @@ const card = (t: (typeof T)['en'], n: number) => `<div class="vc video-card"><di
  * copy and stylesheet: its art is the theme's header graphic, from the compiled CSS
  * (--fanous-header-graphic), so the preview shows the art of the theme being edited, per mode. */
 function signInBanner(lang: 'en' | 'ar') {
-  const c = lang === 'ar' ? SIGN_IN_BANNER_AR : SIGN_IN_BANNER_EN;
+  const c = pageCopy(lang === 'ar' ? SIGN_IN_BANNER_AR : SIGN_IN_BANNER_EN, lang);
   const perks: [keyof typeof c.perks, string][] = [['comment', ICON.comment], ['like', ICON.like], ['subscribe', ICON.bell], ['save', ICON.bookmark]];
   return `<section class="sib" aria-label="${esc(c.regionLabel)}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-testid="signin-banner"><div class="sib-art" aria-hidden="true" data-testid="signin-banner-art"></div>
 <div class="sib-body"><p class="sib-eyebrow">${esc(c.eyebrow)}</p><h2 class="sib-title">${esc(c.title)}</h2><p class="sib-text">${esc(c.body)}</p>

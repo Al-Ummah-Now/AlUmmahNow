@@ -8,19 +8,8 @@
  * the primary domain, or a live domain going back to not live, falls the primary back to the
  * subdomain.
  */
-import {
-	SITE_DOMAIN_STATUSES,
-	checkNewSiteDomain,
-	normalizeSiteHost,
-	siteSubdomainHost,
-	siteTrafficRecord,
-	type SiteDnsRecord,
-	type SiteDomain,
-	type SiteDomainStatus,
-	type SiteHost,
-	type SiteSettings,
-} from '@al-ummah/shared-types';
-import { SiteError, claimHost, readSettings, releaseHost, siteEnvironment, writeSettings, type SitesEnv } from './store';
+import { SITE_DOMAIN_STATUSES, checkNewSiteDomain, normalizeSiteHost, siteSubdomainHost, siteTrafficRecord, type SiteDnsRecord, type SiteDomain, type SiteDomainStatus, type SiteHost, type SiteSettings, type SiteZone } from '@al-ummah/shared-types';
+import { SiteError, claimHost, readSettings, releaseHost, siteEnvironment, siteZone, writeSettings, type SitesEnv } from './store';
 
 const RECORD_TYPES = new Set(['CNAME', 'TXT']);
 const PURPOSES = new Set(['traffic', 'ownership', 'certificate']);
@@ -35,8 +24,8 @@ function bump(s: SiteSettings, actor: string, now: Date): SiteSettings {
 }
 
 /** Hosts after a domain's state changed: live domains are custom hosts; the primary falls back when it went away. */
-export function hostsFor(s: SiteSettings, domains: SiteDomain[], env: ReturnType<typeof siteEnvironment>): SiteHost[] {
-	const sub = siteSubdomainHost(s.slug, env);
+export function hostsFor(s: SiteSettings, domains: SiteDomain[], zone: SiteZone): SiteHost[] {
+	const sub = siteSubdomainHost(s.slug, zone);
 	const live = new Set(domains.filter((d) => d.status === 'live').map((d) => d.host));
 	const kept = s.hosts.filter((h) => h.kind !== 'custom' || live.has(h.host));
 	for (const host of live) if (!kept.some((h) => h.host === host)) kept.push({ host, kind: 'custom', primary: false });
@@ -52,11 +41,11 @@ export function hostsFor(s: SiteSettings, domains: SiteDomain[], env: ReturnType
 export async function reserveDomain(env: SitesEnv, channelId: string, rawHost: string, actor: string, now = new Date()): Promise<{ site: SiteSettings; domain: SiteDomain }> {
 	const current = await readSettings(env, channelId);
 	const s = liveSettings(current);
-	const checked = checkNewSiteDomain(rawHost, s, siteEnvironment(env));
+	const checked = checkNewSiteDomain(rawHost, s, siteZone(env), siteEnvironment(env));
 	if ('problem' in checked) throw new SiteError(checked.problem === 'domain_limit' ? 403 : checked.problem === 'domain_exists' ? 409 : 400, checked.problem);
 	const host = checked.host;
 	await claimHost(env, { host, channelId, kind: 'custom', createdAt: now.toISOString() });
-	const domain: SiteDomain = { host, cfId: null, status: 'waiting_dns', records: [siteTrafficRecord(host)], addedAt: now.toISOString(), addedBy: actor, checkedAt: null, error: null };
+	const domain: SiteDomain = { host, cfId: null, status: 'waiting_dns', records: [siteTrafficRecord(host, siteZone(env))], addedAt: now.toISOString(), addedBy: actor, checkedAt: null, error: null };
 	const after = bump({ ...s, domains: [...(s.domains ?? []), domain] }, actor, now);
 	try {
 		await writeSettings(env, after, current!.etag);
@@ -106,7 +95,7 @@ export async function updateDomain(env: SitesEnv, channelId: string, rawHost: st
 		checkedAt: update.checkedAt === undefined ? now.toISOString() : update.checkedAt,
 	};
 	const nextDomains = domains.map((d, i) => (i === at ? domain : d));
-	const after = bump({ ...s, domains: nextDomains, hosts: hostsFor(s, nextDomains, siteEnvironment(env)) }, actor, now);
+	const after = bump({ ...s, domains: nextDomains, hosts: hostsFor(s, nextDomains, siteZone(env)) }, actor, now);
 	await writeSettings(env, after, current!.etag);
 	return { site: after, domain };
 }
@@ -119,7 +108,7 @@ export async function removeDomain(env: SitesEnv, channelId: string, rawHost: st
 	const removed = (s.domains ?? []).find((d) => d.host === host);
 	if (!removed) throw new SiteError(404, 'domain_not_found');
 	const nextDomains = (s.domains ?? []).filter((d) => d.host !== host);
-	const after = bump({ ...s, domains: nextDomains, hosts: hostsFor({ ...s, hosts: s.hosts.filter((h) => h.host !== host) }, nextDomains, siteEnvironment(env)) }, actor, now);
+	const after = bump({ ...s, domains: nextDomains, hosts: hostsFor({ ...s, hosts: s.hosts.filter((h) => h.host !== host) }, nextDomains, siteZone(env)) }, actor, now);
 	await writeSettings(env, after, current!.etag);
 	await releaseHost(env, host, channelId);
 	return { site: after, removed };
@@ -130,7 +119,7 @@ export async function setPrimaryHost(env: SitesEnv, channelId: string, rawHost: 
 	const host = normalizeSiteHost(rawHost) ?? '';
 	const current = await readSettings(env, channelId);
 	const s = liveSettings(current);
-	const hosts = hostsFor(s, s.domains ?? [], siteEnvironment(env));
+	const hosts = hostsFor(s, s.domains ?? [], siteZone(env));
 	if (!hosts.some((h) => h.host === host)) throw new SiteError(409, 'host_not_live');
 	const after = bump({ ...s, hosts: hosts.map((h) => ({ ...h, primary: h.host === host })) }, actor, now);
 	await writeSettings(env, after, current!.etag);

@@ -3,6 +3,7 @@
  * and changes need contact:manage (lib/roles.ts PERMISSIONS: admins and
  * super admins; moderators are refused).
  */
+import { brandOfEnv } from '@al-ummah/tenancy';
 import { z } from 'zod';
 import { AdminRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
@@ -373,7 +374,7 @@ export class ContactReply extends ContactRoute {
       author_email: auth.email || null,
       email_to: message.email,
       // The subject records the chosen language: the queue (and any retry) sends in it
-      email_subject: renderReply(message, body.body, { environment: c.env.ENVIRONMENT, locale: body.locale }).subject,
+      email_subject: renderReply(message, body.body, { brand: brandOfEnv(c.env), environment: c.env.ENVIRONMENT, locale: body.locale }).subject,
       email_status: 'queued',
       email_id: null,
       created_at: now.toISOString(),

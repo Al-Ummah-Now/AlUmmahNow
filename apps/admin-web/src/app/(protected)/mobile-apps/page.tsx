@@ -1,4 +1,3 @@
-import { shortLinkOriginFor } from '@al-ummah/shared-types';
 import { getMobileApps, getMobileAppsHistory } from '@/lib/api/admin';
 import { getAdminSession } from '@/lib/auth';
 import { canManagePlatformSettings, isSuperAdmin } from '@/lib/roles';
@@ -8,6 +7,7 @@ import { HelpTips } from '@/components/help/HelpTips';
 import { tipsFor } from '@/lib/help/content';
 import { logger } from '@/lib/logger';
 import { MobileAppsForm } from './MobileAppsForm';
+import { shortLinkOriginFor } from '@al-ummah/tenancy';
 
 export const dynamic = 'force-dynamic';
 
