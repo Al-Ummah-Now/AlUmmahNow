@@ -2564,6 +2564,22 @@ export const AR_TRANSLATIONS: AppTranslations = {
     breadcrumb: 'مسار الإعدادات',
   },
 
+  accountLinks: {
+    title: 'تسجيل الدخول والأمان',
+    description: 'حساب الدخول واحد في كل تطبيقات {brand}. تُفتح هذه الصفحات في علامة تبويب جديدة.',
+    email: 'البريد الإلكتروني والحساب',
+    emailDescription: 'اطّلع على البريد الإلكتروني الذي تسجّل الدخول به',
+    password: 'كلمة المرور',
+    passwordDescription: 'عيّن كلمة مرور جديدة برمز يصلك على بريدك الإلكتروني',
+    passkeys: 'مفاتيح المرور',
+    passkeysDescription: 'سجّل الدخول دون كلمة مرور وأدِر مفاتيح المرور',
+    sessions: 'الجلسات والأجهزة',
+    sessionsDescription: 'اعرف أين سجّلت الدخول وسجّل الخروج من الأجهزة الأخرى',
+    connections: 'التطبيقات والمساعدون المتصلون',
+    connectionsDescription: 'اعرف ما سمحت له باستخدام حسابك وألغِ وصوله',
+    opensInNewTab: 'يُفتح في علامة تبويب جديدة',
+  },
+
   discovery: {
     allVideos: 'جميع المرئيات',
     allVideosDescription: 'تصفح أحدث المرئيات من جميع القنوات',
