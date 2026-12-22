@@ -67,6 +67,14 @@ To change an app's art, drop a file named `setC-<app>-<anything>.png` into the c
 (`<app>` is an id from the table, or `signin`, `account`, `accounts-admin`). A file newer than the
 mapped one replaces it. Then crop and rebuild.
 
+## Size budgets
+
+The art is lossless true colour (no palette), so `icon-512.png` is 510 to 650 KB; only the web
+manifest links it. `test/icons.test.ts` holds a budget per file, per app's whole set and for the
+Tools `.ico`, a few percent above the sizes measured on 2026-12-21, and checks the sets committed in
+`apps/web/public` and `apps/admin-web/public` too. If it fails, shrink the files losslessly, or raise
+the budget on purpose and write the new measurement next to it.
+
 ## Regenerate
 
 From the AlUmmahNow root, with the sibling repos checked out next to it:
