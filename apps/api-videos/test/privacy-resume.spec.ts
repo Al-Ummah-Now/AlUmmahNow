@@ -14,7 +14,6 @@ import { FOOTPRINT_BUCKETS, handleFootprintBackfillMessage, startFootprintPass }
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { ADMIN_JOB_HANDLERS } from '../src/lib/admin/service';
 import { recordDeletion } from '../src/lib/admin/deletions';
-import { UPLOAD_MARKER_PREFIX } from '../src/lib/uploads/reaper';
 import { MemoryBucket, MemoryQueue, commentFixture, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -597,13 +596,12 @@ describe('when a run cannot be continued', () => {
 
 	it('an erase that needs another pass is an error after its follow-ups', async () => {
 		const b = seed();
-		for (const id of ['v-mine', 'v-mine2']) await b.global_settings.put(`${UPLOAD_MARKER_PREFIX}${id}`, '{}');
 		const env = workerEnv(b, { PRIVACY_OP_BUDGET: '46', INTERNAL_API_KEY: undefined });
 		const body = await erasePass(ME, env, undefined, 503);
 		assert.equal(body.code, 'resume_unavailable');
 		const gone = ['v-mine', 'v-mine2'].filter((key) => !b.videos.store.has(key));
 		assert.ok(gone.length > 0);
-		for (const videoId of gone) assert.equal(b.global_settings.store.has(`${UPLOAD_MARKER_PREFIX}${videoId}`), false, 'the upload marker of every deleted video goes');
+		for (const videoId of gone) assert.ok(JSON.stringify(b.queue.messages).includes(videoId), 'the processor hears of every deleted video');
 		assert.deepEqual(missing(b, THEIRS), []);
 	});
 

@@ -12,12 +12,12 @@ describe('Queue failure logging (#239)', () => {
 		t.mock.method(logger, 'error', (...args: unknown[]) => { calls.push(args); });
 
 		const failingQueue = { send: async () => { throw new Error('queue overloaded'); } };
-		await new Queue(failingQueue).send(MessageType.CommunityPostLiked, { videoId: 'v1' });
+		await new Queue(failingQueue).send(MessageType.VideoLike, { videoId: 'v1' });
 
 		assert.equal(calls.length, 1);
 		assert.deepEqual(calls[0][1], {
-			messageType: MessageType.CommunityPostLiked,
-			messageTypeName: 'CommunityPostLiked',
+			messageType: MessageType.VideoLike,
+			messageTypeName: 'VideoLike',
 			error: 'queue overloaded',
 		});
 	});
@@ -49,14 +49,14 @@ describe('Queue failure logging (#239)', () => {
 		const failingQueue = { sendBatch: async () => { throw new Error('batch rejected'); } };
 		await new Queue(failingQueue).sendBatch([
 			{ id: '1', type: MessageType.VideoView, payload: {}, timestamp: 1 },
-			{ id: '2', type: MessageType.CommunityPostLiked, payload: {}, timestamp: 2 },
+			{ id: '2', type: MessageType.VideoLike, payload: {}, timestamp: 2 },
 			{ id: '3', type: MessageType.VideoView, payload: {}, timestamp: 3 },
 		]);
 
 		assert.equal(calls.length, 1);
 		assert.deepEqual(calls[0][1], {
 			count: 3,
-			messageTypes: ['VideoView', 'CommunityPostLiked'],
+			messageTypes: ['VideoView', 'VideoLike'],
 			error: 'batch rejected',
 		});
 	});
@@ -65,12 +65,12 @@ describe('Queue failure logging (#239)', () => {
 		const calls: unknown[][] = [];
 		t.mock.method(logger, 'warn', (...args: unknown[]) => { calls.push(args); });
 
-		await new Queue(undefined).send(MessageType.CommunityPostLiked, { videoId: 'v1' });
+		await new Queue(undefined).send(MessageType.VideoLike, { videoId: 'v1' });
 
 		assert.equal(calls.length, 1);
 		assert.deepEqual(calls[0][1], {
-			messageType: MessageType.CommunityPostLiked,
-			messageTypeName: 'CommunityPostLiked',
+			messageType: MessageType.VideoLike,
+			messageTypeName: 'VideoLike',
 		});
 	});
 

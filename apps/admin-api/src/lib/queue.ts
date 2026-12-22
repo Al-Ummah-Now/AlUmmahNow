@@ -1,4 +1,4 @@
-import { LOG_ONLY_MESSAGE_TYPES, MessageType, QueueMessage } from '@al-ummah/shared-types';
+import { MessageType, QueueMessage } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 // Re-export for use
@@ -17,9 +17,7 @@ export default class Queue {
     this.queue = queue;
   }
 
-  /** Sends one message. One the processor would only log is not sent (LOG_ONLY_MESSAGE_TYPES). */
   async send<T>(type: MessageType, payload: T) {
-    if (LOG_ONLY_MESSAGE_TYPES.has(type)) return;
     try {
       if (!this.queue) {
         logger.warn("Queue binding not provided, skipping send", {
@@ -45,7 +43,6 @@ export default class Queue {
   }
 
   async sendMessage<T>(message: Message<T>) {
-    if (LOG_ONLY_MESSAGE_TYPES.has(message.type)) return;
     try {
       if (!this.queue) {
         logger.warn("Queue binding not provided, skipping send", {

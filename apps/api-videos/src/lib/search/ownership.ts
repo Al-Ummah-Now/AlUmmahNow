@@ -433,12 +433,15 @@ export async function videoIdsInIndex(env: OwnershipEnv, ids: string[]): Promise
 /**
  * Whether the index names the user as owner of any channel or video (deleted ones included) or as a
  * member of any channel: whether a public list can hold more for them than for a visitor. A few index
- * seeks. True when it cannot say (no index, D1 failed).
+ * seeks. True when it cannot say (no index or an incomplete one, D1 failed).
  */
 export async function mayManageContent(env: OwnershipEnv, userId: string): Promise<boolean> {
   const db = dbOf(env);
   if (!db) return true;
   try {
+    // An index still being filled may not have their channel yet
+    const complete = await Promise.all([isOwnershipComplete(db, 'channel'), isOwnershipComplete(db, 'video')]);
+    if (complete.includes(false)) return true;
     const row = await db.prepare(
       `SELECT EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'channel' AND owner_id = ?1)
            OR EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND owner_id = ?1)

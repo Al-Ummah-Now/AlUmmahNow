@@ -235,6 +235,8 @@ describe('the media of an erased account', () => {
 		assert.deepEqual(result.kept.sort(), ['2 image(s) uploaded to channels that still exist', 'image /a-other_avatar.jpg: whose it is cannot be proven', 'image /c-other_avatar.jpg: whose it is cannot be proven']);
 		assert.deepEqual(JSON.parse(done.params).items, undefined, 'the finished job keeps no list');
 		assert.equal(env.SEARCH_DB.db.prepare('SELECT COUNT(*) AS n FROM image_owners WHERE owner_id = ?').get(ME).n, 0, 'nor any row the account');
+		// The processor hears of every video even if the request never said so
+		for (const id of ['v-mine', 'v-member']) assert.ok(env.queue.messages.some((m: Json) => JSON.stringify(m).includes('erasure-media') && JSON.stringify(m).includes(id)));
 	});
 
 	it('is written down by the admin erasure as well', async () => {

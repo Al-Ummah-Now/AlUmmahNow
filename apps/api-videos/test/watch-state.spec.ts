@@ -118,7 +118,7 @@ describe('watch-state rules', () => {
 });
 
 describe('PUT /api/watch-state/:videoId', () => {
-	it('creates the entry when missing and queues nothing', async () => {
+	it('creates the entry when missing and queues watch_started', async () => {
 		const e = env();
 		const app = buildApp(routes, { userId: 'me' });
 		const res = await put(app, e, 'v1', { position: 30, duration: 100, clientUpdatedAt: new Date().toISOString(), deviceId: 'phone' });
@@ -129,7 +129,7 @@ describe('PUT /api/watch-state/:videoId', () => {
 		const stored = e.watch_history.read('me:v1');
 		assert.equal(stored.videoTitle, 'Lecture');
 		assert.equal(stored.channelName, 'Chan');
-		assert.equal(e.queue.messages.length, 0, 'the processor would only log it (#864)');
+		assert.equal(e.queue.messages.at(-1).payload.type, 'watch_started');
 	});
 
 	it('an older write returns applied: false with the newer stored state', async () => {
@@ -142,7 +142,7 @@ describe('PUT /api/watch-state/:videoId', () => {
 		assert.equal(stale.body.applied, false);
 		assert.equal(stale.body.state.position, 60);
 		assert.equal(e.watch_history.read('me:v1').progress, 60);
-		assert.equal(e.queue.messages.length, 0);
+		assert.equal(e.queue.messages.length, 1, 'a rejected write queues nothing');
 	});
 
 	it('a device with a clock far in the future cannot pin its position', async () => {

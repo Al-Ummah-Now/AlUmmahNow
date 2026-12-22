@@ -24,6 +24,7 @@ import { listPlaylists } from '../src/lib/admin/service';
 import { footprintsOf } from '../src/lib/privacy/footprints';
 import { playlistVisibility, playlistVisibilityFlags, canOpenPlaylist, canViewPlaylist } from '../src/lib/playlists';
 import { projectPlaylist } from '@al-ummah/shared-types';
+import { MessageType } from '../src/lib/queue';
 
 const ME = 'viewer';
 
@@ -82,7 +83,9 @@ describe('personal playlists: a user without a channel', () => {
 		assert.equal(stored.channelId, '');
 		assert.equal(playlist.channelId, '');
 		assert.equal(playlist.visibility, 'public');
-		assert.equal(e.queue.messages.length, 0, 'the processor would only log it (#864)');
+		const event = e.queue.messages.find((m: any) => m.type === MessageType.PlaylistCreate);
+		assert.equal(event.payload.userId, ME);
+		assert.equal('channelId' in event.payload, false, 'no empty channel on the event');
 	});
 
 	it('creates with videos in order; any public video, never a private one', async () => {

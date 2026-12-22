@@ -361,7 +361,8 @@ export class VideosList extends OptionalAuthRoute {
 			data: filteredVideos.map(transformToView),
 		};
 
-		if (firstPageCacheUrl) writeEdgeCache(firstPageCacheUrl, response, FIRST_PAGE_TTL_SECONDS, waitUntilOf(c as never));
+		// Only a visitor's request fills it: nothing worked out for a signed-in viewer is ever shared
+		if (firstPageCacheUrl && !userId) writeEdgeCache(firstPageCacheUrl, response, FIRST_PAGE_TTL_SECONDS, waitUntilOf(c as never));
 
 		return response;
 	}

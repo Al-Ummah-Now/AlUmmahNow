@@ -151,7 +151,7 @@ describe('repairVideoThumbnail', () => {
 		assert.equal(saved.height, 1920);
 		assert.equal(saved.thumbnailCheck.outcome, 'replaced');
 		assert.match(saved.thumbnailCheck.previousThumbnailUrl, /custom\.jpg/);
-		assert.equal(env.queue.sent.length, 0, 'the change queues nothing (#864)');
+		assert.equal(env.queue.sent.length, 1, 'a VideoEdit message follows the change');
 
 		// Idempotent: the next run finds it matching
 		const again = await repairVideoThumbnail(env, ID, { runId: 'run-2', dryRun: false });
@@ -170,7 +170,7 @@ describe('repairVideoThumbnail', () => {
 		assert.deepEqual({ ...again, changed: true }, first, 'the step reports what the run did');
 		assert.equal(again.changed, false, 'this call wrote nothing');
 		assert.deepEqual(env.videos.read(ID), saved, 'the record is unchanged');
-		assert.equal(env.queue.sent.length, 0);
+		assert.equal(env.queue.sent.length, 1, 'no second VideoEdit');
 	});
 
 	it('dry run records what would change and changes nothing else', async () => {

@@ -70,7 +70,9 @@ describe('video comments without a channel (#1151)', () => {
 		assert.deepEqual(item.author, { userId: VIEWER, channelId: null, displayName: 'Amina Yusuf', avatarUrl: 'viewer.png' });
 		assert.equal(stored(e)[0].channelId, null);
 
-		assert.equal(e.queue.messages.some((m: any) => m.type === MessageType.CommentCreate), false, 'the processor would only log it (#864)');
+		const event = e.queue.messages.find((m: any) => m.type === MessageType.CommentCreate);
+		assert.equal(event.payload.userId, VIEWER);
+		assert.equal('channelId' in event.payload, false, 'no null actor channel on the event');
 
 		// Anyone sees it with that author
 		const list = await call(e, null, 'GET', '/api/videos/v1/comments');
@@ -84,6 +86,8 @@ describe('video comments without a channel (#1151)', () => {
 		assert.equal(res.status, 200);
 		assert.equal(res.body.result.comment.channelId, 'member-ch');
 		assert.equal(res.body.result.comment.author.displayName, 'Member channel');
+		const event = e.queue.messages.find((m: any) => m.type === MessageType.CommentCreate);
+		assert.equal(event.payload.channelId, 'member-ch');
 	});
 
 	it('replies, then likes and unlikes a comment; isLiked follows for the viewer without a channel', async () => {
@@ -126,7 +130,8 @@ describe('video comments without a channel (#1151)', () => {
 		assert.equal(edited.status, 200, JSON.stringify(edited.body));
 		assert.equal(stored(e)[0].text, 'edited');
 		assert.equal(stored(e)[0].isEdited, true);
-		assert.equal(e.queue.messages.some((m: any) => m.type === MessageType.CommentEdit), false, 'the processor would only log it (#864)');
+		const editEvent = e.queue.messages.find((m: any) => m.type === MessageType.CommentEdit);
+		assert.equal('channelId' in editEvent.payload, false);
 
 		assert.equal((await call(e, 'member', 'DELETE', `/api/videos/v1/comments/${cid}`, undefined, 'member-ch')).status, 403);
 		const deleted = await call(e, VIEWER, 'DELETE', `/api/videos/v1/comments/${cid}`);
