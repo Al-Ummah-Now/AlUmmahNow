@@ -2642,11 +2642,11 @@ const SCENES: Scene[] = [
     id: 'appearance-rail',
     markers: 'above',
     run: async (page, lang) => {
-      // The home page: its featured picture sits under the header, so the numbers below the toggles have
-      // clear space (a channel page put its name right under them, within 4 px)
+      // The About page: clear space under the header for the numbers. The home page has the topic chips
+      // there (2026-12-22), and a channel page its name, within 4 px
       // No unread badge beside the language pill: it can't be 4 px clear of that outline (audit r2)
       await apiFetch(creator.user, '/api/notifications/read-all', { method: 'POST' });
-      await settle(page, '', lang);
+      await settle(page, '/about', lang);
       // Language and light/dark are in the top bar at every width (docs/design/NAV.md "Header")
       const theme = header(page).getByTestId('theme-toggle');
       const language = header(page).getByTestId('language-toggle');
