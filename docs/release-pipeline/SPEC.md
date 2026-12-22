@@ -231,7 +231,7 @@ Stage has its own D1 databases, KV namespaces, R2 buckets and queues (`*-stage`)
 | audit-consumer | vitest | via auth E2E (audit view) | audit event appears after sign-in | n/a (queue consumer) | queue backlog not growing |
 | web | vitest + RTL | `e2e-tests.yml` suite (5 browser projects, shared user pools) | sign-up → code → sign-in → session; callback without code shows localized error; player plays and quality menu opens; core browse/watch | `/en` 200, `/api/callback` (no code) → localized error page, not JSON | same, plus optional synthetic password sign-in (section 11) |
 | api-videos | vitest | via web E2E | via web E2E + API contract tests | `/health` | `/health`, list endpoint 200 |
-| admin-api / admin-web | vitest | `admin-e2e.yml` | admin sign-in and moderation smoke | `/health` / `/` 200 | same |
+| admin-api / admin-web | vitest | none (the admin suite runs on the local stack, `local-e2e.yml`) | admin sign-in and moderation smoke | `/health` / `/` 200 | same |
 | processor / websocket | vitest | via web E2E (notifications, realtime) | via web E2E | n/a | connect + ping (websocket) |
 
 E2E suites take their targets from env vars (`E2E_ENV=qa|stage`, hostnames, client ids), so the same specs run on QA and stage.

@@ -25,7 +25,7 @@ export function suiteOf(path: string): string {
 const SUITE_CONFIG: Record<string, string> = {
   web: 'apps/web/playwright.config.ts (e2e-tests.yml)',
   release: 'apps/web/playwright.release.config.ts (release-e2e.yml, release.yml)',
-  admin: 'apps/admin-web/playwright.config.ts (admin-e2e.yml)',
+  admin: 'apps/admin-web/playwright.config.ts (local-e2e.yml)',
   themes: 'apps/web/playwright.themes.config.ts (theme-visibility.yml)',
   player: 'apps/web/playwright.player.config.ts (player-e2e.yml)',
   'release-prod': 'apps/web/playwright.release-prod.config.ts (prod-signed-in.yml)',

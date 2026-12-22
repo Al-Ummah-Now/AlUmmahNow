@@ -27,8 +27,8 @@ const LOCAL_ONLY_IGNORE = LOCAL_STACK && DEPLOYED_SPECS.length > 0 ? [new RegExp
 const LOCAL_USE = LOCAL_STACK ? { proxy: { server: 'http://127.0.0.1:3191', bypass: 'localhost,127.0.0.1' }, ignoreHTTPSErrors: true } : {};
 
 /**
- * admin-web UI suite. Runs against a deployed environment (QA by default,
- * override with ADMIN_WEB_URL). Projects: desktop Chromium, desktop WebKit,
+ * admin-web UI suite. CI runs it on the local stack only (E2E_ENV=local, local-e2e.yml); without
+ * E2E_ENV it targets a deployed environment (QA, or ADMIN_WEB_URL). Projects: desktop Chromium, desktop WebKit,
  * a mobile (Pixel 5) viewport, and shared-state (see SHARED_STATE_SPECS).
  * Specs use the admin storage state unless they opt into another role with
  * test.use({ storageState }).

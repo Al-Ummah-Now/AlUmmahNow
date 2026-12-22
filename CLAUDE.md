@@ -844,7 +844,7 @@ Each job registers its own run accounts in global setup (`auth.setup.ts`, code-s
 
 #### Per-run E2E accounts
 
-E2E Tests, Admin E2E and Release regressions never share test accounts between
+E2E Tests and Release regressions never share test accounts between
 runs, so they run in parallel with no queue (GitHub keeps one pending job per
 concurrency group, which used to cancel most PR runs before they started):
 
@@ -857,7 +857,7 @@ concurrency group, which used to cancel most PR runs before they started):
   QA/stage-only `POST /test/run-users/delete/:email` (soft delete, then immediate purge).
   `e2e-run-users-sweep.yml` deletes run accounts older than 24 h that a dead runner left.
 - **Global state.** The few specs that change state no run owns (site theme, shared
-  translations, seed-video likes and comments, the shared error group) are in a
+  translations, the Telegram bot token, the shared error group) are in a
   `shared-state` project per suite. It runs once per run under the `qa-global` lock
   (`scripts/ci/qa-lock.ts`, a compare-and-swap git ref), which waits its turn rather
   than replacing queued runs. Add a spec there only if it writes or asserts global state.

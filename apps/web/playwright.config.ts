@@ -60,13 +60,18 @@ const UPLOAD_SPECS = /\/(12-video-upload|13-video-upload-tus-resume|17-tus-proxy
 const SKIP_UPLOAD_SPECS = process.env.E2E_SKIP_UPLOAD_SPECS === '1';
 const OUTPUT_SUFFIX = /^[a-z0-9-]{1,32}$/.test(process.env.E2E_OUTPUT_SUFFIX ?? '') ? `-${process.env.E2E_OUTPUT_SUFFIX}` : '';
 /**
- * Specs that write or assert state no run owns: likes and comments on the QA
- * seed videos (exact counts), and the global site theme (admin-web's site-theme
- * spec switches it). CI runs every other spec with the job's own accounts, in
- * parallel with other runs; these run in the `shared-state` project only, which
+ * Specs that write or assert state no run owns: the global site theme (admin-web's
+ * site-theme spec switches it) and the platform-wide Telegram bot token. CI runs every other spec
+ * with the job's own accounts, in parallel with other runs; these run in the `shared-state` project only, which
  * e2e-tests.yml runs under the cross-run lock (scripts/ci/qa-lock.ts, qa-global).
  */
-const SHARED_STATE_SPECS = /\/(30-watch-page|32-comments|75-site-theme|80-studio-social)\.spec\.ts$/;
+const SHARED_STATE_SPECS = /\/(75-site-theme|80-studio-social)\.spec\.ts$/;
+/**
+ * Local E2E runs the web specs in desktop Chromium. The watch page and its comments also run there
+ * on a phone (`Mobile Chrome`): their layout and controls differ on one, and both specs own their
+ * videos (`ownPublicVideos`), so the two projects run side by side.
+ */
+const LOCAL_PHONE_SPECS = /\/(30-watch-page|32-comments)\.spec\.ts$/;
 /** testIgnore of a browser/device project: the dedicated dirs and shared-state specs, plus the upload specs unless this project runs them. */
 const browserIgnore = (runsUploads: boolean) =>
   runsUploads && !SKIP_UPLOAD_SPECS ? [...DEDICATED_DIRS, SHARED_STATE_SPECS] : [...DEDICATED_DIRS, SHARED_STATE_SPECS, UPLOAD_SPECS];
@@ -213,6 +218,7 @@ export default defineConfig({
     {
       name: 'Mobile Chrome',
       testIgnore: browserIgnore(false),
+      ...(LOCAL ? { testMatch: LOCAL_PHONE_SPECS } : {}),
       use: { ...devices['Pixel 5'] },
     },
     {
