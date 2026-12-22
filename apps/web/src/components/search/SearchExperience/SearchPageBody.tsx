@@ -18,7 +18,8 @@ import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChi
 import { SearchResultList, SearchResultSkeleton } from './SearchResultList';
 import { SearchTranscriptMatches } from './SearchTranscriptMatches';
 
-const EmptySearchSuggestions = dynamic(() => import('./EmptySearchSuggestions'));
+// `loading` gives it a boundary of its own: without one the whole page goes blank, and loses the focus, until it is in
+const EmptySearchSuggestions = dynamic(() => import('./EmptySearchSuggestions'), { loading: () => null });
 
 function EmptySearch({ model }: { model: SearchPageModel }) {
   const { t } = useLanguage();
