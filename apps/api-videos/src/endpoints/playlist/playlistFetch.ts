@@ -1,5 +1,5 @@
 import { Str } from "../../lib/chanfana-params";
-import { withPlayback } from '../../lib/media/playback';
+import { readPlaybackInputs, withPlayback } from '../../lib/media/playback';
 import type { ProviderVideo } from '../../lib/media/providers';
 import { z } from "zod";
 import { Playlist, Channel as BusinessChannel, ResponseError } from "../../lib/types";
@@ -86,7 +86,8 @@ function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video
 
 async function finishExpanded(env: never, entry: ExpandedEntry): Promise<PlaylistBody> {
     const body: PlaylistBody = { ...entry.body };
-    body.videoItems = await Promise.all(entry.items.map(({ view, video }) => withPlayback(env, video, { ...view }, 'playlist')));
+    const inputs = entry.items.length ? await readPlaybackInputs(env) : undefined;
+    body.videoItems = await Promise.all(entry.items.map(({ view, video }) => withPlayback(env, video, { ...view }, 'playlist', inputs)));
     const first = entry.hasOwnThumbnail ? undefined : body.videoItems.find((video) => video.thumbnailUrl);
     if (first?.thumbnailUrl) body.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
     return body;

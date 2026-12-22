@@ -91,10 +91,14 @@ export function parseExclude(value: string | string[] | undefined | null): Media
 	return out;
 }
 
-/** What every choice needs besides the video: one read each, at once (kept per isolate). Never throws. */
+/**
+ * What every choice needs besides the video: one read each, at once (kept per isolate). Never throws.
+ * A list reads them here once and hands them to each video: until the first answer is kept, every video
+ * that asks for itself is another pair of R2 reads.
+ */
 export const readPlaybackInputs = (env: PlaybackEnv) => Promise.all([readMediaSettings(env), readHealth(env)]);
 
-type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
+export type PlaybackInputs = Awaited<ReturnType<typeof readPlaybackInputs>>;
 
 export async function choosePlayback(
 	env: PlaybackEnv,

@@ -17,7 +17,7 @@ import type { VideoType } from './playlists';
 import { videoViewer, visibleVideos } from './videoViewer';
 import { loadPlaylistVideos } from './playlistOrder';
 import { publicVideoFields } from './transformations';
-import { withPlayback } from './media/playback';
+import { readPlaybackInputs, withPlayback } from './media/playback';
 import type { ChannelNameFields } from './channelName';
 
 /** Lists up to this length are loaded whole and filtered for the viewer. */
@@ -160,12 +160,15 @@ export async function queueItems(
 		(x) => x.video as never,
 		videoViewer({ channels: env.channels }, userId),
 	)) as Array<{ entry: QueueEntry; position: number; video: VideoType }>;
-	const names = await channelNames([...new Set(visible.map((x) => x.video.channelId).filter(Boolean) as string[])]);
+	const [names, inputs] = await Promise.all([
+		channelNames([...new Set(visible.map((x) => x.video.channelId).filter(Boolean) as string[])]),
+		visible.length ? readPlaybackInputs(env as never) : undefined,
+	]);
 	return Promise.all(visible.map(async ({ entry, position, video }) => {
 		// The public fields hide a thumbnail that is not ready yet; the API picks the playback
 		// source (Bunny or R2) like every other read, so the queue's playUrl is that source's
 		const view = publicVideoFields(video) as VideoType & { titleLocalized?: Record<string, string>; thumbnailUrl?: string; duration?: number | null; playUrl?: string; uploadStatus?: string; delivery?: { source: string } };
-		const extra = (await withPlayback(env as never, video as never, view as never, 'queue')) as typeof view;
+		const extra = (await withPlayback(env as never, video as never, view as never, 'queue', inputs)) as typeof view;
 		return {
 			id: entry.id,
 			index: entry.index,
