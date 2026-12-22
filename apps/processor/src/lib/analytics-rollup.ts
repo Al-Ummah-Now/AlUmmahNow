@@ -96,6 +96,8 @@ export interface ViewEventPayload {
   originDevice?: unknown;
   originCountry?: unknown;
   originCampaign?: unknown;
+  /** Interface language of the app or site (en, ar) */
+  originLanguage?: unknown;
 }
 
 /** Pure: the rollup dimensions a tracked view carries (invalid values dropped). */
@@ -163,8 +165,8 @@ export function viewIncrements(payload: ViewEventPayload, messageTimestamp: numb
     out.push({ ...base, metric: 'traffic', dim: traffic.trafficSource ?? 'unknown', value: 1, maxDims: MAX_TRAFFIC_SOURCES });
     // Autoplayed views apart from views the viewer chose (both add up to `views`)
     out.push({ ...base, metric: 'playback', dim: payload.autoplay === true ? 'autoplay' : 'chosen', value: 1, maxDims: 2 });
-    // Where the viewer is: client surface, device class, country (top 50 + other), utm_source
-    out.push(...originIncrements(base, { surface: payload.originSurface, device: payload.originDevice, country: payload.originCountry, campaign: payload.originCampaign }));
+    // Where the viewer is: client surface, device class, country (top 50 + other), utm_source, interface language
+    out.push(...originIncrements(base, { surface: payload.originSurface, device: payload.originDevice, country: payload.originCountry, campaign: payload.originCampaign, language: payload.originLanguage }));
     if (traffic.referrerHost) {
       out.push({ ...base, metric: 'external_host', dim: traffic.referrerHost, value: 1, maxDims: MAX_EXTERNAL_HOSTS });
     }

@@ -27,6 +27,17 @@ export type ClientSurface = (typeof CLIENT_SURFACES)[number];
 export const DEVICE_CLASSES = ['phone', 'tablet', 'desktop', 'tv', 'unknown'] as const;
 export type DeviceClass = (typeof DEVICE_CLASSES)[number];
 
+/** The languages the apps and sites are shown in. */
+export const UI_LANGUAGES = ['en', 'ar'] as const;
+export type UiLanguage = (typeof UI_LANGUAGES)[number];
+
+/** The interface language of a locale ("ar", "ar-EG"), or undefined when it is not one of ours. */
+export function uiLanguageOf(locale: unknown): UiLanguage | undefined {
+  if (typeof locale !== 'string') return undefined;
+  const language = locale.slice(0, 35).toLowerCase().split(/[-_]/)[0];
+  return UI_LANGUAGES.find((known) => known === language);
+}
+
 /** The header native clients send (AlUmmahNowCore's HTTP client). */
 export const CLIENT_HEADER = 'X-AUN-Client';
 

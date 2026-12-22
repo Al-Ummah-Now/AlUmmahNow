@@ -49,6 +49,7 @@ const RANK_VIEWER = /^(u:[^\s]{1,128}|a:[0-9a-f]{16})$/;
 const SURFACE = /^[a-z_]{2,12}$/;
 const DEVICE = /^(phone|tablet|desktop|tv|unknown)$/;
 const COUNTRY = /^[A-Z]{2}$/;
+const LANGUAGE = /^(en|ar)$/;
 const CAMPAIGN = /^[a-z0-9._-]{1,40}$/;
 
 /**
@@ -104,12 +105,13 @@ function isoOf(value: unknown, fallback: string): string {
 }
 
 /** The request-origin fields the counters keep (same patterns as originIncrements). */
-function origin(fields: { surface?: unknown; device?: unknown; country?: unknown; campaign?: unknown }): Partial<LakeEvent> {
+function origin(fields: { surface?: unknown; device?: unknown; country?: unknown; campaign?: unknown; language?: unknown }): Partial<LakeEvent> {
 	return {
 		...(typeof fields.surface === 'string' && SURFACE.test(fields.surface) ? { surface: fields.surface } : {}),
 		...(typeof fields.device === 'string' && DEVICE.test(fields.device) ? { device: fields.device } : {}),
 		...(typeof fields.country === 'string' && COUNTRY.test(fields.country) ? { country: fields.country } : {}),
 		...(typeof fields.campaign === 'string' && CAMPAIGN.test(fields.campaign) && !campaignIsIp(fields.campaign) ? { campaign: fields.campaign } : {}),
+		...(typeof fields.language === 'string' && LANGUAGE.test(fields.language) ? { language: fields.language } : {}),
 	};
 }
 
@@ -154,7 +156,7 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 				...(playback.source ? { playback: playback.source } : {}),
 				...(playback.source === 'embed' ? { embed_origin: safeEmbedOrigin(playback.embedOrigin) } : {}),
 				autoplay: view.autoplay === true,
-				...origin({ surface: view.originSurface, device: view.originDevice, country: view.originCountry, campaign: view.originCampaign }),
+				...origin({ surface: view.originSurface, device: view.originDevice, country: view.originCountry, campaign: view.originCampaign, language: view.originLanguage }),
 				rank_ok: !!viewerKey,
 				...(viewerKey ? { viewer_key: viewerKey } : {}),
 			}];

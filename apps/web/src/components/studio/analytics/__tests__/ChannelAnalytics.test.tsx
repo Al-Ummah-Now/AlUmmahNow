@@ -69,6 +69,14 @@ describe('ChannelAnalytics', () => {
     expect(screen.getByText('a.org')).toBeInTheDocument();
   });
 
+  it('shows the interface language, and small groups under a readable Other', async () => {
+    channel.mockResolvedValue({ recentMetrics: [day(100)], traffic: { ...traffic, totalViews: 100, devices: { phone: 80, other: 20 }, languages: { ar: 70, en: 30 } } });
+    renderOverview();
+    expect(await screen.findByTestId('studio-origin-languages-ar')).toHaveTextContent('Arabic70 (70%)');
+    expect(screen.getByTestId('studio-origin-languages-en')).toHaveTextContent('English30 (30%)');
+    expect(screen.getByTestId('studio-origin-devices-other')).toHaveTextContent('Other20 (20%)');
+  });
+
   it('sorts Top content and links to the video', async () => {
     renderOverview();
     const rows = await screen.findAllByTestId('studio-top-row');

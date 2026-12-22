@@ -99,14 +99,18 @@ export interface TrafficData {
   totalViews: number;
   sources: Record<string, number>;
   externalHosts: Array<{ host: string; views: number }>;
-  /** Views per client surface, device class, country (top 50 + "other") and utm_source; older APIs omit them */
+  /**
+   * Views per client surface, device class, country (top 50 + "other"), interface language and
+   * utm_source; older APIs omit them. The API counts small audience groups under "other".
+   */
   surfaces?: Record<string, number>;
   devices?: Record<string, number>;
   countries?: Record<string, number>;
+  languages?: Record<string, number>;
   campaigns?: Record<string, number>;
 }
 
-/** The overflow bucket of a capped breakdown (processor OTHER_ORIGIN). */
+/** The shared row of a breakdown: its overflow (processor OTHER_DIM) and small groups (api-videos foldSmallGroups). */
 export const OTHER_ORIGIN = 'other';
 
 /**

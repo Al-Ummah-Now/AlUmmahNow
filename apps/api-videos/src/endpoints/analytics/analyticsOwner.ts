@@ -17,6 +17,7 @@ import {
   buildRetentionCurve,
   buildSummary,
   buildTraffic,
+  MIN_AUDIENCE_GROUP,
   engagementRate,
   loadOwnedChannels,
   loadOwnedVideos,
@@ -35,13 +36,16 @@ import { isInternalVideoKey } from '@al-ummah/shared-types';
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
 
+const SMALL_GROUPS = `Groups under ${MIN_AUDIENCE_GROUP} views in the range are counted together as other`;
+
 const TrafficSchema = z.object({
   totalViews: z.number(),
   sources: z.record(z.string(), z.number()),
   externalHosts: z.array(z.object({ host: z.string(), views: z.number() })),
-  surfaces: z.record(z.string(), z.number()).describe("Views per client surface (web, ios, android, embed, …)"),
-  devices: z.record(z.string(), z.number()).describe("Views per device class (phone, tablet, desktop, tv)"),
-  countries: z.record(z.string(), z.number()).describe("Views per country (ISO code; top 50 plus other)"),
+  surfaces: z.record(z.string(), z.number()).describe(`Views per client surface (web, ios, android, embed, …). ${SMALL_GROUPS}`),
+  devices: z.record(z.string(), z.number()).describe(`Views per device class (phone, tablet, desktop, tv). ${SMALL_GROUPS}`),
+  countries: z.record(z.string(), z.number()).describe(`Views per country (ISO code; top 50 plus other). ${SMALL_GROUPS}`),
+  languages: z.record(z.string(), z.number()).describe(`Views per interface language (en, ar). ${SMALL_GROUPS}`),
   campaigns: z.record(z.string(), z.number()).describe("Views per utm_source"),
 });
 

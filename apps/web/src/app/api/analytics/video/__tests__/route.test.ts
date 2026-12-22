@@ -1,4 +1,6 @@
 /**
+ * @jest-environment node
+ *
  * /api/analytics/video forwards one view per 'ready' event to the API and
  * passes the embed context through (docs/embeds/README.md §6).
  */
@@ -15,8 +17,8 @@ import { POST } from '../route';
 
 const fetchMock = jest.fn();
 
-function request(body: unknown): NextRequest {
-  return { json: async () => body } as unknown as NextRequest;
+function request(body: unknown, headers: Record<string, string> = {}): NextRequest {
+  return { json: async () => body, method: 'POST', url: 'https://alummahnow.net/api/analytics/video', headers: new Headers(headers) } as unknown as NextRequest;
 }
 
 beforeEach(() => {
@@ -39,6 +41,28 @@ describe('POST /api/analytics/video', () => {
       context: { source: 'watch', trafficSource: 'external', referrerHost: 'Example.org' },
     }));
     expect(forwarded()).toMatchObject({ trafficSource: 'external', referrerHost: 'example.org' });
+  });
+
+  const browser = {
+    'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+    'cf-ipcountry': 'EG',
+    referer: 'https://alummahnow.net/ar/video/v1?utm_source=Telegram',
+  };
+
+  it('forwards the interface language and coarse viewer facts of a consented view', async () => {
+    await POST(request({ events: [{ videoId: 'v1', eventType: 'ready' }], context: { source: 'watch', trafficSource: 'home', uiLanguage: 'ar' } }, browser));
+    const body = forwarded();
+    expect(body).toMatchObject({ uiLanguage: 'ar', viewer: { device: 'phone', country: 'EG', campaign: 'telegram' } });
+    expect(JSON.stringify(body)).not.toContain('iPhone');
+  });
+
+  it('forwards neither without consent, and drops a language the site does not have', async () => {
+    await POST(request({ events: [{ videoId: 'v1', eventType: 'ready' }], context: { source: 'watch', uiLanguage: 'ar' } }, browser));
+    expect(forwarded()).not.toHaveProperty('viewer');
+    expect(forwarded()).not.toHaveProperty('uiLanguage');
+    fetchMock.mockClear();
+    await POST(request({ events: [{ videoId: 'v1', eventType: 'ready' }], context: { source: 'watch', trafficSource: 'home', uiLanguage: 'fr' } }, browser));
+    expect(forwarded()).not.toHaveProperty('uiLanguage');
   });
 
   it('sends no source without consent context', async () => {

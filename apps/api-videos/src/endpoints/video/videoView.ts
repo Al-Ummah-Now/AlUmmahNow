@@ -1,6 +1,6 @@
 import { OpenAPIRoute } from "chanfana";
 import { Str } from "../../lib/chanfana-params";
-import { TRAFFIC_SOURCES, campaignOf, normalizeReferrerHost, originOf } from "@al-ummah/shared-types";
+import { CLIENT_HEADER, DEVICE_CLASSES, TRAFFIC_SOURCES, UI_LANGUAGES, campaignOf, uiLanguageOf, normalizeReferrerHost, originOf } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
@@ -37,6 +37,12 @@ export class VideoView extends OptionalAuthRoute {
 							autoplay: z.boolean().optional().describe("The player started this video on its own (an up-next or playlist advance), not the viewer: counted separately so creator analytics stay honest"),
 							referrerHost: z.string().max(253).optional().describe("External only: the host of the referring site"),
 							embedOrigin: z.string().max(300).optional().describe("Embed only: origin of the page that embeds the player (never a path)"),
+							uiLanguage: z.enum(UI_LANGUAGES).optional().describe("The language the app or site is shown in (default: X-App-Locale)"),
+							viewer: z.object({
+								device: z.enum(DEVICE_CLASSES).optional(),
+								country: z.string().regex(/^[A-Z]{2}$/).optional(),
+								campaign: z.string().max(40).optional(),
+							}).optional().describe("Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Ignored from native apps, which send X-AUN-Client"),
 							location: z.object({
 								country: z.string().optional(),
 								region: z.string().optional(),
@@ -175,6 +181,7 @@ export class VideoView extends OptionalAuthRoute {
 			}
 		}
 
+		const uiLanguage = viewData.uiLanguage ?? uiLanguageOf(c.req.header('X-App-Locale'));
 		const queue = new Queue(c.env.queue);
 		await queue.send(MessageType.VideoView, {
 			videoId: id,
@@ -201,6 +208,8 @@ export class VideoView extends OptionalAuthRoute {
 			location: viewData.location,
 			// Request origin (request-origin.ts): bounded dimensions only, no UA, IP or URL
 			...origin,
+			...forwardedOrigin(c.req.raw, viewData.viewer, viewData.source === "embed"),
+			...(uiLanguage ? { originLanguage: uiLanguage } : {}),
 			...(rankViewer ? { rankViewer } : {}),
 			timestamp: new Date().toISOString(),
 			sessionId: crypto.randomUUID(), // Generate unique session ID for this view
@@ -214,6 +223,26 @@ export class VideoView extends OptionalAuthRoute {
 			},
 		};
 	}
+}
+
+/**
+ * The origin of a view the website's server forwarded for a browser (web app/api/analytics/video):
+ * the forwarded facts replace those of the server's own request. Ranking keeps using the request.
+ */
+function forwardedOrigin(
+	request: Request,
+	viewer: { device?: string; country?: string; campaign?: string } | undefined,
+	embed: boolean,
+): { originSurface?: string; originDevice?: string; originCountry?: string; originCampaign?: string } {
+	if (!viewer || request.headers.get(CLIENT_HEADER)) return {};
+	const campaign = campaignOf(viewer.campaign);
+	return {
+		originSurface: embed ? "embed" : "web",
+		originDevice: viewer.device ?? "unknown",
+		// Set even when absent: the server's own country is not the viewer's
+		originCountry: viewer.country,
+		...(campaign ? { originCampaign: campaign } : {}),
+	};
 }
 
 /** The view's origin dimensions: surface, device, country, and the watch page's utm_source. */

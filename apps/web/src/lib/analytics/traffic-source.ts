@@ -4,7 +4,7 @@
  * memory. Nothing here is stored, and only analytics-consented batches carry it.
  */
 
-import { isTrafficSource, normalizeReferrerHost, type AnalyticsContext, type ViewTrafficSource } from '@al-ummah/shared-types';
+import { isTrafficSource, normalizeReferrerHost, uiLanguageOf, type AnalyticsContext, type ViewTrafficSource } from '@al-ummah/shared-types';
 
 export interface TrafficContext {
   trafficSource: ViewTrafficSource;
@@ -95,10 +95,12 @@ export function recordNavigation(pathname: string): void {
 /** The analytics context of a player: an embed keeps its own, the watch page resolves its source. */
 export function playerAnalyticsContext(embedContext: AnalyticsContext | undefined, videoId: string, autoplay = false): AnalyticsContext {
   const auto = autoplay ? { autoplay: true } : {};
-  if (embedContext) return { ...embedContext, trafficSource: 'embed', ...auto };
+  const uiLanguage = typeof document === 'undefined' ? undefined : uiLanguageOf(document.documentElement.lang);
+  const language = uiLanguage ? { uiLanguage } : {};
+  if (embedContext) return { ...embedContext, trafficSource: 'embed', ...language, ...auto };
   if (typeof window === 'undefined') return { source: 'watch', ...auto };
   const { hostname, host, pathname } = window.location;
-  return { source: 'watch', ...tracker.resolve(pathname, videoId, { referrer: document.referrer, hostname, host }), ...auto };
+  return { source: 'watch', ...tracker.resolve(pathname, videoId, { referrer: document.referrer, hostname, host }), ...language, ...auto };
 }
 
 /** Validates the source a batch claims before it is forwarded to the API. */

@@ -48,6 +48,8 @@ export interface LakeEvent {
 	device?: string;
 	country?: string;
 	campaign?: string;
+	/** Interface language of the app or site ('en' | 'ar') */
+	language?: string;
 	/** May count toward Popular/Trending (api-videos decided: never the owner, staff, test accounts, crawlers or autoplay) */
 	rank_ok?: boolean;
 	/** Daily keyed hash of the qualified viewer (only when rank_ok) */
@@ -65,7 +67,7 @@ export interface LakeEvent {
  */
 export const LAKE_EVENT_FIELDS: ReadonlySet<string> = new Set<keyof LakeEvent | 'video_id'>([
 	'v', 'event_id', 'type', 'day', 'ts', 'received_at', 'video_id', 'channel_id', 'watch_s', 'retention_buckets', 'traffic', 'referrer_host', 'playback',
-	'embed_origin', 'autoplay', 'surface', 'device', 'country', 'campaign', 'rank_ok', 'viewer_key', 'site', 'landing', 'source', 'link_type',
+	'embed_origin', 'autoplay', 'surface', 'device', 'country', 'campaign', 'language', 'rank_ok', 'viewer_key', 'site', 'landing', 'source', 'link_type',
 ]);
 
 /** The slice of the R2 binding the lake uses (ANALYTICS_LAKE, bucket al-ummah-now-analytics-lake[-env]). */

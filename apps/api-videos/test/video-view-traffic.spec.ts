@@ -8,11 +8,11 @@ function routes(r: any) {
 	r.post('/api/videos/:id/view', VideoView);
 }
 
-async function view(body: Record<string, unknown>) {
+async function view(body: Record<string, unknown>, headers: Record<string, string> = {}) {
 	const queue = new MemoryQueue();
 	const res = await buildApp(routes).request(
 		'/api/videos/v1/view',
-		{ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+		{ method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) },
 		{ videos: new MemoryBucket({ v1: videoFixture() }), queue },
 	);
 	return { res, payload: queue.messages[0]?.payload };
@@ -49,5 +49,34 @@ describe('POST /api/videos/:id/view traffic source', () => {
 		const { res, payload } = await view({ watchTime: 0 });
 		assert.equal(res.status, 200);
 		assert.equal(payload.trafficSource, 'unknown');
+	});
+});
+
+describe('POST /api/videos/:id/view interface language and forwarded origin', () => {
+	it('queues the interface language from the body, else from X-App-Locale', async () => {
+		assert.equal((await view({ uiLanguage: 'ar' }, { 'X-App-Locale': 'en' })).payload.originLanguage, 'ar');
+		assert.equal((await view({}, { 'X-App-Locale': 'ar-EG' })).payload.originLanguage, 'ar');
+	});
+
+	it('leaves the language out when it is unknown, and never reads the browser languages', async () => {
+		const { res, payload } = await view({}, { 'X-App-Locale': 'fr', 'Accept-Language': 'ar' });
+		assert.equal(res.status, 200);
+		assert.equal('originLanguage' in payload, false);
+	});
+
+	it('takes the viewer facts the website forwards for the browser it served', async () => {
+		const { payload } = await view({ viewer: { device: 'phone', country: 'EG', campaign: 'telegram' } });
+		assert.equal(payload.originSurface, 'web');
+		assert.equal(payload.originDevice, 'phone');
+		assert.equal(payload.originCountry, 'EG');
+		assert.equal(payload.originCampaign, 'telegram');
+		assert.equal((await view({ source: 'embed', viewer: { device: 'tv' } })).payload.originSurface, 'embed');
+	});
+
+	it('a native app speaks for itself', async () => {
+		const { payload } = await view({ viewer: { device: 'tv', country: 'EG' } }, { 'X-AUN-Client': 'aun-ios/1.4.0 (iOS 18.1)', 'cf-ipcountry': 'SA' });
+		assert.equal(payload.originSurface, 'ios');
+		assert.equal(payload.originDevice, 'phone');
+		assert.equal(payload.originCountry, 'SA');
 	});
 });

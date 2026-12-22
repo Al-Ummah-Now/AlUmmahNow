@@ -26,6 +26,16 @@ describe('request origin counters (surface, device, country top 50, utm_source)'
     );
   });
 
+  it('a view counts its interface language, en or ar only', () => {
+    const languages = (originLanguage: unknown) =>
+      viewIncrements({ videoId: 'v1', videoChannelId: 'c1', trackedView: true, originLanguage } as never, '2026-11-19T10:00:00Z')!
+        .filter((i) => i.metric === 'language')
+        .map((i) => `${i.entityType}:${i.dim}:${i.value}`);
+    expect(languages('ar')).toEqual(['video:ar:1', 'channel:ar:1']);
+    expect(languages('en')).toEqual(['video:en:1', 'channel:en:1']);
+    for (const bad of ['fr', 'ar-EG', '', 7, undefined]) expect(languages(bad)).toEqual([]);
+  });
+
   it('a visit counts its origin; a visit without one adds nothing new', () => {
     const withOrigin = visitIncrements([{ landing: 'watch', source: 'email', surface: 'web', device: 'desktop', country: 'GB', campaign: 'weekly' }], '2026-11-19T00:00:00Z');
     expect(withOrigin.map((i) => i.metric)).toEqual(['visits', 'landing', 'source', 'surface', 'device', 'country', 'campaign']);

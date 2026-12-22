@@ -80,8 +80,8 @@ function countryName(code: string, locale: string): string {
 }
 
 /**
- * Where viewers watch (request origin): app or site, device, country (top 10 + other) and campaign
- * links. Shown only once something was collected, each list only when it has rows.
+ * Where viewers watch (request origin): app or site, device, country (top 10 + other), interface
+ * language and campaign links. Shown only once something was collected, each list only when it has rows.
  */
 export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; locale: string }) {
   const { t } = useLanguage();
@@ -89,11 +89,12 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
   const number = numberFormat(locale);
   const percent = numberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const total = traffic.totalViews;
-  const named = (map: Record<string, string>, key: string) => map[key] ?? key;
+  const named = (map: Record<string, string>, key: string) => (key === OTHER_ORIGIN ? text.other : map[key] ?? key);
   const lists = [
     { id: 'surfaces', title: text.surfacesTitle, rows: originRows(traffic.surfaces, total), label: (k: string) => named(text.surfaces, k), ltr: false },
     { id: 'devices', title: text.devicesTitle, rows: originRows(traffic.devices, total), label: (k: string) => named(text.devices, k), ltr: false },
     { id: 'countries', title: text.countriesTitle, rows: originRows(traffic.countries, total, 10), label: (k: string) => (k === OTHER_ORIGIN ? text.otherCountries : countryName(k, locale)), ltr: false },
+    { id: 'languages', title: text.languagesTitle, rows: originRows(traffic.languages, total), label: (k: string) => named(text.languages, k), ltr: false },
     { id: 'campaigns', title: text.campaignsTitle, rows: originRows(traffic.campaigns, total), label: (k: string) => (k === OTHER_ORIGIN ? text.other : k), ltr: true },
   ].filter((l) => l.rows.length > 0);
   if (lists.length === 0) return null;

@@ -63,6 +63,8 @@ export interface DailyRollupEntry {
   surfaces?: Record<string, number>;
   devices?: Record<string, number>;
   countries?: Record<string, number>;
+  /** Views per interface language (en, ar) */
+  languages?: Record<string, number>;
   campaigns?: Record<string, number>;
 }
 
@@ -545,7 +547,7 @@ export async function loadRollups(
       const result = await db
         .prepare(
           `SELECT entity_id, day, metric, dim, value FROM analytics_daily
-           WHERE entity_type = ? AND entity_id IN (${ids.map(() => '?').join(', ')}) AND day >= ? AND day <= ? AND metric IN ('views', 'watch_time', 'traffic', 'external_host', 'surface', 'device', 'country', 'campaign')`
+           WHERE entity_type = ? AND entity_id IN (${ids.map(() => '?').join(', ')}) AND day >= ? AND day <= ? AND metric IN ('views', 'watch_time', 'traffic', 'external_host', 'surface', 'device', 'country', 'language', 'campaign')`
         )
         .bind(entityType, ...ids, fromDay, toDay)
         .all<CounterRow>();
@@ -562,6 +564,7 @@ export async function loadRollups(
         else if (row.metric === 'surface') (entry.surfaces ??= {})[dim] = (entry.surfaces[dim] ?? 0) + row.value;
         else if (row.metric === 'device') (entry.devices ??= {})[dim] = (entry.devices[dim] ?? 0) + row.value;
         else if (row.metric === 'country') (entry.countries ??= {})[dim] = (entry.countries[dim] ?? 0) + row.value;
+        else if (row.metric === 'language') (entry.languages ??= {})[dim] = (entry.languages[dim] ?? 0) + row.value;
         else if (row.metric === 'campaign') (entry.campaigns ??= {})[dim] = (entry.campaigns[dim] ?? 0) + row.value;
       }
     }
@@ -768,15 +771,47 @@ export function buildRetentionCurve(docs: RetentionDocument[], range: DateRange)
   };
 }
 
+/**
+ * Audience breakdowns (app or site, device, country, interface language) name a group only from this
+ * many views in the requested range, the same minimum as the retention curve; smaller groups are
+ * counted together as "other". Applied here, so every client and export gets the same rows.
+ */
+export const MIN_AUDIENCE_GROUP = 10;
+/** The row small groups share; the processor's overflow row has the same key (OTHER_DIM). */
+const OTHER_GROUP = 'other';
+
+/**
+ * Folds groups below MIN_AUDIENCE_GROUP into "other". When "other" is itself still below the
+ * minimum (one small group alone, or a few tiny ones), the smallest named group joins it, so the
+ * total minus the named rows never gives a small group's count. The sum of the rows is unchanged.
+ */
+export function foldSmallGroups(counts: Record<string, number>): Record<string, number> {
+  const groups = Object.entries(counts)
+    .filter(([key, views]) => key !== OTHER_GROUP && views > 0)
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+  let other = counts[OTHER_GROUP] ?? 0;
+  let folded = 0;
+  while (folded < groups.length && (groups[folded][1] < MIN_AUDIENCE_GROUP || (other > 0 && other < MIN_AUDIENCE_GROUP))) {
+    other += groups[folded][1];
+    folded++;
+  }
+  const named = Object.fromEntries(groups.slice(folded).reverse());
+  return other > 0 ? { ...named, [OTHER_GROUP]: other } : named;
+}
+
 export interface TrafficBreakdown {
   totalViews: number;
   /** Views per source. Views from before collection began count as unknown, so the rows add up. */
   sources: Record<string, number>;
   externalHosts: Array<{ host: string; views: number }>;
-  /** Views per client surface, device class, country (top 50 + other) and utm_source, since collection began */
+  /**
+   * Views per client surface, device class, country (top 50 + other), interface language and
+   * utm_source, since collection began. Small audience groups are in "other" (foldSmallGroups).
+   */
   surfaces: Record<string, number>;
   devices: Record<string, number>;
   countries: Record<string, number>;
+  languages: Record<string, number>;
   campaigns: Record<string, number>;
 }
 
@@ -787,6 +822,7 @@ export function buildTraffic(rollups: MonthlyRollup[], range: DateRange): Traffi
   const surfaces: Record<string, number> = {};
   const devices: Record<string, number> = {};
   const countries: Record<string, number> = {};
+  const languages: Record<string, number> = {};
   const campaigns: Record<string, number> = {};
   let totalViews = 0;
   for (const rollup of rollups) {
@@ -803,7 +839,7 @@ export function buildTraffic(rollups: MonthlyRollup[], range: DateRange): Traffi
       for (const [host, views] of Object.entries(entry.externalHosts || {})) {
         hosts[host] = (hosts[host] || 0) + views;
       }
-      for (const [key, into] of [['surfaces', surfaces], ['devices', devices], ['countries', countries], ['campaigns', campaigns]] as const) {
+      for (const [key, into] of [['surfaces', surfaces], ['devices', devices], ['countries', countries], ['languages', languages], ['campaigns', campaigns]] as const) {
         for (const [dim, views] of Object.entries(entry[key] || {})) into[dim] = (into[dim] || 0) + views;
       }
     }
@@ -812,7 +848,16 @@ export function buildTraffic(rollups: MonthlyRollup[], range: DateRange): Traffi
     .map(([host, views]) => ({ host, views }))
     .sort((a, b) => b.views - a.views || a.host.localeCompare(b.host))
     .slice(0, MAX_EXTERNAL_HOSTS_SHOWN);
-  return { totalViews, sources, externalHosts, surfaces, devices, countries, campaigns };
+  return {
+    totalViews,
+    sources,
+    externalHosts,
+    surfaces: foldSmallGroups(surfaces),
+    devices: foldSmallGroups(devices),
+    countries: foldSmallGroups(countries),
+    languages: foldSmallGroups(languages),
+    campaigns,
+  };
 }
 
 /**

@@ -1313,6 +1313,7 @@ export interface Operations {
 				surfaces: Record<string, number>;
 				devices: Record<string, number>;
 				countries: Record<string, number>;
+				languages: Record<string, number>;
 				campaigns: Record<string, number>;
 			};
 			totalsUpdatedAt: string | null;
@@ -1493,6 +1494,7 @@ export interface Operations {
 				surfaces: Record<string, number>;
 				devices: Record<string, number>;
 				countries: Record<string, number>;
+				languages: Record<string, number>;
 				campaigns: Record<string, number>;
 			};
 			totalsUpdatedAt: string | null;
@@ -11924,6 +11926,12 @@ export interface Operations {
 			autoplay?: boolean;
 			referrerHost?: string;
 			embedOrigin?: string;
+			uiLanguage?: "en" | "ar";
+			viewer?: {
+				device?: "phone" | "tablet" | "desktop" | "tv" | "unknown";
+				country?: string;
+				campaign?: string;
+			};
 			location?: {
 				country?: string;
 				region?: string;

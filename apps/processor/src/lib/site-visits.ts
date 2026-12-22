@@ -12,18 +12,19 @@ const MAX_SOURCE_DIMS = 60;
 const MAX_REFERRER_DIMS = 100;
 
 /** Bounds of the request-origin breakdowns (owner: countries are the top 50 + "other"; UTM source only). */
-export const ORIGIN_DIM_LIMITS = { surface: 16, device: 5, country: 50, campaign: 30 } as const;
+export const ORIGIN_DIM_LIMITS = { surface: 16, device: 5, country: 50, campaign: 30, language: 2 } as const;
 
-/** Surface, device, country and campaign counters of one view or visit (absent fields add nothing). */
+/** Surface, device, country, campaign and interface language counters of one view or visit (absent fields add nothing). */
 export function originIncrements(
 	base: Omit<CounterIncrement, 'metric' | 'dim' | 'value' | 'maxDims'>,
-	origin: { surface?: unknown; device?: unknown; country?: unknown; campaign?: unknown },
+	origin: { surface?: unknown; device?: unknown; country?: unknown; campaign?: unknown; language?: unknown },
 ): CounterIncrement[] {
 	const out: CounterIncrement[] = [];
 	if (typeof origin.surface === 'string' && /^[a-z_]{2,12}$/.test(origin.surface)) out.push({ ...base, metric: 'surface', dim: origin.surface, value: 1, maxDims: ORIGIN_DIM_LIMITS.surface });
 	if (typeof origin.device === 'string' && /^(phone|tablet|desktop|tv|unknown)$/.test(origin.device)) out.push({ ...base, metric: 'device', dim: origin.device, value: 1, maxDims: ORIGIN_DIM_LIMITS.device });
 	if (typeof origin.country === 'string' && /^[A-Z]{2}$/.test(origin.country)) out.push({ ...base, metric: 'country', dim: origin.country, value: 1, maxDims: ORIGIN_DIM_LIMITS.country });
 	if (typeof origin.campaign === 'string' && /^[a-z0-9._-]{1,40}$/.test(origin.campaign)) out.push({ ...base, metric: 'campaign', dim: origin.campaign, value: 1, maxDims: ORIGIN_DIM_LIMITS.campaign });
+	if (typeof origin.language === 'string' && /^(en|ar)$/.test(origin.language)) out.push({ ...base, metric: 'language', dim: origin.language, value: 1, maxDims: ORIGIN_DIM_LIMITS.language });
 	return out;
 }
 
