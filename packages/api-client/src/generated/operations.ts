@@ -4433,7 +4433,9 @@ export interface Operations {
 		path: {
 			id: string;
 		};
-		query: never;
+		query: {
+			protocol?: "https-hls";
+		};
 		headers: never;
 		body: never;
 		response: {

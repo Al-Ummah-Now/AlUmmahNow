@@ -37937,6 +37937,19 @@
             "description": "Live stream id",
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "https-hls"
+              ],
+              "description": "An app streaming from its own camera: ask for settings it can push to. Check `protocol` in the answer, it can still be rtmp"
+            },
+            "required": false,
+            "description": "An app streaming from its own camera: ask for settings it can push to. Check `protocol` in the answer, it can still be rtmp",
+            "name": "protocol",
+            "in": "query"
           }
         ],
         "responses": {

@@ -25,7 +25,7 @@ says why, in the web's words, and never mentions site budgets or caps.
 The self-hosted live edge takes HTTPS HLS push (`apps/api-videos/src/lib/live/edge.ts`), so an app needs no RTMP or SRT
 library and no new server. The app encodes with the device's hardware encoder and sends files with `PUT`:
 
-`{url}/{streamKey}/…` from `GET /api/live-streams/:id/ingest`, when its `protocol` is `https-hls`
+`{url}/{streamKey}/…` from `GET /api/live-streams/:id/ingest?protocol=https-hls`
 
 | File | When |
 |---|---|
@@ -50,10 +50,12 @@ library and no new server. The app encodes with the device's hardware encoder an
 | Windows | `MediaCapture` | Media Foundation H.264 and AAC, fragmented MP4 |
 | Linux | GStreamer (`pipewiresrc`, `v4l2src`) | the GStreamer encoders the editor uses, `cmafmux` |
 
-## Server work
+## Which server takes it
 
-Creating a stream takes an optional `source: "app"`, which routes it to the self-hosted edge: Bunny Live takes only RTMP. A
-stream an app starts on a session already given to Bunny moves to self-hosted while nothing has been received.
+Bunny Live takes only RTMP, so an app asks for its settings with `protocol=https-hls`. A stream given to Bunny moves to the
+self-hosted edge when nothing has been sent to it yet, also when it was made on the website. The app must check `protocol` in
+the answer: it is still `rtmp` when another encoder is already on air, or when the self-hosted edge takes no streams. The app
+then says it cannot go live from this device now, and OBS still can.
 
 ## Interruptions
 

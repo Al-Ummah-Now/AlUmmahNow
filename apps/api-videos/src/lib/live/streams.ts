@@ -78,8 +78,14 @@ export async function currentSession(env: StreamsEnv, stream: LiveStreamRecord, 
 	return attachSession(env, stream, now, opts.tier);
 }
 
-export async function streamIngest(env: StreamsEnv, stream: LiveStreamRecord, tier: SessionTier = {}) {
-	const { stream: s, session } = await currentSession(env, stream, { provision: stream.status !== 'ended' && stream.status !== 'cancelled', tier });
+/**
+ * The encoder settings. An app that streams from its own camera can only push HTTPS HLS, which the self-hosted
+ * edge takes: `httpsHls` moves a session nothing has been sent to there, as an admin's move does. The answer still
+ * says which protocol it is, since a stream already on air stays where it is and self-hosted may take no streams.
+ */
+export async function streamIngest(env: StreamsEnv, stream: LiveStreamRecord, tier: SessionTier = {}, opts: { httpsHls?: boolean } = {}) {
+	const wanted: LiveStreamRecord = opts.httpsHls ? { ...stream, providerMove: 'selfhosted' } : stream;
+	const { stream: s, session } = await currentSession(env, wanted, { provision: stream.status !== 'ended' && stream.status !== 'cancelled', tier });
 	if (!session) return { stream: s, session: null, ingest: null };
 	return { stream: s, session, ingest: await sessionIngest(env, session) };
 }

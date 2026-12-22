@@ -231,11 +231,14 @@ export class LiveStreamIngestGet extends AuthenticatedRoute {
 		tags: ['Live Streams'],
 		summary: 'Encoder settings (owner)',
 		description: '🔒 The ingest URL, stream key and a ready ffmpeg command for the stream\'s current session. Provisions a session when the stream has none.',
-		request: { params: Params },
+		request: {
+			params: Params,
+			query: z.object({ protocol: z.enum(['https-hls']).optional().describe('An app streaming from its own camera: ask for settings it can push to. Check `protocol` in the answer, it can still be rtmp') }),
+		},
 		responses: { '200': Ok(z.record(z.string(), z.any()), 'Ingest settings'), '402': Err('This month\'s live hours are used (live_hours_used)'), '403': Err('Not the owner, or live is not in the creator tier (live_not_in_tier)'), '404': Err('Not found'), '503': Err('No provider available') },
 	});
 	async handle(c: AppContext) {
-		const { params } = await this.getValidatedData<typeof this.schema>();
+		const { params, query } = await this.getValidatedData<typeof this.schema>();
 		const stream = await ownedStream(c, params.id, this.getUserId(c));
 		if (stream instanceof Response) return stream;
 		if (streamIsRemoved(stream)) return (await liveStreamIsFrozen(c.env, stream as Record<string, unknown>)) ? fail(c, 403, CHANNEL_SUSPENDED_CODE, channelSuspendedError(c.env)) : apiError(c, 403, 'live_stream_removed');
@@ -250,7 +253,7 @@ export class LiveStreamIngestGet extends AuthenticatedRoute {
 			tier = gate;
 		}
 		try {
-			const out = await streamIngest(env(c), stream, tier);
+			const out = await streamIngest(env(c), stream, tier, { httpsHls: query.protocol === 'https-hls' });
 			privateAnswer(c);
 			return { success: true, result: { ingest: out.ingest, state: await managerState(c, out.stream) } };
 		} catch (error) {
