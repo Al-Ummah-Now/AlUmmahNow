@@ -2,7 +2,8 @@
  * A real live stream, end to end (D3): a new creator creates a stream in Studio,
  * reads its encoder settings from the Go live page, presses Go live and pushes
  * real video with ffmpeg (a synthetic test pattern and tone). The stream must go
- * live in Studio, play on /live/{id} in a browser, end through Studio's in-app
+ * live in Studio, play on /live/{id} in a desktop browser and on a phone (Android Chrome's
+ * size and touch, Arabic), end through Studio's in-app
  * confirm, and leave a recording that the watch page offers and that holds the
  * streamed segments.
  *
@@ -15,7 +16,7 @@
  * ffmpeg on PATH (release-e2e.yml installs it).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { skipUntilStudioDeployed, studioOwner } from './studio';
 import { target } from './targets';
 import { apiFetch, expectHydrated, type WebUser } from './web-session';
@@ -153,6 +154,17 @@ test.describe('Release: a real live stream (ffmpeg → watch → end → recordi
     await expect(watch.getByTestId('live-watch-badge')).toBeVisible();
     await expect(watch.getByTestId('live-watch-title')).toHaveText(title);
     await expectPlaying(watch, 'live');
+
+    // The same stream on a phone: Android Chrome's size, touch and user agent, in Arabic
+    const phone = await page.context().browser()!.newContext({ ...devices['Pixel 7'] });
+    await phone.addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
+    const mobile = await phone.newPage();
+    await mobile.goto(`${target().web}/ar/live/${streamId}`);
+    await expect(mobile.getByTestId('live-watch')).toHaveAttribute('data-mode', 'live', { timeout: 30000 });
+    await expectPlaying(mobile, 'live on a phone');
+    const sideways = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(sideways, 'the live page scrolls sideways on a phone').toBeLessThanOrEqual(0);
+    await phone.close();
 
     // The recording is checked for ~10 s of video below: before ending, wait until the live playlist
     // has listed at least 6 of the 2 s segments. Ending as soon as the viewer played raced the
