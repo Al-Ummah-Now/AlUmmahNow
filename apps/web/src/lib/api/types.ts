@@ -39,15 +39,8 @@ export type {
   SearchSuggestion,
   RecommendationRequest,
   TrendingRequest,
-  // Analytics
-  VideoAnalyticsData,
-  ChannelAnalyticsData,
-  AnalyticsMetrics,
-  AnalyticsSummaryData,
-  AnalyticsQueryParams,
   TrendingContent,
 } from '@al-ummah/shared-types';
 
 // Type alias for backwards compatibility
 export type { PaginatedResponse as PaginationResponse } from '@al-ummah/shared-types';
-export type { AnalyticsSummaryData as AnalyticsSummary } from '@al-ummah/shared-types';

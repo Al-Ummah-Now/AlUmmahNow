@@ -68,11 +68,6 @@ describe('APIClient', () => {
     expect(client.playlists).toBeDefined();
   });
 
-  it('should provide analytics API accessor', () => {
-    const client = new APIClient();
-    expect(client.analytics).toBeDefined();
-  });
-
   it('should provide moderation API accessor', () => {
     const client = new APIClient();
     expect(client.moderation).toBeDefined();

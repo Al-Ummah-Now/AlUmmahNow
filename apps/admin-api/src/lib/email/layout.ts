@@ -83,9 +83,8 @@ export interface EmailThemeOverrides {
 }
 
 /**
- * The owner's logo as is (AlUmmahNowUI public/brand/alummah-now-logo.png), served
- * from www and shown at 64 px. A 128 px copy (alummah-now-logo-email.png) ships
- * with the next www release; switch to it then (it is ~25 KB instead of ~1 MB).
+ * The brand's email logo, shown at 64 px: for Al Ummah Now the owner's art as a 128 px copy
+ * (AlUmmahNowUI public/brand/alummah-now-logo-email.png, ~25 KB), served from www.
  */
 const logoUrl = (brand: Brand) => brand.logo.email;
 /** The brand's main site, or its videos site when it has no other. */
