@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { MessageType } from '@al-ummah/shared-types';
 import { RecordWatchHistory } from '../src/endpoints/watch-history/record';
 import { UpdateWatchProgress } from '../src/endpoints/watch-history/update-progress';
 import { ListWatchHistory } from '../src/endpoints/watch-history/list';
@@ -36,8 +37,8 @@ function env(videos: Record<string, unknown> = { v1: videoFixture({ title: 'Lect
 	};
 }
 
-describe('watch history events', () => {
-	it('record and progress store the entry and queue nothing', async () => {
+describe('watch history queue events', () => {
+	it('record and progress send WatchHistory messages in the processor envelope', async () => {
 		const e = env();
 		const app = buildApp(routes, { userId: 'me' });
 
@@ -46,8 +47,16 @@ describe('watch history events', () => {
 		const progress = await app.request('/api/watch-history/v1/progress', { method: 'POST', headers: json, body: JSON.stringify({ progress: 99, duration: 100 }) }, e);
 		assert.equal(progress.status, 200, await progress.clone().text());
 
-		assert.equal(e.watch_history.read('me:v1').completed, true, 'the entry itself is the record');
-		assert.deepEqual(e.queue.messages, [], 'the processor would only log it (#864)');
+		assert.equal(e.queue.messages.length, 2);
+		for (const message of e.queue.messages) {
+			assert.equal(message.type, MessageType.WatchHistory);
+			assert.equal(typeof message.id, 'string');
+			assert.equal(typeof message.timestamp, 'number');
+			assert.equal(message.payload.userId, 'me');
+			assert.equal(message.payload.videoId, 'v1');
+		}
+		assert.equal(e.queue.messages[0].payload.type, 'watch_started');
+		assert.equal(e.queue.messages[1].payload.type, 'watch_completed');
 	});
 
 	it('a zero duration does not store NaN percentages', async () => {

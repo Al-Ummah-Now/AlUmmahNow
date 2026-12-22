@@ -13,7 +13,7 @@
  * | Caption jobs + their work files                  | eraseCaptionJobs (here)                     |
  * | Channel sections and the channel's playlists     | dropVideoReferences (here)                  |
  * | Notifications, likes                             | purgeVideo (NOTIFICATIONS_DB)               |
- * | Search rows                                      | the bucket's delete (lib/search/sync.ts)    |
+ * | Search rows                                      | the VideoDelete message (search sync)       |
  * | Chapters                                         | inside the record                           |
  *
  * Another account's playlist or watch history may still list the id. Those lists hold only the

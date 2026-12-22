@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
-import { LOG_ONLY_MESSAGE_TYPES, MessageType } from '@al-ummah/shared-types';
 import { VideosList } from '../src/endpoints/video/videoList';
 import { VideoSearch } from '../src/endpoints/video/videoSearch';
 import { channelIdMiddleware } from '../src/middleware/auth';
@@ -152,7 +151,7 @@ describe('the general first page for signed-in viewers (#864)', () => {
 		assert.deepEqual((await get(env, 'viewer', URL)).ids, PUBLIC);
 		assert.equal(env.videos.reads.length, 0); // was 6, one per video
 		assert.equal(env.channels.reads.length, 0); // was 1
-		assert.equal(env.SEARCH_DB.queries, 1, 'whether they own or manage anything'); // was 3
+		assert.equal(env.SEARCH_DB.queries, 3, 'that the index is complete for both kinds, and whether they own or manage anything'); // was 3
 	});
 
 	it('an owner sees their private video, and it never reaches the page others get', async () => {
@@ -230,25 +229,5 @@ describe('the upload sweep reads only unfinished uploads (#864)', () => {
 		const stats = await sweepStaleUploads(env as never, { now: NOW });
 		assert.deepEqual(sent.map((m) => `${m.target}:${m.videoId}`).sort(), FOUND);
 		assert.equal(stats.recordsScanned, 201);
-	});
-});
-
-describe('messages the processor would only log are not queued (#864)', () => {
-	it('send, sendMessage and sendBatch', async () => {
-		const sent: number[] = [];
-		const queue = new Queue({
-			send: async (m: { type: number }) => void sent.push(m.type),
-			sendBatch: async (all: Array<{ body: string }>) => void sent.push(...all.map((m) => JSON.parse(m.body).type)),
-		} as never);
-		const message = (type: MessageType) => ({ id: 'm', type, payload: {}, timestamp: 1 });
-		for (const type of LOG_ONLY_MESSAGE_TYPES) {
-			await queue.send(type, {});
-			await queue.sendMessage(message(type));
-		}
-		await queue.sendBatch([message(MessageType.VideoLike)]);
-		assert.deepEqual(sent, []);
-		await queue.sendBatch([message(MessageType.VideoLike), message(MessageType.VideoView)]);
-		await queue.send(MessageType.ChannelUpdate, {});
-		assert.deepEqual(sent, [MessageType.VideoView, MessageType.ChannelUpdate]);
 	});
 });

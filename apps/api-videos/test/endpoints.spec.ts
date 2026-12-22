@@ -157,7 +157,7 @@ describe('comment like / unlike', () => {
 		assert.equal(unlike.status, 200);
 		const again = await app.request('/api/videos/v1/comments/c1/likes', { method: 'DELETE', headers: { channelId: 'my-ch' } }, e);
 		assert.equal(again.status, 200, 'removing a non-existent like must not crash');
-		assert.equal(e.queue.messages.length, 0, 'the processor would only log a reaction (#864)');
+		assert.equal(e.queue.messages.length, 2);
 	});
 
 	it('returns 404 for an unknown comment', async () => {

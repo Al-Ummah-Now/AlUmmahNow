@@ -134,7 +134,7 @@ describe('PATCH /api/videos/bulk', () => {
 		assert.deepEqual(body.summary, { total: 4, succeeded: 2, failed: 2 });
 		assert.equal(w.videos.read('a').category, 'fiqh');
 		assert.equal(w.videos.read('theirs').category, undefined);
-		assert.equal(w.queue.messages.length, 0, 'an edit queues nothing: the processor would only log it (#864)');
+		assert.equal(w.queue.messages.length, 2, 'one VideoEdit per changed video (indexes, caches)');
 
 		// A moderator holds no video.edit
 		const mod = (await (await patch(w, 'mod', { ids: ['a'], changes: { language: 'en' } })).json()) as any;
