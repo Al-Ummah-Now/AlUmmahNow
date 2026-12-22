@@ -83692,7 +83692,7 @@
                         "maxLength": 40
                       }
                     },
-                    "description": "Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Ignored from native apps, which send X-AUN-Client"
+                    "description": "Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Read only with the service key; ignored from anyone else and from native apps"
                   },
                   "location": {
                     "type": "object",

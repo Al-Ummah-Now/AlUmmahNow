@@ -8,12 +8,15 @@ function routes(r: any) {
 	r.post('/api/videos/:id/view', VideoView);
 }
 
+/** The website's server */
+const OURS = { 'X-API-Key': 'k-1' };
+
 async function view(body: Record<string, unknown>, headers: Record<string, string> = {}) {
 	const queue = new MemoryQueue();
 	const res = await buildApp(routes).request(
 		'/api/videos/v1/view',
 		{ method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) },
-		{ videos: new MemoryBucket({ v1: videoFixture() }), queue },
+		{ videos: new MemoryBucket({ v1: videoFixture() }), queue, INTERNAL_API_KEY: { get: async () => 'k-1' } },
 	);
 	return { res, payload: queue.messages[0]?.payload };
 }
@@ -65,16 +68,26 @@ describe('POST /api/videos/:id/view interface language and forwarded origin', ()
 	});
 
 	it('takes the viewer facts the website forwards for the browser it served', async () => {
-		const { payload } = await view({ viewer: { device: 'phone', country: 'EG', campaign: 'telegram' } });
+		const { payload } = await view({ viewer: { device: 'phone', country: 'EG', campaign: 'telegram' } }, OURS);
 		assert.equal(payload.originSurface, 'web');
 		assert.equal(payload.originDevice, 'phone');
 		assert.equal(payload.originCountry, 'EG');
 		assert.equal(payload.originCampaign, 'telegram');
-		assert.equal((await view({ source: 'embed', viewer: { device: 'tv' } })).payload.originSurface, 'embed');
+		assert.equal((await view({ source: 'embed', viewer: { device: 'tv' } }, OURS)).payload.originSurface, 'embed');
+	});
+
+	it('believes nobody else about the viewer', async () => {
+		for (const headers of [{}, { 'X-API-Key': 'wrong' }]) {
+			const { res, payload } = await view({ viewer: { device: 'tv', country: 'EG', campaign: 'x' } }, { ...headers, 'cf-ipcountry': 'SA' });
+			assert.equal(res.status, 200);
+			assert.equal(payload.originCountry, 'SA');
+			assert.notEqual(payload.originDevice, 'tv');
+			assert.equal('originCampaign' in payload, false);
+		}
 	});
 
 	it('a native app speaks for itself', async () => {
-		const { payload } = await view({ viewer: { device: 'tv', country: 'EG' } }, { 'X-AUN-Client': 'aun-ios/1.4.0 (iOS 18.1)', 'cf-ipcountry': 'SA' });
+		const { payload } = await view({ viewer: { device: 'tv', country: 'EG' } }, { ...OURS, 'X-AUN-Client': 'aun-ios/1.4.0 (iOS 18.1)', 'cf-ipcountry': 'SA' });
 		assert.equal(payload.originSurface, 'ios');
 		assert.equal(payload.originDevice, 'phone');
 		assert.equal(payload.originCountry, 'SA');

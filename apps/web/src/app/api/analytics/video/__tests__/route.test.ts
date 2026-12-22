@@ -11,6 +11,7 @@ jest.mock('next/server', () => ({
     json: (body: unknown, init?: { status?: number }) => ({ body, status: init?.status ?? 200 }),
   },
 }));
+jest.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: async () => ({ env: { INTERNAL_API_KEY: { get: async () => 'k-1' } } }) }));
 jest.mock('@/lib/logger-client', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
 import { POST } from '../route';
@@ -54,6 +55,15 @@ describe('POST /api/analytics/video', () => {
     const body = forwarded();
     expect(body).toMatchObject({ uiLanguage: 'ar', viewer: { device: 'phone', country: 'EG', campaign: 'telegram' } });
     expect(JSON.stringify(body)).not.toContain('iPhone');
+  });
+
+  it('shows the API the service key only with viewer facts', async () => {
+    const keyOf = () => (fetchMock.mock.calls[0][1] as { headers: Record<string, string> }).headers['X-API-Key'];
+    await POST(request({ events: [{ videoId: 'v1', eventType: 'ready' }], context: { source: 'watch', trafficSource: 'home' } }, browser));
+    expect(keyOf()).toBe('k-1');
+    fetchMock.mockClear();
+    await POST(request({ events: [{ videoId: 'v1', eventType: 'ready' }], context: { source: 'watch' } }, browser));
+    expect(keyOf()).toBeUndefined();
   });
 
   it('forwards neither without consent, and drops a language the site does not have', async () => {

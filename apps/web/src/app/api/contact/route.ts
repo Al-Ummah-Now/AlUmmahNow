@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { internalApiKey } from '@/lib/internal-api-key';
 import * as v from 'valibot';
 import { SessionManager } from '@/lib/auth/session-manager';
 import { logger } from '@/lib/logger';
@@ -14,18 +14,6 @@ import { jsonObjectSchema, sanitizeHeaderValue } from '@/lib/security/safe-input
 export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 32 * 1024;
-
-async function internalApiKey(): Promise<string> {
-  try {
-    const { env } = await getCloudflareContext({ async: true });
-    const binding = (env as unknown as { INTERNAL_API_KEY?: string | { get(): Promise<string> } }).INTERNAL_API_KEY;
-    if (typeof binding === 'string' && binding) return binding;
-    if (binding && typeof binding !== 'string') return (await binding.get()) || '';
-  } catch {
-    // Not running on Workers (next dev): fall through to process.env
-  }
-  return process.env.INTERNAL_API_KEY || '';
-}
 
 export async function POST(req: NextRequest) {
   // Only this site's own pages may post here

@@ -14,6 +14,7 @@ import * as v from 'valibot';
 import { watchTimeReports, type WatchTimeEvent } from '@/lib/video/watch-time';
 import { retentionReports, type RetentionEvent } from '@/lib/video/retention';
 import { viewContextFromBatch } from '@/lib/embed/view-context';
+import { internalApiKey } from '@/lib/internal-api-key';
 import { trafficFromBatch } from '@/lib/analytics/traffic-source';
 import { visitOrigin } from '@/lib/analytics/site-visit';
 import { uiLanguageOf } from '@al-ummah/shared-types';
@@ -75,12 +76,15 @@ export async function POST(request: NextRequest) {
         }
 
         try {
+          // The API believes these facts about the viewer only from this server
+          const key = 'viewer' in audience ? await internalApiKey() : '';
           const viewEndpoint = `${apiUrl}/api/videos/${encodeURIComponent(videoId)}/view`;
 
           const response = await fetch(viewEndpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              ...(key ? { 'X-API-Key': key } : {}),
             },
             body: JSON.stringify({
               watchTime: 0, // Initial view, no watch time yet
