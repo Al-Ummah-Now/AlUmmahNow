@@ -6,6 +6,8 @@ import {
   MOBILE_APP_ROLES,
   PLAY_INTEGRITY_KEY_PROBLEM_PATH,
   mobileAppsSaveSchema,
+  CI_ANDROID_CERT_PROBLEM,
+  type MobileAppsEnvironment,
   appleAppSiteAssociation,
   assetLinks,
   publicAttestationConfig,
@@ -102,8 +104,8 @@ function toSettings(d: Draft): MobileAppsSettings {
  * Field path ("apple.teamId", "android.apps.0.sha256Fingerprints.1") → the first problem on it.
  * `playIntegrityKey`: Play Integrity has a key it can use (admin-api checks it again on save).
  */
-function problemsOf(settings: MobileAppsSettings, playIntegrityKey: boolean): Map<string, string> {
-  const parsed = mobileAppsSaveSchema({ playIntegrityKey }).safeParse(settings);
+function problemsOf(settings: MobileAppsSettings, playIntegrityKey: boolean, environment: MobileAppsEnvironment): Map<string, string> {
+  const parsed = mobileAppsSaveSchema({ playIntegrityKey, environment }).safeParse(settings);
   const out = new Map<string, string>();
   if (parsed.success) return out;
   for (const issue of parsed.error.issues) {
@@ -179,7 +181,7 @@ export function MobileAppsForm({
   const settings = useMemo(() => toSettings(draft), [draft]);
   // Unknown key state (it could not be read): admin-api decides on save
   const keyUsable = state.playIntegrityKey ? state.playIntegrityKey.source !== null : true;
-  const problems = useMemo(() => problemsOf(settings, keyUsable), [settings, keyUsable]);
+  const problems = useMemo(() => problemsOf(settings, keyUsable, state.environment), [settings, keyUsable, state.environment]);
   const aasa = useMemo(() => (problems.size ? null : appleAppSiteAssociation(settings)), [settings, problems]);
   const links = useMemo(() => (problems.size ? null : assetLinks(settings)), [settings, problems]);
   const shortAasa = useMemo(() => (problems.size ? null : shortLinksAppleAppSiteAssociation(settings)), [settings, problems]);
@@ -528,7 +530,7 @@ export function MobileAppsForm({
                       onChange={(e) => set({ android: draft.android.map((a, j) => (j === i ? { ...a, fingerprints: e.target.value } : a)) })}
                       data-testid={`mobile-apps-fingerprints-${i}`}
                     />
-                    {androidProblem(i) && <span className={errorText}>{t('mobileApps.packageInvalid')}</span>}
+                    {androidProblem(i) && <span className={errorText}>{t(androidProblem(i) === CI_ANDROID_CERT_PROBLEM ? 'mobileApps.ciFingerprint' : 'mobileApps.packageInvalid')}</span>}
                   </li>
                 ))}
               </ul>

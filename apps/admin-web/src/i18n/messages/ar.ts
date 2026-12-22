@@ -7903,6 +7903,7 @@ const ar: Messages = {
     androidTitle: 'أندرويد',
     packageLabel: 'الحزمة {n}',
     packageInvalid: 'تحقّق من اسم الحزمة والبصمات: كل بصمة SHA-256 من {#64} رقمًا ستة عشريًا.',
+    ciFingerprint: 'إحدى هذه البصمات لمفتاح توقيع النسخ التجريبية. لا يقبل الموقع الفعلي إلا مفاتيح التطبيق المنشور: احذفها لتتمكن من الحفظ.',
     fingerprints: 'بصمات SHA-256 لشهادات التوقيع، بصمة في كل سطر',
     fingerprintsHint: 'من Play Console‏ ← التطبيق‏ ← Test and release‏ ← App integrity‏ ← App signing: بصمة SHA-256 لشهادة مفتاح توقيع التطبيق ولشهادة مفتاح الرفع، واحدة في كل سطر. الحزمة التي بلا بصمة لا تُذكر في assetlinks.json.',
     addPackage: 'إضافة حزمة',

@@ -1114,6 +1114,8 @@ export async function clearSocialCredentials(network: 'x' | 'telegram'): Promise
 
 export interface MobileAppsView {
   settings: import('@al-ummah/shared-types').MobileAppsSettings;
+  /** The environment these settings are for; production refuses the CI signing key's fingerprint */
+  environment: import('@al-ummah/shared-types').MobileAppsEnvironment;
   isDefault: boolean;
   updatedBy: string | null;
   updatedAt: string | null;

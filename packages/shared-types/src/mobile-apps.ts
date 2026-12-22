@@ -112,13 +112,26 @@ export interface MobileAppsSaveContext {
    * play-integrity-key.ts) or a PLAY_INTEGRITY_SERVICE_ACCOUNT worker secret on the videos API.
    */
   playIntegrityKey: boolean;
+  /** Where the document is saved. Production refuses the CI signing key's fingerprint. */
+  environment: MobileAppsEnvironment;
 }
+
+/**
+ * The certificate that signs CI builds of the Android apps. The key is not a release key, so on production its
+ * fingerprint would let a test build open the site's links and pass as the published app. QA and stage list it on purpose.
+ */
+export const CI_ANDROID_CERT_SHA256 =
+  '5A:1B:3D:2B:57:6E:9A:2D:F0:BF:1B:E3:F1:8C:40:20:13:F9:5C:09:EA:EE:7C:F7:31:10:C4:2F:B5:69:DD:C0';
+
+/** The message of a refused CI fingerprint: the page swaps it for its own words in the reader's language. */
+export const CI_ANDROID_CERT_PROBLEM = 'This is the CI signing key, which production does not accept';
 
 /** The problem path a missing Play Integrity key is reported on (the page shows it under the key card). */
 export const PLAY_INTEGRITY_KEY_PROBLEM_PATH = 'android.playIntegrity.key';
 
 /**
- * The rules for a save: the document's own, and Play Integrity may be on only with its key. Stored
+ * The rules for a save: the document's own, Play Integrity may be on only with its key, and production
+ * lists no CI signing certificate. Stored
  * values are read with MobileAppsSettingsSchema alone, so removing a key never makes a saved
  * document unreadable.
  */
@@ -127,6 +140,13 @@ export function mobileAppsSaveSchema(context: MobileAppsSaveContext) {
     if (s.android.playIntegrity.enabled && !context.playIntegrityKey) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: PLAY_INTEGRITY_KEY_PROBLEM_PATH.split('.'), message: 'Play Integrity needs the Google service account key' });
     }
+    if (context.environment !== 'production') return;
+    s.android.apps.forEach((app, i) =>
+      app.sha256Fingerprints.forEach((fingerprint, j) => {
+        if (normaliseSha256Fingerprint(fingerprint) !== CI_ANDROID_CERT_SHA256) return;
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['android', 'apps', i, 'sha256Fingerprints', j], message: CI_ANDROID_CERT_PROBLEM });
+      }),
+    );
   });
 }
 
