@@ -118,6 +118,22 @@ describe('who may fetch a session', () => {
 		assert.equal(await t.status('/hls/99999999-2222-4333-8444-555555555555/vod.m3u8'), 404, 'a session nobody made');
 	});
 
+	it('a playlist is never kept for longer than a second, cached copies included', async () => {
+		const t = await setup();
+		// What the zone's browser cache time does to a copy read back from the edge cache
+		const match = (globalThis as any).caches.default.match;
+		(globalThis as any).caches.default.match = async (req: Request) => {
+			const hit = await match(req);
+			hit?.headers.set('cache-control', 'public, max-age=14400');
+			return hit;
+		};
+		for (const [file, kept] of [['720/index.m3u8', 'public, max-age=1'], ['master.m3u8', 'public, max-age=1'], ['720/seg_1.m4s', 'public, max-age=31536000, immutable']]) {
+			assert.equal((await t.get(`/hls/${A}/${file}`)).cache, kept, `${file}, first`);
+			await t.settle();
+			assert.equal((await t.get(`/hls/${A}/${file}`)).cache, kept, `${file}, from the edge cache`);
+		}
+	});
+
 	for (const [name, over] of [
 		['hidden by a moderator', { isHidden: true }],
 		['held by a suspension', { isHidden: true, suspensionHolds: ['channel:ch1'] }],

@@ -27,6 +27,9 @@ const SESSION_TTL_MS = 5_000;
 const FLUSH_MS = 30_000;
 const MAX_SEGMENT = 25 * 1024 * 1024;
 const MAX_PLAYLIST = 256 * 1024;
+
+/** How long a browser or the edge may keep a stream's file: a playlist changes every few seconds, a segment never. */
+const cacheControlFor = (file: string) => (file.endsWith('.m3u8') ? 'public, max-age=1' : 'public, max-age=31536000, immutable');
 const RENDITION = /^[a-z0-9_]{1,16}$/;
 const SEGMENT = /^seg_\d{1,20}\.(m4s|ts|mp4)$/;
 const INIT = /^init(_\d{1,3})?\.mp4$/;
@@ -167,7 +170,7 @@ async function ingest(request: Request, env: LiveEnv, ctx: ExecutionContext, par
 	await env.LIVE_MEDIA!.put(`live/${sessionId}/${path}`, body, {
 		httpMetadata: {
 			contentType: isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp4',
-			cacheControl: isPlaylist ? 'public, max-age=1' : 'public, max-age=31536000, immutable',
+			cacheControl: cacheControlFor(path),
 		},
 	});
 	count(sessionId, { r2_writes: 1 });
@@ -309,7 +312,8 @@ async function deliver(request: Request, env: LiveEnv, ctx: ExecutionContext, pa
 	ctx.waitUntil(flushEdgeCounters(env.SEARCH_DB!).catch(() => undefined));
 	const out = new Response(request.method === 'HEAD' ? null : response.body, response);
 	out.headers.set('x-live-cache', hit ? 'HIT' : 'MISS');
-	// Not for everyone: no browser or proxy keeps it
-	if (state.access !== 'public') out.headers.set('cache-control', 'private, no-store');
+	// Set on every answer: the zone's browser cache time replaces the header of a cached copy (hours, which froze live
+	// playlists in viewers' browsers). Not for everyone: no browser or proxy keeps it.
+	out.headers.set('cache-control', state.access === 'public' ? cacheControlFor(file) : 'private, no-store');
 	return out;
 }
