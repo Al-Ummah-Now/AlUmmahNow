@@ -4,6 +4,7 @@
  * Invariants (unit tested):
  *  - AI never deletes. The strongest outcome is `hide`, which is reversible.
  *  - `hide` only for AI_HIDEABLE_CATEGORIES (spam, charity_scam); charity_scam also needs a low-trust author.
+ *  - spam hides only with enough to judge (a link, or SPAM_HIDE_MIN_WORDS words); shorter text is flagged.
  *  - shadow mode records `would_*` and takes no action.
  *  - where automatic hide is not available (a surface a reviewer cannot hide and restore: posts, post
  *    comments, video titles), an enforced hide becomes `flag` (human review).
@@ -35,6 +36,8 @@ const ESCALATE = new Set(['S4', 'violent_extremism']);
 export interface DecisionContext {
   /** The author is low trust (./trust.ts); charity_scam hides only then. */
   lowTrust: boolean;
+  /** Too little text to hide as spam (./text.ts isThinText); spam is then flagged for a person. */
+  thinText?: boolean | undefined;
   /** The subject can be hidden and restored (shared-types AI_AUTO_HIDE_SURFACES). */
   autoHideAvailable: boolean;
 }
@@ -75,6 +78,10 @@ export function decide(
     if (action === 'hide' && category === 'charity_scam' && !ctx.lowTrust) {
       action = 'flag';
       note = 'charity_scam hides only for low-trust authors';
+    }
+    if (action === 'hide' && category === 'spam' && ctx.thinText) {
+      action = 'flag';
+      note = 'too short to hide as spam without a link; sent to human review';
     }
     if (action === 'hide' && policy.mode === 'enforce' && !ctx.autoHideAvailable) {
       action = 'flag';

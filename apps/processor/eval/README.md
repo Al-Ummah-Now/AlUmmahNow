@@ -4,7 +4,9 @@
 English. `label` is `safe`, a platform category (`spam`, `charity_scam`, …) or a Llama Guard code
 (`S1`, `S11`, …). `kind: hard_negative` marks religious content that naive filters flag (Qur'an verses
 about battle, fiqh of purity, history, du'a, nasheed lyrics). **No real users' content.** Grow it from
-reviewer labels in the admin queue (labels and synthetic rewrites only).
+reviewer labels in the admin queue (labels and synthetic rewrites only). A reported false positive also
+carries `verdict` (the scores the models really gave; the mock replays them) and `expect` (the decision
+that must follow).
 
 - CI: `src/__tests__/moderation-golden.test.ts` runs every item through the pipeline with a **mocked**
   Workers AI and checks parsing and decisions.

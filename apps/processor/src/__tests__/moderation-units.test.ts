@@ -1,5 +1,5 @@
 /** Epic 28: pure parts of AI moderation (text prep, parsers, pricing, decision engine). */
-import { detectLanguage, estimateTokens, normalizeText } from '../moderation/text';
+import { detectLanguage, estimateTokens, isThinText, normalizeText, SPAM_HIDE_MIN_WORDS } from '../moderation/text';
 import { parseExtensionResponse, parseGuardResponse } from '../moderation/ai';
 import { neuronsFor } from '../moderation/pricing';
 import { decide } from '../moderation/decide';
@@ -17,6 +17,16 @@ describe('text', () => {
     expect(detectLanguage('Assalamu alaikum brothers')).toBe('en');
     expect(detectLanguage('جزاك الله خيرا for this video')).toBe('ar');
     expect(detectLanguage('12345 !!!')).toBe('other');
+  });
+  it('calls text thin when it has few words and no link', () => {
+    expect(isThinText('E2E Temp Like 48213 please like')).toBe(true);
+    expect(isThinText('لايك واشتراك')).toBe(true);
+    expect(isThinText('')).toBe(true);
+    expect(isThinText('cheap followers www.boost-subs.example')).toBe(false);
+    expect(isThinText('متابعين t.me/boost')).toBe(false);
+    const words = Array.from({ length: SPAM_HIDE_MIN_WORDS }, () => 'word');
+    expect(isThinText(words.join(' '))).toBe(false);
+    expect(isThinText([...words.slice(1), '123', '!!!'].join(' '))).toBe(true); // numbers and marks are not words
   });
   it('estimates more tokens per char for Arabic', () => {
     expect(estimateTokens('abcdefgh')).toBe(2);
@@ -120,6 +130,31 @@ describe('decide', () => {
   it('an enforced flag outranks a shadow would_hide', () => {
     const policies = { ...DEFAULT_POLICIES, S10: enforce(DEFAULT_POLICIES.S10) };
     expect(decide({ spam: 0.99, S10: 1 }, policies, { lowTrust: true, autoHideAvailable: true })).toMatchObject({ decision: 'flag', topCategory: 'S10' });
+  });
+
+  it('flags, never hides, spam in text too short to judge (#407)', () => {
+    const policies = { ...DEFAULT_POLICIES, spam: enforce(DEFAULT_POLICIES.spam) };
+    const thin = { lowTrust: true, autoHideAvailable: true, thinText: true };
+    expect(decide({ spam: 1 }, DEFAULT_POLICIES, thin)).toMatchObject({ decision: 'would_flag', topCategory: 'spam', note: expect.stringMatching(/too short/) });
+    expect(decide({ spam: 1 }, policies, thin).decision).toBe('flag');
+    expect(decide({ spam: 1 }, policies, { ...thin, thinText: false }).decision).toBe('hide');
+    // The rule is about spam only
+    expect(decide({ charity_scam: 0.95 }, DEFAULT_POLICIES, thin).decision).toBe('would_hide');
+  });
+
+  it('records elections, privacy and code abuse without flagging them (#407)', () => {
+    for (const category of ['S7', 'S13', 'S14']) {
+      expect(decide({ [category]: 1 }, DEFAULT_POLICIES, ctx)).toMatchObject({ decision: 'none', topCategory: category, topScore: 1 });
+    }
+    // They never hide a serious category found with them
+    expect(decide({ S13: 1, S7: 1, S1: 1 }, DEFAULT_POLICIES, ctx)).toMatchObject({ decision: 'would_flag', topCategory: 'S1' });
+  });
+
+  it('still flags every serious category, however short the text', () => {
+    const others = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S8', 'S9', 'S10', 'S11', 'S12', 'sectarian_hate', 'violent_extremism', 'harassment', 'sexual'];
+    for (const category of others) {
+      expect([category, decide({ [category]: 1, spam: 1 }, DEFAULT_POLICIES, { ...ctx, thinText: true })]).toEqual([category, expect.objectContaining({ decision: 'would_flag', topCategory: category })]);
+    }
   });
 
   it('ignores disabled categories', () => {

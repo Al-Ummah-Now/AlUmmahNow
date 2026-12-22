@@ -20,7 +20,7 @@ import { decide } from './decide';
 import { holdLevel, holdLiveChatMessage, type LiveChatHoldEnv } from './live-chat';
 import { MODELS } from './pricing';
 import { writeSignal } from './store';
-import { arabicLetterCount, detectLanguage, latinLetterCount, normalizeText } from './text';
+import { arabicLetterCount, detectLanguage, isThinText, latinLetterCount, normalizeText } from './text';
 import { estimateScanNeurons, reserveBudget, settleBudget } from './budget';
 import { queueAutoHide, type AutoHideEnv } from './auto-hide';
 import { authorIsLowTrust, type TrustEnv } from './trust';
@@ -147,7 +147,9 @@ export async function handleModerationScan(
     ? await authorIsLowTrust(env, payload, now, (error) => logger.warn('[Moderation] Author trust unreadable, treated as not low trust', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) }))
     : false;
   const autoHideAvailable = (AI_AUTO_HIDE_SURFACES as readonly string[]).includes(payload.surface) && !!payload.parentId;
-  const result = decide(scores, config.policies, { lowTrust, autoHideAvailable });
+  // The last part of a long text can be a few words; the text itself is not short
+  const thinText = (payload.parts ?? 1) <= 1 && isThinText(text);
+  const result = decide(scores, config.policies, { lowTrust, autoHideAvailable, thinText });
   // An enforced hide takes the message off screen for everyone; no creator-configured hold on top of it
   const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(scores, config.policies) : null;
   // Keep an audit signal for strict hold candidates even below the policy's flag threshold.

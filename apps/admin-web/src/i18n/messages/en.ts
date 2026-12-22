@@ -1212,7 +1212,7 @@ const en = {
     save: 'Save settings',
     lastChanged: 'Last changed {date}',
     enforceWarning: 'Enforce only after the evaluation targets are met in both languages (precision ≥ {#0.90}, recall ≥ {#0.80}).',
-    autoHideExplain: 'Only spam and charity scams can be hidden automatically. Other categories always go to a person for review.',
+    autoHideExplain: 'Only spam and charity scams can be hidden automatically. Other categories are never hidden: they go to a person for review, or are only recorded when their action is None.',
     autoHideDetail: 'A hidden item stays stored and is listed under Signals with Restore. A charity scam is hidden only when its author is not a member of the channel and is new (under {#7} days) or has no approved comments yet; otherwise it is flagged.',
     groupSafety: 'Safety (S1–S14)',
     groupSafetyHint: 'General safety categories from the Llama Guard model. Flag or none.',
