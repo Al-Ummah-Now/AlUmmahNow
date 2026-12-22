@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { LiveStreamDelete } from '../src/endpoints/live/liveSession';
 import { LiveThumbnailClear, LiveThumbnailUpload } from '../src/endpoints/live/liveThumbnail';
 import { cancelPremiere, createPremiere, onHeldVideoRemoved, swapPremiere } from '../src/lib/live/premieres';
-import { dropCopiesOfVideo, removeStreamThumbnails } from '../src/lib/live/thumbnail';
+import { copyVideoThumbnail, dropCopiesOfVideo, removeStreamThumbnails } from '../src/lib/live/thumbnail';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
@@ -103,6 +103,18 @@ describe('a premiere shows its video’s thumbnail', () => {
 		const t = await setup();
 		await t.env.videos.put(V1, JSON.stringify({ ...(await t.read(V1)), thumbnailUrl: 'https://internal.example.org/x.jpg' }));
 		assert.equal((await t.premiere()).thumbnailUrl, undefined);
+	});
+
+	it('never another video’s file, private or public', async () => {
+		const t = await setup();
+		t.env.MEDIA.store.set(`pub/thumbs/${V2}/a.png`, png(1280, 720, 5));
+		t.env.MEDIA.store.set(`pub/thumbs/${V1}/a.png`, png(1280, 720, 6));
+		const copyOf = async (path: string) => {
+			const copy = await copyVideoThumbnail(t.env, 's1', { id: V1, thumbnailUrl: `https://${HOST}/${path}` });
+			return copy.thumbnailUrl ? t.shown(copy)![63] : undefined;
+		};
+		for (const path of [`priv/-/${V2}/r1/thumb.jpg`, `pub/thumbs/${V2}/a.png`, `priv/-/${V1}/../${V2}/r1/thumb.jpg`]) assert.equal(await copyOf(path), undefined, path);
+		assert.equal(await copyOf(`pub/thumbs/${V1}/a.png`), 6);
 	});
 
 	it('of the new video after a swap, and the old copy goes', async () => {
