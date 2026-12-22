@@ -35,10 +35,14 @@ function parseJson<T>(value: string | undefined): T | undefined {
 }
 
 /** Clamp a stored policy to what the engine allows (hide only for spam/scam). */
+/** Someone who set a category to enforce without naming an action chose it when every category flagged. */
+const storedActionDefault = (policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy) =>
+  policy.mode === 'enforce' && base.action === 'none' ? 'flag' : base.action;
+
 export function sanitizePolicy(category: string, policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy): ModerationCategoryPolicy {
   const threshold = typeof policy.threshold === 'number' && policy.threshold >= 0 && policy.threshold <= 1 ? policy.threshold : base.threshold;
   const mode = policy.mode === 'enforce' || policy.mode === 'shadow' ? policy.mode : base.mode;
-  let action = policy.action === 'none' || policy.action === 'flag' || policy.action === 'hide' ? policy.action : base.action;
+  let action = policy.action === 'none' || policy.action === 'flag' || policy.action === 'hide' ? policy.action : storedActionDefault(policy, base);
   if (action === 'hide' && !AI_HIDEABLE_CATEGORIES.includes(category as ModerationCategory)) action = 'flag';
   if (category === 'religious_authenticity' && action !== 'none') action = 'flag';
   const enabled = typeof policy.enabled === 'boolean' ? policy.enabled : base.enabled;
