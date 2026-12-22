@@ -40,7 +40,7 @@ const element = (locale: 'en' | 'ar', extra: object = {}) => {
   return React.createElement(I18nProvider as unknown as React.FC<Record<string, unknown>>, { locale, theme: 'dark' }, workspace);
 };
 const page = (locale: 'en' | 'ar', extra?: object) => renderToStaticMarkup(element(locale, extra));
-const plain = (html: string) => html.replace(/<[^>]+>/g, '');
+const plain = (html: string) => html.split(/<[^>]*>/).join('');
 const button = (html: string, id: string) => new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? null;
 
 describe('the review page', () => {
