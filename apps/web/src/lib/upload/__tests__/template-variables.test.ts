@@ -45,20 +45,20 @@ describe('values in the language of the field', () => {
   afterEach(() => jest.useRealTimers());
 
   it.each([
-    [1, 'Muharram', 'محرم'],
-    [2, 'Safar', 'صفر'],
-    [3, 'Rabi al-Awwal', 'ربيع الأول'],
-    [4, 'Rabi al-Thani', 'ربيع الثاني'],
-    [5, 'Jumada al-Awwal', 'جمادى الأولى'],
-    [6, 'Jumada al-Thani', 'جمادى الثانية'],
-    [7, 'Rajab', 'رجب'],
-    [8, 'Shaban', 'شعبان'],
-    [9, 'Ramadan', 'رمضان'],
-    [10, 'Shawwal', 'شوال'],
-    [11, 'Dhul-Qadah', 'ذو القعدة'],
-    [12, 'Dhul-Hijjah', 'ذو الحجة'],
-  ])('month %i is "%s" in English and «%s» in Arabic', (month, english, arabic) => {
-    jest.setSystemTime(new Date(2026, month - 1, 1, 12));
+    ['2026-06-16', 'Muharram', 'محرم'],
+    ['2026-07-15', 'Safar', 'صفر'],
+    ['2026-08-15', 'Rabi al-Awwal', 'ربيع الأول'],
+    ['2026-09-15', 'Rabi al-Thani', 'ربيع الثاني'],
+    ['2026-10-15', 'Jumada al-Awwal', 'جمادى الأولى'],
+    ['2026-11-15', 'Jumada al-Thani', 'جمادى الثانية'],
+    ['2026-01-15', 'Rajab', 'رجب'],
+    ['2026-02-15', 'Shaban', 'شعبان'],
+    ['2026-03-01', 'Ramadan', 'رمضان'],
+    ['2026-04-15', 'Shawwal', 'شوال'],
+    ['2026-05-15', 'Dhul-Qadah', 'ذو القعدة'],
+    ['2026-06-15', 'Dhul-Hijjah', 'ذو الحجة'],
+  ])('%s is in "%s" in English and «%s» in Arabic', (day, english, arabic) => {
+    jest.setSystemTime(new Date(`${day}T12:00:00`));
     const out = fillAll('{{hijri_month}}/{{islamic_month}}');
     expect(out.titleLocalized).toEqual({ en: `${english}/${english} (en)`, ar: `${arabic}/${arabic}` });
     expect(out.descriptionLocalized).toEqual(out.titleLocalized);
@@ -83,18 +83,64 @@ describe('values in the language of the field', () => {
     jest.setSystemTime(new Date(2026, 10, 10, 12));
     const text = '{{weekday}} {{hijri_month}}';
     const plain = processTemplateVariables(template(text, text), {});
-    expect([plain.title, plain.description]).toEqual(['Tuesday Dhul-Qadah', 'Tuesday Dhul-Qadah']);
+    expect([plain.title, plain.description]).toEqual(['Tuesday Jumada al-Awwal', 'Tuesday Jumada al-Awwal']);
 
     // TemplateEditorModal stores an Arabic-only title in `title` too
     const arabicOnly = { en: '', ar: text };
     const arabic = processTemplateVariables(template(text, text, { titleLocalized: arabicOnly, descriptionLocalized: arabicOnly }), {});
-    expect([arabic.title, arabic.description]).toEqual(['الثلاثاء ذو القعدة', 'الثلاثاء ذو القعدة']);
+    expect([arabic.title, arabic.description]).toEqual(['الثلاثاء جمادى الأولى', 'الثلاثاء جمادى الأولى']);
   });
 
   it("uses the channel's name in each language, else its default name", () => {
     const names = { channelName: 'Noor', channelNameLocalized: { en: 'Noor Channel', ar: 'قناة النور' } };
     expect(fillAll('{{channel_name}}', names).titleLocalized).toEqual({ en: 'Noor Channel (en)', ar: 'قناة النور' });
     expect(fillAll('{{channel_name}}', { channelName: 'Noor' }).titleLocalized).toEqual({ en: 'Noor (en)', ar: 'Noor' });
+  });
+});
+
+// The same table as Studio for desktop (UploadParityTests.cs): change both together.
+describe('Hijri variables', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    // The turn of a year
+    ['2025-06-25', '29/12/1446', 'Dhul-Hijjah', 'ذو الحجة'],
+    ['2025-06-26', '1/1/1447', 'Muharram', 'محرم'],
+    // Ramadan starts and ends, in months that are not the ninth
+    ['2026-02-17', '29/8/1447', 'Shaban', 'شعبان'],
+    ['2026-02-18', '1/9/1447', 'Ramadan', 'رمضان'],
+    ['2026-03-01', '12/9/1447', 'Ramadan', 'رمضان'],
+    ['2026-03-19', '30/9/1447', 'Ramadan', 'رمضان'],
+    ['2026-03-20', '1/10/1447', 'Shawwal', 'شوال'],
+    // The turn of a year after a month of 29 days, and after one of 30
+    ['2026-06-15', '29/12/1447', 'Dhul-Hijjah', 'ذو الحجة'],
+    ['2026-06-16', '1/1/1448', 'Muharram', 'محرم'],
+    ['2027-06-05', '30/12/1448', 'Dhul-Hijjah', 'ذو الحجة'],
+    ['2027-06-06', '1/1/1449', 'Muharram', 'محرم'],
+    ['2028-02-29', '4/10/1449', 'Shawwal', 'شوال'],
+    // From 2029 a browser's own calendar can be a day away from the website's and the desktop's
+    ['2030-05-03', '1/1/1452', 'Muharram', 'محرم'],
+    // The last day of the published table
+    ['2077-11-16', '30/12/1500', 'Dhul-Hijjah', 'ذو الحجة'],
+  ])('%s is %s, "%s" / «%s», all day long', (day, date, english, arabic) => {
+    const text = '{{hijri_date}} {{hijri_year}} {{hijri_month}} {{islamic_month}}';
+    const year = date.split('/')[2];
+    for (const time of ['00:00:00', '12:00:00', '23:59:59']) {
+      jest.setSystemTime(new Date(`${day}T${time}`));
+      const out = fillAll(text);
+      expect(out.titleLocalized).toEqual({
+        en: `${date} ${year} ${english} ${english} (en)`,
+        ar: `${date} ${year} ${arabic} ${arabic}`,
+      });
+      // The Gregorian variables are of the same day
+      expect(fillAll('{{year}}-{{month}}-{{day}}').title).toBe(day);
+    }
+  });
+
+  it('are left out on a day the calendar does not cover, never guessed', () => {
+    jest.setSystemTime(new Date(2077, 10, 17, 12));
+    expect(fillAll('Talk {{hijri_date}} {{hijri_year}} {{hijri_month}} {{islamic_month}} {{year}}').title).toBe('Talk 2077');
   });
 });
 
