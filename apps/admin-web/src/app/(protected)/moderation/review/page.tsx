@@ -13,6 +13,7 @@ import { formatMoney } from '@al-ummah/shared-types';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CellTime, CellValue } from '@/components/list/Cell';
+import { stackTable } from '@/components/stack-table';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
@@ -89,24 +90,24 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
         {items.length === 0 ? (
           <p className="p-6 text-fg-muted" data-testid="review-empty">{t('review.empty')}</p>
         ) : (
-          <table className="w-full text-sm" data-testid="review-table">
-            <thead>
-              <tr className="border-b border-border">
-                <th className={thClass}>{t('review.columns.video')}</th>
-                <th className={thClass}>{t('review.columns.why')}</th>
-                <th className={thClass}>{t('review.columns.status')}</th>
-                <th className={thClass}>{t('review.columns.since')}</th>
+          <table {...stackTable.table} className={`${stackTable.className} w-full text-sm`} data-testid="review-table">
+            <thead {...stackTable.rowgroup}>
+              <tr {...stackTable.row} className="border-b border-border">
+                <th {...stackTable.columnheader} scope="col" className={thClass}>{t('review.columns.video')}</th>
+                <th {...stackTable.columnheader} scope="col" className={thClass}>{t('review.columns.why')}</th>
+                <th {...stackTable.columnheader} scope="col" className={thClass}>{t('review.columns.status')}</th>
+                <th {...stackTable.columnheader} scope="col" className={thClass}>{t('review.columns.since')}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody {...stackTable.rowgroup}>
               {items.map((row) => {
                 const title = reviewName(row, 'title', locale);
                 const channel = reviewName(row, 'channel_name', locale);
                 const held = heldByAnother(row, locale);
                 return (
-                <tr key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
-                  <td className="px-4 py-3">
-                    <div className="flex max-w-64 flex-col items-start gap-0.5 sm:max-w-md xl:max-w-2xl">
+                <tr {...stackTable.row} key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
+                  <td role="cell" className="px-4 py-3">
+                    <div className="flex flex-col items-start gap-0.5 md:max-w-md xl:max-w-2xl">
                       <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" />
                       {channel && channel !== title && <CellValue value={channel} className="text-xs text-fg-muted" testId="review-row-channel" />}
                       {held && <p className="text-xs text-fg-muted" data-testid="review-row-held"><ReviewHolder t={t} name={held.name} until={held.until} /></p>}
@@ -118,9 +119,9 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-fg"><CellValue value={row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')} /></td>
-                  <td className="px-4 py-3 text-fg"><CellValue value={translateDynamic(t, 'review.status', row.status)} /></td>
-                  <td className="px-4 py-3 text-fg-muted whitespace-nowrap"><CellTime value={row.decided_at ?? row.sla_due_at ?? row.created_at} /></td>
+                  <td {...stackTable.cell(t('review.columns.why'))} className="px-4 py-3 text-fg"><CellValue value={row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')} /></td>
+                  <td {...stackTable.cell(t('review.columns.status'))} className="px-4 py-3 text-fg"><CellValue value={translateDynamic(t, 'review.status', row.status)} /></td>
+                  <td {...stackTable.cell(t('review.columns.since'))} className="px-4 py-3 text-fg-muted whitespace-nowrap"><CellTime value={row.decided_at ?? row.sla_due_at ?? row.created_at} /></td>
                 </tr>
                 );
               })}
