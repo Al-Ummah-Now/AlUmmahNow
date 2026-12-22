@@ -91,10 +91,14 @@ describe('SocialBlogImports', () => {
     await waitFor(() => expect(socialClient.updateRssSource).toHaveBeenCalledWith('ch1', 'isrc_1', { importMode: 'full_post' }));
     expect(onSources).toHaveBeenCalledWith([updated]);
 
+    // The buttons are off until the action before has finished
+    await waitFor(() => expect(screen.getByTestId('social-blog-sync-isrc_1')).toBeEnabled());
     fireEvent.click(screen.getByTestId('social-blog-sync-isrc_1'));
     await waitFor(() => expect(socialClient.syncRssSource).toHaveBeenCalledWith('ch1', 'isrc_1'));
     expect(await screen.findByText(STUDIO_EN.social.blogImports.syncQueued)).toBeInTheDocument();
 
+    // The buttons are off until the action before has finished
+    await waitFor(() => expect(screen.getByTestId('social-blog-remove-isrc_1')).toBeEnabled());
     fireEvent.click(screen.getByTestId('social-blog-remove-isrc_1'));
     await waitFor(() => expect(socialClient.deleteRssSource).toHaveBeenCalledWith('ch1', 'isrc_1'));
     expect(onSources).toHaveBeenCalledWith([]);
