@@ -19,13 +19,16 @@ import { processTemplateVariables, type VariableContext, type ProcessedMetadata 
 
 interface TemplateSelectorProps {
   onTemplateApply: (metadata: ProcessedMetadata) => void;
+  /** The channel's default name, and its names per language */
   channelName?: string;
+  channelNameLocalized?: Record<string, string>;
   uploaderName?: string;
 }
 
 export function TemplateSelector({
   onTemplateApply,
   channelName,
+  channelNameLocalized,
   uploaderName,
 }: TemplateSelectorProps) {
   const { t, isRTL } = useLanguage();
@@ -69,13 +72,14 @@ export function TemplateSelector({
     // Process template with default context
     const context: VariableContext = {
       channelName,
+      channelNameLocalized,
       uploaderName,
       uploadDate: formatDate('en-US', new Date(), {}),
     };
 
     const metadata = processTemplateVariables(template, context);
     onTemplateApply(metadata);
-  }, [requiresUserInput, channelName, uploaderName, onTemplateApply]);
+  }, [requiresUserInput, channelName, channelNameLocalized, uploaderName, onTemplateApply]);
 
   // Load templates once per mount; the default template is applied only then,
   // never again on re-render (that would overwrite the user's edits).
@@ -150,6 +154,7 @@ export function TemplateSelector({
 
     const context: VariableContext = {
       channelName,
+      channelNameLocalized,
       uploaderName,
       uploadDate: formatDate('en-US', new Date(), {}),
       ...variableContext,

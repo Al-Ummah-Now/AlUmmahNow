@@ -1,7 +1,7 @@
 'use client';
 
 import { CaptionTitleSuggestion } from '@/components/videoEdit/CaptionTitleSuggestion';
-import { fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
+import { channelNameFields, fillTemplate, formatNumber, isolateText, UPLOAD_BATCH_FILES_CEILING as MAX_BATCH_FILES_CEILING } from '@al-ummah/shared-types';
 import { HelpLink } from '@/components/help/HelpLink';
 import { logger } from '@/lib/logger-client';
 import React, { useState, useCallback, useRef, useMemo, useEffect } from "react";
@@ -135,7 +135,7 @@ const UploadPage: React.FC = () => {
   );
   const uploadChannel = uploadChannels.find((c) => c.id === uploadChannelId) ?? null;
   const uploadDestination = useMemo(
-    () => (uploadChannel ? { id: uploadChannel.id, name: channelDisplayName(uploadChannel, lang), ...(uploadChannel.avatarUrl ? { avatarUrl: uploadChannel.avatarUrl } : {}) } : null),
+    () => (uploadChannel ? { id: uploadChannel.id, name: channelDisplayName(uploadChannel, lang), names: channelNameFields(uploadChannel), ...(uploadChannel.avatarUrl ? { avatarUrl: uploadChannel.avatarUrl } : {}) } : null),
     [uploadChannel, lang],
   );
   useEffect(() => {
