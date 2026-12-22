@@ -100,9 +100,9 @@ export const SubscriptionManagement: React.FC = () => {
     setMore(list.length === channels.length ? 'end' : 'idle');
   };
 
-  const handleUnsubscribe = async (channel: SubscribedChannel) => {
+  const handleUnsubscribe = async (channel: SubscribedChannel, name: string) => {
     const confirmed = await confirm({
-      title: t.confirmDialog.unsubscribeTitle,
+      title: fillTemplate(lang, t.confirmDialog.unsubscribeTitle, { name }),
       description: t.confirmDialog.unsubscribeBody,
       confirmLabel: t.confirmDialog.unsubscribe,
       testId: 'unsubscribe-dialog',
