@@ -1,6 +1,6 @@
 import { OpenAPIRoute } from "chanfana";
 import { Str } from "../../lib/chanfana-params";
-import { CLIENT_HEADER, DEVICE_CLASSES, TRAFFIC_SOURCES, UI_LANGUAGES, campaignOf, uiLanguageOf, normalizeReferrerHost, originOf } from "@al-ummah/shared-types";
+import { constantTimeEqual, CLIENT_HEADER, DEVICE_CLASSES, TRAFFIC_SOURCES, UI_LANGUAGES, campaignOf, uiLanguageOf, normalizeReferrerHost, originOf } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { z } from "zod";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
@@ -42,7 +42,7 @@ export class VideoView extends OptionalAuthRoute {
 								device: z.enum(DEVICE_CLASSES).optional(),
 								country: z.string().regex(/^[A-Z]{2}$/).optional(),
 								campaign: z.string().max(40).optional(),
-							}).optional().describe("Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Ignored from native apps, which send X-AUN-Client"),
+							}).optional().describe("Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Read only with the service key; ignored from anyone else and from native apps"),
 							location: z.object({
 								country: z.string().optional(),
 								region: z.string().optional(),
@@ -208,7 +208,7 @@ export class VideoView extends OptionalAuthRoute {
 			location: viewData.location,
 			// Request origin (request-origin.ts): bounded dimensions only, no UA, IP or URL
 			...origin,
-			...forwardedOrigin(c.req.raw, viewData.viewer, viewData.source === "embed"),
+			...(viewData.viewer && (await fromOurWebsite(c)) ? forwardedOrigin(c.req.raw, viewData.viewer, viewData.source === "embed") : {}),
 			...(uiLanguage ? { originLanguage: uiLanguage } : {}),
 			...(rankViewer ? { rankViewer } : {}),
 			timestamp: new Date().toISOString(),
@@ -225,16 +225,22 @@ export class VideoView extends OptionalAuthRoute {
 	}
 }
 
+/** The caller is the website's server: it shows the service-to-service key, as for /internal/*. */
+async function fromOurWebsite(c: AppContext): Promise<boolean> {
+	const binding = (c.env as unknown as { INTERNAL_API_KEY?: string | { get(): Promise<string> } }).INTERNAL_API_KEY;
+	return constantTimeEqual(c.req.header("X-API-Key"), typeof binding === "string" ? binding : await binding?.get());
+}
+
 /**
  * The origin of a view the website's server forwarded for a browser (web app/api/analytics/video):
  * the forwarded facts replace those of the server's own request. Ranking keeps using the request.
  */
 function forwardedOrigin(
 	request: Request,
-	viewer: { device?: string; country?: string; campaign?: string } | undefined,
+	viewer: { device?: string; country?: string; campaign?: string },
 	embed: boolean,
 ): { originSurface?: string; originDevice?: string; originCountry?: string; originCampaign?: string } {
-	if (!viewer || request.headers.get(CLIENT_HEADER)) return {};
+	if (request.headers.get(CLIENT_HEADER)) return {};
 	const campaign = campaignOf(viewer.campaign);
 	return {
 		originSurface: embed ? "embed" : "web",
