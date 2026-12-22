@@ -70,7 +70,7 @@ describe('notifySubscribersOfPost', () => {
 describe('CommunityPostCreated end to end', () => {
   function setup() {
     const db = createSqliteD1();
-    const insert = db.raw.prepare('INSERT INTO channel_subscribers VALUES (?, ?, ?, 0, 0)');
+    const insert = db.raw.prepare('INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES (?, ?, ?, 0, 0)');
     insert.run('ch', 'all-bell', 'all');
     insert.run('ch', 'highlights-bell', 'highlights');
     insert.run('ch', 'muted', 'none');

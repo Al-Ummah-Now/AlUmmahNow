@@ -18,7 +18,7 @@ const pause = () => new Promise<void>((r) => setTimeout(r, Math.floor(Math.rando
 
 function setup(subscribers: number) {
   const db = createSqliteD1();
-  const insert = db.raw.prepare('INSERT INTO channel_subscribers VALUES (?, ?, ?, 0, 0)');
+  const insert = db.raw.prepare('INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES (?, ?, ?, 0, 0)');
   for (let i = 0; i < subscribers; i++) insert.run('big', `u${String(i).padStart(6, '0')}`, i % 10 === 0 ? 'highlights' : 'all');
   insert.run('big', 'owner', 'all');
 

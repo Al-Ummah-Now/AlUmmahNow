@@ -6,6 +6,7 @@ import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { buildSubscriptionFeed } from "../../lib/subscriptions";
 import { subscribedChannelIds } from "../../lib/subscription-store";
+import { feedVisitedAt } from "../../lib/subscription-activity";
 import { transformVideoToView } from "../../lib/transformations";
 import { subscriptionFeedIds } from "../../lib/feedIndex";
 import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
@@ -40,6 +41,7 @@ export class SubscriptionFeed extends AuthenticatedRoute {
 							data: z.array(z.any()),
 							cursor: z.string().nullable(),
 							total: z.number(),
+							lastVisitAt: z.string().nullable().optional().describe("When the member last opened the feed (first page only; null: never). Newer videos are new to them"),
 						}),
 					},
 				},
@@ -67,9 +69,13 @@ export class SubscriptionFeed extends AuthenticatedRoute {
 		}
 
 		// D1 subscriptions plus legacy entries of channels not imported yet (AV-4/AV-6)
-		const subscribedTo = await subscribedChannelIds(c.env.NOTIFICATIONS_DB, userId, profile.subscribedTo);
+		const [subscribedTo, visitedAt] = await Promise.all([
+			subscribedChannelIds(c.env.NOTIFICATIONS_DB, userId, profile.subscribedTo),
+			cursor ? undefined : feedVisitedAt(c.env.NOTIFICATIONS_DB, userId),
+		]);
+		const visit = visitedAt === undefined ? {} : { lastVisitAt: visitedAt === null ? null : new Date(visitedAt).toISOString() };
 		if (subscribedTo.length === 0) {
-			return { success: true, data: [], cursor: null, total: 0 };
+			return { success: true, data: [], cursor: null, total: 0, ...visit };
 		}
 
 		const videoRepo = new R2Repository<VideoType>(c.env.videos);
@@ -123,6 +129,7 @@ export class SubscriptionFeed extends AuthenticatedRoute {
 			data: videos,
 			cursor: feed.nextCursor,
 			total: feed.total,
+			...visit,
 		};
 	}
 }

@@ -446,6 +446,7 @@ export async function eraseUserNotifications(db: D1Database, userId: string): Pr
       )
       .bind(userId),
     db.prepare('DELETE FROM channel_subscriptions WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM subscription_feed_visits WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM liked_videos WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM saved_posts WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM push_devices WHERE user_id = ?').bind(userId),

@@ -289,6 +289,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/release/studio-video-editor.spec.ts': { placement: 'local', reason: 'editor 404 for foreign video' },
   'apps/web/e2e/release/studio-videos.spec.ts': { placement: 'local', reason: 'Studio Videos statuses, filters, phone layout' },
   'apps/web/e2e/release/subscribe-no-channel.spec.ts': { placement: 'local', reason: 'a viewer without a channel subscribes on the watch and channel pages (en/ar), sees it in Subscriptions, unsubscribes; own creator/video/viewer' },
+  'apps/web/e2e/release/subscriptions-new.spec.ts': { placement: 'local', reason: 'a subscribed channel publishes: marked new in the menu and on My Subscriptions, in the feed, cleared by visiting the channel (en/ar); own creator/video/viewer' },
   'apps/web/e2e/release/tab-style.spec.ts': { placement: 'local', reason: 'tab CSS on channel/search pages' },
   'apps/web/e2e/release/transcript-search.spec.ts': { placement: 'local', reason: 'transcript search: published captions indexed by the processor queue, search API and page list where a public video says it (never a private one) and open it at ?t=; own creator, videos and tracks' },
   'apps/web/e2e/release/theatre.player.spec.ts': { placement: 'local', reason: 'theatre layout on landscape video' },

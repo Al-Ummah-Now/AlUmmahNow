@@ -149,7 +149,7 @@ describe('notifications inbox retention', () => {
   });
 
   it('a real fan-out page reaching an inbox over the cap is still one set-based insert; the trim then caps it', async () => {
-    const sub = db.raw.prepare("INSERT INTO channel_subscribers VALUES ('big', ?, 'all', 0, 0)");
+    const sub = db.raw.prepare("INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES ('big', ?, 'all', 0, 0)");
     for (let i = 0; i < FANOUT_PAGE + 50; i++) sub.run(`s${String(i).padStart(5, '0')}`);
     add('s00000', 1, true, NOTIFICATION_READ_CAP + 40); // an inbox already over the read cap
     const inserts: string[] = [];

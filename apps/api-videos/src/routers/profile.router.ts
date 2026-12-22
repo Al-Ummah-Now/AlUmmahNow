@@ -17,6 +17,7 @@ import handleAvatarUpdate from '../endpoints/profile/profileAvatarUpdate';
 import handleCoverUpdate from '../endpoints/profile/profileCoverUpdate';
 import { SubscriptionsList } from '../endpoints/channel/SubscriptionsList';
 import { SubscriptionFeed } from '../endpoints/channel/SubscriptionFeed';
+import { SubscriptionMenu, SubscriptionVisit } from '../endpoints/channel/SubscriptionMenu';
 import { PublicProfileSettingsUpdate, UserHandleAvailability } from '../endpoints/profile/publicProfile';
 
 const app = new Hono();
@@ -75,6 +76,8 @@ profileRouter.get('/profile/handle-availability', UserHandleAvailability);
 
 profileRouter.get('/profile/subscriptions', SubscriptionsList);
 profileRouter.get('/profile/subscriptions/feed', SubscriptionFeed);
+profileRouter.get('/profile/subscriptions/menu', SubscriptionMenu);
+profileRouter.post('/profile/subscriptions/visits', SubscriptionVisit);
 
 // Auth required: Profile photo/cover uploads (non-OpenAPI handlers)
 app.put('/profile/avatar', authMiddleware, handleAvatarUpdate);

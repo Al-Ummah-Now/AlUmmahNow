@@ -175,7 +175,7 @@ describe('notification center (processor)', () => {
 
   describe('fan-out to subscribers', () => {
     beforeEach(() => {
-      const insert = db.raw.prepare('INSERT INTO channel_subscribers VALUES (?, ?, ?, 0, 0)');
+      const insert = db.raw.prepare('INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES (?, ?, ?, 0, 0)');
       insert.run('ch1', 'all-user', 'all');
       insert.run('ch1', 'hl-user', 'highlights');
       insert.run('ch1', 'none-user', 'none');

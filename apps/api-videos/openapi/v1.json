@@ -50823,7 +50823,7 @@
           "Subscriptions"
         ],
         "summary": "List channels the current user is subscribed to",
-        "description": "Returns a paginated list of channels the authenticated user is subscribed to, using the reverse index for efficient lookup.",
+        "description": "Returns a paginated list of channels the authenticated user is subscribed to, using the reverse index for efficient lookup. With `sort`, `filter` or `q` each channel also says whether it is live or has new videos since the member's last visit.",
         "operationId": "get_SubscriptionsList",
         "parameters": [
           {
@@ -50839,11 +50839,66 @@
           {
             "schema": {
               "type": "integer",
-              "description": "Number of items per page"
+              "description": "Number of items per page (max 100)"
             },
             "required": false,
-            "description": "Number of items per page",
+            "description": "Number of items per page (max 100)",
             "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "oldest",
+                "recent",
+                "activity",
+                "name"
+              ],
+              "description": "oldest or recent: by when the member subscribed; activity: live first, then the newest video; name: A to Z in `lang`"
+            },
+            "required": false,
+            "description": "oldest or recent: by when the member subscribed; activity: live first, then the newest video; name: A to Z in `lang`",
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "new",
+                "live"
+              ],
+              "description": "Only channels with new videos, or live now"
+            },
+            "required": false,
+            "description": "Only channels with new videos, or live now",
+            "name": "filter",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Words of the channel's name or handle"
+            },
+            "required": false,
+            "description": "Words of the channel's name or handle",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ar"
+              ],
+              "description": "Language of the names to sort by"
+            },
+            "required": false,
+            "description": "Language of the names to sort by",
+            "name": "lang",
             "in": "query"
           }
         ],
@@ -51053,6 +51108,21 @@
                           },
                           "likesCount": {
                             "type": "number"
+                          },
+                          "latestVideoAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "The channel's newest public video (with `sort`, `filter` or `q`)"
+                          },
+                          "isLive": {
+                            "type": "boolean",
+                            "description": "Live now (with `sort`, `filter` or `q`)"
+                          },
+                          "hasNew": {
+                            "type": "boolean",
+                            "description": "A video newer than the member's last visit to the channel (with `sort`, `filter` or `q`)"
                           }
                         },
                         "required": [
@@ -51071,13 +51141,34 @@
                       }
                     },
                     "total": {
-                      "type": "number"
+                      "type": "number",
+                      "description": "Channels that match, over all pages"
                     },
                     "page": {
                       "type": "number"
                     },
                     "pageSize": {
                       "type": "number"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "all": {
+                          "type": "number"
+                        },
+                        "new": {
+                          "type": "number"
+                        },
+                        "live": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "all",
+                        "new",
+                        "live"
+                      ],
+                      "description": "Channels per filter, whatever the search (with `sort`, `filter` or `q`)"
                     }
                   },
                   "required": [
@@ -51118,6 +51209,31 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "What is new can't be read right now: `sort`, `filter` and `q` are not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -51197,6 +51313,13 @@
                     },
                     "total": {
                       "type": "number"
+                    },
+                    "lastVisitAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "When the member last opened the feed (first page only; null: never). Newer videos are new to them"
                     }
                   },
                   "required": [
@@ -51211,6 +51334,217 @@
           },
           "404": {
             "description": "Profile not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profile/subscriptions/menu": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "The subscribed channels for the side menu",
+        "description": "Up to 8 channels: live first, then those with videos newer than the member's last visit, then by their newest video.",
+        "operationId": "get_SubscriptionMenu",
+        "responses": {
+          "200": {
+            "description": "Channels and how many the member is subscribed to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "nameLocalized": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "avatarUrl": {
+                            "type": "string"
+                          },
+                          "handle": {
+                            "type": "string"
+                          },
+                          "isLive": {
+                            "type": "boolean"
+                          },
+                          "hasNew": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "isLive",
+                          "hasNew"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not available right now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profile/subscriptions/visits": {
+      "post": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "Record a visit, so that only later videos are new",
+        "description": "`channel`: the member opened that channel's page. `all`: they marked every channel as seen. `feed`: they opened the Subscriptions page (its own last visit; the channels keep theirs).",
+        "operationId": "post_SubscriptionVisit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "enum": [
+                          "feed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "enum": [
+                          "all"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "target": {
+                        "type": "string",
+                        "enum": [
+                          "channel"
+                        ]
+                      },
+                      "channelId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": [
+                      "target",
+                      "channelId"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not available right now",
             "content": {
               "application/json": {
                 "schema": {

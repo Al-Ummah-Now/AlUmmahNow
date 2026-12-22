@@ -35,7 +35,7 @@ Absent features under P1 and P2 were judged by searching the code and probing ro
 | 29.12 Watch page completion | P1 | Owned by Epic 5–8 (Epic 8) | n/a |
 | 29.13 Playlists queue, shuffle, visibility | P1 | Not built | #373 |
 | 29.14 Lamahat vertical viewer | P2 | Not built | #374 |
-| 29.15 Subscriptions UX | P1 | Partial: per-channel bell shipped | #375 |
+| 29.15 Subscriptions UX | P1 | Built: per-channel bell; My Subscriptions with paging, search, sort and filter; new since the last visit; the side menu's channels with new and Live marks | #375 |
 | 29.16 Account settings consolidation | P2 | Not built | #376 |
 | 29.17 Live watch page | P1 | Not built: `/en/live/{id}` is a 404 | #377 |
 | 29.18 Channel extras | P2 | Partial: channel delete shipped | #378 |
