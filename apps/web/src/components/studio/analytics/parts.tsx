@@ -101,7 +101,8 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
     { id: 'countries', title: text.countriesTitle, rows: originRows(traffic.countries, total, 10), label: (k: string) => (k === OTHER_ORIGIN ? text.otherCountries : countryName(k, locale)), ltr: false },
     { id: 'languages', title: text.languagesTitle, rows: originRows(traffic.languages, total), label: (k: string) => named(text.languages, k), ltr: false },
     { id: 'campaigns', title: text.campaignsTitle, rows: originRows(traffic.campaigns, total), label: (k: string) => (k === OTHER_ORIGIN ? text.other : k), ltr: true },
-  ].filter((l) => l.rows.length > 0);
+    // A list that only says Other tells the creator nothing
+  ].filter((l) => l.rows.some((row) => row.key !== OTHER_ORIGIN));
   if (lists.length === 0) return null;
 
   return (
