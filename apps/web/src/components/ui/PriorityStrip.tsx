@@ -177,9 +177,13 @@ export function PriorityStrip<T extends PriorityItem>({
   // How the pick was made: a pointer pick takes the focus without the keyboard ring (the active
   // style already shows it), a keyboard pick shows the ring
   const pickedByPointer = useRef(false);
+  // A choice can be current before the menu is gone (a route already in the cache). The closing menu
+  // still holds the focus then and would hand it to More, so the item waits for the menu's own close.
+  const menuGone = useRef(true);
+  const [, afterClose] = useState(0);
   useEffect(() => {
     const id = focusChosen.current;
-    if (!id || measuring || items[current]?.id !== id) return;
+    if (!id || !menuGone.current || measuring || items[current]?.id !== id) return;
     const index = rowItems.findIndex((item) => item.id === id);
     const el = index >= 0 ? (rowRef.current?.children[index] as HTMLElement | undefined) : undefined;
     if (!el) return;
@@ -208,6 +212,7 @@ export function PriorityStrip<T extends PriorityItem>({
               if (next) {
                 focusChosen.current = null;
                 pickedByPointer.current = false;
+                menuGone.current = false;
               }
               setOpen(next);
             }}
@@ -233,7 +238,10 @@ export function PriorityStrip<T extends PriorityItem>({
               data-testid={testId ? `${testId}-menu` : undefined}
               className="aun-strip-menu min-w-44 data-[state=closed]:animate-none!"
               onCloseAutoFocus={(event) => {
-                if (focusChosen.current) event.preventDefault();
+                menuGone.current = true;
+                if (!focusChosen.current) return;
+                event.preventDefault();
+                afterClose((n) => n + 1);
               }}
               onPointerDown={() => {
                 pickedByPointer.current = true;

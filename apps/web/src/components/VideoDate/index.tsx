@@ -121,8 +121,8 @@ export function VideoMeta({ video, lang }: { video: DatedVideo & { views?: numbe
   if (!showCount && !showDate) return null;
   return (
     <>
-      {showCount && <ViewCount count={video.views} lang={lang} />}
-      {showCount && showDate && metaSeparator(lang)}
+      {/* The separator is part of the count's text: «،» hugs the word before it */}
+      {showCount && <span title={formatViewsExact(video.views, lang)}>{formatViews(video.views, lang) + (showDate ? metaSeparator(lang) : '')}</span>}
       {showDate && <VideoDate video={video} lang={lang} />}
     </>
   );
