@@ -184,6 +184,7 @@ function stubFetch() {
 		if (storage) {
 			const path = decodeURIComponent(storage[1]!);
 			if (method === 'DELETE') return new Response(null, { status: images.delete(path) ? 200 : 404 });
+			if (path.endsWith('/')) return Response.json([...images.keys()].filter((k) => k.startsWith(path)).map((k) => ({ ObjectName: k.slice(path.length), IsDirectory: false })));
 			const bytes = images.get(path);
 			if (!bytes) return new Response(null, { status: 404 });
 			const range = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range') ?? '');
@@ -281,6 +282,7 @@ describe('CSAM URLs (shared-types)', () => {
 	it('names our items from the URLs Cloudflare lists', () => {
 		assert.deepEqual(parseCsamUrl('https://media.alummahnow.net/pub/vid-synth-01/r1/thumb.jpg'), { kind: 'video_thumbnail', videoId: 'vid-synth-01' });
 		assert.deepEqual(parseCsamUrl('media.qa.alummahnow.net/priv/tok123/vid-synth-01/r1/720p/seg-1.ts'), { kind: 'video', videoId: 'vid-synth-01', file: '720p/seg-1.ts' });
+		assert.deepEqual(parseCsamUrl('https://media.alummahnow.net/pub/thumbs/vid-synth-01/x.jpg'), { kind: 'video_thumbnail', videoId: 'vid-synth-01' });
 		assert.deepEqual(parseCsamUrl('images.alummahnow.net/thumbnails/vid-synth-01/x.jpg'), { kind: 'video_thumbnail', videoId: 'vid-synth-01' });
 		assert.deepEqual(parseCsamUrl('https://images.alummahnow.org/community-posts/chan-synth-01/a.jpg'), { kind: 'post_image', channelId: 'chan-synth-01', path: '/community-posts/chan-synth-01/a.jpg' });
 		assert.deepEqual(parseCsamUrl('https://images.alummahnow.net/abc_avatar.jpeg'), { kind: 'image', path: '/abc_avatar.jpeg' });
@@ -773,6 +775,42 @@ describe('taking a live stream down', () => {
 		assert.doesNotMatch(stream.hiddenReason, /csam|abuse|child/i);
 		assert.ok(!t.env.videos.read('vid-synth-01').csamTakedown);
 		assert.deepEqual((await manifestOf(t)).files.map((f: { name: string }) => f.name).sort(), ['record-channel.json', 'record-live-sessions.json', 'record-live-stream.json', 'record-uploader-profile.json']);
+	});
+
+	it('its uploaded thumbnail is found by its address, kept as evidence and removed', async () => {
+		for (const [thumbnailUrl, matched] of [
+			['https://media.alummahnow.net/pub/thumbs/live-synth-01/up.png', true],
+			['https://media.alummahnow.net/pub/thumbs/live-synth-01/up.png', false],
+			['https://images.alummahnow.net/thumbnails/live-synth-01/up.png', false],
+		] as const) {
+			const t = setup();
+			t.env.videos.store.set('livestream:live-synth-01', JSON.stringify({ ...record(t), thumbnailUrl, thumbnailType: 'custom' }));
+			t.env.MEDIA.set('pub/thumbs/live-synth-01/up.png', `${PLACEHOLDER}-up`);
+			images.set('/thumbnails/live-synth-01/up.png', enc(`${PLACEHOLDER}-up`));
+			const { resolution } = (await t.json('POST', '/resolve', { url: thumbnailUrl })).body.result;
+			assert.deepEqual(resolution, { kind: 'live_stream', streamId: 'live-synth-01', channelId: 'chan-synth-01', uploaderId: OWNER });
+			await t.json('POST', '/contain', { caseId: CASE, matchedUrl: matched ? thumbnailUrl : 'https://videos.alummahnow.net/en/live/live-synth-01', resolution });
+			await t.drain();
+			const job = await jobOf(t);
+			assert.equal(job.status, 'succeeded', job.lastError);
+			const kept = (await manifestOf(t)).files.map((f: { name: string }) => f.name);
+			assert.ok(kept.includes(matched ? '01-matched.png' : '04-custom-thumbnail.png'), kept.join());
+			assert.deepEqual([t.env.MEDIA.store.has('pub/thumbs/live-synth-01/up.png'), images.has('/thumbnails/live-synth-01/up.png')], [false, false]);
+		}
+	});
+
+	it('a premiere\'s copy of its video\'s thumbnail is the video\'s, and goes with it', async () => {
+		const t = setup();
+		const thumbnailUrl = 'https://media.alummahnow.net/pub/thumbs/live-synth-01/copy.jpg';
+		t.env.videos.store.set('livestream:live-synth-01', JSON.stringify({ ...record(t), kind: 'premiere', premiereVideoId: 'vid-synth-01', thumbnailUrl, thumbnailType: 'video' }));
+		await t.db.prepare("INSERT INTO live_stream_metadata (stream_id, kind, premiere_video_id, status) VALUES ('live-synth-01', 'premiere', 'vid-synth-01', 'ended')").run();
+		t.env.MEDIA.set('pub/thumbs/live-synth-01/copy.jpg', `${PLACEHOLDER}-copy`);
+		const { resolution } = (await t.json('POST', '/resolve', { url: thumbnailUrl })).body.result;
+		assert.deepEqual([resolution.kind, resolution.videoId], ['video_thumbnail', 'vid-synth-01']);
+		await t.json('POST', '/contain', { caseId: CASE, matchedUrl: thumbnailUrl, resolution });
+		await t.drain();
+		assert.ok((await manifestOf(t)).files.some((f: { name: string }) => f.name === '01-matched.jpg'));
+		assert.deepEqual([t.env.MEDIA.store.has('pub/thumbs/live-synth-01/copy.jpg'), record(t).thumbnailUrl], [false, undefined]);
 	});
 
 	/** The case's job one delivery at a time, until it is at `phase`. */

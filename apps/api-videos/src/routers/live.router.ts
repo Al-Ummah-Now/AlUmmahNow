@@ -6,6 +6,7 @@ import { LiveStreamUpdate } from '../endpoints/live/liveStreamUpdate';
 import { LiveChatHeld, LiveChatList, LiveChatModerate, LiveChatPost, LiveChatSettingsUpdate } from '../endpoints/live/liveChat';
 import { LiveReminderClear, LiveReminderSet } from '../endpoints/live/liveReminders';
 import { PremiereSwap } from '../endpoints/live/premiere';
+import { LiveThumbnailClear, LiveThumbnailUpload } from '../endpoints/live/liveThumbnail';
 import { LiveStreamDelete, LiveStreamEnd, LiveStreamGet, LiveStreamIngestGet, LiveStreamQoe, LiveStreamStart, LiveStreamStateGet, LiveStreamViewers } from '../endpoints/live/liveSession';
 
 const app = new Hono();
@@ -27,6 +28,9 @@ liveRouter.get('/:id/ingest', LiveStreamIngestGet);
 liveRouter.post('/:id/start', LiveStreamStart);
 liveRouter.post('/:id/end', LiveStreamEnd);
 
+// Its own thumbnail (#1891)
+liveRouter.post('/:id/thumbnail', LiveThumbnailUpload);
+liveRouter.delete('/:id/thumbnail', LiveThumbnailClear);
 // Reminders (wiki E17)
 liveRouter.post('/:id/reminders', LiveReminderSet);
 liveRouter.delete('/:id/reminders', LiveReminderClear);

@@ -323,7 +323,7 @@ function wrapBucket(
             if (type === 'video' && decoded && onVideo) waitUntil(onVideo(decoded));
             if (onChanged && decoded !== undefined) waitUntil(onChanged(id, decoded));
             // A removed video's premiere is off (lib/live/premieres.ts)
-            if (type === 'video' && onPremiereRemoved && (decoded as { premiereHold?: unknown } | null | undefined)?.premiereHold && isVideoRemoved(decoded as never)) waitUntil(onPremiereRemoved(decoded));
+            if (type === 'video' && onPremiereRemoved && decoded && isVideoRemoved(decoded as never)) waitUntil(onPremiereRemoved(decoded));
             queue.enqueue(type, id, decoded !== undefined
               ? async () => decoded
               : async () => {
@@ -501,7 +501,10 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
       const onPremiereRemoved = type === 'video' ? (decoded: unknown) => onHeldVideoRemoved(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Not cancelled after its video was removed; the start check will', { error: error instanceof Error ? error.message : String(error) })) : undefined;
       // Suggested playlists (lib/playlistSuggest/store.ts): rows follow deletes, playlist changes and deleted channels
       const onChanged = type === 'video'
-        ? async (id: string, decoded: unknown) => { if (decoded === null) await onSuggestVideoRemoved(env as never, id); }
+        ? async (id: string, decoded: unknown) => { 
+          if (decoded !== null) return;
+          await Promise.all([onSuggestVideoRemoved(env as never, id), onPremiereRemoved?.({ id })]);
+        }
         : type === 'playlist'
           ? (id: string, decoded: unknown) => onSuggestPlaylistWritten(env as never, id, (decoded ?? null) as never, (p) => !isSystemPlaylist(p as never))
           : type === 'channel'

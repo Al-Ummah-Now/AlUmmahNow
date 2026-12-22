@@ -167,6 +167,9 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   premiere_not_startable: { action: 'retry', en: 'This premiere can’t start right now.', ar: 'لا يمكن بدء هذا العرض الأول الآن.' },
   premiere_no_ingest: { action: 'none', en: 'A premiere plays an uploaded video, so there’s nothing to stream.', ar: 'يعرض العرض الأول مرئيًا مرفوعًا، فلا يوجد ما يُبث.' },
   premiere_fixed: { action: 'none', en: 'This can’t be changed on a premiere.', ar: 'لا يمكن تغيير هذا في عرض أول.' },
+  // A live stream's or premiere's own thumbnail (#1891)
+  invalid_thumbnail: { action: 'none', en: 'Use a JPEG, PNG or WebP image of up to 2 MB, at least 320 by 180 pixels.', ar: 'استخدم صورة بصيغة جيه بي إي جي أو بي إن جي أو ويب بي لا يتجاوز حجمها ٢ ميغابايت، ولا تقل أبعادها عن ٣٢٠ في ١٨٠ بكسل.' },
+  thumbnail_shape: { action: 'none', en: 'The thumbnail must be 16:9. Crop it first.', ar: 'يجب أن تكون نسبة الصورة المصغّرة ١٦:٩. اقتصّها أولًا.' },
   // Creator support (wiki AUN-MEMBERS): Studio › Support payout setup
   support_invalid_country: { action: 'none', en: 'Choose the country your bank account or wallet is in.', ar: 'اختر الدولة التي يوجد فيها حسابك المصرفي أو محفظتك.' },
   support_decision_open: { action: 'none', en: 'Payouts can’t be set up yet.', ar: 'لا يمكن إعداد استلام الدفعات بعد.' },

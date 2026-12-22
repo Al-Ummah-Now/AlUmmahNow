@@ -305,6 +305,8 @@ export const FEATURE_ROUTE_EXEMPTIONS: readonly FeatureRouteExemption[] = Object
   x('api-videos', 'GET', '/api/live-streams/:id/state', 'streams on air continue'),
   x('api-videos', 'PATCH', '/api/live-streams/:id', 'editing an existing stream'),
   x('api-videos', 'DELETE', '/api/live-streams/:id', REMOVE),
+  x('api-videos', 'POST', '/api/live-streams/:id/thumbnail', 'editing an existing stream'),
+  x('api-videos', 'DELETE', '/api/live-streams/:id/thumbnail', REMOVE),
   x('api-videos', 'POST', '/api/live-streams/:id/end', 'ending a stream always works'),
   x('api-videos', 'POST', '/api/live-streams/:id/qoe', 'streams on air continue'),
   x('api-videos', 'POST', '/api/live-streams/:id/viewers', 'streams on air continue'),

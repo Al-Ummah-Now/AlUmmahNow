@@ -22,6 +22,7 @@ import { ownerOfRecord } from '../channelAccess';
 import R2Repository, { NonVideoRepository } from '../r2Repo';
 import { scheduleDateProblem } from '../videoSchedule';
 import { streamKey, type LiveStreamRecord } from './streams';
+import { copyVideoThumbnail, discardThumbnail, dropCopiedThumbnail, dropCopiesOfVideo, setThumbnail, type StreamThumbnailFields } from './thumbnail';
 
 /** A hold younger than this may belong to a premiere whose stream record is still being written. */
 const STALE_AFTER_MS = 10 * 60_000;
@@ -43,6 +44,7 @@ export type PremiereStream = LiveStreamRecord & {
 	scheduledStartTime?: string;
 	isHidden?: boolean;
 	cancelReason?: string;
+	thumbnailType?: StreamThumbnailFields['thumbnailType'];
 	/** Subscribers were told (a start cut short before that is told again) */
 	announcedAt?: string;
 };
@@ -131,11 +133,12 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 	const held = await hold(env, input.video.id, input.video.userId, { streamId: id, heldAt: at, heldBy: input.actorId });
 	if ('problem' in held) return held;
 	const video = held.video;
+	const thumbnail = await copyVideoThumbnail(env, id, video);
 	const stream = {
 		title: video.title,
 		description: video.description,
 		tags: [],
-		thumbnailUrl: video.thumbnailUrl,
+		...thumbnail,
 		allowChat: true,
 		...input.fields,
 		id,
@@ -162,6 +165,7 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 	try {
 		await streams(env).putObject(streamKey(id), stream);
 	} catch (error) {
+		await discardThumbnail(env, id, thumbnail);
 		await releaseHold(env, video.id, id).catch(() => undefined);
 		throw error;
 	}
@@ -183,6 +187,10 @@ export async function swapPremiere(env: PremiereEnv, stream: PremiereStream, vid
 	if (video.channelId !== stream.channelId) return { problem: 'forbidden' };
 	const held = await hold(env, video.id, video.userId, { streamId: stream.id, heldAt: new Date(now).toISOString(), heldBy: actorId });
 	if ('problem' in held) return held;
+	// An uploaded thumbnail stays; otherwise the premiere shows the new video's
+	const thumbnail = stream.thumbnailType === 'custom' ? null : await copyVideoThumbnail(env, stream.id, held.video);
+	// What no record shows after this: the thumbnail before, or the new copy when it was not taken
+	let unused: StreamThumbnailFields | null = thumbnail;
 	let saved: { data: PremiereStream | null; rejected?: true };
 	try {
 		saved = await streams(env).updateObjectOrReject<true>(streamKey(stream.id), (fresh) => {
@@ -190,13 +198,21 @@ export async function swapPremiere(env: PremiereEnv, stream: PremiereStream, vid
 			fresh.premiereVideoId = video.id;
 			fresh.durationSeconds = Math.max(1, Math.round(Number(held.video.duration)));
 			if (isMadeForKids(held.video as ContentFlagFields)) fresh.madeForKids = true;
+			unused = thumbnail;
+			if (thumbnail && fresh.thumbnailType !== 'custom') {
+				const { thumbnailUrl, thumbnailSizes } = fresh as StreamThumbnailFields;
+				unused = { thumbnailUrl, thumbnailSizes };
+				setThumbnail(fresh, thumbnail);
+			}
 			fresh.dateModified = new Date(now).toISOString();
 			return true;
 		});
 	} catch (error) {
 		await releaseHold(env, video.id, stream.id).catch(() => undefined);
+		await discardThumbnail(env, stream.id, thumbnail);
 		throw error;
 	}
+	await discardThumbnail(env, stream.id, saved.data && !saved.rejected ? unused : thumbnail);
 	if (!saved.data || saved.rejected) {
 		await releaseHold(env, video.id, stream.id);
 		return { problem: 'premiere_started' };
@@ -215,6 +231,16 @@ async function ownerNow(env: PremiereEnv, stream: PremiereStream): Promise<strin
 	}
 }
 
+/** The premiere is off: its copy of the video's thumbnail goes, unless a takedown still has to keep it as evidence and removes it itself. */
+async function dropThumbnailOfVideo(env: PremiereEnv, streamId: string, videoId: string | undefined): Promise<void> {
+	try {
+		const video = videoId ? await videos(env).getObject(videoId) : null;
+		if (!(video as { csamTakedown?: unknown } | null)?.csamTakedown) await dropCopiedThumbnail(env, streamId);
+	} catch (error) {
+		logger.warn('[Premiere] Its thumbnail was not removed', { streamId, error: error instanceof Error ? error.message : String(error) });
+	}
+}
+
 /** Cancels a premiere that has not started, then frees the video. 'started': the start won. */
 export async function cancelPremiere(env: PremiereEnv, streamId: string, reason: 'owner' | 'video_unavailable' | 'missed', now = Date.now()): Promise<{ outcome: 'cancelled' | 'already' | 'started' | 'missing'; stream: PremiereStream | null }> {
 	const { data, rejected } = await streams(env).updateObjectOrReject<'already' | 'started'>(streamKey(streamId), (fresh) => {
@@ -229,6 +255,7 @@ export async function cancelPremiere(env: PremiereEnv, streamId: string, reason:
 	if (rejected === 'started') return { outcome: 'started', stream: data };
 	// Also after an earlier cancel whose second step was lost
 	if (data.premiereVideoId) await releaseHold(env, data.premiereVideoId, streamId);
+	await dropThumbnailOfVideo(env, streamId, data.premiereVideoId);
 	if (!rejected) {
 		logger.info('[Premiere] Cancelled', { streamId, reason });
 		// Not by its owner: they are told
@@ -249,9 +276,10 @@ export async function cancelPremiere(env: PremiereEnv, streamId: string, reason:
 	return { outcome: rejected ?? 'cancelled', stream: data };
 }
 
-/** The held video was removed: its premiere is off (lib/search/sync.ts, every write that removes a video). */
-export async function onHeldVideoRemoved(env: PremiereEnv, video: { id?: string; premiereHold?: PremiereHold }): Promise<void> {
+/** A video was removed (lib/search/sync.ts, every write that removes one): the premiere it waits for is off, and earlier ones lose its thumbnail. */
+export async function onHeldVideoRemoved(env: PremiereEnv, video: { id?: string; premiereHold?: PremiereHold; csamTakedown?: unknown }): Promise<void> {
 	if (video.premiereHold) await cancelPremiere(env, video.premiereHold.streamId, 'video_unavailable');
+	if (video.id && !video.csamTakedown) await dropCopiesOfVideo(env, video.id);
 }
 
 export type StartOutcome = 'started' | 'waiting' | 'cancelled' | 'not_due' | 'lost';

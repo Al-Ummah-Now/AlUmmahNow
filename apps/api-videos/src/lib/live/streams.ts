@@ -15,6 +15,7 @@ import { announceLiveStarted } from '../notification-events';
 import type { LiveEnv } from './providers';
 import { currentBitrateKbps, endSession, provisionSession, refreshBunnySession, sessionIngest, sessionState, startSession, setOnSessionEnded, type SessionTier } from './service';
 import { readSession, type LiveSessionRow } from './store';
+import { removeStreamThumbnails } from './thumbnail';
 import { setOnVodReady } from './vod-ready';
 import { startLiveVodReview, type LiveReviewEnv } from '../review/live';
 
@@ -189,6 +190,8 @@ export const streamIsRemoved = (stream: object): boolean => {
  */
 export async function deleteStream(env: StreamsEnv, stream: LiveStreamRecord, now = Date.now()): Promise<void> {
 	await endOpenSession(env, stream, 'deleted', now);
+	// Not under a takedown: its evidence is still to be copied, and the case removes the files itself
+	if (!stream.csamTakedown) await removeStreamThumbnails(env, stream.id);
 	await repo(env).deleteObject(streamKey(stream.id));
 }
 

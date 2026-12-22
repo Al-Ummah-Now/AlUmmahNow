@@ -84,3 +84,14 @@ export async function deleteImageFiles(env: ImageFilesEnv, paths: Iterable<strin
 export async function deleteImageFolder(env: ImageFilesEnv, folder: string): Promise<number> {
 	return deleteImageFiles(env, await listImageFolder(env, folder));
 }
+
+/** Bunny's own edge (images are pulled through it): purged when an account API key is set. */
+export async function purgeBunnyEdge(env: { BUNNY_API_KEY?: unknown }, urls: string[]): Promise<'purged' | 'not_configured' | 'failed'> {
+	const key = env.BUNNY_API_KEY ? await getSecret(env.BUNNY_API_KEY as never, 'BUNNY_API_KEY').catch(() => '') : '';
+	if (!key) return 'not_configured';
+	for (const url of urls) {
+		const res = await fetch(`https://api.bunny.net/purge?url=${encodeURIComponent(url)}&async=false`, { method: 'POST', headers: { AccessKey: key } });
+		if (!res.ok) return 'failed';
+	}
+	return 'purged';
+}
