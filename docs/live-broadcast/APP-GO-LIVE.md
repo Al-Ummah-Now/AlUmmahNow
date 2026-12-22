@@ -38,6 +38,10 @@ library and no new server. The app encodes with the device's hardware encoder an
 - 2.5 Mbit/s to start. The bitrate drops when segments take longer than their own length to send, and recovers slowly.
   The size of the picture does not change during a stream.
 - Unsent segments wait in memory up to 30 s of video, then the oldest are dropped and a discontinuity is written.
+- Every encoder start after the first skips one segment number. The recording (`lib/live/finalize.ts`) has no other way to know
+  about a restart: it writes a discontinuity only where the numbers skip.
+- A restart keeps the encoder settings identical (codec profile, picture size, frame rate, sample rate): the recording names one
+  init file for all of its segments.
 - `201` stored. `410` the stream ended elsewhere: stop and show the end. `403` or `404`: read the ingest settings once
   more, then stop with an error. `5xx` or no answer: retry with backoff while the queue lasts.
 - The stream key is never logged, shown on this page, or put in an error report. Other failures are reported with the
