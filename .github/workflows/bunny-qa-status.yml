@@ -130,7 +130,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -sS --fail --max-time 300 -H "Authorization: Bearer $PROBE_TOKEN" "$PROBE_URL/list" -o "$RUNNER_TEMP/listing.json"
+          # A new workers.dev address can still answer 404 from some edges after /status worked (2026-12-22)
+          curl -sS --fail --retry 5 --retry-delay 10 --retry-all-errors --max-time 300 -H "Authorization: Bearer $PROBE_TOKEN" "$PROBE_URL/list" -o "$RUNNER_TEMP/listing.json"
           since=$(python3 -c 'import json,sys;r=json.load(open(sys.argv[1]))["rows"];d=min((x[2] for x in r if x[2]),default="2026-11-01");print(d[:10])' "$RUNNER_TEMP/listing.json")
           # Runs that could have uploaded: every workflow run since the oldest video (a day earlier for long runs)
           since=$(date -u -d "$since -1 day" +%Y-%m-%d)
