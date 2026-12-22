@@ -9,7 +9,6 @@ import { CommentDislikeCreate } from '../src/endpoints/video/commentDislikeCreat
 import { CommentDislikeDelete } from '../src/endpoints/video/commentDislikeDelete';
 import { CommentList } from '../src/endpoints/video/commentList';
 import { sortComments, toCommentListItem, withoutDislikes } from '../src/lib/comments';
-import { MessageType } from '../src/lib/queue';
 import { publicVideoFields, transformVideoToView } from '../src/lib/transformations';
 import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
 
@@ -70,10 +69,10 @@ describe('dislikes are turned off (2026-11-11)', () => {
 		const res = await buildApp(routes, { userId: 'me' }).request('/api/videos/v1/dislikes', { method: 'DELETE', headers: { channelId: 'my-ch' } }, e);
 		assert.equal(res.status, 200, await res.clone().text());
 		assert.deepEqual(videos.read('v1').dislikes, []);
-		assert.deepEqual(e.queue.messages.map((m) => m.type), [MessageType.VideoUndislike]);
+		assert.deepEqual(e.queue.messages, [], 'a reaction queues nothing (#864)');
 	});
 
-	it('liking clears the member\'s old dislike in the same write and queues the undislike', async () => {
+	it('liking clears the member\'s old dislike in the same write', async () => {
 		const videos = new MemoryBucket({ v1: withOldDislike() });
 		const e = { videos, queue: new MemoryQueue() };
 		const res = await buildApp(routes, { userId: 'me' }).request('/api/videos/v1/likes', { method: 'POST', headers: { channelId: 'my-ch' } }, e);
@@ -81,7 +80,7 @@ describe('dislikes are turned off (2026-11-11)', () => {
 		const stored = videos.read('v1');
 		assert.deepEqual(stored.dislikes, []);
 		assert.deepEqual(stored.likes.map((l: any) => l.channelId), ['my-ch']);
-		assert.deepEqual(e.queue.messages.map((m) => m.type).sort(), [MessageType.VideoLike, MessageType.VideoUndislike].sort());
+		assert.deepEqual(e.queue.messages, []);
 	});
 
 	it('liking leaves other members\' old dislikes alone', async () => {
@@ -150,10 +149,10 @@ describe('comment dislikes are turned off (2026-11-12)', () => {
 		assert.equal(body.result.dislikesCount, 0);
 		assert.equal(body.result.isDisliked, false);
 		assert.deepEqual(videos.read('v1').comments[0].dislikes.map((d: any) => d.id), ['cd-other']);
-		assert.deepEqual(e.queue.messages.map((m) => m.type), [MessageType.CommentUndislike]);
+		assert.deepEqual(e.queue.messages, []);
 	});
 
-	it('liking a comment clears the member\'s old dislike on it and queues like + undislike', async () => {
+	it('liking a comment clears the member\'s old dislike on it', async () => {
 		const videos = new MemoryBucket({ v1: videoWithDislikedComment() });
 		const e = { videos, queue: new MemoryQueue() };
 		const res = await buildApp(commentRoutes, { userId: 'me' }).request('/api/videos/v1/comments/c1/likes', { method: 'POST', headers: { channelId: 'my-ch' } }, e);
@@ -162,16 +161,16 @@ describe('comment dislikes are turned off (2026-11-12)', () => {
 		assert.deepEqual(body.result, { commentId: 'c1', likesCount: 1, dislikesCount: 0, isLiked: true, isDisliked: false });
 		const stored = videos.read('v1').comments[0];
 		assert.deepEqual(stored.dislikes.map((d: any) => d.id), ['cd-other'], 'other members\' dislikes stay (historical data)');
-		assert.deepEqual(e.queue.messages.map((m) => m.type).sort(), [MessageType.CommentLike, MessageType.CommentUndislike].sort());
+		assert.deepEqual(e.queue.messages, []);
 	});
 
-	it('liking a comment already liked only clears the old dislike: no second like event', async () => {
+	it('liking a comment already liked only clears the old dislike: no second like', async () => {
 		const video = videoWithDislikedComment();
 		(video as any).comments[0].likes = [{ id: 'l-old', userId: 'me', channelId: 'my-ch', entityId: 'v1:c1', dateCreated: '2026-01-01T00:00:00.000Z' }];
 		const videos = new MemoryBucket({ v1: video });
 		const e = { videos, queue: new MemoryQueue() };
 		await buildApp(commentRoutes, { userId: 'me' }).request('/api/videos/v1/comments/c1/likes', { method: 'POST', headers: { channelId: 'my-ch' } }, e);
-		assert.deepEqual(e.queue.messages.map((m) => m.type), [MessageType.CommentUndislike]);
+		assert.deepEqual(e.queue.messages, []);
 		assert.equal(videos.read('v1').comments[0].likes.length, 1);
 	});
 

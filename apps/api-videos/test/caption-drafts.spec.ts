@@ -204,7 +204,7 @@ describe('caption drafts', () => {
 		assert.ok(!stored.includes(HEARD) && !stored.includes('الله الصمد'), 'no ASR text of a Quran span is stored');
 		assert.ok(e.subtitles.store.has('v1/drafts/ar/v2.json'), 'the published version is kept');
 		assert.deepEqual(e.videos.read('v1').subtitleLanguages, ['ar']);
-		assert.equal(e.queue.messages.length, 1);
+		assert.equal(e.queue.messages.length, 0, 'the edit queues nothing (#864)');
 
 		const served = await app().request('/api/videos/v1/subtitles/ar', {}, e as never);
 		assert.equal(served.status, 200);

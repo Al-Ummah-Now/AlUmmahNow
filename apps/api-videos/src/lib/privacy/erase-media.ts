@@ -26,7 +26,7 @@
  *   - an image the account uploaded goes whoever else links it; one that another person uploaded and that
  *     their own profile or channel shows, or may show, stays, and so does what went to a channel that still exists.
  */
-import { ERASED_USER_ID, MessageType, originalPrefix, REVIEW_MEDIA_PREFIX, reportNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { ERASED_USER_ID, originalPrefix, REVIEW_MEDIA_PREFIX, reportNeedsAction, type AdminJob, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { hasRunAccounts } from '../e2e/runAccounts';
 import { eraseCaptionJobs, ownedPostImagePaths, postImageFolder, videoThumbnailFolder } from '../admin/purgeCopies';
@@ -37,7 +37,6 @@ import { deleteImageFile, imageStorageConfigured, listImageFolder, purgeBunnyEdg
 import { bunnyRef } from '../media/providers/bunny';
 import { CdnPurgeFailed, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
 import { PLAYLIST_ADD_PREFIX } from '../playlistUploadAdds';
-import Queue from '../queue';
 import { isOwnershipComplete } from '../search/ownership';
 import { r2ThumbnailPrefix } from '../thumbnail/store';
 import { endSession } from '../live/service';
@@ -854,8 +853,6 @@ async function finishVideo(s: Step, item: Extract<MediaItem, { t: 'video' }>, do
 				env.NOTIFICATIONS_DB.prepare('DELETE FROM liked_videos WHERE video_id = ?').bind(id),
 			]);
 		}
-		// The processor's own copies and the search row; the pass that deleted the record may have stopped before it said so
-		if (env.queue) await new Queue(env.queue as never).send(MessageType.VideoDelete, { videoId: id, userId: ERASED_USER_ID, reason: 'erasure-media', timestamp: new Date().toISOString() });
 	} catch (error) {
 		problem = error ?? new Error('not finished');
 	}

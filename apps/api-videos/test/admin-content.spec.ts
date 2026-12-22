@@ -3258,7 +3258,7 @@ describe('channel actions', () => {
 		assert.equal(raw.channel_tabs.store.has('channel-handles/ch1'), false);
 		assert.equal((db.db.prepare("SELECT COUNT(*) AS n FROM content_ownership WHERE kind = 'video' AND channel_id = 'ch1'").get() as any).n, 0);
 		assert.equal((await call('GET', '/channels')).body.result.total, 0);
-		assert.equal(raw.queue.messages.filter((m: any) => m.type === MessageType.VideoDelete).length, 2, 'one VideoDelete per erased video');
+		assert.equal(raw.queue.messages.filter((m: any) => m.type === MessageType.VideoDelete).length, 0, 'the processor would only log it (#864)');
 		assert.ok(bunny.calls.includes('DELETE /library/7/videos/v1') && bunny.calls.includes('DELETE /library/7/videos/v2'), 'media erased from Bunny');
 	});
 	it('purge scans the playlists in bounded steps and removes only the channel\'s, however many there are', async () => {
@@ -3279,7 +3279,7 @@ describe('channel actions', () => {
 		assert.equal(purge.result.scanned, 1200, 'every playlist object scanned, none cut off');
 		for (const id of ['pl0005', 'pl0600', 'pl1199']) assert.equal(raw.playlists.store.has(id), false, id);
 		assert.equal(JSON.parse(raw.playlists.store.get('pl0006')!).isDeleted, undefined, 'other channels\' playlists untouched');
-		assert.equal(raw.queue.messages.filter((m: any) => m.type === MessageType.ChannelDelete).length, 1, 'ChannelDelete sent once, at the end');
+		assert.equal(raw.queue.messages.filter((m: any) => m.type === MessageType.ChannelDelete).length, 0, 'the processor would only log it (#864)');
 	});
 
 	it('a failed playlist write retries its own step, then the purge finishes', async () => {

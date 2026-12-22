@@ -57,6 +57,20 @@ export async function videoIdForRef(env: RefsEnv, provider: MediaProviderId, ref
 	return row?.video_id ?? ref;
 }
 
+/** videoIdForRef for many: our video id per provider-side id that has a row. Throws when D1 fails. */
+export async function videoIdsForRefs(env: RefsEnv, provider: MediaProviderId, refs: string[]): Promise<Map<string, string>> {
+	const ids = new Map<string, string>();
+	if (!env.SEARCH_DB) return ids;
+	for (let i = 0; i < refs.length; i += 90) {
+		const some = refs.slice(i, i + 90);
+		const { results } = await env.SEARCH_DB.prepare(`SELECT ref, video_id FROM media_provider_refs WHERE provider = ? AND ref IN (${some.map(() => '?').join(', ')})`)
+			.bind(provider, ...some)
+			.all<{ ref: string; video_id: string }>();
+		for (const row of results ?? []) ids.set(row.ref, row.video_id);
+	}
+	return ids;
+}
+
 /**
  * The record a Bunny GUID belongs to: by id (legacy), else through media_provider_refs. Reads the
  * bucket directly so an R2 error throws instead of reading as "missing".

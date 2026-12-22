@@ -7,7 +7,7 @@ import { audienceMode, checkAudience, isTokenOfTenant, tokenTenantOf, decodeToke
 import { tenantIdOf } from '@al-ummah/tenancy/worker';
 import { isUserScopedRoute } from '../lib/reactions';
 import { channelRoleOf } from '@al-ummah/shared-types';
-import { memberMayActAs } from '../lib/channelAccess';
+import { memberMayActAs, requestChannels } from '../lib/channelAccess';
 import { decodeVerifiedClaims, isLegacyLongLivedToken, isTokenRevoked } from '../lib/token-revocation';
 import { apiError } from '../lib/api-error';
 import { agentClaimsOf, agentResourceFor, type AgentClaims } from '../lib/agents/token';
@@ -340,7 +340,9 @@ export async function channelIdMiddleware(c: Context, next: Next) {
       return apiError(c, 500, 'server_error', { error: 'Internal server error' });
     }
 
-    const channelObject = await channelsBucket.get(channelId);
+    // A read shares the record with its endpoint; a write's own checks read it again
+    const isRead = c.req.method === 'GET' || c.req.method === 'HEAD';
+    const channelObject = await (isRead ? requestChannels(c).channels! : channelsBucket).get(channelId);
     if (!channelObject) {
       logger.debug(`Channel not found: ${channelId}`);
       return apiError(c, 404, 'channel_not_found', { error: 'Channel not found' });

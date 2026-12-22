@@ -164,6 +164,8 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 			const seconds = typeof payload.seconds === 'number' ? payload.seconds : Number(payload.seconds);
 			if (!Number.isFinite(seconds) || seconds <= 0) return [];
 			const eventTime = typeof payload.timestamp === 'string' ? payload.timestamp : at;
+			// Retention buckets of the same flush: an event of their own, as when they come in their own message
+			const buckets = payload.buckets === undefined ? null : sanitizeRetentionBuckets(payload.buckets);
 			return [{
 				...base,
 				event_id: message.id,
@@ -173,7 +175,15 @@ export async function lakeEventsOf(message: LakeMessage, receivedAt: string, has
 				video_id: payload.videoId,
 				...(typeof payload.videoChannelId === 'string' && payload.videoChannelId ? { channel_id: payload.videoChannelId } : {}),
 				watch_s: Math.min(seconds, MAX_WATCH_TIME_DELTA_SECONDS),
-			}];
+			}, ...(buckets ? [{
+				...base,
+				event_id: `${message.id}:retention`,
+				type: 'retention' as const,
+				day: toUtcDay(eventTime),
+				ts: isoOf(eventTime, receivedAt),
+				video_id: payload.videoId,
+				retention_buckets: buckets,
+			}] : [])];
 		}
 		case MessageType.VideoRetention: {
 			if (typeof payload.videoId !== 'string' || !payload.videoId) return [];

@@ -85,7 +85,7 @@ describe('idempotent video reactions (#305)', () => {
 		}
 	});
 
-	it('adding the same like twice stores one and queues one event', async () => {
+	it('adding the same like twice stores one and queues nothing', async () => {
 		const e = env();
 		const app = appWith(routes);
 		for (const path of ['likes', 'likes']) {
@@ -94,10 +94,10 @@ describe('idempotent video reactions (#305)', () => {
 		}
 		const stored = e.videos.read('v1');
 		assert.equal(stored.likes.length, 1);
-		assert.equal(e.queue.messages.length, 1);
+		assert.equal(e.queue.messages.length, 0);
 	});
 
-	it('removing an old dislike twice queues one event', async () => {
+	it('removing an old dislike twice is fine and queues nothing', async () => {
 		const video = videoFixture();
 		(video as any).dislikes = [{ id: 'd-old', userId: USER, channelId: 'my-ch', entityId: 'v1', dateCreated: '2026-01-01T00:00:00.000Z' }];
 		const e = env(video);
@@ -106,7 +106,7 @@ describe('idempotent video reactions (#305)', () => {
 		const again = await app.request('/api/videos/v1/dislikes', { method: 'DELETE', headers: { channelId: 'my-ch' } }, e);
 		assert.equal(again.status, 200);
 		assert.equal(e.videos.read('v1').dislikes.length, 0);
-		assert.equal(e.queue.messages.length, 1);
+		assert.equal(e.queue.messages.length, 0);
 	});
 });
 

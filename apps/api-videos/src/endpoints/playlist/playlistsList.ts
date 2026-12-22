@@ -1,5 +1,5 @@
 import { Num, Str } from "../../lib/chanfana-params";
-import { canManagePlaylist, memoChannels, ownedChannelIds, ownsRecord } from "../../lib/channelAccess";
+import { canManagePlaylist, ownedChannelIds, ownsRecord, requestChannels } from "../../lib/channelAccess";
 import { string, z } from "zod";
 import { Playlist, PaginationResponse, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
@@ -148,7 +148,7 @@ export class PlaylistsList extends OptionalAuthRoute {
         // System playlists (Watch later) are listed in the Library, not with user playlists
         // The private playlists of the channels the viewer owns now (checked on load; the index names candidates)
         const managed = new Set<string>();
-        const channels = memoChannels({ channels: c.env.channels });
+        const channels = requestChannels(c);
         const owned = await ownedChannelIds(c.env as never, userId);
         const load = async (id: string): Promise<PlaylistType | null> => {
             const playlist = await repository.getObject(id);

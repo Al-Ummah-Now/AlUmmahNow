@@ -216,6 +216,31 @@ export enum MessageType {
   ShortsSuggest = 300,
 }
 
+/**
+ * Messages the processor only writes to its debug log (#864). Producers drop them (api-videos and
+ * admin-api lib/queue.ts): each one cost three queue operations and a delivery for nothing. The
+ * processor still accepts them, for those already queued or replayed from the dead letters. A type
+ * that gets a real effect in the processor leaves this list; log-only-messages.test.ts there fails
+ * when one of these does more than log.
+ */
+export const LOG_ONLY_MESSAGE_TYPES: ReadonlySet<MessageType> = new Set([
+  MessageType.ProfileCreate, MessageType.ProfileUpdate, MessageType.ProfileDelete, MessageType.ProfileView,
+  // Not ChannelUpdate: it makes the channel's share cards
+  MessageType.ChannelCreate, MessageType.ChannelDelete, MessageType.ChannelView,
+  // Not VideoView: it is counted
+  MessageType.VideoCreate, MessageType.VideoEdit, MessageType.VideoDelete,
+  MessageType.VideoLike, MessageType.VideoUnlike, MessageType.VideoDislike, MessageType.VideoUndislike,
+  MessageType.CommentCreate, MessageType.CommentEdit, MessageType.CommentDelete,
+  MessageType.CommentLike, MessageType.CommentUnlike, MessageType.CommentDislike, MessageType.CommentUndislike,
+  MessageType.PlaylistCreate, MessageType.PlaylistEdit, MessageType.PlaylistDelete,
+  MessageType.PlaylistAdd, MessageType.PlaylistRemove, MessageType.PlaylistClone,
+  MessageType.WatchHistory,
+  MessageType.PostCommentCreated, MessageType.PostCommentUpdated, MessageType.PostCommentDeleted,
+  MessageType.PostCommentLiked, MessageType.PostCommentUnliked, MessageType.PostCommentPinned, MessageType.PostCommentHearted,
+  MessageType.ChannelTabCreate, MessageType.ChannelTabUpdate, MessageType.ChannelTabDelete,
+  MessageType.ChannelTabReorder, MessageType.ChannelTabSwitch,
+]);
+
 /** Payload of MessageType.QuranContentSync. */
 export interface QuranContentSyncPayload {
   /** cron (daily), admin (Retry on the Errors page) or bootstrap (QF asked for a full resync) */
@@ -265,6 +290,8 @@ export interface VideoWatchTimePayload {
   seconds: number;
   sessionId: string;
   viewerId?: string;
+  /** Retention buckets the session newly reached in the same flush (else sent as VideoRetention) */
+  buckets?: number[];
   /** ISO time of the report (selects the rollup day) */
   timestamp: string;
 }

@@ -126,6 +126,26 @@ describe('MessageType.VideoRetention', () => {
     expect((await readCounters(db, 'video', ['v1'], DAY, DAY)).length).toBeGreaterThan(0);
   });
 
+  it('counts the same from a watch-time message that carries the buckets, once per delivery (#864)', async () => {
+    const watch = { videoId: 'v1', videoChannelId: 'c1', seconds: 10, sessionId: 's-1', timestamp: AT };
+    const count = async (messages: Array<Pick<AlUmmahMessage, 'id' | 'type' | 'payload'>>) => {
+      const db = createSqliteD1();
+      const env = { NOTIFICATIONS_DB: db, MESSAGES_BUCKET: { put: jest.fn() } } as unknown as QueueEnvironment;
+      for (const m of messages) expect((await new MessageProcessor(logger).processMessage({ ...m, timestamp: Date.now() } as AlUmmahMessage, env)).success).toBe(true);
+      return db.raw.prepare('SELECT entity_type, entity_id, day, metric, dim, value FROM analytics_daily ORDER BY 1, 2, 3, 4, 5').all();
+    };
+    const apart = await count([
+      { id: 'a', type: MessageType.VideoWatchTime, payload: watch },
+      { id: 'b', type: MessageType.VideoRetention, payload: { videoId: 'v1', buckets: [0, 1], sessionId: 's-1', timestamp: AT } },
+    ]);
+    const joined = { id: 'a', type: MessageType.VideoWatchTime, payload: { ...watch, buckets: [0, 1] } };
+    expect(apart.length).toBeGreaterThan(2);
+    expect(await count([joined])).toEqual(apart);
+    expect(await count([joined, joined])).toEqual(apart);
+    // Bad buckets lose only themselves
+    expect(await count([{ ...joined, payload: { ...watch, buckets: [999] } }])).toEqual(await count([{ id: 'a', type: MessageType.VideoWatchTime, payload: watch }]));
+  });
+
   it('does not fail the message for an invalid report', async () => {
     const env = { NOTIFICATIONS_DB: createSqliteD1(), MESSAGES_BUCKET: { put: jest.fn() } } as unknown as QueueEnvironment;
     const message = { id: 'r-2', type: MessageType.VideoRetention, timestamp: Date.now(), payload: { videoId: 'v1', buckets: [99] } } as AlUmmahMessage;

@@ -12,7 +12,7 @@ import { scheduleOwnershipHeal, streamListIds, waitUntilOf } from '../../lib/sea
 import { isIndexPageCursor, pageFromIndex } from '../../lib/search/indexPage';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can } from "@al-ummah/shared-types";
-import { memoChannels, ownedChannelIds, ownsRecord, roleOnChannel } from "../../lib/channelAccess";
+import { ownedChannelIds, ownsRecord, requestChannels, roleOnChannel } from "../../lib/channelAccess";
 import { featureOff } from '../../lib/features/off';
 import { reminderCounts, shownEventType, switchOn } from '../../lib/live/events';
 
@@ -95,7 +95,7 @@ export class LiveStreamsList extends OptionalAuthRoute {
 			}
 			// The streams of the channels the viewer owns now (checked on load; the index names candidates)
 			const own = new Set<string>();
-			const channels = memoChannels({ channels: c.env.channels });
+			const channels = requestChannels(c);
 			const owned = await ownedChannelIds(c.env as never, auth?.userId);
 			const loadStream = async (key: string): Promise<LiveStreamType | null> => {
 				try {

@@ -99,10 +99,26 @@ export function memoChannels(env: ChannelAccessEnv): ChannelAccessEnv {
 				return { json: async () => value };
 			})();
 			reads.set(id, read);
+			// A failed read is not remembered: the next check of the request tries again
+			read.catch(() => reads.delete(id));
 		}
 		return read;
 	};
 	return { channels: { get } as unknown as R2Bucket };
+}
+
+/**
+ * The channel reads of the request `c`, shared by the active-channel check (channelIdMiddleware, on
+ * reads) and the endpoint: the web sends the active channel on every signed-in call, and a list then
+ * read the same record up to three times (#864). Nothing outlives the request, so a role or a channel
+ * someone just lost is gone on their next one.
+ */
+export function requestChannels(c: { env: unknown; get: (key: never) => unknown; set: (key: never, value: never) => void }): ChannelAccessEnv {
+	const kept = c.get('requestChannels' as never) as ChannelAccessEnv | undefined;
+	if (kept) return kept;
+	const channels = memoChannels(c.env as ChannelAccessEnv);
+	c.set('requestChannels' as never, channels as never);
+	return channels;
 }
 
 /** Channels the ownership index gives to the user (a list's candidates: the live record decides). Null when it cannot say. */

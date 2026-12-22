@@ -1,5 +1,6 @@
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
+import { RETENTION_BUCKET_COUNT } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { Video as BusinessVideo, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
@@ -15,7 +16,8 @@ export const MAX_WATCH_TIME_DELTA_SECONDS = 60;
  * POST /api/videos/:id/watch-time (#235)
  * Played seconds since the previous report for one playback session. Queues
  * MessageType.VideoWatchTime; the processor adds the seconds to the video and
- * channel rollups' watchTime (no view is counted). Reports are rate-limited per
+ * channel rollups' watchTime (no view is counted) and, with `buckets`, the
+ * video's retention. Reports are rate-limited per
  * (session, video) with the WATCH_TIME_LIMITER binding.
  */
 export class VideoWatchTime extends OptionalAuthRoute {
@@ -31,6 +33,7 @@ export class VideoWatchTime extends OptionalAuthRoute {
 						schema: z.object({
 							seconds: z.number().positive().max(MAX_WATCH_TIME_DELTA_SECONDS).describe("Played seconds since the previous report"),
 							sessionId: z.string().min(8).max(128).describe("Playback session id (one per player load)"),
+							buckets: z.array(z.number().int().min(0).max(RETENTION_BUCKET_COUNT - 1)).min(1).max(RETENTION_BUCKET_COUNT).optional().describe("Retention buckets this session newly reached (instead of a separate retention report)"),
 						}),
 					},
 				},
@@ -39,7 +42,7 @@ export class VideoWatchTime extends OptionalAuthRoute {
 		responses: {
 			"202": {
 				description: "Watch time accepted",
-				content: { "application/json": { schema: z.object({ success: z.boolean() }) } },
+				content: { "application/json": { schema: z.object({ success: z.boolean(), retention: z.boolean().optional().describe("The buckets were accepted with the watch time") }) } },
 			},
 			"400": { description: "Invalid seconds or session", content: { "application/json": { schema: ResponseError } } },
 			"404": { description: "Video not found", content: { "application/json": { schema: ResponseError } } },
@@ -50,7 +53,7 @@ export class VideoWatchTime extends OptionalAuthRoute {
 	async handle(c: AppContext) {
 		const request = await this.getValidatedData<typeof this.schema>();
 		const { id } = request.params;
-		const { seconds, sessionId } = request.body;
+		const { seconds, sessionId, buckets } = request.body;
 		const userId = this.getUserId(c);
 
 		if (c.env.WATCH_TIME_LIMITER) {
@@ -75,9 +78,11 @@ export class VideoWatchTime extends OptionalAuthRoute {
 			seconds: Math.round(seconds * 100) / 100,
 			sessionId,
 			viewerId: userId,
+			// One message per flush: the processor counts both (#864)
+			...(buckets ? { buckets } : {}),
 			timestamp: new Date().toISOString(),
 		});
 
-		return c.json({ success: true }, 202);
+		return c.json({ success: true, ...(buckets ? { retention: true } : {}) }, 202);
 	}
 }

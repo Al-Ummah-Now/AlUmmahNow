@@ -101,9 +101,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // #235: played-seconds reports → POST /api/videos/:id/watch-time
-    const watchTime = await forwardWatchTime(events as WatchTimeEvent[]);
-    const retention = await forwardRetention(events as RetentionEvent[]);
+    // #235: played-seconds reports (with the flush's retention buckets) → POST /api/videos/:id/watch-time
+    const { watchTime, retention } = await forwardPlayback(events);
 
     return NextResponse.json({
       success: true,
@@ -128,52 +127,63 @@ export async function POST(request: NextRequest) {
   }
 }
 
-/** Forward watch-time reports; returns how many api-videos accepted. Never throws. */
-async function forwardWatchTime(events: WatchTimeEvent[]): Promise<number> {
-  const reports = watchTimeReports(events);
-  if (reports.length === 0) return 0;
-  const apiUrl = process.env.API_URL || '';
-  const results = await Promise.all(
-    reports.map(async ({ videoId, sessionId, seconds }) => {
-      try {
-        const response = await fetch(`${apiUrl}/api/videos/${encodeURIComponent(videoId)}/watch-time`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ seconds, sessionId }),
-        });
-        if (!response.ok) logger.warn(`[Analytics] watch-time not accepted: ${response.status}`, { videoId });
-        return response.ok;
-      } catch (error) {
-        logger.error('[Analytics] Error forwarding watch time:', error);
-        return false;
-      }
-    })
-  );
-  return results.filter(Boolean).length;
+type WatchTimeReport = ReturnType<typeof watchTimeReports>[number];
+type RetentionReport = ReturnType<typeof retentionReports>[number];
+
+/**
+ * Forward a flush's played seconds and retention buckets (docs/specs/CREATOR-STUDIO.md §8.4); returns
+ * how many of each api-videos accepted. Never throws. The buckets go with the first watch-time report
+ * of the same video and session, so a flush is one call and one queue message, not two (#864). They
+ * are sent on their own when there is no such report, or when its answer does not say it took them
+ * (refused, or an API from before it could).
+ */
+async function forwardPlayback(events: unknown[]): Promise<{ watchTime: number; retention: number }> {
+  const waiting = retentionReports(events as RetentionEvent[]);
+  const reports = watchTimeReports(events as WatchTimeEvent[]).map((report) => {
+    const at = waiting.findIndex((r) => r.videoId === report.videoId && r.sessionId === report.sessionId);
+    return { report, retention: at >= 0 ? waiting.splice(at, 1)[0] : undefined };
+  });
+  const [sent, alone] = await Promise.all([
+    Promise.all(reports.map(({ report, retention }) => sendWatchTime(report, retention))),
+    Promise.all(waiting.map(sendRetention)),
+  ]);
+  return {
+    watchTime: sent.filter((s) => s.watchTime).length,
+    retention: sent.filter((s) => s.retention).length + alone.filter(Boolean).length,
+  };
 }
 
-/** Forward retention reports (docs/specs/CREATOR-STUDIO.md §8.4); returns how many api-videos accepted. Never throws. */
-async function forwardRetention(events: RetentionEvent[]): Promise<number> {
-  const reports = retentionReports(events);
-  if (reports.length === 0) return 0;
-  const apiUrl = process.env.API_URL || '';
-  const results = await Promise.all(
-    reports.map(async ({ videoId, sessionId, buckets }) => {
-      try {
-        const response = await fetch(`${apiUrl}/api/videos/${encodeURIComponent(videoId)}/retention`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ buckets, sessionId }),
-        });
-        if (!response.ok) logger.warn(`[Analytics] retention not accepted: ${response.status}`, { videoId });
-        return response.ok;
-      } catch (error) {
-        logger.error('[Analytics] Error forwarding retention:', error);
-        return false;
-      }
-    })
-  );
-  return results.filter(Boolean).length;
+async function sendWatchTime({ videoId, sessionId, seconds }: WatchTimeReport, retention?: RetentionReport): Promise<{ watchTime: boolean; retention: boolean }> {
+  try {
+    const response = await fetch(`${process.env.API_URL || ''}/api/videos/${encodeURIComponent(videoId)}/watch-time`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seconds, sessionId, ...(retention ? { buckets: retention.buckets } : {}) }),
+    });
+    if (!response.ok) logger.warn(`[Analytics] watch-time not accepted: ${response.status}`, { videoId });
+    if (!retention) return { watchTime: response.ok, retention: false };
+    const answer = response.ok ? ((await response.json().catch(() => null)) as { retention?: unknown } | null) : null;
+    return { watchTime: response.ok, retention: answer?.retention === true || (await sendRetention(retention)) };
+  } catch (error) {
+    // Whether the API took it is unknown: the buckets are not sent again, so none is counted twice
+    logger.error('[Analytics] Error forwarding watch time:', error);
+    return { watchTime: false, retention: false };
+  }
+}
+
+async function sendRetention({ videoId, sessionId, buckets }: RetentionReport): Promise<boolean> {
+  try {
+    const response = await fetch(`${process.env.API_URL || ''}/api/videos/${encodeURIComponent(videoId)}/retention`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ buckets, sessionId }),
+    });
+    if (!response.ok) logger.warn(`[Analytics] retention not accepted: ${response.status}`, { videoId });
+    return response.ok;
+  } catch (error) {
+    logger.error('[Analytics] Error forwarding retention:', error);
+    return false;
+  }
 }
 
 export async function GET() {

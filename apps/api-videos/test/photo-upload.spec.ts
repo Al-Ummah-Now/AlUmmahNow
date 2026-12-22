@@ -76,7 +76,7 @@ describe('photo uploads', () => {
 		['profile avatar', profileAvatar, 'avatarUrl'],
 		['profile cover', profileCover, 'coverUrl'],
 	] as const) {
-		it(`${name}: at most six round trips, the queue last`, async () => {
+		it(`${name}: at most six round trips`, async () => {
 			const { log, step, rounds } = steps();
 			globalThis.fetch = (async () => step('storage', () => new Response('{}', { status: 201 }))) as typeof fetch;
 			const res = await handler(context(step) as never);
@@ -84,7 +84,9 @@ describe('photo uploads', () => {
 			assert.equal((res as Response).status, 200, JSON.stringify(body));
 			assert.match(body[field], /^https:\/\/images\.alummahnow\.net\//);
 			assert.ok(log.includes('owner'), log.join(' '));
-			assert.ok(log.indexOf('queue') > log.lastIndexOf('record.put'), log.join(' '));
+			// A channel's change makes its share cards again; the processor would only log a profile's (#864)
+			if (name.startsWith('channel')) assert.ok(log.indexOf('queue') > log.lastIndexOf('record.put'), log.join(' '));
+			else assert.equal(log.includes('queue'), false, log.join(' '));
 			assert.ok(log.indexOf('owner') > log.indexOf('storage'), log.join(' '));
 			assert.ok(rounds() <= 6, `${rounds()} round trips: ${log.join(' ')}`);
 		});
