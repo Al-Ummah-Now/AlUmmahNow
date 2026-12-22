@@ -8,6 +8,7 @@ import type { HelpTranslations } from './i18n-help';
 import type { UploadStatusTranslations } from './i18n-upload-status';
 import type { SignInBannerTranslations } from './i18n-signin-banner';
 import type { ViewerBlocksTranslations } from './i18n-viewer-blocks';
+import type { HomeFeedTranslations } from './i18n-home-feed';
 import type { RailTranslations } from './i18n-rails';
 import type { CaptionsTranslations } from './i18n-captions';
 import type { AudioTracksTranslations } from './i18n-audio-tracks';
@@ -343,6 +344,8 @@ export interface AppTranslations {
   signInBanner: SignInBannerTranslations;
   /** Blocking channels and people for oneself (wiki AUN-VIEWER-BLOCKS) */
   viewerBlocks: ViewerBlocksTranslations;
+  /** Home category chips and "Not interested" (Epic 29.11) */
+  homeFeed: HomeFeedTranslations;
   /** Ranked rail headings: home, Explore, sections (wiki E07 Discovery ranking) */
   rails: RailTranslations;
   /** Caption drafts in Studio: list, editor, Quran review (AUN-CAPTIONS) */

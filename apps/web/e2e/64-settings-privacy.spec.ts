@@ -38,7 +38,8 @@ test.describe('Settings - channel owner', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     const sections = page.getByTestId('settings-section');
     // Billing is hidden when off: no payment provider on and no billing records for this account (wiki AUN-SUBS)
-    await expect(sections).toHaveCount(7);
+    await expect(sections).toHaveCount(9);
+    await expect(sections.filter({ hasText: 'Not interested' })).toHaveAttribute('href', '/en/settings/not-interested');
     await expect(sections.filter({ hasText: 'Channel invitations' })).toHaveAttribute('href', '/en/settings/channel-invites');
     await expect(sections.filter({ hasText: 'Your tier and your tier requests' })).toHaveAttribute('href', '/en/settings/tier');
     await expect(sections.filter({ hasText: 'Public profile' })).toHaveAttribute('href', '/en/settings/public-profile');
@@ -75,8 +76,8 @@ test.describe('Settings - no channel', () => {
     await page.goto('/en/settings');
     // Channel invitations is for anyone: a user without a channel can be invited to a team
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Profile settings' })).toBeVisible();
-    // Hidden when off: a Free account uploads nothing, so no Upload defaults; Tier and Public profile are listed, Billing only while payments are on or the account has billing records (wiki "Hidden when off"); Blocked channels is for every viewer
-    await expect(page.getByTestId('settings-section')).toHaveCount(7);
+    // Hidden when off: a Free account uploads nothing, so no Upload defaults; Tier and Public profile are listed, Billing only while payments are on or the account has billing records (wiki "Hidden when off"); Blocked channels and Not interested are for every viewer
+    await expect(page.getByTestId('settings-section')).toHaveCount(8);
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Blocked channels' })).toHaveAttribute('href', '/en/settings/blocked-channels');
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Upload defaults' })).toHaveCount(0);
     await expect(page.getByTestId('settings-section').filter({ hasText: 'Public profile' })).toHaveAttribute('href', '/en/settings/public-profile');

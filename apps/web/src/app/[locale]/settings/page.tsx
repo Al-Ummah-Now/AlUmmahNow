@@ -32,6 +32,7 @@ import {
   AtSign,
   ArrowRightLeft,
   Ban,
+  EyeOff,
   MoonStar,
 } from 'lucide-react';
 import { publicProfileTranslations } from '@/lib/brand';
@@ -85,6 +86,12 @@ export default function SettingsPage() {
       description: blockText.settingsDescription,
       icon: Ban,
       href: `/${lang}/settings/blocked-channels`,
+    },
+    {
+      title: t.homeFeed.settingsTitle,
+      description: t.homeFeed.settingsDescription,
+      icon: EyeOff,
+      href: `/${lang}/settings/not-interested`,
     },
     {
       title: t.channelRoles.invitationsTitle,

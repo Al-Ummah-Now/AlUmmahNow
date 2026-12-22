@@ -12,7 +12,8 @@ import { cookies } from 'next/headers';
 import { buildApiUrl } from '@/lib/api/api-client';
 import { getServerAuthContext } from '@/lib/api/server-auth';
 import { logger } from '@/lib/logger-server';
-import { VIEWER_BLOCKS_HEADER } from '@al-ummah/shared-types';
+import { NOT_INTERESTED_HEADER, VIEWER_BLOCKS_HEADER, decodeNotInterested, encodeNotInterested } from '@al-ummah/shared-types';
+import { NOT_INTERESTED_COOKIE } from '@/lib/not-interested/device';
 import { GUEST_BLOCKS_COOKIE, decodeGuestBlocks, encodeGuestBlocks } from './cookie';
 import type { BlockEntry, BlockKind } from './store';
 
@@ -74,8 +75,15 @@ export async function viewerBlockHeaders(): Promise<Record<string, string>> {
   return guestBlockHeaders();
 }
 
-/** Signed out: this device's list as X-Viewer-Blocks (re-encoded, so only valid entries are sent). */
+/**
+ * Signed out: this device's lists as X-Viewer-Blocks and X-Not-Interested (Epic 29.11), re-encoded so only
+ * valid entries are sent.
+ */
 export async function guestBlockHeaders(): Promise<Record<string, string>> {
   const entries = decodeGuestBlocks(await readCookie(GUEST_BLOCKS_COOKIE));
-  return entries.length ? { [VIEWER_BLOCKS_HEADER]: encodeGuestBlocks(entries) } : {};
+  const notInterested = decodeNotInterested(await readCookie(NOT_INTERESTED_COOKIE));
+  return {
+    ...(entries.length ? { [VIEWER_BLOCKS_HEADER]: encodeGuestBlocks(entries) } : {}),
+    ...(notInterested.length ? { [NOT_INTERESTED_HEADER]: encodeNotInterested(notInterested) } : {}),
+  };
 }

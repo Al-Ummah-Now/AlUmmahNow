@@ -62,6 +62,7 @@ import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
 import { isInternalVideoKey, type SearchDb } from '@al-ummah/shared-types';
 import { eraseViewerBlocks, listViewerBlocks } from '../viewerBlocks';
+import { eraseNotInterested, listNotInterested } from '../notInterested';
 import { postLocationKey } from '../community-posts';
 import { eraseChannelHandleHistory } from './handle-history';
 import { footprintTargets, footprintsComplete, footprintsOf, forgetFootprints } from './footprints';
@@ -461,6 +462,8 @@ export interface UserDataExport {
 	channelMoveOffers: Json[];
 	/** Channels and people the account blocked for itself (SEARCH_DB viewer_blocks, wiki AUN-VIEWER-BLOCKS). */
 	viewerBlocks: Json[];
+	/** Videos the account asked not to be suggested (SEARCH_DB viewer_not_interested, Epic 29.11). */
+	notInterested: Json[];
 }
 
 /** Array sections of the export; partial exports are merged by concatenating these. */
@@ -492,6 +495,7 @@ export const EXPORT_LIST_FIELDS = [
 	'videoNotes',
 	'channelMoveOffers',
 	'viewerBlocks',
+	'notInterested',
 ] as const;
 
 const exportNotes = (brand: Brand) => [
@@ -933,6 +937,14 @@ export async function collectUserData(
 				if (!sdb) return;
 				ctx.budget.spend();
 				for (const row of await listViewerBlocks(sdb, userId)) out.viewerBlocks.push({ kind: row.kind, id: row.id, blockedAt: row.blockedAt });
+			}),
+		// Videos the account is not interested in, newest first (idx_viewer_not_interested_user_created)
+		(ctx) =>
+			atomically(async () => {
+				const sdb = env.SEARCH_DB as unknown as SearchDb | undefined;
+				if (!sdb) return;
+				ctx.budget.spend();
+				for (const row of await listNotInterested(sdb, userId)) out.notInterested.push({ videoId: row.id, markedAt: row.markedAt });
 			}),
 		// Notification preferences and the menu-seen time (D1, one row each)
 		(ctx) =>
@@ -1717,7 +1729,7 @@ export async function eraseUserData(
 			}
 		},
 
-		// Creator Terms acceptance (search migration 0125) and viewer blocks — own resumable phase so the final phase budget stays unchanged
+		// Creator Terms acceptance (search migration 0125) viewer blocks and not-interested videos — own resumable phase so the final phase budget stays unchanged
 		async (ctx) => {
 			if (!db) return;
 			ctx.budget.spend();
@@ -1728,6 +1740,8 @@ export async function eraseUserData(
 			// Here, not in the final phase: one more spend there makes it too big for a small pass budget.
 			ctx.budget.spend();
 			bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
+			ctx.budget.spend();
+			bump(summary.deleted, 'notInterested', await eraseNotInterested(db as unknown as SearchDb, userId));
 		},
 
 		// Subscriptions in D1 (SCALABILITY-AUDIT AV-4), the footprints, then the profile

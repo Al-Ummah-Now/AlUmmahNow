@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { VideoObject } from '@/interfaces';
 import VideoCardLTR from '@/components/videoCard/index';
 import VideoCardRTL from '@/components/videoCard/rtl/index';
+import { SuggestionSurface } from '@/components/not-interested/NotInterestedProvider';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
@@ -64,6 +65,7 @@ export function VideosPageClient() {
   }, [loadPage]);
 
   return (
+    <SuggestionSurface>
     <main dir={dir} className="min-h-screen bg-white dark:bg-gray-900">
       <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
         <header>
@@ -113,5 +115,6 @@ export function VideosPageClient() {
         )}
       </div>
     </main>
+    </SuggestionSurface>
   );
 }

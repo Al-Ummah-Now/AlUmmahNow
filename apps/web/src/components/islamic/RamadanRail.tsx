@@ -12,6 +12,7 @@ import { fillTemplate, type FivePrayer, type VideoObject } from '@al-ummah/share
 import { islamicTranslations } from '@/lib/brand';
 import { HomeRailRow } from '@/components/home/HomeRails';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import { logger } from '@/lib/logger-client';
 import { getApiUrl } from '@/lib/runtime-config';
@@ -40,6 +41,7 @@ export function RamadanRail() {
   const hijri = useHijriFor(ramadan, date, islamic.prefs.hijriShiftDays);
   const [season, setSeason] = useState<Season | null>(null);
   const { filter } = useViewerBlocks();
+  const { filter: filterSuggestions } = useSuggestions();
 
   useEffect(() => {
     if (!ramadan || !date) return undefined;
@@ -74,7 +76,7 @@ export function RamadanRail() {
     : null;
   const untilIftar = maghrib && now !== null ? maghrib.at - now : null;
   const soon = markers !== null && untilIftar !== null && untilIftar <= IFTAR_SOON_MS;
-  const videos = filter(season?.videos ?? [], (v) => ({ channelId: v.channelId }));
+  const videos = filterSuggestions(filter(season?.videos ?? [], (v) => ({ channelId: v.channelId })));
   if (!markers && videos.length === 0) return null;
 
   return (

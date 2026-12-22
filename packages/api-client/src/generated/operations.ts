@@ -35,6 +35,7 @@ export const OPERATIONS = {
 	delete_LiveStreamDelete: { method: "DELETE", path: "/api/v1/live-streams/{id}" },
 	delete_LiveThumbnailClear: { method: "DELETE", path: "/api/v1/live-streams/{id}/thumbnail" },
 	delete_MoveOfferCancel: { method: "DELETE", path: "/api/v1/move-offers/{id}" },
+	delete_NotInterestedRemove: { method: "DELETE", path: "/api/v1/not-interested/{id}" },
 	delete_NoteDelete: { method: "DELETE", path: "/api/v1/library/notes/{id}" },
 	delete_NotesDeleteAll: { method: "DELETE", path: "/api/v1/library/notes" },
 	delete_NotificationsDelete: { method: "DELETE", path: "/api/v1/notifications/{id}" },
@@ -159,6 +160,7 @@ export const OPERATIONS = {
 	get_MoveOfferFetch: { method: "GET", path: "/api/v1/move-offers/{id}" },
 	get_MyChannelInvites: { method: "GET", path: "/api/v1/channel-invites" },
 	get_MyMoveOffers: { method: "GET", path: "/api/v1/move-offers" },
+	get_NotInterestedList: { method: "GET", path: "/api/v1/not-interested" },
 	get_NotesExport: { method: "GET", path: "/api/v1/library/notes/export.md" },
 	get_NotesList: { method: "GET", path: "/api/v1/library/notes" },
 	get_NotificationQuietHoursGet: { method: "GET", path: "/api/v1/notifications/quiet-hours" },
@@ -326,6 +328,9 @@ export const OPERATIONS = {
 	post_LiveThumbnailUpload: { method: "POST", path: "/api/v1/live-streams/{id}/thumbnail" },
 	post_MoveOfferAccept: { method: "POST", path: "/api/v1/move-offers/{id}/accept" },
 	post_MoveOfferDecline: { method: "POST", path: "/api/v1/move-offers/{id}/decline" },
+	post_NotInterestedAdd: { method: "POST", path: "/api/v1/not-interested" },
+	post_NotInterestedDetails: { method: "POST", path: "/api/v1/not-interested/details" },
+	post_NotInterestedMerge: { method: "POST", path: "/api/v1/not-interested/merge" },
 	post_NoteCreate: { method: "POST", path: "/api/v1/library/notes" },
 	post_NotificationsMarkAllRead: { method: "POST", path: "/api/v1/notifications/read-all" },
 	post_NotificationsMarkRead: { method: "POST", path: "/api/v1/notifications/read" },
@@ -843,6 +848,19 @@ export interface Operations {
 		body: never;
 		response: {
 			success: boolean;
+		};
+	};
+	/** DELETE /api/v1/not-interested/{id} — Suggest a video to the viewer again */
+	delete_NotInterestedRemove: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			removed: boolean;
 		};
 	};
 	/** DELETE /api/v1/library/notes/{id} — Delete a private note */
@@ -4687,6 +4705,49 @@ export interface Operations {
 				receivedCursor: string | null;
 				sentCursor: string | null;
 			};
+		};
+	};
+	/** GET /api/v1/not-interested — List the videos the viewer is not interested in */
+	get_NotInterestedList: {
+		path: never;
+		query: {
+			details?: "true" | "false";
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: true;
+			items: ({
+				id: string;
+				markedAt: string;
+				video?: ({
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					description?: string;
+					descriptionLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					videoUrl?: string;
+					playUrl?: string;
+					channelId: string;
+					channelName?: string;
+					channelNameLocalized?: Record<string, string>;
+					channelAvatarUrl?: string;
+					dateCreated: string;
+					publishedAt?: string;
+					views: number;
+					likesCount: number;
+					dislikesCount: number;
+					isShort?: boolean;
+					commentsCount: number;
+					duration?: number;
+					category?: string;
+					isPublic?: boolean;
+					uploadStatus?: string;
+					width?: number;
+					height?: number;
+				}) | null;
+			})[];
 		};
 	};
 	/** GET /api/v1/library/notes/export.md — Export private notes as Markdown */
@@ -9929,6 +9990,74 @@ export interface Operations {
 		body: never;
 		response: {
 			success: boolean;
+		};
+	};
+	/** POST /api/v1/not-interested — Stop suggesting a video to the viewer */
+	post_NotInterestedAdd: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			id: string;
+		};
+		response: {
+			success: true;
+			added: boolean;
+		};
+	};
+	/** POST /api/v1/not-interested/details — The videos of a signed-out device's list */
+	post_NotInterestedDetails: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			ids: string[];
+		};
+		response: {
+			success: true;
+			items: ({
+				id: string;
+				video?: ({
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					description?: string;
+					descriptionLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					videoUrl?: string;
+					playUrl?: string;
+					channelId: string;
+					channelName?: string;
+					channelNameLocalized?: Record<string, string>;
+					channelAvatarUrl?: string;
+					dateCreated: string;
+					publishedAt?: string;
+					views: number;
+					likesCount: number;
+					dislikesCount: number;
+					isShort?: boolean;
+					commentsCount: number;
+					duration?: number;
+					category?: string;
+					isPublic?: boolean;
+					uploadStatus?: string;
+					width?: number;
+					height?: number;
+				}) | null;
+			})[];
+		};
+	};
+	/** POST /api/v1/not-interested/merge — Add a signed-out device's list to the account */
+	post_NotInterestedMerge: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			ids: string[];
+		};
+		response: {
+			success: true;
+			added: number;
 		};
 	};
 	/** POST /api/v1/library/notes — Add a private note at a time in a video */

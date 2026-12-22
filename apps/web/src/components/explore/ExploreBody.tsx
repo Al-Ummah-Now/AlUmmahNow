@@ -11,6 +11,7 @@ import type { LiveStream } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useLiveStreams } from '@/hooks/useLiveStreams';
 import { EXPLORE_LANGUAGES, ExploreModel } from '@/hooks/useExplore';
+import { SuggestionSurface } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import {
   CategoryGrid,
@@ -31,6 +32,7 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
   const languageName = (code: string) => (code === 'ar' ? t.explore.arabic : t.explore.english);
 
   return (
+    <SuggestionSurface>
     <main className="flex w-full flex-col gap-10 p-4 md:p-6" data-testid="explore-page">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -81,5 +83,6 @@ export function ExploreBody({ model, renderLiveCard }: { model: ExploreModel; re
 
       {explore.status === 'ready' && <NewChannelsSection channels={explore.data.newChannels} />}
     </main>
+    </SuggestionSurface>
   );
 }

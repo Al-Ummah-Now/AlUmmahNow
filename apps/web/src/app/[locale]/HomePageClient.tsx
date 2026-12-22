@@ -6,6 +6,10 @@ import { VideoObject } from "@/interfaces";
 import VideoCardLTR from "@/components/videoCard/index";
 import VideoCardRTL from "@/components/videoCard/rtl/index";
 import { useQueryState } from "nuqs";
+import type { VideoSectionResponse } from "@/lib/api/sections";
+import type { WebVideoCategory } from "@/lib/api/categories";
+import { useVideoCategories } from "@/hooks/useVideoCategories";
+import { HOME_CATEGORY_PARAM } from "@/lib/home/category";
 import { fetchVideosWithPagination } from "@/lib/api/videos";
 import { getNextVideosCursor } from "./videos/VideosPageClient";
 import { useOptionalMultiAccount } from "@/hooks/useMultiAccount";
@@ -18,6 +22,10 @@ import type { PaginationResponse } from "@/lib/api/types";
 import { mergeFresh } from "@/lib/ssr/merge-fresh";
 import { SignInBanner } from "@/components/home/SignInBanner";
 import { HomeRails } from "@/components/home/HomeRails";
+import { CategoryChips } from "@/components/home/CategoryChips";
+import { CategoryFeed } from "@/components/home/CategoryFeed";
+import { HOME_GRID, HomeGridPlaceholder, HomeLoadMore, cardLoading } from "@/components/home/HomeGrid";
+import { SuggestionSurface, useSuggestions } from "@/components/not-interested/NotInterestedProvider";
 import { PrayerStrip } from "@/components/islamic/PrayerStrip";
 import { RamadanRail } from "@/components/islamic/RamadanRail";
 import { getHomeRails } from "@/lib/api/discovery-home";
@@ -26,15 +34,6 @@ import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider
 import type { HomeRail } from "@/lib/discovery/home-rails";
 import Link from "@/components/common/AppLink";
 import { AlertCircle, Compass, Film } from "lucide-react";
-
-/** How many cards from the top load at once (the first rows); the rest load as they near the screen */
-const EAGER_CARDS = 3;
-
-/** The first card is the largest image only when there is no hero (the hero's image is then the LCP element) */
-function cardLoading(index: number, hasHero: boolean): "high" | "eager" | undefined {
-  if (index >= EAGER_CARDS) return undefined;
-  return index === 0 && !hasHero ? "high" : "eager";
-}
 
 interface HomePageClientProps {
   /**
@@ -68,9 +67,13 @@ interface HomePageClientProps {
   initialLibraryPartial?: boolean;
   /** Which signed-in user `initialLibrary` belongs to */
   initialLibraryUserId?: string | null;
+  /** The categories for the chips; missing when the server could not read them (the built-in list shows first) */
+  initialCategories?: WebVideoCategory[];
+  /** The first page of the category in the URL (`?category=`), read on the server */
+  initialCategoryPage?: { category: string; page: VideoSectionResponse };
 }
 
-const VideosPage: React.FC<HomePageClientProps> = ({
+const HomePage: React.FC<HomePageClientProps> = ({
   initialPage,
   initialPartial = false,
   initialRails,
@@ -79,6 +82,8 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   initialLibrary,
   initialLibraryPartial = false,
   initialLibraryUserId,
+  initialCategories,
+  initialCategoryPage,
 }) => {
   const { t, isRTL, lang } = useLanguage();
   const [rails, setRails] = useState<HomeRail[]>(() => initialRails ?? []);
@@ -89,6 +94,11 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   const actingChannelId = session?.user?.channel?.id;
   const viewerKey = JSON.stringify([session?.user?.id, actingChannelId, lang]);
   const serverLibraryReady = initialLibrary !== undefined;
+  const { active } = useVideoCategories();
+  const categories = initialCategories ?? active;
+  // In the URL, so a picked category can be shared and Back returns to the one before
+  const [categoryParam, setCategoryParam] = useQueryState(HOME_CATEGORY_PARAM, { shallow: true, history: 'push' });
+  const category = categories.find((c) => c.value === categoryParam) ?? null;
   const [videos, setVideos] = useState<VideoObject[]>(() => initialPage?.data ?? []);
   const [_cursor, setCursor] = useQueryState("cursor", { shallow: true });
   const [nextCursor, setNextCursor] = useState<string | null>(() => (initialPage ? getNextVideosCursor(initialPage) : null));
@@ -205,11 +215,20 @@ const VideosPage: React.FC<HomePageClientProps> = ({
   }, [lang, viewerKey, initialFeatured, session?.loading]);
 
   // The admin's pin or the automatic pick; when the API failed, a ready landscape video from the list (lib/video/hero.ts)
-  // A blocked channel's video is never the hero (wiki AUN-VIEWER-BLOCKS): the grid's pick takes its place
+  // A blocked channel's video is never the hero (wiki AUN-VIEWER-BLOCKS), nor one the viewer is not interested
+  // in (Epic 29.11): the grid's pick takes its place
   const { isChannelBlocked, filter: filterBlocked } = useViewerBlocks();
-  const pinned = featuredVideo && isChannelBlocked(featuredVideo.channelId) ? null : featuredVideo;
-  const featured = pinned ?? ((featuredFailed || featuredVideo) && !session?.loading ? pickHomeFeatured(filterBlocked(actingChannelId ? videos.filter(v => v.channelId !== actingChannelId) : videos, (v) => ({ channelId: v.channelId }))) : undefined);
+  const { isHidden, filter: filterSuggestions } = useSuggestions();
+  const shownVideos = filterSuggestions(filterBlocked(videos, (v) => ({ channelId: v.channelId })));
+  const pinned = featuredVideo && (isChannelBlocked(featuredVideo.channelId) || isHidden(featuredVideo.id)) ? null : featuredVideo;
+  const featured = pinned ?? ((featuredFailed || featuredVideo) && !session?.loading ? pickHomeFeatured(actingChannelId ? shownVideos.filter(v => v.channelId !== actingChannelId) : shownVideos) : undefined);
   const featuredPending = featuredVideo === undefined && !featuredFailed;
+
+  // Every video read so far is hidden for this viewer, and there are more: read on instead of showing nothing
+  const readOn = !loading && !failed && shownVideos.length === 0 && nextCursor !== null;
+  useEffect(() => {
+    if (readOn) void fetchVideos(nextCursor);
+  }, [readOn, fetchVideos, nextCursor]);
 
   const handleNextPage = () => {
     if (nextCursor) {
@@ -229,6 +248,17 @@ const VideosPage: React.FC<HomePageClientProps> = ({
 <PrayerStrip />
 {/* Signed-out visitors only, decided on the server (no flash for the signed-in) */}
 <SignInBanner />
+<CategoryChips categories={categories} picked={category?.value ?? null} onPick={(value) => void setCategoryParam(value)} />
+{category ? (
+  <CategoryFeed
+    key={category.value}
+    category={category.value}
+    name={lang === 'ar' ? category.label.ar : category.label.en}
+    initialPage={initialCategoryPage?.category === category.value ? initialCategoryPage.page : undefined}
+    onShowAll={() => void setCategoryParam(null)}
+  />
+) : (
+<>
 {serverLibraryReady && (
   <LibraryRow
     initialCards={initialLibrary}
@@ -236,39 +266,20 @@ const VideosPage: React.FC<HomePageClientProps> = ({
     initialUserId={initialLibraryUserId}
   />
 )}
-{featured ? <HomeHero video={featured} /> : (featuredPending || (loading && videos.length === 0)) && <HomeHeroPlaceholder />}
+{featured ? <HomeHero video={featured} /> : (featuredPending || ((loading || readOn) && shownVideos.length === 0)) && <HomeHeroPlaceholder />}
 <RamadanRail />
 <HomeRails rails={rails} />
 <h1 className="home-h street-plate text-2xl font-bold text-[var(--fanous-color-text-primary)] mb-4">{t.video.videos}</h1>
-          {loading && videos.length === 0 ? (
-            // Card-sized placeholders reserve the grid's space so the cards
-            // (and the button below) don't shift the layout when they load
-            <div
-              role="status"
-              aria-busy="true"
-              data-testid="video-grid-loading"
-              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-5 gap-4"
-            >
-              <span className="sr-only">{t.common.loading}</span>
-              {Array.from({ length: 6 }, (_, i) => (
-                <div key={i} aria-hidden="true" className="flex flex-col rounded-lg shadow-md overflow-hidden bg-[var(--fanous-color-surface-raised)]">
-                  <div className="w-full h-48 bg-[var(--fanous-color-divider)] animate-pulse" />
-                  <div className="p-4 space-y-2">
-                    <div className="h-5 w-3/4 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-                    <div className="h-4 w-1/2 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-                    <div className="h-4 w-1/3 rounded bg-[var(--fanous-color-divider)] animate-pulse" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : videos.length === 0 && failed ? (
+          {(loading || readOn) && shownVideos.length === 0 ? (
+            <HomeGridPlaceholder />
+          ) : shownVideos.length === 0 && failed ? (
             // The first page failed: say so and offer a retry (never a blank page)
             <div role="alert" data-testid="home-load-failed" className="c empty">
               <AlertCircle aria-hidden="true" />
               <p>{t.video.homeLoadFailed}</p>
               <button type="button" className="b b-secondary" onClick={() => fetchVideos(null)}>{t.common.retry}</button>
             </div>
-          ) : videos.length === 0 ? (
+          ) : shownVideos.length === 0 ? (
             // No public videos yet (#1629, no hollow pages): what will appear here and where to go
             // meanwhile. No upload invitation: uploading is by invitation (creator tiers).
             <div data-testid="home-empty" className="c empty">
@@ -281,8 +292,8 @@ const VideosPage: React.FC<HomePageClientProps> = ({
               </Link>
             </div>
           ) : (
-            <div data-testid="video-grid" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-5 gap-4">
-              {videos.map((video, index) => (
+            <div data-testid="video-grid" className={HOME_GRID}>
+              {shownVideos.map((video, index) => (
                 <VideoCard key={video.id} {...video} imageLoading={cardLoading(index, !!featured)} />
               ))}
             </div>
@@ -290,21 +301,21 @@ const VideosPage: React.FC<HomePageClientProps> = ({
           {/* Only when there is a next page (or one is loading). Rendered always, it sat under the
               6-card placeholder and jumped up into view when a short first page replaced it:
               CLS 0.38 on a phone (release spec home-hero, QA 2026-11-12). */}
-          {(nextCursor || (loading && videos.length > 0)) && (
-            <div className="flex justify-center items-center mt-6" data-testid="home-load-more">
-              <button
-                onClick={handleNextPage}
-                disabled={!nextCursor || loading}
-                className="px-4 py-2 bg-[var(--fanous-color-primary)] text-[var(--fanous-color-on-primary)] rounded aun-disabled-primary"
-              >
-                {loading ? t.common.loading : t.common.loadMore}
-              </button>
-            </div>
+          {shownVideos.length > 0 && (nextCursor || loading) && (
+            <HomeLoadMore onClick={handleNextPage} loading={loading} disabled={!nextCursor || loading} />
           )}
           {/* Server library timed out or failed: mount the client fallback below the feed so its late arrival never shifts content above the fold (CLS 0) */}
           {!serverLibraryReady && <LibraryRow />}
+</>
+)}
         </main>
   );
 };
 
-export default VideosPage;
+export default function HomePageClient(props: HomePageClientProps) {
+  return (
+    <SuggestionSurface>
+      <HomePage {...props} />
+    </SuggestionSurface>
+  );
+}

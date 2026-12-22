@@ -13,6 +13,7 @@ import {
   type WatchProgress,
 } from '@/services/api/watch-history';
 import { clearLocalPersonalData, enforceLocalRetention, LOCAL_DATA_INVENTORY } from '../local-data';
+import { NOT_INTERESTED_STORAGE_KEY, readDeviceList, writeDeviceList } from '@/lib/not-interested/device';
 import { ConsentManager } from '@/lib/consent/ConsentManager';
 
 jest.mock('@/lib/auth/client-token', () => ({ getClientAuthHeaders: async () => ({}) }));
@@ -181,5 +182,16 @@ describe('local data retention and erasure', () => {
     expect(localStorage.getItem('preferred-language')).toBe('ar');
     await clearLocalPersonalData({ includePreferences: true });
     expect(localStorage.getItem('darkmode')).toBeNull();
+  });
+});
+
+describe('the Not interested list of a signed-out device (Epic 29.11)', () => {
+  it('is in the inventory and is erased with its cookie, so it does not come back', async () => {
+    writeDeviceList(['0f8fad5b-d9cb-469f-a165-70867728950e']);
+    expect(document.cookie).toContain('aun_ni=');
+    expect(LOCAL_DATA_INVENTORY.some((e) => e.key === NOT_INTERESTED_STORAGE_KEY && e.classification === 'personal')).toBe(true);
+    await clearLocalPersonalData();
+    expect(document.cookie).not.toContain('aun_ni=');
+    expect(readDeviceList()).toEqual([]);
   });
 });

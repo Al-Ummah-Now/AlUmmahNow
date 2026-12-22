@@ -18,6 +18,7 @@ import discoveryRouter from './discovery.router';
 import privacyRouter from './privacy.router';
 import libraryRouter from './library.router';
 import viewerBlocksRouter from './viewer-blocks.router';
+import notInterestedRouter from './not-interested.router';
 import prayerRouter from './prayer.router';
 import usersRouter from './users.router';
 import notificationsRouter from './notifications.router';
@@ -118,6 +119,9 @@ export function registerAllRouters(openapi: any) {
 
   // Channels and people the viewer blocked for themselves (wiki AUN-VIEWER-BLOCKS)
   openapi.route('/api/blocked-channels', viewerBlocksRouter);
+
+  // Videos the viewer is not interested in (Epic 29.11)
+  openapi.route('/api/not-interested', notInterestedRouter);
 
   // Public profiles by @handle (Story 29.5)
   openapi.route('/api/users', usersRouter);
