@@ -60,6 +60,7 @@
 --   apps/admin-api/migrations/0066_release_notes.sql
 --   apps/admin-api/migrations/0067_release_notes_retry.sql
 --   apps/admin-api/migrations/0068_jobs_dashboard.sql
+--   apps/admin-api/migrations/0069_qa_app_clip_id.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));

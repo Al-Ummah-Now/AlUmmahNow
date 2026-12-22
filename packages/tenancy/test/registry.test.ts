@@ -22,6 +22,13 @@ describe('registry', () => {
     assert.match(tenantProblem({ ...t, brand: { ...t.brand, domains: { ...t.brand.domains, qa: { web: 'x.alummahnow.net' } } } })!, /both claim x\.alummahnow\.net/);
   });
 
+  it('gives every App Clip an id that starts with its app\'s id, as Apple requires', () => {
+    for (const { id, brand } of listTenants()) {
+      const { viewer, viewerClip } = brand.apps.apple ?? {};
+      if (viewerClip) assert.ok(viewer && viewerClip.startsWith(`${viewer}.`), id);
+    }
+  });
+
   it('leaves a paused tenant out of the active ones', () => {
     const remove = registerTestTenant(testTenant('paused'));
     assert.deepEqual(activeTenants().map((t) => t.id), ['default']);

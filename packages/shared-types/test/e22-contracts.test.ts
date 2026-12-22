@@ -28,6 +28,22 @@ test('/e/<streamId> builds and parses live/event short links and click events', 
   assert.equal(isShortLinkClickEvent({ type: 'live', source: 'direct' }), true);
 });
 
+test('the App Clip id starts with the id of the Viewer built beside it, in every environment', () => {
+  for (const [environment, clip] of [
+    ['production', 'net.alummahnow.viewer.clip'],
+    ['stage', 'net.alummahnow.viewer.clip'],
+    ['qa', 'net.alummahnow.viewer.qa.clip'],
+    ['local', 'net.alummahnow.viewer.qa.clip'],
+  ] as const) {
+    const { apple } = defaultMobileAppsSettings(environment, BRAND_APPS);
+    assert.equal(apple.appClipBundleId, clip);
+    assert.ok(clip.startsWith(`${apple.apps[0]!.bundleId}.`), environment);
+  }
+  // No clip, or one that belongs to another app: nothing is listed
+  assert.equal(defaultMobileAppsSettings('qa', { apple: { viewer: 'net.example.viewer' } }).apple.appClipBundleId, '');
+  assert.equal(defaultMobileAppsSettings('qa', { apple: { viewer: 'net.example.viewer', viewerClip: 'net.example.clip' } }).apple.appClipBundleId, '');
+});
+
 test('MobileAppsSettings emits appclips and short-links domain associations when configured', () => {
   const s = defaultMobileAppsSettings('production', BRAND_APPS);
   assert.equal(s.apple.appClipBundleId, 'net.alummahnow.viewer.clip');
