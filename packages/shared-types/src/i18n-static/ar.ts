@@ -2651,7 +2651,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     removeImageTitle: 'إزالة الصورة؟',
     removeImageBody: 'ستُزال الصورة. يمكنك رفع صورة جديدة في أي وقت.',
     unsubscribe: 'إلغاء الاشتراك',
-    unsubscribeTitle: 'إلغاء الاشتراك؟',
+    unsubscribeTitle: 'إلغاء الاشتراك في {name}؟',
     unsubscribeBody: 'لن تظهر المرئيات الجديدة لهذه القناة في اشتراكاتك بعد الآن.',
     removeFromPlaylistTitle: 'إزالة من قائمة التشغيل؟',
     removeFromPlaylistBody: 'ستُزال «{title}» من قائمة التشغيل هذه. لن يُحذف المرئي نفسه.',

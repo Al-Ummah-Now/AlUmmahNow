@@ -2657,7 +2657,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     removeImageTitle: 'Remove image?',
     removeImageBody: 'The image is removed. You can upload a new one at any time.',
     unsubscribe: 'Unsubscribe',
-    unsubscribeTitle: 'Unsubscribe?',
+    unsubscribeTitle: 'Unsubscribe from {name}?',
     unsubscribeBody: "This channel’s new videos will no longer appear in your subscriptions.",
     removeFromPlaylistTitle: 'Remove from playlist?',
     removeFromPlaylistBody: '“{title}” is removed from this playlist. The video itself is not deleted.',

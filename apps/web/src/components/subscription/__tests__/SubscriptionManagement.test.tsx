@@ -12,7 +12,8 @@ jest.mock('@/services/api/subscriptions', () => ({ SubscriptionsService: { list:
 jest.mock('@/lib/api/channels', () => ({ unsubscribeFromChannel: (...a: unknown[]) => mockUnsubscribe(...a) }));
 jest.mock('@/components/AuthProvider/authContext', () => { const user = { id: 'u1' }; return { useAuth: () => ({ user }) }; });
 jest.mock('@/components/help/HelpLink', () => ({ HelpLink: () => null }));
-jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: async () => true, dialog: null }) }));
+const mockConfirm = jest.fn(async (_options: { title: string }) => true);
+jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: mockConfirm, dialog: null }) }));
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({
     t: mockLang === 'ar' ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
@@ -65,6 +66,8 @@ it('skips no channel after unsubscribing from some', async () => {
     await waitFor(() => expect(ids()).not.toContain(id));
   }
   expect(mockUnsubscribe).toHaveBeenCalledWith('c3', undefined, 'all');
+  // The dialog covers the row, so it says which channel
+  expect(mockConfirm.mock.calls[0][0].title).toBe('Unsubscribe from Channel 3?');
   expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('128 channels');
   fireEvent.click(screen.getByTestId('subscriptions-load-more'));
   await waitFor(() => expect(items().length).toBeGreaterThan(24));
