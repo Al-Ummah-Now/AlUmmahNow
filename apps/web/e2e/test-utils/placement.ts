@@ -195,6 +195,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/player/settings-small.spec.ts': { placement: 'local', reason: 'already local player harness' },
   'apps/web/e2e/player/themes.spec.ts': { placement: 'local', reason: 'already local player harness' },
   'apps/web/e2e/release-prod/signed-in.check.ts': { placement: 'deployed', reason: 'shared-env: prod post-promote sign-up via Resend, profile, admin refusal' },
+  'apps/web/e2e/release/account-links.spec.ts': { placement: 'local', reason: 'Settings account links open the profile and sign-in apps in the page language (en/ar)' },
   'apps/web/e2e/release/admin-content.spec.ts': { placement: 'local', reason: 'admin-web/admin-api content moderation; queued cascades run on local queues' },
   'apps/web/e2e/release/admin-signin.spec.ts': { placement: 'local', reason: 'admin-web OAuth client on the real issuer (local): refusal, promote, redirect loop check' },
   'apps/web/e2e/release/arabic-hydration.spec.ts': { placement: 'local', reason: 'Arabic pages hydrate with pinned ٠–٩ in Chrome, Firefox and WebKit (React #418/#423/#425); own videos and a Studio owner' },
