@@ -2,7 +2,6 @@
 
 import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import type { YoutubeImportSettingsView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import {
@@ -34,7 +33,7 @@ import { FeatureStatusLine } from '@/components/features/FeatureStatusLine';
 import type { FeatureItem } from '@/lib/api/features';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { EditorDialog } from '@/components/settings/FormDialog';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -92,7 +91,7 @@ export function YoutubeImportSetting({
   saveSecret: SaveAction<string>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const [form, setForm] = useDraft<YoutubeImportForm>('youtube-import', 'form', formOf(view));
   const [touched, setTouched] = useState(false);
@@ -130,7 +129,7 @@ export function YoutubeImportSetting({
       }
       setNotice(t('youtubeImport.saved'));
       setTouched(false);
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] YouTube import save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -165,7 +164,7 @@ export function YoutubeImportSetting({
       }
       closeSecretEditor();
       setNotice(t('youtubeImport.secretSaved'));
-      router.refresh();
+      refresh();
     } catch (e) {
       logger.error('[platform-settings] YouTube import client secret request failed', { error: e instanceof Error ? e.message : String(e) });
       reportError(e, { kind: 'fetch', shown: true });

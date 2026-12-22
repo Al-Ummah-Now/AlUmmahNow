@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import type { NotificationMenuOpenMode, NotificationPlatformSettings } from '@al-ummah/shared-types';
 import { DEFAULT_NOTIFICATION_MENU_OPEN } from '@al-ummah/shared-types';
 import { saveNotificationPlatformSettings } from '@/lib/api/admin';
@@ -13,7 +12,7 @@ import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpTip } from '@/components/help/HelpTip';
 import { HelpCard } from '@/components/help/HelpCard';
 const MODES: { value: NotificationMenuOpenMode; label: MessageKey; hint: MessageKey }[] = [
@@ -32,7 +31,7 @@ interface HistoryEntry {
 /** "When the notification menu is opened": clear the badge only (default), or also mark the shown notifications read. */
 export function NotificationMenuSetting({ settings, history, canEdit }: { settings: NotificationPlatformSettings; history: HistoryEntry[]; canEdit: boolean }) {
   const { t } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const [mode, setMode] = useDraft<NotificationMenuOpenMode>('notification-menu', 'mode', settings.menuOpen);
   const [busy, setBusy] = useState(false);
@@ -55,7 +54,7 @@ export function NotificationMenuSetting({ settings, history, canEdit }: { settin
         return false;
       }
       setNotice(t('platformSettings.saved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Save request failed', { error: e instanceof Error ? e.message : String(e) });

@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { numberFormat, ORIGINALS_RETENTION_DEFAULTS, ORIGINALS_RETENTION_RANGE, type OriginalsRetention, type OriginalsRetentionView } from '@al-ummah/shared-types';
 import { setOriginalsRetention } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -12,7 +11,7 @@ import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { SettingsForm } from '@/components/settings';
+import { SettingsForm, useSettingsRefresh } from '@/components/settings';
 import { checkRetentionInput, type RetentionInputError } from './limit-form';
 
 const ERROR_KEY: Record<Exclude<RetentionInputError, 'unchanged'>, MessageKey> = {
@@ -29,7 +28,7 @@ type Field = 'retentionDays' | 'maxDays';
  */
 export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentionView | null }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const { run } = useUndoableAction();
   const [view, setView] = useState<OriginalsRetentionView | null>(initial);
   const digits = (n: number) => numberFormat(locale, { useGrouping: false }).format(n);
@@ -61,7 +60,7 @@ export function OriginalsRetentionForm({ initial }: { initial: OriginalsRetentio
     setView(result.data);
     setRetentionText(digits(result.data.retentionDays));
     setMaxText(digits(result.data.maxDays));
-    router.refresh();
+    refresh();
     return result.data;
   };
 

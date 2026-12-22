@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
-import { useRouter } from 'next/navigation';
 import { localizeDigits, parseDigits, type RetentionSettings, type RetentionView } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -12,7 +11,7 @@ import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { SettingLabel } from '@/components/help/HelpTip';
 import { RetentionPurges } from './RetentionPurges';
@@ -46,7 +45,7 @@ export function RetentionSetting({
   purges?: ComponentProps<typeof RetentionPurges>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const canEdit = view.canEdit === true;
   const [restoreText, setRestoreText] = useDraft('retention', 'restore', localizeDigits(locale, view.softDeleteDays));
@@ -57,10 +56,10 @@ export function RetentionSetting({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Shortening[] | null>(null);
   // The save landed but the status page's copy did not: the values saved, sent again by Retry. Kept here, not
-  // read from `view`, which still holds the old values until router.refresh() lands (a retry would revert the save)
+  // read from `view`, which still holds the old values until the refresh lands (a retry would revert the save)
   const [statusCopyRetry, setStatusCopyRetry] = useState<RetentionSettings | null>(null);
 
-  // A saved value (router.refresh) or a language switch: the fields show it in the page's digits
+  // A saved value (refresh) or a language switch: the fields show it in the page's digits
   // (not on the first run: the tab may have opened with edits kept from before)
   const shown = useRef(`${view.softDeleteDays},${view.errorDays}`);
   useEffect(() => {
@@ -125,7 +124,7 @@ export function RetentionSetting({
       const statusMirrored = (result.data as { statusMirrored?: boolean } | undefined)?.statusMirrored;
       setStatusCopyRetry(statusMirrored === false ? { softDeleteDays: value.softDeleteDays, errorDays: value.errorDays } : null);
       setNotice(statusMirrored === false ? t('platformSettings.retentionStatusCopyFailed') : t('platformSettings.retentionSaved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Retention save request failed', { error: e instanceof Error ? e.message : String(e) });

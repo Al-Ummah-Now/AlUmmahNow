@@ -12,11 +12,11 @@ import { overlaySwitch, syncLegacySwitch } from './features/switches';
 const REQUESTS_KEY = 'tier_requests_enabled';
 
 /** The admin's "Allow tier requests" (on by default; on when the table or row is missing). */
-export async function readRequestsAllowed(db: D1Database, opts: { raw?: boolean } = {}): Promise<{ allowed: boolean; updatedAt: string | null; updatedBy: string | null }> {
+export async function readRequestsAllowed(db: D1Database, opts: { raw?: boolean; fresh?: boolean } = {}): Promise<{ allowed: boolean; updatedAt: string | null; updatedBy: string | null }> {
 	const stored = await readStoredRequestsAllowed(db);
 	if (opts.raw) return stored;
 	// The Features page switch tierRequests decides once set (lib/features/switches.ts)
-	return { ...stored, allowed: await overlaySwitch({ SEARCH_DB: db }, 'tierRequests', stored.allowed) };
+	return { ...stored, allowed: await overlaySwitch({ SEARCH_DB: db }, 'tierRequests', stored.allowed, opts) };
 }
 
 async function readStoredRequestsAllowed(db: D1Database): Promise<{ allowed: boolean; updatedAt: string | null; updatedBy: string | null }> {
@@ -45,9 +45,9 @@ export async function setRequestsAllowed(db: D1Database, allowed: boolean, actor
 	return { previous, allowed };
 }
 
-/** The mode, from the two inputs only. */
-export async function upgradeMode(env: BillingEnv): Promise<{ mode: UpgradeMode; providerEnabled: boolean; requestsAllowed: boolean }> {
-	const [providers, requests] = await Promise.all([enabledProviders(env), readRequestsAllowed(env.SEARCH_DB as D1Database)]);
+/** The mode, from the two inputs only. `fresh`: the switch as stored now (the admin's page, right after a change there). */
+export async function upgradeMode(env: BillingEnv, opts: { fresh?: boolean } = {}): Promise<{ mode: UpgradeMode; providerEnabled: boolean; requestsAllowed: boolean }> {
+	const [providers, requests] = await Promise.all([enabledProviders(env), readRequestsAllowed(env.SEARCH_DB as D1Database, opts)]);
 	const providerEnabled = providers.length > 0;
 	return { mode: upgradeModeOf({ providerEnabled, requestsAllowed: requests.allowed }), providerEnabled, requestsAllowed: requests.allowed };
 }

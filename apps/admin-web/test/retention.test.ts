@@ -146,7 +146,7 @@ describe('retention card states (#2437 review frames)', () => {
     assert.doesNotMatch(CARD_SOURCE, /useState<HistoryEntry/);
     assert.match(CARD_SOURCE, /history\.map\(/);
     const save = CARD_SOURCE.slice(CARD_SOURCE.indexOf('async function save('), CARD_SOURCE.indexOf('// Items deleted before a shortening'));
-    assert.match(save, /router\.refresh\(\);/);
+    assert.match(save, / refresh\(\);/);
   });
 
   it('a disabled Save looks disabled', () => {

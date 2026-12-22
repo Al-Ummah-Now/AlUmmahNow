@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   DEFAULT_DOWNLOAD_RATE_LIMIT,
   DOWNLOAD_RATE_LIMIT_BOUNDS,
@@ -18,7 +17,7 @@ import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { SettingLabel } from '@/components/help/HelpTip';
 
 import { HelpCard } from '@/components/help/HelpCard';
@@ -59,7 +58,7 @@ export function DownloadRateLimitSetting({
   save: (input: { perDay: number; burstPerMinute: number }) => Promise<ActionResult<DownloadRateLimitSettings>>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const [perDayText, setPerDayText] = useDraft('download-rate-limit', 'perDay', localizeDigits(locale, settings.perDay));
   const [burstText, setBurstText] = useDraft('download-rate-limit', 'burst', localizeDigits(locale, settings.burstPerMinute));
@@ -111,7 +110,7 @@ export function DownloadRateLimitSetting({
         return false;
       }
       setNotice(t('platformSettings.downloadRateLimitSaved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Download rate limit save request failed', {

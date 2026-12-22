@@ -6,7 +6,8 @@
  * of its own and tells the page whether it has changes. The page's Save saves every changed section, in page order,
  * and stops at the first one that fails, so nothing is reported saved that was not.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type FormEvent, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
@@ -32,6 +33,7 @@ interface SettingsPageValue {
   report: (id: string, state: SectionState | null) => void;
   handles: Map<string, SectionHandle>;
   saveAll: () => Promise<void>;
+  refresh: () => void;
 }
 
 const SettingsPageContext = createContext<SettingsPageValue | null>(null);
@@ -57,6 +59,16 @@ export async function saveInTurn<T extends { save: () => Promise<SectionSaveResu
   return { saved, failed: null, asking: false };
 }
 
+/**
+ * Reads the page's saved values again after a save. The page's Save stays busy until they are here: until then the
+ * sections compare with the values from before the save, and a change back to those would look like no change.
+ */
+export function useSettingsRefresh(): () => void {
+  const page = useContext(SettingsPageContext);
+  if (!page) throw new Error('[settings-page] useSettingsRefresh outside a SettingsPage');
+  return page.refresh;
+}
+
 interface SettingsPageProps {
   children: ReactNode;
   /** The nav-model tab this page is, so the tab carries a dot while it has unsaved changes (AreaDrafts) */
@@ -73,6 +85,9 @@ export function SettingsPage({ children, tab, canSave, className = 'space-y-6' }
   const states = useRef(sections);
   states.current = sections;
   const [saving, setSaving] = useState(false);
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const running = useRef(false);
   const [outcome, setOutcome] = useState<'saved' | 'failed' | null>(null);
 
@@ -115,11 +130,11 @@ export function SettingsPage({ children, tab, canSave, className = 'space-y-6' }
     }
   }, []);
 
-  const value = useMemo<SettingsPageValue>(() => ({ tab, report, handles: handles.current, saveAll }), [tab, report, saveAll]);
+  const value = useMemo<SettingsPageValue>(() => ({ tab, report, handles: handles.current, saveAll, refresh }), [tab, report, saveAll, refresh]);
   const all = Object.values(sections);
   const editable = canSave ?? all.some((s) => s.canSave);
   const dirty = all.some((s) => s.dirty && s.canSave);
-  const busy = saving || all.some((s) => s.busy);
+  const busy = saving || refreshing || all.some((s) => s.busy);
   return (
     <SettingsPageContext.Provider value={value}>
       <div className={className}>{children}</div>

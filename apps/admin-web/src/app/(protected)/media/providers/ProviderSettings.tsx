@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { MEDIA_PROVIDER_IDS, normaliseMediaSettings, settingsProblems, type MediaHealthSnapshot, type MediaOverride, type MediaProviderId, type MediaSettings, type PlaybackAssign, type PlaybackStrategy, type ProviderHealthSettings } from '@al-ummah/shared-types';
 import { checkMediaProviderHealth, saveMediaProviders } from '@/lib/api/admin';
 import type { MediaProvidersView } from '@/lib/api/types';
@@ -33,7 +32,7 @@ import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 type HealthKey = Exclude<keyof ProviderHealthSettings, 'enabled'>;
 const HEALTH_FIELDS: { key: HealthKey; label: MessageKey; hint?: MessageKey; min: number; max: number }[] = [
@@ -116,7 +115,7 @@ function enabledOf(f: FormState): MediaProviderId[] {
 /** The page's heading names the form (media-providers/page.tsx), so the card carries no title of its own. */
 export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersView; labelledBy: string }) {
   const { t } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const { confirm, dialog } = useConfirm();
   const saved = useMemo(() => normaliseMediaSettings(view.settings), [view.settings]);
@@ -181,7 +180,7 @@ export function ProviderSettings({ view, labelledBy }: { view: MediaProvidersVie
         return false;
       }
       setNotice(t('mediaProviders.saved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[delivery] Provider settings save request failed', { error: e instanceof Error ? e.message : String(e) });

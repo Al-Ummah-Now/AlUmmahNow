@@ -1,7 +1,7 @@
 'use client';
 
 import { SecretInput } from '@/components/forms/SecretField';
-import { useId, useState } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -39,6 +39,9 @@ export type SocialTab = 'settings' | 'credentials' | 'accounts' | 'activity' | '
 export function SocialPostingView({ tab, view, history, canEdit, features = {} }: { tab: SocialTab; view: SocialAdminView; history: SocialHistoryEntry[]; canEdit: boolean; features?: FeatureStates }) {
   const { t, locale } = useLanguage();
   const router = useRouter();
+  // Save waits for the saved values: until then a change is compared with those from before the save
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = () => startRefresh(() => router.refresh());
   const ids = useId();
   const [settings, setSettings] = useDraft<SocialPlatformSettings>('social-switches', 'settings', view.settings);
   const [cap, setCap] = useDraft('social-switches', 'cap', String(view.settings.xMonthlyCapUsd));
@@ -61,7 +64,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
 
   const done = (text: string) => {
     setNotice(text);
-    router.refresh();
+    refresh();
   };
 
   async function saveSettings(): Promise<boolean> {
@@ -84,12 +87,12 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
           setCapRefusedMax(result.maxUsd ?? capMax);
           // Back to the field it is about, its message read with it
           document.getElementById(`${ids}-cap`)?.focus();
-          router.refresh();
+          refresh();
         }
         else setError(result.status === 401 ? t('errors.notAuthenticated') : t('socialPosting.saveFailed'));
         return false;
       }
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[social] Settings save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -121,7 +124,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
       }
       if (network === 'x') setXValues({ clientId: '', clientSecret: '' });
       else setBotToken('');
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[social] Credentials save request failed', { network, error: e instanceof Error ? e.message : String(e) });
@@ -214,7 +217,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
         <SettingsPage tab="settings" canSave={canEdit}>
           <HelpCard help="social.switches" id={settingAnchorId('social-switches')} className={`${cardClass} ${SETTING_SECTION_CLASS}`} aria-labelledby={`${ids}-switches`}>
             <h2 id={`${ids}-switches`} className="text-lg font-semibold text-fg mb-4">{t('socialPosting.switchesTitle')}</h2>
-            <SettingsForm id="social-switches" dirty={dirty} busy={busy === 'settings'} canSave={canEdit} onSave={saveSettings} className="space-y-5">
+            <SettingsForm id="social-switches" dirty={dirty} busy={busy === 'settings' || refreshing} canSave={canEdit} onSave={saveSettings} className="space-y-5">
               <fieldset disabled={!canEdit || busy === 'settings'} className="space-y-4">
                 <FeatureStatusLine featureKey="socialAutopost" item={features.socialAutopost} />
                 <div className="grid gap-2 sm:grid-cols-2">

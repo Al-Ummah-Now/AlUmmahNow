@@ -2,14 +2,14 @@
  * The one Save of a settings page (components/settings/SettingsPage.tsx): it saves every changed section in page order
  * and stops at the first that fails; unsaved edits survive a tab change (AreaDrafts); one item's form is a dialog.
  */
-import './support/next-navigation-stub';
+import { testRouter } from './support/next-navigation-stub';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { mount, openDom } from './support/dom';
 import { saveEndsPageProblems } from './support/save-ends-page';
-import { AreaDrafts, FormDialog, SettingsForm, SettingsPage, useDraft } from '../src/components/settings';
+import { AreaDrafts, FormDialog, SettingsForm, SettingsPage, useDraft, useSettingsRefresh } from '../src/components/settings';
 import { saveInTurn } from '../src/components/settings/SettingsPage';
 
 const h = React.createElement as (type: unknown, props?: unknown, ...children: React.ReactNode[]) => React.ReactElement;
@@ -78,6 +78,45 @@ describe('a settings page', () => {
     await m.type('r', '2');
     assert.equal(m.q('page-saved')?.textContent ?? '', '');
     await m.unmount();
+  });
+
+  it('keeps Save busy until the saved values are back, so a change to the old value is still saved', async () => {
+    const stored: string[] = [];
+    let land = () => {};
+    const plain = testRouter.refresh;
+    // The page as the server renders it: a refresh shows the old values until the new ones arrive
+    function Server() {
+      const [view, setView] = React.useState<{ value: string; wait?: Promise<void> }>({ value: 'old' });
+      testRouter.refresh = () => {
+        setView({ value: stored.at(-1)!, wait: new Promise<void>((resolve) => (land = resolve)) });
+        return undefined;
+      };
+      if (view.wait) React.use(view.wait);
+      return page({}, h(Field, { view: view.value }));
+    }
+    function Field({ view }: { view: string }) {
+      const refresh = useSettingsRefresh();
+      const [value, setValue] = React.useState(view);
+      const save = async () => (stored.push(value), refresh(), true);
+      return h(SettingsForm, { id: 'f', dirty: value !== view, onSave: save }, h('input', { 'data-testid': 'f', value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setValue(e.target.value) }));
+    }
+    const m = await mount(h(React.Suspense, { fallback: null }, h(Server)));
+    try {
+      await m.type('f', 'new');
+      await m.click('page-save');
+      await m.type('f', 'old');
+      const button = m.q<HTMLButtonElement>('page-save')!;
+      assert.equal(button.disabled, true);
+      assert.equal(button.textContent, 'Saving…');
+      await React.act(async () => land());
+      assert.equal(m.q<HTMLButtonElement>('page-save')!.disabled, false);
+      await m.click('page-save');
+      assert.deepEqual(stored, ['new', 'old']);
+      await React.act(async () => land());
+    } finally {
+      testRouter.refresh = plain;
+      await m.unmount();
+    }
   });
 
   it('stops at the first section that is not saved, and does not say saved', async () => {

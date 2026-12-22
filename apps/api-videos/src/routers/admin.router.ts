@@ -1187,7 +1187,7 @@ const TierDelivery = z
 const tierRequestsEnv = (c: Context<Env>) => c.env as unknown as TierRequestsEnv;
 // "Allow tier requests" (owner rule 2026-11-15, shared-types UPGRADE_MODES): with no payment provider
 // enabled it decides between the request form and "Upgrades aren't available"; admin-api audits it
-app.get('/tier-requests/settings', async (c) => ok(c, { ...(await readRequestsAllowed(searchDb(c))), ...(await upgradeMode(c.env as never)) }));
+app.get('/tier-requests/settings', async (c) => ok(c, { ...(await readRequestsAllowed(searchDb(c), { fresh: true })), ...(await upgradeMode(c.env as never)) }));
 const RequestsSetting = z.object({ allowed: z.boolean() }).strict();
 app.put('/tier-requests/settings', async (c) => {
 	const result = await setRequestsAllowed(searchDb(c), parse(RequestsSetting, await body(c)).allowed, actor(c));
