@@ -1,6 +1,8 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import Link from '@/components/AppLink';
 import { getReviewAlerts, getReviewStats, listReviewQueue, type ReviewRowView, type ReviewStatsView, type ReviewTab } from '@/lib/api/review';
+import { heldByAnother, reviewName } from '@/lib/review-names';
+import { ReviewHolder } from '@/components/ReviewHolder';
 import { getI18n } from '@/i18n/server';
 import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
@@ -97,22 +99,31 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
               </tr>
             </thead>
             <tbody>
-              {items.map((row) => (
+              {items.map((row) => {
+                const title = reviewName(row, 'title', locale);
+                const channel = reviewName(row, 'channel_name', locale);
+                const held = heldByAnother(row, locale);
+                return (
                 <tr key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
                   <td className="px-4 py-3">
-                    <CellValue value={row.subject_id} kind="id" href={`/moderation/review/${encodeURIComponent(row.id)}`} />
-                    <span className="inline-flex flex-wrap gap-1">
-                      {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
-                      {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
-                      {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}
-                      {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</Tip> : null}
-                    </span>
+                    <div className="flex max-w-64 flex-col items-start gap-0.5 sm:max-w-md xl:max-w-2xl">
+                      <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" />
+                      {channel && channel !== title && <CellValue value={channel} className="text-xs text-fg-muted" testId="review-row-channel" />}
+                      {held && <p className="text-xs text-fg-muted" data-testid="review-row-held"><ReviewHolder t={t} name={held.name} until={held.until} /></p>}
+                      <span className="inline-flex flex-wrap gap-1">
+                        {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
+                        {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
+                        {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}
+                        {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</Tip> : null}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-fg"><CellValue value={row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : (row.top_category ?? '—')} /></td>
                   <td className="px-4 py-3 text-fg"><CellValue value={translateDynamic(t, 'review.status', row.status)} /></td>
                   <td className="px-4 py-3 text-fg-muted whitespace-nowrap"><CellTime value={row.decided_at ?? row.sla_due_at ?? row.created_at} /></td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

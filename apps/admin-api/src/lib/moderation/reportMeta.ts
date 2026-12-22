@@ -62,8 +62,8 @@ export async function withoutErased(db: D1Database, lookup: Lookup): Promise<Loo
   if (erased.size === 0 && marked.size === 0) return lookup;
   const gone = (id: string | null) => !!id && erased.has(id);
   return {
-    items: new Map([...lookup.items].map(([key, i]) => [key, gone(i.ownerId) || marked.has(key) ? { ...i, ownerId: DELETED_USER_ID, title: null, channelName: AUTHORED.has(i.type) ? i.channelName : null } : i])),
-    users: new Map([...lookup.users].map(([id, u]) => [id, gone(id) ? { ...u, found: false, displayName: null, userName: null, email: null } : u])),
+    items: new Map([...lookup.items].map(([key, i]) => [key, gone(i.ownerId) || marked.has(key) ? { ...i, ownerId: DELETED_USER_ID, title: null, titleLocalized: undefined, ...(AUTHORED.has(i.type) ? {} : { channelName: null, channelNameLocalized: undefined }) } : i])),
+    users: new Map([...lookup.users].map(([id, u]) => [id, gone(id) ? { ...u, found: false, displayName: null, displayNameLocalized: undefined, userName: null, email: null } : u])),
   };
 }
 
@@ -78,7 +78,7 @@ export const erasedKeysOf = async (ids: Iterable<string | null | undefined>): Pr
 export const canLookup = (env: VideosClientEnv) => !!(env.VIDEOS || env.VIDEOS_API_URL);
 
 /** One api-videos call for a page of items and users, without erased people. Null when that cannot be read (the caller shows the copies). */
-export async function lookupMany(env: MetaEnv, items: { type: ReportableEntityType; id: string }[], users: string[]): Promise<Lookup | null> {
+export async function lookupMany(env: MetaEnv, items: { type: ReportableEntityType; id: string }[], users: string[], localized = false): Promise<Lookup | null> {
   if (!canLookup(env)) return null;
   const seen = new Set<string>();
   const uniqueItems = items.filter((i) => {
@@ -90,7 +90,7 @@ export async function lookupMany(env: MetaEnv, items: { type: ReportableEntityTy
   const uniqueUsers = [...new Set(users.filter((u) => u && u !== DELETED_USER_ID && u !== GUEST_REPORTER_ID))].slice(0, ADMIN_LOOKUP_MAX_USERS);
   if (uniqueItems.length === 0 && uniqueUsers.length === 0) return { items: new Map(), users: new Map() };
   try {
-    const body: AdminLookupRequest = { items: uniqueItems, users: uniqueUsers };
+    const body: AdminLookupRequest = { items: uniqueItems, users: uniqueUsers, ...(localized ? { localized } : {}) };
     const result = await callVideos<AdminLookupResult>(env, '/lookup', { method: 'POST', json: body });
     const lookup: Lookup = {
       items: new Map(result.items.map((i) => [itemKey(i.type, i.id), i])),

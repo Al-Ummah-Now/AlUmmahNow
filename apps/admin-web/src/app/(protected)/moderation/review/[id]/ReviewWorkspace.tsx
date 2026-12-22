@@ -11,6 +11,10 @@ import { formatClock, formatFixed, REVIEW_REASON_CODES } from '@al-ummah/shared-
 import { audioTrackLanguageName } from '@/lib/audio-track-line';
 import { VideoPlayer } from '../../../videos/[id]/VideoPlayer';
 import { claimReview, decideReview, revealReviewItem, type ReviewDetailView, type ReviewFindingView } from '@/lib/api/review';
+import { heldByAnother, personIn, reviewName, type ReviewConflict } from '@/lib/review-names';
+import { ReviewHolder } from '@/components/ReviewHolder';
+import { fillNodes } from '@/components/audit/fill';
+import { LocalTime } from '@/components/LocalTime';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { findingCategoryLabel, findingSourceLabel } from '@/lib/review-labels';
@@ -21,6 +25,8 @@ import { Sep } from '@/components/Sep';
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+/** A claim lasts 3 minutes (admin-api CLAIM_MINUTES) */
+const CLAIM_RENEW_MS = 60_000;
 const SPEEDS = [1, 1.5, 2, 3];
 const NSFW = new Set(['sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'S12', 'minor_present']);
 
@@ -48,6 +54,8 @@ export function ReviewWorkspace({ detail, media }: Props) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [conflict, setConflict] = useState<ReviewConflict | null>(null);
+  const title = subject?.title || reviewName(review, 'title', locale) || review.subject_id;
 
   const timed = useMemo(() => findings.filter((f) => f.at_ms !== null).sort((a, b) => (a.at_ms ?? 0) - (b.at_ms ?? 0)), [findings]);
   const frames = findings.filter((f) => (f.source === 'frame' || f.source === 'thumbnail' || f.source === 'image') && f.media_key);
@@ -100,11 +108,32 @@ export function ReviewWorkspace({ detail, media }: Props) {
 
   const reveal = (key: string, target: string) => revealAfterAudit(target, () => setRevealed((s) => new Set(s).add(key)));
 
+  /** Someone else has it, or it was decided or changed: say so and show the review as it is now. */
+  const refused = useCallback((why: ReviewConflict) => {
+    setMessage(null);
+    setConflict(why);
+    router.refresh();
+  }, [router]);
+
+  const claim = async () => {
+    setBusy(true);
+    setMessage(null);
+    setConflict(null);
+    const r = await claimReview(review.id);
+    setBusy(false);
+    if (r.ok) return router.refresh();
+    if ('conflict' in r) return refused(r.conflict);
+    logger.warn('[review] Claim failed', { reviewId: review.id, status: r.status });
+    setMessage({ kind: 'error', text: t('review.claimFailed') });
+  };
+
   const decide = async (decision: 'approve' | 'reject' | 'escalate' | 'undo') => {
     setBusy(true);
     setMessage(null);
-    const r = await decideReview(review.id, decision, decision === 'reject' ? reason : undefined, note.trim() || undefined, locale === 'ar' ? 'ar' : 'en');
+    setConflict(null);
+    const r = await decideReview(review.id, decision, decision === 'reject' ? reason : undefined, note.trim() || undefined, locale === 'ar' ? 'ar' : 'en', review.version);
     setBusy(false);
+    if (!r.ok && 'conflict' in r) return refused(r.conflict);
     if (!r.ok) {
       logger.warn('[review] Decision failed', { reviewId: review.id, decision, status: r.status });
       setMessage({ kind: 'error', text: r.error || t('review.failed') });
@@ -115,6 +144,44 @@ export function ReviewWorkspace({ detail, media }: Props) {
   };
 
   const open = ['in_review', 'appealed', 'post_review', 'checking'].includes(review.status);
+  const mine = open && !!review.assigned_to_me;
+  const holder = !open ? null : heldByAnother(review, locale) ?? (conflict?.code === 'claimed' && conflict.until ? { name: personIn(conflict.by, locale), until: conflict.until } : null);
+  const heldUntil = holder?.until;
+
+  // The reviewer's own claim lasts while the page is in front of them
+  useEffect(() => {
+    if (!mine) return;
+    const renew = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const r = await claimReview(review.id);
+      if (r.ok) return;
+      if ('conflict' in r) refused(r.conflict);
+      else logger.warn('[review] Claim not renewed', { reviewId: review.id, status: r.status });
+    };
+    const timer = window.setInterval(() => void renew(), CLAIM_RENEW_MS);
+    document.addEventListener('visibilitychange', renew);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', renew);
+    };
+  }, [mine, review.id, refused]);
+
+  // When another reviewer's claim runs out: is it free, or did they renew it?
+  useEffect(() => {
+    if (!heldUntil) return;
+    const timer = window.setTimeout(() => {
+      setConflict(null);
+      router.refresh();
+    }, Math.max(1000, new Date(heldUntil).getTime() - Date.now() + 1000));
+    return () => window.clearTimeout(timer);
+  }, [heldUntil, router]);
+
+  const alreadyText = (why: Extract<ReviewConflict, { code: 'already_decided' }>) => {
+    if (why.decision !== 'approve' && why.decision !== 'reject') return t('review.already.changed');
+    const name = personIn(why.by, locale);
+    return name && why.at ? fillNodes(t(`review.already.${why.decision}`), { name, time: <LocalTime value={why.at} withTime /> }) : t(`review.already.${why.decision}NoName`);
+  };
+
   const canUndo = !!review.decided_at && !!review.undo_until && new Date(review.undo_until).getTime() > Date.now();
 
   const flagButton = (f: ReviewFindingView) => (
@@ -129,7 +196,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
         <HelpCard help="moderation.review-player" className={cardClass} data-testid="review-player">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-bold text-fg" dir="auto">{subject?.title || review.subject_id}</h1>
+              <h1 className="text-xl font-bold text-fg" dir="auto">{title}</h1>
               {review.subject_type === 'audio_track' && subject?.track && (
                 <p className="mt-1 text-sm text-fg-muted" data-testid="review-audio-track">
                   <Tip help="moderation.review-audio-track" className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.audioTrack')}</Tip>
@@ -161,7 +228,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
             </div>
           ) : playerShown ? (
             <div ref={playerBox}>
-              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} poster={null} title={subject?.title ?? review.subject_id} />
+              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} poster={null} title={title} />
             </div>
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-surface-2" data-testid="review-player-blurred">
@@ -258,6 +325,9 @@ export function ReviewWorkspace({ detail, media }: Props) {
         <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3`} data-testid="review-decision">
           <h2 className="font-semibold text-fg">{t('review.decisionTitle')}</h2>
           {message && (message.kind === 'error' ? <ErrorAlert testId="review-decision-error">{message.text}</ErrorAlert> : <p role="status" className="text-sm text-fg">{message.text}</p>)}
+          {conflict?.code === 'already_decided' && <ErrorAlert testId="review-already-decided">{alreadyText(conflict)}</ErrorAlert>}
+          {holder && <p role="status" className="rounded bg-surface-2 p-3 text-sm text-fg" data-testid="review-held"><ReviewHolder t={t} name={holder.name} until={holder.until} /></p>}
+          {mine && <p role="status" className="text-sm text-fg-muted" data-testid="review-mine">{t('review.heldByMe')}</p>}
           {open && (
             <>
               <label className="block text-sm text-fg" htmlFor="review-reason">{t('review.reason')}</label>
@@ -268,11 +338,13 @@ export function ReviewWorkspace({ detail, media }: Props) {
               <label className="block text-sm text-fg" htmlFor="review-note">{t('review.note')}</label>
               <textarea id="review-note" dir="auto" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy} onClick={() => void decide('approve')} className={primaryButtonClass} data-testid="review-approve">{t('review.approve')}</button>
-                <button type="button" disabled={busy || !reason} onClick={() => void decide('reject')} className={secondaryButtonClass} data-testid="review-reject">{t('review.reject')}</button>
+                <button type="button" disabled={busy || !!holder} onClick={() => void decide('approve')} className={primaryButtonClass} data-testid="review-approve">{t('review.approve')}</button>
+                <button type="button" disabled={busy || !!holder || !reason} onClick={() => void decide('reject')} className={secondaryButtonClass} data-testid="review-reject">{t('review.reject')}</button>
               </div>
-              {!review.escalate && <button type="button" disabled={busy} onClick={() => void decide('escalate')} className={secondaryButtonClass} data-testid="review-escalate">{t('review.escalate')}</button>}
-              {!review.assigned_to && <button type="button" disabled={busy} onClick={() => void claimReview(review.id).then(() => router.refresh())} className={secondaryButtonClass}>{t('review.claim')}</button>}
+              <div className="flex flex-wrap gap-2">
+                {!review.escalate && <button type="button" disabled={busy || !!holder} onClick={() => void decide('escalate')} className={secondaryButtonClass} data-testid="review-escalate">{t('review.escalate')}</button>}
+                {!review.assigned_to && !holder && <button type="button" disabled={busy} onClick={() => void claim()} className={secondaryButtonClass} data-testid="review-claim">{t('review.claim')}</button>}
+              </div>
             </>
           )}
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}

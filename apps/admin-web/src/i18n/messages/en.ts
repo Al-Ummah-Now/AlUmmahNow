@@ -1110,6 +1110,17 @@ const en = {
     decided: 'Decided {decision}. You can undo it for {#10} minutes.',
     failed: 'The decision could not be saved. Try again.',
     claim: 'Assign to me',
+    claimFailed: 'This review could not be assigned to you. Try again.',
+    heldByMe: 'You are reviewing this one. Nobody else can decide it while you have it open.',
+    heldBy: 'Being reviewed by {name} until {time}.',
+    heldBySomeone: 'Being reviewed by another reviewer until {time}.',
+    already: {
+      approve: 'Already approved by {name}, {time}.',
+      reject: 'Already rejected by {name}, {time}.',
+      approveNoName: 'Already approved.',
+      rejectNoName: 'Already rejected.',
+      changed: 'This review changed since you opened it. It now shows how it stands. Check it and decide again.',
+    },
     reasonCodes: {
       sexual: 'Sexual or indecent content', child_safety: 'Child safety', graphic_violence: 'Graphic violence', self_harm: 'Self-harm', hate: 'Hate speech', violent_extremism: 'Violent extremism', harassment: 'Harassment', spam_scam: 'Spam or scam', impersonation: 'Impersonation', privacy: 'Private information', copyright: 'Copyright', misleading_metadata: 'Misleading title or thumbnail', religious_misattribution: 'Misattributed religious words', other: 'Other (breaks the guidelines)',
     },

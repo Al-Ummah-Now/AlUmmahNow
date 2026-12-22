@@ -10,8 +10,11 @@
  *   GET  /:id                                        one review: findings, history, subject
  *   GET  /:id/media?key=review/...                   a frame or manifest of the review (streamed)
  *   POST /:id/reveal {target}                        audited reveal of a blurred NSFW item
- *   POST /:id/claim                                  assign to me
- *   POST /:id/decision {decision, reasonCode?, note?} approve | reject | escalate | undo
+ *   POST /:id/claim                                  hold it for 3 minutes, or renew my hold
+ *   POST /:id/decision {decision, reasonCode?, note?, version?} approve | reject | escalate | undo
+ *
+ * 409 `claimed` {assignedToName, claimExpiresAt}: someone else has it. 409 `already_decided` {status, decision,
+ * decidedByName, decidedAt, version}: it was decided, or changed since `version` (each row carries its own).
  *
  * Step-up (middleware/step-up-routes.ts): revealing an item with a minor flagged and approving an
  * escalated item need a fresh sign-in (revealNeedsStepUp, approveNeedsStepUp below).
@@ -22,6 +25,7 @@
 import { Hono, type Context } from 'hono';
 import { isAdmin, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import type { AuthContext } from '../base/types';
 
@@ -43,6 +47,7 @@ function adminOf(c: C): Reviewer {
 }
 
 app.onError((error, c) => {
+  if (error instanceof ReviewError && error.extra) return apiError(c, error.status, error.code, error.extra);
   if (error instanceof ReviewError) return c.json({ success: false, code: error.code, error: error.message }, error.status);
   logger.error('[Review] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
@@ -54,7 +59,7 @@ app.get('/queue', async (c) => {
   const reviewer = reviewerOf(c);
   const tab = (c.req.query('tab') ?? 'action_needed') as QueueQuery['tab'];
   if (!(TABS as readonly string[]).includes(tab)) throw new ReviewError(400, 'invalid_request', `tab must be one of ${TABS.join(', ')}`);
-  const result = await listQueue(c.env.REPORTS_DB, reviewer, { tab, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1' });
+  const result = await listQueue(c.env, reviewer, { tab, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1' });
   return c.json({ success: true, result });
 });
 
@@ -150,15 +155,17 @@ app.post('/:id/reveal', async (c) => {
 
 app.post('/:id/claim', async (c) => {
   const reviewer = reviewerOf(c);
-  return c.json({ success: true, result: await claimReview(c.env.REPORTS_DB, reviewer, c.req.param('id')) });
+  return c.json({ success: true, result: await claimReview(c.env, reviewer, c.req.param('id')) });
 });
 
 app.post('/:id/decision', async (c) => {
   const reviewer = reviewerOf(c);
-  const body = (await c.req.json().catch(() => null)) as { decision?: unknown; reasonCode?: unknown; note?: unknown; locale?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { decision?: unknown; reasonCode?: unknown; note?: unknown; locale?: unknown; version?: unknown } | null;
   const decision = body?.decision;
   if (decision !== 'approve' && decision !== 'reject' && decision !== 'escalate' && decision !== 'undo') throw new ReviewError(400, 'invalid_request', 'decision must be approve, reject, escalate or undo');
-  const result = await decideReview(c.env, reviewer, c.req.param('id'), { decision, reasonCode: typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, note: typeof body?.note === 'string' ? body.note : undefined, locale: body?.locale === 'ar' ? 'ar' : body?.locale === 'en' ? 'en' : undefined });
+  const version = body?.version ?? undefined;
+  if (version !== undefined && !(Number.isInteger(version) && (version as number) > 0)) throw new ReviewError(400, 'invalid_request', 'version must be the version of the review');
+  const result = await decideReview(c.env, reviewer, c.req.param('id'), { decision, reasonCode: typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, note: typeof body?.note === 'string' ? body.note : undefined, locale: body?.locale === 'ar' ? 'ar' : body?.locale === 'en' ? 'en' : undefined, version: version as number | undefined });
   logger.info('[Review] Decision', { reviewId: c.req.param('id'), decision, reviewerId: reviewer.id });
   return c.json({ success: true, result });
 });

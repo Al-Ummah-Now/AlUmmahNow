@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache } from '@al-ummah/shared-types';
+import meRouter from '../src/routers/me.router';
 import reviewRouter from '../src/routers/review.router';
 import { purgeReviewMedia } from '../src/lib/review/queue';
 import { adminMiddleware } from '../src/middleware/auth';
@@ -20,6 +21,15 @@ function setup() {
   const db = sqliteD1();
   const decisions: Array<{ path: string; body: any }> = [];
   let videosStatus = 200;
+  /** What api-videos' batch lookup knows (POST /internal/admin/lookup): the names the rows carry */
+  const names = { items: {} as Record<string, object>, users: {} as Record<string, object>, calls: [] as any[] };
+  const lookup = (init?: RequestInit) => {
+    const asked = JSON.parse(String(init?.body));
+    names.calls.push(asked);
+    const items = asked.items.map((i: any) => ({ ...i, found: false, title: null, parentId: null, channelId: null, channelName: null, ownerId: null, isHidden: null, isDeleted: null, ...names.items[`${i.type}:${i.id}`] }));
+    const users = asked.users.map((id: string) => ({ id, found: false, displayName: null, userName: null, email: null, isBanned: false, ...names.users[id] }));
+    return Response.json({ success: true, result: { items, users } });
+  };
   const env = {
     REPORTS_DB: db,
     global_settings: new MemoryR2(),
@@ -34,7 +44,7 @@ function setup() {
         async delete(keys: string | string[]) { for (const k of [keys].flat()) files.delete(k); },
       };
     })(),
-    VIDEOS: { fetch: async (url: RequestInfo, init?: RequestInit) => { decisions.push({ path: new URL(String(url)).pathname, body: JSON.parse(String(init?.body)) }); return new Response('{"success":true}', { status: videosStatus }); } },
+    VIDEOS: { fetch: async (url: RequestInfo, init?: RequestInit) => { if (new URL(String(url)).pathname === '/internal/admin/lookup') return lookup(init); decisions.push({ path: new URL(String(url)).pathname, body: JSON.parse(String(init?.body)) }); return new Response('{"success":true}', { status: videosStatus }); } },
     INTERNAL_API_KEY: 'k',
     VIDEO_REVIEW_ALLOWED: 'true',
   };
@@ -53,11 +63,12 @@ function setup() {
   });
   app.use('/api/*', adminMiddleware as never);
   app.route('/api/review', reviewRouter as never);
+  app.route('/api/me', meRouter as never);
   const call = async (method: string, path: string, opts: { roles?: string; user?: string; body?: unknown } = {}) => {
     const res = await app.request(path, { method, headers: { 'content-type': 'application/json', ...(opts.roles ? { 'x-test-roles': opts.roles } : {}), ...(opts.user ? { 'x-test-user': opts.user } : {}) }, ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}) }, env as never);
     return { status: res.status, body: (await res.json().catch(() => null)) as any };
   };
-  return { db, env, decisions, insert, call, setVideosStatus: (s: number) => (videosStatus = s) };
+  return { db, env, decisions, names: { ...names, answer: lookup }, insert, call, setVideosStatus: (s: number) => (videosStatus = s) };
 }
 
 describe('access (VR7)', () => {
@@ -214,6 +225,7 @@ describe('live stream recordings (VR9, AlUmmahNow#1295)', () => {
       fetch: async (url: RequestInfo, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
         const method = init?.method ?? 'GET';
+        if (path === '/internal/admin/lookup') return t.names.answer(init);
         calls.push({ method, path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
         if (method === 'GET') {
           if (gone) return new Response('{"success":false}', { status: 404 });
@@ -272,6 +284,7 @@ describe('extra audio tracks (wiki AUN-MULTI-AUDIO MA8)', () => {
       fetch: async (url: RequestInfo, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
         const method = init?.method ?? 'GET';
+        if (path === '/internal/admin/lookup') return t.names.answer(init);
         const range = (init?.headers as Record<string, string> | undefined)?.range ?? null;
         calls.push({ method, path, range, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
         if (method === 'GET' && path.endsWith('/audio')) return new Response('m4a', { status: range ? 206 : 200, headers: { 'content-length': '3', ...(range ? { 'content-range': 'bytes 0-2/3' } : {}) } });
@@ -508,7 +521,7 @@ describe('an item under a takedown', () => {
         return Response.json({ success: true });
       };
       const r = await t.call('POST', '/api/review/r1/decision', { body: { decision: 'approve' } });
-      assert.deepEqual([r.status, r.body.code], [409, 'not_open']);
+      assert.deepEqual([r.status, r.body.code], [409, 'already_decided']);
       assert.deepEqual([(await row(t))!.decided_by, await actions(t)], ['rev2', 0]);
     });
   });
