@@ -25,6 +25,9 @@ export { brandHostsOfEnv, brandOfEnv, brandOriginOfEnv, tenantEnvironment, tenan
 export {
   PUBLIC_SETTING_PATHS,
   publicSavedSettings,
+  PUBLISHED_SETTINGS_KEY,
+  PUBLISHED_SETTINGS_TTL_S,
+  publishSavedSettings,
   rememberSavedSettings,
   reloadSavedSettings,
   SAVED_SETTINGS_RELOAD_MS,

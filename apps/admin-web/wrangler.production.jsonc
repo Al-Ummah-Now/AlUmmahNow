@@ -59,7 +59,9 @@
   },
   "kv_namespaces": [
     // Token revocation list shared with auth and APIs (#437, #762)
-    { "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" }
+    { "binding": "TOKEN_REVOCATIONS", "id": "5a4d659a51ea492e9a9b26d55aeeff80", "preview_id": "d38fca051cbe4bbc9b0601dbade72ec0" },
+    // The brand's saved name, pictures and legal pages, published by admin-api (tenancy savedSettingsFromAdminApi)
+    { "binding": "APP_CONFIG", "id": "b9e26416f1674359900df373afeda45a", "preview_id": "7b8fabee71fa4effa16661861114913e" }
   ],
   "secrets_store_secrets": [
     // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)
@@ -107,7 +109,9 @@
       },
       "kv_namespaces": [
         // Token revocation list shared with auth and APIs (#437, #762)
-        { "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" }
+        { "binding": "TOKEN_REVOCATIONS", "id": "b1fe8c07bb6b422babfeb1b822523621" },
+        // The brand's saved name, pictures and legal pages, published by admin-api (tenancy savedSettingsFromAdminApi)
+        { "binding": "APP_CONFIG", "id": "20ccb829d4b940b5a71f10cc1e16f30d" }
       ],
       "secrets_store_secrets": [
         // X-API-Key for admin-api /internal/errors (app/api/errors/route.ts, instrumentation.ts)

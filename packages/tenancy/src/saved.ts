@@ -88,12 +88,26 @@ export function setSavedSettingsForTest(tenantId?: TenantId, saved?: SavedTenant
   else entries().set(tenantId, { saved, key: JSON.stringify(saved), due: Number.MAX_SAFE_INTEGER, refreshUntil: 0 });
 }
 
-/** The settings pages show, which admin-api's GET /public/brand gives the Next.js sites. Mail settings stay in the Workers that send it. */
+/** The settings pages show, which admin-api gives the Next.js sites (publishSavedSettings, GET /public/brand). Mail settings stay in the Workers that send it. */
 export const PUBLIC_SETTING_PATHS: readonly TenantSettingPath[] = TENANT_SETTING_PATHS.filter((path) => !path.startsWith('emails.'));
 
-/** GET /public/brand's answer: the saved values of PUBLIC_SETTING_PATHS. */
+/** What the sites get: the saved values of PUBLIC_SETTING_PATHS. */
 export function publicSavedSettings(saved: SavedTenantSettings): Partial<Record<TenantSettingPath, string>> {
   return Object.fromEntries(PUBLIC_SETTING_PATHS.flatMap((path) => (saved[path] ? [[path, saved[path].value]] : [])));
+}
+
+/** The copy's key in the tenant's APP_CONFIG (KV). */
+export const PUBLISHED_SETTINGS_KEY = 'brand-settings:public';
+/** Six of admin-api's 5-minute runs. A copy nobody renews (admin-api rolled back, its schedule stopped) ends, and the sites ask GET /public/brand again. */
+export const PUBLISHED_SETTINGS_TTL_S = 30 * 60;
+
+/**
+ * admin-api: leaves the settings pages show in the tenant's APP_CONFIG, after each save and every 5 minutes. A site's
+ * first request in an isolate waits for them, and asking admin-api then meant waiting for its cold start and its
+ * own database, KV and bucket reads too. "Nothing saved" is published as well: a missing copy means ask.
+ */
+export async function publishSavedSettings(kv: { put(key: string, value: string, options: { expirationTtl: number }): Promise<unknown> }, saved: SavedTenantSettings): Promise<void> {
+  await kv.put(PUBLISHED_SETTINGS_KEY, JSON.stringify(publicSavedSettings(saved)), { expirationTtl: PUBLISHED_SETTINGS_TTL_S });
 }
 
 /** That answer read back, each value checked again: one that fails is left out, so the default applies. */

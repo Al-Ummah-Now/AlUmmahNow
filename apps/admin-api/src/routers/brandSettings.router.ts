@@ -31,6 +31,7 @@ import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
 import { auditOriginJson } from '../lib/request-origin';
 import { resolveNames } from '../lib/queue/names';
+import { publishBrandSettings } from '../lib/published-brand';
 import { requestTenant, tenantEnvironment, tenantSearchDb } from '../lib/tenant';
 import type { AdminBindings, AuthContext } from '../base/types';
 
@@ -158,6 +159,7 @@ app.put('/', async (c) => {
   const after = await readSavedTenantSettings(db, tenant.id);
   // In force at once for this isolate's mail and pages; the others read it within a minute (tenancy saved.ts)
   rememberSavedSettings(tenant.id, after);
+  await publishBrandSettings(c.env, after);
   return c.json({ success: true, changed: true, result: await view(c, after) });
 });
 
@@ -182,7 +184,7 @@ export default app;
 
 /**
  * GET /public/brand (src/index.ts): the host's brand's saved name, pictures and legal pages, for the
- * Next.js sites (tenancy savedSettingsFromAdminApi). What this isolate last read; never the mail settings.
+ * Next.js sites while they find no published copy (tenancy savedSettingsFromAdminApi). What this isolate last read; never the mail settings.
  */
 export function publicBrandSettingsRoute(c: Context<{ Bindings: object }>): Response {
   const saved = savedSettingsOf(tenantIdOfEnv(c.env));
