@@ -22,14 +22,19 @@ export function StatCard({ label, value, change, note, locale }: { label: string
   );
 }
 
+/** A row's share of the views as a percent; a row with views never reads as 0%. */
+function shareFormat(locale: string, lessThanOnePercent: string): (value: number, views: number) => string {
+  const percent = numberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+  return (value, views) => (views > 0 && value < 0.005 ? fillTemplate(locale, lessThanOnePercent, { percent: percent.format(0.01) }) : percent.format(value));
+}
+
 /** Sources ranked by views. Bars are the one colour; each row carries its own label and numbers. */
 export function TrafficSources({ traffic, locale }: { traffic: TrafficData; locale: string }) {
   const { t } = useLanguage();
   const text = t.studio.analytics;
   const rows = trafficRows(traffic);
   const number = numberFormat(locale);
-  const percent = numberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
-  const share = (value: number, views: number) => (views > 0 && value < 0.005 ? fillTemplate(locale, text.lessThanOnePercent, { percent: percent.format(0.01) }) : percent.format(value));
+  const share = shareFormat(locale, text.lessThanOnePercent);
 
   return (
     <section aria-labelledby="studio-traffic" data-testid="studio-traffic">
@@ -87,7 +92,7 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
   const { t } = useLanguage();
   const text = t.studio.analytics.origin;
   const number = numberFormat(locale);
-  const percent = numberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
+  const share = shareFormat(locale, t.studio.analytics.lessThanOnePercent);
   const total = traffic.totalViews;
   const named = (map: Record<string, string>, key: string) => (key === OTHER_ORIGIN ? text.other : map[key] ?? key);
   const lists = [
@@ -112,7 +117,7 @@ export function ViewerOrigins({ traffic, locale }: { traffic: TrafficData; local
                 <li key={row.key} className="text-sm" data-testid={`studio-origin-${list.id}-${row.key}`}>
                   <div className="flex justify-between gap-2">
                     <span className="truncate text-foreground" dir={list.ltr && row.key !== OTHER_ORIGIN ? 'ltr' : undefined}>{list.label(row.key)}</span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">{number.format(row.views)} ({percent.format(row.share)})</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{number.format(row.views)} ({share(row.share, row.views)})</span>
                   </div>
                   <div className="mt-1 h-1.5 rounded bg-muted-foreground/30">
                     <div className="h-1.5 rounded bg-primary" style={{ inlineSize: `${Math.max(1, row.share * 100)}%` }} />
