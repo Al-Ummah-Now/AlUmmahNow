@@ -7,7 +7,7 @@
  *           waits, so its own thumbnail may be a private address no viewer can load. The copy goes
  *           when the premiere is canceled, shows another video, or its video is removed.
  */
-import { LIVE_METADATA_TABLE } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, mediaVideoPrefixes } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { bunnyHosts, type BunnyLibrariesEnv } from '../bunny/libraries';
 import { videoThumbnailFolder } from '../admin/purgeCopies';
@@ -63,7 +63,12 @@ function mediaObject(env: Env, url: string): { bucket: R2Bucket | undefined; key
 
 async function videoThumbnailBytes(env: Env, video: VideoLike, url: string): Promise<ArrayBuffer | null> {
 	const stored = mediaObject(env, url);
-	if (stored) return (await (await stored.bucket?.get(stored.key))?.arrayBuffer()) ?? null;
+	if (stored) {
+		// The binding reads every video's files, so only this video's own folders are read
+		const own = [...mediaVideoPrefixes(video.id), r2ThumbnailPrefix(video.id)];
+		if (!own.some((prefix) => stored.key.startsWith(prefix))) return null;
+		return (await (await stored.bucket?.get(stored.key))?.arrayBuffer()) ?? null;
+	}
 	// A record can name any address: only our own image hosts are asked
 	if (!isOwnImageHost(url, await bunnyHosts(env as BunnyLibrariesEnv), brandOfEnv(env))) return null;
 	const response = await fetch(await fetchableUrl(env as unknown as ThumbnailRepairEnv, video.id, url, bunnyRef(video as never)), { redirect: 'manual' });
