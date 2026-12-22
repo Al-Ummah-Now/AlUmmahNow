@@ -379,9 +379,7 @@ export class StatusPage extends PublicRoute {
                 { method: 'GET', url: '/api/profiles/' + TEST_ENTITIES.profileId, description: 'Get Test Profile', expectNotFound: true },
                 { method: 'POST', url: '/api/profiles', description: 'Create Profile', expectAuth: true },
                 { method: 'PUT', url: '/api/profiles/' + TEST_ENTITIES.profileId, description: 'Update Profile', expectAuth: true },
-                { method: 'DELETE', url: '/api/profiles/' + TEST_ENTITIES.profileId, description: 'Delete Profile', expectAuth: true },
-                { method: 'GET', url: '/api/profiles/watch-history', description: 'Get Watch History', expectAuth: true },
-                { method: 'POST', url: '/api/profiles/watch-history', description: 'Add to Watch History', expectAuth: true }
+                { method: 'DELETE', url: '/api/profiles/' + TEST_ENTITIES.profileId, description: 'Delete Profile', expectAuth: true }
             ],
             playlists: [
                 { method: 'GET', url: '/api/playlists', description: 'List All Playlists' },
@@ -412,14 +410,12 @@ export class StatusPage extends PublicRoute {
                 if (['POST', 'PUT', 'PATCH'].includes(test.method)) {
                     if (test.url.includes('/videos') && !test.url.includes('view') && !test.url.includes('upload')) {
                         options.body = JSON.stringify({ title: 'Test Video', description: 'Test video for API status check' });
-                    } else if (test.url.includes('/profiles') && !test.url.includes('watch-history')) {
+                    } else if (test.url.includes('/profiles')) {
                         options.body = JSON.stringify({ email: 'test@example.com', userName: 'TestUser' });
                     } else if (test.url.includes('/channels')) {
                         options.body = JSON.stringify({ name: 'Test Channel' });
                     } else if (test.url.includes('/playlists')) {
                         options.body = JSON.stringify({ title: 'Test Playlist' });
-                    } else if (test.url.includes('/watch-history')) {
-                        options.body = JSON.stringify({ videoId: TEST_ENTITIES.videoId, watchTime: 30 });
                     } else if (test.url.includes('/view')) {
                         options.body = JSON.stringify({ watchTime: 30, deviceType: 'desktop' });
                     }

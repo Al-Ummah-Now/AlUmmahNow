@@ -243,7 +243,6 @@ export const OPERATIONS = {
 	get_VideoXStream: { method: "GET", path: "/api/v1/videos/{id}/x-stream" },
 	get_VideosList: { method: "GET", path: "/api/v1/videos" },
 	get_ViewerBlocksList: { method: "GET", path: "/api/v1/blocked-channels" },
-	get_WatchHistoryList: { method: "GET", path: "/api/v1/profiles/watch-history" },
 	get_WatchLaterList: { method: "GET", path: "/api/v1/library/watch-later" },
 	get_WatchLaterStatus: { method: "GET", path: "/api/v1/library/watch-later/{videoId}" },
 	get_WatchStateList: { method: "GET", path: "/api/v1/watch-state" },
@@ -398,7 +397,6 @@ export const OPERATIONS = {
 	post_ViewerBlocksDetails: { method: "POST", path: "/api/v1/blocked-channels/details" },
 	post_ViewerBlocksMerge: { method: "POST", path: "/api/v1/blocked-channels/merge" },
 	post_VoteOnPoll: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/vote" },
-	post_WatchHistoryAdd: { method: "POST", path: "/api/v1/profiles/watch-history" },
 	post_WatchLaterAdd: { method: "POST", path: "/api/v1/library/watch-later" },
 	post_YoutubeImportCancel: { method: "POST", path: "/api/v1/youtube-import/{importId}/cancel" },
 	post_YoutubeImportOAuthFinish: { method: "POST", path: "/api/v1/youtube-import/oauth/finish" },
@@ -7538,36 +7536,6 @@ export interface Operations {
 			max: number;
 		};
 	};
-	/** GET /api/v1/profiles/watch-history — Get Watch History */
-	get_WatchHistoryList: {
-		path: never;
-		query: {
-			limit?: number;
-			offset: number;
-			filter?: "all" | "completed" | "incomplete";
-		};
-		headers: never;
-		body: never;
-		response: {
-			success: boolean;
-			result: {
-				watchHistory: ({
-					videoId: string;
-					videoTitle?: string;
-					watchTime?: number;
-					totalDuration?: number;
-					watchedAt: string;
-					completed?: boolean;
-				})[];
-				totalCount: number;
-				hasMore: boolean;
-				pagination: {
-					limit: number;
-					offset: number;
-				};
-			};
-		};
-	};
 	/** GET /api/v1/library/watch-later — List the Watch later playlist */
 	get_WatchLaterList: {
 		path: never;
@@ -12031,25 +11999,6 @@ export interface Operations {
 					votes: number;
 					percentage: number;
 				})[];
-			};
-		};
-	};
-	/** POST /api/v1/profiles/watch-history — Add Video to Watch History */
-	post_WatchHistoryAdd: {
-		path: never;
-		query: never;
-		headers: never;
-		body: {
-			videoId: string;
-			watchTime?: number;
-			totalDuration?: number;
-			completed?: boolean;
-		};
-		response: {
-			success: boolean;
-			result: {
-				message: string;
-				historyLength: number;
 			};
 		};
 	};

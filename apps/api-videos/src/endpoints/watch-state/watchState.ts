@@ -18,7 +18,7 @@ import { logger } from '../../lib/logger';
 import type { VideoType } from '../../lib/playlists';
 import { isWatchHistoryPaused, queueWatchHistoryEvent, resolveVideoChannelName, withChannelNames } from '../../lib/watch-history';
 import { COMPLETED_PERCENT, applyWatchState, changesSince, isContinueWatching, toWatchState } from '../../lib/watch-state';
-import { listUserWatchHistory } from '../watch-history/user-entries';
+import { listWatchHistoryRows, readWatchHistoryEntries, WatchHistoryRepository } from '../watch-history/user-entries';
 import { videoViewer } from '../../lib/videoViewer';
 
 const WatchStateSchema = z.object({
@@ -75,7 +75,7 @@ export class WatchStatePut extends AuthenticatedRoute {
 			return c.json({ applied: false, paused: true, state: null });
 		}
 
-		const repo = new R2Repository<WatchHistoryEntry>(c.env.watch_history);
+		const repo = new WatchHistoryRepository(c.env.watch_history);
 		const id = `${userId}:${videoId}`;
 		const now = new Date();
 
@@ -175,9 +175,10 @@ export class WatchStateList extends AuthenticatedRoute {
 		const { query } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
 		const serverTime = new Date().toISOString();
-		const entries = await listUserWatchHistory(c.env.watch_history, userId);
-		const { items, hasMore } = changesSince(entries, query.since, query.limit);
-		const last = items[items.length - 1];
+		const { items: rows, hasMore } = changesSince(await listWatchHistoryRows(c.env.watch_history, userId), query.since, query.limit);
+		const items = await readWatchHistoryEntries(c.env.watch_history, rows);
+		// The listing's time, not the entry's: one written again since is then sent again, never skipped
+		const last = rows[rows.length - 1];
 		c.header('Cache-Control', 'private, no-store');
 		return c.json({
 			items: items.map(toWatchState),
@@ -232,7 +233,7 @@ export class ContinueWatchingList extends AuthenticatedRoute {
 	async handle(c: AppContext) {
 		const { query } = await this.getValidatedData<typeof this.schema>();
 		const userId = this.getUserId(c);
-		const candidates = (await listUserWatchHistory(c.env.watch_history, userId))
+		const candidates = (await listWatchHistoryRows(c.env.watch_history, userId))
 			.filter(isContinueWatching)
 			.sort((a, b) => Date.parse(b.lastWatchedAt) - Date.parse(a.lastWatchedAt))
 			.slice(0, MAX_VIDEO_READS);
@@ -242,7 +243,7 @@ export class ContinueWatchingList extends AuthenticatedRoute {
 		const sees = videoViewer({ channels: c.env.channels }, userId);
 		// Read in small batches until the row is full
 		for (let i = 0; i < candidates.length && kept.length < query.limit; i += query.limit) {
-			const batch = candidates.slice(i, i + query.limit);
+			const batch = await readWatchHistoryEntries(c.env.watch_history, candidates.slice(i, i + query.limit));
 			const found = await Promise.all(batch.map((e) => videos.getObject(e.videoId).catch(() => null)));
 			const shown = await Promise.all(found.map((video) => sees(video as never)));
 			batch.forEach((entry, j) => {

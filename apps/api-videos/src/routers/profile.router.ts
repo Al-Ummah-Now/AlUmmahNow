@@ -13,8 +13,6 @@ import { PlaybackSettingsGet, PlaybackSettingsUpdate } from '../endpoints/profil
 import { IntentionalPreferencesGet, IntentionalPreferencesUpdate } from '../endpoints/profile/intentionalPreferences';
 import { IslamicPreferencesGet, IslamicPreferencesUpdate } from '../endpoints/profile/islamicPreferences';
 import { OnboardingGet, OnboardingUpdate } from '../endpoints/profile/onboarding';
-import { WatchHistoryAdd } from '../endpoints/profile/watchHistoryAdd';
-import { WatchHistoryList } from '../endpoints/profile/watchHistoryList';
 import handleAvatarUpdate from '../endpoints/profile/profileAvatarUpdate';
 import handleCoverUpdate from '../endpoints/profile/profileCoverUpdate';
 import { SubscriptionsList } from '../endpoints/channel/SubscriptionsList';
@@ -81,13 +79,5 @@ profileRouter.get('/profile/subscriptions/feed', SubscriptionFeed);
 // Auth required: Profile photo/cover uploads (non-OpenAPI handlers)
 app.put('/profile/avatar', authMiddleware, handleAvatarUpdate);
 app.put('/profile/cover', authMiddleware, handleCoverUpdate);
-
-// WATCH HISTORY ROUTES (legacy system)
-
-// Auth required: Add to watch history
-profileRouter.post('/profiles/watch-history', WatchHistoryAdd);
-
-// Auth required: Get watch history
-profileRouter.get('/profiles/watch-history', WatchHistoryList);
 
 export default profileRouter;

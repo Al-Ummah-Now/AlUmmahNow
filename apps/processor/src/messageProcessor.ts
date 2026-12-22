@@ -518,19 +518,11 @@ export class MessageProcessor {
   }
 
   private async processVideoViewMessage(message: AlUmmahMessage, _env: QueueEnvironment): Promise<void> {
-    const payload = message.payload as { videoId?: string; searchQuery?: string };
-
-    // Search telemetry is published with the VideoView type but has no videoId.
-    if (!payload.videoId && payload.searchQuery !== undefined) {
-      this.logger.debug('Search event recorded', { query: payload.searchQuery });
-      return;
-    }
-
     await this.processVideoMessage(message);
 
     const increments = viewIncrements(message.payload, message.timestamp);
     if (increments && this.recordMessageCounters(message.id, increments, message.timestamp)) {
-      this.logger.debug('View rollup queued', { videoId: payload.videoId });
+      this.logger.debug('View rollup queued', { videoId: (message.payload as { videoId?: string }).videoId });
     }
     const viewer = rankViewerRow(message.payload, message.timestamp);
     if (viewer) {

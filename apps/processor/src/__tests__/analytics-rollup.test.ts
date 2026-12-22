@@ -64,7 +64,7 @@ describe('events → increments', () => {
   });
 
   it('a tracked view counts for the video and its channel', () => {
-    const incs = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', watchTime: 12, timestamp: '2026-11-06T10:00:00.000Z' }, Date.now())!;
+    const incs = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', trackedView: true, watchTime: 12, timestamp: '2026-11-06T10:00:00.000Z' }, Date.now())!;
     expect(incs).toEqual(expect.arrayContaining([
       { entityType: 'video', entityId: 'v1', day: '2026-11-06', metric: 'views', value: 1 },
       { entityType: 'video', entityId: 'v1', day: '2026-11-06', metric: 'watch_time', value: 12 },
@@ -74,7 +74,7 @@ describe('events → increments', () => {
   });
 
   it('legacy videos without a channel count for the video only (prod payload shape)', () => {
-    const incs = viewIncrements({ videoId: '0269b21b', videoChannelId: null, watchTime: 0, timestamp: '2026-11-08T05:49:26.147Z' }, Date.now())!;
+    const incs = viewIncrements({ videoId: '0269b21b', videoChannelId: null, trackedView: true, watchTime: 0, timestamp: '2026-11-08T05:49:26.147Z' }, Date.now())!;
     // An older client sends no traffic source: counted as unknown, so sources add up to views
     expect(incs).toEqual([
       { entityType: 'video', entityId: '0269b21b', day: '2026-11-08', metric: 'views', value: 1 },
@@ -84,13 +84,13 @@ describe('events → increments', () => {
   });
 
   it('autoplayed views are counted apart from chosen ones (docs/specs/PLAYLIST-PLAYBACK.md)', () => {
-    const incs = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', autoplay: true, timestamp: '2026-11-11T10:00:00Z' }, Date.now())!;
+    const incs = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', trackedView: true, autoplay: true, timestamp: '2026-11-11T10:00:00Z' }, Date.now())!;
     expect(incs).toEqual(expect.arrayContaining([
       { entityType: 'video', entityId: 'v1', day: '2026-11-11', metric: 'playback', dim: 'autoplay', value: 1, maxDims: 2 },
       { entityType: 'channel', entityId: 'c1', day: '2026-11-11', metric: 'playback', dim: 'autoplay', value: 1, maxDims: 2 },
     ]));
     // Only a literal true counts as autoplay
-    const sneaky = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', autoplay: 'yes', timestamp: '2026-11-11T10:00:00Z' }, Date.now())!;
+    const sneaky = viewIncrements({ videoId: 'v1', videoChannelId: 'c1', trackedView: true, autoplay: 'yes', timestamp: '2026-11-11T10:00:00Z' }, Date.now())!;
     expect(sneaky.filter((i) => i.metric === 'playback').map((i) => i.dim)).toEqual(['chosen', 'chosen']);
   });
 
@@ -125,7 +125,7 @@ describe('D1 counters', () => {
   it('sums increments of one batch into one row per key', async () => {
     const db = createSqliteD1();
     const batch = new CounterBatch();
-    for (let i = 0; i < 10; i++) recordViewRollup(batch, { videoId: 'v1', videoChannelId: 'c1', watchTime: 1.5, timestamp: '2026-11-06T10:00:00Z' }, 0);
+    for (let i = 0; i < 10; i++) recordViewRollup(batch, { videoId: 'v1', videoChannelId: 'c1', trackedView: true, watchTime: 1.5, timestamp: '2026-11-06T10:00:00Z' }, 0);
     recordWatchTimeRollup(batch, { videoId: 'v1', videoChannelId: 'c1', seconds: 28.42, timestamp: '2026-11-06T10:00:00Z' }, 0);
     // views, watch_time, traffic and playback (chosen) for the video and for the channel
     expect(batch.size).toBe(8);
@@ -145,7 +145,7 @@ describe('D1 counters', () => {
       const batch = new CounterBatch();
       for (let i = 0; i < 40; i++) {
         await pause();
-        recordViewRollup(batch, { videoId: 'hot', videoChannelId: 'ch', watchTime: 2, source: i % 2 ? 'embed' : 'watch', embedOrigin: `https://site${c}.org`, timestamp: '2026-11-06T10:00:00Z' }, 0);
+        recordViewRollup(batch, { videoId: 'hot', videoChannelId: 'ch', trackedView: true, watchTime: 2, source: i % 2 ? 'embed' : 'watch', embedOrigin: `https://site${c}.org`, timestamp: '2026-11-06T10:00:00Z' }, 0);
         if (i % 4 === 0) recordWatchTimeRollup(batch, { videoId: 'hot', videoChannelId: 'ch', seconds: 10, timestamp: '2026-11-06T10:00:00Z' }, 0);
       }
       await pause();

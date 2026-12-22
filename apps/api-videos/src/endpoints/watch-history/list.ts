@@ -6,7 +6,7 @@
 
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { z } from "zod";
-import { listUserWatchHistory } from "./user-entries";
+import { listWatchHistoryRows, readWatchHistoryEntries } from "./user-entries";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import type {
   WatchHistoryEntry,
@@ -121,37 +121,31 @@ export class ListWatchHistory extends AuthenticatedRoute {
     const { limit, cursor, completed, sort } = query;
 
     try {
-      // Entries are stored with key pattern userId:videoId (prefix listing)
-      let userEntries = await listUserWatchHistory(c.env.watch_history, userId);
+      // From the listing alone: only the entries of this page are read
+      let rows = await listWatchHistoryRows(c.env.watch_history, userId);
 
       // Apply completed filter if specified
       if (completed !== undefined) {
-        userEntries = userEntries.filter(
-          (entry) => entry.completed === completed
-        );
+        rows = rows.filter((row) => row.completed === completed);
       }
 
       // Sort entries
       switch (sort) {
         case "newest":
-          userEntries.sort(
-            (a, b) =>
-              new Date(b.lastWatchedAt).getTime() -
-              new Date(a.lastWatchedAt).getTime()
-          );
+          rows.sort((a, b) => Date.parse(b.lastWatchedAt) - Date.parse(a.lastWatchedAt));
           break;
         case "oldest":
-          userEntries.sort(
-            (a, b) =>
-              new Date(a.lastWatchedAt).getTime() -
-              new Date(b.lastWatchedAt).getTime()
-          );
+          rows.sort((a, b) => Date.parse(a.lastWatchedAt) - Date.parse(b.lastWatchedAt));
           break;
-        case "alphabetical":
-          userEntries.sort((a, b) =>
-            a.videoTitle.localeCompare(b.videoTitle)
-          );
+        case "alphabetical": {
+          // The one order the listing does not know: titles are in the entries
+          const entries = await readWatchHistoryEntries(c.env.watch_history, rows);
+          const byId = new Map(rows.map((row) => [row.id, row]));
+          rows = entries
+            .sort((a, b) => a.videoTitle.localeCompare(b.videoTitle))
+            .map((entry) => ({ ...byId.get(entry.id)!, entry }));
           break;
+        }
       }
 
       const startIndex = cursor ? parseInt(cursor, 10) : 0;
@@ -160,7 +154,7 @@ export class ListWatchHistory extends AuthenticatedRoute {
 
       if (words.length > 0) {
         // Search: the newest entries with their live titles and channel names, filtered, then paged
-        const window = userEntries.slice(0, SEARCH_WINDOW);
+        const window = await readWatchHistoryEntries(c.env.watch_history, rows.slice(0, SEARCH_WINDOW));
         const live = await withLiveVideoFields(c.env, userId, await withChannelNames(c.env.channels, window));
         const found = live.filter((entry) => matchesSearch(entry, words));
         const hasMore = endIndex < found.length;
@@ -178,14 +172,14 @@ export class ListWatchHistory extends AuthenticatedRoute {
       const paginatedEntries = await withLiveVideoFields(
         c.env,
         userId,
-        await withChannelNames(c.env.channels, userEntries.slice(startIndex, endIndex)),
+        await withChannelNames(c.env.channels, await readWatchHistoryEntries(c.env.watch_history, rows.slice(startIndex, endIndex))),
       );
-      const hasMore = endIndex < userEntries.length;
+      const hasMore = endIndex < rows.length;
       const nextCursor = hasMore ? String(endIndex) : undefined;
 
       const response: WatchHistoryResponse = {
         entries: paginatedEntries,
-        total: userEntries.length,
+        total: rows.length,
         hasMore,
         cursor: nextCursor,
       };

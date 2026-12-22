@@ -95,11 +95,11 @@ export function isContinueWatching(entry: Pick<WatchHistoryEntry, 'percentageWat
  * `limit`. Inclusive so entries sharing the boundary millisecond are never
  * skipped; clients apply states idempotently, so a repeat is harmless.
  */
-export function changesSince(
-	entries: WatchHistoryEntry[],
+export function changesSince<T extends Pick<WatchHistoryEntry, 'lastWatchedAt'>>(
+	entries: T[],
 	since: string | undefined,
 	limit: number,
-): { items: WatchHistoryEntry[]; hasMore: boolean } {
+): { items: T[]; hasMore: boolean } {
 	const from = since ? Date.parse(since) : Number.NEGATIVE_INFINITY;
 	const changed = entries
 		.filter((e) => Date.parse(e.lastWatchedAt) >= from)
