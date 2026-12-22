@@ -4,7 +4,7 @@
  */
 import { normalizeHost, tenantForHost } from '../hosts.ts';
 import { activeTenants, DEFAULT_TENANT_ID, findTenant } from '../registry.ts';
-import { reloadSavedSettings, savedSettingsFromPublic, savedSettingsOf } from '../saved.ts';
+import { PUBLISHED_SETTINGS_KEY, reloadSavedSettings, savedSettingsFromPublic, savedSettingsOf } from '../saved.ts';
 import { readSavedTenantSettings, type SavedTenantSettings, type TenantSettingsDb } from '../settings.ts';
 import type { Tenant, TenantId } from '../types.ts';
 import { runWithTenant } from './context.ts';
@@ -79,11 +79,15 @@ function withoutTenantHeader(request: Request): Request {
   return new Request(request, { headers });
 }
 
-/** Content-hashed Next.js chunks never read brand settings; skip /public/brand on cold chunk bursts. */
-function isStaticChunkRequest(name: string, first: unknown): boolean {
+/** The native apps' association files: admin-api builds them, and they show no brand setting. */
+const ASSOCIATION_FILES = ['/.well-known/apple-app-site-association', '/.well-known/assetlinks.json', '/apple-app-site-association'];
+
+/** Requests whose answer has no brand setting (those files, content-hashed Next.js chunks) don't read them. */
+function needsNoBrandSettings(name: string, first: unknown): boolean {
   if (name !== 'fetch' || !(first instanceof Request)) return false;
   try {
-    return new URL(first.url).pathname.startsWith('/_next/static/');
+    const { pathname } = new URL(first.url);
+    return pathname.startsWith('/_next/static/') || ASSOCIATION_FILES.includes(pathname);
   } catch {
     return false;
   }
@@ -101,7 +105,7 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
       const view = tenantEnv(env, tenantId);
       const call = () => all[name]!.call(handlers, first as never, view as never, ctx as never);
       const reading =
-        options.brandSettings && !options.platform && !isStaticChunkRequest(name, first)
+        options.brandSettings && !options.platform && !needsNoBrandSettings(name, first)
           ? reloadSavedSettings(tenantId, () => options.brandSettings!(view as never, tenantId))
           : null;
       if (!reading) return call();
@@ -175,10 +179,39 @@ export function withTenancy<T extends object>(handlers: T, options: TenancyOptio
 /** withTenancy's `brandSettings` for a Worker with the tenant's SEARCH_DB, where they are kept. */
 export const savedSettingsFromSearchDb = (env: { SEARCH_DB: TenantSettingsDb }, tenantId: TenantId): Promise<SavedTenantSettings> => readSavedTenantSettings(env.SEARCH_DB, tenantId);
 
-/** The same for the Next.js sites, which have no SEARCH_DB: admin-api's GET /public/brand. Without ADMIN_API_URL (a local page build), nothing is saved. */
-export async function savedSettingsFromAdminApi(env: { ADMIN_API_URL?: string }, tenantId: TenantId): Promise<SavedTenantSettings> {
+/** The most a page waits for its first read of the settings, the copy and admin-api together. */
+const SITE_SETTINGS_TIMEOUT_MS = 1000;
+
+interface SiteSettingsEnv {
+  ADMIN_API_URL?: string;
+  /** The tenant's view of it: another tenant's copy has another key */
+  APP_CONFIG?: { get(key: string, type: 'json'): Promise<unknown> };
+}
+
+/** The copy admin-api published, or null when there is none (or KV failed, which is logged). Throws when time is up. */
+async function publishedSettings(env: SiteSettingsEnv, tenantId: TenantId, signal: AbortSignal): Promise<unknown> {
+  if (!env.APP_CONFIG) return null;
+  // KV takes no signal
+  const timeUp = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  try {
+    return await Promise.race([env.APP_CONFIG.get(PUBLISHED_SETTINGS_KEY, 'json'), timeUp]);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    log('[Tenancy] Published brand settings unread; asking admin-api', { tenant: tenantId, error: String(error) });
+    return null;
+  }
+}
+
+/**
+ * The same for the Next.js sites, which have no SEARCH_DB: the copy admin-api publishes (saved.ts publishSavedSettings),
+ * or its GET /public/brand while there is none. Without ADMIN_API_URL (a local page build), nothing is saved.
+ */
+export async function savedSettingsFromAdminApi(env: SiteSettingsEnv, tenantId: TenantId): Promise<SavedTenantSettings> {
   if (!env.ADMIN_API_URL) return {};
-  const response = await fetch(`${env.ADMIN_API_URL.replace(/\/$/, '')}/public/brand`, { signal: AbortSignal.timeout(1000) });
+  const signal = AbortSignal.timeout(SITE_SETTINGS_TIMEOUT_MS);
+  const published = await publishedSettings(env, tenantId, signal);
+  if (published !== null) return savedSettingsFromPublic(tenantId, published);
+  const response = await fetch(`${env.ADMIN_API_URL.replace(/\/$/, '')}/public/brand`, { signal });
   if (!response.ok) throw new Error(`GET /public/brand answered ${response.status}`);
   return savedSettingsFromPublic(tenantId, await response.json());
 }

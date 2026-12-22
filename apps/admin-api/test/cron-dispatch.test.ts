@@ -1,6 +1,7 @@
 /** admin-api cron dispatch: one Worker, two schedules (wrangler triggers.crons). */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { PUBLISHED_SETTINGS_KEY, PUBLISHED_SETTINGS_TTL_S, setSavedSettingsForTest } from '@al-ummah/tenancy';
 import worker from '../src/index';
 
 function recordingDb() {
@@ -53,5 +54,26 @@ describe('cron dispatch', () => {
     assert.match(sql, /error_actions/);
     // The hourly restorable purge run
     assert.match(sql, /INSERT INTO retention_purge_runs/);
+  });
+
+  it('every 5 minutes renews the brand settings the sites read, from the database', async () => {
+    const { db } = recordingDb();
+    const search = {
+      ...db,
+      prepare: (q: string) => (/FROM tenant_settings/.test(q)
+        ? { all: async () => ({ results: [{ path: 'identity.name.en', value: 'Ummah Renamed', updated_by: 'u1', updated_at: '2026-12-01T00:00:00.000Z' }] }) }
+        : db.prepare(q)),
+    };
+    const puts: unknown[][] = [];
+    const pending: Promise<unknown>[] = [];
+    const env = { REPORTS_DB: db, SEARCH_DB: search, APP_CONFIG: { get: async () => null, put: async (...args: unknown[]) => void puts.push(args) } };
+    try {
+      await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: HALF_PAST } as never, env as never, { waitUntil: (p: Promise<unknown>) => void pending.push(p) } as never);
+      await Promise.allSettled(pending);
+    } finally {
+      setSavedSettingsForTest();
+    }
+    assert.deepEqual(puts, [[PUBLISHED_SETTINGS_KEY, JSON.stringify({ 'identity.name.en': 'Ummah Renamed' }), { expirationTtl: PUBLISHED_SETTINGS_TTL_S }]]);
+    assert.ok(PUBLISHED_SETTINGS_TTL_S >= 3 * 5 * 60, 'a missed run or two leaves the copy');
   });
 });

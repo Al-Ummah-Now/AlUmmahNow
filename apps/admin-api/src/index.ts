@@ -86,6 +86,7 @@ import workflowsRouter, { workflowCtx } from './routers/workflows.router';
 import { runDueWorkflows } from './lib/workflows/engine';
 import { handleCloudflareWebhook, isCsamRetentionTick, runCsamRetention } from './lib/csam';
 import { isHourlyTick } from './lib/trash';
+import { publishBrandSettings } from './lib/published-brand';
 import { resumeStalePurgeRuns, runScheduledPurge } from './lib/retention-purge';
 import { retireCaptionReviewActions } from './lib/errors-store';
 import type { AdminBindings } from './base/types';
@@ -485,6 +486,8 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
     );
     return;
   }
+  // The copy the sites read their brand's saved name, pictures and legal pages from
+  if (env.SEARCH_DB) ctx.waitUntil(publishBrandSettings(env));
   ctx.waitUntil(collectTierNotifications(env, new Date(controller.scheduledTime)).catch((error) => logger.error('[AdminNotifications] Tier collection failed', { error: String(error) })));
   ctx.waitUntil(scheduleSyncs(env).catch((error) => logger.error('[AuthRequests] scheduled status reads failed', { error: String(error) })));
   // Approval workflows (wiki AUN-WORKFLOWS §5): expire pending requests (every 5 minutes; approved changes apply at once, WF-D6)

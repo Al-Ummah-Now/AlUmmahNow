@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
-import { brandLink, brandOf, brandOfEnv, brandScript, registerTestTenant, reloadSavedSettings, savedLegalLink, savedSettingsOf, setSavedSettingsForTest, type SavedTenantSettings } from '../src/index.ts';
-import { tenantEnv, withTenancy } from '../src/worker/index.ts';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { brandLink, brandOf, brandOfEnv, brandScript, PUBLISHED_SETTINGS_KEY, PUBLISHED_SETTINGS_TTL_S, publishSavedSettings, registerTestTenant, reloadSavedSettings, savedLegalLink, savedSettingsOf, setSavedSettingsForTest, type SavedTenantSettings } from '../src/index.ts';
+import { savedSettingsFromAdminApi, tenantEnv, withTenancy } from '../src/worker/index.ts';
 import { testTenant } from './fixture.ts';
 
 const T = 'testbrand';
@@ -130,5 +130,129 @@ describe('saved brand settings', () => {
     assert.equal(calls, 0);
     await worker.fetch(new Request('https://testbrand.test/dashboard'), plainEnv(), ctx);
     assert.equal(calls, 1);
+  });
+});
+
+/** A KV namespace, as the runtime answers: null for a missing key. */
+function fakeKv(initial: Record<string, unknown> = {}) {
+  const store = new Map(Object.entries(initial).map(([key, value]) => [key, JSON.stringify(value)]));
+  const puts: { key: string; options: unknown }[] = [];
+  return {
+    store,
+    puts,
+    get: async (key: string, _type: 'json') => (store.has(key) ? JSON.parse(store.get(key)!) as unknown : null),
+    put: async (key: string, value: string, options?: unknown) => {
+      puts.push({ key, options });
+      store.set(key, value);
+    },
+  };
+}
+
+describe("the Next.js sites' brand settings", () => {
+  const AUN = 'https://videos.alummahnow.net/en';
+  const OTHER = 'https://testbrand.test/en';
+  const realFetch = globalThis.fetch;
+  let asked: string[] = [];
+  let errors: string[] = [];
+  /** admin-api: what it answers, or how it fails. The default hangs until the caller gives up, as in the error report. */
+  let adminApi: (signal: AbortSignal) => Promise<Response>;
+  const hang = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+
+  beforeEach(() => {
+    asked = [];
+    errors = [];
+    adminApi = hang;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      asked.push(url);
+      return adminApi(init.signal!);
+    }) as typeof fetch;
+    mock.method(console, 'error', (line: string) => void errors.push(line));
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    mock.restoreAll();
+  });
+
+  const site = withTenancy({
+    async fetch(_request: Request, env: unknown) {
+      return new Response(brandOfEnv(env).name.en);
+    },
+  }, { brandSettings: savedSettingsFromAdminApi });
+  const visit = async (env: object, url = AUN) =>
+    (await site.fetch(new Request(url), { ADMIN_API_URL: 'https://admin.api.alummahnow.net', ADMIN_API_URL__TESTBRAND: 'https://api.testbrand.test', ...env }, { waitUntil: () => {} })).text();
+
+  it("a cold isolate's first page has the saved brand while admin-api hangs: it reads the published copy", async () => {
+    const kv = fakeKv();
+    await publishSavedSettings(kv, set({ 'identity.name.en': 'Ummah Renamed', 'emails.replyTo': 'team@example.org' }));
+    assert.equal(await visit({ APP_CONFIG: kv }), 'Ummah Renamed');
+    assert.deepEqual(asked, [], 'admin-api is not asked');
+    assert.deepEqual(errors, []);
+    assert.doesNotMatch(kv.store.get(PUBLISHED_SETTINGS_KEY)!, /team@example\.org|u1/, 'the copy has no mail settings and no admin ids');
+    assert.deepEqual(kv.puts, [{ key: PUBLISHED_SETTINGS_KEY, options: { expirationTtl: PUBLISHED_SETTINGS_TTL_S } }], 'it ends by itself when nobody renews it');
+  });
+
+  it('a copy that says nothing is saved is an answer too', async () => {
+    const kv = fakeKv();
+    await publishSavedSettings(kv, {});
+    assert.equal(await visit({ APP_CONFIG: kv }), brandOf().name.en);
+    assert.deepEqual(asked, []);
+  });
+
+  it("each tenant reads its own copy, never another's", async () => {
+    const kv = fakeKv();
+    const plain = { APP_CONFIG: kv };
+    await publishSavedSettings(plain.APP_CONFIG, set({ 'identity.name.en': 'Ummah Renamed' }));
+    adminApi = async () => Response.json({ 'identity.name.en': 'Asked Brand' });
+    // Nothing published for the brand yet: its own admin-api answers, not Al Ummah Now's copy
+    assert.equal(await visit(plain, OTHER), 'Asked Brand');
+    assert.deepEqual(asked, ['https://api.testbrand.test/public/brand']);
+    await publishSavedSettings((tenantEnv(plain, T) as typeof plain).APP_CONFIG, set({ 'identity.name.en': 'Published Brand' }));
+    setSavedSettingsForTest();
+    assert.equal(await visit(plain, OTHER), 'Published Brand');
+    assert.equal(await visit(plain), 'Ummah Renamed');
+    assert.equal(asked.length, 1);
+  });
+
+  it('asks admin-api while there is no copy, no binding, or KV fails (which is logged)', async () => {
+    adminApi = async () => Response.json({ 'identity.name.en': 'Asked' });
+    assert.equal(await visit({ APP_CONFIG: fakeKv() }), 'Asked');
+    setSavedSettingsForTest();
+    assert.equal(await visit({}), 'Asked');
+    assert.deepEqual(errors, []);
+    setSavedSettingsForTest();
+    assert.equal(await visit({ APP_CONFIG: { get: async () => { throw new Error('KV GET failed: 500'); } } }), 'Asked');
+    assert.equal(asked.length, 3);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!, /KV GET failed: 500/);
+  });
+
+  it('still logs a real failure, and never waits past a second', async () => {
+    const started = Date.now();
+    assert.equal(await visit({ APP_CONFIG: { get: () => new Promise(() => {}) } }), brandOf().name.en);
+    assert.ok(Date.now() - started < 1900, 'one second for the copy and admin-api together');
+    assert.equal(errors.length, 1);
+    assert.match(errors[0]!, /Brand settings unread; keeping the last ones.*TimeoutError/);
+    setSavedSettingsForTest();
+    adminApi = async () => new Response('no', { status: 503 });
+    assert.equal(await visit({ APP_CONFIG: fakeKv() }), brandOf().name.en);
+    assert.match(errors[1]!, /answered 503/);
+  });
+
+  it('an admin change shows after the next read', async () => {
+    const kv = fakeKv();
+    await publishSavedSettings(kv, set({ 'identity.name.en': 'Before' }));
+    assert.equal(await visit({ APP_CONFIG: kv }), 'Before');
+    await publishSavedSettings(kv, set({ 'identity.name.en': 'After' }));
+    await reloadSavedSettings('default', () => savedSettingsFromAdminApi({ ADMIN_API_URL: 'https://admin.api.alummahnow.net', APP_CONFIG: kv }, 'default'), Date.now() + 60_001);
+    assert.equal(await visit({ APP_CONFIG: kv }), 'After');
+  });
+
+  it("the native apps' association files, which show no brand, read nothing", async () => {
+    let reads = 0;
+    const env = { APP_CONFIG: { get: async () => (reads++, {}) } };
+    for (const path of ['/.well-known/apple-app-site-association', '/.well-known/assetlinks.json', '/apple-app-site-association']) await visit(env, `https://videos.alummahnow.net${path}`);
+    assert.equal(reads, 0);
+    await visit(env);
+    assert.equal(reads, 1);
   });
 });

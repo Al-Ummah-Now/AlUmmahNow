@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import { registerTestTenant, TENANT_SETTING_PATHS } from '@al-ummah/tenancy';
+import { PUBLISHED_SETTINGS_KEY, registerTestTenant, TENANT_SETTING_PATHS } from '@al-ummah/tenancy';
 import { withTenancy } from '@al-ummah/tenancy/worker';
 import brandSettings from '../src/routers/brandSettings.router';
 import tenants from '../src/routers/tenants.router';
@@ -230,5 +230,39 @@ describe('GET /api/tenants', () => {
     assert.equal(first.name.en, 'Renamed');
     assert.equal(second.settingsRead, false);
     assert.equal(second.name.en, 'Test Brand');
+  });
+});
+
+describe("the copy the sites read (APP_CONFIG)", () => {
+  /** A KV namespace as the plain env has it; a brand's keys carry its prefix. */
+  const fakeKv = () => {
+    const store = new Map<string, string>();
+    return { store, put: async (key: string, value: string) => void store.set(key, value) };
+  };
+
+  it("a save publishes the brand's page settings under its own key, without the mail ones", async () => {
+    addTestBrand();
+    const kv = fakeKv();
+    const other = searchD1();
+    const { put } = setup(['super_admin'], { APP_CONFIG: kv, SEARCH_DB__TESTBRAND: other, REPORTS_DB__TESTBRAND: sqliteD1() });
+    assert.equal((await put({ set: { 'identity.name.en': 'Ummah Renamed', 'emails.replyTo': 'replies@example.org' } })).status, 200);
+    assert.deepEqual([...kv.store], [[PUBLISHED_SETTINGS_KEY, JSON.stringify({ 'identity.name.en': 'Ummah Renamed' })]]);
+    assert.equal((await put({ set: { 'identity.name.en': 'Other Renamed' } }, OTHER)).status, 200);
+    assert.equal(kv.store.size, 2);
+    assert.equal(kv.store.get(PUBLISHED_SETTINGS_KEY), JSON.stringify({ 'identity.name.en': 'Ummah Renamed' }));
+    const [otherKey] = [...kv.store.keys()].filter((key) => key !== PUBLISHED_SETTINGS_KEY);
+    assert.ok(otherKey!.endsWith(PUBLISHED_SETTINGS_KEY));
+    assert.equal(kv.store.get(otherKey!), JSON.stringify({ 'identity.name.en': 'Other Renamed' }));
+    // Back to the default: the copy says so
+    assert.equal((await put({ reset: ['identity.name.en'] })).status, 200);
+    assert.equal(kv.store.get(PUBLISHED_SETTINGS_KEY), '{}');
+  });
+
+  it('a save stands when KV refuses the copy', async () => {
+    const { put, search } = setup(['super_admin'], { APP_CONFIG: { put: async () => { throw new Error('KV PUT failed: 429'); } } });
+    const { status, body } = await put({ set: { 'identity.name.en': 'Kept' } });
+    assert.equal(status, 200);
+    assert.equal(body.changed, true);
+    assert.equal(search.rows().length, 1);
   });
 });
