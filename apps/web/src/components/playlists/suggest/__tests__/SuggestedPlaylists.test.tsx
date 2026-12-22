@@ -8,7 +8,7 @@ import { createManagedPlaylist } from '@/lib/api/playlists';
 import type { PickedVideo } from '../../VideoPicker';
 
 let mockLang: 'en' | 'ar' = 'en';
-jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ lang: mockLang, isRTL: mockLang === 'ar' }) }));
+jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ t: jest.requireActual('@/lib/i18n').getTranslations(mockLang), lang: mockLang, isRTL: mockLang === 'ar' }) }));
 jest.mock('@/components/common/AppLink', () => ({ __esModule: true, default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 jest.mock('@/lib/api/playlists', () => ({ createManagedPlaylist: jest.fn() }));
 jest.mock('@/lib/errors/reporter', () => ({ reportError: jest.fn(() => 'ref-1') }));
