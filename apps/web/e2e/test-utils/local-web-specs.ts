@@ -60,6 +60,7 @@ export const LOCAL_WEB_SPECS: readonly string[] = [
   '16-thumbnail-management.spec.ts',
   '17-tus-proxy-upload.spec.ts',
   '18-tus-proxy-logs.spec.ts',
+  '19-studio-videos-list.spec.ts',
   '19-studio-videos-ownership.spec.ts',
   '40-upload-form.spec.ts',
   '41-batch-upload.spec.ts',

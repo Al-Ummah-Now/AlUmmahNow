@@ -117,6 +117,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/16-thumbnail-management.spec.ts': { placement: 'local', reason: 'thumbnail UI; auto frames need fake Bunny thumbnail_N.jpg' },
   'apps/web/e2e/17-tus-proxy-upload.spec.ts': { placement: 'local', reason: 'browser-side tus proxy auth/credential checks, proxy rejects bad tokens' },
   'apps/web/e2e/18-tus-proxy-logs.spec.ts': { placement: 'local', reason: 'client log content; log-service part already local-only' },
+  'apps/web/e2e/19-studio-videos-list.spec.ts': { placement: 'local', reason: 'Studio Videos sort order, category and language filters (en + ar), scheduled calendar: Publish now, Cancel, open the editor' },
   'apps/web/e2e/19-studio-videos-ownership.spec.ts': { placement: 'local', reason: 'Studio ownership/isolation, explicitly no encode wait' },
   'apps/web/e2e/20-accessibility-axe.spec.ts': { placement: 'local', reason: 'axe/keyboard on watch page+player; needs H.264 fixture, branded Chrome' },
   'apps/web/e2e/21-channel-handles-owner.spec.ts': { placement: 'local', reason: 'handle URLs, owner actions, delete flow on scratch channel' },

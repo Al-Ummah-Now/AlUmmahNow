@@ -1,19 +1,30 @@
 # Admin Web UI Test Plan
 
-Playwright suite for `apps/admin-web`, run against a deployed environment
-(QA by default). Source: `apps/admin-web/e2e/`, config:
-`apps/admin-web/playwright.config.ts`, CI: `.github/workflows/admin-e2e.yml`.
+Playwright suite for `apps/admin-web`. Source: `apps/admin-web/e2e/`, config:
+`apps/admin-web/playwright.config.ts`. CI runs it on the local stack
+(`.github/workflows/local-e2e.yml`, "Local admin suite" jobs; see
+[LOCAL-STACK.md](LOCAL-STACK.md)) on every pull request, push to `main` and release.
+
+There is no CI run against a deployed admin-web (`admin-e2e.yml` was retired, #1291): every
+admin spec is placed `local`. A hand run against a deployed environment is limited: the suite signs
+in once, and permanent deletes later than 15 minutes after that sign-in are refused
+(`step_up_required`). The local stack widens that window.
 
 ## Running
 
 ```bash
 cd apps/admin-web
-export QA_SEED_PASSWORD=...            # never commit; CI uses the repo secret
+# against a running local stack (LOCAL-STACK.md); the run registers its own accounts
+export E2E_ENV=local E2E_RUN_ID="$(date +%s)-1" E2E_ADMIN_PROJECT=chromium
+export E2E_RUN_USER_PASSWORD="Adm-$(openssl rand -hex 12)-1!"
+export E2E_CODE_SINK_SECRET=local-stack-sink-secret TEST_PROMOTE_SECRET=local-stack-promote-secret
 pnpm exec playwright install chromium webkit
-pnpm exec playwright test              # all projects
+pnpm exec playwright test --project=chromium
 pnpm exec playwright test --project=chromium e2e/05-report-actions.spec.ts
 pnpm exec playwright show-report
 ```
+
+Defaults without `E2E_ENV=local`, for a hand run against a deployed environment:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -42,7 +53,7 @@ teardown dismisses any `e2e-admin-*` report still open. The translation test
 edits `common.loading` (en), reverts it in the UI, and restores it through
 admin-api if the revert fails. It runs only in the chromium project, in
 serial mode, so concurrent merges cannot bring back the temporary value.
-CI runs are serialised with `concurrency: admin-e2e-qa`.
+Each CI job has its own stack, so runs need no queue.
 
 ## Case inventory and status
 

@@ -1,6 +1,6 @@
 name: E2E run accounts sweep
 
-# Every E2E job (E2E Tests, Admin E2E, Release regressions) registers its own
+# Every E2E job (E2E Tests, Release regressions) registers its own
 # accounts, e2e+<run>-<attempt>-<name>@e2e.alummahnow.net, and deletes them in an
 # always() step when it ends. A runner that dies before that step leaves them
 # behind: this deletes every run account older than 24 hours from the QA and stage

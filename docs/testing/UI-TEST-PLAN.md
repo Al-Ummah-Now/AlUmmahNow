@@ -10,7 +10,7 @@ app, with the Playwright case IDs that cover it. Admin-web has its own plan
 |---|---|
 | Runner | Playwright 1.56, `apps/web/playwright.config.ts` |
 | Target | `WEB_APP_URL` (QA: https://videos.qa.alummahnow.net, API https://videos.api.qa.alummahnow.net, auth https://auth.qa.alummahnow.net) |
-| Browser/device projects | `chromium`, `firefox`, `webkit` (desktop), `Mobile Chrome` (Pixel 5), `Mobile Safari` (iPhone 12) — every spec in `e2e/*.spec.ts` runs in each |
+| Browser/device projects | `chromium`, `firefox`, `webkit` (desktop), `Mobile Chrome` (Pixel 5), `Mobile Safari` (iPhone 12) — every spec in `e2e/*.spec.ts` runs in each against QA. Local E2E runs the specs moved to the local stack in `chromium`, and the watch page and comments (30, 32) in `Mobile Chrome` too |
 | Dedicated projects | `a11y` (axe on every page, `e2e/a11y/`), `visual` (screenshots, `e2e/visual/`) — Desktop Chrome only, excluded from the browser projects |
 | Users | `auth.setup.ts` provisions 3 users: **single** (profile + 1 channel), **multi** (profile + 2 channels), **none** (profile, no channel); **anon** = `ANONYMOUS_STATE`. Each describe pins its user with `test.use({ storageState })`. Locally: `E2E_REUSE_USERS_TIMESTAMP=1794007739628` reuses the existing QA users |
 | Data | Real QA data (server actions bypass `page.route`): public "QA Video" seed videos / "Al Ummah Now QA — Videos" channel (read-only), per-user private seed videos (`ensureSeedVideos`, read-only), disposable videos/playlists/posts/sections/templates created and removed by the test that needs them |
@@ -144,6 +144,7 @@ spec runs in all five projects).
 | TPL-001…007 | templates list, create, validation/variables/Esc, edit, default + delete, RTL, dark | multi | en, ar | L, D | D+M | 42-upload-templates |
 | TPL-008…010 | template applied on upload, episode prompt, default pre-selected | multi | en, ar | L | D+M | 42 |
 | SCHED-201…205 | edit-page schedule/cancel, publish now, local time, Arabic, public note | single | en, ar | L | D+M | 43-video-edit-schedule |
+| STUDIO-LIST | Studio Content → Videos: sort (date, views, title), category and language filters, scheduled calendar with Publish now and Cancel | single | en, ar | L | D | 19-studio-videos-list |
 | EDIT-101…105 | category save, dark editor, Arabic labels, unknown video, anon redirect | single, anon | en, ar | L, D | D+M | 43, 15-video-edit |
 | CHAP-001…006 | add/validate/save, <10s rejected + move/remove, Arabic, import file, parse errors, unsupported file | single | en, ar | L | D+M | 44-video-chapters-subtitles |
 | SUB-001…003 | upload en+ar, switch default, delete; invalid file; Arabic dialog | single | en, ar | L | D+M | 44 |
