@@ -20,7 +20,7 @@ describe('emails carry the brand of the tenant they are sent for', () => {
   it('Al Ummah Now keeps its own name and logo', () => {
     const mails = allEmails(brandOf(), hostsOf('alummahnow.net'));
     for (const mail of mails) {
-      assert.ok(mail.html.includes('https://www.alummahnow.net/brand/alummah-now-logo.png'), mail.id);
+      assert.ok(mail.html.includes('https://www.alummahnow.net/brand/alummah-now-logo-email.png'), mail.id);
       assert.match(mail.html, mail.id.endsWith('.ar') ? /الأمة الآن/ : /Al Ummah Now/, mail.id);
     }
   });

@@ -1,7 +1,4 @@
 import { normalizeClientEvents } from '../client-events';
-import { periodChange } from '@/components/analytics/AnalyticsDashboard';
-
-jest.mock('@/hooks/useLanguage', () => ({ useLanguage: jest.fn() }));
 
 describe('normalizeClientEvents', () => {
   it('passes A/B test batches through', () => {
@@ -23,19 +20,5 @@ describe('normalizeClientEvents', () => {
   it('caps batches at 100 events', () => {
     const events = Array.from({ length: 150 }, (_, i) => ({ i }));
     expect(normalizeClientEvents({ events }).events).toHaveLength(100);
-  });
-});
-
-describe('periodChange', () => {
-  const day = (views: number) => ({ date: '2026-11-01', views, likes: 0, comments: 0, shares: 0, subscribers: 0, watchTime: 0 });
-
-  it('compares the second half of the series with the first half', () => {
-    expect(periodChange([day(10), day(10), day(15), day(15)], 'views')).toEqual({ label: '+50%', type: 'positive' });
-    expect(periodChange([day(10), day(10), day(5), day(5)], 'views')).toEqual({ label: '-50%', type: 'negative' });
-  });
-
-  it('has no change without a baseline', () => {
-    expect(periodChange([day(0), day(5)], 'views')).toBeUndefined();
-    expect(periodChange(null, 'views')).toBeUndefined();
   });
 });

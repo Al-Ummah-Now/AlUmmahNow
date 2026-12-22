@@ -42,7 +42,6 @@ export {
 } from './channels';
 export * as PlaylistsAPI from './playlists';
 export * as LiveStreamsAPI from './livestreams';
-export * as AnalyticsAPI from './analytics';
 export * as ModerationAPI from './moderation';
 export { getProfileCurrent, createProfileAPI, updateProfileAPI, deleteProfileAPI, createProfile } from './profiles';
 export { isProfileComplete } from './profiles-utils';
@@ -72,7 +71,6 @@ import {
 } from './channels';
 import * as PlaylistsAPI from './playlists';
 import * as LiveStreamsAPI from './livestreams';
-import * as AnalyticsAPI from './analytics';
 import * as ModerationAPI from './moderation';
 import type { ReportCreateRequest } from './moderation';
 import type {
@@ -87,8 +85,7 @@ import type {
   SubscriptionRequest,
   PlaylistCreateRequest,
   PlaylistUpdateRequest,
-  PlaylistAddVideoRequest,
-  AnalyticsQueryParams
+  PlaylistAddVideoRequest
 } from './types';
 
 // Type exports
@@ -166,16 +163,6 @@ export class APIClient {
       getLiveNow: (limit?: number) => LiveStreamsAPI.getLiveNow(limit),
       getScheduled: (limit?: number) => LiveStreamsAPI.getScheduledStreams(limit),
       getByChannel: (channelId: string, status?: 'scheduled' | 'live' | 'ended' | 'cancelled', limit?: number) => LiveStreamsAPI.getStreamsByChannel(channelId, status, limit),
-    };
-  }
-
-  // Analytics
-  get analytics() {
-    return {
-      getSummary: (params?: AnalyticsQueryParams, headers?: ApiHeaders) => AnalyticsAPI.getSummary(params, { ...this.headers, ...headers }),
-      getChannelAnalytics: (channelId: string, params?: AnalyticsQueryParams, headers?: ApiHeaders) => AnalyticsAPI.getChannelAnalytics(channelId, params, { ...this.headers, ...headers }),
-      getVideoAnalytics: (videoId: string, params?: AnalyticsQueryParams, headers?: ApiHeaders) => AnalyticsAPI.getVideoAnalytics(videoId, params, { ...this.headers, ...headers }),
-      getMetrics: (params?: AnalyticsQueryParams, headers?: ApiHeaders) => AnalyticsAPI.getMetrics(params, { ...this.headers, ...headers }),
     };
   }
 

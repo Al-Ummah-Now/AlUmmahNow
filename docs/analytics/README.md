@@ -101,7 +101,7 @@ On prod (2026-11-08), the messages archive holds 282 objects since 2025-11: Vide
 
 Daily views and watch time come from the rollups. Likes, comments and subscribers come from record timestamps. Lifetime totals come from the object counters.
 
-**Web:** there is a single page, `/[locale]/analytics`, showing totals cards, daily views, daily likes plus comments, and top videos. The "stuck loading" bug was fixed in #194: one parallel server action with a 20 s timeout and an error state. Watch time, average view duration and subscriber growth are returned by the API but not shown. There is no per-video analytics page.
+**Web:** Studio is the one analytics UI (`components/studio/analytics`: the channel's Analytics page and each video's). `/[locale]/analytics` and `/[locale]/analytics/videos/[id]` answer 301 to it (`lib/studio/redirects.ts`).
 
 **Supported now vs missing:**
 

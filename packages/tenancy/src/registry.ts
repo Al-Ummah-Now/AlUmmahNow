@@ -55,7 +55,7 @@ const AL_UMMAH_NOW: Tenant = {
       large: '/brand/logo-320.webp',
       full: '/logo.png',
       shareImage: '/brand/og-default.jpg',
-      email: 'https://www.alummahnow.net/brand/alummah-now-logo.png',
+      email: 'https://www.alummahnow.net/brand/alummah-now-logo-email.png',
     },
     icons: {
       favicon: '/favicon.ico',
