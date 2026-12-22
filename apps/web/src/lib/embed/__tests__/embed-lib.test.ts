@@ -422,8 +422,8 @@ describe('buildWatchMetadata', () => {
     const noPoster = toEmbedVideo({ id: 'v2', title: 'Audio Talk', playUrl: 'https://media.alummahnow.net/pub/v2/rev/master.m3u8', isPublic: true });
     expect(noPoster?.poster).toBeUndefined();
     const meta = buildWatchMetadata(noPoster, 'en', HOST);
-    expect(meta.twitter?.images).toEqual([`${HOST}/brand/og-default.jpg`]);
-    expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url: `${HOST}/brand/og-default.jpg`, width: 1200, height: 630 })]);
+    expect(meta.twitter?.images).toEqual([`${HOST}/brand/og-mosque-night.jpg`]);
+    expect(meta.openGraph?.images).toEqual([expect.objectContaining({ url: `${HOST}/brand/og-mosque-night.jpg`, width: 1200, height: 630 })]);
   });
 
   it('adds nothing for unavailable videos', () => {

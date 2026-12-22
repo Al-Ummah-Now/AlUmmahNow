@@ -10,7 +10,10 @@
 import { CARD_HEIGHT, CARD_TYPE, CARD_WIDTH, siteCardPath } from '@/lib/share-card/layout';
 import { pageBrand } from '@/lib/brand';
 
-/** The brand's art, 1200x630 as supplied (Al Ummah Now's: public/brand/og-default.jpg, same file as www) */
+/**
+ * The brand's art, 1200x630 (Al Ummah Now's: public/brand/og-mosque-night.jpg, same file as www). A new picture gets
+ * a new file name: chat apps keep the old one for an address they already know.
+ */
 export const siteShareImage = () => ({ url: siteCardPath(), width: CARD_WIDTH, height: CARD_HEIGHT, type: CARD_TYPE }) as const;
 
 /** The X card for every page with a share image (the watch page keeps its player card) */

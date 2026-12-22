@@ -20,8 +20,8 @@ describe('buildChannelMetadata', () => {
 
   it('no avatar or cover: the site\'s 1200x630 brand card, large preview', async () => {
     const meta = await buildChannelMetadata(channel(), 'en');
-    expect(meta.openGraph?.images).toEqual([{ url: '/brand/og-default.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Test Channel' }]);
-    expect(meta.twitter).toMatchObject({ card: 'summary_large_image', images: ['/brand/og-default.jpg'] });
+    expect(meta.openGraph?.images).toEqual([{ url: '/brand/og-mosque-night.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Test Channel' }]);
+    expect(meta.twitter).toMatchObject({ card: 'summary_large_image', images: ['/brand/og-mosque-night.jpg'] });
   });
 
   it('an avatar: the channel\'s 1200x630 card (never the square avatar, which gets the small side preview), versioned by its pictures', async () => {

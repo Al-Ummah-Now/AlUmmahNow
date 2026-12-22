@@ -66,14 +66,14 @@ describe("the videos site's own copy in the page's brand", () => {
       openGraph: {
         title: 'Al Ummah Now',
         description: 'Upload videos, go live and post to your channel, and see what the community is sharing, in Arabic and English.',
-        images: [{ url: '/brand/og-default.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Al Ummah Now Videos' }],
+        images: [{ url: '/brand/og-mosque-night.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Al Ummah Now Videos' }],
         type: 'website',
       },
       twitter: {
         card: 'summary_large_image',
         title: 'Al Ummah Now',
         description: 'Upload videos, go live and post to your channel, and see what the community is sharing, in Arabic and English.',
-        images: ['/brand/og-default.jpg'],
+        images: ['/brand/og-mosque-night.jpg'],
         site: '@alummahnow',
         creator: '@alummahnow',
       },

@@ -98,7 +98,7 @@ async function fetchImage(url: string): Promise<ArrayBuffer | null> {
   }
 }
 
-/** The brand card (public/brand/og-default.jpg), short-cached so the real card replaces it soon */
+/** The brand card (public/brand/og-mosque-night.jpg), short-cached so the real card replaces it soon */
 async function siteCard(request: Request, env: CardEnv, state: 'site' | 'fallback'): Promise<Response> {
   const url = new URL(siteCardPath(), request.url).toString();
   try {
