@@ -28,6 +28,8 @@ export interface SiteDetail {
   channel: SiteChannel | null;
   site: SiteSettings | null;
   history: AdminAuditEntry[];
+  /** A site in the trash: until when it can be restored */
+  restoreUntil?: string | null;
 }
 
 async function mutate<T>(endpoint: string, method: string, body?: unknown): Promise<ActionResult<T>> {

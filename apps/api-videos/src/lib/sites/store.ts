@@ -15,6 +15,8 @@ export interface SitesBucket {
 	get(key: string): Promise<{ etag: string; json<T>(): Promise<T> } | null>;
 	put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string }; httpMetadata?: unknown }): Promise<{ etag: string } | null>;
 	delete(key: string | string[]): Promise<void>;
+	/** Only ever one site's own prefix (deleting it for good), never a list of sites. */
+	list(options: { prefix: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
 }
 
 export interface SitesEnv {

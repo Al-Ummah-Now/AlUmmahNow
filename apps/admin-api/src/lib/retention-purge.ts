@@ -43,6 +43,7 @@ import { callVideos, VideosError } from './content/videosClient';
 import { purgeErrorBundles, purgeErrorEvents, purgeOldSourceMaps, PURGE_GROUPS_PER_STEP, type ErrorRetentionEnv } from './errors-retention';
 import { logger } from './logger';
 import { loadTenantRetention } from './tenant-retention';
+import { advanceRevokedSites } from './sites/lifecycle';
 import { runTrashCleanup, type TrashEnv } from './trash';
 import type { D1Database } from './types';
 
@@ -293,6 +294,10 @@ async function runStep(env: RetentionPurgeEnv, run: RetentionPurgeRun, step: Ret
       const changes = (i: number) => (results[i] as { meta?: { changes?: number } }).meta?.changes ?? 0;
       // The incidents' and webhooks' own rows (their updates and deliveries go with them)
       return { purged: changes(1) + changes(3), failed: 0 };
+    }
+    case 'sites': {
+      const { error, ...counts } = await advanceRevokedSites(env as never, now);
+      return { ...counts, ...(error ? { code: 'not_deleted' as const, error } : {}) };
     }
     case 'content': {
       const jobId = run.steps.content?.jobId;

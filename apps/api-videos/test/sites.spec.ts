@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { SITE_RESERVED_SLUGS, SITE_THEME_CHOICES, validateSiteSlug, suggestSiteSlug, isChoosableThemeRef, validateSiteSettingsUpdate, SITE_TIER_SEEDS } from '@al-ummah/shared-types';
 import { BUILT_IN_THEMES } from '../../../packages/theme-packages/src/builtins.generated';
-import { adminUpdateSite, grantSite, publicSiteForHost, restoreSite, revokeSite, slugAvailability, updateSiteSettings } from '../src/lib/sites/service';
+import { adminUpdateSite, advanceRevokedSite, grantSite, publicSiteForHost, restoreSite, revokeSite, slugAvailability, updateSiteSettings } from '../src/lib/sites/service';
 import { sitesInternalRouter, sitesRouter } from '../src/routers/sites.router';
 import { MemoryBucket } from './helpers';
 import { assignTier } from '../src/lib/creatorTiers';
@@ -42,6 +42,18 @@ function env(extra: Record<string, unknown> = {}) {
 		VIDEOS_WEB_URL: 'https://videos.qa.alummahnow.net',
 		...extra,
 	} as never;
+}
+
+const HOST = 'mustafa-elbadry.qa.alummahnow.org';
+const day = (from: Date, n: number) => new Date(from.getTime() + n * 86_400_000);
+/** A live site, renamed once (so it has a redirecting old host), then revoked. */
+async function revoked() {
+	const e = env();
+	const at = new Date('2026-11-13T00:00:00Z');
+	await grantSite(e, CH, { slug: 'old-name', tier: 'white-label', actor: 'a' }, at);
+	await adminUpdateSite(e, CH, { status: 'live', slug: 'mustafa-elbadry', actor: 'a' }, at);
+	await revokeSite(e, CH, 'a', at);
+	return { e, at };
 }
 
 describe('site rules (shared-types)', () => {
@@ -167,7 +179,7 @@ describe('host lookup (sites Worker)', () => {
 		await assert.rejects(grantSite(e, 'ch_other', { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' }), /host_taken/);
 	});
 
-	it('revoke redirects to the channel; restore within the 30-day default window brings it back', async () => {
+	it('revoke redirects to the channel; a restore during the 90 days brings it back as it was', async () => {
 		const e = env();
 		await grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' });
 		await adminUpdateSite(e, CH, { status: 'live', actor: 'a' });
@@ -175,10 +187,79 @@ describe('host lookup (sites Worker)', () => {
 		await revokeSite(e, CH, 'a', at);
 		assert.deepEqual(await publicSiteForHost(e, 'mustafa-elbadry.qa.alummahnow.org', null), { kind: 'redirect', location: 'https://videos.qa.alummahnow.net/@mustafa' });
 		await assert.rejects(adminUpdateSite(e, CH, { status: 'live', actor: 'a' }), /site_revoked/);
-		await assert.rejects(restoreSite(e, CH, 'a', new Date('2026-12-14T00:00:00Z')), /restore_window_passed/);
-		const restored = await restoreSite(e, CH, 'a', new Date('2026-11-20T00:00:00Z'));
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 89))).outcome, 'none');
+		const restored = await restoreSite(e, CH, 'a', day(at, 89));
 		assert.equal(restored.status, 'live');
 		assert.equal((await publicSiteForHost(e, 'mustafa-elbadry.qa.alummahnow.org', null)).kind, 'site');
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 400))).outcome, 'none', 'a restored site is left alone');
+	});
+
+	it('after 90 days: the trash with its hosts free, then deleted with its pages; each run is safe to repeat', async () => {
+		const { e, at } = await revoked();
+		const bucket = (e as any).channel_sections as MemoryBucket;
+		bucket.store.set(`site/${CH}/pages/p1.json`, '{}');
+		bucket.store.set('site/ch_other/settings.json', '{}');
+		const trashed = await advanceRevokedSite(e, CH, 'cron', day(at, 90));
+		assert.equal(trashed.outcome, 'trashed');
+		assert.equal(trashed.site?.trashedAt, day(at, 90).toISOString());
+		assert.equal((await publicSiteForHost(e, HOST, null)).kind, 'not_found');
+		assert.equal((await publicSiteForHost(e, 'old-name.qa.alummahnow.org', null)).kind, 'not_found');
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 91))).outcome, 'none');
+		assert.ok(bucket.store.has(`site/${CH}/pages/p1.json`));
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 121))).outcome, 'purged');
+		assert.deepEqual([...bucket.store.keys()], ['site/ch_other/settings.json']);
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 121))).outcome, 'gone');
+	});
+
+	it('restore from the trash claims the addresses again, unless another site has the name', async () => {
+		const { e, at } = await revoked();
+		await advanceRevokedSite(e, CH, 'cron', day(at, 90));
+		const restored = await restoreSite(e, CH, 'a', day(at, 100));
+		assert.equal(restored.status, 'live');
+		assert.equal(restored.trashedAt, null);
+		assert.equal((await publicSiteForHost(e, HOST, null, day(at, 100))).kind, 'site');
+		assert.equal((await publicSiteForHost(e, 'old-name.qa.alummahnow.org', null, day(at, 100))).kind, 'redirect');
+
+		const other = await revoked();
+		await advanceRevokedSite(other.e, CH, 'cron', day(at, 90));
+		await grantSite(other.e, 'ch_other', { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' });
+		await assert.rejects(restoreSite(other.e, CH, 'a', day(at, 100)), /host_taken/);
+		await assert.rejects(restoreSite(other.e, CH, 'a', day(at, 121)), /restore_window_passed/);
+		// Deleting it never touches the address the other site holds now
+		assert.equal((await advanceRevokedSite(other.e, CH, 'cron', day(at, 121))).outcome, 'purged');
+		assert.notEqual((await publicSiteForHost(other.e, HOST, null)).kind, 'redirect');
+		assert.ok((other.e as any).channel_tabs.store.size > 0);
+	});
+
+	it('goes on after a run cut short, waits for own domains, and refuses restore and grant while deleting', async () => {
+		const { e, at } = await revoked();
+		const bucket = (e as any).channel_sections as MemoryBucket;
+		const key = `site/${CH}/settings.json`;
+		const edit = (change: object) => bucket.store.set(key, JSON.stringify({ ...JSON.parse(bucket.store.get(key)!), ...change }));
+		// Stopped between the trash and the hosts
+		edit({ trashedAt: day(at, 90).toISOString() });
+		await assert.rejects(restoreSite(e, CH, 'a', day(at, 90)), /hosts_releasing/);
+		const resumed = await advanceRevokedSite(e, CH, 'cron', day(at, 91));
+		assert.equal(resumed.outcome, 'trashed');
+		assert.equal(resumed.site?.trashedAt, day(at, 90).toISOString(), 'the window is counted from the first time');
+		// An own domain Cloudflare still has
+		edit({ domains: [{ host: 'www.example.com', cfId: 'cf_1' }] });
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 130))).outcome, 'none');
+		edit({ domains: [], purgingAt: day(at, 130).toISOString() });
+		await assert.rejects(restoreSite(e, CH, 'a', day(at, 100)), /restore_window_passed/);
+		await assert.rejects(grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' }), /site_purging/);
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 130))).outcome, 'purged');
+	});
+
+	it('a site revoked before its date was kept starts its 90 days now; a live or missing site is untouched', async () => {
+		const { e, at } = await revoked();
+		const bucket = (e as any).channel_sections as MemoryBucket;
+		const key = `site/${CH}/settings.json`;
+		bucket.store.set(key, JSON.stringify({ ...JSON.parse(bucket.store.get(key)!), revokedAt: null }));
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 200))).outcome, 'started');
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 289))).outcome, 'none');
+		assert.equal((await advanceRevokedSite(e, CH, 'cron', day(at, 290))).outcome, 'trashed');
+		assert.equal((await advanceRevokedSite(e, 'ch_other', 'cron')).outcome, 'gone');
 	});
 
 	it('a preview token shows unsaved settings, even in setup, and never another channel\'s', async () => {

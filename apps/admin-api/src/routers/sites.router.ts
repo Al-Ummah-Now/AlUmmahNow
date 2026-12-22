@@ -12,11 +12,12 @@
  *   GET    /api/sites/:channelId            { site, channel, history }
  *   POST   /api/sites/:channelId            grant { tier, slug, limits?, locales? }
  *   PATCH  /api/sites/:channelId            { status?, tier?, limits?, slug? }
- *   DELETE /api/sites/:channelId            revoke (restorable for 30 days)
+ *   DELETE /api/sites/:channelId            revoke (90 days offline, then the trash; lib/sites/lifecycle.ts)
  *   POST   /api/sites/:channelId/restore
  */
 import { Hono, type Context } from 'hono';
 import {
+  restorableUntil,
   SITE_LIMIT_KEYS,
   SITE_TIER_SEEDS,
   SITE_TIERS,
@@ -29,6 +30,7 @@ import {
 import { readAudit, writeAudit } from '../lib/content/audit';
 import { readSiteTheme } from '../lib/siteSettings';
 import { logger } from '../lib/logger';
+import { releaseOwnDomains } from '../lib/sites/lifecycle';
 import type { VideosClientEnv } from '../lib/content/videosClient';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { pageLimit } from '../middleware/page-limit';
@@ -38,7 +40,7 @@ type C = Context<Env>;
 
 const app = new Hono<Env>();
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message?: string) {
     super(message ?? code);
   }
@@ -86,6 +88,9 @@ interface Db {
   prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown>; all<T>(): Promise<{ results?: T[] }>; first<T>(): Promise<T | null> } };
   batch?(statements: unknown[]): Promise<unknown>;
 }
+
+const siteOrNull = (env: VideosClientEnv, channelId: string, actorId: string): Promise<SiteSettings | null> =>
+  callSites<{ site: SiteSettings }>(env, 'GET', `/${channelId}`, actorId).then((r) => r.site, (e) => (e instanceof HttpError && e.status === 404 ? null : Promise.reject(e)));
 
 /** The add-on as entitlement overrides on the channel (one row per key). */
 export async function writeSiteEntitlements(db: Db, channelId: string, enabled: boolean, limits: SiteLimits, tier: SiteTier | 'revoked', actorId: string, now: string) {
@@ -154,11 +159,13 @@ app.get('/:channelId', async (c) => {
   const channelId = channelIdOf(c);
   const [channel, site, history] = await Promise.all([
     channelSummary(c.env, channelId),
-    callSites<{ site: SiteSettings }>(c.env, 'GET', `/${channelId}`, actorOf(c)).then((r) => r.site, (e) => (e instanceof HttpError && e.status === 404 ? null : Promise.reject(e))),
+    siteOrNull(c.env, channelId, actorOf(c)),
     readAudit(c.env.REPORTS_DB as never, { kind: 'site', id: channelId, limit: 50 }),
   ]);
   if (!channel && !site) throw new HttpError(404, 'not_found', 'No such channel');
-  return c.json({ success: true, result: { channel, site, history } });
+  // A site in the trash: until when it can be restored (Platform settings → Retention)
+  const restoreUntil = site?.status === 'revoked' && site.trashedAt && !site.purgingAt ? restorableUntil(site.trashedAt) : null;
+  return c.json({ success: true, result: { channel, site, history, restoreUntil } });
 });
 
 app.post('/:channelId', async (c) => {
@@ -169,6 +176,13 @@ app.post('/:channelId', async (c) => {
   if (!SITE_TIERS.includes(tier)) throw new HttpError(400, 'tier_invalid', 'Choose White-label or White-label + domain');
   const limits = parseLimits(b.limits, tier);
   const db = c.env.REPORTS_DB as unknown as Db;
+  const before = await siteOrNull(c.env, channelId, actorOf(c));
+  if (before?.status === 'revoked' && before.domains?.length) {
+    // A new grant starts a new site: the revoked one's own domains go first, or they would stay at Cloudflare for good.
+    // Not when the address is taken: the grant below is refused, and the offline site keeps everything
+    const { available } = await callSites<{ available: boolean }>(c.env, 'GET', `/slug/${encodeURIComponent(String(b.slug ?? ''))}?channelId=${encodeURIComponent(channelId)}`, actorOf(c));
+    if (available) await releaseOwnDomains(c.env as never, before, actorOf(c));
+  }
   const { site } = await callSites<{ site: SiteSettings }>(c.env, 'POST', `/${channelId}`, actorOf(c), {
     slug: b.slug,
     tier,
@@ -215,6 +229,9 @@ app.delete('/:channelId', async (c) => {
 app.post('/:channelId/restore', async (c) => {
   needManage(c);
   const channelId = channelIdOf(c);
+  // In the trash: own domains still at Cloudflare go first, so none is left behind there
+  const { site: before } = await callSites<{ site: SiteSettings }>(c.env, 'GET', `/${channelId}`, actorOf(c));
+  if (before.status === 'revoked' && before.hostsReleased) await releaseOwnDomains(c.env as never, before, actorOf(c));
   const { site } = await callSites<{ site: SiteSettings }>(c.env, 'POST', `/${channelId}/restore`, actorOf(c));
   const db = c.env.REPORTS_DB as unknown as Db;
   const now = new Date().toISOString();

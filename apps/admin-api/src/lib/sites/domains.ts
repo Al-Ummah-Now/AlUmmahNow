@@ -8,7 +8,7 @@
  * If Cloudflare refuses (for example SaaS is not enabled yet: 1404), the reservation is undone.
  */
 import { nextDomainCheck, type SiteDomain, type SiteSettings } from '@al-ummah/shared-types';
-import { callSites } from '../../routers/sites.router';
+import { HttpError, callSites } from '../../routers/sites.router';
 import type { VideosClientEnv } from '../content/videosClient';
 import { logger } from '../logger';
 import { SaasError, createHostname, deleteHostname, errorOf, getHostname, recordsOf, statusOf, type Fetch, type SaasEnv } from './saas';
@@ -100,11 +100,17 @@ export async function runDomainChecks(env: DomainsEnv, now = Date.now(), limit =
   let failed = 0;
   for (const row of results) {
     try {
-      const site = await readSite(env, row.channel_id).catch(() => null);
+      // Only a site that is gone ends its checks; api-videos down for a moment does not
+      const site = await readSite(env, row.channel_id).catch((e) => (e instanceof HttpError && e.status === 404 ? null : Promise.reject(e)));
       const domain = site ? findDomain(site, row.host) : null;
       if (!domain) {
         // The site or the domain is gone: stop checking
         await env.REPORTS_DB.prepare('DELETE FROM site_domain_checks WHERE host = ?').bind(row.host).run();
+        continue;
+      }
+      if (site!.status === 'revoked') {
+        // Offline: nothing to record until it is restored (lib/sites/lifecycle.ts removes it after 90 days)
+        await env.REPORTS_DB.prepare('UPDATE site_domain_checks SET next_check_at = ? WHERE host = ?').bind(now + 24 * 60 * 60 * 1000, row.host).run();
         continue;
       }
       await refreshDomain(env, row.channel_id, domain, 'domain-check', fetchImpl, now);
