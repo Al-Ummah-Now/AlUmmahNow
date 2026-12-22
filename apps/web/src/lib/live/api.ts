@@ -27,6 +27,8 @@ export interface LiveStreamRow {
   playbackUrl?: string | null;
   vodUrl?: string | null;
   thumbnailUrl?: string | null;
+  /** custom: uploaded for this stream; video: a premiere showing its video's */
+  thumbnailType?: 'custom' | 'video';
   kind?: LiveStreamKind;
   premiereVideoId?: string | null;
   eventType?: LiveEventType | null;
@@ -156,6 +158,13 @@ export async function createStream(channelId: string, input: { title: string; de
 
 export async function updateStream(id: string, patch: { title?: string; scheduledStartTime?: string; eventType?: LiveEventType | null; status?: 'cancelled' }): Promise<LiveStreamRow> {
   return (await json<{ stream: LiveStreamRow }>(await request(streamPath(id), { auth: 'required', method: 'PATCH', ...sendJson(patch) }))).stream;
+}
+
+/** A 16:9 image; null takes the uploaded one off (a premiere shows its video's again). */
+export async function saveThumbnail(id: string, file: File | null): Promise<LiveStreamRow> {
+  const body = new FormData();
+  if (file) body.append('thumbnail', file);
+  return (await json<{ stream: LiveStreamRow }>(await request(`${streamPath(id)}/thumbnail`, { auth: 'required', ...(file ? { method: 'POST', body } : { method: 'DELETE' }) }))).stream;
 }
 
 /** Applies at once: viewers' chats are told. */

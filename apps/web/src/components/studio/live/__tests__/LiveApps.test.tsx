@@ -10,7 +10,7 @@ import { PremiereManage } from '../PremiereManage';
 import { canPremiere } from '../PremiereVideoPicker';
 import { readStart, startOf } from '../StartFields';
 
-const api = { listChannelStreams: jest.fn(), createStream: jest.fn(), getStream: jest.fn(), getIngest: jest.fn(), getState: jest.fn(), startStream: jest.fn(), endStream: jest.fn(), schedulePremiere: jest.fn(), swapPremiere: jest.fn(), updateStream: jest.fn(), saveChatSettings: jest.fn(), heldChat: jest.fn(), moderateChat: jest.fn() };
+const api = { listChannelStreams: jest.fn(), createStream: jest.fn(), getStream: jest.fn(), getIngest: jest.fn(), getState: jest.fn(), startStream: jest.fn(), endStream: jest.fn(), schedulePremiere: jest.fn(), swapPremiere: jest.fn(), updateStream: jest.fn(), saveChatSettings: jest.fn(), saveThumbnail: jest.fn(), heldChat: jest.fn(), moderateChat: jest.fn() };
 const mockApi = api;
 const fetchContentPage = jest.fn();
 const push = jest.fn();
@@ -22,11 +22,11 @@ jest.mock('@/hooks/useCreatorAccess', () => ({
   markCreatorTermsRequired: jest.fn(),
 }));
 jest.mock('@/hooks/useLanguage', () => ({
-  useLanguage: () => ({ t: { studio: mockStudio, liveWatch: mockWatch, confirmDialog: { typeToConfirm: 'Type {value}' }, common: { cancel: 'Cancel', loading: 'Loading' }, autocomplete: mockAny }, lang: 'en', isRTL: false }),
+  useLanguage: () => ({ t: { studio: mockStudio, liveWatch: mockWatch, confirmDialog: { typeToConfirm: 'Type {value}' }, common: { cancel: 'Cancel', loading: 'Loading' }, autocomplete: mockAny, video: mockVideo, creator: mockAny }, lang: 'en', isRTL: false }),
 }));
 jest.mock('@/lib/live/api', () => ({
   ...jest.requireActual('@/lib/live/api'),
-  ...Object.fromEntries(['listChannelStreams', 'createStream', 'getStream', 'getIngest', 'getState', 'startStream', 'endStream', 'schedulePremiere', 'swapPremiere', 'updateStream', 'saveChatSettings', 'heldChat', 'moderateChat'].map((name) => [name, (...a: unknown[]) => (mockApi as Record<string, jest.Mock>)[name]!(...a)])),
+  ...Object.fromEntries(['listChannelStreams', 'createStream', 'getStream', 'getIngest', 'getState', 'startStream', 'endStream', 'schedulePremiere', 'swapPremiere', 'updateStream', 'saveChatSettings', 'saveThumbnail', 'heldChat', 'moderateChat'].map((name) => [name, (...a: unknown[]) => (mockApi as Record<string, jest.Mock>)[name]!(...a)])),
 }));
 jest.mock('@/lib/studio/content-client', () => ({ fetchContentPage: (...a: unknown[]) => fetchContentPage(...a) }));
 jest.mock('@/components/live/LivePlayer', () => ({ LivePlayer: () => null }));
@@ -35,9 +35,14 @@ jest.mock('../PremiereVideoPicker', () => ({
   ...jest.requireActual('../PremiereVideoPicker'),
   PremiereVideoPicker: (p: { onPick: (v: { id: string; title: string }) => void }) => <button type="button" data-testid="pick" onClick={() => p.onPick({ id: 'v2', title: 'Second lecture' })} />,
 }));
+jest.mock('@/components/VideoThumbnail/ThumbnailCropper', () => ({
+  loadImageFile: async (file: File) => ({ url: 'blob:x', size: file.name === 'wide.png' ? { width: 1920, height: 1080 } : { width: 800, height: 800 } }),
+  ThumbnailCropper: (p: { onConfirm: (f: File) => void }) => <button type="button" data-testid="crop" onClick={() => p.onConfirm(new File(['c'], 'cropped.jpg', { type: 'image/jpeg' }))} />,
+}));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), debug: jest.fn(), warn: jest.fn() } }));
 const mockStudio = STUDIO_EN;
 const mockWatch = LIVE_WATCH_EN;
+const mockVideo = { thumbnailInvalidType: 'Not an image we can use', thumbnailTooLarge: 'Too large' };
 const mockAny = new Proxy({}, { get: () => 'text' });
 const text = STUDIO_EN.live.apps;
 
@@ -217,9 +222,40 @@ describe('settings', () => {
     expect(screen.getByTestId('studio-live-settings-notice')).toHaveTextContent(text.saved);
   });
 
-  it('are not there when nothing can be set', () => {
-    const { container } = render(<LiveSettings stream={{ id: 's1', title: 'x', status: 'live' }} offers={OFF} onSaved={jest.fn()} />);
-    expect(container).toBeEmptyDOMElement();
+  it('store a picked thumbnail with Save, cropped to 16:9 when it is not', async () => {
+    URL.createObjectURL = jest.fn(() => 'blob:preview');
+    URL.revokeObjectURL = jest.fn();
+    api.saveThumbnail.mockResolvedValue({});
+    const onSaved = jest.fn();
+    render(<LiveSettings stream={{ id: 's1', title: 'x', status: 'live' }} offers={OFF} onSaved={onSaved} />);
+    const pick = (name: string, type = 'image/png') => fireEvent.change(screen.getByTestId('studio-live-thumbnail-file'), { target: { files: [new File(['x'], name, { type })] } });
+    pick('a.gif', 'image/gif');
+    expect(await screen.findByText('Not an image we can use')).toBeInTheDocument();
+    pick('square.png');
+    fireEvent.click(await screen.findByTestId('crop'));
+    expect(await screen.findByTestId('studio-live-thumbnail-undo')).toBeInTheDocument();
+    expect(api.saveThumbnail).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('studio-live-save'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.saveThumbnail).toHaveBeenCalledWith('s1', expect.objectContaining({ name: 'cropped.jpg' }));
+    expect(screen.queryByTestId('studio-live-thumbnail-undo')).toBeNull();
+  });
+
+  it('take a premiere back to its video’s thumbnail, and undo that before Save', async () => {
+    api.saveThumbnail.mockResolvedValue({});
+    render(<LiveSettings stream={premiere({ thumbnailUrl: 'https://media.example/x.jpg', thumbnailType: 'custom' })} offers={OFF} onSaved={jest.fn()} />);
+    fireEvent.click(screen.getByTestId('studio-live-thumbnail-remove'));
+    expect(screen.getByText(text.thumbnailVideoNext)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('studio-live-thumbnail-undo'));
+    fireEvent.click(screen.getByTestId('studio-live-thumbnail-remove'));
+    fireEvent.click(screen.getByTestId('studio-live-save'));
+    await waitFor(() => expect(api.saveThumbnail).toHaveBeenCalledWith('s1', null));
+  });
+
+  it('offer no removal of a thumbnail that is the video’s own', () => {
+    render(<LiveSettings stream={premiere({ thumbnailUrl: 'https://media.example/x.jpg', thumbnailType: 'video' })} offers={OFF} onSaved={jest.fn()} />);
+    expect(screen.getByTestId('studio-live-thumbnail-pick')).toHaveTextContent(text.thumbnailUpload);
+    expect(screen.queryByTestId('studio-live-thumbnail-remove')).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
+import { localizeDigits } from '@al-ummah/shared-types';
 import { MAX_ZOOM, aspectLabel, cropOutputSize, cropRect, panDelta, type Size } from '@/lib/utils/thumbnailCrop';
 
 interface ThumbnailCropperProps {
@@ -17,6 +18,8 @@ interface ThumbnailCropperProps {
   /** The cropped image: video shape, longest edge 1280, JPEG */
   onConfirm: (file: File) => void;
   filename?: string;
+  /** What is cropped when it is not a video's thumbnail; {image} and {shape} are filled in */
+  text?: { title: string; help: string };
 }
 
 const PAN_STEP = 0.1;
@@ -44,8 +47,8 @@ export async function renderCrop(img: HTMLImageElement, image: Size, video: Size
  * arrow keys) moves the picture, the slider zooms. What the frame shows is
  * exactly what is saved.
  */
-export function ThumbnailCropper({ src, image, video, open, onCancel, onConfirm, filename }: ThumbnailCropperProps) {
-  const { t } = useLanguage();
+export function ThumbnailCropper({ src, image, video, open, onCancel, onConfirm, filename, text }: ThumbnailCropperProps) {
+  const { t, lang } = useLanguage();
   const aspect = video.width / video.height;
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -110,15 +113,16 @@ export function ThumbnailCropper({ src, image, video, open, onCancel, onConfirm,
     top: `${(-rect.sy / rect.sh) * 100}%`,
     maxWidth: 'none',
   };
-  const help = (t.video.cropHelp ?? '')
-    .replace('{image}', `${image.width}×${image.height}`)
-    .replace('{video}', aspectLabel(video));
+  // Width first in both directions: isolated left to right
+  const size = (value: string) => `\u2066${localizeDigits(lang, value)}\u2069`;
+  const fill = (template: string) => template.replace('{image}', size(`${image.width}×${image.height}`)).replace(/\{(video|shape)\}/, size(aspectLabel(video)));
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <DialogContent className="max-w-2xl" data-testid="thumbnail-cropper">
-        <DialogTitle>{t.video.cropTitle}</DialogTitle>
-        <DialogDescription>{help}</DialogDescription>
+        {/* Clear of the close button on a phone */}
+        <DialogTitle className="pe-6">{fill(text?.title ?? t.video.cropTitle ?? '')}</DialogTitle>
+        <DialogDescription>{fill(text?.help ?? t.video.cropHelp ?? '')}</DialogDescription>
         <div className="flex justify-center">
           <div
             ref={frameRef}
