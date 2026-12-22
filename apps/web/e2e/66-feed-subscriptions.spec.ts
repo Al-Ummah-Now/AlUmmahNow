@@ -101,12 +101,13 @@ test.describe('Feed and subscriptions - no subscriptions', () => {
     await page.goto('/en/subscriptions/manage');
     await expect(page.getByRole('heading', { level: 1, name: 'My Subscriptions' })).toBeVisible();
     await expect(page.getByTestId('subscriptions-empty')).toContainText('No subscriptions yet');
-    await expect(page.getByTestId('subscriptions-total')).toHaveText('0');
+    // Nothing to search, sort or count
+    await expect(page.getByTestId('subscriptions-tools')).toHaveCount(0);
+    await expect(page.getByTestId('subscriptions-total')).toHaveCount(0);
 
     await page.goto('/ar/subscriptions/manage');
     await expect(page.getByRole('heading', { level: 1, name: 'اشتراكاتي' })).toBeVisible();
     await expect(page.getByTestId('subscriptions-empty')).toContainText('لا توجد اشتراكات بعد');
-    await expect(page.getByText('ملخص الاشتراكات')).toBeVisible();
   });
 });
 
@@ -174,7 +175,7 @@ test.describe('Feed and subscriptions - with a subscription', () => {
     const item = page.locator(`[data-testid="subscription-item"][data-channel-id="${channel.id}"]`);
     await expect(item).toBeVisible();
     await expect(item.getByRole('button', { name: /^إلغاء الاشتراك في / })).toBeVisible();
-    await expect(page.getByText('إجمالي الاشتراكات:')).toBeVisible();
+    await expect(page.getByTestId('subscriptions-total')).toHaveText(/قناة|قناتان|قنوات/);
   });
 
   test('SUBS-012 the unsubscribe button keeps an accessible name on phones', async ({ page, isMobile }) => {

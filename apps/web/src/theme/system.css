@@ -648,3 +648,12 @@ html[dir=rtl] .aun-start-text [dir=auto]:not(input,textarea){text-align:right}ht
 
 .watch-sources { width: 100%; padding-inline: 12px; text-align: start; margin-block-start: 8px; color: var(--fanous-color-text-primary); font-size: 14px; }
 .watch-sources a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
+/* Subscribed channels (Story 29.15), in the open menu and on "My Subscriptions": the round picture or first letter, the "new videos" dot and the Live badge (always with its word, never colour alone). A channel name in the menu stays on one line: unlike the menu's own labels it can be any length. */
+.sub-av{display:inline-flex;flex:none;align-items:center;justify-content:center;overflow:hidden;border-radius:50%;background:var(--fanous-color-surface-raised);color:var(--fanous-color-text-primary);font-weight:600;line-height:1}
+.sub-dot{display:block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--fanous-color-primary)}
+.sub-live{display:inline-flex;flex:none;align-items:center;padding:1px 7px;border-radius:var(--r-sm);background:var(--fanous-c-badge-live-bg);color:var(--fanous-c-badge-live-text);font-size:12px;line-height:18px;font-weight:600}
+.nv.nv-sub>:first-child{overflow:hidden;margin-inline:-1px}
+html[data-rail=open] .nv .nv-sub-name,.nv-panel[data-open=true] .nv .nv-sub-name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html[data-rail=open] .nv .sub-live{font-size:12px;line-height:18px}
+/* The drawer colours every span in it with !important (light text on the light badge) */
+[data-testid=side-nav] .nv .sub-live{color:var(--fanous-c-badge-live-text)!important}

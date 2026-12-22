@@ -10,13 +10,14 @@
  * (when allowed for this role) and description into in-place editors.
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Image from 'next/image';
 import { ExternalLink, ImagePlus } from 'lucide-react';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { type Channel, type ChannelRole } from '@al-ummah/shared-types';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { useChannelSubscription } from '@/hooks/useChannelSubscription';
+import { visitChannel } from '@/lib/subscriptions/visits';
 import { cn } from '@/lib/utils';
 import { logger } from '@/lib/logger-client';
 import { getTranslations } from '@/lib/i18n';
@@ -150,6 +151,12 @@ export function ChannelHeader({
     enabled: !!user && !owner && !settings && !editing && !blocked,
     initialSubscriberCount: channel.subscribersCount,
   });
+
+  // A subscribed channel's page was opened: its videos are no longer "new" in the member's lists
+  const visitorId = isSubscribed && !checkingSubscription ? user?.id : undefined;
+  useEffect(() => {
+    if (visitorId) void visitChannel(visitorId, channel.id);
+  }, [visitorId, channel.id]);
 
   const handleSubscribe = async () => {
     if (!user) {

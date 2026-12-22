@@ -300,7 +300,7 @@ describe('push fan-out', () => {
       const provider = new RecordingProvider();
       const p = new MessageProcessor(createLogger('push-test', { logLevel: 'error' }), all(provider));
       for (const u of ['s1', 's2']) {
-        db.raw.prepare("INSERT INTO channel_subscribers VALUES ('ch1', ?, 'all', 0, 0)").run(u);
+        db.raw.prepare("INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES ('ch1', ?, 'all', 0, 0)").run(u);
         device(`i-${u}`, u);
       }
       await p.processMessage(message(MessageType.NotificationFanout, { kind: 'live_started', channelId: 'ch1', entityId: 'live1', isHighlight: true }), env(send));

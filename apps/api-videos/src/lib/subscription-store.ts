@@ -416,9 +416,13 @@ export async function changeSubscription(
  */
 export async function exportUserSubscriptions(db: D1Database, userId: string): Promise<Array<Record<string, unknown>>> {
 	const { results } = await db
-		.prepare('SELECT channel_id, subscriber_channel_id, id, created_at FROM channel_subscriptions WHERE user_id = ?1 ORDER BY created_at')
+		.prepare(
+			`SELECT s.channel_id, s.subscriber_channel_id, s.id, s.created_at, b.visited_at FROM channel_subscriptions s
+			 LEFT JOIN channel_subscribers b ON b.channel_id = s.channel_id AND b.user_id = s.user_id
+			 WHERE s.user_id = ?1 ORDER BY s.created_at`,
+		)
 		.bind(userId)
-		.all<{ channel_id: string; subscriber_channel_id: string; id: string; created_at: number }>();
+		.all<{ channel_id: string; subscriber_channel_id: string; id: string; created_at: number; visited_at: number | null }>();
 	return (results ?? []).map((row) => ({
 		id: row.id,
 		userId,
@@ -427,6 +431,8 @@ export async function exportUserSubscriptions(db: D1Database, userId: string): P
 		subscribedAs: isUserSubscriberKey(row.subscriber_channel_id) ? 'member' : 'channel',
 		subscribedToChannelId: row.channel_id,
 		dateCreated: new Date(row.created_at).toISOString(),
+		// When they last opened the channel's page (its "new videos" dot)
+		channelLastVisitedAt: row.visited_at === null ? null : new Date(row.visited_at).toISOString(),
 		source: 'd1',
 	}));
 }
@@ -448,6 +454,7 @@ export async function eraseUserSubscriptions(db: D1Database, userId: string): Pr
 			.bind(userId),
 		db.prepare('DELETE FROM channel_subscriptions WHERE user_id = ?1').bind(userId),
 		db.prepare('SELECT changes() AS n'),
+		db.prepare('DELETE FROM subscription_feed_visits WHERE user_id = ?1').bind(userId),
 	]);
 	return Number((removed.results?.[0] as { n?: number } | undefined)?.n ?? 0);
 }

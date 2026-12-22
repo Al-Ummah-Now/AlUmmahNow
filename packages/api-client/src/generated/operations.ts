@@ -215,6 +215,7 @@ export const OPERATIONS = {
 	get_StudioShortsList: { method: "GET", path: "/api/v1/studio/projects/{videoId}/shorts" },
 	get_StudioSourceGet: { method: "GET", path: "/api/v1/studio/projects/{videoId}/sources/{sourceId}" },
 	get_SubscriptionFeed: { method: "GET", path: "/api/v1/profile/subscriptions/feed" },
+	get_SubscriptionMenu: { method: "GET", path: "/api/v1/profile/subscriptions/menu" },
 	get_SubscriptionStatus: { method: "GET", path: "/api/v1/channels/{id}/subscriptions/status" },
 	get_SubscriptionsList: { method: "GET", path: "/api/v1/profile/subscriptions" },
 	get_SubtitlesDownload: { method: "GET", path: "/api/v1/videos/{videoId}/subtitles/{language}/download" },
@@ -362,6 +363,7 @@ export const OPERATIONS = {
 	post_StudioShortCreate: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts" },
 	post_StudioShortRetry: { method: "POST", path: "/api/v1/studio/projects/{videoId}/shorts/{extractId}/retry" },
 	post_SubscriptionCreate: { method: "POST", path: "/api/v1/channels/{id}/subscriptions" },
+	post_SubscriptionVisit: { method: "POST", path: "/api/v1/profile/subscriptions/visits" },
 	post_SubtitlesPendingAccept: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles/{language}/pending/accept" },
 	post_SubtitlesUpload: { method: "POST", path: "/api/v1/videos/{videoId}/subtitles" },
 	post_TelemetryBatchesCreate: { method: "POST", path: "/api/v1/telemetry/batches" },
@@ -6402,6 +6404,27 @@ export interface Operations {
 			data: unknown[];
 			cursor: string | null;
 			total: number;
+			lastVisitAt?: string | null;
+		};
+	};
+	/** GET /api/v1/profile/subscriptions/menu — The subscribed channels for the side menu */
+	get_SubscriptionMenu: {
+		path: never;
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: ({
+				id: string;
+				name: string;
+				nameLocalized?: Record<string, string>;
+				avatarUrl?: string;
+				handle?: string;
+				isLive: boolean;
+				hasNew: boolean;
+			})[];
+			total: number;
 		};
 	};
 	/** GET /api/v1/channels/{id}/subscriptions/status — Get the current viewer's subscription status for a channel */
@@ -6427,6 +6450,10 @@ export interface Operations {
 		query: {
 			page?: number;
 			pageSize?: number;
+			sort?: "oldest" | "recent" | "activity" | "name";
+			filter?: "all" | "new" | "live";
+			q?: string;
+			lang?: "en" | "ar";
 		};
 		headers: never;
 		body: never;
@@ -6475,10 +6502,18 @@ export interface Operations {
 				subscribersCount: number;
 				subscriptionsCount: number;
 				likesCount: number;
+				latestVideoAt?: string | null;
+				isLive?: boolean;
+				hasNew?: boolean;
 			})[];
 			total: number;
 			page: number;
 			pageSize: number;
+			counts?: {
+				all: number;
+				new: number;
+				live: number;
+			};
 		};
 	};
 	/** GET /api/v1/videos/{videoId}/subtitles/{language}/download — Download a subtitle track as a file */
@@ -10910,6 +10945,23 @@ export interface Operations {
 				isSubscribed: boolean;
 				subscriberCount: number;
 			};
+		};
+	};
+	/** POST /api/v1/profile/subscriptions/visits — Record a visit, so that only later videos are new */
+	post_SubscriptionVisit: {
+		path: never;
+		query: never;
+		headers: never;
+		body: ({
+			target: "feed";
+		}) | ({
+			target: "all";
+		}) | ({
+			target: "channel";
+			channelId: string;
+		});
+		response: {
+			success: boolean;
 		};
 	};
 	/** POST /api/v1/videos/{videoId}/subtitles/{language}/pending/accept — Use imported captions as the creator's track */

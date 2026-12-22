@@ -1,0 +1,145 @@
+/** @jest-environment jsdom */
+/** "My Subscriptions" with more than one page of channels (#375). */
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+type Row = { id: string; name: string; nameLocalized: { ar: string }; hasNew: boolean; isLive: boolean; latestVideoAt: string | null };
+let rows: Row[] = [];
+let mockLang: 'en' | 'ar' = 'en';
+const mockUnsubscribe = jest.fn();
+
+jest.mock('@/services/api/subscriptions', () => ({ SubscriptionsService: { list: jest.fn(), visit: jest.fn(), menu: jest.fn() } }));
+jest.mock('@/lib/api/channels', () => ({ unsubscribeFromChannel: (...a: unknown[]) => mockUnsubscribe(...a) }));
+jest.mock('@/components/AuthProvider/authContext', () => { const user = { id: 'u1' }; return { useAuth: () => ({ user }) }; });
+jest.mock('@/components/help/HelpLink', () => ({ HelpLink: () => null }));
+jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: async () => true, dialog: null }) }));
+jest.mock('@/hooks/useLanguage', () => ({
+  useLanguage: () => ({
+    t: mockLang === 'ar' ? jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS : jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS,
+    lang: mockLang,
+    dir: mockLang === 'ar' ? 'rtl' : 'ltr',
+  }),
+}));
+
+import { SubscriptionManagement } from '../SubscriptionManagement';
+import { SubscriptionsService } from '@/services/api/subscriptions';
+
+const service = SubscriptionsService as unknown as Record<'list' | 'menu' | 'visit', jest.Mock>;
+
+const row = (i: number): Row => ({ id: `c${i}`, name: `Channel ${i}`, nameLocalized: { ar: `قناة ${i}` }, hasNew: i < 3, isLive: i === 0, latestVideoAt: i === 5 ? null : new Date(Date.now() - 3600_000).toISOString() });
+const items = () => screen.queryAllByTestId('subscription-item');
+const ids = () => items().map((el) => el.dataset.channelId);
+
+beforeEach(() => {
+  mockLang = 'en';
+  rows = Array.from({ length: 130 }, (_, i) => row(i));
+  service.list.mockReset().mockImplementation(async ({ page, pageSize, filter, q }: { page: number; pageSize: number; filter: string; q: string }) => {
+    const match = rows.filter((r) => (filter === 'new' ? r.hasNew : filter === 'live' ? r.isLive : true) && r.name.includes(q));
+    return { data: match.slice((page - 1) * pageSize, page * pageSize), total: match.length, counts: { all: rows.length, new: rows.filter((r) => r.hasNew).length, live: rows.filter((r) => r.isLive).length } };
+  });
+  service.visit.mockReset().mockResolvedValue({ success: true });
+  mockUnsubscribe.mockReset().mockImplementation(async (id: string) => { rows = rows.filter((r) => r.id !== id); return { success: true }; });
+});
+
+async function open() {
+  render(<SubscriptionManagement />);
+  await waitFor(() => expect(items().length).toBeGreaterThan(0));
+}
+
+it('counts every subscription and pages to the last one', async () => {
+  await open();
+  expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('130 channels');
+  expect(items()).toHaveLength(24);
+  while (screen.queryByTestId('subscriptions-load-more')) {
+    const before = items().length;
+    fireEvent.click(screen.getByTestId('subscriptions-load-more'));
+    await waitFor(() => expect(items().length).toBeGreaterThan(before));
+  }
+  expect(ids()).toEqual(Array.from({ length: 130 }, (_, i) => `c${i}`));
+});
+
+it('skips no channel after unsubscribing from some', async () => {
+  await open();
+  for (const id of ['c3', 'c4']) {
+    fireEvent.click(within(items().find((el) => el.dataset.channelId === id)!).getByRole('button'));
+    await waitFor(() => expect(ids()).not.toContain(id));
+  }
+  expect(mockUnsubscribe).toHaveBeenCalledWith('c3', undefined, 'all');
+  expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('128 channels');
+  fireEvent.click(screen.getByTestId('subscriptions-load-more'));
+  await waitFor(() => expect(items().length).toBeGreaterThan(24));
+  expect(ids()).toEqual(rows.slice(0, items().length).map((r) => r.id));
+});
+
+it('keeps the list and says so when more channels, or an unsubscribe, fail', async () => {
+  await open();
+  service.list.mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByTestId('subscriptions-load-more'));
+  expect(await screen.findByText('More channels could not be loaded.')).toBeInTheDocument();
+  mockUnsubscribe.mockResolvedValueOnce({ success: false });
+  fireEvent.click(within(items()[0]).getByRole('button'));
+  expect(await screen.findByText('Could not unsubscribe. Please try again.')).toBeInTheDocument();
+  expect(items()).toHaveLength(24);
+});
+
+it('filters, sorts and searches on the server, over all pages', async () => {
+  await open();
+  fireEvent.click(screen.getByTestId('subscriptions-filter-new'));
+  await waitFor(() => expect(ids()).toEqual(['c0', 'c1', 'c2']));
+  fireEvent.change(screen.getByTestId('subscriptions-sort'), { target: { value: 'name' } });
+  await waitFor(() => expect(service.list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'name', filter: 'new', page: 1, lang: 'en' }), expect.anything()));
+  fireEvent.click(screen.getByTestId('subscriptions-filter-all'));
+  const calls = service.list.mock.calls.length;
+  for (const value of ['1', '12', '129']) fireEvent.change(screen.getByTestId('subscriptions-search'), { target: { value } });
+  await waitFor(() => expect(ids()).toEqual(['c129']));
+  // One request for the finished word, not one a letter
+  expect(service.list.mock.calls.length - calls).toBeLessThanOrEqual(2);
+  fireEvent.change(screen.getByTestId('subscriptions-search'), { target: { value: 'nothing' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Show all channels' }));
+  await waitFor(() => expect(items()).toHaveLength(24));
+});
+
+it('drops an answer to an older question', async () => {
+  await open();
+  let late!: (v: unknown) => void;
+  service.list.mockReturnValueOnce(new Promise((resolve) => { late = resolve; }));
+  fireEvent.click(screen.getByTestId('subscriptions-filter-new'));
+  fireEvent.click(screen.getByTestId('subscriptions-filter-live'));
+  await waitFor(() => expect(ids()).toEqual(['c0']));
+  await act(async () => late({ data: rows.slice(0, 3), total: 3, counts: { all: 130, new: 3, live: 1 } }));
+  expect(ids()).toEqual(['c0']);
+});
+
+it('marks all as seen', async () => {
+  await open();
+  expect(screen.getAllByTestId('subscription-new')).toHaveLength(3);
+  service.visit.mockImplementation(async () => { rows = rows.map((r) => ({ ...r, hasNew: false })); return { success: true }; });
+  fireEvent.click(screen.getByTestId('subscriptions-mark-seen'));
+  await waitFor(() => expect(screen.queryAllByTestId('subscription-new')).toHaveLength(0));
+  expect(service.visit).toHaveBeenCalledWith({ target: 'all' });
+  expect(screen.queryByTestId('subscriptions-mark-seen')).not.toBeInTheDocument();
+});
+
+it('shows an error with a way to try again, never "no subscriptions"', async () => {
+  service.list.mockResolvedValueOnce(null);
+  render(<SubscriptionManagement />);
+  expect(await screen.findByTestId('subscriptions-error')).toBeInTheDocument();
+  expect(screen.queryByTestId('subscriptions-empty')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(items()).toHaveLength(24));
+});
+
+it('says there are none yet, without tools for an empty list', async () => {
+  rows = [];
+  render(<SubscriptionManagement />);
+  expect(await screen.findByTestId('subscriptions-empty')).toBeInTheDocument();
+  expect(screen.queryByTestId('subscriptions-tools')).not.toBeInTheDocument();
+});
+
+it('reads in Arabic: own names, count and labels', async () => {
+  mockLang = 'ar';
+  await open();
+  expect(within(items()[0]).getByRole('heading')).toHaveTextContent('قناة 0');
+  expect(within(items()[0]).getByRole('button', { name: 'إلغاء الاشتراك في قناة 0' })).toBeInTheDocument();
+  expect(screen.getByTestId('subscriptions-total')).toHaveTextContent('١٣٠ قناة');
+});

@@ -13,6 +13,7 @@ import { RefreshCw, Users } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
 import Link from '@/components/common/AppLink';
 import { getSubscriptionFeed } from '@/lib/api/channels';
+import { visitFeed } from '@/lib/subscriptions/visits';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 
 const FEED_PAGE_SIZE = 24;
@@ -28,12 +29,15 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
   const { user } = useAuth();
   const { t, lang, isRTL } = useLanguage();
   const VideoCard = isRTL ? VideoCardRTL : VideoCardLTR;
+  const userId = user?.id;
   const isAuthenticated = !!user;
   const [videos, setVideos] = useState<VideoObject[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
+  /** The visit before this one (ms): videos published after it are new. Null on a first visit */
+  const [lastVisit, setLastVisit] = useState<number | null>(null);
   // Set on the client after the first load: a server-rendered time would not
   // match the client's and break hydration (React error #418)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
@@ -49,6 +53,7 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
         return;
       }
       setVideos(response.data || []);
+      if (userId) setLastVisit(visitFeed(userId, response.lastVisitAt));
       setNextCursor(response.cursor);
       setLastRefresh(new Date());
     } catch (error) {
@@ -57,7 +62,7 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   const loadMore = useCallback(async () => {
     if (!nextCursor) return;
@@ -95,20 +100,32 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
     return <SignInPrompt title={t.subscriptions.subscriptionFeed} message={t.subscriptions.loginToSeeVideos} />;
   }
 
+  const isNew = (video: VideoObject) => lastVisit !== null && Date.parse(String(video.publishedAt ?? video.dateCreated ?? '')) > lastVisit;
+  const fresh = videos.filter(isNew);
+  const earlier = videos.filter((video) => !isNew(video));
+  const heading = 'street-plate mb-4 text-xl font-semibold text-[var(--fanous-color-text-primary)]';
+  const grid = (list: VideoObject[], testId: string) => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6" data-testid={testId}>
+      {list.map((video) => (
+        <VideoCard key={video.id} {...video} channel={video.channel || video.channelName} />
+      ))}
+    </div>
+  );
+
   return (
     <div className={`max-w-7xl mx-auto p-6 ${className}`} dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <div className="min-w-0">
-          <h1 className="text-3xl font-bold">{t.subscriptions.subscriptionFeed}</h1>
-          <Link href={`/${lang}/subscriptions/manage`} data-testid="subscriptions-manage-link" className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">{t.subscriptions.manage}</Link>
-          <p className="text-gray-600 dark:text-gray-400 mt-1">
+          <h1 className="street-plate text-3xl font-bold">{t.subscriptions.subscriptionFeed}</h1>
+          <Link href={`/${lang}/subscriptions/manage`} data-testid="subscriptions-manage-link" className="street-plate inline-block text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">{t.subscriptions.manage}</Link>
+          <p className="street-plate text-gray-600 dark:text-gray-400 mt-1">
             {t.subscriptions.latestVideos}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           {lastRefresh && (
-            <span className="text-sm text-gray-500 dark:text-gray-400" data-testid="feed-last-updated">
+            <span className="street-plate text-sm text-gray-500 dark:text-gray-400" data-testid="feed-last-updated">
               {t.subscriptions.lastUpdated} {formatTime(lang === 'ar' ? 'ar' : 'en-US', lastRefresh, { timeStyle: 'medium' })}
             </span>
           )}
@@ -153,11 +170,10 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {videos.map((video) => (
-              <VideoCard key={video.id} {...video} channel={video.channel || video.channelName} />
-            ))}
-          </div>
+          {fresh.length > 0 && <h2 className={heading} data-testid="feed-new-heading">{t.subscriptions.newSinceLastVisit}</h2>}
+          {fresh.length > 0 && grid(fresh, 'feed-new')}
+          {fresh.length > 0 && earlier.length > 0 && <h2 className={`${heading} mt-8`} data-testid="feed-earlier-heading">{t.subscriptions.earlier}</h2>}
+          {earlier.length > 0 && grid(earlier, 'feed-earlier')}
 
           {nextCursor && (
             <div className="flex justify-center mt-8">

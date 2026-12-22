@@ -129,6 +129,7 @@
 --   apps/api-videos/migrations/search/0177_caption_jobs_bulk_run.sql
 --   apps/api-videos/migrations/search/0178_tenant_settings.sql
 --   apps/api-videos/migrations/search/0179_import_sources_mode.sql
+--   apps/api-videos/migrations/search/0180_search_videos_live.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -578,6 +579,7 @@ CREATE INDEX idx_search_videos_channel_created ON search_videos (channel_id, cre
 CREATE INDEX idx_search_videos_created ON search_videos (created_at);
 CREATE INDEX idx_search_videos_indexed ON search_videos (indexed_at);
 CREATE INDEX idx_search_videos_language ON search_videos (language, created_at);
+CREATE INDEX idx_search_videos_live ON search_videos (channel_id) WHERE is_live = 1;
 CREATE INDEX idx_search_videos_short ON search_videos (is_short, created_at);
 CREATE INDEX idx_short_extractions_channel ON short_extractions (channel_id, created_at);
 CREATE INDEX idx_short_extractions_created ON short_extractions (created_at DESC, id);

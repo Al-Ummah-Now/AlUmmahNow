@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { logger } from '@/lib/logger-client';
 import { getApiUrl } from '@/lib/runtime-config';
 import { getClientAuthHeaders } from '@/lib/auth/client-token';
+import { subscriptionsChanged } from '@/lib/subscriptions/menu-store';
 
 export interface SubscriptionStatusResult {
   channelId: string;
@@ -118,6 +119,7 @@ export function useChannelSubscription({
       }
       setIsSubscribed(data.result?.isSubscribed ?? !isSubscribed);
       if (data.result) setSubscriberCount(data.result.subscriberCount);
+      subscriptionsChanged();
       return true;
     } catch (err) {
       logger.error('[useChannelSubscription] Subscription update error', { channelId, method, error: err });

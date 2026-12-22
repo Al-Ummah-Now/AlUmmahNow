@@ -25,6 +25,7 @@
 --   apps/processor/migrations-notifications/0024_discovery_viewer_days.sql
 --   apps/processor/migrations-notifications/0025_analytics_lake.sql
 --   apps/processor/migrations-notifications/0026_analytics_entity_views.sql
+--   apps/processor/migrations-notifications/0027_subscription_visits.sql
 
 CREATE TABLE analytics_daily (entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, day TEXT NOT NULL, metric TEXT NOT NULL, dim TEXT NOT NULL DEFAULT '', value REAL NOT NULL DEFAULT 0, PRIMARY KEY (entity_type, entity_id, day, metric, dim)) WITHOUT ROWID;
 CREATE TABLE analytics_dedupe (day_bucket TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY (day_bucket, message_id)) WITHOUT ROWID;
@@ -32,7 +33,7 @@ CREATE TABLE analytics_rollup_imports (r2_key TEXT PRIMARY KEY, imported_at TEXT
 CREATE TABLE archive_subjects (subject TEXT PRIMARY KEY, secret TEXT, created_at INTEGER NOT NULL, erased_at INTEGER);
 CREATE TABLE archive_title_refs (subject TEXT NOT NULL, archive_key TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (subject, archive_key)) WITHOUT ROWID;
 CREATE TABLE channel_subscriber_counts (channel_id TEXT PRIMARY KEY, subscribers INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
-CREATE TABLE channel_subscribers (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, bell TEXT NOT NULL DEFAULT 'highlights' CHECK (bell IN ('all', 'highlights', 'none')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (channel_id, user_id));
+CREATE TABLE channel_subscribers (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, bell TEXT NOT NULL DEFAULT 'highlights' CHECK (bell IN ('all', 'highlights', 'none')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, visited_at INTEGER, PRIMARY KEY (channel_id, user_id));
 CREATE TABLE channel_subscription_import_state (id INTEGER PRIMARY KEY CHECK (id = 1), cursor TEXT, passes INTEGER NOT NULL DEFAULT 0, completed_at INTEGER, updated_at INTEGER NOT NULL);
 CREATE TABLE channel_subscription_imports (channel_id TEXT PRIMARY KEY, legacy_count INTEGER NOT NULL, imported_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE channel_subscriptions (channel_id TEXT NOT NULL, subscriber_channel_id TEXT NOT NULL, user_id TEXT NOT NULL, id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (channel_id, subscriber_channel_id)) WITHOUT ROWID;
@@ -56,6 +57,7 @@ CREATE TABLE post_likes (post_id TEXT NOT NULL, user_id TEXT NOT NULL, liked INT
 CREATE TABLE push_devices (install_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, provider TEXT NOT NULL CHECK (provider IN ('apns', 'fcm', 'wns', 'webpush')), token TEXT NOT NULL, locale TEXT, app_version TEXT, categories TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, app TEXT NOT NULL DEFAULT 'viewer' CHECK (app IN ('viewer', 'studio', 'admin')));
 CREATE TABLE review_alerts (review_id TEXT PRIMARY KEY, video_id TEXT, reason TEXT NOT NULL, senior_only INTEGER NOT NULL DEFAULT 0, deadline_at INTEGER, held_at INTEGER NOT NULL, alerted_at INTEGER, escalated_at INTEGER, seniors_at INTEGER, opened_at INTEGER, opened_by TEXT, claimed_at INTEGER, claimed_by TEXT, decided_at INTEGER, alerted_users TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE saved_posts (user_id TEXT NOT NULL, post_id TEXT NOT NULL, channel_id TEXT, saved_at INTEGER NOT NULL, PRIMARY KEY (user_id, post_id));
+CREATE TABLE subscription_feed_visits (user_id TEXT PRIMARY KEY, visited_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX idx_analytics_daily_day_totals ON analytics_daily (day, entity_type, entity_id, metric) WHERE dim = '' AND metric IN ('views', 'watch_time', 'visits', 'clicks');
 CREATE INDEX idx_analytics_daily_entity_views ON analytics_daily (entity_type, entity_id, day, value) WHERE dim = '' AND metric = 'views';
 CREATE INDEX idx_archive_title_refs_created ON archive_title_refs (created_at);

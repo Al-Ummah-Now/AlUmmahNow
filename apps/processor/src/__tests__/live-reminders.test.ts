@@ -35,7 +35,7 @@ describe('reminder fan-out', () => {
     const add = (u: string) => db.raw.prepare("INSERT INTO live_reminders (stream_id, user_id, created_at) VALUES ('s1', ?, 1)").run(u);
     ['both', 'reminded', 'muted'].forEach(add);
     db.raw.prepare("INSERT INTO live_reminders (stream_id, user_id, created_at) VALUES ('other', 'elsewhere', 1)").run();
-    for (const u of ['both', 'subscriber']) db.raw.prepare("INSERT INTO channel_subscribers VALUES ('ch1', ?, 'all', 0, 0)").run(u);
+    for (const u of ['both', 'subscriber']) db.raw.prepare("INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES ('ch1', ?, 'all', 0, 0)").run(u);
     db.raw.prepare("INSERT INTO notification_settings (user_id, category, enabled, updated_at) VALUES ('muted', 'live', 0, 1)").run();
   });
   afterEach(() => {

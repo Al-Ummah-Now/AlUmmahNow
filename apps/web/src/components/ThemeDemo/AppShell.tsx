@@ -3,7 +3,7 @@
 // phone tab bar. One component for both directions.
 import { useChannelForcedMode } from '@/lib/channel-design/use-channel-mode';
 import { HeaderSearch } from '@/components/Header/HeaderSearch';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { Fragment, useEffect, useState, type MouseEvent } from 'react';
 import Link from '@/components/common/AppLink';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from 'next-themes';
@@ -16,6 +16,8 @@ import { UnifiedNavigation } from '@/components/UnifiedNavigation';
 import { UploadAction } from '@/components/Header/UploadAction';
 import { HeaderBrand, HeaderEnvBadge, HeaderLangButton, HeaderMenuButton, HeaderModeButton, langSwitchHref } from '@/components/Header/HeaderParts';
 import { brandLogo } from '@/components/brand/BrandLogo';
+import { useOptionalAuth } from '@/components/AuthProvider/authContext';
+import { SubscriptionRail } from './SubscriptionRail';
 import { useRailMotion } from './rail-breakpoint';
 import { useMoreBelow } from './rail-scroll';
 import { statusPageUrl } from '@/lib/navigation/destinations';
@@ -79,6 +81,7 @@ export function AppShell() {
   const channelMode = useChannelForcedMode();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  const { user } = useOptionalAuth();
   // Credits (Quran Foundation's attribution and editions) only while Quran text from QF is shown here
   const { features } = useFeatures();
   const showCredits = features.quranText || features.quranEditions;
@@ -184,7 +187,10 @@ export function AppShell() {
       {!focusedVideoEdit && <nav className="nv-panel" data-open={open} data-testid="side-nav" aria-label={c.browse}>
         <div className="nv-scroll" ref={railList} data-testid="side-nav-list">
           {groups.map((g, i) => (
-            <div className="nv-group" key={g.title ?? i}>
+            <Fragment key={g.title ?? i}>
+            {/* The subscribed channels, between "You" and "More" */}
+            {g.title && <SubscriptionRail userId={user?.id ?? null} open={open} pathname={pathname} />}
+            <div className="nv-group">
               {g.title && <div className="nv-heading">{g.title}</div>}
               {g.items.map((it) => it.external ? (
                 <a key={it.label} href={it.href} className="nv" data-testid={it.testId} title={it.label}>
@@ -197,6 +203,7 @@ export function AppShell() {
                 </Link>
               ))}
             </div>
+            </Fragment>
           ))}
         </div>
         {/* The scroll hint (#1620): a 14px strip below the list, outside its scroll box, so it never sits

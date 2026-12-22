@@ -353,6 +353,7 @@ for (const path of [
 ]) {
 	app.use(path, edgeRateLimit('REACTION_LIMITER', 'videos.reaction', ['POST', 'DELETE']));
 }
+app.use('/api/profile/subscriptions/visits', edgeRateLimit('REACTION_LIMITER', 'videos.subscription_visit', ['POST']));
 app.use('/api/moderation/reports', edgeRateLimit('REPORT_LIMITER', 'videos.report'));
 // Live watching heartbeats (AlUmmahNow#30), per IP: bounds made-up viewers with the per-network cap in the object
 app.use('/api/live-streams/:id/viewers', edgeRateLimit('LIVE_VIEWER_LIMITER', 'videos.live_viewers'));
