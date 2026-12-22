@@ -100,7 +100,7 @@ describe('invited users in videos', () => {
 	it('a channel made for them is theirs exactly like a normal owner: R2 object, ownership index, main, handle', async () => {
 		const { call, db } = await setup();
 		await call('POST', '/users/provision', { userId: INVITED, email: 'new@example.com' });
-		const res = await call('POST', `/users/${INVITED}/channels`, { name: 'Tafsir Daily', handle: 'tafsir-daily' });
+		const res = await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'Tafsir Daily', ar: 'قناة Tafsir Daily' }, handle: 'tafsir-daily' });
 		assert.equal(res.status, 200);
 		const ch = res.body.result.channel;
 		assert.equal(ch.userId, INVITED);
@@ -113,16 +113,16 @@ describe('invited users in videos', () => {
 		const detail = await call('GET', `/users/${INVITED}`);
 		assert.deepEqual(detail.body.result.channels.map((c: { id: string }) => c.id), [ch.id]);
 
-		const second = await call('POST', `/users/${INVITED}/channels`, { name: 'Second' });
+		const second = await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'Second', ar: 'قناة Second' } });
 		assert.equal(second.body.result.channel.isMain, false);
 		assert.ok(second.body.result.channel.handle, 'gets a default handle');
-		assert.equal((await call('POST', `/users/${INVITED}/channels`, { name: 'tafsir daily' })).body.code, 'duplicate_channel_name');
-		assert.equal((await call('POST', `/users/${INVITED}/channels`, { name: 'Other', handle: 'tafsir-daily' })).body.code, 'handle_taken');
+		assert.equal((await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'tafsir daily', ar: 'قناة tafsir daily' } })).body.code, 'duplicate_channel_name');
+		assert.equal((await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'Other', ar: 'قناة Other' }, handle: 'tafsir-daily' })).body.code, 'handle_taken');
 	});
 
 	it('a channel made for a user carries no copy of their email', async () => {
 		const { call } = await setup();
-		const res = await call('POST', `/users/${OWNER}/channels`, { name: 'Second' });
+		const res = await call('POST', `/users/${OWNER}/channels`, { nameLocalized: { en: 'Second', ar: 'قناة Second' } });
 		assert.equal(res.status, 200);
 		assert.equal('email' in res.body.result.channel, false);
 	});
@@ -161,18 +161,20 @@ describe('invited users in videos', () => {
 		assert.deepEqual(detail.body.result.descriptionLocalized, { en: 'Short daily lessons', ar: 'دروس يومية قصيرة' });
 	});
 
-	it('a plain name is still accepted on purpose: the released Admin Tools app sends only that (#1982)', async () => {
+	it('refuses a name in one language; a description in one language is the plain one', async () => {
 		const { call } = await setup();
 		await call('POST', '/users/provision', { userId: INVITED, email: 'plain.tools@example.com' });
-		const res = await call('POST', `/users/${INVITED}/channels`, { name: 'Plain Tools', description: 'From the app' });
+		assert.equal((await call('POST', `/users/${INVITED}/channels`, { name: 'Plain' })).status, 400);
+		assert.equal((await call('POST', `/users/${INVITED}/channels`, { name: 'Plain', nameLocalized: null })).status, 400);
+		const res = await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'Tools', ar: 'أدوات' }, description: 'From the app' });
 		assert.equal(res.status, 200);
-		assert.equal(res.body.result.channel.name, 'Plain Tools');
-		assert.equal(res.body.result.channel.nameLocalized, undefined);
+		assert.equal(res.body.result.channel.description, 'From the app');
+		assert.equal(res.body.result.channel.descriptionLocalized, undefined);
 	});
 
 	it('needs the profile first', async () => {
 		const { call } = await setup();
-		assert.equal((await call('POST', `/users/${INVITED}/channels`, { name: 'X' })).body.code, 'user_not_found');
+		assert.equal((await call('POST', `/users/${INVITED}/channels`, { nameLocalized: { en: 'X', ar: 'قناة X' } })).body.code, 'user_not_found');
 	});
 
 	it('an existing channel can be transferred to them before they ever sign in', async () => {

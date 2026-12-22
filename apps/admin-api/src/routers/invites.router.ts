@@ -165,7 +165,7 @@ app.get('/:id', async (c) => {
 });
 
 interface ChannelPlan {
-  create: Array<{ name: string; nameLocalized?: { en: string; ar: string }; handle: string | null }>;
+  create: Array<{ name: string; nameLocalized: { en: string; ar: string }; handle: string | null }>;
   transfer: string[];
 }
 
@@ -200,14 +200,17 @@ function channelPlan(input: unknown): ChannelPlan {
     if (rawName && nameLocalized && rawName !== nameLocalized.en) {
       throw new HttpError(400, 'invalid_request', 'Channel name must match nameLocalized.en');
     }
-    const name = nameLocalized?.en ?? (rawName || null);
-    if (!name) continue;
+    // An empty row of the form is no channel; a named one needs its name in both languages
+    if (!nameLocalized) {
+      if (!rawName) continue;
+      throw new HttpError(400, 'invalid_request', 'Channel name requires both English and Arabic');
+    }
     if (item?.handle !== undefined && item?.handle !== null && typeof item.handle !== 'string') {
       throw new HttpError(400, 'invalid_request', 'Channel handle must be text');
     }
     const rawHandle = typeof item?.handle === 'string' && item.handle.trim() ? item.handle.trim() : null;
     if (rawHandle && rawHandle.length > 60) throw new HttpError(400, 'invalid_request', 'Channel handle must be at most 60 characters');
-    create.push({ name, ...(nameLocalized ? { nameLocalized } : {}), handle: rawHandle });
+    create.push({ name: nameLocalized.en, nameLocalized, handle: rawHandle });
   }
   const transfer = [...new Set((Array.isArray(raw.transfer) ? raw.transfer : []).filter((id): id is string => typeof id === 'string' && !!id.trim()))];
   if (create.length + transfer.length > 10) throw new HttpError(400, 'invalid_request', 'At most 10 channels per invite');
@@ -216,7 +219,7 @@ function channelPlan(input: unknown): ChannelPlan {
 
 /**
  * Invite: { email, name?, tierId?, authRoles?: ['Scholar'], locale: en|ar, note?,
- * expiresInDays?, channels?: { create: [{name, handle?}], transfer: [channelId] } }.
+ * expiresInDays?, channels?: { create: [{nameLocalized: {en, ar}, handle?}], transfer: [channelId] } }.
  * Every account has a tier (owner, 2026-11-15): the invite's tierId, else the
  * current default (what a sign-up would get). Picking another tier than the
  * default needs creators:manage. There is no creator/viewer role: the tier

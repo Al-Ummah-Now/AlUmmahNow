@@ -116,17 +116,16 @@ function cleanLocalizedMap(raw: unknown, max: number, field: string): Record<str
  * POST /api/channels. The owner's first channel is their main one.
  *
  * Localization policy (wiki guides/localized-fields.md): staff who create a channel give its name in English and
- * Arabic, and the admin's forms require both. A plain name or description without `*Localized` is still accepted
- * here ON PURPOSE: the released Admin Tools app sends only those. Both become required once its bilingual version
- * (AlUmmahNowTools#65) has shipped: issue #1982. Whenever `*Localized` is given, both `en` and `ar` are
- * required and `name`/`description` must match the `.en` entry.
+ * Arabic (`nameLocalized`, required). A description may be in one language only: it is then the plain
+ * `description`, which pages show in both (Admin Tools sends it that way). Whenever `descriptionLocalized` is
+ * given, both `en` and `ar` are required; `name`/`description` must match the `.en` entry.
  */
 export async function createChannelFor(
 	env: AdminServiceEnv,
 	userId: string,
 	input: {
 		name?: string;
-		nameLocalized?: Record<string, string> | null;
+		nameLocalized: Record<string, string>;
 		handle?: string | null;
 		description?: string | null;
 		descriptionLocalized?: Record<string, string> | null;
@@ -134,12 +133,10 @@ export async function createChannelFor(
 ): Promise<Row> {
 	const nameLocalized = cleanLocalizedMap(input.nameLocalized, 100, 'nameLocalized');
 	const descriptionLocalized = cleanLocalizedMap(input.descriptionLocalized, 5000, 'descriptionLocalized');
+	if (!nameLocalized) throw new AdminError(400, 'invalid_request', 'nameLocalized is required, with both en and ar');
+	const name = nameLocalized.en;
 	const rawName = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : undefined;
-	if (rawName && nameLocalized?.en && rawName !== nameLocalized.en) {
-		throw new AdminError(400, 'invalid_request', 'name must match nameLocalized.en');
-	}
-	const name = nameLocalized?.en ?? rawName ?? '';
-	if (!name || name.length > 100) throw new AdminError(400, 'invalid_request', 'name is required (at most 100 characters)');
+	if (rawName && rawName !== name) throw new AdminError(400, 'invalid_request', 'name must match nameLocalized.en');
 	const rawDesc = typeof input.description === 'string' && input.description.trim() ? input.description.trim() : undefined;
 	if (rawDesc && rawDesc.length > 5000) throw new AdminError(400, 'invalid_request', 'description must be at most 5000 characters');
 	if (rawDesc && descriptionLocalized?.en && rawDesc !== descriptionLocalized.en) {
@@ -169,7 +166,7 @@ export async function createChannelFor(
 		...createEntityDefaults(),
 		userId,
 		name,
-		...(nameLocalized ? { nameLocalized } : {}),
+		nameLocalized,
 		...(description ? { description } : {}),
 		...(descriptionLocalized ? { descriptionLocalized } : {}),
 		isMain: owned.every((ch) => !ch || ch.isDeleted),

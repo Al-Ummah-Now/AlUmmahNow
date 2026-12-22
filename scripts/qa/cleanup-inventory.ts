@@ -179,7 +179,7 @@ export function shorten<S extends Store>(store: S, raw: Record<string, unknown> 
 				return { id, userId: str(raw.userId), kind: accountKind(str(raw.email)), markers: channelMarkers(str(raw.name)), isMain: raw.isMain === true, isDeleted: raw.isDeleted === true, dateCreated: str(raw.dateCreated) };
 			case 'profiles': {
 				const kind = accountKind(str(raw.email));
-				const test = kind === 'throwaway' || kind === 'pinned-e2e';
+				const test = kind === 'throwaway';
 				return { id, kind, ...(test && Array.isArray(raw.channels) ? { channels: raw.channels.filter((c): c is string => typeof c === 'string') } : {}) };
 			}
 			case 'playlists':

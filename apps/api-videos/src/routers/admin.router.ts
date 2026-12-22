@@ -572,12 +572,12 @@ app.post('/users/:id/channels', async (c) => {
 		z
 			.object({
 				name: z.string().trim().min(1).max(100).optional(),
-				nameLocalized: requiredLocalizedPair(100).nullable().optional(),
+				nameLocalized: requiredLocalizedPair(100),
 				handle: z.string().trim().max(60).nullable().optional(),
 				description: z.string().max(5000).nullable().optional(),
 				descriptionLocalized: optionalLocalizedPair(5000).nullable().optional(),
 			})
-			.refine((v) => !v.name || !v.nameLocalized || v.name === v.nameLocalized.en, {
+			.refine((v) => !v.name || v.name === v.nameLocalized.en, {
 				message: 'name must match nameLocalized.en',
 				path: ['name'],
 			})

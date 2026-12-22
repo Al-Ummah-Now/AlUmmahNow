@@ -246,18 +246,17 @@ function parseLocalizedPair(
 }
 
 /**
- * Validates a new channel: a name of 1–100 characters (and when localized, both
- * en and ar); handle, description and ownerId optional.
- * Channels are creator/user content (wiki guides/localized-fields.md), so legacy
- * callers omitting `nameLocalized` remain accepted, while any localized map must
- * provide both `en` and `ar` and agree with `name`/`description`.
+ * Validates a new channel: its name in English and Arabic (`nameLocalized`, 1–100
+ * characters each, wiki guides/localized-fields.md); handle, description and
+ * ownerId optional. A description in one language is the plain `description`; a
+ * localized one needs both. `name`/`description` must agree with the English text.
  */
 export function parseNewChannel(body: unknown):
   | {
       ok: true;
       value: {
         name: string;
-        nameLocalized?: { en: string; ar: string };
+        nameLocalized: { en: string; ar: string };
         handle?: string;
         description?: string;
         descriptionLocalized?: { en: string; ar: string };
@@ -269,13 +268,13 @@ export function parseNewChannel(body: unknown):
   const b = body as Record<string, unknown>;
   const nameLoc = parseLocalizedPair(b.nameLocalized, 'nameLocalized', 100, true);
   if (nameLoc.ok === false) return nameLoc;
+  if (!nameLoc.value) return { ok: false, error: 'nameLocalized is required, with both en and ar' };
   if (b.name !== undefined && b.name !== null && typeof b.name !== 'string') return { ok: false, error: 'name must be text' };
   const rawName = typeof b.name === 'string' ? b.name.trim() : '';
-  if (rawName && nameLoc.value && rawName !== nameLoc.value.en) {
+  const name = nameLoc.value.en;
+  if (rawName && rawName !== name) {
     return { ok: false, error: 'name must match nameLocalized.en' };
   }
-  const name = nameLoc.value?.en ?? rawName;
-  if (!name || name.length > 100) return { ok: false, error: 'name is required (at most 100 characters)' };
   const handle = text(b.handle, 1000);
   const descLoc = parseLocalizedPair(b.descriptionLocalized, 'descriptionLocalized', 5000, false);
   if (descLoc.ok === false) return descLoc;
@@ -295,7 +294,7 @@ export function parseNewChannel(body: unknown):
     ok: true,
     value: {
       name,
-      ...(nameLoc.value ? { nameLocalized: nameLoc.value } : {}),
+      nameLocalized: nameLoc.value,
       ...(handle ? { handle } : {}),
       ...(description ? { description } : {}),
       ...(descLoc.value ? { descriptionLocalized: descLoc.value } : {}),

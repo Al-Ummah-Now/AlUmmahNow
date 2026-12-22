@@ -52,7 +52,7 @@ const post = (json: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 describe('/api/admin/import', () => {
   it('refuses moderators on every route before calling api-videos', async () => {
     const { req, calls } = setup(['Moderator']);
-    for (const [path, init] of [['/api/admin/import/me'], ['/api/admin/import/encoding'], ['/api/admin/import/quran-index'], ['/api/admin/import/channels', post({ name: 'X' })]] as const) {
+    for (const [path, init] of [['/api/admin/import/me'], ['/api/admin/import/encoding'], ['/api/admin/import/quran-index'], ['/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' } })]] as const) {
       const res = await req(path, init);
       assert.equal(res.status, 403, path);
       assert.equal((await res.json()).code, 'forbidden');
@@ -108,10 +108,10 @@ describe('/api/admin/import', () => {
 
   it('POST /channels makes a channel for a chosen owner, audited under the channel id', async () => {
     const { req, calls, audit } = setup(['Admin']);
-    const res = await req('/api/admin/import/channels', post({ name: '  Lessons  ', handle: 'lessons', ownerId: OWNER }));
+    const res = await req('/api/admin/import/channels', post({ nameLocalized: { en: '  Lessons  ', ar: 'دروس' }, handle: 'lessons', ownerId: OWNER }));
     assert.equal(res.status, 201);
     assert.deepEqual((await res.json()).result.channel, { id: 'ch_new', name: 'Lessons', handle: 'lessons' });
-    assert.deepEqual(calls, [{ path: `/internal/admin/users/${OWNER}/channels`, method: 'POST', body: { name: 'Lessons', handle: 'lessons' }, actor: ADMIN }]);
+    assert.deepEqual(calls, [{ path: `/internal/admin/users/${OWNER}/channels`, method: 'POST', body: { name: 'Lessons', nameLocalized: { en: 'Lessons', ar: 'دروس' }, handle: 'lessons' }, actor: ADMIN }]);
     const [row] = await audit();
     assert.equal(row.key, 'content:import:ch_new');
     assert.equal(row.actor_id, ADMIN);
@@ -120,14 +120,14 @@ describe('/api/admin/import', () => {
 
   it('POST /channels without an owner makes the admin\'s videos profile first when it is missing', async () => {
     const { req, calls } = setup(['Super Admin'], { noProfile: true });
-    assert.equal((await req('/api/admin/import/channels', post({ name: 'Mine' }))).status, 201);
+    assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Mine', ar: 'قناتي' } }))).status, 201);
     assert.deepEqual(calls.map((x) => x.path), [`/internal/admin/users/${ADMIN}/channels`, '/internal/admin/users/provision', `/internal/admin/users/${ADMIN}/channels`]);
     assert.deepEqual(calls[1].body, { userId: ADMIN, email: 'staff@example.com' });
   });
 
   it('POST /channels for a chosen owner without a profile is a 404, never a new profile', async () => {
     const { req, calls, audit } = setup(['Admin'], { noProfile: true });
-    const res = await req('/api/admin/import/channels', post({ name: 'X', ownerId: OWNER }));
+    const res = await req('/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' }, ownerId: OWNER }));
     assert.equal(res.status, 404);
     assert.equal((await res.json()).code, 'user_not_found');
     assert.equal(calls.length, 1);
@@ -136,7 +136,7 @@ describe('/api/admin/import', () => {
 
   it('POST /channels passes on api-videos refusals (duplicate name) and leaves no audit row', async () => {
     const { req, audit } = setup(['Admin'], { refuse: { status: 409, code: 'duplicate_channel_name' } });
-    const res = await req('/api/admin/import/channels', post({ name: 'Taken' }));
+    const res = await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Taken', ar: 'محجوزة' } }));
     assert.equal(res.status, 409);
     assert.equal((await res.json()).code, 'duplicate_channel_name');
     assert.equal((await audit()).length, 0);
@@ -144,23 +144,23 @@ describe('/api/admin/import', () => {
 
   it('POST /channels for another owner is allowed to admins, who hold users:manage (as an invite needs)', async () => {
     const { req, calls } = setup(['Admin']);
-    assert.equal((await req('/api/admin/import/channels', post({ name: 'X', ownerId: OWNER }))).status, 201);
+    assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' }, ownerId: OWNER }))).status, 201);
     assert.equal(calls.length, 1);
   });
 
   it('validates the new channel before calling api-videos', async () => {
     const { req, calls } = setup(['Admin']);
-    assert.equal((await req('/api/admin/import/channels', post({ name: ' ' }))).status, 400);
-    assert.equal((await req('/api/admin/import/channels', post({ name: 'x'.repeat(101) }))).status, 400);
-    assert.equal((await req('/api/admin/import/channels', post({ name: 'X', ownerId: '../admin' }))).status, 400);
+    assert.equal((await req('/api/admin/import/channels', post({ name: 'Lessons' }))).status, 400);
+    assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'x'.repeat(101), ar: 'دروس' } }))).status, 400);
+    assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'X', ar: 'س' }, ownerId: '../admin' }))).status, 400);
     assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Lessons', ar: '' } }))).status, 400);
     assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: '', ar: 'دروس' } }))).status, 400);
     assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Lessons', ar: 'دروس' }, descriptionLocalized: { en: 'Only English', ar: '' } }))).status, 400);
     assert.equal((await req('/api/admin/import/channels', post({ name: 'A', nameLocalized: { en: 'B', ar: 'ب' } }))).status, 400);
     assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Lessons', ar: 'دروس' }, description: 'A', descriptionLocalized: { en: 'B', ar: 'ب' } }))).status, 400);
-    assert.equal((await req('/api/admin/import/channels', post({ name: 'Lessons', description: 'd'.repeat(5001) }))).status, 400);
+    assert.equal((await req('/api/admin/import/channels', post({ nameLocalized: { en: 'Lessons', ar: 'دروس' }, description: 'd'.repeat(5001) }))).status, 400);
     assert.equal(calls.length, 0);
-    assert.deepEqual(parseNewChannel({ name: 'A', handle: ' ', description: 'd' }), { ok: true, value: { name: 'A', description: 'd' } });
+    assert.deepEqual(parseNewChannel({ name: 'A', nameLocalized: { en: 'A', ar: 'أ' }, handle: ' ', description: 'd' }), { ok: true, value: { name: 'A', nameLocalized: { en: 'A', ar: 'أ' }, description: 'd' } });
     assert.deepEqual(
       parseNewChannel({
         nameLocalized: { en: '  Fiqh Lessons  ', ar: '  دروس الفقه  ' },
@@ -178,11 +178,11 @@ describe('/api/admin/import', () => {
         },
       },
     );
-    assert.equal(parseNewChannel({ name: 'A', handle: 5 }).ok, false);
+    assert.equal(parseNewChannel({ nameLocalized: { en: 'A', ar: 'أ' }, handle: 5 }).ok, false);
     // Refused, never cut
-    assert.equal(parseNewChannel({ name: 'A', handle: 'h'.repeat(61) }).ok, false);
-    assert.equal(parseNewChannel({ name: 'A', handle: 'h'.repeat(60) }).ok, true);
-    assert.equal(parseNewChannel({ name: 'A', description: 5 }).ok, false);
+    assert.equal(parseNewChannel({ nameLocalized: { en: 'A', ar: 'أ' }, handle: 'h'.repeat(61) }).ok, false);
+    assert.equal(parseNewChannel({ nameLocalized: { en: 'A', ar: 'أ' }, handle: 'h'.repeat(60) }).ok, true);
+    assert.equal(parseNewChannel({ nameLocalized: { en: 'A', ar: 'أ' }, description: 5 }).ok, false);
   });
 
   it('POST /channels forwards nameLocalized and descriptionLocalized to api-videos', async () => {

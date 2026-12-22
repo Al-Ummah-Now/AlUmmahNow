@@ -13,7 +13,6 @@ import { SqliteD1 } from './search-sqlite-d1';
 
 const OLD = '2026-01-01T00:00:00.000Z';
 const TEST = 'test-single-1794059336742@delivered.resend.dev';
-const PINNED = 'test-single-1795000000001@e2e.alummahnow.net';
 const far = () => Date.now() + 60_000;
 
 const qa = () => ({
@@ -241,7 +240,7 @@ describe('QA cleanup: the site changes something while the run reads', () => {
 });
 
 describe('QA cleanup: main channels', () => {
-	const pinned = (extra: Record<string, unknown>) => ({
+	const ownerOf = (extra: Record<string, unknown>) => ({
 		...qa(),
 		profiles: new MemoryBucket({ u1: { id: 'u1', email: TEST, channels: ['m', 'a', 'b'] } }),
 		videos: new MemoryBucket({}), playlists: new MemoryBucket({}), community_posts: new MemoryBucket({}), channel_sections: new MemoryBucket({}), channel_tabs: new MemoryBucket({}), SCHEDULED_VIDEOS: new MemoryBucket({}),
@@ -252,7 +251,7 @@ describe('QA cleanup: main channels', () => {
 	});
 
 	it('the oldest channel that stays and is not deleted becomes main, by a conditional write', async () => {
-		const env = pinned({
+		const env = ownerOf({
 			a: { id: 'a', name: 'Noor', userId: 'u1', email: TEST, dateCreated: '2026-02-01T00:00:00Z', isDeleted: true },
 			b: { id: 'b', name: 'Huda', userId: 'u1', email: TEST, dateCreated: '2026-04-01T00:00:00Z' },
 			c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: '2026-03-01T00:00:00Z' },
@@ -265,13 +264,13 @@ describe('QA cleanup: main channels', () => {
 	});
 
 	it('a main channel that changed makes no other channel main', async () => {
-		const env = pinned({ c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: OLD } });
+		const env = ownerOf({ c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: OLD } });
 		await run(env as never, emptyState(), { meanwhile: () => env.channels.put('m', JSON.stringify({ id: 'm', name: 'Renamed', userId: 'u1', email: TEST, isMain: true })) });
 		assert.deepEqual([!!env.channels.read<{ isMain?: boolean }>('m')!.isMain, !!env.channels.read<{ isMain?: boolean }>('c')!.isMain], [true, false]);
 	});
 
 	it('prefers a channel that stays over an older one whose delete did not work', async () => {
-		const env = pinned({
+		const env = ownerOf({
 			c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: '2026-03-01T00:00:00Z' },
 			d: { id: 'd', name: 'E2E second', userId: 'u1', email: TEST, dateCreated: OLD },
 		});
@@ -283,21 +282,11 @@ describe('QA cleanup: main channels', () => {
 	});
 
 	it('waits while another channel of the owner may not be read yet', async () => {
-		const env = pinned({ c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: OLD } });
+		const env = ownerOf({ c: { id: 'c', name: 'Amal', userId: 'u1', email: TEST, dateCreated: OLD } });
 		failOn(env.channels, 'get', 'c');
 		const { inv } = await run(env as never, emptyState());
 		assert.equal(inv.items.find((i) => i.kind === 'channel' && i.id === 'm')!.action, 'wait');
 		assert.deepEqual(await keysOf(env.channels), ['c', 'm']);
-	});
-
-	it('a pinned CI user’s channels: the spec’s throwaway goes, the main stays', async () => {
-		const env = pinned({});
-		await env.profiles.put('u1', JSON.stringify({ id: 'u1', email: PINNED, channels: ['m', 't'] }));
-		await env.channels.put('m', JSON.stringify({ id: 'm', name: 'E2E Single', userId: 'u1', email: PINNED, isMain: true, dateCreated: OLD }));
-		await env.channels.put('t', JSON.stringify({ id: 't', name: 'E2E Temp Channel 1', userId: 'u1', email: PINNED, dateCreated: OLD }));
-		await run(env as never, emptyState());
-		assert.deepEqual(await keysOf(env.channels), ['m']);
-		assert.deepEqual(env.profiles.read<{ channels: string[] }>('u1')!.channels, ['m']);
 	});
 });
 
