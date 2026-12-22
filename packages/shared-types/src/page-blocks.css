@@ -120,9 +120,12 @@
   /* flat (owner, 2026-11-16: no gradients): the theme tint, translucent */
   --pb-glass: color-mix(in srgb, color-mix(in oklab, var(--fanous-color-primary, #e8b477) 16%, var(--fanous-color-surface-raised, #fff)) var(--pb-glass-a), transparent);
 }
+/* Solid, unlike the other boxes: light text on a see-through dark tint loses its contrast over a light
+   page (owner, 2026-11-22: solid surfaces). */
 .pb-t-night,
 .pb-k-hero {
-  --pb-glass: color-mix(in srgb, var(--fanous-c-nav-bg, #093041) min(calc(var(--pb-glass-a) + 10%), 100%), transparent);
+  --pb-glass: var(--fanous-c-nav-bg, #093041);
+  --pb-glass-blur: none;
 }
 .pb-glass,
 .pb-w-content:not(.pb-t-none):not(.pb-k-hero) > .pb-in,
@@ -280,10 +283,10 @@ a.pb-more:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .pb-h-s { min-block-size: clamp(14rem, 34cqi, 19rem); }
 .pb-h-m { min-block-size: clamp(18rem, 48cqi, 28rem); }
 .pb-h-l { min-block-size: clamp(22rem, 62cqi, 38rem); }
-/* Night glass at every width (owner, 2026-11-16: every box is frosted glass): the street shows blurred
-   through the dark tint, and the light hero text keeps its contrast (page-blocks-glass.spec.ts). */
+/* The solid night surface at every width, so the light hero text keeps its contrast on any page
+   (page-blocks-glass.spec.ts). */
 .pb-hero-plain { --pb-bg: var(--pb-glass); }
-.pb-hero-gradient { --pb-bg: linear-gradient(165deg, color-mix(in srgb, var(--fanous-c-nav-hover, #0e3a4e) min(calc(var(--pb-glass-a) + 10%), 100%), transparent) 0%, var(--pb-glass) 70%); }
+.pb-hero-gradient { --pb-bg: linear-gradient(165deg, var(--fanous-c-nav-hover, #0e3a4e) 0%, var(--pb-glass) 70%); }
 .pb-k-hero.pb-w-full.pb-hero-plain,
 .pb-k-hero.pb-w-full.pb-hero-gradient {
   -webkit-backdrop-filter: var(--pb-glass-blur);

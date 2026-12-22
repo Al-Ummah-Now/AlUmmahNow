@@ -3,6 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { normalizePageBlocks, pageBlocksToMarkdown, renderPageBlocks } from '../src/page-blocks.ts';
 
 const post = (locale: 'en' | 'ar', title: string, author: string | null) => ({
@@ -43,4 +44,13 @@ test('the markdown fallback joins Arabic hero links with «،» and English ones
 test('no Arabic thousands separator «٬» in rendered Arabic blocks', () => {
   const html = renderPageBlocks(postsBlock([post('ar', 'استقبال رمضان', 'فريق التحرير')]), { locale: 'ar' });
   assert.doesNotMatch(html, /٬/);
+});
+
+test('the night band and the hero are solid, so their light text keeps its contrast over a light page', () => {
+  const css = readFileSync(new URL('../src/page-blocks.css', import.meta.url), 'utf8');
+  const night = /^\.pb-t-night,\n\.pb-k-hero \{([^}]*--pb-glass:[^}]*)\}/m.exec(css)?.[1] ?? '';
+  const gradient = /^\.pb-hero-gradient \{([^}]*)\}/m.exec(css)?.[1] ?? '';
+  assert.match(night, /--pb-glass: var\(--fanous-c-nav-bg/);
+  assert.match(gradient, /linear-gradient/);
+  for (const rule of [night, gradient]) assert.doesNotMatch(rule, /transparent|--pb-glass-a/);
 });
