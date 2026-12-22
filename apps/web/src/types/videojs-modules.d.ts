@@ -9,8 +9,3 @@ declare module 'videojs-hls-quality-selector' {
   const plugin: unknown;
   export default plugin;
 }
-
-declare module 'videojs-sprite-thumbnails' {
-  const plugin: unknown;
-  export default plugin;
-}

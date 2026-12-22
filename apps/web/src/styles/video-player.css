@@ -109,80 +109,7 @@
   }
 }
 
-/* Thumbnail preview container */
-.vjs-thumbnail-holder {
-  position: absolute;
-  bottom: calc(100% + 0.5rem);
-  left: 0;
-  transform: translateX(-50%);
-  background: color-mix(in oklch, var(--background) 95%, transparent);
-  border: 2px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 0.375rem;
-  pointer-events: none;
-  z-index: 100;
-  display: none;
-  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: opacity 0.15s ease-in-out;
-}
-
-/* Thumbnail image container */
-.vjs-thumbnail-holder img {
-  display: block;
-  border-radius: 0.25rem;
-  max-width: 160px;
-  max-height: 90px;
-}
-
-/* Timestamp tooltip */
-.vjs-thumbnail-time {
-  text-align: center;
-  margin-top: 0.375rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--foreground);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  white-space: nowrap;
-}
-
-/* Watched segments visualization */
-.vjs-watched-segment {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  background: color-mix(in oklch, var(--primary) 30%, transparent);
-  pointer-events: none;
-  z-index: 1;
-  border-radius: inherit;
-}
-
-/* Dark mode adjustments */
-.dark .vjs-thumbnail-holder {
-  background: color-mix(in oklch, var(--card) 95%, transparent);
-  border-color: var(--border);
-}
-
-.dark .vjs-thumbnail-time {
-  color: var(--card-foreground);
-}
-
-.dark .vjs-watched-segment {
-  background: color-mix(in oklch, var(--primary) 25%, transparent);
-}
-
-/* Enhanced RTL progress bar support */
-[dir="rtl"] .vjs-thumbnail-holder {
-  transform: translateX(50%);
-}
-
 /* Optimized performance: Targeted GPU acceleration */
-.vjs-thumbnail-holder:hover,
-.vjs-watched-segment.animating {
-  will-change: opacity, transform;
-}
-
 .vjs-volume-indicator.vjs-volume-indicator-show {
   will-change: opacity;
 }
@@ -197,7 +124,6 @@
   transform: translateZ(0); }
 
 /* Optimize backdrop-filter usage */
-.vjs-thumbnail-holder,
 .vjs-keyboard-help-backdrop {
   /* Reduce blur amount for better performance */
   backdrop-filter: blur(var(--video-blur-amount-reduced));
@@ -218,27 +144,6 @@
 /* Prevent layout thrashing during animations */
 .vjs-viewer-count-overlay.vjs-viewer-count-animating {
   contain: layout style paint;
-}
-
-/* Accessibility: High contrast mode */
-@media (prefers-contrast: more) {
-  .vjs-thumbnail-holder {
-    background: var(--background);
-    border: 3px solid var(--foreground);
-  }
-
-  .vjs-watched-segment {
-    background: color-mix(in oklch, var(--primary) 50%, transparent);
-    border-top: 1px solid var(--primary);
-  }
-}
-
-/* Accessibility: Reduced motion */
-@media (prefers-reduced-motion: reduce) {
-  .vjs-thumbnail-holder,
-.vjs-watched-segment {
-    transition: none;
-  }
 }
 
 /* Viewer count overlay - positioned top-right */
@@ -441,20 +346,6 @@
 
   .vjs-volume-text {
     min-width: 2.5rem;
-  }
-
-  /* Progress bar mobile optimizations */
-  .vjs-thumbnail-holder {
-    max-width: 120px;
-  }
-
-  .vjs-thumbnail-holder img {
-    max-width: 120px;
-    max-height: 67.5px;
-  }
-
-  .vjs-thumbnail-time {
-    font-size: 0.6875rem;
   }
 
   /* Viewer count mobile optimizations */

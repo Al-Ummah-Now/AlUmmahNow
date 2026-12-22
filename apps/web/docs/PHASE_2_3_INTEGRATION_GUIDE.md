@@ -156,6 +156,5 @@ After integration:
 ## Related Files
 
 - Phase 2.2: `apps/web/src/lib/video/playback-speed.ts`
-- Phase 2.4: `apps/web/src/lib/video/progress-preview.ts`
 - Phase 2.5: `apps/web/src/lib/video/volume-control.ts`
 - Phase 2.6: `apps/web/src/lib/video/fullscreen-pip.ts`

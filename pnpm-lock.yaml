@@ -699,9 +699,6 @@ importers:
       videojs-hls-quality-selector:
         specifier: ^2.0.0
         version: 2.0.0
-      videojs-sprite-thumbnails:
-        specifier: ^2.2.6
-        version: 2.2.6
       web-vitals:
         specifier: ^6.2.3
         version: 6.2.3
@@ -6728,10 +6725,6 @@ packages:
 
   videojs-hls-quality-selector@2.0.0:
     resolution: {integrity: sha512-x0AQKGwryDdD94s1it+Jolb6j1mg4Q+c7g1PlCIG6dXBdipVPaZmg71fxaFZJgx1k326DFnRaWrLxQ72/TKd2A==}
-    engines: {node: '>=14', npm: '>=6'}
-
-  videojs-sprite-thumbnails@2.2.6:
-    resolution: {integrity: sha512-Hg352w4/+yHpArFvgo8c4sZ6Jflswb3Mqagx9ux3qMU6i1gA7WiBCj4o2EqrVhW4BmY5RhiZCFaSE9cTwTJ1Lw==}
     engines: {node: '>=14', npm: '>=6'}
 
   videojs-vtt.js@0.15.5:
@@ -13926,11 +13919,6 @@ snapshots:
   videojs-font@4.2.0: {}
 
   videojs-hls-quality-selector@2.0.0:
-    dependencies:
-      global: 4.4.0
-      video.js: 8.24.2
-
-  videojs-sprite-thumbnails@2.2.6:
     dependencies:
       global: 4.4.0
       video.js: 8.24.2

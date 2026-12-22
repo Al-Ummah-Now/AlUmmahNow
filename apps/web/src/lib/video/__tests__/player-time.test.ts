@@ -7,7 +7,6 @@
  */
 import { hasArabicNumerals } from '@al-ummah/shared-types';
 import { formatBehindLive, formatLevel, formatPlaybackRate, formatPlayerTime, formatSeekStep, videojsTimeFormatter } from '../player-time';
-import { formatTime } from '../progress-preview';
 import { speedLabel, speedOptions } from '../settings-model';
 import { formatTimestamp } from '@/lib/embed/snippets';
 
@@ -36,7 +35,7 @@ describe('player time in Arabic', () => {
   });
 
   it('the seek tooltip and live badge times are Arabic too', () => {
-    expect(formatTime(65, 'ar')).toBe('١:٠٥');
+    expect(formatPlayerTime('ar', 65)).toBe('١:٠٥');
     expect(formatBehindLive('ar', 42)).toBe('-٠:٤٢');
     expect(formatBehindLive('en', 42)).toBe('-0:42');
   });
@@ -53,8 +52,8 @@ describe('player time in Arabic', () => {
 
 describe('player time in English is unchanged', () => {
   it('keeps the old strings', () => {
-    expect(formatTime(65)).toBe('1:05');
-    expect(formatTime(3665)).toBe('1:01:05');
+    expect(formatPlayerTime('en', 65)).toBe('1:05');
+    expect(formatPlayerTime('en', 3665)).toBe('1:01:05');
     expect(formatSeekStep('en', 10)).toBe('+10s');
     expect(formatSeekStep('en', -10)).toBe('-10s');
     expect(formatLevel('en', 0.7)).toBe('70%');
