@@ -7,7 +7,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProfileCreate } from '../src/endpoints/profile/profileCreate';
 import { ProfileUpdate } from '../src/endpoints/profile/profileUpdate';
-import { WatchHistoryAdd } from '../src/endpoints/profile/watchHistoryAdd';
 import { accountEmailField, tokenEmail, withAccountEmail } from '../src/lib/account-email';
 import { setIntentionalPreferences } from '../src/lib/intentional-preferences';
 import { markOnboarding } from '../src/lib/onboarding';
@@ -29,7 +28,6 @@ function setup(opts: { email?: string; profile?: Record<string, unknown> } = {})
 	const app = buildApp((r: any) => {
 		r.post('/api/profiles', ProfileCreate);
 		r.put('/api/profile', ProfileUpdate);
-		r.post('/api/profiles/watch-history', WatchHistoryAdd);
 	}, { userId: ME, email: opts.email ?? 'me@example.com' });
 	const send = (method: string, path: string, body: unknown) =>
 		app.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
@@ -92,7 +90,7 @@ describe("a profile's email is the signed-in account's", () => {
 	});
 });
 
-describe('a profile made by a first setting or a first watch', () => {
+describe('a profile made by a first setting', () => {
 	const writers: [string, (bucket: R2Bucket, email: string | undefined) => Promise<unknown>][] = [
 		['onboarding', (b, email) => markOnboarding(b, ME, email, { identityTour: 1 })],
 		['intentional preferences', (b, email) => setIntentionalPreferences(b, ME, email, {})],
@@ -108,14 +106,6 @@ describe('a profile made by a first setting or a first watch', () => {
 			}
 		});
 	}
-
-	it('watch history: the same', async () => {
-		for (const [email, expected] of [[' Me@Example.COM ', 'me@example.com'], ['', undefined]] as const) {
-			const { send, profiles } = setup({ email });
-			assert.equal((await send('POST', '/api/profiles/watch-history', { videoId: 'v1', watchTime: 5 })).status, 200);
-			assert.equal(profiles.read(ME).email, expected, email);
-		}
-	});
 });
 
 describe('account email helpers', () => {

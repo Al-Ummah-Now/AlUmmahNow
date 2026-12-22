@@ -13,7 +13,6 @@ import { UploadInitiateEndpoint } from '../src/endpoints/video/uploadInitiate';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
 import { RecommendationsGet } from '../src/endpoints/discovery/discovery';
-import { WatchHistoryAdd } from '../src/endpoints/profile/watchHistoryAdd';
 import { RecordWatchHistory } from '../src/endpoints/watch-history/record';
 import { UpdateWatchProgress } from '../src/endpoints/watch-history/update-progress';
 import { WatchStatePut } from '../src/endpoints/watch-state/watchState';
@@ -99,7 +98,6 @@ async function setup(state: Switch, videos: Json[] = []) {
 			r.post('/api/watch-history', RecordWatchHistory);
 			r.put('/api/watch-state/:videoId', WatchStatePut);
 			r.post('/api/watch-history/:videoId/progress', UpdateWatchProgress);
-			r.post('/api/profiles/watch-history', WatchHistoryAdd);
 			r.get('/api/recommendations', RecommendationsGet);
 		}, userId ? { userId } : null);
 		const res = await app.request(`https://videos.api.test${path}`, { method, headers: { ...json, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env as never);
@@ -244,7 +242,7 @@ describe('made for kids', () => {
 		assert.equal((await t.call('viewer', 'POST', '/api/watch-history', { videoId: 'k1', progress: 10, duration: 100 })).status, 201);
 	});
 
-	it('watching one is not kept: history, profile history, position', async () => {
+	it('watching one is not kept: history, position', async () => {
 		for (const [state, kept] of [['on', false], ['unreadable', false], ['off', true]] as const) {
 			forgetFeatureSwitches();
 			const t = await setup(state, [kids, { id: 'v1' }]);
@@ -257,9 +255,6 @@ describe('made for kids', () => {
 				assert.equal(put.body.applied, false);
 				assert.equal(t.env.watch_history.store.size, 0);
 			}
-			const added = await t.call('viewer', 'POST', '/api/profiles/watch-history', { videoId: 'k1', watchTime: 10, totalDuration: 100, completed: false });
-			assert.ok(added.status < 300, JSON.stringify(added.body));
-			assert.equal(JSON.stringify(t.env.profiles.read('viewer')).includes('k1'), kept, state);
 			assert.equal((await t.call('viewer', 'POST', '/api/watch-history', { videoId: 'v1', progress: 10, duration: 100 })).status, 201);
 			assert.ok(t.env.watch_history.store.has('viewer:v1'));
 		}

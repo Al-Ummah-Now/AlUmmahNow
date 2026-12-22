@@ -6,11 +6,8 @@
 
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { z } from "zod";
-import R2Repository from "../../lib/r2Repo";
 import { addAuthToSchema } from "../../lib/openapi-auth";
-import type { WatchHistoryEntry } from "@al-ummah/shared-types";
 import { logger } from '../../lib/logger';
-import { listUserWatchHistory } from "./user-entries";
 
 const ClearResponseSchema = z.object({
   deleted: z.number().describe("Number of entries deleted"),
@@ -50,25 +47,23 @@ export class ClearWatchHistory extends AuthenticatedRoute {
     const userId = this.getUserId(c);
 
     try {
-      const watchHistoryRepo = new R2Repository<WatchHistoryEntry>(
-        c.env.watch_history
-      );
-
-      // List this user's watch history entries (prefix listing)
-      const userEntries = await listUserWatchHistory(c.env.watch_history, userId);
-
-      // Delete all user's entries
-      const deletePromises = userEntries.map((entry) =>
-        watchHistoryRepo.deleteObject(entry.id)
-      );
-
-      await Promise.all(deletePromises);
+      // Every key of this user's prefix, a page at a time (R2 deletes up to 1000 keys at once)
+      const bucket: R2Bucket = c.env.watch_history;
+      let deleted = 0;
+      let cursor: string | undefined;
+      do {
+        const page: R2Objects = await bucket.list({ prefix: `${userId}:`, cursor, limit: 1000 });
+        const keys = page.objects.map((object) => object.key);
+        if (keys.length) await bucket.delete(keys);
+        deleted += keys.length;
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
 
       return c.json(
         {
-          deleted: userEntries.length,
-          message: `Successfully cleared ${userEntries.length} watch history ${
-            userEntries.length === 1 ? "entry" : "entries"
+          deleted,
+          message: `Successfully cleared ${deleted} watch history ${
+            deleted === 1 ? "entry" : "entries"
           }`,
         },
         200

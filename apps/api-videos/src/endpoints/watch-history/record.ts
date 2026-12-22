@@ -13,6 +13,7 @@ import type {
   RecordWatchRequest,
   WatchHistoryEvent
 } from "@al-ummah/shared-types";
+import { WatchHistoryRepository } from "./user-entries";
 import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { isWatchHistoryPaused, percentageOf, queueWatchHistoryEvent, resolveVideoChannelName, UNKNOWN_CHANNEL_NAME } from "../../lib/watch-history";
@@ -106,9 +107,7 @@ export class RecordWatchHistory extends AuthenticatedRoute {
 
       // Initialize repositories
       const videoRepo = new R2Repository(c.env.videos);
-      const watchHistoryRepo = new R2Repository<WatchHistoryEntry>(
-        c.env.watch_history
-      );
+      const watchHistoryRepo = new WatchHistoryRepository(c.env.watch_history);
 
       // Fetch video details
       const video = await videoRepo.getObject(videoId) as any;

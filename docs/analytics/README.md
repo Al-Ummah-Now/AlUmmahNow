@@ -51,8 +51,7 @@ Every message uses the `QueueMessage` envelope `{ id, type: MessageType, payload
 |---|---|
 | Resume on the watch page | Done (#242): the player opens at the saved position with a persistent "Start from beginning" pill (`player-start-over`); no prompt. A resume point is saved only after 10s of real playback (`lib/video/resume.ts`). |
 | Recommendations from history | `sections/recommended.ts` and `discovery.ts` read history. Measure their quality now that history actually fills. |
-| Legacy `/api/profiles/watch-history` | Writes to `profile.watchHistory`. No web caller. Remove it after one release. |
-| Listing cost | `list` loads up to 5,000 entries per request. Needs a D1 index (`watch_history(user_id, last_watched_at)`) for paging. |
+| Listing cost | Done (#244): each entry's last watch, percentage and completed flag are also its R2 metadata, so a list sorts and filters from the prefix listing and reads only the entries of the page. Alphabetical order still reads them all. |
 | In-place video switches | When the same player instance switches video, the hook re-keys on `videoId`. Confirm with an E2E test. |
 
 ## 3. Event audit (api-videos → processor)

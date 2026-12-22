@@ -16,6 +16,7 @@ import type {
   WatchProgressUpdate,
   WatchHistoryEvent
 } from "@al-ummah/shared-types";
+import { WatchHistoryRepository } from "./user-entries";
 import { logger } from '../../lib/logger';
 import { apiError } from '../../lib/api-error';
 import { markErrorLogged } from '../../middleware/logging';
@@ -124,9 +125,7 @@ export class UpdateWatchProgress extends AuthenticatedRoute {
     const { progress, duration } = body;
 
     try {
-      const watchHistoryRepo = new R2Repository<WatchHistoryEntry>(
-        c.env.watch_history
-      );
+      const watchHistoryRepo = new WatchHistoryRepository(c.env.watch_history);
 
       // Generate entry ID
       const entryId = `${userId}:${videoId}`;

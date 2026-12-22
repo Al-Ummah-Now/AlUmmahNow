@@ -142,7 +142,6 @@ apps/api-videos/src/endpoints/profile/profileCurrentFetch.ts 1
 apps/api-videos/src/endpoints/profile/profileFetch.ts 1
 apps/api-videos/src/endpoints/profile/profileUpdate.ts 2
 apps/api-videos/src/endpoints/profile/publicProfile.ts 4
-apps/api-videos/src/endpoints/profile/watchHistoryList.ts 1
 apps/api-videos/src/endpoints/quran/quranPassageGet.ts 3
 apps/api-videos/src/endpoints/quran/quranTranslations.ts 7
 apps/api-videos/src/endpoints/review/reviewInternal.ts 22

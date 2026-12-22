@@ -109,14 +109,12 @@ export function viewDimensions(payload: ViewEventPayload): ViewDimensions {
 }
 
 /**
- * True for views sent by the view-tracking endpoint. Fetch/search telemetry also
- * uses MessageType.VideoView but never carries `videoChannelId` (nor
- * `trackedView`), so it never inflates the series. The view endpoint always sets
- * the `videoChannelId` key, even to null for legacy videos without a channel.
+ * True for views sent by the view-tracking endpoint, the only producer of MessageType.VideoView,
+ * which marks each one. Anything else of that type is not counted.
  */
 export function isTrackedView(payload: ViewEventPayload): boolean {
   if (!payload || typeof payload.videoId !== 'string' || !payload.videoId) return false;
-  return payload.trackedView === true || Object.prototype.hasOwnProperty.call(payload, 'videoChannelId');
+  return payload.trackedView === true;
 }
 
 /**

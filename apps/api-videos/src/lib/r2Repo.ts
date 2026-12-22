@@ -75,6 +75,16 @@ class R2Repository<T> {
     if (this.foreign(id)) throw new Error('Not a key this repository writes');
   }
 
+  /** R2 metadata stored with a record on every write, for listings that need no read of it. None by default. */
+  protected metadataOf(_data: T): Record<string, string> | undefined {
+    return undefined;
+  }
+
+  private putOptions(data: T, onlyIf?: R2Conditional): R2PutOptions {
+    const customMetadata = this.metadataOf(data);
+    return { httpMetadata: { contentType: 'application/json' }, ...(customMetadata ? { customMetadata } : {}), ...(onlyIf ? { onlyIf } : {}) };
+  }
+
   async listObjects(limit: number, cursor?: string, prefix?: string): Promise<PaginationResponse<T>> {
     const listResult = await this.bucket.list(prefix ? { limit, cursor, prefix } : { limit, cursor });
 
@@ -129,10 +139,7 @@ class R2Repository<T> {
 
   async putObject(id: string, data: T): Promise<void> {
     this.refuseForeign(id);
-    const options: R2PutOptions = {
-      httpMetadata: { contentType: 'application/json' },
-    };
-    await this.bucket.put(id, JSON.stringify(data), options);
+    await this.bucket.put(id, JSON.stringify(data), this.putOptions(data));
   }
 
   /**
@@ -172,10 +179,7 @@ class R2Repository<T> {
       if (mutate(data) === false) return data;
       let written: R2Object | null;
       try {
-        written = await this.bucket.put(id, JSON.stringify(data), {
-          httpMetadata: { contentType: 'application/json' },
-          onlyIf: object ? { etagMatches: object.etag } : CREATE_ONLY,
-        });
+        written = await this.bucket.put(id, JSON.stringify(data), this.putOptions(data, object ? { etagMatches: object.etag } : CREATE_ONLY));
       } catch (error) {
         if (!opts.retryTransientWrites || !isTransientStorageError(error) || error instanceof TransientStorageError) throw error;
         if (transientWrites >= WRITE_RETRY.retries) throw new TransientStorageError('put', error, transientWrites + 1);
@@ -224,10 +228,7 @@ class R2Repository<T> {
    */
   async createObject(id: string, data: T): Promise<boolean> {
     this.refuseForeign(id);
-    const written = await this.bucket.put(id, JSON.stringify(data), {
-      httpMetadata: { contentType: 'application/json' },
-      onlyIf: CREATE_ONLY,
-    });
+    const written = await this.bucket.put(id, JSON.stringify(data), this.putOptions(data, CREATE_ONLY));
     return written !== null;
   }
 

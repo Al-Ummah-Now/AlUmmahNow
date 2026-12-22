@@ -14,7 +14,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProfileCreate } from '../src/endpoints/profile/profileCreate';
 import { ProfileUpdate } from '../src/endpoints/profile/profileUpdate';
-import { WatchHistoryAdd } from '../src/endpoints/profile/watchHistoryAdd';
 import { PrivacyConsentPut } from '../src/endpoints/privacy/privacy';
 import { RecordWatchHistory } from '../src/endpoints/watch-history/record';
 import { UpdateWatchProgress } from '../src/endpoints/watch-history/update-progress';
@@ -23,15 +22,29 @@ import { PlaylistAddVideo } from '../src/endpoints/playlist/playlistAddVideo';
 import { PlaylistRemoveVideo } from '../src/endpoints/playlist/playlistRemoveVideo';
 import { PlaylistUpdate } from '../src/endpoints/playlist/playlistUpdate';
 import { watchLaterId } from '../src/lib/library';
+import R2Repository from '../src/lib/r2Repo';
+import { AuthenticatedRoute, type AppContext } from '../src/base';
 import { MemoryBucket, MemoryQueue, SlowBucket, buildApp, videoFixture } from './helpers';
 
 const json = { 'Content-Type': 'application/json' };
 const ME = 'me';
 
+/** Another writer of the same profile: adds one id to a list on it, the way every profile writer does. */
+class MarkVideo extends AuthenticatedRoute {
+	schema = {};
+	async handle(c: AppContext) {
+		const { videoId } = (await c.req.json()) as { videoId: string };
+		await new R2Repository<any>(c.env.profiles).updateObject(ME, (fresh) => {
+			fresh.marked = [...(fresh.marked ?? []), videoId];
+		}, { initial: () => ({ id: ME }) });
+		return { success: true };
+	}
+}
+
 function routes(r: any) {
 	r.post('/api/profiles', ProfileCreate);
 	r.put('/api/profile', ProfileUpdate);
-	r.post('/api/profiles/watch-history', WatchHistoryAdd);
+	r.post('/test/mark', MarkVideo);
 	r.put('/api/privacy/consent', PrivacyConsentPut);
 	r.post('/api/watch-history', RecordWatchHistory);
 	r.post('/api/watch-history/:videoId/progress', UpdateWatchProgress);
@@ -70,13 +83,13 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 	// Retries are bounded, so a burst on one key can refuse some writes; the
 	// guarantee is that none is lost: every request either lands (200) or is
 	// refused with 503 + Retry-After, and the refused ones land when retried.
-	it('an edit, 40 history entries and a consent decision at once: each lands or is refused with Retry-After, none lost', async () => {
+	it('an edit, 40 other writes and a consent decision at once: each lands or is refused with Retry-After, none lost', async () => {
 		const e = env({ profiles: { [ME]: profile({ subscribedTo: ['keep-me'] }) } });
 		const ids = videoIds(40);
 		const decision = { version: 1, analytics: false, experiments: false, performance: true, decidedAt: '2026-11-06T10:00:00.000Z', source: 'banner' };
 		const requests: Array<() => Promise<Response>> = [
 			() => send(e, 'PUT', '/api/profile', { displayName: 'New name', bio: 'Bio' }),
-			...ids.map((videoId) => () => send(e, 'POST', '/api/profiles/watch-history', { videoId, watchTime: 5 })),
+			...ids.map((videoId) => () => send(e, 'POST', '/test/mark', { videoId })),
 			() => send(e, 'PUT', '/api/privacy/consent', decision),
 		];
 		let pending = requests;
@@ -92,7 +105,7 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 		const stored = e.profiles.read(ME);
 		assert.equal(stored.displayName, 'New name');
 		assert.equal(stored.bio, 'Bio');
-		assert.deepEqual(stored.watchHistory.map((h: any) => h.videoId).sort(), [...ids].sort(), 'no history entry lost');
+		assert.deepEqual(stored.marked.sort(), [...ids].sort(), 'no write lost');
 		assert.equal(stored.privacyConsent.history.length, 1, 'the consent record landed');
 		assert.equal(stored.privacyConsent.current.performance, true);
 		assert.deepEqual(stored.subscribedTo, ['keep-me'], 'fields nobody edited are kept');
@@ -103,12 +116,12 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 		// Every conditional put loses (another writer always got there first)
 		const put = e.profiles.put.bind(e.profiles);
 		e.profiles.put = (async (key: string, value: string, options?: any) => (options?.onlyIf ? null : put(key, value, options))) as typeof e.profiles.put;
-		const res = await send(e, 'POST', '/api/profiles/watch-history', { videoId: 'v1', watchTime: 5 });
+		const res = await send(e, 'POST', '/test/mark', { videoId: 'v1' });
 		assert.equal(res.status, 503);
 		assert.equal(res.headers.get('Retry-After'), '1');
 		const body = (await res.json()) as { error: string };
 		assert.ok(!body.error.includes(ME), 'the key (a user id) is not in the response');
-		assert.equal(e.profiles.read(ME).watchHistory, undefined);
+		assert.equal(e.profiles.read(ME).marked, undefined);
 	});
 
 	it('a consent decision that loses the race 7 times still lands; one that always loses is a 503', async () => {
@@ -145,16 +158,16 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 		assert.equal(stored.privacyConsent.history.length, 1);
 	});
 
-	it('a first create racing history adds keeps the profile fields and every entry', async () => {
+	it('a first create racing other writers keeps the profile fields and every write', async () => {
 		const e = env();
 		const ids = videoIds(20);
 		await Promise.all([
 			send(e, 'POST', '/api/profiles', { email: 'me@test.local', displayName: 'First' }),
-			...ids.map((videoId) => send(e, 'POST', '/api/profiles/watch-history', { videoId })),
+			...ids.map((videoId) => send(e, 'POST', '/test/mark', { videoId })),
 		]);
 		const stored = e.profiles.read(ME);
 		assert.equal(stored.displayName, 'First');
-		assert.deepEqual(stored.watchHistory.map((h: any) => h.videoId).sort(), [...ids].sort());
+		assert.deepEqual(stored.marked.sort(), [...ids].sort());
 	});
 
 	it('editing a profile that does not exist is a 404 and creates nothing', async () => {
@@ -164,11 +177,11 @@ describe('profile: parallel writers all stick (AV-6)', () => {
 		assert.equal(await e.profiles.get(ME), null);
 	});
 
-	it('the first history entries of a new user create one profile holding all of them', async () => {
+	it('the first writes of a new user create one profile holding all of them', async () => {
 		const e = env();
 		const ids = videoIds(25);
-		await Promise.all(ids.map((videoId) => send(e, 'POST', '/api/profiles/watch-history', { videoId })));
-		assert.deepEqual(e.profiles.read(ME).watchHistory.map((h: any) => h.videoId).sort(), [...ids].sort());
+		await Promise.all(ids.map((videoId) => send(e, 'POST', '/test/mark', { videoId })));
+		assert.deepEqual(e.profiles.read(ME).marked.sort(), [...ids].sort());
 	});
 });
 

@@ -180,8 +180,7 @@ export class VideoView extends OptionalAuthRoute {
 			videoId: id,
 			videoTitle: video.title,
 			videoOwnerId: video.userId,
-			// Always present (null for legacy videos): the processor uses the key and
-			// trackedView to tell counted views from fetch/search telemetry
+			// null for legacy videos without a channel
 			videoChannelId: video.channelId ?? null,
 			trackedView: true,
 			viewerId: userId,

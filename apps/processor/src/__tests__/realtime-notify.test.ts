@@ -95,13 +95,13 @@ describe('realtime notifications', () => {
     expect(sentBodies()[0].message.data).toMatchObject({ liveStreamId: 'l1', status: 'live', event: 'updated' });
   });
 
-  it('treats search telemetry sent as VideoView as a no-op instead of failing', async () => {
+  it('a VideoView the view endpoint did not send counts nothing and does not fail', async () => {
     const processor = new MessageProcessor(createLogger('processor-test', { logLevel: 'error' }));
     const result = await processor.processMessage({
       id: 'm3',
       type: MessageType.VideoView,
       timestamp: Date.now(),
-      payload: { searchQuery: 'quran', totalResults: 3 },
+      payload: { videoId: 'v1' },
     }, env());
     expect(result.success).toBe(true);
   });
