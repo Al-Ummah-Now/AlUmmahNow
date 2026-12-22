@@ -105,7 +105,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
                 const channel = reviewName(row, 'channel_name', locale);
                 const held = heldByAnother(row, locale);
                 return (
-                <tr {...stackTable.row} key={row.id} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
+                <tr key={row.id} {...stackTable.row} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
                   <td role="cell" className="px-4 py-3">
                     <div className="flex flex-col items-start gap-0.5 md:max-w-md xl:max-w-2xl">
                       <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" />
