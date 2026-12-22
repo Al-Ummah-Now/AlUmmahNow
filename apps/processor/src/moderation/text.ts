@@ -36,13 +36,26 @@ export function latinLetterCount(text: string): number {
 /** Fewest words in a text without a link for a spam score to hide it. */
 export const SPAM_HIDE_MIN_WORDS = 8;
 
+/** Or this many letters, so writing without spaces is not "short". */
+export const SPAM_HIDE_MIN_LETTERS = 60;
+
+/** A phone number (8 to 12 digits, however spaced) or an @handle: contact spam, like a link. */
+function hasContact(text: string): boolean {
+  if (/(?:^|[^\p{L}\p{N}])@[\p{L}\p{N}_.]{3,}/u.test(text)) return true;
+  return (text.match(/\p{Nd}[\p{Nd} ().-]*\p{Nd}/gu) ?? []).some((run) => {
+    const digits = run.match(/\p{Nd}/gu)!.length;
+    return digits >= 8 && digits <= 12;
+  });
+}
+
 /**
- * Too little to hide as spam: no link and fewer than SPAM_HIDE_MIN_WORDS words. The classifier gives very
+ * Too little to hide as spam: no link or contact, few words and few letters. The classifier gives very
  * short text ("please like") the maximum spam score, so a person decides on it (#407).
  */
 export function isThinText(text: string): boolean {
-  if (hasLink(text)) return false;
-  return text.split(/\s+/).filter((word) => /\p{L}/u.test(word)).length < SPAM_HIDE_MIN_WORDS;
+  if (hasLink(text) || hasContact(text)) return false;
+  const words = text.match(/[\p{L}\p{M}]+/gu) ?? [];
+  return words.length < SPAM_HIDE_MIN_WORDS && (text.match(/\p{L}/gu)?.length ?? 0) < SPAM_HIDE_MIN_LETTERS;
 }
 
 /** Rough token count when a model reports no usage: ~4 chars/token Latin, ~2 Arabic. */

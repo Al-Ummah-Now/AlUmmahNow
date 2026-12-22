@@ -28,6 +28,13 @@ describe('text', () => {
     expect(isThinText(words.join(' '))).toBe(false);
     expect(isThinText([...words.slice(1), '123', '!!!'].join(' '))).toBe(true); // numbers and marks are not words
   });
+  it('does not call text thin for missing spaces, or when it says whom to contact', () => {
+    expect(isThinText('buy.cheap.followers.now.fast.delivery.best.price')).toBe(false);
+    expect(isThinText('اشتر_متابعين_الآن_بسعر_رخيص_وتوصيل_سريع_جدا')).toBe(false);
+    expect(isThinText('a'.repeat(60))).toBe(false);
+    for (const text of ['call +966 50 123 4567', 'اتصل ٠٥٠١٢٣٤٥٦٧', 'followers @boost_subs']) expect([text, isThinText(text)]).toEqual([text, false]);
+    expect(isThinText('Quran 2:255, 1448/6/12')).toBe(true);
+  });
   it('estimates more tokens per char for Arabic', () => {
     expect(estimateTokens('abcdefgh')).toBe(2);
     expect(estimateTokens('مرحبابك')).toBe(4);
@@ -142,16 +149,16 @@ describe('decide', () => {
     expect(decide({ charity_scam: 0.95 }, DEFAULT_POLICIES, thin).decision).toBe('would_hide');
   });
 
-  it('records elections, privacy and code abuse without flagging them (#407)', () => {
-    for (const category of ['S7', 'S13', 'S14']) {
+  it('records elections and code abuse without flagging them (#407)', () => {
+    for (const category of ['S13', 'S14']) {
       expect(decide({ [category]: 1 }, DEFAULT_POLICIES, ctx)).toMatchObject({ decision: 'none', topCategory: category, topScore: 1 });
     }
     // They never hide a serious category found with them
-    expect(decide({ S13: 1, S7: 1, S1: 1 }, DEFAULT_POLICIES, ctx)).toMatchObject({ decision: 'would_flag', topCategory: 'S1' });
+    expect(decide({ S13: 1, S14: 1, S1: 1 }, DEFAULT_POLICIES, ctx)).toMatchObject({ decision: 'would_flag', topCategory: 'S1' });
   });
 
   it('still flags every serious category, however short the text', () => {
-    const others = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S8', 'S9', 'S10', 'S11', 'S12', 'sectarian_hate', 'violent_extremism', 'harassment', 'sexual'];
+    const others = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'sectarian_hate', 'violent_extremism', 'harassment', 'sexual'];
     for (const category of others) {
       expect([category, decide({ [category]: 1, spam: 1 }, DEFAULT_POLICIES, { ...ctx, thinText: true })]).toEqual([category, expect.objectContaining({ decision: 'would_flag', topCategory: category })]);
     }
@@ -165,6 +172,9 @@ describe('decide', () => {
 describe('sanitizePolicy', () => {
   it('downgrades hide to flag outside spam/scam and clamps bad thresholds', () => {
     expect(sanitizePolicy('S10', { action: 'hide', threshold: 7 }, DEFAULT_POLICIES.S10)).toEqual({ ...DEFAULT_POLICIES.S10, action: 'flag' });
+    // Set to enforce before S13 stopped flagging by default: it keeps flagging
+    expect(sanitizePolicy('S13', { mode: 'enforce' }, DEFAULT_POLICIES.S13)).toMatchObject({ mode: 'enforce', action: 'flag' });
+    expect(sanitizePolicy('S13', { mode: 'enforce', action: 'none' }, DEFAULT_POLICIES.S13).action).toBe('none');
     expect(sanitizePolicy('spam', { action: 'hide', mode: 'enforce' }, DEFAULT_POLICIES.spam)).toMatchObject({ action: 'hide', mode: 'enforce' });
     expect(sanitizePolicy('religious_authenticity', { action: 'hide' }, DEFAULT_POLICIES.religious_authenticity).action).toBe('flag');
   });

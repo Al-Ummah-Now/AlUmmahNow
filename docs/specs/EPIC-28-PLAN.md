@@ -104,7 +104,7 @@ signals (and the AI's audit rows) older than 12 months. User erasure (story 1.3)
 | Category | Source | Threshold | Action when enforced |
 |---|---|---|---|
 | Llama Guard S1–S14 (violent crimes, hate, sexual, self-harm, …) | Llama Guard | unsafe verdict | `flag` |
-| S7 privacy, S13 elections, S14 code abuse | Llama Guard | unsafe verdict | `none`: score recorded, no flag. Llama Guard gives no probability (always 1), so a threshold cannot quiet them |
+| S13 elections, S14 code abuse | Llama Guard | unsafe verdict | `none`: score recorded, no flag. Llama Guard gives no probability (always 1), so a threshold cannot quiet them |
 | S4 child sexual exploitation | Llama Guard | unsafe verdict | `flag` + escalate (priority 100). Never auto-hidden by text alone; images go through the CSAM tool (28.9) |
 | `spam` | extension | ≥ 0.90 | `hide` (reversible) with a link or at least 8 words; shorter text is a `flag` |
 | `charity_scam` | extension | ≥ 0.90 **and** low-trust author | `hide` (reversible); otherwise `flag` |
