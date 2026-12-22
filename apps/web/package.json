@@ -45,7 +45,6 @@
     "video.js": "^8.24.2",
     "videojs-contrib-quality-levels": "^4.1.0",
     "videojs-hls-quality-selector": "^2.0.0",
-    "videojs-sprite-thumbnails": "^2.2.6",
     "web-vitals": "^6.2.3"
   },
   "devDependencies": {

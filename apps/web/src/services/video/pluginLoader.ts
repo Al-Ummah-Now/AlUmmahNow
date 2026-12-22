@@ -14,8 +14,7 @@ interface PluginLoaderOptions {
 const pluginRegistry = {
   'http-streaming': () => import('@videojs/http-streaming'),
   'quality-levels': () => import('videojs-contrib-quality-levels'),
-  'hls-quality-selector': () => import('videojs-hls-quality-selector'),
-  'sprite-thumbnails': () => import('videojs-sprite-thumbnails')
+  'hls-quality-selector': () => import('videojs-hls-quality-selector')
 };
 
 const loadedPlugins = new Map<string, VideoJSPlugin>();
