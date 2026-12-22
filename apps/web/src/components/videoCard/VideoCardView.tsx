@@ -9,8 +9,7 @@ import { removeUnwantedChars } from "@/lib/utility";
 import { VideoCardMenu } from "@/components/library/VideoCardMenu";
 import { channelLabel } from "@/lib/channel-name";
 import { blockNames } from '@/lib/viewer-blocks/store';
-import { VideoDate, ViewCount } from "@/components/VideoDate";
-import { metaSeparator } from "@/lib/i18n/meta-separator";
+import { VideoMeta } from "@/components/VideoDate";
 import type { MetaLang } from "@/lib/format/videoMeta";
 import { useSuggestions } from "@/components/not-interested/NotInterestedProvider";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
@@ -71,7 +70,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                     </h3>
                     <p dir="auto" className="own-dir text-sm truncate">{channelLabel(video, locale)}</p>
                     <p className="text-sm">
-                        <ViewCount count={video.views} lang={locale} />{metaSeparator(locale)}<VideoDate video={video} lang={locale} />
+                        <VideoMeta video={video} lang={locale} />
                     </p>
                 </div>
             </Link>

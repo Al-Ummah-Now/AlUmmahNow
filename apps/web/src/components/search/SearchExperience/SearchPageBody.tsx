@@ -6,6 +6,8 @@
  * markup mirrors correctly under dir="rtl".
  */
 
+import dynamic from 'next/dynamic';
+import { activeFilterKeys } from '@/lib/search/url-state';
 import { fillTemplate } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import { AlertCircle, Search as SearchIcon } from 'lucide-react';
@@ -16,10 +18,39 @@ import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChi
 import { SearchResultList, SearchResultSkeleton } from './SearchResultList';
 import { SearchTranscriptMatches } from './SearchTranscriptMatches';
 
+const EmptySearchSuggestions = dynamic(() => import('./EmptySearchSuggestions'));
+
+function EmptySearch({ model }: { model: SearchPageModel }) {
+  const { t } = useLanguage();
+  const { state } = model;
+  const filtered = state.type || state.sort !== 'relevance' || activeFilterKeys(state).length > 0;
+  const [before, after] = t.search.noResultsMessage.split('{query}');
+  return (
+    <>
+      <div className="min-w-0 py-4 text-center" data-testid="search-empty">
+        <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">{t.search.noResultsTitle}</h2>
+        <p className="text-balance text-sm text-gray-500 dark:text-gray-400">
+          {state.q ? <>{before}<bdi dir="auto" className="inline-block max-w-[50%] truncate align-bottom">{state.q}</bdi>{after}</> : t.search.noFilteredResults}
+        </p>
+        {filtered && (
+          <button type="button" onClick={model.clearFilters} className="mt-4 h-10 rounded-full bg-gray-700 px-5 text-white hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            {t.search.clearFilters}
+          </button>
+        )}
+      </div>
+      <EmptySearchSuggestions />
+    </>
+  );
+}
+
 export function SearchPageBody({ model }: { model: SearchPageModel }) {
   const { t, lang } = useLanguage();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { state, status, results, transcripts } = model;
+
+  const empty = status === 'done' && results.length === 0 && transcripts.length === 0;
+  const resultCount = results.length || transcripts.length;
+  const announcement = resultCount === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: resultCount });
 
   return (
     <main className="flex w-full flex-col gap-4 p-4 md:p-6" data-testid="search-page">
@@ -61,7 +92,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
       <ActiveFilterChips state={state} channelName={model.channelName} onRemove={model.removeFilter} />
 
       <div aria-live="polite" className="sr-only">
-        {status === 'loading' ? t.search.searching : status === 'done' ? (results.length === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: results.length })) : ''}
+        {status === 'loading' ? t.search.searching : empty ? t.search.noResultsTitle : status === 'done' ? announcement : ''}
       </div>
 
       {status === 'idle' && (
@@ -85,7 +116,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
 
       {status === 'done' && (
         <>
-          {model.relaxed && (
+          {model.relaxed && !empty && (
             <p className="rounded-md bg-brand-soft dark:bg-brand-soft px-3 py-2 text-sm text-brand-ink dark:text-brand-ink" data-testid="search-relaxed">
               {t.search.relaxedNotice}
             </p>
@@ -108,15 +139,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
                 </div>
               )}
             </>
-          ) : transcripts.length > 0 ? null : (
-            <div className="py-12 text-center" data-testid="search-empty">
-              <h2 className="mb-2 text-lg font-semibold text-gray-700 dark:text-gray-200">{t.search.noResultsTitle}</h2>
-              <p className="mb-4 text-gray-500 dark:text-gray-400">{t.search.noResultsMessage}</p>
-              <button type="button" onClick={model.clearFilters} className="h-10 rounded-full bg-gray-700 px-5 text-white hover:bg-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-                {t.search.clearFilters}
-              </button>
-            </div>
-          )}
+          ) : empty ? <EmptySearch model={model} /> : null}
         </>
       )}
     </main>

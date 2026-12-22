@@ -7,6 +7,7 @@ import { getLocalizedValue, type VideoObject } from '@al-ummah/shared-types';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { getChannelSubscriptionStatus } from '@/lib/api/channels';
 import { removeUnwantedChars } from '@/lib/utility';
+import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 import { HeroThumb } from '@/components/ThemeDemo/HomeHero';
@@ -82,6 +83,7 @@ export function SpotlightSection({ channelId, trailer, returning }: SpotlightPro
         <div className="home-hero-b">
           <span className="home-hero-tag">{kind === 'trailer' ? r.trailer : r.forSubscribers}</span>
           <h2 dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{glueDashes(title)}</h2>
+          <p><VideoMeta video={video} lang={lang} /></p>
           {description && (
             <p className="spotlight-desc" dir="auto">
               {description}

@@ -11,6 +11,7 @@ import Link from '@/components/common/AppLink';
 import { Captions, Play } from 'lucide-react';
 import { getLocalizedValue, normalizeSearchText, tokenizeSearchText, type SearchTranscriptMatch, formatClock } from '@al-ummah/shared-types';
 import VideoThumbnail from '@/components/VideoThumbnail';
+import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { removeUnwantedChars } from '@/lib/utility';
 import { channelLabel } from '@/lib/channel-name';
@@ -78,6 +79,7 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
                       {channelLabel({ channelName: m.channel?.name ?? m.video.channelName ?? '', channelNameLocalized: m.channel?.nameLocalized ?? m.video.channelNameLocalized }, lang)}
                     </span>
                   </p>
+                  <p className="text-xs text-muted-foreground"><VideoMeta video={{ ...m.video, dateCreated: m.video.dateCreated || m.video.addedAt }} lang={lang} /></p>
                   <blockquote dir="auto" lang={m.language} data-testid="search-transcript-text" className="line-clamp-3 border-s-2 border-brand ps-2 text-sm text-foreground">
                     {markPassage(m.text, query).map((part, i) =>
                       part.hit ? (

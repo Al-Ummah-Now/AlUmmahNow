@@ -17,6 +17,7 @@ const event = { waitUntil: () => undefined } as never;
 
 describe('root redirect in the middleware', () => {
   it.each([
+    ['unsupported primary language', { 'accept-language': 'fr, ar;q=0.9' }, 'http://localhost:3001/en?ref=mail'],
     ['no preference', {}, 'http://localhost:3001/en?ref=mail'],
     ['the saved language', { cookie: 'preferred-language=ar' }, 'http://localhost:3001/ar?ref=mail'],
     ['the browser language', { 'accept-language': 'ar-EG,ar;q=0.9,en;q=0.5' }, 'http://localhost:3001/ar?ref=mail'],
@@ -27,6 +28,19 @@ describe('root redirect in the middleware', () => {
     expect(res?.headers.get('cache-control')).toBe('private, max-age=600');
     expect(res?.headers.get('vary')).toBe('Cookie, Accept-Language');
   });
+});
+
+it.each([
+  ['/search?q=abc', 'ar-EG', '', '/ar/search?q=abc'],
+  ['/search?q=abc', 'fr, ar;q=0.5', '', '/en/search?q=abc'],
+  ['/video?vid=abc', 'ar', '', '/ar/video/abc'],
+  ['/video?vid=abc', 'ar', 'preferred-language=en', '/en/video/abc'],
+])('uses the same language choice on an unprefixed link %s with %s', async (path, language, cookie, expected) => {
+  const headers = { 'accept-language': language, cookie };
+  const response = await middleware(new NextRequest(`http://localhost:3001${path}`, { headers }), event);
+  expect(response.headers.get('location')).toBe(`http://localhost:3001${expected}`);
+  expect(response.headers.get('vary')).toBe('Cookie, Accept-Language');
+  expect(response.headers.get('cache-control')).toBe('private, max-age=600');
 });
 
 it('returns the page routing response while the visit POST is still pending', async () => {

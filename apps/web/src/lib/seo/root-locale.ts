@@ -17,6 +17,11 @@
  */
 export const ROOT_LOCALE_COOKIE = 'preferred-language';
 
+export const LOCALE_REDIRECT_HEADERS = {
+  'Cache-Control': 'private, max-age=600',
+  Vary: 'Cookie, Accept-Language',
+};
+
 type Locale = 'en' | 'ar';
 const isLocale = (v: string | undefined | null): v is Locale => v === 'en' || v === 'ar';
 
@@ -33,7 +38,7 @@ function cookieValue(header: string | null, name: string): string | undefined {
   return undefined;
 }
 
-/** The first of en/ar the browser accepts, by q (ties keep the header's order); null when neither. */
+/** Only the main preference counts (highest q, ties in header order). Unsupported falls back to English. */
 export function acceptedLocale(header: string | null): Locale | null {
   const ranked = (header ?? '')
     .split(',')
@@ -45,7 +50,8 @@ export function acceptedLocale(header: string | null): Locale | null {
     })
     .filter((x) => x.q > 0)
     .sort((a, b) => b.q - a.q || a.i - b.i);
-  return ranked.map((x) => x.lang).find(isLocale) ?? null;
+  const primary = ranked[0]?.lang;
+  return isLocale(primary) ? primary : null;
 }
 
 export function rootLocale(request: Request): Locale {
@@ -62,8 +68,7 @@ export function rootLocaleRedirect(request: Request): Response | null {
     status: 307,
     headers: {
       Location: `/${rootLocale(request)}${url.search}`,
-      'Cache-Control': 'private, max-age=600',
-      Vary: 'Cookie, Accept-Language',
+      ...LOCALE_REDIRECT_HEADERS,
     },
   });
 }

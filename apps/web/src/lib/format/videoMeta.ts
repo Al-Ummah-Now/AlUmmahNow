@@ -10,6 +10,11 @@ export type MetaLang = 'en' | 'ar';
 // The counts come from the one shared formatter (@al-ummah/shared-types formatCountNoun): CLDR
 // plural forms, duals, and the singular after a scale word («٤٨٫٢ ألف مشاهدة», #1564).
 
+/** Public video metadata omits unknown and zero counts. Creator surfaces still format zero. */
+export function hasViews(count: number | string | null | undefined): boolean {
+  return Number.isFinite(Number(count)) && Number(count) >= 1;
+}
+
 /** "No views", "1 view", "1.2K views", or the Arabic equivalent. */
 export function formatViews(count: number | string | null | undefined, lang: MetaLang): string {
   return formatCountNoun(lang, count, 'view', { compact: true });
@@ -85,5 +90,6 @@ export function formatAbsoluteDateTime(value: Date | string | number | null | un
  * upload). Every "Published …" label and the newest-first order read this one field.
  */
 export function publishedDateOf(video: { publishedAt?: string | null; dateCreated?: string | Date | null } | null | undefined): string | Date | null {
-  return video?.publishedAt || video?.dateCreated || null;
+  if (video?.publishedAt && toDate(video.publishedAt)) return video.publishedAt;
+  return video?.dateCreated && toDate(video.dateCreated) ? video.dateCreated : null;
 }

@@ -11,6 +11,26 @@ import { runId } from './run-users';
 
 export const API_URL = (process.env.API_URL || 'https://videos.api.qa.alummahnow.net').replace(/\/$/, '');
 
+/** Fixtures start with no views and may be watched by earlier tests. Check the visible
+ * summary and its accessible description against the same date and optional positive count. */
+export async function expectWatchMetadata(page: Page, lang: 'en' | 'ar') {
+  const summary = page.locator('.watch-desc summary');
+  await expect(summary.locator('time.rel-date')).toBeVisible();
+  const published = lang === 'ar' ? 'نُشر في' : 'Published on';
+  const count = lang === 'ar' ? '(?:مشاهدة واحدة|مشاهدتان|[١-٩][٠-٩]* مشاهد(?:ة|ات))' : '[1-9][0-9,]* views?';
+  const sep = lang === 'ar' ? '،' : '•';
+  await expect(summary).toHaveAttribute('data-tip', new RegExp(`^(?:${count}\\s*${sep}\\s*)?${published} `));
+  const hasCount = !(await summary.getAttribute('data-tip'))?.startsWith(published);
+  await expect(summary.locator('[data-meta-sep]')).toHaveCount(hasCount ? 1 : 0);
+  await expect(summary).not.toContainText(/No views|لا توجد مشاهدات/);
+  if (hasCount) {
+    await expect(summary.locator('.watch-meta-part').first()).toHaveText(new RegExp(`^${count}\\s*${sep}`));
+  } else {
+    await expect(summary.locator('.watch-meta-part')).toHaveCount(1);
+  }
+  await expect(page.getByTestId('video-metrics')).not.toContainText(/No views|لا توجد مشاهدات/);
+}
+
 export interface QaVideo {
   id: string;
   title: string;

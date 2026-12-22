@@ -29,6 +29,7 @@ import { PlaylistCardFrame } from '@/components/PlaylistCard/PlaylistCardFrame';
 import { PlayAllOverlay } from '@/components/PlaylistCover/PlayAllOverlay';
 import { MetaParts } from '@/components/common/MetaParts';
 import { useAuth } from '@/components/AuthProvider/authContext';
+import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { WatchHistoryService, entryTitle, type WatchHistoryItem } from '@/services/api/watch-history';
 import { LibraryService, type LibraryVideo } from '@/services/api/library';
@@ -97,6 +98,7 @@ interface NextItem {
   thumbnail?: string;
   /** The channel, or how far it was watched */
   detail: string;
+  metadata?: React.ReactNode;
 }
 
 /**
@@ -117,6 +119,7 @@ function UpNext({ items, label, testId }: { items: NextItem[]; label: string; te
             <span className="hlib-next-text">
               <span className="hlib-next-title" dir="auto">{item.title}</span>
               {item.detail && <span className="hlib-next-detail" dir="auto">{item.detail}</span>}
+              {item.metadata && <span className="hlib-next-detail">{item.metadata}</span>}
             </span>
           </li>
         ))}
@@ -273,13 +276,14 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                   ...(channel ? [{ key: 'channel', node: <span dir="auto" className="plc-meta-line own-dir">{channel}</span> }] : []),
                 ]}
               />
+              <span className="plc-meta-line block"><VideoMeta video={top} lang={lang} /></span>
             </p>
           }
           extra={
             <UpNext
               label={t.library.upNext}
               testId={`${testId}-next`}
-              items={next.map((video) => ({ key: video.id, title: videoTitle(video), thumbnail: video.thumbnailUrl, detail: channelLabel(video, lang) }))}
+              items={next.map((video) => ({ key: video.id, title: videoTitle(video), thumbnail: video.thumbnailUrl, detail: channelLabel(video, lang), metadata: <VideoMeta video={video} lang={lang} /> }))}
             />
           }
           action={

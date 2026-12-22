@@ -14,6 +14,14 @@ describe('root locale redirect (Field RUM: the / hop)', () => {
     expect(rootLocale(req('/'))).toBe('en');
   });
 
+  it.each([
+    ['en', 'en'], ['en-GB', 'en'], ['ar', 'ar'], ['ar-EG', 'ar'], ['fr', 'en'],
+    ['fr,ar', 'en'], ['fr-FR,ar;q=0.9', 'en'], ['ar;q=0.6,ur;q=0.8', 'en'], ['ur', 'en'], ['', 'en'],
+  ])('uses only the primary browser language for %s', (header, expected) => {
+    expect(rootLocale(req('/', { 'accept-language': header }))).toBe(expected);
+    expect(rootLocale(req('/', { cookie: 'preferred-language=en', 'accept-language': header }))).toBe('en');
+  });
+
   it('reads the same cookie the language switcher writes, and survives a malformed one', () => {
     expect(ROOT_LOCALE_COOKIE).toBe(LANGUAGE_PREFERENCE_COOKIE);
     expect(rootLocale(req('/', { cookie: 'preferred-language=%E0%A4%A', 'accept-language': 'ar' }))).toBe('ar');
