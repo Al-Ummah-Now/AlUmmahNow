@@ -1,5 +1,6 @@
 'use client';
 
+import { SecretInput } from '@/components/forms/SecretField';
 import { useEffect, useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { PlatformCredentialTest, PlatformCredentialView } from '@al-ummah/shared-types';
@@ -284,12 +285,10 @@ function CredentialItem({ initial, replace, test: runTest, create }: { initial: 
             <SettingLabel htmlFor={`${ids}-input`} helpId="platform.credentials.token" className={term}>
               {t('platformCredentials.newValue')}
             </SettingLabel>
-            <input
+            <SecretInput
               id={`${ids}-input`}
               data-help="platform.credentials.token"
-              type="password"
-              // Uncontrolled: React would mirror a controlled value into the value attribute (page markup)
-              defaultValue=""
+              value={value}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {

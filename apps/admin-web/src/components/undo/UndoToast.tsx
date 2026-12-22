@@ -14,6 +14,7 @@
  *   const undoable = useUndoableAction();
  *   undoable.run({ action: () => hide(id), undo: () => unhide(id), message: t('...') });
  */
+import { RefText } from '@/components/RefText';
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { listKeyAction } from '@/lib/list/keyboard';
@@ -163,7 +164,7 @@ function ToastItem({ toast, undoneMessage, errorRef, onUndo, onDismiss }: { toas
       data-status={toast.status}
     >
       <p className="flex-1 text-sm" role={failed ? 'alert' : undefined}>
-        {text}
+        <RefText>{text}</RefText>
         {toast.status === 'done' && <span className="sr-only">. {t('undo.hint')}</span>}
       </p>
       {(toast.status === 'done' || toast.status === 'undoing') && (

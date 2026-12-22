@@ -400,6 +400,38 @@ body:lang(ar) {
   box-shadow: var(--m-primary-edge, none);
 }
 
+/* A page on its way (components/NavProgress.tsx): in after 150 ms, then moving slowly until the page is there */
+.nav-progress {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 100;
+  height: 3px;
+  pointer-events: none;
+  background: var(--fanous-color-primary);
+  transform-origin: left;
+  animation: nav-progress-in 200ms 150ms both, nav-progress-run 12s 150ms cubic-bezier(0.1, 0.7, 0.2, 1) both;
+}
+
+[dir='rtl'] .nav-progress {
+  transform-origin: right;
+}
+
+@keyframes nav-progress-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes nav-progress-run {
+  from {
+    transform: scaleX(0.05);
+  }
+  to {
+    transform: scaleX(0.95);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

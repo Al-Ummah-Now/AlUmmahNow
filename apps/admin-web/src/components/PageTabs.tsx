@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, Suspense, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -52,17 +52,11 @@ interface PageTabsProps {
  * `aria-current="page"`. One row that never wraps or cuts a tab at the edge (#1669): the tabs that fit, the rest
  * under "More" (PriorityTabs), so a phone never scrolls the page sideways. Only the tabs this admin may open are
  * shown, by the sidebar's own rules.
+ *
+ * No Suspense around the search parameters: every admin page is rendered per request, so reading them holds nothing up,
+ * and React sends a boundary's content hidden, for a script to reveal: the tabs would wait for JavaScript (#1972).
  */
-export function PageTabs(props: PageTabsProps) {
-  // The search parameters are read on the client (a layout gets none); Suspense keeps that from holding up the page
-  return (
-    <Suspense fallback={null}>
-      <Tabs {...props} />
-    </Suspense>
-  );
-}
-
-function Tabs({ area, label, keep, testId, tabTestIdPrefix }: PageTabsProps) {
+export function PageTabs({ area, label, keep, testId, tabTestIdPrefix }: PageTabsProps) {
   const { t } = useLanguage();
   const pathname = usePathname();
   const search = useSearchParams();

@@ -99,7 +99,9 @@ export function PriorityStrip<T extends PriorityItem>({
   const signature = items.map((i) => `${i.id}\u0000${i.label}`).join('\u0001');
   const current = items.findIndex((i) => i.current);
 
-  // A new set of items (or labels): show them all, hidden, and measure again
+  // A new set of items (or labels): show them all and measure again. Until the widths are known (the server's page,
+  // before it hydrates; for good without JavaScript) the row is one scrolling line of working links, and only More is
+  // out of sight and out of the row (#1972)
   useIsomorphicLayoutEffect(() => {
     setWidths(null);
   }, [signature]);
@@ -191,13 +193,13 @@ export function PriorityStrip<T extends PriorityItem>({
       <div
         {...rowProps}
         ref={rowRef}
-        className={`flex min-w-0 flex-nowrap [&>*]:shrink-0 ${measuring ? 'invisible overflow-hidden' : ''} ${rowProps?.className ?? ''}`}
+        className={`flex min-w-0 flex-nowrap [&>*]:shrink-0 ${measuring ? 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : ''} ${rowProps?.className ?? ''}`}
       >
         {rowItems.map((item) => renderItem(item))}
       </div>
       {hasMenu && (
         // The row's own gap before More (fitItems counts it)
-        <div className={`shrink-0 ${measuring ? 'invisible' : ''}`} style={widths?.gap ? { marginInlineStart: widths.gap } : undefined}>
+        <div className={measuring ? 'invisible absolute' : 'shrink-0'} style={widths?.gap ? { marginInlineStart: widths.gap } : undefined}>
           {/* Radix owns the open state (the strip only follows it): closing it here as well, inside
               Radix's own select, left the next press on More doing nothing */}
           <DropdownMenu

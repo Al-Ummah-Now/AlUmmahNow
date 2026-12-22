@@ -1,3 +1,4 @@
+import { RefText } from '@/components/RefText';
 import Link from '@/components/AppLink';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
@@ -150,7 +151,7 @@ export default async function ErrorsPage({ searchParams }: PageProps) {
       {ref && groupId === null && <SectionLoadError testId="errors-ref-error" message={t('errorsPage.refLoadFailed')} retry={t('common.retry')} />}
       {ref && groupId === false && (
         <div role="status" className="bg-surface-2 border border-border text-fg px-4 py-3 rounded mb-6" data-testid="errors-ref-missing">
-          {t('errorsPage.refNotFound', { ref })}
+          <RefText>{t('errorsPage.refNotFound', { ref })}</RefText>
         </div>
       )}
 

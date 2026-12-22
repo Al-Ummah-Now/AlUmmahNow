@@ -194,7 +194,7 @@ export function ErrorScreen(props: ErrorScreenProps) {
           <div className="ep-ref" data-testid="friendly-error-reference">
             <div className="ep-ref-row">
               <span className="ep-ref-label">{s.reference}</span>
-              <code dir="ltr" className="ep-ref-code" data-testid="error-reference">{reference}</code>
+              <code dir="ltr" className="ep-ref-code whitespace-nowrap" data-testid="error-reference">{reference}</code>
               <button type="button" onClick={onCopy} className="ep-ref-copy">
                 <ErrorIcon name="copy" />
                 <span aria-live="polite">{copied ? s.copied : s.copy}</span>

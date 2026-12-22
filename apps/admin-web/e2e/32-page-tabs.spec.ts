@@ -82,6 +82,41 @@ test.describe('page tabs', () => {
     await expect(page.getByTestId('hdr-check')).toBeVisible();
   });
 
+  test('TABS-01b a slow page: a press shows the progress bar at once, from the row and from More, until the page is there', async ({ page }) => {
+    await setPreferences(page, { locale: 'en', theme: 'dark' });
+    // Only the page a press asks for is held back (a client move asks with the rsc header)
+    let release: () => void = () => {};
+    await page.route(/\/media\/(processing|backfill)/, async (route) => {
+      if (route.request().headers()['rsc'] && !route.request().headers()['next-router-prefetch']) await new Promise<void>((go) => (release = go));
+      await route.continue();
+    });
+    const bar = page.getByTestId('nav-progress');
+    for (const [width, id] of [[1280, 'processing'], [390, 'backfill']] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/media');
+      await ready(page, 'media-tabs');
+      await expect(bar).toHaveCount(0);
+      await openTab(page, 'media-tabs', 'media-tab-', id);
+      await expect(bar).toHaveCount(1);
+      release();
+      await page.waitForURL(new RegExp(`/media/${id}$`));
+      await expect(bar).toHaveCount(0);
+    }
+  });
+
+  test('TABS-01c without JavaScript the tabs show and work', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, javaScriptEnabled: false, storageState: storageStatePath('superadmin'), viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.goto('/users');
+    const invites = page.getByTestId('users-tab-invites');
+    await expect(invites).toBeVisible();
+    await expect(page.getByTestId('users-tabs-more')).toBeHidden();
+    await invites.click();
+    await expect(page).toHaveURL(/\/users\/invites$/);
+    await expect(invites).toHaveAttribute('aria-current', 'page');
+    await context.close();
+  });
+
   test('TABS-02 the sidebar keeps one entry per area (current on every tab) and the breadcrumb names the tab', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await setPreferences(page, { locale: 'en', theme: 'dark' });

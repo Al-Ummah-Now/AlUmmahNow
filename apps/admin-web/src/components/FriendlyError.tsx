@@ -150,7 +150,7 @@ function ReferenceBox({ reference, label, hint, copyLabel, copiedLabel }: { refe
     <div className="ep-ref">
       <div className="ep-ref-row">
         <span className="ep-ref-label">{label}</span>
-        <code className="ep-ref-code" dir="ltr" data-testid="friendly-error-ref">
+        <code className="ep-ref-code whitespace-nowrap" dir="ltr" data-testid="friendly-error-ref">
           {reference}
         </code>
         <button type="button" onClick={copyRef} className="ep-ref-copy" data-testid="friendly-error-copy">

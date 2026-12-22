@@ -31,6 +31,7 @@ stub('next/navigation', {
 });
 
 stub('next/link', {
+  useLinkStatus: () => ({ pending: false }),
   __esModule: true,
   default: ({ href, children, prefetch: _p, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean } & Record<string, unknown>) =>
     React.createElement('a', { href, ...rest }, children),
