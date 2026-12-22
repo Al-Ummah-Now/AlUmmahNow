@@ -100,7 +100,8 @@ export interface QueueEnvironment extends PushSenderEnv {
   ANALYTICS_LAKE?: LakeBucket;
   /**
    * Which queue messages are archived to MESSAGES_BUCKET: "all" (default), "client-analytics"
-   * (only ClientAnalyticsEvent, whose archive is its only store) or "off". Nothing reads the
+   * (only ClientAnalyticsEvent, whose archive is its only store) or "off". One object per queue batch
+   * for most types (lib/archive-batch.ts). Nothing reads the
    * archive of the other types; QA/stage use "client-analytics" (~180k R2 writes a day on QA).
    */
   MESSAGE_ARCHIVE?: string;

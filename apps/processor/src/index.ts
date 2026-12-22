@@ -682,6 +682,8 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
     })
   );
 
+  await processor.flushArchive(env);
+
   // One atomic D1 transaction for the whole batch's analytics increments, dedupe markers and viewers.
   // Only acknowledge counter-bearing messages once the transaction commits; on failure, retry them
   // so Cloudflare Queues redelivers (up to max_retries, then routes to al-ummah-now-dlq).

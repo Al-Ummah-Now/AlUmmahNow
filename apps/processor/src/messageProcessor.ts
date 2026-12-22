@@ -33,7 +33,9 @@ import { eraseArchiveSubject } from './erasure/archive-subjects';
 import { recordEraseTombstone } from './erasure/tombstones';
 import { eraseReportedOwner, storeReport } from './erasure/reports';
 import { warnArchivePutFailure, archiveTitlesEraseMessage, eraseArchiveTitlesPage, writeArchiveEntry } from './erasure/archive-titles';
-import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey } from '@al-ummah/shared-types';
+import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey, storageErrorCode } from '@al-ummah/shared-types';
+import { ArchiveBatch, archivesInBatch, forBatchArchive } from './lib/archive-batch';
+import { archiveEntry } from './lib/archive-record';
 import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload, PushRetryDevice, ReportSubject, SocialEventPayload } from '@al-ummah/shared-types';
 import { featureGate, lineParams, PUSH_RETRY_DELAYS_SECONDS } from '@al-ummah/shared-types';
 import { socialEventMessage } from './social/consumer';
@@ -70,6 +72,8 @@ export class MessageProcessor {
   /** Message ids whose counters/viewers are queued and must not be acked until flushCounters commits. */
   private readonly pendingFlushMessageIds = new Set<string>();
   private readonly batchCounters: boolean;
+  /** Archive copies written as one object when the queue batch ends (flushArchive) */
+  private readonly archive = new ArchiveBatch();
 
   constructor(logger: Logger, pushProviders?: PushProviders, opts: { batchCounters?: boolean } = {}) {
     this.logger = logger;
@@ -121,6 +125,18 @@ export class MessageProcessor {
       this.pendingFlushMessageIds.clear();
       this.logger.error('Failed to write analytics counters', { rows, viewers, error });
       throw error;
+    }
+  }
+
+  /** Writes the batch's archive copies in one object. Like a single copy, a failed write is only a warning. */
+  async flushArchive(env: QueueEnvironment): Promise<void> {
+    const messages = this.archive.size;
+    if (!messages) return;
+    try {
+      const key = await this.archive.write(env.MESSAGES_BUCKET);
+      this.logger.debug('Queue batch archived', { key, messages });
+    } catch (error) {
+      this.logger.warn('Queue batch archive write failed', { messages, storageCode: storageErrorCode(error) });
     }
   }
 
@@ -876,13 +892,22 @@ export class MessageProcessor {
       // Human-readable type name and ISO time for queryability; person ids pseudonymised and free
       // text dropped (#1177, lib/archive-record.ts); titles indexed under their owners so an
       // erasure can replace them (#1254, erasure/archive-titles.ts)
+      const extra = { typeName: MessageType[message.type], timestampISO: new Date(message.timestamp).toISOString() };
+      const entry = await archiveEntry(this.batchCounters ? forBatchArchive(message) : message, env, extra);
+      // One R2 write per queue batch instead of one per message (#1922, lib/archive-batch.ts)
+      if (this.batchCounters && archivesInBatch(message.type, entry)) {
+        this.archive.add(entry.record);
+        return;
+      }
       await writeArchiveEntry(
         env,
         key,
         message,
-        { typeName: MessageType[message.type], timestampISO: new Date(message.timestamp).toISOString() },
+        extra,
         // privacy: listed without a read by the one-off rewrite (#1177): already pseudonymised
-        { messageType: MessageType[message.type], messageId: message.id, privacy: ARCHIVE_PRIVACY_VERSION, titles: ARCHIVE_TITLES_VERSION }
+        { messageType: MessageType[message.type], messageId: message.id, privacy: ARCHIVE_PRIVACY_VERSION, titles: ARCHIVE_TITLES_VERSION },
+        undefined,
+        entry
       );
 
       this.logger.debug(`Message ${message.id} saved to R2 bucket with key: ${key}`);
