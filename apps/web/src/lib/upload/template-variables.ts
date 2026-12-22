@@ -6,7 +6,7 @@
  */
 
 import { UploadTemplate, VideoCategory, formatDate, formatDateTime, formatTime } from '@al-ummah/shared-types';
-import { getHijriMonthName } from '@/components/calendar/utils/hijriConverter';
+import { getHijriMonthName, gregorianToHijri } from '@/components/calendar/utils/hijriConverter';
 import { channelLabel } from '@/lib/channel-name';
 import { englishOf } from '@/lib/localized-input';
 
@@ -49,7 +49,8 @@ export interface ProcessedMetadata {
  * Process template variables and return video metadata.
  *
  * Dates and numbers are in English with 0–9; a weekday, a month name and the channel's name are in
- * the language of the field they fill. Studio for desktop fills templates the same way
+ * the language of the field they fill. The Hijri date is the Umm al-Qura one of the same day, from the
+ * website's calendar: a browser's own table can be a day away from it. Studio for desktop fills templates the same way
  * (AlUmmahNowDesktop UploadTemplateFill.cs): change both together.
  */
 export function processTemplateVariables(
@@ -57,6 +58,7 @@ export function processTemplateVariables(
   context: VariableContext
 ): ProcessedMetadata {
   const now = new Date();
+  const hijri = hijriDateOf(now);
   const input = (value: string | undefined) => value?.trim() ?? '';
 
   // Variable replacement map, for a field in `lang`
@@ -71,11 +73,11 @@ export function processTemplateVariables(
     '{{day}}': now.getDate().toString().padStart(2, '0'),
     '{{weekday}}': formatDate(lang === 'ar' ? 'ar' : 'en-US', now, { weekday: 'long' }),
 
-    // Islamic dates (approximate - should use Hijri calendar library in production)
-    '{{hijri_date}}': getHijriDate(now),
-    '{{hijri_year}}': getHijriYear(now).toString(),
-    '{{hijri_month}}': getHijriMonthName(now.getMonth() + 1, lang),
-    '{{islamic_month}}': getHijriMonthName(now.getMonth() + 1, lang),
+    // Islamic dates
+    '{{hijri_date}}': hijri ? `${hijri.day}/${hijri.month}/${hijri.year}` : '',
+    '{{hijri_year}}': hijri ? hijri.year.toString() : '',
+    '{{hijri_month}}': hijri ? getHijriMonthName(hijri.month, lang) : '',
+    '{{islamic_month}}': hijri ? getHijriMonthName(hijri.month, lang) : '',
 
     // Episode/Series
     '{{episode}}': input(context.episode),
@@ -138,22 +140,10 @@ export function processTemplateVariables(
   };
 }
 
-/**
- * Get Hijri date (simplified - use proper Hijri calendar library in production)
- */
-function getHijriDate(date: Date): string {
-  // Simplified approximation - offset by ~622 years
-  const hijriYear = date.getFullYear() - 579;
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  return `${day}/${month}/${hijriYear}`;
-}
-
-/**
- * Get Hijri year (simplified)
- */
-function getHijriYear(date: Date): number {
-  return date.getFullYear() - 579;
+/** The Hijri date of a local day, or null outside the calendar's table (1356 to 1500 AH). */
+function hijriDateOf(date: Date) {
+  const hijri = gregorianToHijri(date);
+  return Number.isNaN(hijri.year) || Number.isNaN(hijri.day) ? null : hijri;
 }
 
 /** The characters beside an empty variable that go with it, and the marks that need no space inside them. */
