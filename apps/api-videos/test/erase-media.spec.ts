@@ -802,6 +802,20 @@ describe('the job', () => {
 		assert.equal(asked.get('live/m-010/'), 1, 'what was done is not asked for again');
 	});
 
+	it('a stream\'s own thumbnails go with it, wherever they were stored', async () => {
+		const env = await setup();
+		env.videos.store.delete('livestream:ls-mine');
+		for (const id of ['ls-mine', 'ls-other']) {
+			env.MEDIA.store.set(`pub/thumbs/${id}/a.jpg`, '"x"');
+			out.images.add(`/thumbnails/${id}/b.jpg`);
+		}
+		const id = await start(env, [{ t: 'stream', id: 'ls-mine' }]);
+		for (let i = 0; i < 5; i++) await step(env, id);
+		assert.deepEqual([...env.MEDIA.store.keys()].filter((k: string) => k.startsWith('pub/thumbs/ls-')), ['pub/thumbs/ls-other/a.jpg']);
+		assert.deepEqual([...out.images].filter((p) => p.startsWith('/thumbnails/ls-')), ['/thumbnails/ls-other/b.jpg']);
+		assert.ok(out.purged.some((u) => u.endsWith('/pub/thumbs/ls-mine/')));
+	});
+
 	it('a missing job table or queue answers 503 and keeps the records', async () => {
 		for (const missing of ['ADMIN_JOBS_QUEUE', 'SEARCH_DB'] as const) {
 			const env = await setup();

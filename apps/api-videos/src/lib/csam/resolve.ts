@@ -105,6 +105,18 @@ async function commentResolution(env: ResolveEnv, target: Extract<CsamUrlTarget,
 	return { ok: true, resolution: { kind: 'comment', commentId, commentOn: on, commentParentId: parentId, uploaderId: author || null } };
 }
 
+/** A thumbnail's folder names a video or a stream; a premiere's copy of its video's thumbnail is the video's. */
+async function thumbnailResolution(env: ResolveEnv, id: string, target: CsamUrlTarget): Promise<ResolveOutcome> {
+	const video = await videoResolution(env, id, 'video_thumbnail', target);
+	if (video.ok) return video;
+	const stream = await json<{ premiereVideoId?: string; thumbnailType?: string }>(env.videos, streamKey(id));
+	if (stream?.premiereVideoId && stream.thumbnailType !== 'custom') {
+		const shown = await videoResolution(env, stream.premiereVideoId, 'video_thumbnail', target);
+		if (shown.ok) return shown;
+	}
+	return streamResolution(env, id, target);
+}
+
 async function streamResolution(env: ResolveEnv, streamId: string, target: CsamUrlTarget): Promise<ResolveOutcome> {
 	const stored = await json<{ userId?: string; channelId?: string | null }>(env.videos, streamKey(streamId));
 	const erased = stored ? null : await erasedRecord(env.SEARCH_DB, { kind: 'video', id: streamId });
@@ -139,7 +151,7 @@ export async function resolveCsamUrl(env: ResolveEnv, input: string): Promise<Re
 		case 'video':
 			return videoResolution(env, target.videoId, 'video', target);
 		case 'video_thumbnail':
-			return videoResolution(env, target.videoId, 'video_thumbnail', target);
+			return thumbnailResolution(env, target.videoId, target);
 		case 'page': {
 			if (target.page === 'video' || target.page === 'shorts' || target.page === 'embed') return videoResolution(env, target.id, 'video', target);
 			if (target.page === 'post') {

@@ -448,8 +448,9 @@ export function parseCsamUrl(input: string | URL): CsamUrlTarget | null {
 /** The item a URL on our hosts names, ignoring any part of it. Null when it names none. */
 function parseItem(url: URL, host: string, parts: string[]): CsamUrlTarget | null {
   if (MEDIA_HOST.test(host)) {
-    // /pub/<videoId>/<rev>/<file> and /priv/<token>/<videoId>/<rev>/<file>
+    // /pub/thumbs/<videoId or streamId>/<file>, /pub/<videoId>/<rev>/<file> and /priv/<token>/<videoId>/<rev>/<file>
     const access = parts[0]?.toLowerCase();
+    if (access === 'pub' && parts[1] === 'thumbs') return parts.length === 4 && ok(parts[2]) ? { kind: 'video_thumbnail', videoId: parts[2] } : null;
     const at = access === 'pub' ? 1 : access === 'priv' ? 2 : -1;
     const videoId = at > 0 ? parts[at] : undefined;
     if (!ok(videoId)) return null;

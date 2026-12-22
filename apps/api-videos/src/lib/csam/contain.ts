@@ -32,7 +32,6 @@ import {
 	type ErrorReporterEnv,
 	type SuspendableRecord,
 } from '@al-ummah/shared-types';
-import { getSecret } from '../env-helpers';
 import { logger } from '../logger';
 import R2Repository, { NonVideoRepository } from '../r2Repo';
 import Queue, { MessageType } from '../queue';
@@ -45,7 +44,7 @@ import { evidenceKeys } from './crypto';
 import { commentTarget, copyStep, keepJson, storedComment, listNameOf, planEvidence, readKeptJson, writeManifest, type CopyState, type EvidenceEnv, type PlannedFile } from './evidence';
 import { forgetImageOwner, isUploadRow, lookupImageOwner } from './imageOwners';
 import { erasedRecord, erasedTargets, erasureNote, holdComment, holdTargets, releaseComment, releaseHolds, type EraseTarget } from '../privacy/erase-targets';
-import { deleteImageFile } from '../media/imageFiles';
+import { deleteImageFile, purgeBunnyEdge } from '../media/imageFiles';
 import { findStoredComment, type StoredComment } from '../comments';
 import { locatePostComment } from '../channelComments/moderation';
 import { indexPostComment } from '../channelComments/index';
@@ -53,6 +52,8 @@ import { swapPinnedPointer } from '../community-comments';
 import { bumpPostComments, postChannelId } from '../community-posts';
 import { moderateLive } from '../admin/liveModeration';
 import { streamKey } from '../live/streams';
+import { dropCopiesOfVideo, removeStreamThumbnails } from '../live/thumbnail';
+import { r2ThumbnailPrefix } from '../thumbnail/store';
 import { coveredBy, deleteBunny, deleteSessionMedia, forgetRemovedRecordings, lateRendition, recordingFiles, recordingInstruction, storedRecordings, type CopiedList, type RecordingEnv, type StoredRecording } from './recordings';
 import { appendDownloadRevocation } from '../downloads/revocations';
 import { DESIGN_IMAGE_PATH_PREFIX, rejectDesignImageByPath } from '../channel-design/images';
@@ -454,17 +455,6 @@ export async function startContainment(env: ContainEnv, input: { caseId: string;
 /** Deletes one stored image (lib/media/imageFiles.ts); a file already gone counts as done. */
 const deleteStoredImage = (env: ContainEnv, path: string) => deleteImageFile(env, path);
 
-/** Bunny's own edge (images are pulled through it): purged when an account API key is set. */
-export async function purgeBunnyEdge(env: { BUNNY_API_KEY?: unknown }, urls: string[]): Promise<CdnPurge> {
-	const key = env.BUNNY_API_KEY ? await getSecret(env.BUNNY_API_KEY as never, 'BUNNY_API_KEY').catch(() => '') : '';
-	if (!key) return 'not_configured';
-	for (const url of urls) {
-		const res = await fetch(`https://api.bunny.net/purge?url=${encodeURIComponent(url)}&async=false`, { method: 'POST', headers: { AccessKey: key } });
-		if (!res.ok) return 'failed';
-	}
-	return 'purged';
-}
-
 /** A path that is one plain file under the prefix (no dot segments, no encoded separators). */
 const under = (path: string, prefix: string) => path.startsWith(prefix) && !path.slice(prefix.length).split('/').some((p) => !p || p === '.' || p === '..' || p.includes('\\'));
 
@@ -488,6 +478,11 @@ async function imagePathsOf(env: ContainEnv, r: CsamResolution): Promise<string[
 		const video = await recordOf(env, env.videos, r.videoId, { kind: 'video', id: r.videoId });
 		const path = imagePathOfUrl(video?.thumbnailUrl, brandOfEnv(env));
 		if (path && under(path, `/thumbnails/${r.videoId}/`)) paths.add(path);
+	}
+	if (r.kind === 'live_stream') {
+		const stream = await recordOf(env, env.videos, streamKey(r.streamId!), { kind: 'video', id: r.streamId! });
+		const path = imagePathOfUrl(stream?.thumbnailUrl, brandOfEnv(env));
+		if (path && under(path, `/thumbnails/${r.streamId}/`)) paths.add(path);
 	}
 	return [...paths];
 }
@@ -531,11 +526,15 @@ async function purgePublic(env: ContainEnv, p: ContainParams): Promise<ContainPa
 	const r = p.resolution;
 	const purge: Record<string, string | number> = { ...(p.purge ?? {}) };
 	if (r.videoId) purge.renditions = await purgeVideoRenditions(env as unknown as MediaEnv, r.videoId, { strict: true });
+	// Premieres that showed the video hold a copy of its thumbnail
+	if (r.videoId) await dropCopiesOfVideo(env, r.videoId, true);
 	const paths = await imagePathsOf(env, r);
 	let deleted = 0;
 	for (const path of paths) if ((await deleteStoredImage(env, path)) === 'deleted') deleted++;
 	purge.images = deleted;
 	if (r.kind === 'live_stream') {
+		await removeStreamThumbnails(env, r.streamId!);
+		if (env.MEDIA_PUBLIC_HOST) await purgeCdnOrThrow(env as never, { prefixes: [`${env.MEDIA_PUBLIC_HOST}/${r2ThumbnailPrefix(r.streamId!)}`] });
 		const recordings = await purgeRecordings(env, p, 'selfhosted');
 		purge.recordings = Number(purge.recordings ?? 0) + recordings.removed;
 		if (recordings.more) return { ...p, purge };

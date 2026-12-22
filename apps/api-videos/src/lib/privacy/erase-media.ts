@@ -31,10 +31,9 @@ import { createJob, getJob, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { hasRunAccounts } from '../e2e/runAccounts';
 import { eraseCaptionJobs, ownedPostImagePaths, postImageFolder, videoThumbnailFolder } from '../admin/purgeCopies';
 import { bunnyClientForVideo, primaryBunnyClient, type LibraryHints } from '../bunny/libraries';
-import { purgeBunnyEdge } from '../csam/contain';
 import { imagePathOf, isUploadRow } from '../csam/imageOwners';
 import { logger } from '../logger';
-import { deleteImageFile, imageStorageConfigured, listImageFolder } from '../media/imageFiles';
+import { deleteImageFile, imageStorageConfigured, listImageFolder, purgeBunnyEdge } from '../media/imageFiles';
 import { bunnyRef } from '../media/providers/bunny';
 import { CdnPurgeFailed, forgetVideoMedia, purgeCdnOrThrow, purgeVideoCdn } from '../media/r2-delivery';
 import { PLAYLIST_ADD_PREFIX } from '../playlistUploadAdds';
@@ -73,7 +72,7 @@ type Arm = Record<string, string>;
 /** `at`, `waiting`, `arm`: how far an item got, kept between steps and tries. */
 export type MediaItem =
 	| ({ t: 'video'; id: string; bunny?: { ref: string; library: LibraryHints }; side?: SideRecord; arm?: Arm } & FolderState)
-	| { t: 'stream'; id: string; at?: string; side?: SideRecord; arm?: Arm }
+	| ({ t: 'stream'; id: string; at?: string; side?: SideRecord; arm?: Arm } & FolderState)
 	| ({ t: 'channel'; id: string; at?: string; waiting?: string[]; arm?: Arm } & FolderState)
 	| { t: 'images'; paths: string[]; arm?: Arm }
 	/** Files a part was deleting when it stopped: the files again, then their copies and rows. `own`: the account's own uploads */
@@ -339,7 +338,7 @@ export function eraseMediaHooks(rawEnv: unknown, budget?: { spend(n: number): vo
 		onVideoDeleted: async (id, record, key) => {
 			bound();
 			const stream = key?.startsWith('livestream:');
-			await outbox.add([stream ? { t: 'stream', id, ...(Object.keys(sideOf(record as Json)).length ? { side: sideOf(record as Json) } : {}) } : videoItem(id, record as Json)], { kind: 'video', id, media: stream ? { id, stream: true, channelId: (record as Json)?.channelId ?? null } : videoMedia(id, record as Json) });
+			await outbox.add([stream ? { t: 'stream', id, ...(Object.keys(sideOf(record as Json)).length ? { side: sideOf(record as Json) } : {}) } : videoItem(id, record as Json)], { kind: 'video', id, media: stream ? { id, stream: true, channelId: (record as Json)?.channelId ?? null, ...((record as Json)?.thumbnailUrl ? { thumbnailUrl: (record as Json).thumbnailUrl } : {}) } : videoMedia(id, record as Json) });
 		},
 		onChannelDeleted: async (id, channel) => {
 			bound();
@@ -885,10 +884,12 @@ async function eraseStream(s: Step, item: Extract<MediaItem, { t: 'stream' }>): 
 	const { env, counts, calls } = s;
 	const { id } = item;
 	const target = { kind: 'video' as const, id };
-	for (const [bucket, prefix] of [[env.MEDIA_PRIVATE, `${REVIEW_MEDIA_PREFIX}${id}/`], [env.subtitles, `${id}/`], [env.global_settings, `${PLAYLIST_ADD_PREFIX}${id}/`]] as Array<[R2Bucket | undefined, string]>) {
+	for (const [bucket, prefix] of [[env.MEDIA, r2ThumbnailPrefix(id)], [env.MEDIA_PRIVATE, `${REVIEW_MEDIA_PREFIX}${id}/`], [env.subtitles, `${id}/`], [env.global_settings, `${PLAYLIST_ADD_PREFIX}${id}/`]] as Array<[R2Bucket | undefined, string]>) {
 		const outcome = await deletePages(s, bucket, prefix, target);
 		if (outcome !== 'done') return outcome;
 	}
+	const folder = await eraseImageFolder(s, videoThumbnailFolder(id), item, target);
+	if (folder !== 'done') return folder;
 	for (;;) {
 		if (!calls.has(20)) return 'more';
 		calls.spend();
@@ -923,6 +924,7 @@ async function eraseStream(s: Step, item: Extract<MediaItem, { t: 'stream' }>): 
 		calls.spend(10);
 		await deleteVideoSideRecords(env as never, id, { ...(item.side ?? {}), id } as never, { folders: false });
 		await finalizeDuplicatePurge(env as never, id, false);
+		if (env.MEDIA && env.MEDIA_PUBLIC_HOST && (await purgeCdnOrThrow(env as never, { prefixes: [`${env.MEDIA_PUBLIC_HOST}/${r2ThumbnailPrefix(id)}`] })) === 'not_configured') noteCache(counts, 'cloudflare');
 	});
 	if (!taken) return 'takedown';
 	counts.streams++;

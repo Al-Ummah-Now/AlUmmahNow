@@ -351,6 +351,8 @@ export const LiveStreamView = z.object({
     peakViewers: z.number(),
     tags: z.array(z.string()),
     thumbnailUrl: Str().optional(),
+    thumbnailSizes: z.record(z.string(), z.string()).optional(),
+    thumbnailType: z.enum(['custom', 'video']).optional().describe("custom: uploaded for this stream; video: a premiere showing its video's thumbnail"),
     streamUrl: Str().optional(),
     views: z.number(),
     likesCount: z.number(),

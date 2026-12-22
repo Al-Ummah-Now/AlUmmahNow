@@ -137,7 +137,7 @@ export function planThumbnailRepair(input: {
 // ---------------------------------------------------------------------------
 
 /** Sign a Bunny Stream image URL of `videoId` when the library needs tokens. */
-async function fetchableUrl(env: ThumbnailRepairEnv, videoId: string, url: string, bunnyId: string | null): Promise<string> {
+export async function fetchableUrl(env: ThumbnailRepairEnv, videoId: string, url: string, bunnyId: string | null): Promise<string> {
 	// A private R2 frame of the video (lib/media/frame-signing.ts)
 	if (env.MEDIA_PUBLIC_HOST && isR2FrameOf(url, videoId, env.MEDIA_PUBLIC_HOST) && url.includes('/priv/')) {
 		const key = await getSecret(env.MEDIA_SIGN_KEY as never, 'MEDIA_SIGN_KEY').catch(() => '');

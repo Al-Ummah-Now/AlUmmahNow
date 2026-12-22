@@ -390,6 +390,8 @@ export const LiveStream = z.object({
     peakViewers: z.number().default(0),
     tags: z.array(z.string()).default([]),
     thumbnailUrl: Str().optional(),
+    thumbnailSizes: z.record(z.string(), z.string()).optional(),
+    thumbnailType: z.enum(['custom', 'video']).optional().describe("custom: uploaded for this stream; video: a premiere showing its video's thumbnail"),
     streamUrl: Str().optional(),
     rtmpUrl: Str().optional(),
     streamKey: Str().optional(),

@@ -33,6 +33,7 @@ export const OPERATIONS = {
 	delete_LikeDelete: { method: "DELETE", path: "/api/v1/videos/{id}/likes" },
 	delete_LiveReminderClear: { method: "DELETE", path: "/api/v1/live-streams/{id}/reminders" },
 	delete_LiveStreamDelete: { method: "DELETE", path: "/api/v1/live-streams/{id}" },
+	delete_LiveThumbnailClear: { method: "DELETE", path: "/api/v1/live-streams/{id}/thumbnail" },
 	delete_MoveOfferCancel: { method: "DELETE", path: "/api/v1/move-offers/{id}" },
 	delete_NoteDelete: { method: "DELETE", path: "/api/v1/library/notes/{id}" },
 	delete_NotesDeleteAll: { method: "DELETE", path: "/api/v1/library/notes" },
@@ -321,6 +322,7 @@ export const OPERATIONS = {
 	post_LiveStreamQoe: { method: "POST", path: "/api/v1/live-streams/{id}/qoe" },
 	post_LiveStreamStart: { method: "POST", path: "/api/v1/live-streams/{id}/start" },
 	post_LiveStreamViewers: { method: "POST", path: "/api/v1/live-streams/{id}/viewers" },
+	post_LiveThumbnailUpload: { method: "POST", path: "/api/v1/live-streams/{id}/thumbnail" },
 	post_MoveOfferAccept: { method: "POST", path: "/api/v1/move-offers/{id}/accept" },
 	post_MoveOfferDecline: { method: "POST", path: "/api/v1/move-offers/{id}/decline" },
 	post_NoteCreate: { method: "POST", path: "/api/v1/library/notes" },
@@ -811,6 +813,21 @@ export interface Operations {
 			success: boolean;
 			result: {
 				deleted: boolean;
+			};
+		};
+	};
+	/** DELETE /api/v1/live-streams/{id}/thumbnail — Remove a live stream's own thumbnail */
+	delete_LiveThumbnailClear: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				stream: Record<string, unknown>;
 			};
 		};
 	};
@@ -4496,6 +4513,8 @@ export interface Operations {
 					peakViewers: number;
 					tags: string[];
 					thumbnailUrl?: string;
+					thumbnailSizes?: Record<string, string>;
+					thumbnailType?: "custom" | "video";
 					streamUrl?: string;
 					views: number;
 					likesCount: number;
@@ -7768,6 +7787,8 @@ export interface Operations {
 					peakViewers: number;
 					tags: string[];
 					thumbnailUrl?: string;
+					thumbnailSizes?: Record<string, string>;
+					thumbnailType?: "custom" | "video";
 					streamUrl?: string;
 					views: number;
 					likesCount: number;
@@ -9755,6 +9776,8 @@ export interface Operations {
 					peakViewers: number;
 					tags: string[];
 					thumbnailUrl?: string;
+					thumbnailSizes?: Record<string, string>;
+					thumbnailType?: "custom" | "video";
 					streamUrl?: string;
 					views: number;
 					likesCount: number;
@@ -9824,6 +9847,21 @@ export interface Operations {
 			success: boolean;
 			result: {
 				viewers: number | null;
+			};
+		};
+	};
+	/** POST /api/v1/live-streams/{id}/thumbnail — Upload a thumbnail for a live stream or premiere */
+	post_LiveThumbnailUpload: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				stream: Record<string, unknown>;
 			};
 		};
 	};

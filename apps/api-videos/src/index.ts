@@ -469,6 +469,7 @@ app.use('/api/community/media/upload/images', rateLimitMiddleware('image_upload'
 app.use('/api/community/media/upload/gif', rateLimitMiddleware('image_upload'));
 app.use('/api/community/media/link-preview', rateLimitMiddleware('image_upload'));
 app.use('/api/videos/:id/thumbnail', rateLimitMiddleware('image_upload'));
+app.use('/api/live-streams/:id/thumbnail', rateLimitMiddleware('image_upload'));
 // Translate button (AUN-CAPTIONS §5.8): the daily fair-use limit counts texts; this caps request bursts
 app.use('/api/translate', rateLimitMiddleware('inline_translate', {
 	limits: () => ({ perMinute: 20, perHour: 200, perDay: 1000, maxConcurrent: 3 }),

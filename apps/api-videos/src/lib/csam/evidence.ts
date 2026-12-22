@@ -214,9 +214,14 @@ export async function planEvidence(env: EvidenceEnv, keys: EvidenceKeys, caseId:
 		if (comment) await snapshot('record-comment.json', `${r.commentOn}:${r.commentParentId}/comments/${r.commentId}`, comment);
 	}
 	if (r.kind === 'live_stream' && r.streamId) {
-		const stream = await json(env.videos, streamKey(r.streamId));
+		const stream = await json<Record<string, any>>(env.videos, streamKey(r.streamId));
 		await snapshot('record-live-stream.json', `videos/${streamKey(r.streamId)}`, stream);
-		if (!stream) await erased({ kind: 'video', id: r.streamId });
+		const kept = stream ?? (await erased({ kind: 'video', id: r.streamId }));
+		// Its thumbnail, unless that is the matched file
+		const image = imagePathOf(kept?.thumbnailUrl, brandOfEnv(env));
+		const stored = mediaKeyOf(String(kept?.thumbnailUrl ?? ''));
+		if (image?.startsWith(`/thumbnails/${r.streamId}/`)) files.push({ name: `04-custom-thumbnail.${extOf(image, 'jpg')}`, source: { type: 'image', path: image }, contentType: typeOf(extOf(image, 'jpg')) });
+		else if (stored?.key.startsWith(`pub/thumbs/${r.streamId}/`) && stored.key !== media?.key) files.push({ name: `04-custom-thumbnail.${extOf(stored.key, 'jpg')}`, source: { type: 'r2', ...stored }, contentType: typeOf(extOf(stored.key, 'jpg')) });
 		const sessions = await env.SEARCH_DB?.prepare('SELECT * FROM live_sessions WHERE stream_id = ? ORDER BY created_at LIMIT 100').bind(r.streamId).all();
 		if (sessions?.results?.length) await snapshot('record-live-sessions.json', `live_sessions/${r.streamId}`, sessions.results);
 		files.push(...recordingFiles(await storedRecordings(env as RecordingEnv, r.streamId)));
