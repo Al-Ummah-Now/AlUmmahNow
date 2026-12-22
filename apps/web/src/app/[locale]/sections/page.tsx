@@ -6,6 +6,7 @@ import {
   TrendingVideosSection,
   RecommendedVideosSection,
 } from '@/components/VideoSections';
+import { SuggestionSurface } from '@/components/not-interested/NotInterestedProvider';
 import { listPageMetadata } from '@/lib/seo/structured-data';
 import { getTranslations } from '@/lib/i18n/utils/getTranslations';
 
@@ -30,6 +31,7 @@ export default async function SectionsPage({ params }: SectionsPageProps) {
   const t = getTranslations(locale === 'ar' ? 'ar' : 'en');
 
   return (
+    <SuggestionSurface>
     <main className="min-h-screen bg-white dark:bg-gray-900" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
       <div className="max-w-7xl mx-auto px-4 py-8 space-y-12">
         {/* Page Header */}
@@ -72,5 +74,6 @@ export default async function SectionsPage({ params }: SectionsPageProps) {
         />
       </div>
     </main>
+    </SuggestionSurface>
   );
 }

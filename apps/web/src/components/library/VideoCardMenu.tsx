@@ -1,8 +1,9 @@
 'use client';
 
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Ban, Clock, EllipsisVertical, Link2, ListPlus } from 'lucide-react';
+import { Ban, Clock, EllipsisVertical, EyeOff, Link2, ListPlus } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider/authContext';
+import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import type { BlockNames } from '@/lib/viewer-blocks/store';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -29,12 +30,15 @@ interface VideoCardMenuProps {
  * Overflow menu on video cards (Story 29.6): "Save to Watch later" and "Save
  * to playlist" (the active channel's playlists, or the user's own without a
  * channel), for signed-in users; "Copy link" (the short link, wiki AUN-SHORT-LINKS) for
- * everyone. Keyboard accessible (menu button pattern).
+ * everyone; "Not interested" where videos are suggested (Epic 29.11). Keyboard accessible (menu button pattern).
  */
 export function VideoCardMenu({ videoId, title, channel, className = '' }: VideoCardMenuProps) {
   const { user } = useAuth();
   const { requestBlock } = useViewerBlocks();
   const canBlock = !!channel && (!user || channel.ownerId !== user.id);
+  // Only where the site suggests videos (SuggestionSurface), and not for the viewer's own
+  const { mark } = useSuggestions();
+  const ownVideo = !!user && channel?.ownerId === user.id;
   const { t, locale } = useLanguage();
   const blockText = useViewerBlocksText();
   const texts = t.library;
@@ -101,6 +105,15 @@ export function VideoCardMenu({ videoId, title, channel, className = '' }: Video
             testId: 'video-card-copy-link',
             onSelect: copyLink,
           },
+          ...(mark && !ownVideo
+            ? [{
+                id: 'not-interested',
+                label: t.homeFeed.notInterested,
+                icon: <EyeOff className="h-4 w-4" />,
+                testId: 'video-card-not-interested',
+                onSelect: () => void mark(videoId),
+              }]
+            : []),
           ...(canBlock
             ? [{
                 id: 'block-channel',

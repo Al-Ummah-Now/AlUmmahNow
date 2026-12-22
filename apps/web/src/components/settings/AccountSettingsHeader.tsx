@@ -35,6 +35,7 @@ export type AccountSettingsSection =
   | 'billing'
   | 'privacy'
   | 'blocked-channels'
+  | 'not-interested'
   | 'islamic';
 
 export function useAccountSettingsTabs(): SettingsTabItem[] {
@@ -61,6 +62,7 @@ export function useAccountSettingsTabs(): SettingsTabItem[] {
     features.billing && { key: 'billing', label: t.billing.settings.title, href: `/${lang}/settings/billing` },
     { key: 'privacy', label: t.inlineEdit.privacy, href: `/${lang}/settings/privacy` },
     { key: 'blocked-channels', label: blockText.settingsTitle, href: `/${lang}/settings/blocked-channels` },
+    { key: 'not-interested', label: t.homeFeed.settingsTitle, href: `/${lang}/settings/not-interested` },
     islamic.available && { key: 'islamic', label: islamicTranslations(lang).settings.title, href: `/${lang}/settings/islamic` },
   ];
 

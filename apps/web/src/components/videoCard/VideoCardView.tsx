@@ -12,6 +12,7 @@ import { blockNames } from '@/lib/viewer-blocks/store';
 import { VideoDate, ViewCount } from "@/components/VideoDate";
 import { metaSeparator } from "@/lib/i18n/meta-separator";
 import type { MetaLang } from "@/lib/format/videoMeta";
+import { useSuggestions } from "@/components/not-interested/NotInterestedProvider";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
 
 export type VideoCardProps = VideoObject & { imageLoading?: ImageLoading };
@@ -34,7 +35,9 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
     const cleanTitle = removeUnwantedChars(title);
     // A channel the viewer blocked: its videos are not shown anywhere (wiki AUN-VIEWER-BLOCKS)
     const { isChannelBlocked } = useViewerBlocks();
-    if (isChannelBlocked(video.channelId)) return null;
+    // Not interested (Epic 29.11): out of the lists that suggest videos
+    const { isHidden } = useSuggestions();
+    if (isChannelBlocked(video.channelId) || isHidden(video.id)) return null;
 
     // A real link (not an onClick redirect) so cards are keyboard focusable,
     // can be opened in a new tab and are announced as links

@@ -34,6 +34,7 @@ import { CookieSizeMonitor } from "@/components/CookieSizeMonitor";
 import { ActiveChannelWrapper } from "@/components/ActiveChannelWrapper";
 import { QueryProvider } from "@/providers/QueryProvider";
 import { ViewerBlocksProvider } from "@/components/viewer-blocks/ViewerBlocksProvider";
+import { NotInterestedProvider } from "@/components/not-interested/NotInterestedProvider";
 import { initialViewerBlocks } from "@/lib/viewer-blocks/server";
 import { NONCE_HEADER } from "@/lib/security/nonce-header";
 import { PICKER_BEFORE_HYDRATION_SCRIPT } from "@/lib/forms/picker-before-hydration";
@@ -277,6 +278,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
               <MultiAccountProvider>
                 <AuthProvider>
                   <ViewerBlocksProvider initial={viewerBlocks}>
+                  <NotInterestedProvider>
                   <ActiveChannelWrapper>
                     <WebSocketProvider user={user}>
                       <TranslationSyncProvider>
@@ -309,6 +311,7 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
                       </TranslationSyncProvider>
                     </WebSocketProvider>
                   </ActiveChannelWrapper>
+                  </NotInterestedProvider>
                   </ViewerBlocksProvider>
                 </AuthProvider>
                 {/* Cookie size monitor (dev mode only) */}

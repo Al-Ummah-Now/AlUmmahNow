@@ -39,7 +39,8 @@ export function subscribeCategories(listener: (list: WebVideoCategory[]) => void
   return () => listeners.value.delete(listener);
 }
 
-function parse(body: unknown): WebVideoCategory[] | null {
+/** The categories of a GET /api/categories answer; null when it has none. */
+export function parseCategories(body: unknown): WebVideoCategory[] | null {
   const list = (body as { result?: { categories?: unknown } } | null)?.result?.categories;
   if (!Array.isArray(list)) return null;
   const out = list.flatMap((c): WebVideoCategory[] => {
@@ -60,7 +61,7 @@ export function loadCategories(now = Date.now(), fetchImpl?: typeof fetch): Prom
   inflight.value = (async () => {
     try {
       const res = await doFetch(`${getApiUrl()}/api/categories`);
-      const list = res.ok ? parse(await res.json()) : null;
+      const list = res.ok ? parseCategories(await res.json()) : null;
       if (list) {
         current.value = list;
         for (const listener of listeners.value) listener(list);

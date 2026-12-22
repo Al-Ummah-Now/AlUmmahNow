@@ -19,6 +19,7 @@ import { HELP_EN } from '../i18n-help';
 import { UPLOAD_STATUS_EN } from '../i18n-upload-status';
 import { SIGN_IN_BANNER_EN } from '../i18n-signin-banner';
 import { VIEWER_BLOCKS_EN } from '../i18n-viewer-blocks';
+import { HOME_FEED_EN } from '../i18n-home-feed';
 import { RAILS_EN } from '../i18n-rails';
 import { CAPTIONS_EN } from '../i18n-captions';
 import { AUDIO_TRACKS_EN } from '../i18n-audio-tracks';
@@ -151,6 +152,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
   uploadStatus: UPLOAD_STATUS_EN,
   signInBanner: SIGN_IN_BANNER_EN,
   viewerBlocks: VIEWER_BLOCKS_EN,
+  homeFeed: HOME_FEED_EN,
   rails: RAILS_EN,
   captions: CAPTIONS_EN,
   audioTracks: AUDIO_TRACKS_EN,

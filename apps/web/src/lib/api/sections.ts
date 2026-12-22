@@ -29,6 +29,8 @@ export interface VideoSectionResponse {
     totalCount?: number;
     lastUpdated: string;
     fromIndex?: boolean;
+    /** The API could not read the list and answered an empty one */
+    degraded?: boolean;
   };
 }
 

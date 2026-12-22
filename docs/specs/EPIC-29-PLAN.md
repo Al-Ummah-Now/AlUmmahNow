@@ -31,7 +31,7 @@ Absent features under P1 and P2 were judged by searching the code and probing ro
 | 29.3 Creator comment moderation | P1 | Owned by Epic 5–8 (Epic 6) | n/a |
 | 29.4 Community posts completion | P1 | Partial: no post detail page | #370 |
 | 29.5 Public profile and privacy toggles | P1 | Not built | #371 |
-| 29.11 Home personalisation | P1 | Partial: Continue watching shipped by the history work | #372 |
+| 29.11 Home personalisation | P1 | Partial: Continue watching shipped by the history work; category chips and Not interested built (#372). Personalised rail order is open | #372 |
 | 29.12 Watch page completion | P1 | Owned by Epic 5–8 (Epic 8) | n/a |
 | 29.13 Playlists queue, shuffle, visibility | P1 | Not built | #373 |
 | 29.14 Lamahat vertical viewer | P2 | Not built | #374 |

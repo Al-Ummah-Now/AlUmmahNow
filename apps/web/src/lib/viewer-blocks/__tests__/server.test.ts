@@ -3,7 +3,7 @@
  * this device's list as X-Viewer-Blocks signed out, so api-videos leaves blocked channels out before the page
  * renders. Ids are synthetic.
  */
-import { decodeViewerBlocks, VIEWER_BLOCKS_HEADER } from '@al-ummah/shared-types';
+import { decodeNotInterested, decodeViewerBlocks, encodeNotInterested, NOT_INTERESTED_HEADER, VIEWER_BLOCKS_HEADER } from '@al-ummah/shared-types';
 import { encodeGuestBlocks, GUEST_BLOCKS_COOKIE } from '../cookie';
 
 const mockAuth = jest.fn();
@@ -41,4 +41,12 @@ it('sends nothing for a guest without blocks or with a broken cookie', async () 
   expect(await guestBlockHeaders()).toEqual({});
   mockCookie.mockReturnValue({ value: '%%%' });
   expect(await guestBlockHeaders()).toEqual({});
+});
+
+it('sends the videos a guest is not interested in, with or without blocks (Epic 29.11)', async () => {
+  mockAuth.mockResolvedValue(null);
+  mockCookie.mockImplementation((name: string) => (name === 'aun_ni' ? { value: encodeNotInterested([USER]) } : undefined));
+  const headers = await guestBlockHeaders();
+  expect(Object.keys(headers)).toEqual([NOT_INTERESTED_HEADER]);
+  expect(decodeNotInterested(headers[NOT_INTERESTED_HEADER])).toEqual([USER]);
 });

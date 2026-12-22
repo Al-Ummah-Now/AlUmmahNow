@@ -111,6 +111,8 @@ export interface FeaturedViewer {
 	actingChannelId?: string;
 	userId: string | null;
 	language: 'en' | 'ar';
+	/** Videos this viewer is not interested in: never featured to them, pinned or not (lib/notInterested.ts) */
+	hidden?: ReadonlySet<string>;
 }
 
 export interface FeaturedResult {
@@ -448,7 +450,9 @@ export async function resolveFeatured(
 	options: { now?: number; fresh?: boolean; anonymousSignedIn?: boolean } = {},
 ): Promise<FeaturedResult> {
 	const now = options.now ?? Date.now();
-	const config = await loadFeaturedConfig(env, now, options.fresh);
+	const loaded = await loadFeaturedConfig(env, now, options.fresh);
+	const hidden = viewer.hidden?.size ? viewer.hidden : null;
+	const config = hidden ? { ...loaded, never: new Set([...loaded.never, ...hidden]) } : loaded;
 	const mode = config.modes[surface];
 	const signedIn = viewer.userId !== null || options.anonymousSignedIn === true;
 	const state = options.anonymousSignedIn ? { historyOn: false, subscribed: async () => new Set<string>() } : await viewerState(env, viewer);
@@ -458,7 +462,7 @@ export async function resolveFeatured(
 		config.pins,
 		surface,
 		{ signedIn, language: viewer.language, isSubscribed: async (channelId) => (await state.subscribed([channelId])).has(channelId) },
-		(id) => readPublicVideo(env, id),
+		async (id) => (hidden?.has(id) ? null : readPublicVideo(env, id)),
 		now,
 	);
 	if (picked) return { surface, mode, source: 'pin', fallback: false, pinId: picked.pin.id, video: picked.video };

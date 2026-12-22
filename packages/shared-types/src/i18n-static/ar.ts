@@ -19,6 +19,7 @@ import { HELP_AR } from '../i18n-help';
 import { UPLOAD_STATUS_AR } from '../i18n-upload-status';
 import { SIGN_IN_BANNER_AR } from '../i18n-signin-banner';
 import { VIEWER_BLOCKS_AR } from '../i18n-viewer-blocks';
+import { HOME_FEED_AR } from '../i18n-home-feed';
 import { RAILS_AR } from '../i18n-rails';
 import { CAPTIONS_AR } from '../i18n-captions';
 import { AUDIO_TRACKS_AR } from '../i18n-audio-tracks';
@@ -151,6 +152,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
   uploadStatus: UPLOAD_STATUS_AR,
   signInBanner: SIGN_IN_BANNER_AR,
   viewerBlocks: VIEWER_BLOCKS_AR,
+  homeFeed: HOME_FEED_AR,
   rails: RAILS_AR,
   captions: CAPTIONS_AR,
   audioTracks: AUDIO_TRACKS_AR,

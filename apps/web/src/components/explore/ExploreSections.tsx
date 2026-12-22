@@ -32,6 +32,7 @@ import { Moon, Music } from '@/components/ui/lucide-legacy-icons';
 import type { ExploreCategory, LiveStream, SearchChannelPayload, SeasonalRail, VideoObject } from '@al-ummah/shared-types';
 import VideoCard from '@/components/videoCard/index';
 import { ChannelTile } from '@/components/ChannelTile';
+import { useSuggestions } from '@/components/not-interested/NotInterestedProvider';
 import { useLanguage } from '@/hooks/useLanguage';
 import { searchVideoToVideoObject } from '@/lib/search/mappers';
 import { formatVideoCount } from '@/lib/format/videoMeta';
@@ -125,8 +126,9 @@ export function trendingTitle(t: { explore: { trending: string; popularFallback:
   return railHeading(t.rails, label) ?? t.explore.trending;
 }
 
-export function TrendingSection({ videos, fallback, label }: { videos: VideoObject[]; fallback: boolean; label?: string | null }) {
+export function TrendingSection({ videos: all, fallback, label }: { videos: VideoObject[]; fallback: boolean; label?: string | null }) {
   const { t } = useLanguage();
+  const videos = useSuggestions().filter(all);
   return (
     <section aria-labelledby="explore-trending" data-testid="explore-trending" data-label={label ?? undefined}>
       <SectionHeader id="explore-trending" icon={Flame} title={trendingTitle(t, fallback, label)} />
@@ -244,12 +246,13 @@ export function SeasonalSection({ rail }: { rail: SeasonalRail }) {
   const until = Number.isNaN(ends.getTime())
     ? undefined
     : t.explore.seasonalUntil.replace('{date}', formatDate(lang === 'ar' ? 'ar' : 'en', ends, { day: 'numeric', month: 'long' }));
-  if (rail.videos.length === 0) return null;
+  const videos = useSuggestions().filter(rail.videos);
+  if (videos.length === 0) return null;
   return (
     <section aria-labelledby={`explore-seasonal-${rail.id}`} data-testid="explore-seasonal" data-rail-id={rail.id}>
       <SectionHeader id={`explore-seasonal-${rail.id}`} icon={Moon} title={title} subtitle={joinMeta(lang, [subtitle, until], '·')} />
       <Rail testId="explore-seasonal-list">
-        {rail.videos.map(video => <RailItem key={video.id}><VideoCard {...searchVideoToVideoObject(video)} /></RailItem>)}
+        {videos.map(video => <RailItem key={video.id}><VideoCard {...searchVideoToVideoObject(video)} /></RailItem>)}
       </Rail>
     </section>
   );

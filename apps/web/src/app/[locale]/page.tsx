@@ -7,6 +7,10 @@ import { fetchVideosWithPagination } from '@/lib/api/videos';
 import { getHomeRails } from '@/lib/api/discovery-home';
 import { getHomeLibrary } from '@/lib/api/home-library';
 import { getFeatured } from '@/lib/api/featured';
+import { getHomeCategories } from '@/lib/api/home-categories';
+import { isCategorySlug } from '@/lib/api/categories';
+import { getCategoryVideos } from '@/lib/api/sections';
+import { HOME_CATEGORY_LIMIT, HOME_CATEGORY_PARAM } from '@/lib/home/category';
 import { withinBudget } from '@/lib/ssr/first-data';
 import { hasStableThumb, stableImages } from '@/lib/ssr/stable-images';
 import { withPublicHistoryThumbs } from '@/lib/home/library-row';
@@ -27,21 +31,34 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return homeMetadata((await params).locale);
 }
 
-export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
+interface HomePageProps {
+  params: Promise<{ locale: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function HomePage({ params, searchParams }: HomePageProps) {
   const { locale } = await params;
+  // The picked category chip (Epic 29.11), its first page read here too
+  const picked = (await searchParams)?.[HOME_CATEGORY_PARAM];
+  const category = isCategorySlug(picked) ? picked : null;
   const language = locale === 'ar' ? 'ar' : 'en';
-  const [requestHeaders, firstPage, rails, library, featured] = await Promise.all([
+  const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage] = await Promise.all([
     headers(),
     withinBudget(() => fetchVideosWithPagination(null)),
     withinBudget(() => getHomeRails(language)),
     withinBudget(() => getHomeLibrary()),
     withinBudget(() => getFeatured('home', language)),
+    withinBudget(() => getHomeCategories()),
+    category ? withinBudget(() => getCategoryVideos(category, { limit: HOME_CATEGORY_LIMIT })) : undefined,
   ]);
   const host = requestHeaders.get('host');
   const stable = firstPage ? stableImages(firstPage) : undefined;
   const stableRails = rails ? stableImages(rails) : undefined;
   // The featured video (wiki AUN-FEED-RANKING §3): null = none qualifies; undefined = not read, the client asks
   const stableFeatured = featured ? stableImages(featured.video) : undefined;
+
+  // Not one the API could not read, or with an image only the viewer may see: the client asks for those
+  const stableCategory = categoryPage && !categoryPage.metadata?.degraded ? stableImages(categoryPage) : undefined;
 
   let stableLibrary: ReturnType<typeof stableImages<NonNullable<typeof library>['cards']>> | undefined;
   if (library) {
@@ -78,6 +95,8 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         initialLibrary={stableLibrary?.value}
         initialLibraryPartial={stableLibrary?.partial}
         initialLibraryUserId={library?.userId}
+        initialCategories={categories?.filter((c) => !c.retired)}
+        initialCategoryPage={category && stableCategory && !stableCategory.partial ? { category, page: stableCategory.value } : undefined}
       />
     </>
   );

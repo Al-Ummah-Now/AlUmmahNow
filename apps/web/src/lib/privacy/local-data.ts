@@ -9,6 +9,7 @@
 
 import { EncryptedStorage } from '@/lib/storage/EncryptedStorage';
 import { ConsentManager } from '@/lib/consent/ConsentManager';
+import { NOT_INTERESTED_STORAGE_KEY, writeDeviceList } from '@/lib/not-interested/device';
 import { logger } from '@/lib/logger-client';
 
 export type LocalDataClass = 'preference' | 'personal' | 'tracking' | 'session';
@@ -26,6 +27,7 @@ export interface LocalDataEntry {
 export const LOCAL_DATA_INVENTORY: ReadonlyArray<LocalDataEntry> = [
   { key: 'aun.enc.watchProgress', classification: 'personal', purpose: 'Resume playback for signed-out viewers', retention: '90 days, max 50 videos', encrypted: true },
   { key: 'aun.enc.searchHistory', classification: 'personal', purpose: 'Your recent searches (private, never sent to the server)', retention: '90 days, max 20 searches', encrypted: true },
+  { key: NOT_INTERESTED_STORAGE_KEY, classification: 'personal', purpose: 'Videos you asked not to be suggested while signed out (also in the aun_ni cookie)', retention: 'Until you sign in or clear it, max 50 videos', encrypted: false },
   { key: 'video_views_tracked', classification: 'personal', purpose: 'Avoid counting the same view twice', retention: '30 minutes', encrypted: false },
   { key: 'al-ummah-active-channel', prefix: true, classification: 'session', purpose: 'Remember which of your channels is active', retention: 'Until sign-out', encrypted: false },
   { key: 'al-ummah-ab-assignments', classification: 'tracking', purpose: 'Keep A/B experiment variants stable (experiments consent only)', retention: '30 days unused', encrypted: false },
@@ -113,6 +115,8 @@ export async function clearLocalPersonalData(options: { includePreferences?: boo
     }
     doomed.forEach(key => ls.removeItem(key));
   }
+  // Its cookie too, or the list would come back from it
+  if (typeof document !== 'undefined') writeDeviceList([]);
   await EncryptedStorage.clearAll();
   logger.debug('[Privacy] Cleared personal data from this device');
 }
