@@ -200,8 +200,8 @@
         "ar": "يتغيّر الملفان خلال دقائق، وتلتقطه شبكة آبل والأجهزة كما في معرّف الفريق."
       },
       "default": {
-        "en": "`net.alummahnow.viewer.clip` (QA: `net.alummahnow.viewer.clip.qa`).",
-        "ar": "`net.alummahnow.viewer.clip` (وفي QA: `net.alummahnow.viewer.clip.qa`)."
+        "en": "`net.alummahnow.viewer.clip` (QA: `net.alummahnow.viewer.qa.clip`).",
+        "ar": "`net.alummahnow.viewer.clip` (وفي QA: `net.alummahnow.viewer.qa.clip`)."
       },
       "cautions": [
         {

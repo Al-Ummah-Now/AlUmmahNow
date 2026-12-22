@@ -22,7 +22,7 @@
     "qaAppIdSuffix": {
       "type": "string",
       "pattern": "^\\.[a-z]+$",
-      "description": "Added to every Apple and Android ID in QA builds."
+      "description": "Added to every Apple and Android ID in QA builds. An App Clip's ID starts with the viewer's, so the suffix goes after the viewer's part: net.example.viewer.qa.clip."
     },
     "sharedApps": {
       "type": "object",

@@ -18,7 +18,10 @@ const SHARED_APPS = {
   urlSchemes: { admin: 'alummahnow-admin' },
 } as const;
 
-/** QA builds install beside the released app: every Apple and Android ID, shared apps included, gets this suffix. */
+/**
+ * QA builds install beside the released app: every Apple and Android ID, shared apps included, gets this suffix.
+ * An App Clip's ID starts with its app's ID, so its suffix goes after that part (`net.example.viewer.qa.clip`).
+ */
 const QA_APP_ID_SUFFIX = '.qa';
 
 export interface BrandEntry {

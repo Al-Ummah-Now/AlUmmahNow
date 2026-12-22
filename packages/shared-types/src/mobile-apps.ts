@@ -164,6 +164,15 @@ const ADMIN_APPS = { apple: 'net.alummahnow.admin', appleMac: 'net.alummahnow.ad
 const listed = (apps: { role: MobileAppRole; id: string | undefined }[]) => apps.filter((a): a is { role: MobileAppRole; id: string } => !!a.id);
 
 /**
+ * The App Clip id of one build. Apple wants the parent app's id as its prefix, so the suffix goes on the Viewer's
+ * part: `net.example.viewer.qa.clip` belongs to `net.example.viewer.qa`; `net.example.viewer.clip.qa` belongs to no app.
+ */
+function appClipId(viewer: string | undefined, clip: string | undefined, suffix: string): string {
+  if (!viewer || !clip?.startsWith(`${viewer}.`)) return '';
+  return `${viewer}${suffix}${clip.slice(viewer.length)}`;
+}
+
+/**
  * The ids the native repos build (AlUmmahNowApple project.yml, AlUmmahNowAndroid docs/RELEASE.md),
  * so the owner only pastes the Team ID and the fingerprints. QA (and local) builds carry `.qa`;
  * stage serves the production apps. tvOS / Android TV have no web links and are not listed.
@@ -174,7 +183,7 @@ export function defaultMobileAppsSettings(environment: MobileAppsEnvironment, br
   return {
     apple: {
       teamId: '',
-      appClipBundleId: apple.viewerClip ? `${apple.viewerClip}${suffix}` : '',
+      appClipBundleId: appClipId(apple.viewer, apple.viewerClip, suffix),
       apps: [
         ...listed([
           { role: 'viewer', id: apple.viewer },

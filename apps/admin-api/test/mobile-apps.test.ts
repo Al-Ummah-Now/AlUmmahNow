@@ -11,6 +11,7 @@ import siteSettingsRouter from '../src/routers/siteSettings.router';
 import { mobileAppsEnvironment, readMobileApps } from '../src/lib/mobileApps';
 import { CI_ANDROID_CERT_SHA256, defaultMobileAppsSettings, type MobileAppsSettings } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
+import { sqliteD1 } from './d1-sqlite';
 
 interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }
 
@@ -92,7 +93,7 @@ describe('mobile apps settings', () => {
       assert.equal(body.result.updatedBy, 'actor-1');
       assert.equal(body.result.settings.android.apps[0].sha256Fingerprints[0], 'AA:'.repeat(31) + 'AA');
       assert.ok(body.result.preview.appleAppSiteAssociation.applinks.details[0].appIDs.includes('ABCDE12345.net.alummahnow.viewer.qa'));
-      assert.deepEqual(body.result.preview.appleAppSiteAssociation.appclips, { apps: ['ABCDE12345.net.alummahnow.viewer.clip.qa'] });
+      assert.deepEqual(body.result.preview.appleAppSiteAssociation.appclips, { apps: ['ABCDE12345.net.alummahnow.viewer.qa.clip'] });
       assert.equal(body.result.preview.assetLinks[0].target.package_name, 'net.alummahnow.app.qa');
       assert.equal(log.length, 1);
       assert.equal(log[0].key, 'mobile_apps');
@@ -164,6 +165,38 @@ describe('mobile apps settings', () => {
     const state = await readMobileApps(db, 'qa', brandOf().apps);
     assert.equal(state.settings.apple.teamId, '');
     assert.equal(state.isDefault, false);
+  });
+
+  describe('migration 0069: a document saved with the QA App Clip\'s old id', () => {
+    const OLD_CLIP = 'net.alummahnow.viewer.clip.qa';
+    /** The database after the migration ran over one saved document. */
+    const migrated = (saved: string) =>
+      sqliteD1(undefined, (file, sql) => {
+        if (file === '0069_qa_app_clip_id.sql') sql(`INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('mobile_apps', '${saved}', 'owner', 't')`);
+      });
+    const logRows = async (db: D1Database) => (await db.prepare('SELECT key, old_value, new_value, actor_id FROM site_settings_log').all()).results;
+
+    it('publishes the new id, keeps the rest of the document and writes one audit row', async () => {
+      const saved = filled();
+      saved.apple.appClipBundleId = OLD_CLIP;
+      const db = migrated(JSON.stringify(saved));
+      const body = (await (await appFor(db, 'qa')('/api/site-settings/mobile-apps', { roles: 'Admin' })).json()) as any;
+      assert.deepEqual(body.result.preview.appleAppSiteAssociation.appclips, { apps: ['ABCDE12345.net.alummahnow.viewer.qa.clip'] });
+      const { value } = (await db.prepare("SELECT value FROM site_settings WHERE key = 'mobile_apps'").first<{ value: string }>())!;
+      assert.deepEqual(JSON.parse(value), { ...saved, apple: { ...saved.apple, appClipBundleId: 'net.alummahnow.viewer.qa.clip' } });
+      assert.deepEqual((await logRows(db)).map((r) => ({ ...r })), [{ key: 'mobile_apps', old_value: JSON.stringify(saved), new_value: value, actor_id: 'system' }]);
+    });
+
+    it('leaves every other value alone, and logs nothing', async () => {
+      const cleared = filled();
+      cleared.apple.appClipBundleId = '';
+      const production = defaultMobileAppsSettings('production', brandOf().apps);
+      for (const saved of [JSON.stringify(cleared), JSON.stringify(production), JSON.stringify(filled()), 'not json']) {
+        const db = migrated(saved);
+        assert.deepEqual({ ...(await db.prepare("SELECT value, updated_by FROM site_settings WHERE key = 'mobile_apps'").first()) }, { value: saved, updated_by: 'owner' });
+        assert.deepEqual(await logRows(db), []);
+      }
+    });
   });
 
   it('maps ENVIRONMENT to the defaults it gets', () => {
