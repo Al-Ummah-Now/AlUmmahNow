@@ -17,8 +17,8 @@ interface WatchChannelMetaProps {
   viewerId: string | null;
   /** The session is still loading: neither signed in nor signed out yet */
   authLoading: boolean;
-  /** Owner of the video's channel: the owner sees the count but no Subscribe */
-  ownerUserId?: string;
+  /** The viewer owns the video's channel or has a role on it: they see the count but no Subscribe, as on the channel page */
+  ownChannel: boolean;
   /** Count shown until the status answers (the last one, across an account change) */
   initialCount?: number;
   onCount?: (count: number) => void;
@@ -30,7 +30,7 @@ interface WatchChannelMetaProps {
  * the real count without waiting for the session. VideoDetails keys this by
  * account, so signing in or switching accounts checks the status again.
  */
-export function WatchChannelMeta({ channelId, name, viewerId, authLoading, ownerUserId, initialCount, onCount }: WatchChannelMetaProps) {
+export function WatchChannelMeta({ channelId, name, viewerId, authLoading, ownChannel, initialCount, onCount }: WatchChannelMetaProps) {
   const { t, lang } = useLanguage();
   const pathname = usePathname();
   // usePathname drops the query, and the legacy watch route (/video?vid=<id>,
@@ -50,10 +50,9 @@ export function WatchChannelMeta({ channelId, name, viewerId, authLoading, owner
   useEffect(() => {
     if (subscriberCount !== undefined) onCount?.(subscriberCount);
   }, [subscriberCount, onCount]);
-  const isOwner = !!viewerId && !!ownerUserId && viewerId === ownerUserId;
 
   let action: ReactNode = null;
-  if (isOwner || blocked) {
+  if (ownChannel || blocked) {
     // No subscribing to your own channel (the channel page hides it too), nor to one you blocked
   } else if (!authLoading && !viewerId) {
     // A plain link, not a button or next/link: a full navigation to the login

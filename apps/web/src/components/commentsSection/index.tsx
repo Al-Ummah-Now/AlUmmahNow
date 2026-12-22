@@ -1,5 +1,5 @@
 'use client';
-import { formatNumber } from '@al-ummah/shared-types';
+import { can, formatNumber } from '@al-ummah/shared-types';
 import { ListFilter } from 'lucide-react';
 import { ThemedSelect } from '@/components/ui/ThemedSelect';
 import { logger } from '@/lib/logger-client';
@@ -28,8 +28,10 @@ import { SignInToComment } from '@/components/comments-shared/SignInToComment';
 
 export interface CommentsSectionProps {
   videoId: string;
-  /** Video owner's user id; the owner may delete any comment and approves held ones */
+  /** Who uploaded the video: they moderate its comments when it is on no channel */
   videoOwnerId?: string;
+  /** The video's channel: whoever may moderate it deletes any comment and approves held ones, as on the server */
+  videoChannelId?: string | null;
   /** Kept for callers that pass a preloaded list; comments always load from the API */
   initialComments?: Comments[];
   user: User | null;
@@ -40,6 +42,7 @@ const DEFAULT_AVATAR = "/avatar.png";
 const CommentsSection: React.FC<CommentsSectionProps> = ({
   videoId,
   videoOwnerId,
+  videoChannelId,
   user
 }) => {
   const { t, lang, isRTL } = useLanguage();
@@ -64,7 +67,9 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
   const activeChannel = account?.channel || null;
   const channelId = activeChannel?.id || '';
   const canInteract = !!user;
-  const isVideoOwner = !!user && !!videoOwnerId && videoOwnerId === user.id;
+  const isVideoOwner = !!user && (videoChannelId
+    ? can(account?.channels?.find((channel) => channel.id === videoChannelId)?.role, 'comment.moderate')
+    : !!videoOwnerId && videoOwnerId === user.id);
   // Comments by a channel or a person the viewer blocked are not shown (wiki AUN-VIEWER-BLOCKS)
   const { isBlocked } = useViewerBlocks();
   const shown = (comment: Comments) => (!!user && comment.userId === user.id) || !isBlocked({ channelId: comment.author?.channelId, userId: comment.userId });

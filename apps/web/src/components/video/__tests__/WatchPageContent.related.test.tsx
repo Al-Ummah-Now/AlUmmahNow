@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MultiAccountContext } from '@/hooks/multiAccountContext';
 import WatchPageContent from '../WatchPageContent';
 import { fetchRelatedVideos, fetchVideoById } from '@/lib/api/videos';
 import { RelatedUnavailableError } from '@/lib/video/related';
@@ -128,6 +129,18 @@ describe('WatchPageContent related shelf', () => {
     expect((await screen.findAllByTestId('card-rec-1')).length).toBeGreaterThan(0);
     expect(related).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('related-videos-failed')).toBeNull();
+  });
+
+  it.each([['owner', true], ['editor', true], ['moderator', false]])('Edit on a video another account uploaded follows the channel role (%s: %s)', async (role, offered) => {
+    mockUser = { id: 'u1' };
+    related.mockResolvedValue([]);
+    details.mockResolvedValue({
+      id: 'cur', title: 'A talk', channel: 'c1', channelId: 'c1', userId: 'importer', channelName: 'Channel', channelAvatar: '', description: '',
+      views: '0', url: 'https://media.test/v.m3u8', autoplay: false, type: 'application/x-mpegURL', dateCreated: new Date(0),
+    } as never);
+    render(<MultiAccountContext.Provider value={{ user: { id: 'u1', channels: [{ id: 'c1', role }] } } as never}><WatchPageContent videoId="cur" /></MultiAccountContext.Provider>);
+    await screen.findByTestId('watch-title');
+    expect(!!screen.queryByTestId('video-owner-edit-link')).toBe(offered);
   });
 
   it('clears the skeleton when the request fails', async () => {

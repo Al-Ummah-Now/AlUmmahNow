@@ -66,7 +66,7 @@ export function VideoDetails({ title, channelName, channelHref, options, avatarA
             name={nameNode}
             viewerId={user?.id ?? null}
             authLoading={loading}
-            ownerUserId={options.userId}
+            ownChannel={!!user?.channels?.some((channel) => channel.id === options.channelId)}
             initialCount={lastCount.current}
             onCount={rememberCount}
           />

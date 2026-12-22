@@ -7,7 +7,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CommentsSection from '..';
 
-let account: { user: { id: string } | null; channel?: { id: string; name: string; avatarUrl?: string } | null } = { user: null };
+let account: { user: { id: string } | null; channels?: Array<{ id: string; role: string }>; channel?: { id: string; name: string; avatarUrl?: string } | null } = { user: null };
 const addComment = jest.fn(async () => ({ ok: true, held: false }));
 const toggleLike = jest.fn(async () => true);
 
@@ -105,6 +105,15 @@ describe('CommentsSection without a channel (#1151)', () => {
     render(<CommentsSection videoId="v1" user={viewer} />);
     expect(screen.getByTestId('comment-identity')).toHaveAccessibleName('My channel');
     expect(screen.getByTestId('comment-identity')).toHaveAttribute('data-as', 'channel');
+  });
+
+  it.each([
+    ['the owner of the channel, whoever uploaded the video', 'owner', true],
+    ['a role that cannot moderate', 'editor', false],
+  ])('%s: Delete on other people\'s comments follows the channel role', (_who, role, offered) => {
+    account = { user: { id: 'viewer' }, channel: null, channels: [{ id: 'video-ch', role }] };
+    render(<CommentsSection videoId="v1" videoOwnerId="importer" videoChannelId="video-ch" user={viewer} />);
+    expect(screen.queryAllByRole('button', { name: /delete/i })).toHaveLength(offered ? 1 : 0);
   });
 
   it('signed out still asks to sign in and cannot like', () => {

@@ -38,7 +38,9 @@ import { WatchSources } from "./WatchSources";
 import { ShortSourceAttribution } from "./ShortSourceAttribution";
 import { useFeatures } from "@/hooks/useFeatures";
 import { useLanguage } from "@/hooks/useLanguage";
-import { getLocalizedValue } from "@al-ummah/shared-types";
+import { useAccountContext } from "@/hooks/multiAccountContext";
+import { isOwnContent } from "@/lib/own-content";
+import { can, getLocalizedValue } from "@al-ummah/shared-types";
 import { enableWatchPageFeatures, getPlayerUi, subscribePlayerUi, updatePlayerUi } from "@/lib/video/player-ui";
 import { CommentsSkeleton, WatchDetailsSkeleton } from "@/components/video/WatchPageSkeleton";
 import { PlaylistPane } from "@/components/video/PlaylistPane";
@@ -274,7 +276,12 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
   useEffect(() => (shownTitle ? keepDocumentTitle(document, shownTitle) : undefined), [shownTitle]);
   // A processing video swaps in the player once its check sees it ready
   const handleProcessed = useCallback((fresh: PlayerOptions) => setState({ status: 'ready', video: fresh }), []);
-  const isOwnVideo = !!user && !!videoDetails?.userId && videoDetails.userId === user.id;
+  // By the channel, not only the uploader: an import or a teammate may have uploaded it
+  const viewerChannels = useAccountContext()?.user?.channels;
+  const isOwnVideo = isOwnContent({ id: user?.id, channels: viewerChannels }, { userId: videoDetails?.userId, channelId: videoDetails?.channelId });
+  const canEditVideo = !!user && (videoDetails?.channelId
+    ? can(viewerChannels?.find((channel) => channel.id === videoDetails.channelId)?.role, 'video.edit')
+    : isOwnVideo);
   const detailsLocale = isRTL ? 'ar' : lang;
   const detailsChannelName = videoDetails ? playerChannelName(videoDetails, detailsLocale) : '';
   const { features: watchFeatures } = useFeatures(videoDetails?.channelId ?? null);
@@ -284,7 +291,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
     watchFeatures.offlineDownloads === true &&
     isWatchDownloadAvailable(videoDetails);
   // One line of actions at every width: labels drop to icons, then the comment pill goes
-  useActionRowFit(actionsRef, [videoDetails?.id, !!user, isOwnVideo, canShowDownload, lang]);
+  useActionRowFit(actionsRef, [videoDetails?.id, !!user, isOwnVideo, canEditVideo, canShowDownload, lang]);
 
   if (state.status === 'notFound') {
     return (
@@ -379,7 +386,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                       onError={setDownloadError}
                     />
                   )}
-                  {isOwnVideo && (
+                  {canEditVideo && (
                     <Link
                       href={`/${lang}/studio/video/${videoDetails.id}/edit`}
                       data-testid="video-owner-edit-link"
@@ -456,6 +463,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
                 key={videoDetails.id}
                 videoId={videoDetails.id}
                 videoOwnerId={videoDetails?.userId}
+                videoChannelId={videoDetails?.channelId}
                 user={user}
               />
               ) : <CommentsSkeleton />}
