@@ -247,8 +247,7 @@ async function open(browser: Browser, lang: Lang, device: Device, mode: Mode, op
   });
   await context.route((url) => url.hostname === FAKE_CDN_HOST, serveDemo);
   await context.route((url) => url.pathname.startsWith('/thumb/'), serveThumb);
-  // No view beacons: each capture visit counted as a view, so the watch page read "No views" in one
-  // picture and "1 view" in its Light/Dark twin (r5 check)
+  // Keep the same date-only line in both themes. A capture visit must not add the first view.
   await context.route((url) => url.pathname.startsWith('/api/analytics/video'), (route) => route.fulfill({ status: 204, body: '' }));
   // Video cards and Up next show only the demo videos: the stack's seed videos carry test titles
   await context.addInitScript((ids: string[]) => {

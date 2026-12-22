@@ -5,6 +5,7 @@ import Link from '@/components/common/AppLink';
 import { Play } from 'lucide-react';
 import type { VideoObject } from '@/interfaces';
 import { getLocalizedValue } from '@al-ummah/shared-types';
+import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { resolveUrl } from '@/lib/utility';
 import { aspectOf } from '@/lib/video/aspect';
@@ -111,7 +112,10 @@ export function HomeHero({ video }: { video: VideoObject }) {
         <span className="home-hero-tag">{copy.tag}</span>
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
         <h2 dir="auto" data-long={title.length > LONG_TITLE ? '' : undefined}>{glueDashes(title)}</h2>
-        <p>{channelLabel(video, lang)}</p>
+        <p>
+          {channelLabel(video, lang)}
+          <span className="block"><VideoMeta video={video} lang={lang} /></span>
+        </p>
         <Link href={href} className="b b-primary"><Play aria-hidden="true" />{copy.watch}</Link>
       </div>
     </section>
@@ -136,7 +140,10 @@ export function HomeHeroPlaceholder() {
           <span className={`${bar} h-[1em] w-11/12`} />
           <span className={`${bar} h-[1em] w-2/3 mt-[0.2em]`} />
         </h2>
-        <p><span className={`${bar} h-[1em] w-32`} /></p>
+        <p>
+          <span className={`${bar} h-[1em] w-32`} />
+          <span className={`${bar} mt-1 h-[1em] w-24`} />
+        </p>
         <span className="b b-primary invisible">{copy.watch}</span>
       </div>
     </section>

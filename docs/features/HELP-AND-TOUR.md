@@ -53,3 +53,11 @@ The videos site explains itself in two ways:
 - **On every release tag, and by hand with “Push a branch” enabled,** the workflow pushes a branch when pictures change. Open the comparison link in the run summary to review the pictures and create a pull request.
 - **Locally,** with the stack running and ffmpeg and Google Chrome installed: `cd apps/web && E2E_ENV=local pnpm exec playwright test -c playwright.help.config.ts`.
 - **A jest test** fails when a picture or clip named in the text has no file.
+
+## Finding and watching videos
+
+The **Find your way** and **Language** sections explain the viewer experience in both languages.
+
+- Public video cards and the watch page show the publication date, falling back to the upload date. A positive view count precedes it. Missing values leave no separator. Studio and analytics retain zero counts.
+- Once search finishes without results or caption matches, it announces **No results found** and shows the query and spelling advice. **Clear filters** appears for a type, sort or other active filter. Filter-only searches keep the general advice. The optional **New channels** and **Categories** sections use Explore’s existing links and data. Failed searches keep their retry action.
+- At the site root, a saved language wins. Otherwise the highest-priority browser language selects Arabic for Arabic locales and English for everything else. A language in the address always takes precedence.

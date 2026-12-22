@@ -17,6 +17,7 @@ import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { getLocalizedValue, formatDate } from '@al-ummah/shared-types';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import { formatVideoCount } from '@/lib/format/videoMeta';
+import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -308,6 +309,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                         {video.channelName && (
                           <p dir="auto" className="own-dir text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
                         )}
+                        <p className="text-xs text-muted-foreground"><VideoMeta video={video} lang={lang} /></p>
                       </div>
                     </Link>
 

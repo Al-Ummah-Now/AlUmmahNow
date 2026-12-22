@@ -127,10 +127,13 @@ test.describe('Search v2 - English (LTR)', () => {
     await expect(page).toHaveURL(/duration=long/);
     await expect(page.getByTestId('search-filters-count')).toHaveText('2');
     // This file's videos are 40 s long, so "long" leaves nothing
-    await expect(page.getByTestId('search-empty')).toBeVisible();
-
     // On phones the panel is a bottom sheet that covers the active-filter chips
     if (isMobile) await panel.getByRole('button', { name: 'Close filters' }).click();
+    const empty = page.getByTestId('search-empty');
+    await expect(empty.getByRole('heading', { name: 'No results found' })).toBeVisible();
+    await expect(empty).toContainText(`Nothing matches “${TOKEN}”. Check the spelling or try other words.`);
+    await expect(empty.getByRole('button', { name: 'Clear filters' })).toBeVisible();
+
     await page.getByTestId('active-filter-duration').click();
     await expect(page).not.toHaveURL(/duration=/);
     await expect(results(page).first()).toBeVisible();

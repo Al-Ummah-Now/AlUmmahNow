@@ -14,7 +14,7 @@
  */
 
 import { staleDeploymentResponse } from '@al-ummah/shared-types';
-import { rootLocaleRedirect } from '@/lib/seo/root-locale';
+import { LOCALE_REDIRECT_HEADERS, rootLocale, rootLocaleRedirect } from '@/lib/seo/root-locale';
 import { NextResponse } from 'next/server';
 import type { NextFetchEvent, NextRequest } from 'next/server';
 import { recordServerVisit } from '@/lib/analytics/site-visit';
@@ -22,8 +22,6 @@ import {
   getValidLocale,
   getTextDirection,
   getSupportedLocaleCodes,
-  LANGUAGE_PREFERENCE_COOKIE,
-  isLocaleSupported
 } from '@/lib/i18n/utils';
 import { DEFAULT_LOCALE, LOCALE_REQUEST_HEADER } from '@/lib/i18n/locales';
 import {
@@ -99,17 +97,6 @@ function nextWithSecurityHeaders(request: NextRequest, isDevelopment: boolean, l
 }
 
 /**
- * Get language preference from cookie
- */
-function getLanguagePreferenceFromCookie(request: NextRequest): string | null {
-  const cookieValue = request.cookies.get(LANGUAGE_PREFERENCE_COOKIE)?.value;
-  if (cookieValue && isLocaleSupported(cookieValue)) {
-    return cookieValue;
-  }
-  return null;
-}
-
-/**
  * Refreshes the session's access token when it is about to expire, then routes
  * the request. The rotated cookie goes on the forwarded request (inside
  * refreshSessionCookie, before routeRequest copies the request headers) so this
@@ -155,9 +142,13 @@ function routeRequest(request: NextRequest): NextResponse {
   }
 
   // The old watch URL (/<locale>/video?vid=<id>) moved for good to /<locale>/video/<id>
-  const legacyWatch = legacyWatchRedirect(pathname, request.nextUrl.searchParams, getLanguagePreferenceFromCookie(request) || DEFAULT_LOCALE);
+  const unprefixedWatch = pathname === '/video' || pathname === '/video/';
+  const legacyWatch = legacyWatchRedirect(pathname, request.nextUrl.searchParams, unprefixedWatch ? rootLocale(request) : DEFAULT_LOCALE);
   if (legacyWatch) {
-    return NextResponse.redirect(new URL(legacyWatch, request.url), 301);
+    return NextResponse.redirect(new URL(legacyWatch, request.url), {
+      status: 301,
+      headers: unprefixedWatch ? LOCALE_REDIRECT_HEADERS : undefined,
+    });
   }
 
   // oEmbed endpoint (route handler with its own CORS/caching headers): no locale redirect
@@ -262,10 +253,10 @@ function routeRequest(request: NextRequest): NextResponse {
         // lives under /[locale], so send it there: real pages keep working and
         // unknown ones get the localized 404 with a real 404 status instead of
         // the [locale] layout's notFound() answering 200 (soft 404).
-        const preferredLocale = getLanguagePreferenceFromCookie(request) || DEFAULT_LOCALE;
+        const preferredLocale = rootLocale(request);
         const target = new URL(`/${preferredLocale}${pathname}`, request.url);
         target.search = request.nextUrl.search;
-        return NextResponse.redirect(target);
+        return NextResponse.redirect(target, { status: 307, headers: LOCALE_REDIRECT_HEADERS });
       }
     }
   }

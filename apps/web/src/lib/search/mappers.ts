@@ -26,7 +26,7 @@ export function searchVideoToVideoObject(video: SearchVideoPayload, channelName?
     tags: video.tags,
     language: video.language,
     isLive: video.isLive,
-    dateCreated: video.dateCreated ?? '',
+    dateCreated: video.dateCreated || video.addedAt || '',
     dateModified: video.dateCreated ?? '',
   } as VideoObject;
 }

@@ -1048,6 +1048,7 @@ export interface AppTranslations {
     dateTo: string;
     noResultsTitle: string;
     noResultsMessage: string;
+    noFilteredResults: string;
     clearFilters: string;
     filters: string;
     active: string;

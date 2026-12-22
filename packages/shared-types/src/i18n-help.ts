@@ -177,6 +177,8 @@ export const HELP_EN: HelpTranslations = {
           id: 'find-your-way',
           heading: 'Find your way',
           blocks: [
+            { type: 'p', text: 'Video cards show when the video was published. The view count appears after the first view.' },
+            { type: 'p', text: 'If a search finds nothing, check the spelling, try other words or clear the filters. You can also open a channel or category from Explore when suggestions appear.' },
             { type: 'p', text: 'The side menu has Home, Explore and Subscriptions, then **You** (your own page) with History, Watch later and Liked videos. On a phone, open it with the menu button at the start of the header; Home, Explore, Subscriptions and You are also in the bar at the bottom of the screen.' },
           ],
         },
@@ -583,6 +585,7 @@ export const HELP_EN: HelpTranslations = {
           id: 'language',
           heading: 'Language',
           blocks: [
+            { type: 'p', text: 'When you first open the site without a language in the address, it opens in Arabic if Arabic is your browser’s main language, and in English otherwise. The site remembers the language you choose.' },
             { type: 'p', text: 'In the top bar, select **العربية** (or **English**) to switch the whole site, including the player. You stay on the same page.' },
             { type: 'figure', picture: 'appearance-rail', alt: 'The top bar with the language and light/dark buttons', markers: ['Light or dark', 'Language'] },
           ],
@@ -662,6 +665,8 @@ export const HELP_AR: HelpTranslations = {
           id: 'find-your-way',
           heading: 'التنقّل في الموقع',
           blocks: [
+            { type: 'p', text: 'تعرض بطاقة المرئي وقت نشره، ويظهر عدد المشاهدات بعد المشاهدة الأولى.' },
+            { type: 'p', text: 'إذا لم تجد نتائج، فتحقّق من الإملاء أو جرّب كلمات أخرى أو امسح المرشحات. وعند ظهور الاقتراحات يمكنك فتح قناة أو تصنيف من «استكشف».' },
             { type: 'p', text: 'في القائمة الجانبية: الرئيسية و«استكشف» والاشتراكات، ثم **أنت** (صفحتك) ومعها السجل والمشاهدة لاحقًا والمرئيات التي أعجبتك. وعلى الهاتف تفتحها بزر القائمة في بداية الشريط العلوي، وتجد الرئيسية و«استكشف» والاشتراكات و«أنت» أيضًا في الشريط أسفل الشاشة.' },
           ],
         },
@@ -1068,6 +1073,7 @@ export const HELP_AR: HelpTranslations = {
           id: 'language',
           heading: 'اللغة',
           blocks: [
+            { type: 'p', text: 'عند فتح الموقع لأول مرة من دون تحديد اللغة في العنوان، يظهر بالعربية إذا كانت لغة متصفّحك الأساسية هي العربية، وبالإنجليزية في غير ذلك. ويتذكّر الموقع اللغة التي تختارها.' },
             { type: 'p', text: 'في الشريط العلوي اختر **English** (أو **العربية**) لتبديل لغة الموقع كله، ومنه المشغّل، وتبقى في الصفحة نفسها.' },
             { type: 'figure', picture: 'appearance-rail', alt: 'الشريط العلوي وفيه زرّا اللغة والوضع الفاتح والداكن', markers: ['فاتح أو داكن', 'اللغة'] },
           ],

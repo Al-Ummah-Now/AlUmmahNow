@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { VideoDate, ViewCount, WatchMetaDetail, WatchMetaSummary } from '../index';
+import { VideoMeta, VideoDate, ViewCount, WatchMetaDetail, WatchMetaSummary } from '../index';
 
 let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
@@ -61,6 +61,41 @@ describe('VideoDate', () => {
 });
 
 describe('views and the watch page line', () => {
+  it.each([0, '0', undefined, null, 'unknown', -1, Infinity])('omits %s on cards, watch and accessible descriptions', views => {
+    mockLang = 'en';
+    const video = { dateCreated: dayAgo, views };
+    const { container } = render(<>
+      <VideoMeta video={video} lang="en" />
+      <details><WatchMetaSummary video={video} views={views} lang="en" describedById="tip" />
+        <WatchMetaDetail video={video} views={views} lang="en" /></details>
+    </>);
+    expect(container.querySelectorAll('time')).toHaveLength(2);
+    expect(container.textContent).not.toMatch(/view|•/);
+    expect(container.querySelector('summary')).toHaveAttribute('title', expect.stringMatching(/^Published on /));
+    expect(screen.getByTestId('watch-published')).toHaveTextContent(/^Published on /);
+  });
+
+  it('omits missing dates and separators, and keeps the creator count', () => {
+    mockLang = 'ar';
+    const { container, rerender } = render(<VideoMeta video={{ dateCreated: 'bad', views: 0 }} lang="ar" />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<VideoMeta video={{ views: 1 }} lang="ar" />);
+    expect(container.textContent).toBe('مشاهدة واحدة');
+    rerender(<VideoMeta video={{ views: 1234, dateCreated: dayAgo }} lang="ar" />);
+    expect(container).toHaveTextContent(/^١٫٢ ألف مشاهدة، قبل يوم واحد/);
+    rerender(<ViewCount count={0} lang="ar" />);
+    expect(container.textContent).toBe('لا توجد مشاهدات');
+  });
+
+  it('keeps just a positive count when the watch date is missing', () => {
+    mockLang = 'en';
+    render(<details><WatchMetaSummary video={{}} views="1" lang="en" describedById="tip" />
+      <WatchMetaDetail video={{}} views="1" lang="en" /></details>);
+    expect(document.querySelector('summary')).toHaveAttribute('title', '1 view');
+    expect(document.querySelector('[data-meta-sep]')).toBeNull();
+    expect(screen.getByTestId('watch-published').textContent).toBe('1 view');
+  });
+
   it('the compact count has the exact count as its tooltip', () => {
     render(<ViewCount count={1234} lang="ar" />);
     expect(screen.getByText(/مشاهدة/)).toHaveAttribute('title', '١٢٣٤ مشاهدة');

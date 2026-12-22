@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
 import { ANONYMOUS_STATE, AUTH_STATE, readAccount } from './test-utils/auth-state';
 import { createDisposableVideo, deleteVideoQuietly, waitForReady, type E2EVideo } from './test-utils/e2e-videos';
-import { apiCall, fetchVideo, tempName, watchUrl, type QaVideo, type WatchRoute } from './test-utils/watch-page';
+import { expectWatchMetadata, apiCall, fetchVideo, tempName, watchUrl, type QaVideo, type WatchRoute } from './test-utils/watch-page';
 import { clickAndWaitForURL } from './test-utils/qa-content';
 import { ownPublicVideos, type OwnVideo } from './test-utils/own-public-video';
 import { parseShownNumber } from './test-utils/digits';
@@ -48,7 +48,7 @@ test.describe('watch page - anonymous', () => {
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
       await expect(page.getByRole('heading', { level: 1, name: video.titleLocalized?.en || video.title })).toBeVisible();
       await expect(page.locator('#video-player .video-js, #video-player [data-testid="video-error"]').first()).toBeAttached();
-      await expect(page.getByTestId('video-metrics-views')).toHaveText(/^(No views|\d+(\.\d)?[KM]? views?)$/);
+      await expectWatchMetadata(page, 'en');
       const channelLink = page.locator('main a[href*="/en/channels/"]').filter({ hasText: /\S/ }).first();
       await expect(channelLink).toBeVisible();
       // Skip-link targets exist on both routes
@@ -64,7 +64,7 @@ test.describe('watch page - anonymous', () => {
       await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
       const arTitle = video.titleLocalized?.ar || video.title;
       await expect(page.getByRole('heading', { level: 1, name: arTitle })).toBeVisible();
-      await expect(page.getByTestId('video-metrics-views')).toHaveText(/مشاهد/);
+      await expectWatchMetadata(page, 'ar');
       await expect(page.getByTestId('video-metrics')).toHaveAccessibleName('إحصائيات المرئي');
       // The shelf heading comes from i18n (video.relatedVideos), like the English one (#1552)
       await expect(page.getByRole('heading', { level: 2, name: 'مرئيات ذات صلة' }).first()).toBeAttached();

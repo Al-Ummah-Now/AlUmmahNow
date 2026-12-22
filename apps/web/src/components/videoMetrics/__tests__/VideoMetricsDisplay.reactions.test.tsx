@@ -53,6 +53,14 @@ const api = VideosAPI as jest.Mocked<typeof VideosAPI>;
 describe('VideoMetricsDisplay reactions', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('only mounts the views group for positive counts', () => {
+    const { unmount } = render(<VideoMetricsDisplay videoId="v1" initialViewCount={0} />);
+    expect(screen.queryByTestId('video-metrics-views')).toBeNull();
+    unmount();
+    render(<VideoMetricsDisplay videoId="v2" initialViewCount={1234} />);
+    expect(screen.getByTestId('video-metrics-views')).toHaveTextContent('1.2K views');
+  });
+
   it('restores an existing like of the active channel and unlikes on click', async () => {
     api.unlikeVideo.mockResolvedValue({ success: true });
     render(

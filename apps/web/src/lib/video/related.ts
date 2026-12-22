@@ -45,7 +45,8 @@ export function toVideoInfo(video: ApiVideo): VideoInfo {
     width: video.width,
     height: video.height,
     availableResolutions: video.availableResolutions,
-    dateCreated: new Date(created ?? 0),
+    publishedAt: video.publishedAt,
+    dateCreated: new Date(created ?? ''),
     dateModified: new Date(modified ?? 0),
     likesCount: video.likesCount ?? 0,
     dislikesCount: video.dislikesCount ?? 0,
@@ -173,7 +174,7 @@ export function readLastGoodShelf(): VideoInfo[] {
       .filter((video) => typeof video?.id === 'string')
       .map((video) => ({
         ...video,
-        dateCreated: new Date(video.dateCreated),
+        dateCreated: new Date(video.dateCreated ?? ''),
         dateModified: new Date(video.dateModified),
       }));
   } catch {

@@ -4,11 +4,13 @@ import React from 'react';
 import Link from '@/components/common/AppLink';
 import VideoThumbnail, { THUMBNAIL_16_9 } from '@/components/VideoThumbnail';
 import { getLocalizedValue, formatClock, formatNumber } from '@al-ummah/shared-types';
+import { VideoMeta, type DatedVideo } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { removeUnwantedChars } from '@/lib/utility';
 import { channelLabel } from '@/lib/channel-name';
 
-export interface LibraryTileVideo {
+export interface LibraryTileVideo extends DatedVideo {
+  views?: number | string | null;
   id: string;
   title?: string;
   titleLocalized?: Record<string, string>;
@@ -67,6 +69,7 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video', hr
       {channelLabel(video, lang) && (
         <p dir="auto" className="own-dir truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
       )}
+      <p className="text-xs text-gray-500 dark:text-gray-400"><VideoMeta video={video} lang={lang} /></p>
       {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}
     </Link>
   );

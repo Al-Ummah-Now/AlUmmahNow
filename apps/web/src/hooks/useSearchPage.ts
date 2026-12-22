@@ -101,8 +101,12 @@ export function useSearchPage() {
 
   const navigate = useCallback((next: SearchUrlState) => {
     const query = toSearchParams(normalizeState(next)).toString();
+    if (query !== toSearchParams(state).toString()) {
+      requestId.current++;
+      setStatus(canSearch(next) ? 'loading' : 'idle');
+    }
     router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [pathname, router]);
+  }, [pathname, router, state]);
 
   const submit = useCallback((query?: string) => {
     const q = (query ?? draft).trim();

@@ -106,6 +106,7 @@ export interface VideoInfo {
     thumbnail: string;
     video: string;
     views: string;
+    publishedAt?: string;
     dateCreated: Date;
     dateModified: Date;
     width?: number;

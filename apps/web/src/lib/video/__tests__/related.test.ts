@@ -13,6 +13,16 @@ describe('related shelf (Epic 7.3)', () => {
     expect(card.dateCreated.toISOString()).toBe('2026-11-01T00:00:00.000Z');
   });
 
+  it('preserves publication and never invents an upload date on a cached recommendation', () => {
+    const publishedAt = '2026-11-02T00:00:00.000Z';
+    const card = toVideoInfo({ id: 'one', publishedAt });
+    expect(card.publishedAt).toBe(publishedAt);
+    expect(card.dateCreated.getTime()).toBeNaN();
+    saveLastGoodShelf([card]);
+    expect(readLastGoodShelf()[0].dateCreated.getTime()).toBeNaN();
+    sessionStorage.removeItem(LAST_GOOD_SHELF_KEY);
+  });
+
   it('keeps the title and channel name in every language (an Arabic page shows Arabic ones)', () => {
     const info = toVideoInfo({ id: 'v', title: 'Weak Hadith 2', titleLocalized: { en: 'Weak Hadith 2', ar: 'سلسلة الحديث الضعيف ٢' }, channelName: 'Al Ummah Now', channelNameLocalized: { ar: 'الأمة الآن' } } as never);
     expect(info.titleLocalized).toEqual({ en: 'Weak Hadith 2', ar: 'سلسلة الحديث الضعيف ٢' });

@@ -4,9 +4,9 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { RelativeDate } from '@/components/RelativeDate';
 import dynamic from 'next/dynamic';
 import type { ReactNode } from 'react';
-import { formatAbsoluteDate, formatAbsoluteDateTime, formatViews, formatViewsExact, publishedDateOf, type MetaLang } from '@/lib/format/videoMeta';
+import { formatAbsoluteDate, formatAbsoluteDateTime, formatViews, formatViewsExact, hasViews, publishedDateOf, type MetaLang } from '@/lib/format/videoMeta';
 
-import { metaSeparator } from '@/lib/i18n/meta-separator';
+import { joinMeta, metaSeparator } from '@/lib/i18n/meta-separator';
 import { MetaSep } from '@/components/ui/MetaSep';
 
 /** Loaded by the watch page's own line only: the cards that share this file never need it */
@@ -76,6 +76,10 @@ function sourceNetworkName(network: SourceNetwork, labels: DateLabels): string {
   return (typeof names === 'object' && names?.[network]) || fallback[network];
 }
 
+function hasPremiereDate(video: DatedVideo): video is DatedVideo & { premiereDate: string } {
+  return !!video.isPremiered && !!video.premiereDate && Number.isFinite(Date.parse(video.premiereDate));
+}
+
 /** Scheduled and not out yet. */
 export function isScheduledAhead(video: DatedVideo, now = Date.now()): boolean {
   if (video.scheduledPublishStatus !== 'scheduled' || !video.scheduledPublishDate) return false;
@@ -101,13 +105,27 @@ export function VideoDate({ video, lang }: { video: DatedVideo; lang: MetaLang }
   // The tooltip's verb follows the kind of video (YouTube style): a premiere «عُرض لأول مرة في …» /
   // "Premiered on …", any other upload «نُشر في …» / "Published on …". Past live streams are not
   // video records yet; "Streamed live on …" maps here once they are.
-  if (video.isPremiered && video.premiereDate) return <RelativeDate value={video.premiereDate} lang={lang} label="premiered" />;
+  if (hasPremiereDate(video)) return <RelativeDate value={video.premiereDate} lang={lang} label="premiered" />;
   return <RelativeDate value={publishedDateOf(video)} lang={lang} label="published" />;
 }
 
 /** The compact view count ("1.2K views"), its exact count as the tooltip ("1,234 views"). */
 export function ViewCount({ count, lang }: { count: number | string | null | undefined; lang: MetaLang }) {
   return <span title={formatViewsExact(count, lang)}>{formatViews(count, lang)}</span>;
+}
+
+/** Shared by public cards and rows. Leave the count formatter available to Studio. */
+export function VideoMeta({ video, lang }: { video: DatedVideo & { views?: number | string | null }; lang: MetaLang }) {
+  const showCount = hasViews(video.views);
+  const showDate = video.isLive || labelledDateValue(video) !== null;
+  if (!showCount && !showDate) return null;
+  return (
+    <>
+      {showCount && <ViewCount count={video.views} lang={lang} />}
+      {showCount && showDate && metaSeparator(lang)}
+      {showDate && <VideoDate video={video} lang={lang} />}
+    </>
+  );
 }
 
 /** What the video's date is, with the exact value: «نُشر في …», «عُرض لأول مرة في …», «مجدول في …». */
@@ -119,14 +137,14 @@ function labelledDate(video: DatedVideo, lang: MetaLang, labels: Record<string, 
 /** The template ("Published on {date}") and the exact date it takes. */
 function labelledDateParts(video: DatedVideo, lang: MetaLang, labels: Record<string, string> | undefined): [string, string] {
   if (isScheduledAhead(video)) return [labels?.scheduled ?? '{date}', formatAbsoluteDateTime(video.scheduledPublishDate, lang)];
-  if (video.isPremiered && video.premiereDate) return [labels?.premiered ?? '{date}', formatAbsoluteDateTime(video.premiereDate, lang)];
+  if (hasPremiereDate(video)) return [labels?.premiered ?? '{date}', formatAbsoluteDateTime(video.premiereDate, lang)];
   return [labels?.published ?? '{date}', formatAbsoluteDateTime(publishedDateOf(video), lang)];
 }
 
 /** The instant labelledDateParts shows */
 function labelledDateValue(video: DatedVideo): string | Date | null {
   if (isScheduledAhead(video)) return video.scheduledPublishDate ?? null;
-  if (video.isPremiered && video.premiereDate) return video.premiereDate;
+  if (hasPremiereDate(video)) return video.premiereDate;
   return publishedDateOf(video);
 }
 
@@ -155,16 +173,27 @@ export function WatchMetaSummary({ video, views, lang, describedById }: { video:
   const origin = youtubeOriginDate(video);
   const social = origin ? null : sourceOrigin(video.importedFrom);
   const originText = origin ? fromYoutubeText(origin, lang, labels) : social ? fromSourceText(social, lang, labels) : null;
-  const tip = `${formatViewsExact(views, lang)}${metaSeparator(lang)}${labelledDate(video, lang, labels)}${originText ? `${metaSeparator(lang)}${originText}` : ''}`;
+  const showCount = hasViews(views);
+  const showDate = video.isLive || labelledDateValue(video) !== null;
+  const date = video.isLive ? labels?.liveNow : showDate ? labelledDate(video, lang, labels) : null;
+  const tip = joinMeta(lang, [showCount && formatViewsExact(views, lang), date, originText]);
+  if (!tip) return <summary>{t.video.videoDescription}</summary>;
   return (
     <summary title={tip} data-tip={tip} aria-describedby={describedById}>
       {/* Each part keeps its separator after it and never breaks inside, so a narrow screen wraps whole
           parts and the separator ends the line («،» stays with the word before it) */}
-      <span className="watch-meta-part">{formatViews(views, lang)}<MetaSep lang={lang} gap="6px" /></span>
-      <span className="watch-meta-part">
-        <VideoDate video={video} lang={lang} />
-        {(origin || social) && <MetaSep lang={lang} gap="6px" className="watch-origin-sep" />}
-      </span>
+      {showCount && (
+        <span className="watch-meta-part">
+          {formatViews(views, lang)}
+          {(showDate || originText) && <MetaSep lang={lang} gap="6px" className={showDate ? undefined : 'watch-origin-sep'} />}
+        </span>
+      )}
+      {showDate && (
+        <span className="watch-meta-part">
+          <VideoDate video={video} lang={lang} />
+          {originText && <MetaSep lang={lang} gap="6px" className="watch-origin-sep" />}
+        </span>
+      )}
       {(origin || social) && (
         <span className="watch-meta-part watch-origin" data-testid="watch-origin-short">{origin ? (labels?.fromYoutubeShort ?? 'Originally on YouTube') : fromSourceShortText(social!, labels)}</span>
       )}
@@ -184,12 +213,18 @@ export function WatchMetaDetail({ video, views, lang }: { video: DatedVideo; vie
   const labels = t.video?.dateLabel as unknown as Record<string, string> | undefined;
   const origin = youtubeOriginDate(video);
   const social = origin ? null : sourceOrigin(video.importedFrom);
+  const showCount = hasViews(views);
+  const date = labelledDateValue(video);
   return (
     <>
-      <p className="watch-desc-date" data-testid="watch-published">
-        {formatViewsExact(views, lang)}{metaSeparator(lang)}{wholeDate(...labelledDateParts(video, lang, labels))}
-        <HijriSecondaryDate value={labelledDateValue(video)} lang={lang} />
-      </p>
+      {(showCount || date) && (
+        <p className="watch-desc-date" data-testid="watch-published">
+          {showCount && formatViewsExact(views, lang)}
+          {showCount && date && metaSeparator(lang)}
+          {date && wholeDate(...labelledDateParts(video, lang, labels))}
+          {date && <HijriSecondaryDate value={date} lang={lang} />}
+        </p>
+      )}
       {origin && (
         <p className="watch-desc-origin" data-testid="watch-origin">
           {wholeDate(labels?.fromYoutube ?? 'Originally published on YouTube on {date}', formatAbsoluteDate(origin, lang))}

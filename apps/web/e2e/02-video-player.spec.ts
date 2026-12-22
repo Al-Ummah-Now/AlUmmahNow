@@ -1,3 +1,4 @@
+import { expectWatchMetadata } from './test-utils/watch-page';
 import { test, expect } from './fixtures';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { ANONYMOUS_STATE, AUTH_STATE } from './test-utils/auth-state';
@@ -59,8 +60,7 @@ test.describe('Video Player', () => {
     await openOwnVideo(page, request);
 
     await expect(page.getByTestId('video-metrics')).toBeVisible();
-    // This file's own video is new: "No views" until someone watches it
-    await expect(page.getByTestId('video-metrics-views')).toHaveText(/^(No views|\d+(\.\d)?[KM]? views?)$/);
+    await expectWatchMetadata(page, 'en');
     // Anonymous viewers can't like
     await expect(page.getByTestId('video-like-button')).toBeDisabled();
     // The accessible name includes the visible count (WCAG 2.5.3); the sign-in hint is a description
@@ -99,6 +99,6 @@ test.describe('Video Player - RTL', () => {
     // The heading shows the Arabic title when the video has one
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/\S/);
     await expectPlayer(page);
-    await expect(page.getByTestId('video-metrics-views')).toHaveText(/مشاهد/);
+    await expectWatchMetadata(page, 'ar');
   });
 });

@@ -9,7 +9,7 @@ import { useAuth } from '@/components/AuthProvider/authContext';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import type { VideoReaction } from '@/components/VideoPagePlayer/interface';
-import { formatViews } from '@/lib/format/videoMeta';
+import { formatViews, hasViews } from '@/lib/format/videoMeta';
 import { COMMENTS_ID } from '@/components/SkipLinks';
 
 interface VideoMetricsDisplayProps {
@@ -111,12 +111,12 @@ export function VideoMetricsDisplay({
       aria-label={t.a11y.videoStats}
     >
       {/* View count */}
-      <div className="flex items-center gap-1" data-testid="video-metrics-views">
-        <Eye className="w-4 h-4" aria-hidden="true" />
-        <span>
-          {formatViews(metrics.viewCount, lang)}
-        </span>
-      </div>
+      {hasViews(metrics.viewCount) && (
+        <div className="flex items-center gap-1" data-testid="video-metrics-views">
+          <Eye className="w-4 h-4" aria-hidden="true" />
+          <span>{formatViews(metrics.viewCount, lang)}</span>
+        </div>
+      )}
 
       {/* Like: a pill like the other actions (watch-actions in theme/system.css); pressed uses the
           theme's primary colour. No dislike control: dislikes are turned off (2026-11-11). */}
