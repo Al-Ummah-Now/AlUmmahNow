@@ -19,7 +19,7 @@ import {
   parseGoogleServiceAccount,
   resolvePlayIntegrityKey,
 } from '../src/play-integrity-key.ts';
-import { PLAY_INTEGRITY_KEY_PROBLEM_PATH, defaultMobileAppsSettings, mobileAppsSaveSchema } from '../src/mobile-apps.ts';
+import { CI_ANDROID_CERT_PROBLEM, CI_ANDROID_CERT_SHA256, PLAY_INTEGRITY_KEY_PROBLEM_PATH, defaultMobileAppsSettings, mobileAppsSaveSchema } from '../src/mobile-apps.ts';
 
 const BRAND_APPS = { apple: { viewer: 'net.alummahnow.viewer', viewerClip: 'net.alummahnow.viewer.clip', viewerMac: 'net.alummahnow.viewer.mac', studio: 'net.alummahnow.studio', studioMac: 'net.alummahnow.studio.mac' }, android: { viewer: 'net.alummahnow.app', studio: 'net.alummahnow.studio' } };
 
@@ -142,13 +142,26 @@ describe('mobileAppsSaveSchema', () => {
   const paths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) => (r.error?.issues ?? []).map((i) => i.path.join('.'));
 
   it('Play Integrity may be on only with the key and the Cloud project number', () => {
-    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: false }).safeParse(on('123456789012'))), [PLAY_INTEGRITY_KEY_PROBLEM_PATH]);
-    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: true }).safeParse(on(''))), ['android.playIntegrity.enabled']);
-    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: false }).safeParse(on(''))), ['android.playIntegrity.enabled', PLAY_INTEGRITY_KEY_PROBLEM_PATH]);
-    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: true }).safeParse(on('123456789012')).success, true);
+    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: false, environment: 'qa' }).safeParse(on('123456789012'))), [PLAY_INTEGRITY_KEY_PROBLEM_PATH]);
+    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: true, environment: 'qa' }).safeParse(on(''))), ['android.playIntegrity.enabled']);
+    assert.deepEqual(paths(mobileAppsSaveSchema({ playIntegrityKey: false, environment: 'qa' }).safeParse(on(''))), ['android.playIntegrity.enabled', PLAY_INTEGRITY_KEY_PROBLEM_PATH]);
+    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: true, environment: 'qa' }).safeParse(on('123456789012')).success, true);
   });
 
   it('off needs neither', () => {
-    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false }).safeParse(defaultMobileAppsSettings('qa', BRAND_APPS)).success, true);
+    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false, environment: 'qa' }).safeParse(defaultMobileAppsSettings('qa', BRAND_APPS)).success, true);
+  });
+
+  it('production refuses the CI signing certificate in any spelling, other environments take it', () => {
+    const s = defaultMobileAppsSettings('production', BRAND_APPS);
+    for (const spelling of [CI_ANDROID_CERT_SHA256, CI_ANDROID_CERT_SHA256.replaceAll(':', '').toLowerCase()]) {
+      s.android.apps[0].sha256Fingerprints = ['aa'.repeat(32), spelling];
+      const refused = mobileAppsSaveSchema({ playIntegrityKey: false, environment: 'production' }).safeParse(s);
+      assert.deepEqual(paths(refused), ['android.apps.0.sha256Fingerprints.1']);
+      assert.equal(refused.error?.issues[0].message, CI_ANDROID_CERT_PROBLEM);
+      for (const environment of ['stage', 'qa', 'local'] as const) assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false, environment }).safeParse(s).success, true, environment);
+    }
+    s.android.apps[0].sha256Fingerprints = ['aa'.repeat(32)];
+    assert.equal(mobileAppsSaveSchema({ playIntegrityKey: false, environment: 'production' }).safeParse(s).success, true);
   });
 });

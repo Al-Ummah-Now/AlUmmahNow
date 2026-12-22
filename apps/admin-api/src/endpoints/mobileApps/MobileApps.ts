@@ -50,8 +50,9 @@ export class MobileAppsGet extends AdminRoute {
   });
 
   async handle(c: AppContext) {
-    const [state, key] = await Promise.all([readMobileApps(c.env.REPORTS_DB, mobileAppsEnvironment(c.env.ENVIRONMENT), brandOfEnv(c.env).apps), keyState(c)]);
-    return { success: true, result: { ...state, preview: preview(state.settings), playIntegrityKey: key.view } };
+    const environment = mobileAppsEnvironment(c.env.ENVIRONMENT);
+    const [state, key] = await Promise.all([readMobileApps(c.env.REPORTS_DB, environment, brandOfEnv(c.env).apps), keyState(c)]);
+    return { success: true, result: { ...state, environment, preview: preview(state.settings), playIntegrityKey: key.view } };
   }
 }
 
@@ -59,7 +60,7 @@ export class MobileAppsPut extends AdminRoute {
   schema = addAuthToSchema({
     tags: ["Site settings"],
     summary: "Save the mobile apps settings",
-    description: "Admins only. Replaces the whole document and appends an audit row. Empty values publish nothing: the videos site serves its domain association files only once they list an app, and attestation stays off until switched on with the values it needs (Play Integrity: the Cloud project number, a package and the Google service account key, set at /api/site-settings/mobile-apps/play-integrity-key).",
+    description: "Admins only. Replaces the whole document and appends an audit row. Empty values publish nothing: the videos site serves its domain association files only once they list an app, and attestation stays off until switched on with the values it needs (Play Integrity: the Cloud project number, a package and the Google service account key, set at /api/site-settings/mobile-apps/play-integrity-key). Production refuses the CI signing key's fingerprint.",
     request: {
       body: { content: { "application/json": { schema: z.object({ settings: z.record(z.string(), z.unknown()) }) } } },
     },
@@ -82,7 +83,7 @@ export class MobileAppsPut extends AdminRoute {
     const key = await keyState(c);
     const before = await readMobileApps(c.env.REPORTS_DB, environment, brandOfEnv(c.env).apps);
     const playIntegrityKey = key.view?.source != null || (!key.boundKnown && before.settings.android.playIntegrity.enabled);
-    const parsed = mobileAppsSaveSchema({ playIntegrityKey }).safeParse(body.settings);
+    const parsed = mobileAppsSaveSchema({ playIntegrityKey, environment }).safeParse(body.settings);
     if (!parsed.success) {
       return c.json({ success: false, error: 'invalid_settings', issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400);
     }
@@ -90,7 +91,7 @@ export class MobileAppsPut extends AdminRoute {
     const changed = await writeMobileApps(c.env.REPORTS_DB, parsed.data, actorId, crypto.randomUUID(), new Date().toISOString());
     if (changed) logger.info('[MobileApps] Settings changed', { actorId });
     const state = await readMobileApps(c.env.REPORTS_DB, environment, brandOfEnv(c.env).apps);
-    return { success: true, changed, result: { ...state, preview: preview(state.settings), playIntegrityKey: key.view } };
+    return { success: true, changed, result: { ...state, environment, preview: preview(state.settings), playIntegrityKey: key.view } };
   }
 }
 

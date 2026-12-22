@@ -7919,6 +7919,7 @@ const en = {
     androidTitle: 'Android',
     packageLabel: 'Package {n}',
     packageInvalid: 'Check the package name and the fingerprints: each fingerprint is a SHA-256 of {#64} hex digits.',
+    ciFingerprint: 'One of these fingerprints is the key that signs test builds. Production takes only the keys of the published app: remove it to save.',
     fingerprints: 'SHA-256 signing certificate fingerprints, one per line',
     fingerprintsHint: 'From Play Console → the app → Test and release → App integrity → App signing: the SHA-256 of the app signing key certificate and of the upload key certificate, one per line. A package without a fingerprint is left out of assetlinks.json.',
     addPackage: 'Add a package',

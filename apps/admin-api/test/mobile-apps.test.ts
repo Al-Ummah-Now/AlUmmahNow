@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import siteSettingsRouter from '../src/routers/siteSettings.router';
 import { mobileAppsEnvironment, readMobileApps } from '../src/lib/mobileApps';
-import { defaultMobileAppsSettings, type MobileAppsSettings } from '@al-ummah/shared-types';
+import { CI_ANDROID_CERT_SHA256, defaultMobileAppsSettings, type MobileAppsSettings } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
 
 interface LogRow { id: string; key: string; old_value: string | null; new_value: string; actor_id: string; created_at: string }
@@ -140,6 +140,22 @@ describe('mobile apps settings', () => {
     assert.ok(paths.includes('apple.appAttest.enabled'));
     assert.ok(paths.includes('android.playIntegrity.enabled'));
     assert.equal(log.length, 0);
+  });
+
+  it('refuses the CI signing certificate on production only, and says which environment the page is for', async () => {
+    const settings = filled();
+    settings.android.apps[0].sha256Fingerprints = [FP, CI_ANDROID_CERT_SHA256];
+    for (const [ENVIRONMENT, status] of [['production', 400], ['stage', 200], ['qa', 200]] as const) {
+      const { db, log } = fakeDb();
+      const call = appFor(db, ENVIRONMENT);
+      const res = await call('/api/site-settings/mobile-apps', { ...put(settings), roles: 'Admin' });
+      const body = (await res.json()) as any;
+      assert.equal(res.status, status, ENVIRONMENT);
+      assert.equal(log.length, status === 200 ? 1 : 0, ENVIRONMENT);
+      if (status === 400) assert.deepEqual(body.issues.map((i: { path: string }) => i.path), ['android.apps.0.sha256Fingerprints.1']);
+      const read = (await (await call('/api/site-settings/mobile-apps', { roles: 'Admin' })).json()) as any;
+      assert.equal(read.result.environment, ENVIRONMENT);
+    }
   });
 
   it('a stored value that no longer parses reads as the defaults', async () => {
