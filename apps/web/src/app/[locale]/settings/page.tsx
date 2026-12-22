@@ -4,7 +4,8 @@
  * The signed-in user's own settings (account, profile, public profile,
  * upload defaults, channel invitations, tier, billing, privacy, contact,
  * and notifications). Channel settings are not part of it: they are in
- * Studio (/studio/{channelId}/settings).
+ * Studio (/studio/{channelId}/settings). Email, password, passkeys, sessions and
+ * connected apps belong to the sign-in account: AccountLinks leads to their pages.
  */
 
 'use client';
@@ -13,16 +14,16 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useFeatures } from '@/hooks/useFeatures';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
-import Link from '@/components/common/AppLink';
 import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { InviteWelcome } from '@/components/onboarding/InviteWelcome';
+import { AccountLinks } from '@/components/settings/AccountLinks';
+import { SettingsLinkCard } from '@/components/settings/SettingsLinkCard';
 import { NotificationSettingsPanel } from '@/components/notifications/NotificationSettingsPanel';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
 import {
   Settings,
   Video,
   User,
-  ChevronRight,
   Shield,
   Mail,
   Users,
@@ -134,38 +135,25 @@ export default function SettingsPage() {
 
         {/* Header */}
         <div className="mb-6">
-          <h1 className="flex items-center gap-3 text-2xl md:text-3xl font-bold text-foreground">
+          <h1 className="street-plate flex items-center gap-3 text-2xl md:text-3xl font-bold text-foreground">
             <Settings className="h-7 w-7 text-[var(--inline-edit-ring)]" aria-hidden="true" />
             {t.header?.settings || 'Settings'}
           </h1>
-          <p className="mt-1 text-muted-foreground">
+          <p className="street-plate mt-1 text-muted-foreground">
             {t.settings?.settingsDescription || 'Manage your account and preferences'}
           </p>
         </div>
 
         {/* Settings Sections on frosted Surfaces cards */}
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {settingsSections.map((section) => {
-            const Icon = section.icon;
-            return (
-              <li key={section.title}>
-                <Link
-                  href={section.href}
-                  data-testid="settings-section"
-                  data-available="true"
-                  className="c group flex items-center gap-4 p-4 md:p-5 min-h-20 transition-colors hover:border-[var(--inline-edit-ring)]"
-                >
-                  <Icon className="h-5 w-5 shrink-0 text-[var(--inline-edit-ring)]" aria-hidden="true" />
-                  <span className="flex-1 min-w-0">
-                    <span className="block font-semibold text-foreground">{section.title}</span>
-                    <span className="block text-sm text-muted-foreground mt-0.5">{section.description}</span>
-                  </span>
-                  <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground rtl:rotate-180 group-hover:text-[var(--inline-edit-ring)]" aria-hidden="true" />
-                </Link>
-              </li>
-            );
-          })}
+          {settingsSections.map((section) => (
+            <li key={section.title}>
+              <SettingsLinkCard {...section} />
+            </li>
+          ))}
         </ul>
+
+        <AccountLinks connectedApps={features.agentAccess} />
 
         {/* Notification categories (Story 29.10) */}
         <div id="notifications" className="mt-6">

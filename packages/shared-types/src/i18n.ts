@@ -2854,6 +2854,25 @@ export interface AppTranslations {
     breadcrumb?: string;
   };
   /**
+   * Settings: links to the sign-in account's own pages (the profile app and the auth server)
+   */
+  accountLinks: {
+    title: string;
+    description: string;
+    email: string;
+    emailDescription: string;
+    password: string;
+    passwordDescription: string;
+    passkeys: string;
+    passkeysDescription: string;
+    sessions: string;
+    sessionsDescription: string;
+    connections: string;
+    connectionsDescription: string;
+    /** Read out after each link's title */
+    opensInNewTab: string;
+  };
+  /**
    * Discovery: videos/channels directories and channel discovery sections
    */
   discovery: {

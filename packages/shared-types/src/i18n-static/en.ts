@@ -2570,6 +2570,22 @@ export const EN_TRANSLATIONS: AppTranslations = {
     breadcrumb: 'Settings breadcrumb',
   },
 
+  accountLinks: {
+    title: 'Sign-in and security',
+    description: 'Your sign-in account is shared by every {brand} app. These pages open in a new tab.',
+    email: 'Email and account',
+    emailDescription: 'See the email address you sign in with',
+    password: 'Password',
+    passwordDescription: 'Set a new password with a code sent to your email',
+    passkeys: 'Passkeys',
+    passkeysDescription: 'Sign in without a password, and manage your passkeys',
+    sessions: 'Sessions and devices',
+    sessionsDescription: 'See where you are signed in and sign out other devices',
+    connections: 'Connected apps and assistants',
+    connectionsDescription: 'See what you allowed to use your account and end its access',
+    opensInNewTab: 'Opens in a new tab',
+  },
+
   discovery: {
     allVideos: 'All videos',
     allVideosDescription: 'Browse the latest videos from every channel',
