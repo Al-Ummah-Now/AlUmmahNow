@@ -15,7 +15,7 @@ import { captionFeatureFor, computeFeatures, featureSwitchState, forgetFeatureCa
 import { overlaySwitch, readSwitchRows, forgetFeatureSwitches } from '../src/lib/features/switches';
 import { readCaptionSettings, writeCaptionSettings } from '../src/lib/captions/jobs';
 import { readYtSettings } from '../src/lib/youtube-import/settings';
-import { readRequestsAllowed, setRequestsAllowed } from '../src/lib/upgradeMode';
+import { readRequestsAllowed, setRequestsAllowed, upgradeMode } from '../src/lib/upgradeMode';
 import { bodyEtag, etagMatches, handleUserFeatures } from '../src/endpoints/creator/features';
 
 async function setup(over: Record<string, unknown> = {}) {
@@ -108,6 +108,22 @@ describe('the 30 s memo', () => {
 		await (env.SEARCH_DB as D1Database).prepare("UPDATE feature_switches SET enabled = 1 WHERE key = 'live'").run();
 		assert.equal((await readSwitchRows(env, { now: t0 + 29_000 })).get('live')?.enabled, false);
 		assert.equal((await readSwitchRows(env, { now: t0 + 31_000 })).get('live')?.enabled, true);
+		forgetFeatureSwitches();
+	});
+
+	it('the admin page of tier requests reads the switch as stored now, the site within 30 s', async () => {
+		const { env } = await setup();
+		const db = env.SEARCH_DB as D1Database;
+		const version = (await readSwitchRows(env, { fresh: true })).get('tierRequests')?.version ?? 0;
+		await writeFeatureSwitch(env, { key: 'tierRequests', enabled: true, expectedVersion: version, actorId: 'usr_admin1', currentStored: true });
+		assert.equal((await upgradeMode(env as never)).mode, 'request');
+		// Switched off on the Features page: admin-api writes it, in its own isolate
+		await db.prepare("UPDATE feature_switches SET enabled = 0, version = version + 1 WHERE key = 'tierRequests'").run();
+		assert.equal((await upgradeMode(env as never)).mode, 'request');
+		const { default: adminRouter } = await import('../src/routers/admin.router');
+		const res = await new Hono().route('/internal/admin', adminRouter as never).request('/internal/admin/tier-requests/settings', { headers: { 'x-admin-actor': 'usr_admin1' } }, env as never);
+		const { result } = (await res.json()) as { result: { allowed: boolean; mode: string } };
+		assert.deepEqual([result.allowed, result.mode], [false, 'closed']);
 		forgetFeatureSwitches();
 	});
 });

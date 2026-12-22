@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { numberFormat, TRANSCODE_LIMIT_FLOOR, type OriginalsRetentionView, type TranscodeLimitView, type TranscodeRange } from '@al-ummah/shared-types';
 import { setTranscodeLimit } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -15,7 +14,7 @@ import { OriginalsRetentionForm } from './OriginalsRetentionForm';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
-import { RelatedSettings, SettingsForm } from '@/components/settings';
+import { RelatedSettings, SettingsForm, useSettingsRefresh } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
   min_range: 'mediaDelivery.limitErrorMin',
@@ -30,7 +29,7 @@ const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
  */
 export function R2Settings({ initial, retention = null }: { initial: TranscodeLimitView | null; retention?: OriginalsRetentionView | null }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const { run } = useUndoableAction();
   const [view, setView] = useState<TranscodeLimitView | null>(initial);
   // The fields show the admin's digits («٢», not "2"); either digit set may be typed (limit-form.ts)
@@ -73,7 +72,7 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
     setView(result.data);
     setMinText(digits(result.data.min));
     setMaxText(digits(result.data.max));
-    router.refresh();
+    refresh();
     return result.data;
   };
 

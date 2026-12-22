@@ -14,7 +14,7 @@ export {
 } from './SettingAnchorFocus';
 export { RelatedSettings, type RelatedSettingsProps } from './RelatedSettings';
 export { PageSave } from './PageSave';
-export { SettingsPage, SettingsForm, type SectionSaveResult } from './SettingsPage';
+export { SettingsPage, SettingsForm, useSettingsRefresh, type SectionSaveResult } from './SettingsPage';
 export { AreaDrafts, useDraft } from './AreaDrafts';
 export { EditorDialog, FormDialog } from './FormDialog';
 export { AreaAnchorRedirect } from './AreaAnchorRedirect';

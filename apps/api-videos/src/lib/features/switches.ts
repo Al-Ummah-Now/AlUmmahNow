@@ -26,10 +26,10 @@ export { forgetFeatureSwitches, readFeatureSwitches, readSwitchRows } from '@al-
  * switches (upload, creatorSupport) have no old setting, so rows and defaults decide them.
  * Never throws: an unreadable table keeps the old value.
  */
-export async function overlaySwitch(env: SwitchesEnv, key: FeatureKey, legacyValue: boolean): Promise<boolean> {
+export async function overlaySwitch(env: SwitchesEnv, key: FeatureKey, legacyValue: boolean, opts: { fresh?: boolean } = {}): Promise<boolean> {
 	let rows: ReadonlyMap<FeatureKey, SwitchRow>;
 	try {
-		rows = await readSwitchRows(env);
+		rows = await readSwitchRows(env, opts);
 	} catch (error) {
 		logger.warn('[FeatureSwitches] Rows unreadable; old setting kept', { key, error: error instanceof Error ? error.message : String(error) });
 		return legacyValue && !forcedOff(env).has(key);

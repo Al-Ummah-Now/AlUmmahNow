@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ALERT_RECIPIENT_KINDS, joinMeta, validateAlertRecipients, type AlertRecipientKind, type AlertRecipients } from '@al-ummah/shared-types';
 import type { ActionResult } from '@/lib/api/errors';
 import type { AlertRecipientsView } from '@/lib/api/admin';
@@ -13,7 +12,7 @@ import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { SettingLabel } from '@/components/help/HelpTip';
 
@@ -46,7 +45,7 @@ export function AlertRecipientsSetting({
   save: (recipients: AlertRecipients) => Promise<ActionResult<AlertRecipientsView>>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const [text, setText] = useDraft<Record<AlertRecipientKind, string>>('alert-recipients', 'text', () => Object.fromEntries(ALERT_RECIPIENT_KINDS.map((k) => [k, toText(view.recipients[k])])) as Record<AlertRecipientKind, string>);
   const [busy, setBusy] = useState(false);
@@ -100,7 +99,7 @@ export function AlertRecipientsSetting({
       const copyFailed = result.data.statusMirrored === false;
       setStatusCopyFailed(copyFailed);
       setNotice(copyFailed ? t('alertRecipients.statusCopyFailed') : t('alertRecipients.saved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Alert recipients save request failed', { error: e instanceof Error ? e.message : String(e) });

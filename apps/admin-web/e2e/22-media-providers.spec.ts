@@ -119,7 +119,7 @@ test.describe('video providers', () => {
     const dialog = page.getByTestId('providers-confirm-dialog');
     await expect(dialog).toBeVisible();
     await page.getByTestId('providers-confirm-confirm').click();
-    await expect(page.getByTestId('providers-saved')).toHaveText(/saved/i);
+    await expect(page.getByTestId('providers-saved')).toHaveText('Provider settings saved.');
     await expect.poll(async () => (await providerSettings()).playback.order[0]).toBe('r2');
 
     await page.reload();
@@ -146,13 +146,13 @@ test.describe('video providers', () => {
     await expect(page.getByTestId(`providers-channel-${channelId}`)).toContainText(channelName);
     await expect(page.getByTestId(`providers-channel-${channelId}`)).not.toContainText(channelId, { useInnerText: true });
     await save.click();
-    await expect(page.getByTestId('providers-saved')).toHaveText(/saved/i);
+    await expect(page.getByTestId('providers-saved')).toHaveText('Provider settings saved.');
     await expect.poll(async () => (await providerSettings()).channels[channelId]?.ingest).toEqual(['r2']);
 
     // Removing it again saves without a question (no live traffic moves)
     await page.getByTestId(`providers-channel-${channelId}-remove`).click();
     await save.click();
-    await expect(page.getByTestId('providers-saved')).toHaveText(/saved/i);
+    await expect(page.getByTestId('providers-saved')).toHaveText('Provider settings saved.');
     await expect.poll(async () => (await providerSettings()).channels[channelId]).toBeUndefined();
   });
 

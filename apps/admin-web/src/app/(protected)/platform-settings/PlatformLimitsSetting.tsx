@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   EDGE_RATE_LIMIT_NAMES,
   localizeDigits,
@@ -19,7 +18,7 @@ import { logger } from '@/lib/logger-client';
 import { UserName } from '@/components/audit/UserName';
 import { fillNodes } from '@/components/audit/fill';
 import { LocalTime } from '@/components/LocalTime';
-import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, settingAnchorId, useDraft } from '@/components/settings';
+import { RelatedSettings, SETTING_SECTION_CLASS, SettingsForm, useSettingsRefresh, settingAnchorId, useDraft } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { HelpTip, SettingLabel } from '@/components/help/HelpTip';
 import { checkCommunityUploadInput, rateLimitHistoryDiff } from './platform-limits-form';
@@ -143,7 +142,7 @@ export function RateLimitsSetting({
   save: (limits: EdgeRateLimits) => Promise<ActionResult<EdgeRateLimitsView>>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const canEdit = view.canEdit === true;
   const saved = Object.fromEntries(view.rows.map((r) => [r.name, r.perMinute])) as Record<EdgeRateLimitName, number>;
@@ -178,7 +177,7 @@ export function RateLimitsSetting({
         return false;
       }
       setNotice(t('platformSettings.rateLimitsSaved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Rate limits save request failed', { error: e instanceof Error ? e.message : String(e) });
@@ -270,7 +269,7 @@ export function CommunityUploadsSetting({
   save: (input: CommunityUploadSizes) => Promise<ActionResult<CommunityUploadLimitsView>>;
 }) {
   const { t, locale } = useLanguage();
-  const router = useRouter();
+  const refresh = useSettingsRefresh();
   const ids = useId();
   const canEdit = view.canEdit === true;
   const [imageText, setImageText] = useDraft('community-uploads', 'image', localizeDigits(locale, view.imageMb));
@@ -313,7 +312,7 @@ export function CommunityUploadsSetting({
       }
       setAttempted(false);
       setNotice(t('platformSettings.communityUploadsSaved'));
-      router.refresh();
+      refresh();
       return true;
     } catch (e) {
       logger.error('[platform-settings] Community upload sizes save request failed', { error: e instanceof Error ? e.message : String(e) });
