@@ -125,14 +125,14 @@ export function originRows(counts: Record<string, number> | undefined, totalView
   const kept = limit === undefined ? named : named.slice(0, limit);
   const rest = (limit === undefined ? 0 : named.slice(limit).reduce((n, [, v]) => n + v, 0)) + (counts[OTHER_ORIGIN] ?? 0);
   const rows = rest > 0 ? [...kept, [OTHER_ORIGIN, rest] as [string, number]] : kept;
-  return rows.map(([key, views]) => ({ key, views, share: Math.round((views / totalViews) * 1000) / 1000 }));
+  return rows.map(([key, views]) => ({ key, views, share: views / totalViews }));
 }
 
 /** Sources by views, with "Not shared" last so the known sources read as a ranking. */
 export function trafficRows(traffic: TrafficData): Array<{ source: string; views: number; share: number }> {
   if (!traffic.totalViews) return [];
   return Object.entries(traffic.sources)
-    .map(([source, views]) => ({ source, views, share: Math.round((views / traffic.totalViews) * 1000) / 1000 }))
+    .map(([source, views]) => ({ source, views, share: views / traffic.totalViews }))
     .sort((a, b) => Number(a.source === 'unknown') - Number(b.source === 'unknown') || b.views - a.views);
 }
 

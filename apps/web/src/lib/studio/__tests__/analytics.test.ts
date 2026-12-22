@@ -88,6 +88,11 @@ describe('originRows (where viewers watch)', () => {
     ]);
   });
 
+  it('keeps the exact share, so a percent is rounded once (34 of 38 is 89%, not 90%)', () => {
+    const [row] = originRows({ web: 34 }, 38);
+    expect(Math.round(row.share * 100)).toBe(89);
+  });
+
   it('is empty before anything was collected (older APIs omit the field)', () => {
     expect(originRows(undefined, 10)).toEqual([]);
     expect(originRows({ web: 3 }, 0)).toEqual([]);
