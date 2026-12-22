@@ -239,7 +239,7 @@ test.describe('Batch upload - playlists', () => {
     await expect(allOption).toBeVisible({ timeout: 90_000 });
     await allOption.check();
     await defaults.getByTestId('batch-playlists-default-new').click();
-    await defaults.getByTestId('batch-playlists-default-name').fill(`${prefix} created`);
+    await defaults.getByTestId('batch-playlists-default-title-en').fill(`${prefix} created`);
     await defaults.getByTestId('batch-playlists-default-create').click();
     await expect(defaults.getByTestId('batch-playlists-default-chip')).toHaveCount(2);
 
