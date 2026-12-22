@@ -5,7 +5,8 @@
  * admin app calls the same API directly.
  */
 import type { VideoReviewSettings } from '@al-ummah/shared-types';
-import type { ActionResult } from './errors';
+import { reviewConflictOf, type ReviewConflict } from '@/lib/review-names';
+import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
 
 export type ReviewTab = 'action_needed' | 'checking' | 'history' | 'shadow';
@@ -40,7 +41,25 @@ export interface ReviewRowView {
   undo_until: string | null;
   appeal_of: string | null;
   appeal_message: string | null;
+  // Absent from an admin-api before #1297 (both versions are up during a release)
+  /** Goes up when the review changes: a decision sends the one it was made on */
+  version?: number;
+  /** Until when assigned_to holds the review */
+  claim_expires_at?: string | null;
+  assigned_to_me?: boolean;
+  title?: string | null;
+  title_en?: string | null;
+  title_ar?: string | null;
+  channel_name?: string | null;
+  channel_name_en?: string | null;
+  channel_name_ar?: string | null;
+  assigned_to_name?: string | null;
+  assigned_to_name_en?: string | null;
+  assigned_to_name_ar?: string | null;
 }
+
+/** A write on a review: refused with `conflict` when another reviewer has it or it changed (never an error to retry). */
+export type ReviewResult = ActionResult<unknown> | { ok: false; status: 409; error: string; conflict: ReviewConflict };
 
 export interface ReviewFindingView {
   id: string;
@@ -100,17 +119,32 @@ export async function updateReviewSettings(patch: Partial<VideoReviewSettings>):
   return toResult(() => fetchAdmin<ReviewSettingsView>('/api/review/settings', { method: 'PUT', body: JSON.stringify(patch) }));
 }
 
-/** `locale`: the admin's UI language, used for the creator's email when they never picked one (#1279). */
-export async function decideReview(id: string, decision: 'approve' | 'reject' | 'escalate' | 'undo', reasonCode?: string, note?: string, locale?: 'en' | 'ar'): Promise<ActionResult<unknown>> {
-  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify({ decision, ...(reasonCode ? { reasonCode } : {}), ...(note ? { note } : {}), ...(locale ? { locale } : {}) }) }));
+async function reviewResult(run: () => Promise<unknown>): Promise<ReviewResult> {
+  const refused: { by?: ReviewResult } = {};
+  const result = await toResult(async () => {
+    try {
+      return await run();
+    } catch (error) {
+      const conflict = error instanceof AdminApiError ? reviewConflictOf(error.body) : null;
+      if (!conflict) throw error;
+      refused.by = { ok: false, status: 409, error: (error as AdminApiError).message, conflict };
+      return null;
+    }
+  });
+  return refused.by ?? result;
+}
+
+/** `version`: the review as the reviewer saw it. `locale`: the admin's UI language, used for the creator's email when they never picked one (#1279). */
+export async function decideReview(id: string, decision: 'approve' | 'reject' | 'escalate' | 'undo', reasonCode?: string, note?: string, locale?: 'en' | 'ar', version?: number): Promise<ReviewResult> {
+  return reviewResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify({ decision, ...(reasonCode ? { reasonCode } : {}), ...(note ? { note } : {}), ...(locale ? { locale } : {}), ...(version ? { version } : {}) }) }));
 }
 
 export async function revealReviewItem(id: string, target: string): Promise<ActionResult<unknown>> {
   return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/reveal`, { method: 'POST', body: JSON.stringify({ target }) }));
 }
 
-export async function claimReview(id: string): Promise<ActionResult<unknown>> {
-  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/claim`, { method: 'POST', body: '{}' }));
+export async function claimReview(id: string): Promise<ReviewResult> {
+  return reviewResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/claim`, { method: 'POST', body: '{}' }));
 }
 
 export async function getReviewAlerts(): Promise<{ alerts: boolean }> {

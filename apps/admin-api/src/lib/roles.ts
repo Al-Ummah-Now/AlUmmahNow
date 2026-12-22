@@ -7,7 +7,7 @@
  *
  * Role names are read by the shared helper (packages/shared-types roles.ts).
  */
-import { normalizeRole, normalizeRoles } from '@al-ummah/shared-types';
+import { STAFF_ROLE_IDS, normalizeRole, normalizeRoles } from '@al-ummah/shared-types';
 
 export const ADMIN_ROLE_IDS = ['super_admin', 'admin'] as const;
 export const MODERATOR_ROLE_IDS = [...ADMIN_ROLE_IDS, 'moderator'] as const;
@@ -79,6 +79,10 @@ export const PERMISSIONS = {
   'credentials:manage': ['super_admin'],
   /** Status page (docs/status-page/README.md): see checks and incidents; post, update, resolve and delete incidents and maintenance. */
   'status:manage': ADMIN_ROLE_IDS,
+  /** The video review queue (docs/specs/VIDEO-REVIEW.md §6): open, claim and decide a review (shared-types isReviewer). */
+  'review:decide': STAFF_ROLE_IDS,
+  /** Escalated reviews and the ones that show a minor (shared-types isSeniorReviewer; an admin is not one). */
+  'review:escalated': ['super_admin', 'senior_reviewer'],
   /** Review alerts (wiki AUN-ADMIN-NATIVE): change the on-call rota, escalation times and owners. Reading them and the timings needs any admin role. */
   'review_alerts:manage': ADMIN_ROLE_IDS,
   /** Staff push devices: list a staff member's devices and sign one out (lost device). */

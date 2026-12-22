@@ -176,7 +176,7 @@ const moderation = {
     'review-decision': {
       label: 'Decision',
       tip: 'Approve, or reject with a reason; the creator is told. You can undo a decision for {#10} minutes.',
-      body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. For {#10} minutes after deciding you can undo it.',
+      body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. Assign to me keeps other reviewers from deciding it while you have it open; it is free again a few minutes after you leave. For {#10} minutes after deciding you can undo it.',
     },
     'csam-intake': {
       label: 'Paste a Cloudflare CSAM alert',

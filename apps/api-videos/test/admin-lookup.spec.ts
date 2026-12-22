@@ -37,8 +37,8 @@ function seed() {
 	const app = new Hono();
 	app.route('/internal/admin', adminRouter as never);
 	const env = { SEARCH_DB: db, profiles, playlists, community_posts };
-	const call = (json: unknown) =>
-		app.request('/internal/admin/lookup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }, env as never);
+	const call = (json: unknown, more: object = {}) =>
+		app.request('/internal/admin/lookup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }, { ...env, ...more } as never);
 	return Object.assign(call, { db });
 }
 
@@ -114,6 +114,27 @@ describe('admin lookup', () => {
 		assert.equal(result.users[0].displayName, 'Noor Ali');
 		assert.equal(result.users[1].displayName, null);
 		assert.equal(result.users[1].email, 'member@example.com');
+	});
+
+	it('names the English and Arabic titles and names only when asked, from the records', async () => {
+		const call = seed();
+		const videos = new MemoryBucket({ v_1: { id: 'v_1', titleLocalized: { en: 'A video', ar: 'مرئي', fr: 'x' } } });
+		const channels = new MemoryBucket({ ch_1: { id: 'ch_1', nameLocalized: { ar: 'قناة الخير', en: ' ' } } });
+		const profiles = new MemoryBucket({ usr_rep: { displayName: 'Reporter Name', displayNameLocalized: { ar: 'مبلّغ' } } });
+		const ask = { items: [{ type: 'video', id: 'v_1' }, { type: 'channel', id: 'ch_1' }, { type: 'post', id: 'post_1' }, { type: 'video', id: 'gone' }], users: ['usr_rep', 'usr_owner'] };
+		const { result } = (await (await call({ ...ask, localized: true }, { videos, channels, profiles })).json()) as { result: { items: any[]; users: any[] } };
+		assert.deepEqual(result.items.map((i) => [i.titleLocalized, i.channelNameLocalized]), [
+			[{ en: 'A video', ar: 'مرئي' }, { ar: 'قناة الخير' }],
+			[{ ar: 'قناة الخير' }, { ar: 'قناة الخير' }],
+			[undefined, { ar: 'قناة الخير' }],
+			[undefined, undefined],
+		]);
+		const users = Object.fromEntries(result.users.map((u) => [u.id, u]));
+		assert.equal(users.usr_rep.displayNameLocalized.ar, 'مبلّغ');
+		assert.equal(users.usr_owner.displayName, 'Owner Name', 'a profile without a record keeps its indexed name');
+		assert.equal('displayNameLocalized' in users.usr_owner, false);
+		const plain = (await (await call(ask)).json()) as { result: { items: any[]; users: any[] } };
+		assert.ok([...plain.result.items, ...plain.result.users].every((x) => !('titleLocalized' in x) && !('displayNameLocalized' in x)));
 	});
 
 	it('drops malformed and duplicate entries', () => {

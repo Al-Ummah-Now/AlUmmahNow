@@ -12,10 +12,12 @@ import {
 	ADMIN_LOOKUP_MAX_USERS,
 	LIVE_METADATA_TABLE,
 	OWNERSHIP_TABLE,
+	localizedDisplayNames,
 	resolveDisplayName,
 	type AdminLookupItem,
 	type AdminLookupRequest,
 	type AdminLookupResult,
+	type AdminLookupText,
 	type AdminLookupUser,
 	type ReportableEntityType,
 	type SearchDb,
@@ -39,6 +41,14 @@ const flat = (text: unknown): string | null => (typeof text === 'string' ? text.
 const excerpt = (text: unknown): string | null => {
 	const line = flat(text);
 	return line && line.length > EXCERPT ? `${line.slice(0, EXCERPT - 1)}…` : line;
+};
+
+/** A record's localized field as { en?, ar? }; undefined when it holds neither. */
+const localizedText = (value: unknown): AdminLookupText | undefined => {
+	if (!value || typeof value !== 'object') return undefined;
+	const { en, ar } = value as Row;
+	const text = { ...(flat(en) ? { en: flat(en)! } : {}), ...(flat(ar) ? { ar: flat(ar)! } : {}) };
+	return Object.keys(text).length ? text : undefined;
 };
 
 const notFound = (type: ReportableEntityType, id: string): AdminLookupItem => ({
@@ -166,7 +176,7 @@ export function cleanLookup(input: Partial<AdminLookupRequest> | null | undefine
 		if (items.length >= ADMIN_LOOKUP_MAX_ITEMS) break;
 	}
 	const users = [...new Set((Array.isArray(input?.users) ? input!.users : []).filter((u): u is string => typeof u === 'string' && !!u))].slice(0, ADMIN_LOOKUP_MAX_USERS);
-	return { items, users };
+	return { items, users, ...(input?.localized === true ? { localized: true } : {}) };
 }
 
 export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promise<AdminLookupResult> {
@@ -257,12 +267,30 @@ export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promis
 		if (item.channelId && !item.channelName) item.channelName = channelNames.get(item.channelId)?.admin_title ?? null;
 	}
 
+	if (request.localized) await addLocalized(env, items);
+
 	const userIds = [...new Set([...request.users, ...items.map((i) => i.ownerId).filter((id): id is string => !!id)])].slice(0, ADMIN_LOOKUP_MAX_USERS + ADMIN_LOOKUP_MAX_ITEMS);
-	return { items, users: await lookupUsers(env, db, userIds) };
+	return { items, users: await lookupUsers(env, db, userIds, request.localized) };
+}
+
+/** English and Arabic titles and channel names: the index holds one title, so these come from the records. */
+async function addLocalized(env: AdminEnv, items: AdminLookupItem[]): Promise<void> {
+	const found = items.filter((i) => i.found);
+	const channelsOf = found.filter((i) => i.channelId);
+	const [videos, channels] = await Promise.all([
+		readMany<Row>(env.videos, found.filter((i) => i.type === 'video').map((i) => i.id)),
+		readMany<Row>(env.channels, channelsOf.map((i) => i.channelId!)),
+	]);
+	for (const item of found) {
+		const channelName = item.channelId ? localizedText(channels.get(item.channelId)?.nameLocalized) : undefined;
+		const title = item.type === 'channel' ? channelName : item.type === 'video' ? localizedText(videos.get(item.id)?.titleLocalized) : undefined;
+		if (title) item.titleLocalized = title;
+		if (channelName) item.channelNameLocalized = channelName;
+	}
 }
 
 /** Names from the admin index; users it does not hold yet are read from R2. Ban state from videos_bans. */
-async function lookupUsers(env: AdminEnv, db: SearchDb, ids: string[]): Promise<AdminLookupUser[]> {
+async function lookupUsers(env: AdminEnv, db: SearchDb, ids: string[], localized = false): Promise<AdminLookupUser[]> {
 	if (ids.length === 0) return [];
 	const [profiles, bans] = await Promise.all([
 		ownershipRows(db, 'profile', ids),
@@ -272,12 +300,13 @@ async function lookupUsers(env: AdminEnv, db: SearchDb, ids: string[]): Promise<
 			.all<{ user_id: string }>()
 			.then(({ results }) => new Set((results ?? []).map((r) => r.user_id))),
 	]);
-	const missing = ids.filter((id) => !profiles.has(id));
+	const missing = localized ? ids : ids.filter((id) => !profiles.has(id));
 	const stored = missing.length ? await readMany(env.profiles, missing) : new Map<string, Row>();
 	return ids.map((id) => {
 		const indexed = profiles.get(id);
 		const profile = stored.get(id) as Row | undefined;
 		const name = resolveDisplayName(profile ?? { displayName: indexed?.admin_title }) || null;
+		const names = localized ? localizedText(localizedDisplayNames(profile)) : undefined;
 		return {
 			id,
 			found: !!indexed || !!profile,
@@ -285,6 +314,7 @@ async function lookupUsers(env: AdminEnv, db: SearchDb, ids: string[]): Promise<
 			userName: indexed?.handle ?? (profile?.userName as string | undefined) ?? null,
 			email: indexed?.email ?? (profile?.email as string | undefined) ?? null,
 			isBanned: bans.has(id),
+			...(names ? { displayNameLocalized: names } : {}),
 		};
 	});
 }

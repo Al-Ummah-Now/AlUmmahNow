@@ -88,14 +88,20 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 | `GET /api/review/queue?status=action_needed\|history&cursor=&escalated=` | the queue: escalations first for seniors, then by SLA deadline |
 | `GET /api/review/:id` | detail: subject summary, findings, frame strip (signed short-lived URLs from MEDIA_PRIVATE through an admin-api media route), transcript spans, metadata, prior decisions, appeal |
 | `POST /api/review/:id/reveal` | audited reveal of a blurred NSFW item (moderation_actions `reveal`) |
-| `POST /api/review/:id/decision` | approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
-| `POST /api/review/:id/claim` | assign to me |
+| `POST /api/review/:id/decision` | (optional `version`: the review as the reviewer saw it) approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
+| `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
 | `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |
 | `GET /api/review/stats` | queue size, median and live queue time, today's cost, shadow agreement |
 | `POST /api/review/devices` | register a reviewer's push device (native), or reuse the existing push registration |
+| `GET /api/me` | the signed-in staff member: `userId`, `displayName`, `displayNameLocalized`, `roles`, `permissions`. Someone who is not staff gets 403 `staff_only` |
+
+- **Two reviewers on one review (#1297):** the database decides, in one conditional write, who gets a claim and whose decision counts.
+  - Claiming or deciding a review another reviewer holds answers 409 `claimed` with `assignedTo`, `assignedToName` and `claimExpiresAt`. There is no take-over: a claim that is not renewed runs out by itself.
+  - A decision on an older `version`, or on a review that is already decided, answers 409 `already_decided` with `status`, `decision`, `decidedBy`, `decidedByName`, `decidedAt` and the current `version`. A client that sends no `version` is still refused once the review is decided. The version goes up on every change of the review, never on a claim.
+- **Names:** reviews carry `title`, `channel_name`, `assigned_to_name` and `decided_by_name`, each also as `_en` and `_ar` (null when there is none), so clients never show ids. The names in a 409 end in `En` and `Ar`.
 
 - **Roles:** `content_reviewer` (reviews `status in (in_review, appealed)`, never escalations) and `senior_reviewer` (everything, including minors and escalations, and appeals of their own team). The owner is the first senior reviewer (VR7).
-  - **Where they work:** both roles are assigned in AlUmmahNowAuth (role catalogue, migration `0037_reviewer_roles`) and carried in tokens. admin-api lets them reach `/api/review/*` only. In admin-web they get a review-only shell (#1284): the nav shows only Moderation → Videos in review, the landing pages (`/`, `/dashboard`) open the queue, every other page is access-denied (the middleware routes every request, client navigations included), the command palette searches pages only, and the review settings are read-only (admins change them; moderators also see them read-only).
+  - **Where they work:** both roles are assigned in AlUmmahNowAuth (role catalogue, migration `0037_reviewer_roles`) and carried in tokens. admin-api lets them reach `/api/review/*` and `/api/me` only. In admin-web they get a review-only shell (#1284): the nav shows only Moderation → Videos in review, the landing pages (`/`, `/dashboard`) open the queue, every other page is access-denied (the middleware routes every request, client navigations included), the command palette searches pages only, and the review settings are read-only (admins change them; moderators also see them read-only).
 - **Retention cron:** purges review media and finding text after `media_purge_after`; aggregates rows older than 12 months.
 
 ## 7. admin-web
@@ -111,6 +117,8 @@ The **Videos in review** queue sits under Moderation, with the Action needed and
 **NSFW handling:** thumbnails and frames are blurred by default and revealed one at a time with a button, and the player starts blurred on NSFW items.
 
 **Actions:** approve, reject with a reason, escalate, and undo. The settings page edits every threshold, the ETA and the budget.
+
+**Claims:** the queue and the review name who has a review and until when, and the decision buttons are off for everyone else. The reviewer's own claim is renewed every minute while the page is visible.
 
 Everything is keyboard accessible and in en and ar.
 

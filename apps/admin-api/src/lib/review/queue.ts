@@ -8,6 +8,10 @@
  * someone other than the person who rejected it (VR10); every decision, undo and NSFW reveal is
  * audited in moderation_actions; a decision is applied to the video by api-videos (the single
  * writer of its review state) before the row records it.
+ *
+ * Two people on one review (#1297): a claim holds it for CLAIM_MINUTES, and one decision at a time is sent to
+ * api-videos. Both are settled by a single conditional UPDATE, so of two requests at once exactly one goes on;
+ * the other gets a 409 that says who has the review or how it was decided (refusal below).
  */
 import { logger } from '../logger';
 import {
@@ -23,10 +27,16 @@ import {
 } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { noCaseAboutReviewSql } from '../csam';
+import { isClaimed, personName, viewsOf, type ReviewView } from './names';
 import { enqueueRejectionMail, flagRejectionMailFailure, rejectionMailJob } from './rejection-mail';
 
+/** How long a claim holds a review. Clients renew it every minute while the review is open in front of someone. */
+export const CLAIM_MINUTES = 3;
+/** How long a decision may take at api-videos before another one may be made (the Worker stopped in between). */
+const DECIDING_MINUTES = 2;
+
 export class ReviewError extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 502, readonly code: string, message: string) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 502, readonly code: string, message: string, readonly extra?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -81,11 +91,21 @@ export interface ReviewRow {
   appeal_of: string | null;
   appeal_message: string | null;
   media_purge_after: string | null;
+  /** Goes up when the review changes (migration 0070); a decision names the one it was made on */
+  version: number;
+  /** Until when assigned_to holds it */
+  claim_expires_at: string | null;
+  /** The decision being applied at api-videos, whose it is and until when it keeps others out */
+  deciding_id: string | null;
+  deciding_by: string | null;
+  deciding_until: string | null;
 }
 
 export const PAGE_MAX = 100;
 const ACTION_STATUSES = ['in_review', 'appealed'];
 const DECIDABLE = [...ACTION_STATUSES, 'post_review', 'checking'];
+const DECIDED = ['approved', 'rejected'];
+const statusIn = (statuses: string[]) => `status IN (${statuses.map((s) => `'${s}'`).join(', ')})`;
 
 // ---------- queue ----------
 
@@ -116,7 +136,8 @@ export interface QueueQuery {
  * - history: decided, newest first
  * - shadow: what shadow mode would have done (rollout report)
  */
-export async function listQueue(db: D1Database, reviewer: Reviewer, q: QueueQuery): Promise<{ items: ReviewRow[]; nextCursor: string | null }> {
+export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuery, now = new Date()): Promise<{ items: ReviewView[]; nextCursor: string | null }> {
+  const db = env.REPORTS_DB;
   const limit = Math.min(Math.max(Number(q.limit) || 20, 1), PAGE_MAX);
   const senior = isSeniorReviewer(reviewer.roles);
   const after = decodeCursor(q.cursor);
@@ -162,7 +183,8 @@ export async function listQueue(db: D1Database, reviewer: Reviewer, q: QueueQuer
     .all<ReviewRow>();
   const items = (rows.results ?? []).slice(0, limit);
   const more = (rows.results ?? []).length > limit;
-  return { items, nextCursor: more && items.length ? encodeCursor(key(items[items.length - 1]), items[items.length - 1].id) : null };
+  const { views } = await viewsOf(env, reviewer, items, now);
+  return { items: views, nextCursor: more && items.length ? encodeCursor(key(items[items.length - 1]), items[items.length - 1].id) : null };
 }
 
 // ---------- one item ----------
@@ -214,16 +236,19 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
   const findings = await env.REPORTS_DB.prepare('SELECT id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale FROM content_review_findings WHERE review_id = ? ORDER BY score DESC LIMIT 200')
     .bind(findingsOf)
     .all<ReviewFindingRow>();
-  const history = await env.REPORTS_DB.prepare('SELECT id, status, decision, reason_code, decided_at, decided_by, created_at, appeal_of FROM content_reviews WHERE subject_type = ? AND subject_id = ? ORDER BY created_at DESC LIMIT 20')
+  const past = await env.REPORTS_DB.prepare('SELECT id, status, decision, reason_code, decided_at, decided_by, created_at, appeal_of FROM content_reviews WHERE subject_type = ? AND subject_id = ? ORDER BY created_at DESC LIMIT 20')
     .bind(row.subject_type, row.subject_id)
-    .all();
+    .all<{ decided_by: string | null }>();
+  const { views, decidedByName } = await viewsOf(env, reviewer, [row], new Date(), (past.results ?? []).map((h) => h.decided_by));
+  const review = views[0]!;
+  const history = (past.results ?? []).map((h) => ({ ...h, ...decidedByName(h.decided_by) }));
   if (row.subject_type === 'livestream') {
     // A live stream's recording (VR9): api-videos reads the stream and signs its playlist
     const stream = await liveSubject(env, row.subject_id);
     return {
-      review: row,
+      review,
       findings: findings.results ?? [],
-      history: history.results ?? [],
+      history,
       subject: stream ? { id: stream.id, title: stream.title, description: stream.description, tags: stream.tags, channelId: stream.channelId, ownerId: stream.ownerId, duration: stream.duration, currentStatus: stream.review?.status ?? null, playUrl: stream.playUrl, posterUrl: stream.thumbnailUrl } : null,
       manifestKey: stream?.review?.manifestKey ?? null,
     };
@@ -232,9 +257,9 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
     // An extra audio track (AUN-MULTI-AUDIO MA8): the reviewer listens to the track itself (GET /:id/audio)
     const track = await audioTrackSubject(env, row.subject_id);
     return {
-      review: row,
+      review,
       findings: findings.results ?? [],
-      history: history.results ?? [],
+      history,
       subject: track
         ? { id: track.videoId, trackId: track.trackId, title: track.title, description: '', tags: [], channelId: track.channelId, ownerId: track.ownerId, duration: track.duration, currentStatus: track.review?.status ?? null, track: { language: track.language, label: track.label, kind: track.kind }, audioUrl: `/api/review/${encodeURIComponent(row.id)}/audio` }
         : null,
@@ -246,9 +271,9 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
     video = (await (await env.videos.get(row.subject_id))?.json<VideoSummary>()) ?? null;
   }
   return {
-    review: row,
+    review,
     findings: findings.results ?? [],
-    history: history.results ?? [],
+    history,
     subject: video ? { id: video.id, title: video.title ?? '', description: video.description ?? '', tags: video.tags ?? [], channelId: video.channelId, ownerId: video.userId, duration: video.duration, currentStatus: video.review?.status ?? null } : null,
     manifestKey: video?.review?.manifestKey ?? null,
   };
@@ -346,16 +371,45 @@ export async function reviewAudio(env: ReviewEnv, reviewer: Reviewer, id: string
 
 /**
  * One write on a review, done only while the reviewer may open it: a takedown that starts after they opened it
- * stops it. `still`: what else must hold of the row.
+ * stops it. `still`: what else must hold of the row. False when nothing was written (refusal says why).
  */
-async function change(db: D1Database, reviewer: Reviewer, id: string, write: { set: string; params: unknown[]; still?: string; stillParams?: unknown[] }): Promise<void> {
+async function change(db: D1Database, reviewer: Reviewer, id: string, write: { set: string; params: unknown[]; still: Condition[] }): Promise<boolean> {
   const res = await db
-    .prepare(`UPDATE content_reviews SET ${write.set} WHERE id = ?${write.still ? ` AND ${write.still}` : ''}${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('content_reviews')}` : ''}`)
-    .bind(...write.params, id, ...(write.stillParams ?? []))
+    .prepare(`UPDATE content_reviews SET ${write.set} WHERE id = ?${write.still.map((c) => ` AND ${c.sql}`).join('')}${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('content_reviews')}` : ''}`)
+    .bind(...write.params, id, ...write.still.flatMap((c) => c.params))
     .run();
-  if (((res.meta as { changes?: number } | undefined)?.changes ?? 0) > 0) return;
-  await openReview(db, reviewer, id);
-  throw new ReviewError(409, 'not_open', 'This review changed meanwhile; open it again');
+  return ((res.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
+}
+
+interface Condition {
+  sql: string;
+  params: unknown[];
+}
+const when = (sql: string, ...params: unknown[]): Condition => ({ sql, params });
+/** Nobody else holds it. */
+const notHeldByOthers = (reviewer: Reviewer, iso: string) => when('(assigned_to IS NULL OR assigned_to = ? OR claim_expires_at IS NULL OR claim_expires_at <= ?)', reviewer.id, iso);
+/** No decision is being applied. */
+const notBeingDecided = (iso: string) => when('(deciding_until IS NULL OR deciding_until <= ?)', iso);
+/** It is still what the reviewer saw. A client that sends no version is held to the status alone. */
+const atVersion = (version: number | undefined): Condition[] => (version === undefined ? [] : [when('version = ?', version)]);
+
+/**
+ * Why a write was refused, from the review as it is now: someone else has it (`claimed`: who, until when), or it
+ * was decided or changed since the reviewer opened it (`already_decided`: how it stands).
+ */
+async function refusal(env: ReviewEnv, reviewer: Reviewer, id: string, now: Date, version?: number): Promise<ReviewError> {
+  const row = await openReview(env.REPORTS_DB, reviewer, id);
+  const deciding = !!row.deciding_until && row.deciding_until > now.toISOString();
+  const changed = DECIDED.includes(row.status) || (version !== undefined && version !== row.version);
+  if (deciding || (!changed && isClaimed(row, now) && row.assigned_to !== reviewer.id)) {
+    const holder = deciding ? row.deciding_by : row.assigned_to;
+    const { name, en, ar } = await personName(env, holder);
+    return new ReviewError(409, 'claimed', 'Another reviewer has this review', { assignedTo: holder, assignedToName: name, assignedToNameEn: en, assignedToNameAr: ar, claimExpiresAt: deciding ? row.deciding_until : row.claim_expires_at });
+  }
+  if (!changed) return new ReviewError(409, 'not_open', `This review is ${row.status}`);
+  const { name, en, ar } = await personName(env, row.decided_by);
+  const decision = row.decision ?? (row.status === 'approved' ? 'approve' : row.status === 'rejected' ? 'reject' : null);
+  return new ReviewError(409, 'already_decided', `This review is ${row.status}`, { status: row.status, decision, decidedBy: row.decided_by, decidedByName: name, decidedByNameEn: en, decidedByNameAr: ar, decidedAt: row.decided_at, version: row.version });
 }
 
 /** A media object of the review (frames, manifest), only under the subject's own review/ prefix. */
@@ -438,60 +492,104 @@ export interface DecisionInput {
   note?: string;
   /** The deciding admin's UI language: the rejection email's language when the creator never picked one */
   locale?: 'en' | 'ar';
+  /** The version of the review it was made on */
+  version?: number;
 }
 
-export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: string, input: DecisionInput, now = new Date()) {
+/** VR10: someone other than the person who rejected it decides the appeal (and so nobody else holds it). */
+async function refuseOwnAppeal(db: D1Database, reviewer: Reviewer, row: ReviewRow): Promise<void> {
+  if (!row.appeal_of) return;
+  const original = await db.prepare('SELECT decided_by FROM content_reviews WHERE id = ?').bind(row.appeal_of).first<{ decided_by: string | null }>();
+  if (original?.decided_by === reviewer.id) throw new ReviewError(403, 'different_reviewer', 'An appeal is decided by a different reviewer');
+}
+
+/** The review after a decision, as the queue shows it. */
+async function decided(env: ReviewEnv, reviewer: Reviewer, id: string, now: Date): Promise<{ review: ReviewView }> {
+  const row = await env.REPORTS_DB.prepare('SELECT * FROM content_reviews WHERE id = ?').bind(id).first<ReviewRow>();
+  if (!row) throw new ReviewError(404, 'not_found', 'Review not found');
+  return { review: (await viewsOf(env, reviewer, [row], now)).views[0]! };
+}
+
+/**
+ * Applies a decision at api-videos and records it, one at a time: the first conditional write takes the review
+ * (`free`: what must hold of it), so the loser of two decisions is refused before api-videos hears of it. The second
+ * replaces that with the decision; when api-videos refuses, or the review went under a takedown, it is given back.
+ */
+async function applyOnce(env: ReviewEnv, reviewer: Reviewer, id: string, step: { free: Condition[]; version?: number; apply: () => Promise<void>; set: string; params: unknown[] }, now: Date): Promise<void> {
+  const db = env.REPORTS_DB;
+  const iso = now.toISOString();
+  const token = crypto.randomUUID();
+  const taken = await change(db, reviewer, id, {
+    set: 'deciding_id = ?, deciding_by = ?, deciding_until = ?',
+    params: [token, reviewer.id, new Date(now.getTime() + DECIDING_MINUTES * 60_000).toISOString()],
+    still: [...step.free, ...atVersion(step.version), notBeingDecided(iso)],
+  });
+  if (!taken) throw await refusal(env, reviewer, id, now, step.version);
+  let recorded = false;
+  try {
+    await applyDecision(env, reviewer, id, step.apply);
+    recorded = await change(db, reviewer, id, {
+      set: `${step.set}, claim_expires_at = NULL, deciding_id = NULL, deciding_by = NULL, deciding_until = NULL, updated_at = ?`,
+      params: [...step.params, iso],
+      still: [...step.free, when('deciding_id = ?', token)],
+    });
+  } finally {
+    if (!recorded) await db.prepare('UPDATE content_reviews SET deciding_id = NULL, deciding_by = NULL, deciding_until = NULL WHERE id = ? AND deciding_id = ?').bind(id, token).run();
+  }
+  if (!recorded) throw await refusal(env, reviewer, id, now, step.version);
+}
+
+export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: string, input: DecisionInput, now = new Date()): Promise<{ review: ReviewView }> {
   const db = env.REPORTS_DB;
   const row = await openReview(db, reviewer, id);
   const iso = now.toISOString();
   const note = typeof input.note === 'string' ? input.note.trim().slice(0, 1000) : undefined;
+  const { version } = input;
 
   if (input.decision === 'escalate') {
-    if (!ACTION_STATUSES.includes(row.status)) throw new ReviewError(409, 'not_open', `This review is ${row.status}`);
-    await change(db, reviewer, id, { set: 'escalate = 1, assigned_to = NULL, updated_at = ?', params: [iso], still: "status IN ('in_review', 'appealed')" });
+    const done = await change(db, reviewer, id, {
+      set: 'escalate = 1, assigned_to = NULL, claim_expires_at = NULL, updated_at = ?',
+      params: [iso],
+      still: [when(statusIn(ACTION_STATUSES)), ...atVersion(version), notHeldByOthers(reviewer, iso), notBeingDecided(iso)],
+    });
+    if (!done) throw await refusal(env, reviewer, id, now, version);
     await audit(db, { reviewId: id, subjectId: row.subject_id, action: 'review_escalate', actorId: reviewer.id, reason: note }, iso);
-    return { review: { ...row, escalate: 1 } };
+    return decided(env, reviewer, id, now);
   }
 
   if (input.decision === 'undo') {
     if (!row.decided_at || row.decided_by !== reviewer.id) throw new ReviewError(409, 'nothing_to_undo', 'Only your own decision can be undone');
     if (!row.undo_until || iso > row.undo_until) throw new ReviewError(409, 'undo_expired', `Decisions can be undone for ${REVIEW_UNDO_MINUTES} minutes`);
     if (!VIDEO_LIKE.includes(row.subject_type)) throw new ReviewError(409, 'undo_video_only', 'An image decision cannot be undone; decide it again from History');
-    await applyDecision(env, reviewer, id, () => applyOnVideo(env, row, { reviewId: id, decision: 'undo', reviewerId: reviewer.id, decidedAt: iso }));
-    const restored = row.appeal_of ? 'appealed' : 'in_review';
-    await change(db, reviewer, id, {
-      set: 'status = ?, decision = NULL, decided_at = NULL, decided_by = NULL, reason_code = NULL, note = NULL, undo_until = NULL, media_purge_after = NULL, updated_at = ?',
-      params: [restored, iso],
-      still: 'decided_at = ?',
-      stillParams: [row.decided_at],
-    });
+    await applyOnce(env, reviewer, id, {
+      free: [when('decided_at = ?', row.decided_at)],
+      version,
+      apply: () => applyOnVideo(env, row, { reviewId: id, decision: 'undo', reviewerId: reviewer.id, decidedAt: iso }),
+      set: 'status = ?, decision = NULL, decided_at = NULL, decided_by = NULL, reason_code = NULL, note = NULL, undo_until = NULL, media_purge_after = NULL',
+      params: [row.appeal_of ? 'appealed' : 'in_review'],
+    }, now);
     await audit(db, { reviewId: id, subjectId: row.subject_id, action: 'review_undo', actorId: reviewer.id }, iso);
-    return { review: { ...row, status: restored, decision: null, decided_at: null } };
+    return decided(env, reviewer, id, now);
   }
 
-  if (!DECIDABLE.includes(row.status)) throw new ReviewError(409, 'not_open', `This review is ${row.status}`);
+  if (!DECIDABLE.includes(row.status)) throw await refusal(env, reviewer, id, now, version);
   if (input.decision === 'reject' && !isReviewReasonCode(input.reasonCode)) throw new ReviewError(400, 'reason_required', 'Pick a reason to reject');
-  if (row.appeal_of) {
-    // VR10: someone other than the person who rejected it decides the appeal
-    const original = await db.prepare('SELECT decided_by FROM content_reviews WHERE id = ?').bind(row.appeal_of).first<{ decided_by: string | null }>();
-    if (original?.decided_by === reviewer.id) throw new ReviewError(403, 'different_reviewer', 'An appeal is decided by a different reviewer');
-  }
+  await refuseOwnAppeal(db, reviewer, row);
   const { decision } = input;
   // Read first: nothing slow between the decision at api-videos and the row
   const settings = await readVideoReviewSettings(env.global_settings as ReviewSettingsBucket | undefined);
-  await applyDecision(env, reviewer, id, () =>
-    VIDEO_LIKE.includes(row.subject_type)
-      ? applyOnVideo(env, row, { reviewId: id, decision, reasonCode: input.reasonCode as VideoReviewReasonCode | undefined, note, reviewerId: reviewer.id, decidedAt: iso })
-      : applyOnImage(env, row, decision, reviewer.id, input.reasonCode),
-  );
   const purge = new Date(now.getTime() + settings.mediaRetentionDays * 86_400_000).toISOString();
   const undoUntil = new Date(now.getTime() + REVIEW_UNDO_MINUTES * 60_000).toISOString();
-  const status = input.decision === 'approve' ? 'approved' : 'rejected';
-  await change(db, reviewer, id, {
-    set: 'status = ?, decision = ?, reason_code = ?, note = ?, decided_at = ?, decided_by = ?, undo_until = ?, media_purge_after = ?, updated_at = ?',
-    params: [status, decision, decision === 'reject' ? input.reasonCode : null, note ?? null, iso, reviewer.id, undoUntil, purge, iso],
-    still: `status IN (${DECIDABLE.map((s) => `'${s}'`).join(', ')})`,
-  });
+  await applyOnce(env, reviewer, id, {
+    free: [when(statusIn(DECIDABLE)), notHeldByOthers(reviewer, iso)],
+    version,
+    apply: () =>
+      VIDEO_LIKE.includes(row.subject_type)
+        ? applyOnVideo(env, row, { reviewId: id, decision, reasonCode: input.reasonCode as VideoReviewReasonCode | undefined, note, reviewerId: reviewer.id, decidedAt: iso })
+        : applyOnImage(env, row, decision, reviewer.id, input.reasonCode),
+    set: 'status = ?, decision = ?, reason_code = ?, note = ?, decided_at = ?, decided_by = ?, undo_until = ?, media_purge_after = ?',
+    params: [decision === 'approve' ? 'approved' : 'rejected', decision, decision === 'reject' ? input.reasonCode : null, note ?? null, iso, reviewer.id, undoUntil, purge],
+  }, now);
   await audit(db, { reviewId: id, subjectId: row.subject_id, action: `review_${input.decision}`, actorId: reviewer.id, reason: input.reasonCode ?? null, details: { note: note ?? null } }, iso);
   if (input.decision === 'reject' && row.subject_type === 'video' && row.owner_id) {
     // The creator's email (#1279), sent once the undo window has passed; the decision stands either way
@@ -500,13 +598,22 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
       await flagRejectionMailFailure(env as unknown as AdminBindings, job, 'could not queue the email');
     }
   }
-  return { review: { ...row, status, decision: input.decision, decided_at: iso, decided_by: reviewer.id, undo_until: undoUntil } };
+  return decided(env, reviewer, id, now);
 }
 
-export async function claimReview(db: D1Database, reviewer: Reviewer, id: string, now = new Date()) {
-  await openReview(db, reviewer, id);
-  await change(db, reviewer, id, { set: 'assigned_to = ?, updated_at = ?', params: [reviewer.id, now.toISOString()] });
-  return { assignedTo: reviewer.id };
+/** Holds the review for CLAIM_MINUTES, or renews the reviewer's own claim. 409 `claimed` while someone else has it. */
+export async function claimReview(env: ReviewEnv, reviewer: Reviewer, id: string, now = new Date()): Promise<{ assignedTo: string; claimExpiresAt: string }> {
+  const db = env.REPORTS_DB;
+  await refuseOwnAppeal(db, reviewer, await openReview(db, reviewer, id));
+  const iso = now.toISOString();
+  const claimExpiresAt = new Date(now.getTime() + CLAIM_MINUTES * 60_000).toISOString();
+  const done = await change(db, reviewer, id, {
+    set: 'assigned_to = ?, claim_expires_at = ?, updated_at = ?',
+    params: [reviewer.id, claimExpiresAt, iso],
+    still: [when(statusIn(DECIDABLE)), notHeldByOthers(reviewer, iso), notBeingDecided(iso)],
+  });
+  if (!done) throw await refusal(env, reviewer, id, now);
+  return { assignedTo: reviewer.id, claimExpiresAt };
 }
 
 /** Reveal of a blurred NSFW item: audited (who, what, when). */

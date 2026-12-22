@@ -31,6 +31,7 @@ import contentRouter from './routers/content.router';
 import suggestRouter from './routers/suggest.router';
 import { auditRouter, namesRouter } from './routers/audit.router';
 import reportQueueRouter from './routers/reportQueue.router';
+import meRouter from './routers/me.router';
 import reviewRouter from './routers/review.router';
 import { purgeReviewMedia, reviewStats } from './lib/review/queue';
 import { TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
@@ -324,6 +325,8 @@ app.route('/api/content', contentRouter);
 app.route('/api/moderation/queue', reportQueueRouter as never);
 // Pre-publication video review: the queue for people, web and native (docs/specs/VIDEO-REVIEW.md §6)
 app.route('/api/review', reviewRouter as never);
+// Who is signed in and what they may do, for the native Admin app: every staff role
+app.route('/api/me', meRouter as never);
 
 // Admin autocomplete: suggestions for every search and lookup box in admin-web
 app.route('/api/suggest', suggestRouter);

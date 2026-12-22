@@ -1107,6 +1107,17 @@ const ar: Messages = {
     decided: 'تم القرار: {decision}. يمكنك التراجع خلال {#10} دقائق.',
     failed: 'تعذّر حفظ القرار. حاول مرة أخرى.',
     claim: 'إسنادها إليّ',
+    claimFailed: 'تعذّر إسناد هذه المراجعة إليك. حاول مرة أخرى.',
+    heldByMe: 'هذه المراجعة لديك الآن، ولا يمكن لغيرك اتخاذ القرار فيها ما دامت مفتوحة أمامك.',
+    heldBy: 'قيد المراجعة لدى {name} حتى {time}.',
+    heldBySomeone: 'قيد المراجعة لدى مراجع آخر حتى {time}.',
+    already: {
+      approve: 'سبق قبوله بقرار من {name}، {time}.',
+      reject: 'سبق رفضه بقرار من {name}، {time}.',
+      approveNoName: 'سبق قبوله.',
+      rejectNoName: 'سبق رفضه.',
+      changed: 'تغيّرت هذه المراجعة منذ أن فتحتها، وتظهر الآن كما هي. راجعها ثم اتخذ القرار.',
+    },
     reasonCodes: {
       sexual: 'محتوى جنسي أو غير لائق', child_safety: 'سلامة الأطفال', graphic_violence: 'عنف صادم', self_harm: 'إيذاء النفس', hate: 'خطاب كراهية', violent_extremism: 'تطرف عنيف', harassment: 'مضايقة', spam_scam: 'رسائل مزعجة أو احتيال', impersonation: 'انتحال شخصية', privacy: 'معلومات خاصة', copyright: 'حقوق النشر', misleading_metadata: 'عنوان أو صورة مصغرة مضللة', religious_misattribution: 'نسبة كلام ديني لغير قائله', other: 'أخرى (مخالفة الإرشادات)',
     },

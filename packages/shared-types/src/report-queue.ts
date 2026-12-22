@@ -299,7 +299,12 @@ export interface AdminLookupRequest {
   items: { type: ReportableEntityType; id: string }[];
   /** Users to name (reporters, moderators). The owners of found items are added automatically. */
   users: string[];
+  /** Also the English and Arabic titles and names where the records hold them (reads the records: for one page of rows). */
+  localized?: boolean;
 }
+
+/** A name or title per language, only the languages that have one. */
+export type AdminLookupText = { en?: string; ar?: string };
 
 export interface AdminLookupItem {
   type: ReportableEntityType;
@@ -318,6 +323,9 @@ export interface AdminLookupItem {
   ownerId: string | null;
   isHidden: boolean | null;
   isDeleted: boolean | null;
+  /** With `localized`: absent when the record holds none. */
+  titleLocalized?: AdminLookupText;
+  channelNameLocalized?: AdminLookupText;
 }
 
 export interface AdminLookupUser {
@@ -328,6 +336,8 @@ export interface AdminLookupUser {
   /** The profile's email (admin pages show it next to the name). */
   email?: string | null;
   isBanned: boolean;
+  /** With `localized`: absent when the profile holds none. */
+  displayNameLocalized?: AdminLookupText;
 }
 
 export interface AdminLookupResult {

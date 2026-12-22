@@ -118,6 +118,10 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   playlist_not_found: { action: 'none', en: 'This playlist isn’t available.', ar: 'قائمة التشغيل هذه غير متاحة.' },
   method_not_allowed: { action: 'none', en: 'This action isn’t possible here.', ar: 'لا يمكن القيام بهذا الإجراء هنا.' },
   conflict: { action: 'retry', en: 'This changed while you were working on it. Reload and try again.', ar: 'تغيّر هذا أثناء عملك عليه. أعد التحميل وحاول مرة أخرى.' },
+  // Review queue (docs/specs/VIDEO-REVIEW.md §6)
+  claimed: { action: 'none', en: 'Another reviewer is working on this one. Pick another, or come back in a few minutes.', ar: 'يعمل مراجع آخر على هذا العنصر. اختر غيره أو عد إليه بعد دقائق.' },
+  already_decided: { action: 'none', en: 'This review changed since you opened it. Open it again to see where it stands.', ar: 'تغيّرت هذه المراجعة منذ أن فتحتها. افتحها مرة أخرى لترى ما وصلت إليه.' },
+  staff_only: { action: 'none', en: 'This is for the platform’s staff only.', ar: 'هذا متاح لفريق المنصة فقط.' },
   feature_precondition: { action: 'none', en: 'This can’t be turned on yet.', ar: 'لا يمكن تشغيل هذا بعد.' },
   feature_changed: { action: 'none', en: 'Someone else changed this a moment ago.', ar: 'غيّر شخص آخر هذا قبل لحظات.' },
   payload_too_large: { action: 'none', en: 'This is too large to send.', ar: 'هذا أكبر من أن يُرسل.' },

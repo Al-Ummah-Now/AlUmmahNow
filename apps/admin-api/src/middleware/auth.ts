@@ -147,14 +147,16 @@ export async function adminMiddleware(c: Context, next: Next) {
     // after the response, at most once per user per few minutes; no staff role makes the row inactive
     noteStaffToken(c, auth);
 
-    // Pre-publication review (VR7): content and senior reviewers reach the review queue only
-    const reviewQueueOnly = !isAdmin && !isModerator && (c.req.path === '/api/review' || c.req.path.startsWith('/api/review/')) && isReviewer(roles);
+    // Pre-publication review (VR7): content and senior reviewers reach the review queue and who they are (/api/me) only
+    const reviewQueueOnly = !isAdmin && !isModerator && (c.req.path === '/api/me' || c.req.path === '/api/review' || c.req.path.startsWith('/api/review/')) && isReviewer(roles);
     if (!isAdmin && !isModerator && !reviewQueueOnly) {
       logger.warn(`User ${auth.userId} attempted admin access without proper role`, {
         roles,
         email: maskEmail(auth.email),
         payloadRoles: auth.payload?.roles
       });
+      // The native Admin app asks /api/me whether the account is staff at all
+      if (c.req.path === '/api/me') return apiError(c, 403, 'staff_only');
       return apiError(c, 403, 'forbidden', { error: 'Admin or moderator role required' });
     }
 
