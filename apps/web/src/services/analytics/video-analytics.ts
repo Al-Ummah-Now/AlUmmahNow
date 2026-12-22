@@ -586,13 +586,14 @@ export class VideoAnalytics {
     } as AnalyticsEvent);
   }
 
-  /** The batch context: without consent, where the viewer came from is left out. */
+  /** The batch context: without consent, where the viewer came from and their language are left out. */
   private batchContext(): AnalyticsContext | undefined {
     const context = this.config.context;
     if (!context || this.consentCheck()) return context;
     const anonymous = { ...context };
     delete anonymous.trafficSource;
     delete anonymous.referrerHost;
+    delete anonymous.uiLanguage;
     return anonymous;
   }
 

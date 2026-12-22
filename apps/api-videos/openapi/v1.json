@@ -601,21 +601,28 @@
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per client surface (web, ios, android, embed, …)"
+                          "description": "Views per client surface (web, ios, android, embed, …). Groups under 10 views in the range are counted together as other"
                         },
                         "devices": {
                           "type": "object",
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per device class (phone, tablet, desktop, tv)"
+                          "description": "Views per device class (phone, tablet, desktop, tv). Groups under 10 views in the range are counted together as other"
                         },
                         "countries": {
                           "type": "object",
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per country (ISO code; top 50 plus other)"
+                          "description": "Views per country (ISO code; top 50 plus other). Groups under 10 views in the range are counted together as other"
+                        },
+                        "languages": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "description": "Views per interface language (en, ar). Groups under 10 views in the range are counted together as other"
                         },
                         "campaigns": {
                           "type": "object",
@@ -632,6 +639,7 @@
                         "surfaces",
                         "devices",
                         "countries",
+                        "languages",
                         "campaigns"
                       ]
                     },
@@ -1570,21 +1578,28 @@
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per client surface (web, ios, android, embed, …)"
+                          "description": "Views per client surface (web, ios, android, embed, …). Groups under 10 views in the range are counted together as other"
                         },
                         "devices": {
                           "type": "object",
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per device class (phone, tablet, desktop, tv)"
+                          "description": "Views per device class (phone, tablet, desktop, tv). Groups under 10 views in the range are counted together as other"
                         },
                         "countries": {
                           "type": "object",
                           "additionalProperties": {
                             "type": "number"
                           },
-                          "description": "Views per country (ISO code; top 50 plus other)"
+                          "description": "Views per country (ISO code; top 50 plus other). Groups under 10 views in the range are counted together as other"
+                        },
+                        "languages": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "description": "Views per interface language (en, ar). Groups under 10 views in the range are counted together as other"
                         },
                         "campaigns": {
                           "type": "object",
@@ -1601,6 +1616,7 @@
                         "surfaces",
                         "devices",
                         "countries",
+                        "languages",
                         "campaigns"
                       ]
                     },
@@ -83645,6 +83661,38 @@
                     "type": "string",
                     "maxLength": 300,
                     "description": "Embed only: origin of the page that embeds the player (never a path)"
+                  },
+                  "uiLanguage": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ar"
+                    ],
+                    "description": "The language the app or site is shown in (default: X-App-Locale)"
+                  },
+                  "viewer": {
+                    "type": "object",
+                    "properties": {
+                      "device": {
+                        "type": "string",
+                        "enum": [
+                          "phone",
+                          "tablet",
+                          "desktop",
+                          "tv",
+                          "unknown"
+                        ]
+                      },
+                      "country": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$"
+                      },
+                      "campaign": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    },
+                    "description": "Sent by the website's server, whose own request says nothing about the browser it served: device class, country and utm_source of that browser. Ignored from native apps, which send X-AUN-Client"
                   },
                   "location": {
                     "type": "object",

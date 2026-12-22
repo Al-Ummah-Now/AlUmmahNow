@@ -15,6 +15,8 @@ import { watchTimeReports, type WatchTimeEvent } from '@/lib/video/watch-time';
 import { retentionReports, type RetentionEvent } from '@/lib/video/retention';
 import { viewContextFromBatch } from '@/lib/embed/view-context';
 import { trafficFromBatch } from '@/lib/analytics/traffic-source';
+import { visitOrigin } from '@/lib/analytics/site-visit';
+import { uiLanguageOf } from '@al-ummah/shared-types';
 import { isValidContentId } from '@/lib/embed/params';
 import { videoAnalyticsBatchSchema } from '@/lib/security/safe-input';
 
@@ -30,6 +32,8 @@ export async function POST(request: NextRequest) {
     // Embed frames tag their views (docs/embeds §6); anything invalid counts as a watch-page view
     const viewContext = viewContextFromBatch(body.context);
     const traffic = trafficFromBatch(body.context);
+    // The player sends a traffic source only with analytics consent; without it nothing about the viewer goes on
+    const audience = traffic.trafficSource ? audienceOf(request, body.context) : {};
     // An autoplayed view (up next, playlist advance) is counted apart (docs/specs/PLAYLIST-PLAYBACK.md)
     const autoplay = (body.context as { autoplay?: unknown } | undefined)?.autoplay === true ? { autoplay: true } : {};
 
@@ -84,6 +88,7 @@ export async function POST(request: NextRequest) {
               deviceType: 'desktop',
               ...viewContext,
               ...traffic,
+              ...audience,
               ...autoplay,
             }),
           });
@@ -125,6 +130,26 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+/**
+ * The interface language, and the device class, country and utm_source of the browser: the API only
+ * sees this server's own request. The User-Agent is classified here and never passed on.
+ */
+function audienceOf(request: NextRequest, context: unknown): { uiLanguage?: string; viewer?: { device?: string; country?: string; campaign?: string } } {
+  const uiLanguage = uiLanguageOf((context as { uiLanguage?: unknown } | undefined)?.uiLanguage);
+  let page: URL;
+  try {
+    // The page the player is on: the beacon's Referer
+    page = new URL(request.headers.get('referer') ?? request.url);
+  } catch {
+    page = new URL(request.url);
+  }
+  const { device, country, campaign } = visitOrigin(request, page);
+  return {
+    ...(uiLanguage ? { uiLanguage } : {}),
+    viewer: { ...(device ? { device } : {}), ...(country ? { country } : {}), ...(campaign ? { campaign } : {}) },
+  };
 }
 
 type WatchTimeReport = ReturnType<typeof watchTimeReports>[number];

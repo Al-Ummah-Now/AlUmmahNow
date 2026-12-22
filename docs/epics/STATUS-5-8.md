@@ -32,7 +32,7 @@ Owners referenced: Epic 21 (native "Islamic differentiators": 21.3 scholar verif
 | AC | Status | Evidence | Gap |
 |---|---|---|---|
 | Dashboard with per-video performance | Done | `/[locale]/analytics`, `/[locale]/analytics/videos/[id]`. API `GET /api/analytics/{summary,metrics,channels/:id,videos/:id}` (`api-videos/src/endpoints/analytics/analyticsOwner.ts`). Rollups in `processor/src/lib/analytics-rollup.ts` (#284, #285) | CTR is 0: no impressions tracked |
-| Viewer demographics | Not done | Rollups hold views, watchTime, sources and embedOrigins only | Country, device and language never collected → queue issue |
+| Viewer demographics | Done (#350) | Country, device class and interface language per video and channel, small groups shown together as Other (docs/analytics/README.md §4) | |
 | Engagement patterns | Partial | Watch time, average view duration, likes, comments, engagement rate, daily trend chart | No retention curve ("coming soon", `VideoAnalyticsView`) |
 | Compare across videos | Partial | Top-5 list, period-over-period change (`AnalyticsDashboard`) | No side-by-side comparison |
 | Posting-time / content-type insights | Not done | none | → queue issue |

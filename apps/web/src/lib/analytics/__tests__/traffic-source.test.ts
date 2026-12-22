@@ -1,4 +1,4 @@
-import { classifyInternalPath, createTrafficTracker, trafficFromBatch } from '../traffic-source';
+import { classifyInternalPath, createTrafficTracker, playerAnalyticsContext, trafficFromBatch } from '../traffic-source';
 
 describe('classifyInternalPath', () => {
   it.each([
@@ -103,5 +103,17 @@ describe('trafficFromBatch', () => {
     expect(trafficFromBatch(undefined)).toEqual({});
     expect(trafficFromBatch({})).toEqual({});
     expect(trafficFromBatch({ trafficSource: 'bogus' })).toEqual({});
+  });
+});
+
+describe('playerAnalyticsContext', () => {
+  afterEach(() => { document.documentElement.lang = ''; });
+
+  it('carries the language the page is shown in, on the site and in an embed', () => {
+    document.documentElement.lang = 'ar';
+    expect(playerAnalyticsContext(undefined, 'v1').uiLanguage).toBe('ar');
+    expect(playerAnalyticsContext({ source: 'embed' }, 'v1')).toMatchObject({ trafficSource: 'embed', uiLanguage: 'ar' });
+    document.documentElement.lang = 'fr';
+    expect(playerAnalyticsContext(undefined, 'v1')).not.toHaveProperty('uiLanguage');
   });
 });

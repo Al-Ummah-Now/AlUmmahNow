@@ -135,6 +135,33 @@ describe('traffic on the analytics responses', () => {
 	});
 });
 
+describe('small audience groups on the analytics responses', () => {
+	for (const [entity, id, path] of [['video', 'v1', 'videos/v1'], ['channel', 'c1', 'channels/c1']] as const) {
+		it(`${entity}: shown together as other, with the view totals unchanged`, async () => {
+			const e = env();
+			const insert = e.NOTIFICATIONS_DB.raw.prepare('INSERT INTO analytics_daily (entity_type, entity_id, day, metric, dim, value) VALUES (?, ?, ?, ?, ?, ?)');
+			insert.run(entity, id, '2026-11-03', 'views', '', 61);
+			for (const [metric, big, middle, small] of [['country', 'EG', 'SA', 'PS'], ['device', 'phone', 'desktop', 'tv'], ['surface', 'web', 'ios', 'apple_tv']]) {
+				insert.run(entity, id, '2026-11-03', metric, big, 40);
+				insert.run(entity, id, '2026-11-03', metric, middle, 20);
+				insert.run(entity, id, '2026-11-03', metric, small, 1);
+			}
+			insert.run(entity, id, '2026-11-03', 'language', 'ar', 41);
+			insert.run(entity, id, '2026-11-03', 'language', 'en', 20);
+			const res = await buildApp(routes, { userId: 'owner' }).request(`/api/analytics/${path}${QUERY}`, {}, e);
+			assert.equal(res.status, 200, await res.clone().text());
+			const body = (await res.json()) as any;
+			assert.deepEqual(body.traffic.countries, { EG: 40, other: 21 });
+			assert.deepEqual(body.traffic.devices, { phone: 40, other: 21 });
+			assert.deepEqual(body.traffic.surfaces, { web: 40, other: 21 });
+			assert.deepEqual(body.traffic.languages, { ar: 41, en: 20 });
+			const total = entity === 'video' ? 64 : 65;
+			assert.equal(body.traffic.totalViews, total);
+			assert.equal(body.recentMetrics.reduce((n: number, d: any) => n + d.views, 0), total);
+		});
+	}
+});
+
 describe('localized analytics titles', () => {
 	it('carries stored titles through the summary and channel rankings', async () => {
 		const e = env();

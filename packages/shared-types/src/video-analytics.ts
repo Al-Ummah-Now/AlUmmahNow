@@ -1,4 +1,5 @@
 import type { ViewTrafficSource } from './analytics-collection';
+import type { UiLanguage } from './request-origin';
 
 /**
  * Video Analytics Types
@@ -86,6 +87,8 @@ export interface AnalyticsContext {
   trafficSource?: ViewTrafficSource;
   /** External views only: the referring site's host */
   referrerHost?: string;
+  /** The language the site is shown in. Only sent with analytics consent. */
+  uiLanguage?: UiLanguage;
   /**
    * The player started this video on its own (an up-next or playlist advance), not the viewer.
    * Counted apart so creator analytics stay honest (docs/specs/PLAYLIST-PLAYBACK.md).

@@ -1252,6 +1252,14 @@ describe('VideoAnalytics retention and traffic', () => {
     expect(events().some((e) => e.eventType === 'retention')).toBe(false);
   });
 
+  it('leaves the interface language out without consent', async () => {
+    const a = new VideoAnalytics('v1', undefined, { consentCheck: () => false, context: { ...context, uiLanguage: 'ar' } });
+    a.trackReady();
+    a.destroy();
+    await Promise.resolve();
+    expect(sent()[0].context).toEqual({ source: 'watch' });
+  });
+
   it('sends the traffic context with consent', async () => {
     const a = new VideoAnalytics('v1', undefined, { consentCheck: () => true, context });
     a.trackReady();

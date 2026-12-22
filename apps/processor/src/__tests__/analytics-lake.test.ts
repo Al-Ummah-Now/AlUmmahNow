@@ -30,6 +30,7 @@ function view(id: string, extra: Record<string, unknown> = {}) {
 			originDevice: 'phone',
 			originCountry: 'EG',
 			originCampaign: 'newsletter',
+			originLanguage: 'ar',
 			timestamp: '2026-12-03T14:20:00.000Z',
 			...extra,
 		},
@@ -68,12 +69,18 @@ describe('lake events', () => {
 			device: 'phone',
 			country: 'EG',
 			campaign: 'newsletter',
+			language: 'ar',
 			rank_ok: true,
 		});
 		expect(event.viewer_key).toMatch(/^[0-9a-f]{32}$/);
 		const text = JSON.stringify(event);
 		expect(text).not.toContain('usr_secret');
 		expect(text).not.toContain('session-secret');
+	});
+
+	it('drops an interface language the counters do not count', async () => {
+		const [event] = await lakeEventsOf(view('m1', { originLanguage: 'fr' }), RX, noViewer);
+		expect(event.language).toBeUndefined();
 	});
 
 	it('skips views the counters do not count and keeps unqualified views without a viewer key', async () => {
