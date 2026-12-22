@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-	PINNED_E2E_USER_TIMESTAMPS,
 	accountKind,
 	applyMinAge,
 	assertQaTarget,
@@ -27,7 +26,7 @@ const ROOT = join(import.meta.dirname, '..', '..', '..');
 
 const EMAILS: Record<string, string> = {
 	seed: 'qa-creator@delivered.resend.dev',
-	pinned: 'test-single-1795000000001@e2e.alummahnow.net',
+	retired: 'test-single-1795000000001@e2e.alummahnow.net',
 	oldRun: 'test-single-1794059336742@delivered.resend.dev',
 	release: 'rel-multi-a-1794197203564-r8082e@e2e.alummahnow.net',
 	probe: 'probe-ch-1794124464912-4rv8m7@e2e.alummahnow.net',
@@ -37,11 +36,9 @@ const owner = (userId: string | undefined) => (userId ? EMAILS[userId] : undefin
 const video = (userId: string, title: string, id = 'v1') => ({ id, userId, title });
 
 describe('accountKind', () => {
-	it('recognises the seed, pinned CI, throwaway and other accounts', () => {
+	it('recognises the seed, throwaway and other accounts', () => {
 		assert.equal(accountKind(EMAILS.seed), 'seed');
 		assert.equal(accountKind('QA-Viewer@delivered.resend.dev'), 'seed');
-		assert.equal(accountKind(EMAILS.pinned), 'pinned-e2e');
-		assert.equal(accountKind('test-scratch-1795000000005@e2e.alummahnow.net'), 'pinned-e2e');
 		assert.equal(accountKind(EMAILS.oldRun), 'throwaway');
 		assert.equal(accountKind(EMAILS.release), 'throwaway');
 		assert.equal(accountKind(EMAILS.probe), 'throwaway');
@@ -61,16 +58,17 @@ describe('accountKind', () => {
 		}
 	});
 
-	it('pins only the current CI user timestamps (the old delivered.resend.dev users are retired)', () => {
+	it('no account is kept for CI any more: the once pinned users are throwaway like the rest (#737)', () => {
+		assert.equal(accountKind(EMAILS.retired), 'throwaway');
+		assert.equal(accountKind('test-scratch-1795000000005@e2e.alummahnow.net'), 'throwaway');
 		assert.equal(accountKind('test-single-1795000000001@delivered.resend.dev'), 'throwaway');
 		assert.equal(accountKind('test-single-1795000000006@e2e.alummahnow.net'), 'throwaway');
 		assert.equal(accountKind('e2e+42887909300-1-web-chromium-single@e2e.alummahnow.net'), 'throwaway');
 	});
 
-	it('lists the retired pinned users; no workflow pins users any more (per-run accounts, #732; retire them: #737)', () => {
+	it('no workflow pins users (per-run accounts, #732)', () => {
 		const workflow = readFileSync(join(ROOT, '.github/workflows/e2e-tests.yml'), 'utf8');
 		assert.equal([...workflow.matchAll(/"users":"(\d+)"/g)].length, 0);
-		assert.deepEqual([...PINNED_E2E_USER_TIMESTAMPS].sort(), ['1795000000001', '1795000000002', '1795000000003', '1795000000004', '1795000000005']);
 	});
 });
 
@@ -89,18 +87,18 @@ describe('classifyVideo', () => {
 		assert.equal(classifyVideo(video('seed', 'E2E Temp left on a seed account'), owner).action, 'delete');
 	});
 
-	it('deletes temp E2E and release content of test accounts, including pinned ones', () => {
+	it('deletes temp E2E and release content of test accounts', () => {
 		for (const [u, t] of [
 			['oldRun', 'E2E Temp batch mw6h8bd6ez9q 1'],
-			['pinned', 'E2E Temp dashboard-public mw8nthnxxnj5'],
+			['retired', 'E2E Temp dashboard-public mw8nthnxxnj5'],
 			['release', 'Release E2E upload mw7sydib'],
 		]) {
 			assert.equal(classifyVideo(video(u, t), owner).action, 'delete', t);
 		}
 	});
 
-	it('keeps the E2E seed videos of pinned users and deletes those of retired accounts', () => {
-		assert.equal(classifyVideo(video('pinned', 'E2E Seed Scheduled Video'), owner).action, 'keep');
+	it('deletes the E2E seed videos of retired accounts', () => {
+		assert.equal(classifyVideo(video('retired', 'E2E Seed Scheduled Video'), owner).action, 'delete');
 		assert.equal(classifyVideo(video('oldRun', 'E2E Seed Scheduled Video'), owner).action, 'delete');
 		assert.equal(classifyVideo(video('nobody', 'E2E Seed Video'), owner).action, 'delete');
 	});
@@ -112,7 +110,6 @@ describe('classifyVideo', () => {
 
 	it('puts throwaway-owned videos without a test title on the unsure list', () => {
 		assert.equal(classifyVideo(video('oldRun', 'Test Video'), owner).action, 'unsure');
-		assert.equal(classifyVideo(video('pinned', 'Test Video'), owner).action, 'keep');
 	});
 
 	it('requires the marker at the start of the title', () => {
@@ -145,9 +142,8 @@ describe('junkCommentIds', () => {
 describe('classifyChannel', () => {
 	const ch = (email: string, name: string, isMain = true) => ({ id: 'c', email, name, isMain });
 
-	it('keeps seed, pinned and non-test channels', () => {
+	it('keeps seed and non-test channels', () => {
 		assert.equal(classifyChannel(ch(EMAILS.seed, 'QA Nasheeds')).reason, 'QA seed fixture');
-		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Single Channel')).action, 'keep');
 		assert.equal(classifyChannel(ch(EMAILS.owner, 'test')).action, 'keep');
 		assert.equal(classifyChannel({ id: 'c', name: 'E2E Single Channel' }).action, 'keep');
 	});
@@ -162,6 +158,7 @@ describe('classifyChannel', () => {
 	it('deletes the channels of retired throwaway accounts', () => {
 		for (const [e, n] of [
 			[EMAILS.oldRun, 'E2E Multi Channel Two'],
+			[EMAILS.retired, 'E2E Single Channel'],
 			[EMAILS.release, 'Release E2E A channel 2 mw8qp7us'],
 			[EMAILS.probe, 'Probe ch'],
 			['rel-chunks-1794150552483-hucmrl@e2e.alummahnow.net', '#290 chunks mw7yx61f'],
@@ -171,12 +168,11 @@ describe('classifyChannel', () => {
 		}
 	});
 
-	it('deletes leftover throwaway channels of pinned users, never their main channel', () => {
-		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', false)).action, 'delete');
-		assert.equal(classifyChannel(ch(EMAILS.pinned, 'قناة اختبار 1', false)).action, 'delete');
-		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E Temp Channel abc', true)).action, 'keep');
+	it('deletes the throwaway channels specs create', () => {
+		assert.equal(classifyChannel(ch(EMAILS.release, 'E2E Temp Channel abc', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.release, 'قناة اختبار 1', false)).action, 'delete');
 		// The admin channel-transfer spec's channels (#2294)
-		assert.equal(classifyChannel(ch(EMAILS.pinned, 'E2E transfer keys e2e-123 mwc57f2q', false)).action, 'delete');
+		assert.equal(classifyChannel(ch(EMAILS.release, 'E2E transfer keys e2e-123 mwc57f2q', false)).action, 'delete');
 	});
 
 	it('is unsure about throwaway channels with a realistic name', () => {
@@ -241,7 +237,7 @@ describe('staleProfileChannels', () => {
 	const deleting = new Set(['b']);
 	it('lists deleted and missing channels of test accounts', () => {
 		assert.deepEqual(staleProfileChannels({ email: EMAILS.oldRun, channels: ['a', 'b', 'gone'] }, existing, deleting), ['b', 'gone']);
-		assert.deepEqual(staleProfileChannels({ email: EMAILS.pinned, channels: ['a', 'gone'] }, existing, deleting), ['gone']);
+		assert.deepEqual(staleProfileChannels({ email: EMAILS.retired, channels: ['a', 'gone'] }, existing, deleting), ['gone']);
 		assert.deepEqual(staleProfileChannels({ email: EMAILS.oldRun }, existing, deleting), []);
 	});
 	it('never edits seed or real accounts', () => {

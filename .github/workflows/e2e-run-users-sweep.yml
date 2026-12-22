@@ -3,12 +3,12 @@ name: E2E run accounts sweep
 # Every E2E job (E2E Tests, Admin E2E, Release regressions) registers its own
 # accounts, e2e+<run>-<attempt>-<name>@e2e.alummahnow.net, and deletes them in an
 # always() step when it ends. A runner that dies before that step leaves them
-# behind: this deletes every run account older than 24 hours from the QA auth
-# server (soft delete + immediate purge through its QA-only route,
+# behind: this deletes every run account older than 24 hours from the QA and stage
+# auth servers (soft delete + immediate purge through their QA/stage-only route,
 # scripts/e2e/teardown-run-users.ts). Their content (channels, "E2E Seed" videos)
 # is junk to the daily QA cleanup (scripts/qa/e2e-leftovers.ts, throwaway accounts).
-# Stage needs no sweep of its own: release runs there one at a time and the
-# release workflow's E2E job deletes its accounts the same way.
+# Stage has accounts of release runs and of the Auth repo's stage E2E; a run lasts
+# hours at most, so none in use is older than 24.
 
 on:
   schedule:
@@ -23,24 +23,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  maintenance:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      active: ${{ steps.check.outputs.active }}
-    steps:
-      - id: check
-        run: |
-          active=$(curl -fsS --max-time 10 https://auth.qa.alummahnow.net/public/maintenance | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(d.active ? 'true' : 'false')" || echo false)
-          echo "active=$active" >> "$GITHUB_OUTPUT"
-
   sweep:
-    needs: maintenance
-    if: needs.maintenance.outputs.active != 'true'
-    name: Delete run accounts older than 24 h (QA)
+    name: Delete run accounts older than 24 h (${{ matrix.env }})
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [qa, stage]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
+      - id: check
+        name: Skip while the auth server is in maintenance
+        run: |
+          active=$(curl -fsS --max-time 10 https://auth.${{ matrix.env }}.alummahnow.net/public/maintenance | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(d.active ? 'true' : 'false')" || echo false)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
@@ -53,9 +50,10 @@ jobs:
           node-version: '22'
 
       - name: Sweep
+        if: steps.check.outputs.active != 'true'
         env:
-          E2E_CODE_SINK_SECRET: ${{ secrets.E2E_CODE_SINK_SECRET_QA }}
-          TEST_PROMOTE_SECRET: ${{ secrets.TEST_PROMOTE_SECRET_QA }}
+          E2E_CODE_SINK_SECRET: ${{ matrix.env == 'stage' && secrets.E2E_CODE_SINK_SECRET_STAGE || secrets.E2E_CODE_SINK_SECRET_QA }}
+          TEST_PROMOTE_SECRET: ${{ matrix.env == 'stage' && secrets.TEST_PROMOTE_SECRET_STAGE || secrets.TEST_PROMOTE_SECRET_QA }}
         run: >-
           node --experimental-strip-types --no-warnings scripts/e2e/teardown-run-users.ts
-          --auth-url https://auth.qa.alummahnow.net --stale-hours 24 --strict
+          --auth-url https://auth.${{ matrix.env }}.alummahnow.net --stale-hours 24 --strict

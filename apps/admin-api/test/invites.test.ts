@@ -182,7 +182,7 @@ const invite = (overrides: Record<string, unknown> = {}) => ({ email: '  New.Cre
 describe('POST /api/invites', () => {
   it('makes the user at once with a stable id: profile, plan and a new channel, then auth through the queue', async () => {
     const t = setup();
-    const res = await t.call('POST', '/api/invites', invite({ authRoles: ['Scholar'], channels: { create: [{ name: 'Tafsir Daily', handle: 'tafsir-daily' }] } }));
+    const res = await t.call('POST', '/api/invites', invite({ authRoles: ['Scholar'], channels: { create: [{ nameLocalized: { en: 'Tafsir Daily', ar: 'التفسير اليومي' }, handle: 'tafsir-daily' }] } }));
     assert.equal(res.status, 201, JSON.stringify(res.body));
     const inv = res.body.result.invite;
     assert.match(inv.id, /^inv_[0-9a-f]{32}$/);
@@ -235,6 +235,10 @@ describe('POST /api/invites', () => {
       channels: { create: [{ name: 'A', nameLocalized: { en: '', ar: '' } }] },
     }));
     assert.equal(emptyLoc.status, 400);
+
+    const plain = await t.call('POST', '/api/invites', invite({ email: 'plain@example.com', channels: { create: [{ name: 'Plain' }] } }));
+    assert.equal(plain.status, 400);
+    assert.equal(t.state.profiles.size, 0, 'refused before anything is made');
 
     const mismatched = await t.call('POST', '/api/invites', invite({
       email: 'mismatch@example.com',
@@ -295,7 +299,7 @@ describe('POST /api/invites', () => {
 
   it('a channel that cannot be made is a warning; the invite still stands', async () => {
     const t = setup({ failChannel: 'Taken' });
-    const res = await t.call('POST', '/api/invites', invite({ channels: { create: [{ name: 'Taken', handle: 'x' }, { name: 'Fine' }] } }));
+    const res = await t.call('POST', '/api/invites', invite({ channels: { create: [{ nameLocalized: { en: 'Taken', ar: 'محجوزة' }, handle: 'x' }, { nameLocalized: { en: 'Fine', ar: 'جيدة' } }, { name: ' ' }] } }));
     assert.equal(res.status, 201);
     assert.deepEqual(res.body.result.warnings.map((w: any) => w.code), ['handle_taken']);
     assert.deepEqual(res.body.result.invite.channels.map((c: any) => c.name), ['Fine']);
