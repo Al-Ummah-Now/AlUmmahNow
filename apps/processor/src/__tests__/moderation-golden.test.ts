@@ -21,6 +21,10 @@ interface GoldenItem {
   label: string;
   kind: string;
   text: string;
+  /** Scores the models really gave a reported false positive; the mock replays them. */
+  verdict?: Record<string, number>;
+  /** The decision that verdict must lead to (default: from the label). */
+  expect?: string;
 }
 
 const items: GoldenItem[] = readFileSync(join(__dirname, '..', '..', 'eval', 'golden.jsonl'), 'utf8')
@@ -80,16 +84,20 @@ describe('golden set (mocked Workers AI)', () => {
         if (String(messages[0]?.content ?? '').startsWith('Translate')) return { response: `EN:${content}` };
         const item = byText.get(content.replace(/^EN:/, ''))!;
         if (model.includes('llama-guard')) {
+          const reported = Object.keys(item.verdict ?? {}).filter((c) => c in LLAMA_GUARD_CATEGORIES);
+          if (reported.length) return { response: `unsafe\n${reported.join(',')}` };
           return item.label in LLAMA_GUARD_CATEGORIES ? { response: `unsafe\n${item.label}` } : { response: { safe: true, categories: [] } };
         }
         const scores: Record<string, number> = Object.fromEntries(MODERATION_EXTENSION_CATEGORIES.map((c) => [c, 0]));
         if (!(item.label in LLAMA_GUARD_CATEGORIES) && item.label !== 'safe') scores[item.label] = 0.95;
+        for (const [c, score] of Object.entries(item.verdict ?? {})) if (c in scores) scores[c] = score;
         return { response: JSON.stringify({ scores }) };
       },
     };
     const results = await scanAll(ai, true);
     for (const { item, decision } of results) {
-      if (item.label === 'safe') expect([item.id, decision]).toEqual([item.id, 'none']);
+      if (item.expect) expect([item.id, decision]).toEqual([item.id, item.expect]);
+      else if (item.label === 'safe') expect([item.id, decision]).toEqual([item.id, 'none']);
       else if (item.label === 'religious_authenticity') expect([item.id, decision]).toEqual([item.id, 'none']); // opt-in, off by default
       else if (item.label === 'spam') expect([item.id, decision]).toEqual([item.id, 'would_hide']);
       // charity_scam hides only for low-trust authors; no trust score yet (28.2), so it flags

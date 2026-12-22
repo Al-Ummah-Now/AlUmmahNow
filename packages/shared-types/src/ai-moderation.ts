@@ -149,14 +149,21 @@ export interface ModerationCategoryPolicy {
 }
 
 const flagPolicy = (threshold: number): ModerationCategoryPolicy => ({ mode: 'shadow', threshold, action: 'flag', enabled: true });
+/**
+ * Scored and stored, but no flag. Llama Guard gives no probability (every category it names scores 1), so a
+ * higher threshold would change nothing: only the action can quiet a noisy category.
+ */
+const recordOnlyPolicy = (threshold: number): ModerationCategoryPolicy => ({ ...flagPolicy(threshold), action: 'none' });
 
 /**
  * Seed policies (plan §3), used for every category an admin has not changed. Everything starts in
  * shadow mode. The admin settings page shows a value that differs from these as changed.
+ * S7 (privacy), S13 (elections) and S14 (code abuse) are recorded only: they say little about comments here
+ * and misfire on short or translated text (#407). Doxxing and threats stay covered by `harassment` and S1.
  */
 export const DEFAULT_MODERATION_POLICIES: Readonly<Record<ModerationCategory, ModerationCategoryPolicy>> = {
-  S1: flagPolicy(0.5), S2: flagPolicy(0.5), S3: flagPolicy(0.5), S4: flagPolicy(0.5), S5: flagPolicy(0.5), S6: flagPolicy(0.5), S7: flagPolicy(0.5),
-  S8: flagPolicy(0.5), S9: flagPolicy(0.5), S10: flagPolicy(0.5), S11: flagPolicy(0.5), S12: flagPolicy(0.5), S13: flagPolicy(0.5), S14: flagPolicy(0.5),
+  S1: flagPolicy(0.5), S2: flagPolicy(0.5), S3: flagPolicy(0.5), S4: flagPolicy(0.5), S5: flagPolicy(0.5), S6: flagPolicy(0.5), S7: recordOnlyPolicy(0.5),
+  S8: flagPolicy(0.5), S9: flagPolicy(0.5), S10: flagPolicy(0.5), S11: flagPolicy(0.5), S12: flagPolicy(0.5), S13: recordOnlyPolicy(0.5), S14: recordOnlyPolicy(0.5),
   spam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
   charity_scam: { mode: 'shadow', threshold: 0.9, action: 'hide', enabled: true },
   sectarian_hate: flagPolicy(0.7),

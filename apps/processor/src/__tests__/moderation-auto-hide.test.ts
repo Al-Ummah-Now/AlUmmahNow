@@ -73,7 +73,7 @@ const payload = (extra: Partial<ModerationScanPayload> = {}): ModerationScanPayl
   parentId: 'v-1',
   authorId: 'u-1',
   event: 'create',
-  text: 'buy followers now',
+  text: 'buy followers now www.boost-subs.example',
   timestamp: new Date(NOW).toISOString(),
   ...extra,
 });

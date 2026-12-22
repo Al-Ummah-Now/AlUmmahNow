@@ -38,9 +38,9 @@ describe('policy groups (logic)', () => {
 
   it('a group sums up how many are on, their mode and action, and how many changed', () => {
     const [safety, , spam] = POLICY_GROUPS;
-    assert.deepEqual(summarize(safety!, {}), { total: 14, on: 14, mode: 'shadow', action: 'flag', changed: 0 });
+    assert.deepEqual(summarize(safety!, {}), { total: 14, on: 14, mode: 'shadow', action: 'mixed', changed: 0 });
     const stored: Policies = { S1: { enabled: false }, S2: { mode: 'enforce' } };
-    assert.deepEqual(summarize(safety!, stored), { total: 14, on: 13, mode: 'mixed', action: 'flag', changed: 2 });
+    assert.deepEqual(summarize(safety!, stored), { total: 14, on: 13, mode: 'mixed', action: 'mixed', changed: 2 });
     assert.deepEqual(summarize(spam!, { spam: { enabled: false }, charity_scam: { enabled: false } }), { total: 2, on: 0, mode: null, action: null, changed: 2 });
   });
 
@@ -67,7 +67,7 @@ describe('policy groups (rendered)', () => {
       assert.deepEqual(summaries.map((g) => g.getAttribute('data-group')), ['safety', 'community', 'spam']);
       assert.ok(summaries.every((g) => !g.hasAttribute('open')));
       const state = doc.querySelector('[data-group="safety"] [data-testid="ai-policy-group-state"]')!.textContent!;
-      assert.ok(state.includes(m.aiMode.shadow) && state.includes(m.aiAction.flag));
+      assert.ok(state.includes(m.aiMode.shadow) && state.includes(m.ai.groupMixed));
       if (locale === 'ar') assert.ok(!/[0-9]/.test(state), `Arabic digits: ${state}`);
     });
   }
@@ -111,14 +111,15 @@ describe('policy groups (rendered)', () => {
   });
 
   it("each Default hint states that row's own default, never the group setter's wording", () => {
-    const policies: Policies = { S13: { enabled: false, mode: 'enforce', threshold: 0.6, action: 'none' }, religious_authenticity: { enabled: true } };
+    const policies: Policies = { S13: { enabled: false, mode: 'enforce', threshold: 0.6, action: 'flag' }, S5: { action: 'none' }, religious_authenticity: { enabled: true } };
     for (const [locale, m] of [['en', en], ['ar', ar]] as const) {
       const doc = JSDOM.fragment(html(groups({ policies, initialOpen: ['safety', 'community'] }), locale));
       const hint = (category: string, field: string) => doc.querySelector(`[data-category="${category}"] [data-testid="ai-policy-default"][data-field="${field}"]`)!.textContent;
       const def = (value: string) => m.ai.defaultIs.replace('{value}', value);
       assert.equal(hint('S13', 'enabled'), def(m.ai.defaultOn));
       assert.equal(hint('S13', 'mode'), def(m.aiMode.shadow));
-      assert.equal(hint('S13', 'action'), def(m.aiAction.flag));
+      assert.equal(hint('S13', 'action'), def(m.aiAction.none));
+      assert.equal(hint('S5', 'action'), def(m.aiAction.flag));
       assert.equal(hint('religious_authenticity', 'enabled'), def(m.ai.defaultOff));
       const all = [...doc.querySelectorAll('[data-testid="ai-policy-default"]')].map((d) => d.textContent!);
       assert.ok(all.length >= 5);
