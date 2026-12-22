@@ -1,5 +1,6 @@
 'use client';
 
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { YoutubeImportSettingsView } from '@al-ummah/shared-types';
@@ -284,11 +285,9 @@ export function YoutubeImportSetting({
               <div className="space-y-4" data-testid="youtube-import-secret-editor">
                 <label className="flex flex-col gap-1">
                   <span className={term}>{t('youtubeImport.secretNew')}</span>
-                  <input
-                    type="password"
+                  <SecretInput
                     data-help="platform.youtubeImport.clientSecret"
-                    // Uncontrolled: React would mirror a controlled value into the value attribute (page markup)
-                    defaultValue=""
+                    value={secretValue}
                     onChange={(e) => setSecretValue(e.target.value)}
                     onBlur={(e) => setSecretTouched(secretChecksOnBlur(e.currentTarget.value))}
                     onKeyDown={(e) => {

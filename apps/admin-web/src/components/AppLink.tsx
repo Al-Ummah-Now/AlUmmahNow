@@ -1,11 +1,18 @@
 'use client';
 
-import NextLink from 'next/link';
+import NextLink, { useLinkStatus } from 'next/link';
+import { NavProgress } from '@/components/NavProgress';
 import { useState, type FocusEvent, type MouseEvent, type TouchEvent } from 'react';
 
 // Exactly the props next/link accepts, typed by next's own React types (taken from
 // its call signature: ComponentProps resolves to {} where two @types/react meet)
 type LinkProps = Parameters<typeof NextLink>[0];
+
+/** Inside a link: the progress bar while that link's page loads */
+function LinkProgress() {
+  const { pending } = useLinkStatus();
+  return pending ? <NavProgress /> : null;
+}
 
 /**
  * next/link that prefetches on intent (hover, focus, touch) instead of whenever
@@ -14,10 +21,12 @@ type LinkProps = Parameters<typeof NextLink>[0];
  * requests per page, most of them for pages nobody opened (2026-11-11: ~10x
  * the page views on QA, most of the account's Workers requests and CPU).
  *
+ * While its page loads, a link shows the progress bar (NavProgress).
+ *
  * A link that passes `prefetch` explicitly keeps exactly that behaviour.
  * Import this instead of `next/link` (lint enforces it). React 19: `ref` is a plain prop.
  */
-export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, ref, ...props }: LinkProps) {
+export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, ref, children, ...props }: LinkProps) {
   const [intent, setIntent] = useState(false);
   return (
     <NextLink
@@ -38,6 +47,9 @@ export default function Link({ prefetch, onMouseEnter, onFocus, onTouchStart, re
         setIntent(true);
         onTouchStart?.(e);
       }}
-    />
+    >
+      {children}
+      <LinkProgress />
+    </NextLink>
   );
 }

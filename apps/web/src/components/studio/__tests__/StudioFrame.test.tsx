@@ -68,6 +68,15 @@ describe('StudioFrame', () => {
     expect(switcher.className).toMatch(/\bw-11\b/);
   });
 
+  it('a long channel name takes two lines at most, the whole name in its tooltip and the switcher\'s label (#2510)', () => {
+    const name = 'A channel with a very long name that would wrap over many lines '.repeat(3).trim();
+    frame('owner', { name });
+    const shown = screen.getAllByTestId('studio-channel-name')[0];
+    expect(shown).toHaveClass('line-clamp-2');
+    expect(shown).toHaveAttribute('title', name);
+    expect(screen.getAllByTestId('studio-switcher')[0]).toHaveAccessibleName(`${STUDIO_EN.switcher.label}: ${name}`);
+  });
+
   it('drawer header: close at the start edge, then the channel, then the switcher, no overlap', async () => {
     frame('owner');
     await userEvent.click(screen.getByTestId('studio-open-menu'));

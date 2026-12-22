@@ -135,6 +135,22 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     };
   }
 
+  it('the server page shows every tab before anything is measured; only More is out of sight (#1972)', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const html = renderToStaticMarkup(
+      React.createElement(
+        I18nProvider as unknown as React.FC<Record<string, unknown>>,
+        { locale: 'en', theme: 'light' },
+        React.createElement(SavedViews, { views: [{ id: 'all', label: 'All', count: 14 }, { id: 'failed', label: 'Failed', count: 3 }], active: 'all', onSelect: () => {}, label: 'Processing status', testId: 'strip' }),
+      ),
+    );
+    const page = new JSDOM(html).window.document;
+    assert.equal(page.querySelector('[data-testid="strip"]')!.hasAttribute('data-measuring'), true);
+    for (const id of ['all', 'failed']) assert.equal(page.querySelector(`[data-testid="saved-view-${id}"]`)!.closest('.invisible'), null, id);
+    const more = page.querySelector('[data-testid="strip-more"]')!.closest('.invisible');
+    assert.ok(more?.classList.contains('absolute'), 'More takes no room while it is hidden');
+  });
+
   it('marks More and the strip aria-busy while overflowed counts are loading, keeps the open menu open with arrow navigation when an empty view drops out or fonts settle, and runs deferred re-measurement on Escape', async () => {
     const base: SavedViewTab[] = [
       { id: 'all', label: 'All', count: 14 },

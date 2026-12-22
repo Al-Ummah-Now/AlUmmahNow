@@ -71,7 +71,7 @@ export function PanelState({ tone, title, body, codes = [], note, reference, act
         <div className="flex flex-col items-center gap-1 text-sm text-fg-muted" data-testid={`${testId}-ref`}>
           <span>
             {reference.label}{' '}
-            <code dir="ltr" className="font-mono text-fg">{reference.ref}</code>
+            <code dir="ltr" className="whitespace-nowrap font-mono text-fg">{reference.ref}</code>
           </span>
           <a href={errorsHref({ q: reference.ref })} className={linkClass}>
             {reference.linkLabel}

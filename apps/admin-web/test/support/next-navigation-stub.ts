@@ -40,4 +40,4 @@ stubModule('next/navigation', {
 function Link({ href, children, prefetch: _prefetch, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean } & Record<string, unknown>) {
   return React.createElement('a', { href, ...rest }, children);
 }
-stubModule('next/link', { __esModule: true, default: Link });
+stubModule('next/link', { __esModule: true, default: Link, useLinkStatus: () => ({ pending: false }) });

@@ -1,5 +1,6 @@
 'use client';
 
+import { SecretInput } from '@/components/forms/SecretField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
 import { explainTranscodeFailure, TROUBLESHOOT_LOG_HOURS, TROUBLESHOOT_TOKEN_CHECKS, type AdminSuggestion, type TroubleshootJob, type TroubleshootLogs, type TroubleshootStatus, type TroubleshootTokenView, type VideoFailure } from '@al-ummah/shared-types';
@@ -658,8 +659,7 @@ function TokenCard({ token, canSetToken, t, locale, onChanged }: { token: Troubl
           >
             <label className="flex flex-col gap-1 text-sm text-fg-muted">
               {t('transcodeTroubleshoot.tokenField')}
-              <input
-                type="password"
+              <SecretInput
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 className={`${fieldClass} font-mono w-full sm:w-80`}

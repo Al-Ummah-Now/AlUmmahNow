@@ -5,6 +5,7 @@
  * admin-api code, an Errors page report with its reference for unexpected failures, and a page
  * refresh on success so the server sections show the new state.
  */
+import { RefText } from '@/components/RefText';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -65,12 +66,12 @@ export function FeedbackLine({ feedback, testId }: { feedback: Feedback; testId:
     <div aria-live="polite" data-testid={testId} className="min-h-5">
       {feedback?.kind === 'error' && (
         <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid={`${testId}-error`}>
-          {feedback.text}
+          <RefText>{feedback.text}</RefText>
         </p>
       )}
       {feedback?.kind === 'ok' && (
         <p className="text-sm text-success-fg" data-testid={`${testId}-ok`}>
-          {feedback.text}
+          <RefText>{feedback.text}</RefText>
         </p>
       )}
     </div>

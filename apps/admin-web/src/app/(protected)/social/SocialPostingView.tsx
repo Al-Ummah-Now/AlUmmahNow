@@ -1,5 +1,6 @@
 'use client';
 
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
@@ -301,7 +302,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                     </div>
                     <div>
                       <label htmlFor={`${ids}-xsecret`} className="block text-sm font-medium text-fg">{t('socialPosting.clientSecret')}</label>
-                      <input id={`${ids}-xsecret`} type="password" dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={xValues.clientSecret} onChange={(e) => setXValues((v) => ({ ...v, clientSecret: e.target.value }))} data-testid="social-x-client-secret" />
+                      <SecretInput id={`${ids}-xsecret`} dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={xValues.clientSecret} onChange={(e) => setXValues((v) => ({ ...v, clientSecret: e.target.value }))} data-testid="social-x-client-secret" />
                     </div>
                     {view.readiness.x.configured ? <div><button type="button" className={secondaryButtonClass} onClick={() => void clearCredentials('x')} data-testid="social-x-clear">{t('socialPosting.clearCredentials')}</button></div> : null}
                   </fieldset>
@@ -323,7 +324,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                   <fieldset disabled={busy === 'telegram' || tokenKeyMissing} className="space-y-3">
                     <div>
                       <label htmlFor={`${ids}-bot`} className="block text-sm font-medium text-fg">{t('socialPosting.botToken')}</label>
-                      <input id={`${ids}-bot`} type="password" dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={botToken} onChange={(e) => setBotToken(e.target.value)} data-testid="social-telegram-token" />
+                      <SecretInput id={`${ids}-bot`} dir="ltr" autoComplete="new-password" className={`${fieldClass} w-full`} value={botToken} onChange={(e) => setBotToken(e.target.value)} data-testid="social-telegram-token" />
                     </div>
                     {view.readiness.telegram.configured ? <div><button type="button" className={secondaryButtonClass} onClick={() => void clearCredentials('telegram')} data-testid="social-telegram-clear">{t('socialPosting.clearCredentials')}</button></div> : null}
                   </fieldset>

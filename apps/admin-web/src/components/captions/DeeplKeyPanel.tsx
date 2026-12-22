@@ -7,6 +7,8 @@
  * kept in state after the save or logged. The panel shows the last four characters, the plan (Free
  * for keys ending in ':fx'), who set it and when, and the last /v2/usage test.
  */
+import { RefText } from '@/components/RefText';
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { validateDeeplKey, type DeeplKeyView, type DeeplTestCode, type DeeplUsageResult } from '@al-ummah/shared-types';
@@ -166,9 +168,8 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
           {/* Only the key field is the form: Remove's confirm dialog has a form of its own */}
           <form id={`${ids}-form`} onSubmit={save} noValidate data-testid="deepl-key-form">
             <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('captionSettings.deeplKey.keyLabel')}</label>
-            <input
+            <SecretInput
               id={`${ids}-key`}
-              type="password"
               autoComplete="off"
               spellCheck={false}
               autoCapitalize="off"
@@ -221,9 +222,9 @@ export function DeeplKeyPanel({ view, canManage }: { view: DeeplKeyView | null |
 
       <div aria-live="polite" className="mt-3 min-h-5" data-testid="deepl-key-feedback">
         {feedback?.kind === 'error' && (
-          <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="deepl-key-feedback-error">{feedback.text}</p>
+          <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="deepl-key-feedback-error"><RefText>{feedback.text}</RefText></p>
         )}
-        {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="deepl-key-feedback-ok">{feedback.text}</p>}
+        {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="deepl-key-feedback-ok"><RefText>{feedback.text}</RefText></p>}
       </div>
     </HelpCard>
   );

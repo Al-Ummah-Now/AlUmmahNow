@@ -7,6 +7,7 @@
  * after the save or logged. The page shows only its last four characters, who set it and when,
  * and the last test, translated by its code.
  */
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { CF_ACCOUNTS, REREAD_CREDENTIALS, shortAccountId, type CostCredentialView, type CostJobProgress, type CostProvider } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -146,9 +147,8 @@ function ConnectionCard({ view, releaseInUse = false, jobs = [] }: { view: CostC
         {/* Only the key field is the form: Remove's confirm dialog has a form of its own */}
         <SettingsForm id={`connection-${p}`} dirty={value.trim() !== ''} busy={busy !== null} onSave={save} className="" testId={`costs-connection-${p}-form`}>
           <label htmlFor={`${ids}-key`} className="block text-sm font-medium text-fg">{t('costs.connections.keyLabel')}</label>
-          <input
+          <SecretInput
             id={`${ids}-key`}
-            type="password"
             autoComplete="off"
             spellCheck={false}
             autoCapitalize="off"

@@ -2,6 +2,7 @@
  * Small presentational primitives shared by server and client components.
  * They take already-translated strings so they stay i18n-agnostic.
  */
+import { RefText } from '@/components/RefText';
 import type { ReportStatus } from '@al-ummah/shared-types';
 import { Tip } from '@/components/help/Tip';
 import type { HelpId } from '@/lib/help/ids';
@@ -13,7 +14,7 @@ export function ErrorAlert({ children, testId }: { children: React.ReactNode; te
       data-testid={testId ?? 'error-alert'}
       className="bg-danger-bg border border-[var(--fanous-color-error-text)] text-danger-fg px-4 py-3 rounded mb-6"
     >
-      {children}
+      <RefText>{children}</RefText>
     </div>
   );
 }

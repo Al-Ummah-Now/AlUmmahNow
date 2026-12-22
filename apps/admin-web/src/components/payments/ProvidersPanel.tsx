@@ -8,6 +8,7 @@
  * admins); admin-api asks for a recent sign-in on the switch, the mode and the
  * keys (step-up), which the client turns into a fresh sign-in.
  */
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { PAYMENT_CREDENTIAL_FIELDS, PAYMENT_MODES, PAYMENT_PROVIDERS, type PaymentCredentialField, type PaymentMode, type PaymentProviderConfig } from '@al-ummah/shared-types';
@@ -378,10 +379,9 @@ function CredentialRow({ provider, field, mode, writable, locked, confirm, run, 
             </label>
             {/* A provider's API key, not the admin's password: password managers must not save or
                 generate one here (autocomplete off + their ignore hints; the value is never shown back) */}
-            <input
+            <SecretInput
               id={id}
               name={`${provider.id}-${field}-${mode}`}
-              type="password"
               dir="ltr"
               autoComplete="off"
               data-1p-ignore=""

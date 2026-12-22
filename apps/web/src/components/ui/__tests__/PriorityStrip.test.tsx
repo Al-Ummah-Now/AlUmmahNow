@@ -2,7 +2,8 @@
  * One-row tab and chip strips (#1669): which items fit beside "More", and the current item always
  * in the row; the channel page's empty tabs hidden from visitors.
  */
-import { fitItems } from '../PriorityStrip';
+import { renderToString } from 'react-dom/server';
+import { fitItems, PriorityStrip } from '../PriorityStrip';
 import { emptyTabs } from '@/components/ChannelTabs/emptyTabs';
 
 describe('fitItems', () => {
@@ -30,6 +31,24 @@ describe('fitItems', () => {
   it('shows only the current item when nothing else fits beside More', () => {
     expect(fitItems([200, 210], 0, 280, 60, 1)).toEqual([1]);
     expect(fitItems([200, 210], 0, 100, 60, 1)).toEqual([]);
+  });
+});
+
+describe('the server page', () => {
+  it('shows every item before anything is measured; only More is out of sight and takes no room (#1972)', () => {
+    const page = document.createElement('div');
+    page.innerHTML = renderToString(
+      <PriorityStrip
+        items={[{ id: 'a', label: 'A', href: '/a', current: true }, { id: 'b', label: 'B', href: '/b', current: false }]}
+        testId="strip"
+        moreLabel="More"
+        menuLabel="More tabs"
+        renderItem={(item) => <a key={item.id} href={item.href}>{item.label}</a>}
+      />,
+    );
+    expect(page.querySelector('[data-measuring]')).not.toBeNull();
+    page.querySelectorAll('a').forEach((a) => expect(a.closest('.invisible')).toBeNull());
+    expect(page.querySelector('[data-testid="strip-more"]')!.closest('.invisible')).toHaveClass('absolute');
   });
 });
 

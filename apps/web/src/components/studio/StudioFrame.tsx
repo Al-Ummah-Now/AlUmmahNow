@@ -103,10 +103,11 @@ function ChannelSwitcher({ locale, channel, segments, role }: { locale: string; 
       {/* dir keeps a name or handle in the other script in order; text-left, or text-right under <html dir="rtl">, lines the block up
           with the page's start edge (dir="auto" makes "start" the text's own side, and Chromium resolves
           text-align:match-parent the same way; a Latin name in the Arabic UI aligns right, like its neighbours).
-          A long name or handle wraps onto more lines instead of being cut. */}
+          A long name takes two lines at most and a handle one (#2510); the whole name is in the tooltip, the
+          switcher's label and its menu. */}
       <span className="min-w-0 flex-1 text-start">
-        <span dir="auto" className="block text-sm font-medium text-foreground [overflow-wrap:anywhere] [text-wrap:balance] text-left [html[dir=rtl]_&]:text-right" data-testid="studio-channel-name">{channel.name}</span>
-        {channel.handle && <span dir="ltr" className="block text-xs text-muted-foreground [overflow-wrap:anywhere] text-left [html[dir=rtl]_&]:text-right">{formatHandle(channel.handle)}</span>}
+        <span dir="auto" title={channel.name} className="line-clamp-2 text-sm font-medium text-foreground [overflow-wrap:anywhere] text-left [html[dir=rtl]_&]:text-right" data-testid="studio-channel-name">{channel.name}</span>
+        {channel.handle && <span dir="ltr" title={formatHandle(channel.handle)} className="block truncate text-xs text-muted-foreground text-left [html[dir=rtl]_&]:text-right">{formatHandle(channel.handle)}</span>}
       </span>
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -119,7 +120,7 @@ function ChannelSwitcher({ locale, channel, segments, role }: { locale: string; 
       <DropdownMenuContent align="start" className="w-64">
         {channels.map((item) => (
           <DropdownMenuItem key={item.id} onSelect={() => void open(item.id, item.userId, (item as { role?: StudioRole | null }).role)}>
-            <span dir="auto" className="flex-1 truncate">{item.nameLocalized?.[locale] || item.name}</span>
+            <span dir="auto" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.nameLocalized?.[locale] || item.name}</span>
             {item.id === channel.id && <Check aria-hidden="true" className="h-4 w-4" />}
           </DropdownMenuItem>
         ))}

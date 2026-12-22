@@ -1,5 +1,6 @@
 'use client';
 
+import { SecretInput } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { QAF_LIMITS, localizeDigits, parseDigits, type QafLimits, type QafSettings } from '@al-ummah/shared-types';
 import { cardClass, fieldClass, secondaryButtonClass } from '@/components/ui';
@@ -92,7 +93,7 @@ export function QafSetting({ initial, save }: { initial: QafSettings; save: (inp
             <SettingLabel htmlFor={`${id}-key`} helpId="platform.qaf.apiKey" className="font-medium">
               {t('qafSettings.key')}
             </SettingLabel>
-            <input id={`${id}-key`} data-help="platform.qaf.apiKey" type="password" dir="ltr" autoComplete="new-password" spellCheck={false} maxLength={256} className={`${fieldClass} w-full max-w-lg`} value={key} onChange={(event) => setKey(event.target.value)} />
+            <SecretInput id={`${id}-key`} data-help="platform.qaf.apiKey" dir="ltr" autoComplete="new-password" spellCheck={false} maxLength={256} className={`${fieldClass} w-full max-w-lg`} value={key} onChange={(event) => setKey(event.target.value)} />
             <span className="text-xs text-fg-muted">{t('qafSettings.keyHint')}</span>
           </div>
           {fields.map((field) => <div className="grid gap-1 text-sm text-fg" key={field}>

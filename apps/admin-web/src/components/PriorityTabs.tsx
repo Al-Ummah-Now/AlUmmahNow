@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
+import { NavProgress } from '@/components/NavProgress';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { fitToViewport } from '../../../../packages/fanous-tokens/nav/menu-fit.js';
 
@@ -29,6 +31,12 @@ function focusQuietly(el: HTMLElement) {
   el.addEventListener('keydown', clear);
   el.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
 }
+
+/**
+ * Before the widths are known (the server's page, until it hydrates; for good without JavaScript) the row is one
+ * scrolling line of working links (#1972), and only More, not known to be needed yet, is out of sight and out of the row
+ */
+const MEASURING_ROW = 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
 /**
  * A count pill in the menu: the page's surface colour is the menu's own in dark themes, so there it is a tint of the
@@ -110,6 +118,21 @@ export function fitItems(widths: number[], gap: number, available: number, moreW
   return current >= 0 && widths[current] + gap + moreWidth <= available + 0.5 ? [current] : [];
 }
 
+/** A link in the More menu: it closes the menu, so the row follows the move itself (and shows the progress bar) */
+function MenuLink({ start, href, ...props }: Omit<Parameters<typeof Link>[0], 'href'> & { href: string; start: (move: () => void) => void }) {
+  const router = useRouter();
+  return (
+    <Link
+      {...props}
+      href={href}
+      onNavigate={(event) => {
+        event.preventDefault();
+        start(() => router.push(href));
+      }}
+    />
+  );
+}
+
 export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idleClassName, className = '', rowClassName = '', testId, tabTestIdPrefix, onSelect, currentButtons = false, moreExtra }: PriorityTabsProps) {
   const { t, locale, dir } = useLanguage();
   const navRef = useRef<HTMLElement>(null);
@@ -118,6 +141,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
   const menuRef = useRef<HTMLUListElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
+  /** A tab picked in the menu is on its way: the menu (and its link, with the link's own progress) is gone by then */
+  const [moving, startMoving] = useTransition();
   const [widths, setWidths] = useState<{ byId: Record<string, number>; more: number; gap: number } | null>(null);
   const [fontVersion, setFontVersion] = useState(0);
   /** The nav's inner width (the observer updates it; it does not depend on which tab is current) */
@@ -297,7 +322,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
 
   return (
     <nav ref={navRef} aria-label={label} aria-busy={anyBusy || undefined} className={`relative flex min-w-0 items-center ${className}`} data-testid={testId} data-measuring={measuring || undefined}>
-      <ul ref={rowRef} className={`flex min-w-0 flex-nowrap [&>*]:shrink-0 ${measuring ? 'invisible overflow-hidden' : ''} ${rowClassName}`}>
+      <ul ref={rowRef} className={`flex min-w-0 flex-nowrap [&>*]:shrink-0 ${measuring ? MEASURING_ROW : ''} ${rowClassName}`}>
         {rowTabs.map((tab) => (
           <li key={tab.id}>
             {tab.href ? (
@@ -314,8 +339,9 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
           </li>
         ))}
       </ul>
+      {moving && <NavProgress />}
       {hasMenu && (
-        <div className={`relative shrink-0 ${measuring ? 'invisible' : ''}`} style={widths?.gap ? { marginInlineStart: widths.gap } : undefined}>
+        <div className={measuring ? 'invisible absolute' : 'relative shrink-0'} style={widths?.gap ? { marginInlineStart: widths.gap } : undefined}>
           <button
             ref={moreRef}
             type="button"
@@ -343,7 +369,8 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
               {menuTabs.map((tab) => (
                 <li key={tab.id} role="none">
                   {tab.href ? (
-                    <Link
+                    <MenuLink
+                      start={startMoving}
                       href={tab.href}
                       role="menuitem"
                       tabIndex={-1}
@@ -358,7 +385,7 @@ export function PriorityTabs({ tabs, label, tabClassName, currentClassName, idle
                     >
                       {tab.label}
                       {tab.extra}
-                    </Link>
+                    </MenuLink>
                   ) : (
                     <button
                       type="button"

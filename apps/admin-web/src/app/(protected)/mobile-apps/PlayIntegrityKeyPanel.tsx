@@ -11,6 +11,8 @@
  * It sits inside the Mobile apps <form>, so it has no form of its own: its buttons are plain buttons,
  * Remove's confirm dialog is portalled to <body>, and a submit from it never reaches the page's Save.
  */
+import { RefText } from '@/components/RefText';
+import { SecretTextarea } from '@/components/forms/SecretField';
 import { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -211,10 +213,10 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
 
         <div aria-live="polite" className="mt-3 min-h-5" data-testid="play-integrity-key-feedback">
           {feedback?.kind === 'error' && !editing && (
-            <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
+            <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error"><RefText>{feedback.text}</RefText></p>
           )}
-          {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="play-integrity-key-feedback-ok">{feedback.text}</p>}
-          {feedback?.kind === 'failed' && <p className="text-sm text-danger-fg" data-testid="play-integrity-key-feedback-failed">{feedback.text}</p>}
+          {feedback?.kind === 'ok' && <p className="text-sm text-success-fg" data-testid="play-integrity-key-feedback-ok"><RefText>{feedback.text}</RefText></p>}
+          {feedback?.kind === 'failed' && <p className="text-sm text-danger-fg" data-testid="play-integrity-key-feedback-failed"><RefText>{feedback.text}</RefText></p>}
         </div>
       </HelpCard>
       {editing &&
@@ -226,7 +228,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
                 <label htmlFor={`${ids}-key`} className="text-sm font-medium text-fg">{t(k('keyLabel'))}</label>
                 <HelpTip id="mobile.android.playIntegrityKey" />
               </div>
-              <textarea
+              <SecretTextarea
                 id={`${ids}-key`}
                 data-help="mobile.android.playIntegrityKey"
                 autoComplete="off"
@@ -253,7 +255,7 @@ export function PlayIntegrityKeyPanel({ view, canManage, keyProblem = false }: {
               )}
             </div>
             {feedback?.kind === 'error' && (
-              <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error">{feedback.text}</p>
+              <p role="alert" className="rounded border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="play-integrity-key-feedback-error"><RefText>{feedback.text}</RefText></p>
             )}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={`${smallButtonClass} min-h-10`} disabled={busy !== null} onClick={chooseFile} data-testid="play-integrity-key-choose">
