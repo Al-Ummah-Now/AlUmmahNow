@@ -132,6 +132,8 @@ export async function grantSite(env: SitesEnv, channelId: string, input: GrantIn
 	const existing = await readSettings(env, channelId);
 	if (existing && existing.settings.status !== 'revoked') throw new SiteError(409, 'site_exists');
 	if (existing?.settings.purgingAt) throw new SiteError(409, 'site_purging');
+	// Its hosts are being released right now: one claimed for the new site could be taken away again
+	if (existing?.settings.trashedAt && !existing.settings.hostsReleased) throw new SiteError(409, 'hosts_releasing');
 
 	const host = siteSubdomainHost(slug, siteZone(env));
 	const at = now.toISOString();

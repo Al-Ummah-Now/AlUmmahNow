@@ -239,6 +239,7 @@ describe('host lookup (sites Worker)', () => {
 		// Stopped between the trash and the hosts
 		edit({ trashedAt: day(at, 90).toISOString() });
 		await assert.rejects(restoreSite(e, CH, 'a', day(at, 90)), /hosts_releasing/);
+		await assert.rejects(grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' }), /hosts_releasing/);
 		const resumed = await advanceRevokedSite(e, CH, 'cron', day(at, 91));
 		assert.equal(resumed.outcome, 'trashed');
 		assert.equal(resumed.site?.trashedAt, day(at, 90).toISOString(), 'the window is counted from the first time');
