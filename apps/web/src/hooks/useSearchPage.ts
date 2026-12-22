@@ -50,6 +50,8 @@ export function useSearchPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [history, setHistory] = useState<SearchHistoryEntry[]>([]);
   const requestId = useRef(0);
+  // A new address was pushed and has not arrived yet
+  const leaving = useRef(false);
 
   useEffect(() => setDraft(state.q), [state.q]);
 
@@ -88,6 +90,7 @@ export function useSearchPage() {
   }, []);
 
   useEffect(() => {
+    leaving.current = false;
     if (canSearch(state)) {
       runSearch(state);
     } else {
@@ -102,11 +105,17 @@ export function useSearchPage() {
   const navigate = useCallback((next: SearchUrlState) => {
     const query = toSearchParams(normalizeState(next)).toString();
     if (query !== toSearchParams(state).toString()) {
+      leaving.current = true;
       requestId.current++;
       setStatus(canSearch(next) ? 'loading' : 'idle');
+    } else if (leaving.current) {
+      // Back to this address before the other one arrived: it never changes, so search again here
+      leaving.current = false;
+      if (canSearch(state)) runSearch(state);
+      else setStatus('idle');
     }
     router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [pathname, router, state]);
+  }, [pathname, router, runSearch, state]);
 
   const submit = useCallback((query?: string) => {
     const q = (query ?? draft).trim();
