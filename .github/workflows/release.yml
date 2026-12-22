@@ -79,6 +79,12 @@ jobs:
         if: steps.kind.outputs.production == 'true'
         run: node --experimental-strip-types --no-warnings scripts/release/release-tag.ts check "$GITHUB_REF_NAME" "$GITHUB_SHA"
 
+      # A copy of the seed password that no longer signs in would only show at stage E2E (#763)
+      - name: Stage seed password signs in
+        env:
+          SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
+        run: node --experimental-strip-types --no-warnings scripts/release/check-seed-password.ts --env stage
+
       # A tag goes on a main commit whose push runs already passed, so running the local and player
       # suites again on the same commit costs ~5 runner-hours for no new signal. Reuse a successful
       # push or nightly run of this exact commit on main; with none (or a re-run attempt that

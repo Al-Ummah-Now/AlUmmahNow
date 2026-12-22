@@ -129,6 +129,7 @@ jobs:
               exit 1
             fi
           done
+          SEED_PASSWORD="$QA_SEED_PASSWORD" node --experimental-strip-types --no-warnings scripts/release/check-seed-password.ts --env qa
 
       - name: Acquire the qa-global lock
         id: lock

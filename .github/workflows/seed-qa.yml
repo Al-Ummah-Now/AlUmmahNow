@@ -72,6 +72,16 @@ jobs:
         with:
           node-version: '22'
 
+      # Only a warning: after a rotation this seed is what puts the new password on the accounts (#763)
+      - name: Seed password signs in?
+        env:
+          TARGET: ${{ inputs.target }}
+          STAGE_SEED_PASSWORD: ${{ secrets.STAGE_SEED_PASSWORD }}
+          QA_SEED_PASSWORD: ${{ secrets.QA_SEED_PASSWORD }}
+        run: |
+          if [ "$TARGET" = stage ]; then export SEED_PASSWORD="$STAGE_SEED_PASSWORD"; else export SEED_PASSWORD="$QA_SEED_PASSWORD"; fi
+          node --experimental-strip-types --no-warnings scripts/release/check-seed-password.ts --env "$TARGET" --warn-only
+
       - name: Setup pnpm
         uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
