@@ -69,7 +69,7 @@ export function LibraryVideoTile({ video, subtitle, testId = 'library-video', hr
       {channelLabel(video, lang) && (
         <p dir="auto" className="own-dir truncate text-xs text-gray-600 dark:text-gray-400">{channelLabel(video, lang)}</p>
       )}
-      <p className="text-xs text-gray-500 dark:text-gray-400"><VideoMeta video={video} lang={lang} /></p>
+      <p className="text-xs text-muted-foreground"><VideoMeta video={video} lang={lang} /></p>
       {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}
     </Link>
   );
