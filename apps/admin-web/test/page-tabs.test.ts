@@ -292,6 +292,12 @@ describe('data tables on a phone (2026-11-30: no box of cut-off columns)', () =>
     assert.match(css, /:is\(:empty, \.hidden, \[class~='max-md:hidden'\], \[class~='max-sm:hidden'\]\) \{\s*display: none;/);
   });
 
+  it('the review queue names your own claim and another reviewer\'s, so neither row reads as free', () => {
+    const queue = read('/moderation/review/page.tsx');
+    assert.match(queue, /row\.assigned_to_me && row\.claim_expires_at && <p [^>]*data-testid="review-row-mine">\{t\('review\.heldByMeShort'\)\}/);
+    assert.match(queue, /data-testid="review-row-held"/);
+  });
+
   it('the review queue stacks, so a title and its reviewer never squeeze the other columns; every other cell is named', () => {
     const queue = read('/moderation/review/page.tsx');
     assert.match(queue, /stackTable\.className/);

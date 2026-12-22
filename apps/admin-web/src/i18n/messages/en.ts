@@ -1112,6 +1112,7 @@ const en = {
     claim: 'Assign to me',
     claimFailed: 'This review could not be assigned to you. Try again.',
     heldByMe: 'You are reviewing this one. Nobody else can decide it while you have it open.',
+    heldByMeShort: 'You are reviewing this one.',
     heldBy: 'Being reviewed by {name} until {time}.',
     heldBySomeone: 'Being reviewed by another reviewer until {time}.',
     already: {

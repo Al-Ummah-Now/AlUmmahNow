@@ -110,6 +110,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
                     <div className="flex flex-col items-start gap-0.5 md:max-w-md xl:max-w-2xl">
                       <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" />
                       {channel && channel !== title && <CellValue value={channel} className="text-xs text-fg-muted" testId="review-row-channel" />}
+                      {row.assigned_to_me && row.claim_expires_at && <p className="text-xs font-medium text-fg" data-testid="review-row-mine">{t('review.heldByMeShort')}</p>}
                       {held && <p className="text-xs text-fg-muted" data-testid="review-row-held"><ReviewHolder t={t} name={held.name} until={held.until} /></p>}
                       <span className="inline-flex flex-wrap gap-1">
                         {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
