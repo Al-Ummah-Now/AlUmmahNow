@@ -200,7 +200,8 @@ export function PlaylistPicker({
           <p className="sr-only" role="status" aria-live="polite" data-testid={`${testId}-count`}>
             {query.trim() && !loading && !failed ? (matches.length === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: matches.length })) : ''}
           </p>
-          <fieldset className="max-h-56 overflow-y-auto" aria-labelledby={`${base}-label`}>
+          {/* min-w-0: a fieldset is as wide as its longest line otherwise, and long names ran out of the panel on a phone */}
+          <fieldset className="max-h-56 min-w-0 overflow-y-auto" aria-labelledby={`${base}-label`}>
             {loading ? (
               <p className="py-1 text-sm text-[var(--fanous-color-text-muted)]" role="status">{t.common.loading}</p>
             ) : failed ? (

@@ -223,7 +223,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
         render={(p) => (
           <Link
             href={`/${lang}/playlist/${encodeURIComponent(p.id)}`}
-            className="c group block !p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]"
+            className="c group block h-full !p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]"
             data-testid="library-playlist"
           >
             <ListVideo className="mb-2 h-6 w-6 text-gray-500" aria-hidden="true" />

@@ -117,8 +117,8 @@ jest.mock('@/components/videoUpload/useBatchSetValues', () => ({
   useBatchSetValues: () => ({ panel: null, open: jest.fn() }),
 }));
 
-jest.mock('@/components/videoUpload', () => function MockVideoUpload({ termsAccepted, termsNotice, onError }: { termsAccepted: number; termsNotice: React.ReactNode; onError: (e: string) => void }) {
-  return <div data-testid="mock-video-upload-form" data-terms={termsAccepted}>Upload Form Draft{termsNotice}<button onClick={() => onError(mockEn.creator.termsRequired)}>refused</button><button onClick={() => onError('Broken')}>failed</button></div>;
+jest.mock('@/components/videoUpload', () => function MockVideoUpload({ termsAccepted, termsNotice, onError, onWorkChange }: { onWorkChange: (work: { hasFile: boolean; busy: boolean }) => void; termsAccepted: number; termsNotice: React.ReactNode; onError: (e: string) => void }) {
+  return <div data-testid="mock-video-upload-form" data-terms={termsAccepted}>Upload Form Draft{termsNotice}<button onClick={() => onError(mockEn.creator.termsRequired)}>refused</button><button onClick={() => onError('Broken')}>failed</button><button onClick={() => onWorkChange({ hasFile: true, busy: false })}>pick file</button></div>;
 });
 
 jest.mock('@/components/videoUpload/BatchUploadQueue', () => ({
@@ -199,6 +199,17 @@ describe('UploadPage creator terms gate and draft preservation', () => {
     // Clicking the banner button reopens the Terms dialog
     fireEvent.click(screen.getByTestId('upload-terms-reopen'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('shows the upload guidelines until a file is chosen, so nothing follows the Upload button', () => {
+    mockCreatorState = {
+      status: 'ready',
+      access: { canUpload: true, canCreateChannel: true, termsAccepted: true, termsVersion: CURRENT_CREATOR_TERMS_VERSION },
+    };
+    render(<UploadPage />);
+    expect(screen.getByTestId('upload-guideline-formats')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('pick file'));
+    expect(screen.queryByTestId('upload-guideline-formats')).not.toBeInTheDocument();
   });
 
   it('accepting on the page starts what was refused, in both modes', async () => {

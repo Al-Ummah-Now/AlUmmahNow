@@ -109,4 +109,24 @@ describe('SaveToPlaylist without a channel', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it('brings the whole menu on screen once the list has arrived, and names the new playlist form', async () => {
+    let answer: (value: unknown) => void = () => {};
+    mockList.mockReturnValue(new Promise((resolve) => { answer = resolve; }) as never);
+    const scrolled = jest.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      render(<SaveToPlaylist videoId="v1" />);
+      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+      const dialog = await screen.findByRole('dialog');
+      scrolled.mockClear();
+      await act(async () => { answer({ data: [{ id: 'pl_me', name: 'Mine', title: 'Mine', channelId: '', videos: [] }] }); });
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' }));
+      expect(scrolled.mock.contexts[0]).toBe(dialog);
+      expect(within(dialog).getByRole('heading', { name: 'New playlist' })).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });
