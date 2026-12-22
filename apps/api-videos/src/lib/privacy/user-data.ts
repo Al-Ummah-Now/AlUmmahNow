@@ -1729,7 +1729,7 @@ export async function eraseUserData(
 			}
 		},
 
-		// Creator Terms acceptance (search migration 0125) viewer blocks and not-interested videos — own resumable phase so the final phase budget stays unchanged
+		// Creator Terms acceptance (search migration 0125), viewer blocks and not-interested videos — own resumable phase so the final phase budget stays unchanged
 		async (ctx) => {
 			if (!db) return;
 			ctx.budget.spend();
