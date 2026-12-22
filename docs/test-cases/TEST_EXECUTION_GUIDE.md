@@ -19,7 +19,7 @@ This guide provides comprehensive instructions for executing all test cases in t
 
 ```bash
 # Clone repository (if not already done)
-git clone https://github.com/meywd/AlUmmahNow.git
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
 cd AlUmmahNow
 
 # Install dependencies

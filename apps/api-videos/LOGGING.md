@@ -56,16 +56,16 @@ This middleware intercepts **ALL** requests and responses, including:
 [API REQUEST] Timestamp: 2025-11-15T03:45:23.456Z
 [API REQUEST] Method: POST
 [API REQUEST] Path: /api/profiles
-[API REQUEST] User ID: 9cc57a53c997b0308ed31596d9b5ea3a
+[API REQUEST] User ID: <user-id>
 [API REQUEST] Headers: {
   "content-type": "application/json",
-  "authorization": "Bearer eyJhbGciOiJSUzI1NiIs...",
-  "userId": "9cc57a53c997b0308ed31596d9b5ea3a"
+  "authorization": "Bearer <first 20 characters>...",
+  "userId": "<user-id>"
 }
 [API REQUEST] Auth Context: {
-  "userId": "9cc57a53c997b0308ed31596d9b5ea3a",
+  "userId": "<user-id>",
   "email": "user@example.com",
-  "subject": "user:9cc57a53c997b0308ed31596d9b5ea3a"
+  "subject": "user:<user-id>"
 }
 [API REQUEST] Body: {
   "firstName": "John",
@@ -86,7 +86,7 @@ This middleware intercepts **ALL** requests and responses, including:
   "success": true,
   "result": {
     "profile": {
-      "id": "9cc57a53c997b0308ed31596d9b5ea3a",
+      "id": "<user-id>",
       "firstName": "John",
       "lastName": "Doe",
       "email": "user@example.com"
@@ -147,7 +147,7 @@ pnpm dev | grep "1731645123456-abc123"
 
 ### View all requests for a user:
 ```bash
-pnpm dev | grep "User ID: 9cc57a53c997b0308ed31596d9b5ea3a"
+pnpm dev | grep "User ID: <user-id>"
 ```
 
 ## Performance Monitoring

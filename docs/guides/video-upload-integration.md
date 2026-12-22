@@ -558,7 +558,7 @@ A: Upgrade to Pro or Enterprise tier for higher limits.
 - **Documentation**: [https://docs.alummahnow.net](https://docs.alummahnow.net)
 - **API Status**: [https://status.alummahnow.net](https://status.alummahnow.net)
 - **Support Email**: support@alummahnow.net
-- **GitHub Issues**: [https://github.com/meywd/AlUmmahNow/issues](https://github.com/meywd/AlUmmahNow/issues)
+- **GitHub Issues**: [https://github.com/Al-Ummah-Now/AlUmmahNow/issues](https://github.com/Al-Ummah-Now/AlUmmahNow/issues)
 
 ## Changelog
 

@@ -32,7 +32,7 @@ docs/test-cases/
 ### 1. Environment Setup
 ```bash
 # Navigate to project root
-cd /home/meywd/AlUmmahNow
+cd path/to/AlUmmahNow
 
 # Install dependencies
 pnpm install

@@ -1050,6 +1050,6 @@ The Channel Sections and Tabs implementation is **98% complete** and production-
 **Implementation by:** Claude Code + 5 Specialized Agents
 **Date:** November 20, 2025
 **Total Time:** ~16-20 hours
-**Repository:** https://github.com/meywd/AlUmmahNow
+**Repository:** https://github.com/Al-Ummah-Now/AlUmmahNow
 
 For detailed API documentation, see the Swagger UI at http://127.0.0.1:3086/

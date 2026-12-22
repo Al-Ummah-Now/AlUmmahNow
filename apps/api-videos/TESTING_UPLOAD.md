@@ -10,7 +10,7 @@ The `wrangler dev` process needs to be restarted to pick up the new helper funct
 
 ### 1. Restart API Server
 ```bash
-cd /home/meywd/AlUmmahNow/apps/api-videos
+cd path/to/AlUmmahNow/apps/api-videos
 
 # Kill the current process
 lsof -ti:3086 | xargs kill -9
@@ -60,12 +60,12 @@ You should now see detailed logging:
 
 **Solution 1**: Verify file exists
 ```bash
-ls -la /home/meywd/AlUmmahNow/apps/api-videos/.dev.vars
+ls -la apps/api-videos/.dev.vars
 ```
 
 **Solution 2**: Check file contents (should have these lines)
 ```bash
-cat /home/meywd/AlUmmahNow/apps/api-videos/.dev.vars | grep -E "(image_storage_key|ZONE)"
+cat apps/api-videos/.dev.vars | grep -E "(image_storage_key|ZONE)"
 ```
 
 Expected output:
@@ -102,13 +102,13 @@ If you see a different error in the API console, share it and we can debug furth
 - [ ] Environment check logs show `hasImageStorageKey: true`
 - [ ] Upload completes with 200 response
 - [ ] Image appears in channel page
-- [ ] Web app logs show success (check `/home/meywd/AlUmmahNow/logs/web.log`)
+- [ ] Web app logs show success (check `logs/web.log`)
 
 ## Additional Debugging
 
 If you want to see all environment variables being loaded:
 ```bash
-cd /home/meywd/AlUmmahNow/apps/api-videos
+cd path/to/AlUmmahNow/apps/api-videos
 
 # Add this temporary log at the top of handleCoverUpdate
 console.log('Available env keys:', Object.keys(c.env));

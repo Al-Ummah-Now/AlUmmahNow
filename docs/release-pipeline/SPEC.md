@@ -21,7 +21,7 @@ On 2026-11-07 we shipped five bugs to production. Each one would have been caugh
 
 Two more facts shape this design:
 
-- AlUmmahNow's `deploy-production` job has failed on every run since 2026-01 (issue #185). Prod web and api-videos have been deployed by hand since then. Prod processor/websocket are a year behind `main`, and admin-api/admin-web have never been deployed to prod.
+- When this was written, AlUmmahNow's `deploy-production` job had failed on every run since 2026-01 (issue #185, now closed): prod web and api-videos were deployed by hand, processor/websocket were a year behind `main`, and admin-api/admin-web had never been deployed to prod. The release workflow (`.github/workflows/release.yml`) now deploys all of them, admin apps included.
 - Neither repo has a place where the exact prod build runs with prod config before users get it.
 
 ## 2. Goals
@@ -51,7 +51,7 @@ Hostnames:
 | web | videos.qa.alummahnow.net | videos.stage.alummahnow.net | videos.alummahnow.net |
 | api-videos | videos.api.qa.alummahnow.net | videos.api.stage.alummahnow.net | videos.api.alummahnow.net |
 | websocket | (QA host) | realtime.stage.alummahnow.net | realtime.alummahnow.net |
-| admin-web / admin-api | (QA hosts) | admin.stage.alummahnow.net / admin.api.stage.alummahnow.net | (not yet deployed, #185) |
+| admin-web / admin-api | (QA hosts) | admin.stage.alummahnow.net / admin.api.stage.alummahnow.net | admin.alummahnow.net / admin.api.alummahnow.net |
 | auth issuer | auth.qa.alummahnow.net | auth.stage.alummahnow.net | auth.alummahnow.net |
 | profile | profile.auth.qa.alummahnow.net | profile.auth.stage.alummahnow.net | profile.auth.alummahnow.net |
 | auth admin | admin.auth.qa.alummahnow.net | admin.auth.stage.alummahnow.net | admin.auth.alummahnow.net |
@@ -311,7 +311,7 @@ Stage never uses a prod secret value. Stage signing keys are separate, so a stag
 2. **Stage hostnames.** Proposed: as in section 3, `*.stage.alummahnow.net`. Workers custom domains issue a certificate per hostname, so the nested names (`profile.auth.stage…`) need no extra certificate purchase.
 3. **Stage data.** Proposed: seeded fixtures only, no prod PII. Alternative: weekly anonymized prod snapshot into stage D1/R2 (more realistic, needs an anonymization script and a PII sign-off).
 4. **Synthetic prod sign-in.** A dedicated prod account (`smoke@alummahnow.net`, password login, no content) used by post-promote smoke for a full sign-in → session check in prod. This is the only check that would have caught the redirect_uri bug *in prod* if stage had somehow differed. Needs: the account, its password in the `production` environment, and acceptance that it shows up in prod analytics. It can be excluded by user id.
-5. **AlUmmahNow prod catch-up (#185).** The pipeline will promote every app it manages. Processor and websocket in prod are a year behind and admin apps were never deployed. Proposed: at first the pipeline manages **web and api-videos** only (what's actually deployed and changing). Processor, websocket and admin apps join after #163/#185 are resolved, with a one-time verified catch-up release. The admin apps' first prod deploy is done from `main` by a separate workstream (#218), outside this pipeline.
+5. **AlUmmahNow prod catch-up (#185, done).** The release workflow now promotes every app, processor, websocket and the admin apps included. The original proposal, for the record: at first the pipeline manages **web and api-videos** only (what's actually deployed and changing). Processor, websocket and admin apps join after #163/#185 are resolved, with a one-time verified catch-up release. The admin apps' first prod deploy is done from `main` by a separate workstream (#218), outside this pipeline.
 6. **Cost.** Stage adds about 10 workers, 4 D1 databases, 2–3 KV namespaces, 6 R2 buckets and 3 queues. On the Workers Paid plan these fit in included usage at E2E volume. Bunny already has `*-staging` zones. Resend: stage sends use the sink, so no extra volume. Expected extra cost: approximately $0. Confirm the account is on Workers Paid.
 7. **One trunk (decided by the owner).** `main` is the single trunk for AlUmmahNow, as it already is for auth. Fixes land on `main` and every deploy, QA included, is built from `main`. `integrate/qa-features` and `develop` are retired after convergence (section 3.1, PLAN phase C).
 8. **First prod deploy of converged `main`.** This deploy takes integrate's 177 commits to prod, the largest change prod will see. Stage doesn't block main deploys, so the gate is QA E2E plus the release regressions on `main`. Proposed: deploy app by app (api-videos first, then web) at a low-traffic time, with `wrangler rollback` ready. A rollback restores code only; the expand-only data steps stay. The owner picks the window, and whether to wait for stage instead.

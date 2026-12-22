@@ -55,7 +55,7 @@ describe('error diagnostics (R2 bundles)', () => {
       '{"x-api-key": "json-secret-999", "authorization": "Basic dXNlcjpwYXNz"}',
       'Authorization: Digest username="u", realm="r", uri="https://api.alummahnow.net/x", response="deadbeefdigest999"',
       'https://api.alummahnow.net/x?X-Amz-Signature=deadbeef&token=abc',
-      'user@example.com C:\\Users\\mahmoud\\Videos\\a.mp4 /Users/mahmoud/a.mp4 \\\\Home-NAS\\Originals\\a.mp4',
+      'user@example.com C:\\Users\\someone\\Videos\\a.mp4 /Users/someone/a.mp4 \\\\Home-NAS\\Originals\\a.mp4',
     ].join('\n');
     const clean = scrubDiagnosticContent(raw);
     assert.ok(!clean.includes('super_secret_token_abc123'));
@@ -65,7 +65,7 @@ describe('error diagnostics (R2 bundles)', () => {
     assert.ok(!clean.includes('deadbeefdigest999'));
     assert.ok(!clean.includes('deadbeef'));
     assert.ok(!clean.includes('user@example.com'));
-    assert.ok(!clean.includes('mahmoud'));
+    assert.ok(!clean.includes('someone'));
     assert.ok(!clean.includes('Home-NAS'));
     assert.ok(clean.includes('\\\\[share]\\Originals'));
   });

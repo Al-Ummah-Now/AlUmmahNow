@@ -860,5 +860,5 @@ The API is **fully functional and ready for production use** with proper authent
 ---
 
 **For questions or feedback:**
-- GitHub: https://github.com/meywd/AlUmmahNow
+- GitHub: https://github.com/Al-Ummah-Now/AlUmmahNow
 - API Documentation: https://videos.api.alummahnow.net/

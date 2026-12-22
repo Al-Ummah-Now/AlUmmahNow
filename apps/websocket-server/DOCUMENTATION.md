@@ -82,7 +82,7 @@ JWT authentication using OpenAuth:
 ```json
 {
   "type": "authenticate",
-  "token": "eyJhbGciOiJSUzI1NiIs..."
+  "token": "<access-token>"
 }
 ```
 

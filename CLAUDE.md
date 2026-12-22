@@ -29,7 +29,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `@al-ummah/api-client` - Typed api-videos client generated from the OpenAPI contract (MCP server, `aun` CLI)
 - `@al-ummah/cli` - `aun`, the command line: Studio from a terminal or an agent, and the `aun mcp` stdio bridge
 
-**Repository**: https://github.com/meywd/AlUmmahNow
+**Repository**: https://github.com/Al-Ummah-Now/AlUmmahNow
 
 ## Development Process
 
@@ -1331,7 +1331,7 @@ For current information, always refer to:
   # Target ONLY the specific ports for this project
   lsof -ti:3001,3086,3087,3088,3089 | xargs kill -9
   3. Prefer the project's own restart script when available:
-  bash /home/meywd/AlUmmahNow/restart-dev.sh
+  bash restart-dev.sh
   4. Always ask before restarting services if I'm uncertain about what's
   running.
   5. Check what's running first before killing anything:

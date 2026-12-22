@@ -27,8 +27,8 @@ const sessionTestData = {
     userId: 'user-session-001'
   },
   tokens: {
-    validToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
-    expiredToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.expired',
+    validToken: '<valid-jwt>',
+    expiredToken: '<expired-jwt>',
     refreshToken: 'refresh-token-12345'
   },
   sessions: {

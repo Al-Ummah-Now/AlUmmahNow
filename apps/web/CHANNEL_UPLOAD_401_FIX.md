@@ -14,14 +14,14 @@ Channel avatar/cover uploads were failing with **401 Unauthorized** error:
 
 ### Investigation via Log Service
 
-Logs from `/home/meywd/AlUmmahNow/logs/web.log` showed:
+Logs from `logs/web.log` showed:
 
 ```json
 {
   "hasToken": true,
   "tokenLength": 530,
-  "userId": "9cc57a53c997b0308ed31596d9b5ea3a",
-  "channelId": "e6367c19-a759-423e-be12-b52b098bce38",
+  "userId": "<user-id>",
+  "channelId": "<channel-id>",
   "hasAuth": true
 }
 ```
@@ -78,7 +78,7 @@ The API will now:
 After restarting the API, upload a channel avatar/cover. Check logs:
 
 ```bash
-tail -20 /home/meywd/AlUmmahNow/logs/web.log
+tail -20 logs/web.log
 ```
 
 You should see:
@@ -153,4 +153,4 @@ const authConfig = getAuthConfig(env);
 - `apps/api-videos/src/middleware/auth.ts` - JWT validation middleware
 - `apps/web/.env.local` - Web app environment variables
 - `apps/web/src/lib/api/channels.ts` - Upload functions with logging
-- `/home/meywd/AlUmmahNow/logs/web.log` - Server-side logs
+- `logs/web.log` - Server-side logs

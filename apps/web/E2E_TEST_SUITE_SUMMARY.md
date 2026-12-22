@@ -278,10 +278,10 @@ Tests run automatically on:
 ## Resources
 
 ### Documentation
-- **Test Suite README**: `/home/meywd/AlUmmahNow/apps/web/e2e/README.md`
-- **Test Fixtures README**: `/home/meywd/AlUmmahNow/apps/web/e2e/test-fixtures/README.md`
+- **Test Suite README**: `apps/web/e2e/README.md`
+- **Test Fixtures README**: `apps/web/e2e/test-fixtures/README.md`
 - **Playwright Docs**: https://playwright.dev
-- **Project CLAUDE.md**: `/home/meywd/AlUmmahNow/CLAUDE.md`
+- **Project CLAUDE.md**: `CLAUDE.md`
 
 ### Files Created
 1. `apps/web/e2e/fixtures.ts` (enhanced)

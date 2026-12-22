@@ -32,11 +32,11 @@
 
 - **API Base URL**: http://127.0.0.1:3086 (development)
 - **Frontend Base URL**: http://localhost:3001 (development)
-- **API Implementation**: `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/videoSearch.ts`
+- **API Implementation**: `apps/api-videos/src/endpoints/video/videoSearch.ts`
 - **Frontend Pages**:
-  - Scheduled Videos: `/home/meywd/AlUmmahNow/apps/web/src/app/[locale]/scheduled-videos/page.tsx`
-  - Search: `/home/meywd/AlUmmahNow/apps/web/src/app/[locale]/search/page.tsx`
-- **API Client**: `/home/meywd/AlUmmahNow/apps/web/src/lib/api/videos.ts`
+  - Scheduled Videos: `apps/web/src/app/[locale]/scheduled-videos/page.tsx`
+  - Search: `apps/web/src/app/[locale]/search/page.tsx`
+- **API Client**: `apps/web/src/lib/api/videos.ts`
 
 ### Test Methodology
 
@@ -52,7 +52,7 @@
 
 **Severity**: 🔴 **CRITICAL** - IMMEDIATE FIX REQUIRED
 **Component**: Frontend API Client
-**File**: `/home/meywd/AlUmmahNow/apps/web/src/lib/api/videos.ts`
+**File**: `apps/web/src/lib/api/videos.ts`
 **Line**: 598
 
 **Problem**: Frontend sends `search` parameter, backend expects `q` parameter
@@ -91,7 +91,7 @@ queryParams.append('q', query);  // ✅ Correct parameter name
 
 **Severity**: 🟡 **MEDIUM**
 **Component**: API Backend
-**File**: `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/videoSearch.ts`
+**File**: `apps/api-videos/src/endpoints/video/videoSearch.ts`
 **Lines**: 184-198
 
 **Problem**: Schedule filter logic is commented out, waiting for schema update.
@@ -136,7 +136,7 @@ if (scheduleFilter === "published") {
 
 **Severity**: 🟠 **MEDIUM**
 **Component**: API Backend (R2 data fetching)
-**File**: `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/videoSearch.ts`
+**File**: `apps/api-videos/src/endpoints/video/videoSearch.ts`
 **Lines**: 149-156
 
 **Problem**: API fetches 1000 objects from R2 on every request, causing slow responses (>15s)
@@ -650,7 +650,7 @@ This E2E testing effort successfully identified **3 critical issues** through co
 
 ## References
 
-- **API Implementation**: `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/videoSearch.ts`
-- **Frontend Integration**: `/home/meywd/AlUmmahNow/apps/web/src/lib/api/videos.ts`
-- **Scheduled Videos Page**: `/home/meywd/AlUmmahNow/apps/web/src/app/[locale]/scheduled-videos/page.tsx`
-- **Public Search Page**: `/home/meywd/AlUmmahNow/apps/web/src/app/[locale]/search/page.tsx`
+- **API Implementation**: `apps/api-videos/src/endpoints/video/videoSearch.ts`
+- **Frontend Integration**: `apps/web/src/lib/api/videos.ts`
+- **Scheduled Videos Page**: `apps/web/src/app/[locale]/scheduled-videos/page.tsx`
+- **Public Search Page**: `apps/web/src/app/[locale]/search/page.tsx`

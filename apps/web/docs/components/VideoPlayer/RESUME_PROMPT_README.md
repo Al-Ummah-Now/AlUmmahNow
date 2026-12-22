@@ -7,19 +7,19 @@ Complete implementation of the resume playback modal that prompts users to resum
 ### Created Files
 
 1. **`ResumePrompt.tsx`** - Main LTR component
-   - Path: `/home/meywd/AlUmmahNow/apps/web/src/components/VideoPlayer/ResumePrompt.tsx`
+   - Path: `apps/web/src/components/VideoPlayer/ResumePrompt.tsx`
    - Fully functional modal with countdown timer, thumbnail, and dual action buttons
    - Keyboard support (ESC key), click-outside dismissal
    - Auto-resume after 3 seconds (configurable)
    - Accessibility compliant with ARIA attributes
 
 2. **`ResumePrompt/rtl/index.tsx`** - RTL variant for Arabic
-   - Path: `/home/meywd/AlUmmahNow/apps/web/src/components/VideoPlayer/ResumePrompt/rtl/index.tsx`
+   - Path: `apps/web/src/components/VideoPlayer/ResumePrompt/rtl/index.tsx`
    - Wrapper that forces `lang="ar"` for Arabic translations
    - Mirrors layout automatically via `dir="rtl"` attribute
 
 3. **`RESUME_INTEGRATION.md`** - Integration guide
-   - Path: `/home/meywd/AlUmmahNow/apps/web/src/components/VideoPlayer/RESUME_INTEGRATION.md`
+   - Path: `apps/web/src/components/VideoPlayer/RESUME_INTEGRATION.md`
    - Complete step-by-step integration instructions
    - Example code snippets and diff
    - Testing procedures

@@ -5,8 +5,8 @@
 **Author**: System Architect
 **Status**: Planning
 **Related Documents**:
-- YouTube Feature Comparison: `/home/meywd/AlUmmahNow/docs/YOUTUBE_FEATURE_COMPARISON.md`
-- Large File Handling: `/home/meywd/AlUmmahNow/docs/features/09-large-file-handling.md`
+- YouTube Feature Comparison: `docs/YOUTUBE_FEATURE_COMPARISON.md`
+- Large File Handling: `docs/features/09-large-file-handling.md`
 
 ---
 
@@ -2184,8 +2184,8 @@ export const ar = {
 
 ## References
 
-1. [YouTube Feature Comparison](/home/meywd/AlUmmahNow/docs/YOUTUBE_FEATURE_COMPARISON.md)
-2. [Large File Handling Plan](/home/meywd/AlUmmahNow/docs/features/09-large-file-handling.md)
+1. [YouTube Feature Comparison](../YOUTUBE_FEATURE_COMPARISON.md)
+2. [Large File Handling Plan](./09-large-file-handling.md)
 3. [Cloudflare R2 Documentation](https://developers.cloudflare.com/r2/)
 4. [Cloudflare KV Documentation](https://developers.cloudflare.com/kv/)
 5. [React Query Documentation](https://tanstack.com/query/latest)

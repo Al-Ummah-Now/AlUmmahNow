@@ -345,7 +345,7 @@ app.get('/', (c) => {
       stats: '/stats',
       presence: 'GET /presence/:userId (internal)',
     },
-    documentation: 'https://github.com/meywd/AlUmmahNow',
+    documentation: 'https://github.com/Al-Ummah-Now/AlUmmahNow',
   });
 });
 

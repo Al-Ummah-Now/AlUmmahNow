@@ -188,10 +188,10 @@ WatchHistoryService.saveProgress(progress, authToken);
 
 ## Files Modified
 
-1. **Created**: `/home/meywd/AlUmmahNow/apps/web/src/lib/auth/client-token.ts`
-2. **Created**: `/home/meywd/AlUmmahNow/apps/web/src/lib/auth/__tests__/client-token.test.ts`
-3. **Updated**: `/home/meywd/AlUmmahNow/apps/web/src/services/monitoring/video-performance.ts`
-4. **Updated**: `/home/meywd/AlUmmahNow/apps/web/src/services/experiments/analytics.ts`
+1. **Created**: `apps/web/src/lib/auth/client-token.ts`
+2. **Created**: `apps/web/src/lib/auth/__tests__/client-token.test.ts`
+3. **Updated**: `apps/web/src/services/monitoring/video-performance.ts`
+4. **Updated**: `apps/web/src/services/experiments/analytics.ts`
 
 ## Next Steps
 

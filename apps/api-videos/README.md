@@ -30,8 +30,8 @@ This API provides video content management with JWT authentication, privacy cont
 
 ```bash
 # 1. Clone and install dependencies
-git clone https://github.com/meywd/AlUmmahNowVideos.git
-cd AlUmmahNowVideos
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
+cd AlUmmahNow/apps/api-videos
 npm install                    # Takes ~10-15 seconds
 
 # 2. Authenticate with Cloudflare

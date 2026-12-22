@@ -455,9 +455,9 @@ pnpm exec playwright install --with-deps
 ## Resources
 
 - **Playwright Docs**: https://playwright.dev
-- **Project CLAUDE.md**: `/home/meywd/AlUmmahNow/CLAUDE.md`
-- **Test Fixtures**: `/home/meywd/AlUmmahNow/apps/web/e2e/test-fixtures/`
-- **GitHub Actions**: `/home/meywd/AlUmmahNow/.github/workflows/e2e-tests.yml`
+- **Project CLAUDE.md**: `CLAUDE.md`
+- **Test Fixtures**: `apps/web/e2e/test-fixtures/`
+- **GitHub Actions**: `.github/workflows/e2e-tests.yml`
 
 ## Support
 

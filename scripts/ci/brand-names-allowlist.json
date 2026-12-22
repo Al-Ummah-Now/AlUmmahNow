@@ -107,8 +107,7 @@
     "packages/app-icons/src/sheet.ts": 2
   },
   "Local scripts and page-speed runs against Al Ummah Now's QA site": {
-    "apps/web/lighthouserc.js": 1,
-    "apps/web/test-quality-selector.mjs": 2
+    "apps/web/lighthouserc.js": 1
   },
   "The shared header's default name, for the sites outside the tenants that copy it (www, CMS); the videos site, admin, status and MCP give it the brand's name": {
     "packages/fanous-tokens/nav/header.js": 2

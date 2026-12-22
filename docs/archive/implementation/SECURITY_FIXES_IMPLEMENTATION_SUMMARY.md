@@ -325,7 +325,7 @@ To track effectiveness of security fixes:
 ## Contact
 
 For questions or issues:
-- **Repository**: https://github.com/meywd/AlUmmahNow
+- **Repository**: https://github.com/Al-Ummah-Now/AlUmmahNow
 - **Security Concerns**: Open a GitHub issue with `security` label
 - **Implementation Questions**: Review `SECURITY_AUDIT_SUMMARY.md`
 

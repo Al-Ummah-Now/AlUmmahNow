@@ -1,4 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+
+const shot = (name) => fileURLToPath(new URL(name, import.meta.url));
 
 (async () => {
   const browser = await chromium.launch({ headless: false });
@@ -28,12 +31,12 @@ import { chromium } from 'playwright';
     await page.waitForTimeout(1000);
 
     console.log('[Test] Taking screenshot...');
-    await page.screenshot({ path: '/home/meywd/AlUmmahNow/apps/web/quality-selector-success.png', fullPage: true });
+    await page.screenshot({ path: shot('quality-selector-success.png'), fullPage: true });
 
     console.log('[Test] ✅ All tests passed! Quality selector is working.');
   } catch (error) {
     console.error('[Test] ❌ Test failed:', error.message);
-    await page.screenshot({ path: '/home/meywd/AlUmmahNow/apps/web/quality-selector-error.png', fullPage: true });
+    await page.screenshot({ path: shot('quality-selector-error.png'), fullPage: true });
   } finally {
     await browser.close();
   }

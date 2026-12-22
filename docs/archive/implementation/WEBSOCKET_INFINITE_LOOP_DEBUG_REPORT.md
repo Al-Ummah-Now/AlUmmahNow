@@ -64,12 +64,12 @@ Successfully debugged and fixed a critical infinite loop bug in the WebSocket su
 
 ### Critical Code Locations
 
-**File 1**: `/home/meywd/AlUmmahNow/apps/web/src/hooks/useRealTimeNotifications.ts`
+**File 1**: `apps/web/src/hooks/useRealTimeNotifications.ts`
 - **Line 90** (BEFORE): `[maxNotifications, autoRemoveAfter, removeNotification]`
 - **Problem**: `removeNotification` in deps causes callback recreation
 - **Impact**: Every re-render → new callback → re-subscription → infinite loop
 
-**File 2**: `/home/meywd/AlUmmahNow/apps/web/src/lib/websocket/WebSocketProvider.tsx`
+**File 2**: `apps/web/src/lib/websocket/WebSocketProvider.tsx`
 - **Line 145** (BEFORE): `}, [channel, subscribe, ...deps]);`
 - **Problem**: Spreads all deps including callbacks
 - **Impact**: Callback changes trigger re-subscription
