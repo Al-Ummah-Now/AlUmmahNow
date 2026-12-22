@@ -228,7 +228,10 @@ describe("the Next.js sites' brand settings", () => {
 
   it('still logs a real failure, and never waits past a second', async () => {
     const started = Date.now();
+    // AbortSignal.timeout does not keep Node running, and nothing else is pending here
+    const alive = setTimeout(() => {}, 3000);
     assert.equal(await visit({ APP_CONFIG: { get: () => new Promise(() => {}) } }), brandOf().name.en);
+    clearTimeout(alive);
     assert.ok(Date.now() - started < 1900, 'one second for the copy and admin-api together');
     assert.equal(errors.length, 1);
     assert.match(errors[0]!, /Brand settings unread; keeping the last ones.*TimeoutError/);
