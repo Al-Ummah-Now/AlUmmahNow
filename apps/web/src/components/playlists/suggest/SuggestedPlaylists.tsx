@@ -73,7 +73,7 @@ function Badges({ member, t }: { member: PlaylistSuggestionMember; t: SuggestTex
     <span className="mt-1 flex flex-wrap gap-1">
       {badges.map((b) => <span key={b} className="bdg pl-bdg-muted">{b}</span>)}
       {member.playlists.slice(0, 2).map((p) => (
-        <span key={p.id} className="bdg pl-bdg-muted max-w-full truncate">{fill(t.inPlaylist, { name: quotedVideoTitle(playlistName(p, lang), 40) })}</span>
+        <span key={p.id} className="bdg pl-bdg-muted min-w-0 max-w-full"><span className="truncate">{fill(t.inPlaylist, { name: quotedVideoTitle(playlistName(p, lang), 40) })}</span></span>
       ))}
     </span>
   );
@@ -161,14 +161,14 @@ function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewPr
             {t.selectAll}
           </label>
         </div>
-        <ol className="grid gap-1 @3xl:grid-cols-2" data-testid="suggestion-members">
+        <ol className="grid grid-cols-1 gap-1 @3xl:grid-cols-2" data-testid="suggestion-members">
           {suggestion.members.map((member) => {
             const on = ticked.has(member.id);
             const title = suggestTitle(member, locale);
             const duration = formatDuration(member.durationSeconds, locale);
             return (
               <li key={member.id}>
-                <label className="pl-row relative flex cursor-pointer items-center gap-3 p-2" data-selected={on || undefined} data-testid="suggestion-member" data-video-id={member.id}>
+                <label className="pl-row relative flex h-full cursor-pointer items-center gap-3 p-2" data-selected={on || undefined} data-testid="suggestion-member" data-video-id={member.id}>
                   <input type="checkbox" className="peer pl-hit" checked={on} aria-label={title}
                     onChange={() => setTicked((prev) => { const next = new Set(prev); if (next.has(member.id)) next.delete(member.id); else next.add(member.id); return next; })} />
                   <span className="ck pl-ck flex-none" data-on={on || undefined} aria-hidden="true">{on && <Check />}</span>

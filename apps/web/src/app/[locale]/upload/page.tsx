@@ -1006,8 +1006,8 @@ const UploadPage: React.FC = () => {
         </div>
         )}
 
-        {/* Upload Guidelines */}
-        {!uploadComplete && (
+        {/* Upload guidelines, for choosing a file. Once there is one, the form's Upload button is the last thing on the page */}
+        {!uploadComplete && !(uploadMode === 'single' ? singleWork.hasFile : files.length > 0) && (
           <div className="mt-8 bg-gray-100 dark:bg-gray-800 rounded-lg p-4 md:p-6">
             <h3 className="text-base md:text-lg font-medium text-gray-900 dark:text-white mb-4">
               {t.upload.guidelines || 'Upload guidelines'}

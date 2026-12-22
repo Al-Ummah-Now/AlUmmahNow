@@ -455,6 +455,22 @@ describe('EmbedPlayer', () => {
     expect(screen.getByTestId('mock-player')).toHaveAttribute('data-video', 'c');
   });
 
+  it('writes the list position and row numbers in Arabic digits on an Arabic embed', () => {
+    render(
+      <EmbedPlayer
+        videos={[video('a'), video('b'), video('c')]}
+        params={parseEmbedParams({ index: '1', lang: 'ar' })}
+        playlist={{ id: 'p1', title: 'سلسلة' }}
+      />,
+    );
+    const toggle = screen.getByTestId('embed-playlist-toggle');
+    expect(toggle).toHaveTextContent('٢/٣');
+    fireEvent.click(toggle);
+    const list = screen.getByTestId('embed-playlist');
+    expect(list).toHaveTextContent('٣');
+    expect(list.textContent).not.toMatch(/[0-9]/);
+  });
+
   it('the end screen offers the next item in order, and stops after the last (PLAYLIST-PLAYBACK D9)', () => {
     render(
       <EmbedPlayer

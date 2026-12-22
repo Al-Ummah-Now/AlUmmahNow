@@ -436,7 +436,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
                 data-testid="embed-playlist-toggle"
               >
                 <ListVideo className="w-4 h-4" aria-hidden="true" />
-                <span>{index + 1}/{videos.length}</span>
+                <span dir="ltr">{formatNumber(lang, index + 1)}/{formatNumber(lang, videos.length)}</span>
                 <span className="sr-only">{s.playlist}</span>
               </button>
             )}
@@ -460,13 +460,13 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
             <nav
               id="embed-playlist"
               aria-label={s.playlist}
-              className="absolute top-0 bottom-0 end-0 z-30 w-72 max-w-[85%] overflow-y-auto bg-black/90 p-2"
+              className="absolute top-0 bottom-0 end-0 z-30 w-72 max-w-[85%] overflow-y-auto bg-black p-2"
               data-testid="embed-playlist"
             >
               <div className="flex items-center justify-between gap-2 px-1 pb-2">
                 <div className="min-w-0">
                   <p dir="auto" className="own-dir truncate text-sm font-semibold">{removeUnwantedChars(playlist.title) || s.playlist}</p>
-                  <p className="text-xs text-gray-400">{fill(s.playlistCount, { count: videos.length }, lang)}</p>
+                  <p className="text-xs text-white/70">{fill(s.playlistCount, { count: videos.length }, lang)}</p>
                 </div>
                 <button type="button" onClick={() => setListOpen(false)} className="rounded p-1 hover:bg-white/10" aria-label={s.close}>
                   <X className="w-4 h-4" aria-hidden="true" />
@@ -487,7 +487,7 @@ export default function EmbedPlayer({ videos, params, playlist }: EmbedPlayerPro
                       aria-current={i === index ? 'true' : undefined}
                       className={`flex w-full items-center gap-2 rounded p-1 text-start hover:bg-white/10 ${i === index ? 'bg-white/15' : ''}`}
                     >
-                      <span className="w-5 shrink-0 text-center text-xs text-gray-400">{i === index ? '▶' : i + 1}</span>
+                      <span className="w-5 shrink-0 text-center text-xs text-white/70">{i === index ? '▶' : formatNumber(lang, i + 1)}</span>
                       {item.poster && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={item.poster} alt="" className="h-9 w-16 shrink-0 rounded object-contain" loading="lazy" />
