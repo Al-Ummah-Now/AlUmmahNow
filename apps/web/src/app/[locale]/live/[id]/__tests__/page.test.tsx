@@ -56,7 +56,7 @@ describe('live page metadata', () => {
     stream.mockResolvedValue({ id: ID, title: 'Q&A', channelId: 'c1', status: 'scheduled' });
     channel.mockResolvedValue({ id: 'c1', name: 'Noor' });
     const meta = await generateMetadata(params('en'));
-    expect((meta.openGraph as { images?: Array<{ url: string }> }).images?.[0]?.url).toBe('/brand/og-default.jpg');
+    expect((meta.openGraph as { images?: Array<{ url: string }> }).images?.[0]?.url).toBe('/brand/og-mosque-night.jpg');
   });
 
   it('a stream nobody may see, or a malformed id: the generic title only, no stream facts', async () => {

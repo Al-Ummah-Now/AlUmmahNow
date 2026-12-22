@@ -54,7 +54,7 @@ const AL_UMMAH_NOW: Tenant = {
       markSrcSet: '/brand/logo-64.webp 1x, /brand/logo-96.webp 2x',
       large: '/brand/logo-320.webp',
       full: '/logo.png',
-      shareImage: '/brand/og-default.jpg',
+      shareImage: '/brand/og-mosque-night.jpg',
       email: 'https://www.alummahnow.net/brand/alummah-now-logo-email.png',
     },
     icons: {

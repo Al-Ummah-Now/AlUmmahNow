@@ -7,10 +7,10 @@ import { listPageMetadata } from '../structured-data';
 
 describe('site share image', () => {
   it('is the owner\'s 1200x630 brand card, never the square app icon', () => {
-    expect(siteShareImage()).toEqual({ url: '/brand/og-default.jpg', width: 1200, height: 630, type: 'image/jpeg' });
+    expect(siteShareImage()).toEqual({ url: '/brand/og-mosque-night.jpg', width: 1200, height: 630, type: 'image/jpeg' });
     expect(ogImages(null, 'Playlist')).toEqual([{ ...siteShareImage(), alt: 'Playlist' }]);
     expect(ogImages(undefined)).toEqual([siteShareImage()]);
-    expect(twitterImages(null)).toEqual(['/brand/og-default.jpg']);
+    expect(twitterImages(null)).toEqual(['/brand/og-mosque-night.jpg']);
   });
 
   it('a page\'s own card declares the card size, type and secure URL', () => {
@@ -22,6 +22,6 @@ describe('site share image', () => {
   it('list pages name the site card themselves, with the large X card', () => {
     const meta = listPageMetadata('ar', '/channels', 'القنوات');
     expect(meta.openGraph?.images).toEqual([{ ...siteShareImage(), alt: 'القنوات | الأمة الآن' }]);
-    expect(meta.twitter).toMatchObject({ card: LARGE_CARD, images: ['/brand/og-default.jpg'] });
+    expect(meta.twitter).toMatchObject({ card: LARGE_CARD, images: ['/brand/og-mosque-night.jpg'] });
   });
 });
