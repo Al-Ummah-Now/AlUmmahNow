@@ -1,12 +1,58 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { asModule, buildApp, desktopIco, DOT_SVG_SIZE, ENV_DOT, manifest, svgWrap, TAB_SIZES } from '../src/build.ts';
-import { APP_IDS, appOfName, cropBox, FRAMING, framed, MAPPING, sourcesIn } from '../src/crop.ts';
+import { APP_IDS, type AppId, appOfName, cropBox, FRAMING, framed, MAPPING, sourcesIn } from '../src/crop.ts';
 import { ico, pngSize } from '../src/ico.ts';
+
+/**
+ * Size budgets in bytes (#741). The art is lossless true colour, so these hold today's sizes: the
+ * largest app per file (measured 2026-12-21, in the comments) plus 3 to 10 %. A failure means new
+ * art, a new crop or a new encoder made the files heavier: shrink them losslessly, or raise the
+ * budget on purpose with the new measurement.
+ */
+const FILE_BUDGETS: Record<string, number> = {
+  'favicon.ico': 11_500, // videos 10,829
+  'favicon-16x16.png': 1_000, // www 939
+  'favicon-32x32.png': 3_300, // videos 3,127
+  'favicon-48x48.png': 7_200, // videos 6,775
+  'favicon-96x96.png': 27_500, // videos 25,835
+  'favicon-qa.svg': 63_000, // videos 59,248
+  'favicon-stage.svg': 63_000, // videos 59,248
+  'apple-touch-icon.png': 89_000, // videos 84,573
+  'icon-192.png': 100_000, // videos 95,517
+  'icon-512.png': 670_000, // auth 650,151
+  'site.webmanifest': 420, // auth-admin 393
+};
+
+/** Each app's whole set, so an app below the largest cannot grow up to it unnoticed (measured plus about 4 %). */
+const SET_BUDGETS: Record<AppId, number> = {
+  www: 836_000, // 803,326
+  videos: 980_000, // 941,719
+  auth: 1_030_000, // 990,017
+  profile: 827_000, // 795,389
+  'videos-admin': 995_000, // 955,718
+  cms: 997_000, // 958,144
+  'auth-admin': 961_000, // 923,732
+  tools: 995_000, // 955,704
+};
+
+/** The Windows .ico of the desktop tools (16 to 256 px). */
+const DESKTOP_ICO_BUDGET = 235_000; // tools 225,871
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+/** The sets committed in this repo: what the apps really serve. */
+const COMMITTED = { videos: 'apps/web/public', 'videos-admin': 'apps/admin-web/public' } as const;
+
+const assertFileBudget = (path: string, bytes: number, where: string) => {
+  const budget = FILE_BUDGETS[path];
+  assert.ok(budget, `${where} ${path} has no size budget: add one to FILE_BUDGETS`);
+  assert.ok(bytes <= budget, `${where} ${path} is ${bytes} bytes, over its budget of ${budget}`);
+};
 
 const entries = (body: Uint8Array) => {
   const v = new DataView(body.buffer, body.byteOffset, body.byteLength);
@@ -86,6 +132,26 @@ test('every app builds every size from its crop', async () => {
     }
     // true colour (RGB or RGBA), never a quantised palette: the art is used as is
     for (const [path] of pngs) assert.ok([2, 6].includes(files.get(path)![25]), `${app} ${path} colour type`);
+  }
+});
+
+test('every icon stays within its size budget (#741)', async () => {
+  for (const app of APP_IDS) {
+    const files = await buildApp(app);
+    assert.deepEqual(files.map((f) => f.path).sort(), Object.keys(FILE_BUDGETS).sort(), `${app}: every budgeted file is built`);
+    for (const f of files) assertFileBudget(f.path, f.body.length, app);
+    const total = files.reduce((sum, f) => sum + f.body.length, 0);
+    assert.ok(total <= SET_BUDGETS[app], `${app}: the set is ${total} bytes, over its budget of ${SET_BUDGETS[app]}`);
+  }
+  const desktop = (await desktopIco('tools')).length;
+  assert.ok(desktop <= DESKTOP_ICO_BUDGET, `tools .ico is ${desktop} bytes, over its budget of ${DESKTOP_ICO_BUDGET}`);
+});
+
+test('the icon sets committed in this repo stay within the same budgets (#741)', () => {
+  for (const [app, dir] of Object.entries(COMMITTED)) {
+    for (const path of Object.keys(FILE_BUDGETS).filter((p) => p !== 'site.webmanifest')) {
+      assertFileBudget(path, readFileSync(join(REPO, dir, path)).length, `${app} (${dir})`);
+    }
   }
 });
 
