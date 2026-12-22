@@ -24,7 +24,7 @@ import { bunnyDirectoryToken, bunnyFileToken, signedBunnyUrl, tokenExpiry, unsig
 import { isVideoPubliclyVisible } from '../visibility';
 import { logger } from '../logger';
 import R2Repository from '../r2Repo';
-import { choosePlayback, logDecision } from './playback';
+import { choosePlayback, logDecision, readPlaybackInputs, type PlaybackInputs } from './playback';
 import { allProviders, bunnyRef } from './providers';
 import { publicMp4Url } from './r2-delivery';
 import type { MediaEnv, MediaVideo } from './r2-delivery';
@@ -175,6 +175,7 @@ export async function buildPublicPlay(
 	video: PlayVideo,
 	channel: PlayChannel | null,
 	nowSeconds: number = Math.floor(Date.now() / 1000),
+	inputs?: PlaybackInputs,
 ): Promise<PublicPlayItem> {
 	const expires = tokenExpiry(nowSeconds);
 	const library = await bunnyLibraryForVideo(env, video);
@@ -189,7 +190,7 @@ export async function buildPublicPlay(
 	// The adaptive stream: the provider rules decide, as on the watch page (lib/media/playback.ts)
 	let source: MediaProviderId | null = null;
 	try {
-		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds });
+		const choice = await choosePlayback(env, video, { context: 'public-play', nowSeconds, inputs });
 		logDecision(choice.decision);
 		const first = choice.sources[0];
 		if (first) {
@@ -378,6 +379,7 @@ export async function publicShortsAfter(
 		anchor = rows[used - 1]!;
 	}
 
-	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds)));
+	const inputs = found.length ? await readPlaybackInputs(env) : undefined;
+	const items = await Promise.all(found.map((f) => buildPublicPlay(env, f.video, f.channel, nowSeconds, inputs)));
 	return { items, next: more && items.length ? items[items.length - 1]!.id : null };
 }
