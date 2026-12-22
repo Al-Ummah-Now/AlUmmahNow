@@ -16,9 +16,9 @@ import { bulkTranslateText } from '@/lib/bulk-translate-text';
 import type { TitleLanguage } from '@al-ummah/shared-types';
 import { BilingualPair } from './BilingualPair';
 
+// .f-input is the theme's field style. A rounded element with the surface background is a card to the theme (theme/system.css).
 export const inputClass =
-  'mt-1 block w-full min-h-11 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 text-sm ' +
-  'text-[var(--fanous-color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]';
+  'f-input mt-1 block w-full min-h-11 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)]';
 export const labelClass = 'block text-sm font-medium text-[var(--fanous-color-text-primary)]';
 export const hintClass = 'mt-1 text-xs text-[var(--fanous-color-text-secondary)]';
 
