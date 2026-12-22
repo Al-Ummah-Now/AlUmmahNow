@@ -10,6 +10,7 @@ import { formatInteger } from '@al-ummah/shared-types';
 import { LibraryService, type SavedPost } from '@/services/api/library';
 import { WatchHistoryService } from '@/services/api/watch-history';
 import { listPlaylists, type PlaylistWithVideos } from '@/lib/api/playlists';
+import { playlistName } from '@/lib/playlists/playlist-names';
 import { logger } from '@/lib/logger-client';
 import { formatVideoCount } from '@/lib/format/videoMeta';
 import { LibraryVideoTile, type LibraryTileVideo } from './LibraryVideoTile';
@@ -226,7 +227,7 @@ export function LibraryHubView({ dir }: { dir: 'ltr' | 'rtl' }) {
             data-testid="library-playlist"
           >
             <ListVideo className="mb-2 h-6 w-6 text-gray-500" aria-hidden="true" />
-            <p dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-gray-900 dark:text-white">{p.name || (p as { title?: string }).title}</p>
+            <p dir="auto" className="own-dir line-clamp-2 text-sm font-medium text-gray-900 dark:text-white">{playlistName(p, lang)}</p>
             <p className="text-xs text-gray-500">{formatVideoCount(p.videos?.length ?? 0, lang)}</p>
           </Link>
         )}

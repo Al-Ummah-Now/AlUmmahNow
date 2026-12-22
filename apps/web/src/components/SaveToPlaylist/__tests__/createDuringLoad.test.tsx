@@ -34,9 +34,11 @@ describe('SaveToPlaylist: create while the list is loading', () => {
     const { container } = render(<SaveToPlaylist videoId="v1" />);
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(dialog.querySelector('input[type="text"], input:not([type])')!, { target: { value: 'Fresh' } });
+    fireEvent.change(screen.getByTestId('save-to-playlist-title-en'), { target: { value: 'Fresh' } });
+    fireEvent.change(screen.getByTestId('save-to-playlist-title-ar'), { target: { value: 'جديدة' } });
     fireEvent.submit(dialog.querySelector('form')!);
 
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith({ name: 'Fresh', titleLocalized: { en: 'Fresh', ar: 'جديدة' }, isPublic: true }, { channelId: 'ch1' }));
     // Listed while the initial load is still pending
     await waitFor(() => expect(container.querySelector('[data-playlist-id="pl_new"]')).not.toBeNull());
 

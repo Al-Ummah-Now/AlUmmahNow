@@ -53,7 +53,7 @@ export function PlaylistPicker({ channelId, value, onChange, max, testId, label 
   const toOption = useCallback((playlist: PickerPlaylist): AutocompleteOption => {
     const item = toPickedPlaylist(playlist, locale);
     return {
-      id: playlist.id, label: item.label, keywords: [playlist.name, playlist.title],
+      id: playlist.id, label: item.label, keywords: [playlist.name, playlist.title, ...Object.values(playlist.titleLocalized ?? {})],
       subtitle: formatVideoCount(playlist.videosCount ?? 0, locale),
       thumbnailUrl: item.thumbnailUrl ?? undefined, thumbnailShape: 'wide' as const, value: item,
     };

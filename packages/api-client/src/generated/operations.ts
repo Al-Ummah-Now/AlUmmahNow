@@ -4966,6 +4966,7 @@ export interface Operations {
 					playlists: ({
 						id: string;
 						title: string;
+						titleLocalized?: Record<string, string>;
 					})[];
 				})[];
 				moreCount: number;
@@ -6572,6 +6573,7 @@ export interface Operations {
 						playlists: ({
 							id: string;
 							title: string;
+							titleLocalized?: Record<string, string>;
 						})[];
 					};
 					reason: "next_in_series" | "missing_in_series" | "related";

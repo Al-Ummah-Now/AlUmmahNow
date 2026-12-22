@@ -1180,6 +1180,8 @@ export interface AppTranslations {
     // Metadata form
     titlePlaceholderEn: string;
     titlePlaceholderAr: string;
+    /** Under the title boxes: one language is enough */
+    titleOneLanguage: string;
     descriptionPlaceholderEn: string;
     descriptionPlaceholderAr: string;
     closeForm: string;

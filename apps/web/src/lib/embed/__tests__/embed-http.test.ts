@@ -146,6 +146,14 @@ describe('GET /oembed', () => {
     expect(body.html).toContain(`https://${HOST}/embed/p/p1`);
   });
 
+  it("names a playlist in the language of the page asked about", async () => {
+    content.loadPublicPlaylist.mockResolvedValue({ id: 'p1', title: 'Series', titleLocalized: { en: 'Series', ar: 'سلسلة' }, videos: [video] });
+    const titleOf = async (path: string) => (await (await call(`url=${encodeURIComponent(`https://${HOST}${path}`)}`)).json()).title;
+    expect(await titleOf('/ar/playlist/p1')).toBe('سلسلة');
+    expect(await titleOf('/en/playlist/p1')).toBe('Series');
+    expect(await titleOf('/ar/video/v1?list=p1')).toBe('سلسلة');
+  });
+
   it('answers CORS preflight', () => {
     const response = OPTIONS();
     expect(response.status).toBe(204);

@@ -3,6 +3,7 @@ import EmbedPlayer from '@/components/embed/EmbedPlayer';
 import UnavailableFrame from '@/components/embed/UnavailableFrame';
 import { loadPublicPlaylist } from '@/lib/embed/content';
 import { isValidContentId, parseEmbedParams } from '@/lib/embed/params';
+import { playlistName } from '@/lib/playlists/playlist-names';
 import { embedStrings } from '@/lib/embed/strings';
 
 interface EmbedPlaylistPageProps {
@@ -27,7 +28,7 @@ export default async function EmbedPlaylistPage({ params, searchParams }: EmbedP
     <EmbedPlayer
       videos={playlist.videos}
       params={embedParams}
-      playlist={{ id: playlist.id, title: playlist.title }}
+      playlist={{ id: playlist.id, title: playlistName(playlist, embedParams.lang) }}
     />
   );
 }

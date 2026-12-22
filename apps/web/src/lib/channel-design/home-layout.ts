@@ -23,6 +23,7 @@ import {
   type ShelfKind,
   type VideoSnapshot,
 } from '@al-ummah/shared-types';
+import { playlistName } from '@/lib/playlists/playlist-names';
 import { loadPublicChannelDesign, loadPublicPlaylist, loadPublicVideo } from '@/lib/embed/content';
 import { channelMediaRef } from './media';
 
@@ -96,7 +97,7 @@ async function snapshotOf(kind: 'video' | 'playlist', id: string, locale: Locale
   }
   const playlist = await loadPublicPlaylist(id).catch(() => null);
   if (!playlist) return undefined;
-  return { title: playlist.title, thumbnail_url: playlist.videos[0]?.poster ?? null, channel_name: playlist.channelName ?? null };
+  return { title: playlistName(playlist, locale), thumbnail_url: playlist.videos[0]?.poster ?? null, channel_name: playlist.channelName ?? null };
 }
 
 /** The Home tab's published layout, or null: the sections as they are (no layout, or not entitled). */

@@ -9,6 +9,7 @@ import { PlaylistPicker } from '../PlaylistPicker';
 import { BatchRowPlaylists } from '../BatchRowPlaylists';
 import { PlaylistAddNotices } from '../PlaylistAddNotices';
 import type { PlaylistWithVideos } from '@/lib/api/playlists';
+import type { NewPlaylistInput } from '@/lib/api/upload-playlists-client';
 
 let mockLang: 'en' | 'ar' = 'en';
 jest.mock('@/hooks/useLanguage', () => ({
@@ -32,7 +33,7 @@ const LIST = [pl('p1', 'Tafsir Juz Amma'), pl('p2', 'Seerah', { isPublic: false 
 function Harness({ onCreate, initial = [] as string[], locked = false }: { onCreate?: jest.Mock; initial?: string[]; locked?: boolean }) {
   const [list, setList] = useState(LIST);
   const [selected, setSelected] = useState<string[]>(initial);
-  const create = async (input: { title: string; description?: string; isPublic: boolean }) => {
+  const create = async (input: NewPlaylistInput) => {
     const made = await (onCreate ?? jest.fn())(input);
     if (made) setList((prev) => [made, ...prev]);
     return made;
@@ -77,14 +78,31 @@ describe('PlaylistPicker', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Please enter a playlist name');
     expect(onCreate).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByTestId('playlist-picker-name'), { target: { value: '  Ramadan   2026 ' } });
+    fireEvent.change(screen.getByTestId('playlist-picker-title-en'), { target: { value: '  Ramadan   2026 ' } });
+    fireEvent.change(screen.getByTestId('playlist-picker-title-ar'), { target: { value: 'رمضان' } });
     fireEvent.click(screen.getByTestId('playlist-picker-visibility-private'));
-    fireEvent.change(screen.getByTestId('playlist-picker-description'), { target: { value: ' Nightly reminders ' } });
+    fireEvent.change(screen.getByTestId('playlist-picker-description-en'), { target: { value: ' Nightly reminders ' } });
     fireEvent.click(screen.getByTestId('playlist-picker-create'));
     await waitFor(() => expect(screen.getByTestId('selected')).toHaveTextContent('p3,new1'));
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Ramadan 2026', description: 'Nightly reminders', isPublic: false });
+    expect(onCreate).toHaveBeenCalledWith({
+      title: 'Ramadan 2026', titleLocalized: { en: 'Ramadan 2026', ar: 'رمضان' },
+      description: 'Nightly reminders', descriptionLocalized: { en: 'Nightly reminders' }, isPublic: false,
+    });
     expect(screen.getByTestId('playlist-picker-message')).toHaveTextContent('Created “Ramadan 2026” and selected it');
     expect(screen.queryByTestId('playlist-picker-create-form')).toBeNull();
+  });
+
+  it('an Arabic name alone is enough, and search finds a playlist by either name', async () => {
+    const onCreate = jest.fn(async (input: NewPlaylistInput) => pl('new1', input.title, { titleLocalized: { en: 'Stories', ar: input.title } }));
+    render(<Harness onCreate={onCreate} />);
+    fireEvent.click(screen.getByTestId('playlist-picker-toggle'));
+    fireEvent.click(screen.getByTestId('playlist-picker-new'));
+    fireEvent.change(screen.getByTestId('playlist-picker-title-ar'), { target: { value: 'قصص' } });
+    fireEvent.click(screen.getByTestId('playlist-picker-create'));
+    await waitFor(() => expect(screen.getByTestId('selected')).toHaveTextContent('new1'));
+    expect(onCreate).toHaveBeenCalledWith({ title: 'قصص', titleLocalized: { ar: 'قصص' }, isPublic: true });
+    fireEvent.change(screen.getByTestId('playlist-picker-search'), { target: { value: 'قصص' } });
+    expect(within(screen.getByTestId('playlist-picker-panel')).getByLabelText('Stories')).toBeChecked();
   });
 
   it('shows a friendly message when the playlist was not created', async () => {
@@ -92,7 +110,7 @@ describe('PlaylistPicker', () => {
     render(<Harness onCreate={onCreate} />);
     fireEvent.click(screen.getByTestId('playlist-picker-toggle'));
     fireEvent.click(screen.getByTestId('playlist-picker-new'));
-    fireEvent.change(screen.getByTestId('playlist-picker-name'), { target: { value: 'Duas' } });
+    fireEvent.change(screen.getByTestId('playlist-picker-title-en'), { target: { value: 'Duas' } });
     fireEvent.click(screen.getByTestId('playlist-picker-create'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the playlist. Please try again.');
     expect(screen.getByTestId('selected')).toHaveTextContent('');

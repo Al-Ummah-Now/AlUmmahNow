@@ -42987,6 +42987,12 @@
                                         },
                                         "title": {
                                           "type": "string"
+                                        },
+                                        "titleLocalized": {
+                                          "type": "object",
+                                          "additionalProperties": {
+                                            "type": "string"
+                                          }
                                         }
                                       },
                                       "required": [
@@ -43543,6 +43549,12 @@
                                     },
                                     "title": {
                                       "type": "string"
+                                    },
+                                    "titleLocalized": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
                                     }
                                   },
                                   "required": [

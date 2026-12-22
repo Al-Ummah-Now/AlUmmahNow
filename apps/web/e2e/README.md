@@ -152,12 +152,9 @@ await expect(page.locator('text=Processing Video')).not.toBeVisible();
 
 **Key Scenarios**:
 ```typescript
-// Edit bilingual content
-await page.click('button:has-text("English")');
-await page.fill('input[placeholder*="Title in English"]', 'New Title');
-
-await page.click('button:has-text("العربية")');
-await page.fill('input[placeholder*="العنوان بالعربية"]', 'عنوان جديد');
+// Edit bilingual content (both languages are on the page, side by side)
+await page.getByTestId('video-edit-title-en').fill('New Title');
+await page.getByTestId('video-edit-title-ar').fill('عنوان جديد');
 ```
 
 ### 7. Thumbnail Management (`16-thumbnail-management.spec.ts`)

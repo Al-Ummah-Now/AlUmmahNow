@@ -3,7 +3,7 @@
 /**
  * Playlists for a new upload (single upload form, batch settings, each batch
  * row): pick any of the channel's playlists (multi-select with search) or
- * create one inline (name, visibility, optional description); a new playlist
+ * create one inline (name and optional description in English and Arabic, visibility); a new playlist
  * is selected at once. Colours come from Fanous tokens only (light, dark, RTL).
  */
 import { formatNumber, fillTemplate, playlistTextTooLong } from '@al-ummah/shared-types';
@@ -11,7 +11,8 @@ import { Highlight } from '@/components/ui/Autocomplete';
 import React, { useId, useMemo, useState } from 'react';
 import { ChevronDown, ListVideo, Lock, Plus, X } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
-import { playlistName } from '@/lib/playlists/playlist-names';
+import { PlaylistDescriptionFields, PlaylistNameFields } from '@/components/playlists/PlaylistDetailsFields';
+import { pairPayload, playlistName, type LocalizedPair } from '@/lib/playlists/playlist-names';
 import { normalizePlaylistTitle } from '@/lib/playlists/playlist-utils';
 import { filterPlaylists, togglePlaylist } from '@/lib/upload/playlist-adds';
 import type { PlaylistWithVideos } from '@/lib/api/playlists';
@@ -47,6 +48,8 @@ const field = 'w-full rounded-md border border-[var(--fanous-color-outline)] bg-
 const quietButton = 'inline-flex items-center gap-1.5 rounded-md border border-[var(--fanous-color-outline)] bg-[var(--fanous-color-surface)] px-3 py-1.5 text-sm text-[var(--fanous-color-text-primary)] hover:bg-[var(--fanous-color-surface-raised)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-secondary disabled:cursor-not-allowed';
 const primaryButton = 'inline-flex items-center gap-1.5 rounded-md bg-[var(--fanous-color-primary)] px-3 py-1.5 text-sm font-medium text-[var(--fanous-color-on-primary)] hover:bg-[var(--fanous-color-primary-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-color-focus-ring)] aun-disabled-primary disabled:cursor-not-allowed';
 
+const NO_TEXT: LocalizedPair = { en: '', ar: '' };
+
 export function PlaylistPicker({
   id,
   label,
@@ -71,12 +74,12 @@ export function PlaylistPicker({
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [names, setNames] = useState<LocalizedPair>(NO_TEXT);
+  const [descriptions, setDescriptions] = useState<LocalizedPair>(NO_TEXT);
   const [isPublic, setIsPublic] = useState(true);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
-  const nameOf = (p: Pick<PlaylistWithVideos, 'name' | 'title'>) => playlistName(p, lang === 'ar' ? 'ar' : 'en');
+  const nameOf = (p: Pick<PlaylistWithVideos, 'name' | 'title' | 'titleLocalized'>) => playlistName(p, lang === 'ar' ? 'ar' : 'en');
   const byId = useMemo(() => new Map(playlists.map((p) => [p.id, p])), [playlists]);
   const chosen = selected.map((pid) => byId.get(pid)).filter((p): p is PlaylistWithVideos => !!p);
   const matches = filterPlaylists(playlists, query);
@@ -84,34 +87,40 @@ export function PlaylistPicker({
 
   const resetForm = () => {
     setCreating(false);
-    setTitle('');
-    setDescription('');
+    setNames(NO_TEXT);
+    setDescriptions(NO_TEXT);
     setIsPublic(true);
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const name = normalizePlaylistTitle(title);
-    if (!name) {
+    const name = pairPayload({ en: normalizePlaylistTitle(names.en) ?? '', ar: normalizePlaylistTitle(names.ar) ?? '' });
+    const about = pairPayload(descriptions);
+    if (!name.base) {
       setMessage({ kind: 'error', text: t.playlist.nameRequired });
       return;
     }
-    const tooLong = playlistTextTooLong({ titles: [name], descriptions: [description] });
+    const tooLong = playlistTextTooLong({ titles: Object.values(name.localized), descriptions: Object.values(about.localized) });
     if (tooLong) {
       setMessage({ kind: 'error', text: apiErrorMessage(tooLong, 400, lang === 'ar' ? 'ar' : 'en') });
       return;
     }
     setBusy(true);
     setMessage(null);
-    const playlist = await onCreate({ title: name, description: description.trim() || undefined, isPublic });
+    const playlist = await onCreate({
+      title: name.base,
+      titleLocalized: name.localized,
+      ...(about.base ? { description: about.base, descriptionLocalized: about.localized } : {}),
+      isPublic,
+    });
     setBusy(false);
     if (!playlist) {
       setMessage({ kind: 'error', text: t.playlist.createFailed });
       return;
     }
     onChange(selected.includes(playlist.id) ? selected : [...selected, playlist.id]);
-    setMessage({ kind: 'ok', text: s.created.replace('{title}', nameOf(playlist) || name) });
+    setMessage({ kind: 'ok', text: s.created.replace('{title}', nameOf(playlist) || name.base) });
     resetForm();
   };
 
@@ -228,20 +237,7 @@ export function PlaylistPicker({
             </button>
           ) : (
             <form onSubmit={submit} className="space-y-3 border-t border-[var(--fanous-color-divider)] pt-3" data-testid={`${testId}-create-form`} noValidate>
-              <div>
-                <label htmlFor={`${base}-name`} className="mb-1 block text-xs font-medium text-[var(--fanous-color-text-primary)]">{t.playlist.nameLabel}</label>
-                <input
-                  id={`${base}-name`}
-                  type="text"
-                  value={title}
-                  dir={title ? 'auto' : undefined}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={t.playlist.namePlaceholder}
-                  className={field}
-                  data-testid={`${testId}-name`}
-                  autoFocus
-                />
-              </div>
+              <PlaylistNameFields value={names} onChange={setNames} idPrefix={base} testId={testId} disabled={busy} />
               <fieldset>
                 <legend className="mb-1 block text-xs font-medium text-[var(--fanous-color-text-primary)]">{t.playlist.visibilityLabel}</legend>
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:gap-4">
@@ -264,17 +260,8 @@ export function PlaylistPicker({
                 </div>
               </fieldset>
               <div>
-                <label htmlFor={`${base}-description`} className="mb-1 block text-xs font-medium text-[var(--fanous-color-text-primary)]">{s.descriptionOptional}</label>
-                <textarea
-                  id={`${base}-description`}
-                  value={description}
-                  dir={description ? 'auto' : undefined}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder={t.playlist.descriptionPlaceholder}
-                  rows={2}
-                  className={field}
-                  data-testid={`${testId}-description`}
-                />
+                <p className="mb-1 text-xs font-medium text-[var(--fanous-color-text-primary)]">{s.descriptionOptional}</p>
+                <PlaylistDescriptionFields value={descriptions} onChange={setDescriptions} idPrefix={base} testId={testId} disabled={busy} />
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="submit" className={primaryButton} disabled={busy} data-testid={`${testId}-create`}>

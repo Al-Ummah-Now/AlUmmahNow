@@ -52,6 +52,25 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
+it('shows the English and Arabic title and description at once, and an Arabic title alone is enough', async () => {
+  render(form(0));
+  fireEvent.change(screen.getByTestId('upload-file-input'), { target: { files: [new File(['x'], 'lesson.mp4', { type: 'video/mp4' })] } });
+  const en = await screen.findByTestId('upload-title-en');
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(en).toHaveAccessibleName('Title (English)');
+  expect(screen.getByTestId('upload-title-ar')).toHaveAttribute('placeholder', 'العنوان بالعربية');
+  expect(screen.getByTestId('upload-description-ar')).toHaveAttribute('dir', 'rtl');
+  fireEvent.change(en, { target: { value: '' } });
+  expect(screen.getByTestId('upload-submit')).toBeDisabled();
+  fireEvent.change(screen.getByTestId('upload-title-ar'), { target: { value: 'درس' } });
+  fireEvent.change(screen.getByTestId('upload-description-ar'), { target: { value: 'وصف' } });
+  mockInitiate.mockResolvedValueOnce(refused);
+  fireEvent.click(screen.getByTestId('upload-submit'));
+  await waitFor(() => expect(mockInitiate).toHaveBeenCalledTimes(1));
+  expect(mockInitiate.mock.calls[0][0]).toMatchObject({ title: 'درس', titleLocalized: { en: '', ar: 'درس' }, descriptionLocalized: { en: '', ar: 'وصف' } });
+  await flush();
+});
+
 it.each([
   ['en', 'The file is empty.'],
   ['ar', 'الملف فارغ.'],

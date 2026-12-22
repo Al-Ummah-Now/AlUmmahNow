@@ -7,6 +7,7 @@ import {
 import { buildGroups, draftTitles, rankSuggestedVideos, type KeyRow } from '../src/lib/playlistSuggest/group';
 import {
   indexSuggestVideo, onSuggestChannelChanged, onSuggestPlaylistWritten, onSuggestVideoRemoved, onSuggestVideoWritten, SUGGEST_SYSTEM_ACTOR,
+  withPlaylistNames,
 } from '../src/lib/playlistSuggest/store';
 import { groupChannel, INDEX_WAIT_SECONDS, queueSuggestScan, runPlaylistSuggestScanStep } from '../src/lib/playlistSuggest/scan-job';
 import { normalizeTitle } from '../src/lib/series';
@@ -362,6 +363,19 @@ test('the switch off answers feature_off and the job parks', async () => {
   } finally {
     db.db.close();
   }
+});
+
+test('a member names the playlists it is in per language; one without names, gone or unreadable keeps its title', async () => {
+  const playlists = new MemoryBucket({
+    pl1: { id: 'pl1', title: 'Fiqh', titleLocalized: { en: 'Fiqh', ar: 'الفقه' } },
+    pl2: { id: 'pl2', title: 'Seerah' },
+  });
+  const named = await withPlaylistNames({ playlists: playlists as never }, new Map([
+    ['v1', [{ id: 'pl1', title: 'Fiqh' }, { id: 'pl2', title: 'Seerah' }]],
+    ['v2', [{ id: 'gone', title: 'Old' }]],
+  ]));
+  assert.deepEqual(named.get('v1'), [{ id: 'pl1', title: 'Fiqh', titleLocalized: { en: 'Fiqh', ar: 'الفقه' } }, { id: 'pl2', title: 'Seerah' }]);
+  assert.deepEqual(named.get('v2'), [{ id: 'gone', title: 'Old' }]);
 });
 
 test('rows follow deletes: a playlist\'s memberships, a removed video and a gone channel leave nothing behind', async () => {

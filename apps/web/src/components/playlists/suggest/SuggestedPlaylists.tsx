@@ -22,13 +22,15 @@ import {
   type PlaylistSuggestJob,
 } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { PlaylistNameFields } from '@/components/playlists/PlaylistDetailsFields';
+import { playlistName } from '@/lib/playlists/playlist-names';
 import { createManagedPlaylist } from '@/lib/api/playlists';
 import { formatRelativeTime, formatVideoCount } from '@/lib/format/videoMeta';
 import { joinMeta } from '@/lib/i18n/meta-separator';
 import { reportError } from '@/lib/errors/reporter';
 import '@/theme/playlist-tools.css';
 import { fill, formatDuration } from '../text';
-import { FIELD, LABEL, MUTED, NOTICE, TEXT } from '../styles';
+import { LABEL, MUTED, NOTICE, TEXT } from '../styles';
 import { suggestJobActive, suggestRequest, SuggestApiError, useSuggestJob } from './client';
 import { suggestStrings, type SuggestLocale, type SuggestText } from './strings';
 import { apiErrorMessage } from '@/lib/brand';
@@ -58,6 +60,7 @@ function Thumb({ src, short }: { src: string | null; short?: boolean }) {
 }
 
 function Badges({ member, t }: { member: PlaylistSuggestionMember; t: SuggestText }) {
+  const { lang } = useLanguage();
   const badges = [
     member.visibility === 'private' ? t.privateBadge : null,
     member.visibility === 'unlisted' ? t.unlistedBadge : null,
@@ -70,7 +73,7 @@ function Badges({ member, t }: { member: PlaylistSuggestionMember; t: SuggestTex
     <span className="mt-1 flex flex-wrap gap-1">
       {badges.map((b) => <span key={b} className="bdg pl-bdg-muted">{b}</span>)}
       {member.playlists.slice(0, 2).map((p) => (
-        <span key={p.id} className="bdg pl-bdg-muted max-w-full truncate">{fill(t.inPlaylist, { name: quotedVideoTitle(p.title, 40) })}</span>
+        <span key={p.id} className="bdg pl-bdg-muted max-w-full truncate">{fill(t.inPlaylist, { name: quotedVideoTitle(playlistName(p, lang), 40) })}</span>
       ))}
     </span>
   );
@@ -138,16 +141,8 @@ function SuggestionReview({ locale, channelId, suggestion, onCreated }: ReviewPr
 
   return (
     <div className="mt-4 space-y-4 border-t border-[var(--fanous-color-divider)] pt-4" data-testid="suggestion-review">
-      <div className="grid gap-3 @2xl:grid-cols-2">
-        <div>
-          <label htmlFor={`${idBase}-en`} className={LABEL}>{t.titleEn}</label>
-          <input id={`${idBase}-en`} className={FIELD} dir="ltr" lang="en" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} data-testid="suggestion-title-en" />
-        </div>
-        <div>
-          <label htmlFor={`${idBase}-ar`} className={LABEL}>{t.titleAr}</label>
-          <input id={`${idBase}-ar`} className={FIELD} dir="rtl" lang="ar" value={titleAr} onChange={(e) => setTitleAr(e.target.value)} data-testid="suggestion-title-ar" />
-        </div>
-      </div>
+      <PlaylistNameFields value={{ en: titleEn, ar: titleAr }} onChange={(names) => { setTitleEn(names.en); setTitleAr(names.ar); }}
+        idPrefix={idBase} testId="suggestion" disabled={saving} />
       <div>
         <span id={`${idBase}-visibility`} className={LABEL}>{t.visibility}</span>
         <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${idBase}-visibility`}>

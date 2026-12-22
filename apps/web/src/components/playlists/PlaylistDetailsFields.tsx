@@ -21,6 +21,7 @@ import { getTranslations } from '@/lib/i18n';
 import { OptionCard } from '@/components/ui/OptionCard';
 import { BilingualPair } from '@/components/bulkEdit/BilingualPair';
 import { FIELD, LABEL, MUTED } from './styles';
+import type { LocalizedPair } from '@/lib/playlists/playlist-names';
 import { apiErrorMessage } from '@/lib/brand';
 import '@/theme/playlist-tools.css';
 
@@ -173,77 +174,115 @@ export function PlaylistSortFields({ value, onChange, idPrefix, disabled }: Omit
   );
 }
 
-export default function PlaylistDetailsFields({ value, onChange, idPrefix, compact, hideSort, disabled }: Props) {
+interface PairFieldsProps {
+  value: LocalizedPair;
+  onChange: (next: LocalizedPair) => void;
+  /** Prefix for element ids, unique on the page */
+  idPrefix: string;
+  /** Prefix for test ids when it differs from the ids' (rows that repeat a form) */
+  testId?: string;
+  disabled?: boolean;
+}
+
+/**
+ * A playlist's name in English and Arabic, side by side like video titles. One is enough. Each box asks in
+ * its own language: the Arabic box asks in Arabic even when the page is in English (#2581).
+ */
+export function PlaylistNameFields({ value, onChange, idPrefix, testId = idPrefix, disabled }: PairFieldsProps) {
   const { t, lang } = useLanguage();
   const p = t.playlistTools;
-  // Each description box asks in its own language (#2579): the UI's question in the other box was laid
-  // out in that box's direction, so English in the Arabic box read "What is this playlist ?about"
-  const descriptionPlaceholder = (language: 'en' | 'ar') =>
-    (language === lang ? t : getTranslations(language)).playlist.descriptionPlaceholder;
-  // The name boxes follow the same rule: the Arabic box asks in Arabic even
-  // when the page is in English, and the English box asks in English.
-  const namePlaceholder = (language: 'en' | 'ar') => {
+  const placeholder = (language: 'en' | 'ar') => {
     const own = (language === lang ? t : getTranslations(language)).playlistTools;
     return language === 'en' ? own.namePlaceholderEnglish : own.namePlaceholderArabic;
   };
-  const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
   return (
-    <div className="@container space-y-4">
-      {/* English and Arabic side by side, like video titles; Translate shows once a translator is registered */}
+    <div>
       <BilingualPair
         legend={p.namesLegend}
         labels={{ en: p.nameEnglish, ar: p.nameArabic }}
-        textOf={(language) => (language === 'en' ? value.titleEn : value.titleAr)}
-        onTranslated={(language, text) => set(language === 'en' ? { titleEn: text } : { titleAr: text })}
+        textOf={(language) => value[language]}
+        onTranslated={(language, text) => onChange({ ...value, [language]: text })}
         field="playlist"
         idPrefix={`${idPrefix}-title`}
-        testId={`${idPrefix}-title-pair`}
+        testId={`${testId}-title-pair`}
       >
         {(language, { heading }) => (
           <input
             id={`${idPrefix}-title-${language}`}
             type="text"
-            value={language === 'en' ? value.titleEn : value.titleAr}
+            value={value[language]}
             disabled={disabled}
-            onChange={(e) => set(language === 'en' ? { titleEn: e.target.value } : { titleAr: e.target.value })}
-            placeholder={namePlaceholder(language)}
+            onChange={(e) => onChange({ ...value, [language]: e.target.value })}
+            placeholder={placeholder(language)}
             aria-labelledby={heading}
             aria-describedby={`${idPrefix}-title-help`}
             dir={language === 'ar' ? 'rtl' : 'ltr'}
             lang={language}
             className={FIELD}
-            data-testid={`${idPrefix}-title-${language}`}
+            data-testid={`${testId}-title-${language}`}
           />
         )}
       </BilingualPair>
-      <p id={`${idPrefix}-title-help`} className={`-mt-2 text-xs ${MUTED}`}>{p.nameOneLanguage}</p>
+      <p id={`${idPrefix}-title-help`} className={`mt-2 text-xs ${MUTED}`}>{p.nameOneLanguage}</p>
+    </div>
+  );
+}
+
+/**
+ * A playlist's description in English and Arabic. Each box asks in its own language (#2579): the UI's question
+ * in the other box was laid out in that box's direction, so English in the Arabic box read "What is this playlist ?about"
+ */
+export function PlaylistDescriptionFields({ value, onChange, idPrefix, testId = idPrefix, disabled }: PairFieldsProps) {
+  const { t, lang } = useLanguage();
+  const p = t.playlistTools;
+  return (
+    <BilingualPair
+      legend={p.descriptionsLegend}
+      labels={{ en: p.descriptionEnglish, ar: p.descriptionArabic }}
+      textOf={(language) => value[language]}
+      onTranslated={(language, text) => onChange({ ...value, [language]: text })}
+      field="playlist"
+      idPrefix={`${idPrefix}-description`}
+      testId={`${testId}-description-pair`}
+    >
+      {(language, { heading }) => (
+        <textarea
+          id={`${idPrefix}-description-${language}`}
+          value={value[language]}
+          rows={3}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...value, [language]: e.target.value })}
+          placeholder={(language === lang ? t : getTranslations(language)).playlist.descriptionPlaceholder}
+          aria-labelledby={heading}
+          dir={language === 'ar' ? 'rtl' : 'ltr'}
+          lang={language}
+          className={`${FIELD} resize-y`}
+          data-testid={`${testId}-description-${language}`}
+        />
+      )}
+    </BilingualPair>
+  );
+}
+
+export default function PlaylistDetailsFields({ value, onChange, idPrefix, compact, hideSort, disabled }: Props) {
+  const { t } = useLanguage();
+  const set = (patch: Partial<PlaylistDetailsValue>) => onChange({ ...value, ...patch });
+  return (
+    <div className="@container space-y-4">
+      <PlaylistNameFields
+        value={{ en: value.titleEn, ar: value.titleAr }}
+        onChange={(names) => set({ titleEn: names.en, titleAr: names.ar })}
+        idPrefix={idPrefix}
+        disabled={disabled}
+      />
 
       {!compact && (
-        <BilingualPair
-          legend={p.descriptionsLegend}
-          labels={{ en: p.descriptionEnglish, ar: p.descriptionArabic }}
-          textOf={(language) => (language === 'en' ? value.descriptionEn : value.descriptionAr)}
-          onTranslated={(language, text) => set(language === 'en' ? { descriptionEn: text } : { descriptionAr: text })}
-          field="playlist"
-          idPrefix={`${idPrefix}-description`}
-          testId={`${idPrefix}-description-pair`}
-        >
-          {(language, { heading }) => (
-            <textarea
-              id={`${idPrefix}-description-${language}`}
-              value={language === 'en' ? value.descriptionEn : value.descriptionAr}
-              rows={3}
-              disabled={disabled}
-              onChange={(e) => set(language === 'en' ? { descriptionEn: e.target.value } : { descriptionAr: e.target.value })}
-              placeholder={descriptionPlaceholder(language)}
-              aria-labelledby={heading}
-              dir={language === 'ar' ? 'rtl' : 'ltr'}
-              lang={language}
-              className={`${FIELD} resize-y`}
-              data-testid={`${idPrefix}-description-${language}`}
-            />
-          )}
-        </BilingualPair>
+        <PlaylistDescriptionFields
+          value={{ en: value.descriptionEn, ar: value.descriptionAr }}
+          onChange={(texts) => set({ descriptionEn: texts.en, descriptionAr: texts.ar })}
+          idPrefix={idPrefix}
+          disabled={disabled}
+        />
       )}
 
       <fieldset>

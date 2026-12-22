@@ -31,12 +31,13 @@ describe('loadPublicPlaylist', () => {
     const page1 = Array.from({ length: 100 }, (_, i) => item(i));
     const page2 = [item(100), { ...item(101), playUrl: undefined }];
     const calls = respond({
-      '/api/playlists/p1/queue?offset=0&limit=100': { result: { playlist: { id: 'p1', title: 'Series', isPublic: true, channelName: 'Ch' }, items: page1, nextOffset: 100 } },
+      '/api/playlists/p1/queue?offset=0&limit=100': { result: { playlist: { id: 'p1', title: 'Series', titleLocalized: { ar: 'سلسلة' }, isPublic: true, channelName: 'Ch' }, items: page1, nextOffset: 100 } },
       '/api/playlists/p1/queue?offset=100&limit=100': { result: { playlist: { id: 'p1', title: 'Series', isPublic: true }, items: page2, nextOffset: null } },
     });
     const list = await loadPublicPlaylist('p1');
     expect(calls).toHaveLength(2);
     expect(list?.title).toBe('Series');
+    expect(list?.titleLocalized).toEqual({ ar: 'سلسلة' });
     // The item with nothing to play is left out; the order is the API's
     expect(list?.videos.map((v) => v.id)).toEqual([...page1.map((v) => v.id), 'v100']);
     expect(list?.videos[3].listIndex).toBe(6);

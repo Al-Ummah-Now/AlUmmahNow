@@ -77,7 +77,8 @@ export const playlistSuggestionMemberSchema = playlistSuggestVideoPreviewSchema.
   visibility: z.enum(['public', 'unlisted', 'private']),
   isDraft: z.boolean(),
   scheduledPublishAt: timestamp.nullable(),
-  playlists: z.array(z.object({ id: identifier, title: z.string() })),
+  /** Playlists the video is in; `titleLocalized` ('en', 'ar') only when the playlist has names per language */
+  playlists: z.array(z.object({ id: identifier, title: z.string(), titleLocalized: z.record(z.string(), z.string()).optional() })),
 });
 export type PlaylistSuggestionMember = z.infer<typeof playlistSuggestionMemberSchema>;
 

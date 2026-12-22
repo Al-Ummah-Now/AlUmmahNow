@@ -96,18 +96,18 @@ export function parseFileSize(value: string | null | undefined): number | undefi
   return n > 0 ? n : undefined;
 }
 
-/** The video's title per language tab, and the tab to open on. */
+/** The video's title in each language, and the language to name the video in. */
 export interface ReuploadTitles {
   en: string;
   ar: string;
-  tab: 'en' | 'ar';
+  shown: 'en' | 'ar';
 }
 
 const ARABIC_LETTER = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
 
 /**
- * Each language tab gets the video's stored title in that language. A video that has only its main title puts it
- * on the tab of its script. The form opens on the page language's tab when that title exists, else on the other.
+ * Each language's box gets the video's stored title in that language. A video that has only its main title puts it
+ * in the box of its script. `shown` is the page's language when it has a title, else the other.
  */
 export function reuploadTitles(
   input: { title?: string | null; titleEn?: string | null; titleAr?: string | null },
@@ -122,8 +122,8 @@ export function reuploadTitles(
   }
   if (!en && !ar) return null;
   const own = pageLang === 'ar' ? 'ar' : 'en';
-  const tab = (own === 'ar' ? ar : en) ? own : own === 'ar' ? 'en' : 'ar';
-  return { en, ar, tab };
+  const shown = (own === 'ar' ? ar : en) ? own : own === 'ar' ? 'en' : 'ar';
+  return { en, ar, shown };
 }
 
 /** A file size the way Studio shows it ("700 MB", "1.4 GB", «٧٠٠ ميغابايت»): no trailing zeros. */
