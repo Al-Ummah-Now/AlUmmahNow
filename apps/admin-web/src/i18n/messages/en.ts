@@ -1511,7 +1511,7 @@ const en = {
     domainsTitle: 'Own domains',
     domainsUnavailable: 'Own domains aren’t available yet: Cloudflare for SaaS is not enabled on {brandChannelSites}.',
     domainsNone: 'No own domains.',
-    domainsLimit: 'Up to {n} own domains (Limits).',
+    domainsLimit: 'Up to {n, plural, one {# own domain} other {# own domains}} (Limits).',
     domainAdd: 'Add domain',
     domainLabel: 'Domain',
     domainStatusWaiting: 'Waiting for DNS',

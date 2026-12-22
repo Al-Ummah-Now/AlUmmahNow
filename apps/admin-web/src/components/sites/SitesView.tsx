@@ -26,6 +26,7 @@ import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CellValue } from '@/components/list/Cell';
+import { stackTable } from '@/components/stack-table';
 
 const STATUS_KEY: Record<SiteStatus, MessageKey> = {
   setup: 'scholarSites.statusSetup',
@@ -271,7 +272,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
       {site.status === 'revoked' && offline && <Notice tone="info" testId="site-offline">{offline}</Notice>}
       {canManage ? (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 empty:hidden">
             {site.status === 'setup' && (
               <button type="button" className={smallButtonClass} data-testid="site-go-live" disabled={pending}
                 onClick={() => setConfirm({ title: t('scholarSites.confirmLiveTitle'), body: t('scholarSites.confirmLiveBody', { host }), label: t('scholarSites.goLive'), danger: false, run: () => updateSite(channelId, { status: 'live' }) })}>
@@ -385,29 +386,29 @@ export function SitesView({ sites, q, canManage, title }: { sites: SiteListItem[
           <EmptyState>{t('scholarSites.empty')}</EmptyState>
         ) : (
           <div className={tableWrapClass}>
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className={thClass}>{t('scholarSites.channel')}</th>
-                  <th className={thClass}>{t('scholarSites.host')}</th>
-                  <th className={thClass}>{t('scholarSites.status')}</th>
-                  <th className={thClass}>{t('scholarSites.tier')}</th>
-                  <th className={thClass}>{t('scholarSites.grantedBy')}</th>
+            <table {...stackTable.table} className={`${stackTable.className} w-full text-sm`}>
+              <thead {...stackTable.rowgroup}>
+                <tr {...stackTable.row}>
+                  <th {...stackTable.columnheader} className={thClass} scope="col">{t('scholarSites.channel')}</th>
+                  <th {...stackTable.columnheader} className={thClass} scope="col">{t('scholarSites.host')}</th>
+                  <th {...stackTable.columnheader} className={thClass} scope="col">{t('scholarSites.status')}</th>
+                  <th {...stackTable.columnheader} className={thClass} scope="col">{t('scholarSites.tier')}</th>
+                  <th {...stackTable.columnheader} className={thClass} scope="col">{t('scholarSites.grantedBy')}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody {...stackTable.rowgroup}>
                 {sites.map((s) => (
-                    <tr key={s.channelId} className="border-t border-border" data-testid="site-row" data-channel={s.channelId}>
-                      <td className={tdClass}>
+                    <tr key={s.channelId} {...stackTable.row} className="border-t border-border" data-testid="site-row" data-channel={s.channelId}>
+                      <th {...stackTable.rowheader} className={`${tdClass} text-start font-normal`} scope="row">
                         <button type="button" className="underline text-start" aria-haspopup="dialog" onClick={() => setOpen(s.channelId)} data-testid="site-row-open">
                           {s.channel?.name ?? s.channelId}
                         </button>
-                        {s.channel?.handle && <span dir="ltr" className="block text-fg-muted">@{s.channel.handle}</span>}
-                      </td>
-                      <td className={tdClass}><CellValue value={s.site?.hosts.find((h) => h.primary)?.host} kind="key" className="aun-cell-wrap" /></td>
-                      <td className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]} help="sites.status">{t(STATUS_KEY[status(s.site)])}</Chip></td>
-                      <td className={tdClass}><CellValue value={s.site ? t(TIER_KEY[s.site.tier]) : '—'} /></td>
-                      <td className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} copy /> : '—'}</td>
+                        {s.channel?.handle && <span className="block text-fg-muted"><bdi dir="ltr">@{s.channel.handle}</bdi></span>}
+                      </th>
+                      <td {...stackTable.cell(t('scholarSites.host'))} className={tdClass}><CellValue value={s.site?.hosts.find((h) => h.primary)?.host} kind="key" className="aun-cell-wrap" /></td>
+                      <td {...stackTable.cell(t('scholarSites.status'))} className={tdClass}><Chip tone={STATUS_TONE[status(s.site)]} help="sites.status">{t(STATUS_KEY[status(s.site)])}</Chip></td>
+                      <td {...stackTable.cell(t('scholarSites.tier'))} className={tdClass}><CellValue value={s.site ? t(TIER_KEY[s.site.tier]) : '—'} /></td>
+                      <td {...stackTable.cell(t('scholarSites.grantedBy'))} className={tdClass}>{s.grantedBy ? <UserName id={s.grantedBy} copy /> : '—'}</td>
                     </tr>
                   ))}
               </tbody>
