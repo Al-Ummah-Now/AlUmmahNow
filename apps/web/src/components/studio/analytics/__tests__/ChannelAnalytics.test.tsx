@@ -77,6 +77,13 @@ describe('ChannelAnalytics', () => {
     expect(screen.getByTestId('studio-origin-devices-other')).toHaveTextContent('Other20 (20%)');
   });
 
+  it('never shows a small Other row as 0%', async () => {
+    channel.mockResolvedValue({ recentMetrics: [day(100)], traffic: { ...traffic, totalViews: 10000, devices: { phone: 9974, other: 26 } } });
+    renderOverview();
+    const other = await screen.findByTestId('studio-origin-devices-other');
+    expect(other).toHaveTextContent('Other26 (under 1%)');
+  });
+
   it('sorts Top content and links to the video', async () => {
     renderOverview();
     const rows = await screen.findAllByTestId('studio-top-row');
