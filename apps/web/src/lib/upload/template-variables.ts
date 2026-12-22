@@ -6,12 +6,17 @@
  */
 
 import { UploadTemplate, VideoCategory, formatDate, formatDateTime, formatTime } from '@al-ummah/shared-types';
+import { getHijriMonthName } from '@/components/calendar/utils/hijriConverter';
+import { channelLabel } from '@/lib/channel-name';
+import { englishOf } from '@/lib/localized-input';
 
 /**
  * Context for processing template variables
  */
 export interface VariableContext {
+  /** The channel's default name, and its names per language */
   channelName?: string;
+  channelNameLocalized?: Record<string, string>;
   uploaderName?: string;
   videoTitle?: string;
   videoDuration?: string;
@@ -41,79 +46,89 @@ export interface ProcessedMetadata {
 }
 
 /**
- * Process template variables and return video metadata
+ * Process template variables and return video metadata.
+ *
+ * Dates and numbers are in English with 0–9; a weekday, a month name and the channel's name are in
+ * the language of the field they fill. Studio for desktop fills templates the same way
+ * (AlUmmahNowDesktop UploadTemplateFill.cs): change both together.
  */
 export function processTemplateVariables(
   template: UploadTemplate,
   context: VariableContext
 ): ProcessedMetadata {
   const now = new Date();
+  const input = (value: string | undefined) => value?.trim() ?? '';
 
-  // Variable replacement map
-  const variables: Record<string, string> = {
+  // Variable replacement map, for a field in `lang`
+  const variablesIn = (lang: 'en' | 'ar'): Record<string, string> => ({
     // Date/Time
-    // English values with 0–9 (the template text is the creator's own); explicit, so every browser agrees
+    // The locale is explicit, so every browser agrees
     '{{date}}': formatDate('en-US', now, {}),
     '{{time}}': formatTime('en-US', now, { timeStyle: 'medium' }),
     '{{datetime}}': formatDateTime('en-US', now, { dateStyle: 'short', timeStyle: 'medium' }),
     '{{year}}': now.getFullYear().toString(),
     '{{month}}': (now.getMonth() + 1).toString().padStart(2, '0'),
     '{{day}}': now.getDate().toString().padStart(2, '0'),
-    '{{weekday}}': formatDate('en-US', now, { weekday: 'long' }),
+    '{{weekday}}': formatDate(lang === 'ar' ? 'ar' : 'en-US', now, { weekday: 'long' }),
 
     // Islamic dates (approximate - should use Hijri calendar library in production)
     '{{hijri_date}}': getHijriDate(now),
     '{{hijri_year}}': getHijriYear(now).toString(),
-    '{{hijri_month}}': getHijriMonth(now),
-    '{{islamic_month}}': getIslamicMonth(now),
+    '{{hijri_month}}': getHijriMonthName(now.getMonth() + 1, lang),
+    '{{islamic_month}}': getHijriMonthName(now.getMonth() + 1, lang),
 
     // Episode/Series
-    '{{episode}}': context.episode || '',
-    '{{season}}': context.season || '',
-    '{{series_name}}': context.seriesName || '',
-    '{{part}}': context.part || '',
+    '{{episode}}': input(context.episode),
+    '{{season}}': input(context.season),
+    '{{series_name}}': input(context.seriesName),
+    '{{part}}': input(context.part),
 
     // Quran
-    '{{surah}}': context.surah || '',
-    '{{ayah}}': context.ayah || '',
-    '{{juz}}': context.juz || '',
+    '{{surah}}': input(context.surah),
+    '{{ayah}}': input(context.ayah),
+    '{{juz}}': input(context.juz),
 
     // Channel
-    '{{channel_name}}': context.channelName || '',
+    '{{channel_name}}': channelLabel(context, lang),
     '{{uploader_name}}': context.uploaderName || '',
 
     // Video
     '{{video_title}}': context.videoTitle || '',
     '{{video_duration}}': context.videoDuration || '',
     '{{upload_date}}': context.uploadDate || formatDate('en-US', now, {}),
-  };
+  });
+  const variables = { en: variablesIn('en'), ar: variablesIn('ar') };
 
   // Replace variables in text
-  const replaceVariables = (text: string | undefined): string => {
+  const replaceVariables = (text: string | undefined, lang: 'en' | 'ar'): string => {
     if (!text) return '';
     let result = text;
     // Plain string replacement: no regex built from the key, and a value with
     // '$&', '$1' or '$$' (a title, a channel name) is inserted as typed.
-    Object.entries(variables).forEach(([key, value]) => {
-      result = result.split(key).join(value);
+    Object.entries(variables[lang]).forEach(([key, value]) => {
+      result = value ? result.split(key).join(value) : withoutGap(result, key);
     });
     return result;
   };
 
+  // The plain field is English, unless it only repeats the Arabic (a template saved in Arabic only)
+  const plainLang = (plain: string | undefined, localized: { en?: string; ar?: string } | undefined) =>
+    englishOf(plain, localized) ? 'en' : 'ar';
+
   // Process template fields
   return {
-    title: replaceVariables(template.template.title),
+    title: replaceVariables(template.template.title, plainLang(template.template.title, template.template.titleLocalized)),
     titleLocalized: template.template.titleLocalized
       ? {
-          en: replaceVariables(template.template.titleLocalized.en),
-          ar: replaceVariables(template.template.titleLocalized.ar),
+          en: replaceVariables(template.template.titleLocalized.en, 'en'),
+          ar: replaceVariables(template.template.titleLocalized.ar, 'ar'),
         }
       : undefined,
-    description: replaceVariables(template.template.description),
+    description: replaceVariables(template.template.description, plainLang(template.template.description, template.template.descriptionLocalized)),
     descriptionLocalized: template.template.descriptionLocalized
       ? {
-          en: replaceVariables(template.template.descriptionLocalized.en),
-          ar: replaceVariables(template.template.descriptionLocalized.ar),
+          en: replaceVariables(template.template.descriptionLocalized.en, 'en'),
+          ar: replaceVariables(template.template.descriptionLocalized.ar, 'ar'),
         }
       : undefined,
     tags: template.template.tags,
@@ -141,32 +156,30 @@ function getHijriYear(date: Date): number {
   return date.getFullYear() - 579;
 }
 
-/**
- * Get Hijri month name (simplified)
- */
-function getHijriMonth(date: Date): string {
-  const months = [
-    'Muharram',
-    'Safar',
-    'Rabi al-Awwal',
-    'Rabi al-Thani',
-    'Jumada al-Awwal',
-    'Jumada al-Thani',
-    'Rajab',
-    'Shaban',
-    'Ramadan',
-    'Shawwal',
-    'Dhul-Qadah',
-    'Dhul-Hijjah',
-  ];
-  return months[date.getMonth()];
-}
+/** The characters beside an empty variable that go with it, and the marks that need no space inside them. */
+const isGap = (char: string | undefined) => char === ' ' || char === '\t';
+const OPENING_MARKS = '([{«';
+const CLOSING_MARKS = '.,;:!?)]}»،؛؟';
 
 /**
- * Get Islamic month name (same as Hijri month)
+ * Removes an empty variable and the spaces beside it, keeping one between two words:
+ * "at {{x}} on" is "at on", "by {{x}}." is "by.", "{{x}} - talk" is "- talk".
  */
-function getIslamicMonth(date: Date): string {
-  return getHijriMonth(date);
+function withoutGap(text: string, key: string): string {
+  let result = text;
+  for (let at = result.indexOf(key); at >= 0; at = result.indexOf(key)) {
+    let start = at;
+    let end = at + key.length;
+    while (isGap(result[start - 1])) start -= 1;
+    while (isGap(result[end])) end += 1;
+    const before = result.slice(0, start);
+    const after = result.slice(end);
+    const spaced = end - start > key.length;
+    const betweenWords = /\S$/.test(before) && !OPENING_MARKS.includes(before.slice(-1))
+      && /^\S/.test(after) && !CLOSING_MARKS.includes(after[0]);
+    result = `${before}${spaced && betweenWords ? ' ' : ''}${after}`;
+  }
+  return result;
 }
 
 /**

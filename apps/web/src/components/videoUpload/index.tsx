@@ -1,5 +1,5 @@
 'use client';
-import { fillTemplate, formatBytes, formatPercent, isolateText, type TierUploadLimits } from '@al-ummah/shared-types';
+import { fillTemplate, formatBytes, formatPercent, isolateText, type ChannelNameFields, type TierUploadLimits } from '@al-ummah/shared-types';
 import { hasAnyLanguage, primaryText } from '@/lib/localized-input';
 import { logger } from '@/lib/logger-client';
 import { withoutErrorForwarding } from '@/lib/errors/reporter';
@@ -84,7 +84,10 @@ interface VideoUploadProps {
 
 export interface UploadDestination {
   id: string;
+  /** Its name in the page language */
   name: string;
+  /** Its default name and its names per language, for text in either language (upload templates) */
+  names?: ChannelNameFields;
   avatarUrl?: string;
 }
 
@@ -951,7 +954,8 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
           {/* Template Selector */}
           <TemplateSelector
             onTemplateApply={handleTemplateApply}
-            channelName={activeChannel?.name || auth.user?.channelName || auth.user?.email}
+            channelName={activeChannel?.names?.channelName || activeChannel?.name || auth.user?.channelName || auth.user?.email}
+            channelNameLocalized={activeChannel?.names?.channelNameLocalized}
             uploaderName={auth.user?.name || auth.user?.email}
           />
 
