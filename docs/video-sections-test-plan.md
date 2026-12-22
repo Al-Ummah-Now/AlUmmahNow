@@ -22,11 +22,11 @@ This document provides a comprehensive testing plan for the video sections featu
 ### Backend API
 - **URL**: http://127.0.0.1:3086
 - **OpenAPI Docs**: http://127.0.0.1:3086/
-- **Start Command**: `cd /home/meywd/AlUmmahNow/apps/api-videos && pnpm dev`
+- **Start Command**: `cd path/to/AlUmmahNow/apps/api-videos && pnpm dev`
 
 ### Frontend Web App
 - **URL**: http://localhost:3001
-- **Start Command**: `cd /home/meywd/AlUmmahNow/apps/web && pnpm dev`
+- **Start Command**: `cd path/to/AlUmmahNow/apps/web && pnpm dev`
 
 ### Prerequisites
 1. Build shared types: `pnpm --filter @al-ummah/shared-types build`
@@ -533,8 +533,8 @@ Navigate to: http://localhost:3001/en/sections
 ## Testing Checklist
 
 ### Pre-Test Setup
-- [ ] Start backend API: `cd /home/meywd/AlUmmahNow/apps/api-videos && pnpm dev`
-- [ ] Start frontend web app: `cd /home/meywd/AlUmmahNow/apps/web && pnpm dev`
+- [ ] Start backend API: `cd path/to/AlUmmahNow/apps/api-videos && pnpm dev`
+- [ ] Start frontend web app: `cd path/to/AlUmmahNow/apps/web && pnpm dev`
 - [ ] Verify OpenAPI docs accessible: http://127.0.0.1:3086/
 - [ ] Populate R2 buckets with test data (at least 20+ videos)
 

@@ -217,7 +217,7 @@ Solution: Use Option 1 or 2 instead.
 Once you've synced the data, restart your local API server:
 
 ```bash
-cd /home/meywd/AlUmmahNow/apps/api-videos
+cd path/to/AlUmmahNow/apps/api-videos
 pnpm dev
 ```
 

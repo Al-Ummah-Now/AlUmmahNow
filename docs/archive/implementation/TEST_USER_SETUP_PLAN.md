@@ -253,7 +253,7 @@ Step 5: Obtain JWT Tokens
    POST https://auth.alummahnow.net/token
    Body: { email: "test-user-1@example.com", password: "Test123!" }
    ↓
-   Response: { access_token: "eyJhbGc...", refresh_token: "eyJhbGc...", expires_in: 3600 }
+   Response: { access_token: "<access-token>", refresh_token: "<refresh-token>", expires_in: 3600 }
 
 Step 6: Store Credentials
    ↓
@@ -261,8 +261,8 @@ Step 6: Store Credentials
    TEST_USER_1_EMAIL=test-user-1@example.com
    TEST_USER_1_PASSWORD=Test123!
    TEST_USER_1_USER_ID=user-001
-   TEST_USER_1_ACCESS_TOKEN=eyJhbGc...
-   TEST_USER_1_REFRESH_TOKEN=eyJhbGc...
+   TEST_USER_1_ACCESS_TOKEN=<access-token>
+   TEST_USER_1_REFRESH_TOKEN=<refresh-token>
 
 Step 7: Validation
    ↓
@@ -754,8 +754,8 @@ RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 TEST_USER_SINGLE_CHANNEL_EMAIL=test-user-single-001@alummahnow-test.com
 TEST_USER_SINGLE_CHANNEL_PASSWORD=TestUser001!
 TEST_USER_SINGLE_CHANNEL_USER_ID=user-001
-TEST_USER_SINGLE_CHANNEL_ACCESS_TOKEN=eyJhbGc...
-TEST_USER_SINGLE_CHANNEL_REFRESH_TOKEN=eyJhbGc...
+TEST_USER_SINGLE_CHANNEL_ACCESS_TOKEN=<access-token>
+TEST_USER_SINGLE_CHANNEL_REFRESH_TOKEN=<refresh-token>
 
 TEST_USER_MULTI_CHANNEL_EMAIL=test-user-multi-002@alummahnow-test.com
 # ... (repeat for all users)
@@ -864,7 +864,7 @@ pnpm tsx apps/web/e2e/setup-test-users.ts
 
 **GitHub Secrets Configuration:**
 
-Navigate to: `https://github.com/meywd/AlUmmahNow/settings/secrets/actions`
+Navigate to: `https://github.com/Al-Ummah-Now/AlUmmahNow/settings/secrets/actions`
 
 **Required Secrets:**
 ```
@@ -1241,7 +1241,7 @@ export async function retryWithBackoff<T>(
 
 **Step 2: Create `.env.test.local`**
 ```bash
-cd /home/meywd/AlUmmahNow
+cd path/to/AlUmmahNow
 
 cat > .env.test.local <<EOF
 # Resend API Key for test user registration
@@ -1302,7 +1302,7 @@ pnpm --filter @al-ummah/web exec playwright test
 
 **Step 1: Add GitHub Secrets**
 
-Navigate to: https://github.com/meywd/AlUmmahNow/settings/secrets/actions
+Navigate to: https://github.com/Al-Ummah-Now/AlUmmahNow/settings/secrets/actions
 
 Add each secret from `.env.test.local`:
 1. Click "New repository secret"
@@ -1338,7 +1338,7 @@ git commit -m "feat: add real auth to E2E tests"
 git push
 
 # Monitor workflow in GitHub Actions
-# https://github.com/meywd/AlUmmahNow/actions
+# https://github.com/Al-Ummah-Now/AlUmmahNow/actions
 ```
 
 ---

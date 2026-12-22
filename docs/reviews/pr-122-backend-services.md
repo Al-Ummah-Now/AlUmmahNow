@@ -69,7 +69,7 @@ case MessageType.ChannelTabSwitch:
 
 **Severity**: Major
 
-**File**: `/home/meywd/AlUmmahNow/apps/processor/src/index.ts` (lines 79-91)
+**File**: `apps/processor/src/index.ts` (lines 79-91)
 
 **Issue**: DLQ is optional and may not be configured in all environments:
 
@@ -95,7 +95,7 @@ message.ack();
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/processor/src/messageProcessor.ts` (lines 575-592)
+**File**: `apps/processor/src/messageProcessor.ts` (lines 575-592)
 
 **Issue**: Hardcoded retry limit of 3:
 
@@ -116,7 +116,7 @@ private shouldRetry(error: unknown, retryCount: number): boolean {
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/processor/src/index.ts` (lines 67-104)
+**File**: `apps/processor/src/index.ts` (lines 67-104)
 
 **Issue**: All batch messages are processed in parallel without concurrency control:
 
@@ -136,7 +136,7 @@ const results = await Promise.allSettled(
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/processor/src/messageProcessor.ts` (lines 6-7, 168-175)
+**File**: `apps/processor/src/messageProcessor.ts` (lines 6-7, 168-175)
 
 **Issue**: Channel tab handling is commented out with a note that "tabs are frontend-only":
 
@@ -145,7 +145,7 @@ const results = await Promise.allSettled(
 // import { handleChannelTabEvent } from './handlers/channel-tab';
 ```
 
-Yet the handler file exists: `/home/meywd/AlUmmahNow/apps/processor/src/handlers/channel-tab.ts`
+Yet the handler file exists: `apps/processor/src/handlers/channel-tab.ts`
 
 **Recommendation**: Either remove the unused handler file or document why it exists but is disabled. Dead code creates confusion.
 
@@ -155,7 +155,7 @@ Yet the handler file exists: `/home/meywd/AlUmmahNow/apps/processor/src/handlers
 
 **Severity**: Major
 
-**File**: `/home/meywd/AlUmmahNow/apps/processor/src/messageProcessor.ts` (lines 511-573)
+**File**: `apps/processor/src/messageProcessor.ts` (lines 511-573)
 
 **Issue**: Report creation and resolution use direct D1 queries without error handling for constraint violations:
 
@@ -200,7 +200,7 @@ Development-only service that:
 
 **Severity**: Suggestion
 
-**File**: `/home/meywd/AlUmmahNow/apps/log-service/src/endpoints/getLogs.ts` (lines 83-88)
+**File**: `apps/log-service/src/endpoints/getLogs.ts` (lines 83-88)
 
 **Current Implementation**:
 ```typescript
@@ -217,7 +217,7 @@ While this provides basic protection, consider using path normalization for defe
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/log-service/src/endpoints/streamLogsRealtime.ts` (lines 174-208)
+**File**: `apps/log-service/src/endpoints/streamLogsRealtime.ts` (lines 174-208)
 
 **Issue**: File watcher and interval are cleaned up on abort, but error scenarios may leave resources open:
 
@@ -242,7 +242,7 @@ c.req.raw.signal.addEventListener('abort', () => {
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/log-service/src/index.ts`
+**File**: `apps/log-service/src/index.ts`
 
 **Issue**: No rate limiting on log ingestion endpoints. While this is dev-only, a misbehaving app could flood the log service.
 
@@ -254,7 +254,7 @@ c.req.raw.signal.addEventListener('abort', () => {
 
 **Severity**: Minor
 
-**Files**: Multiple files in `/home/meywd/AlUmmahNow/apps/log-service/src/endpoints/`
+**Files**: Multiple files in `apps/log-service/src/endpoints/`
 
 **Issue**: The log service itself uses `console.log` and `console.error` (lines 78-91 in index.ts, line 132 in getLogs.ts):
 
@@ -295,7 +295,7 @@ New Cloudflare Worker that:
 
 **Severity**: Critical
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/locks.ts` (lines 16-28)
+**File**: `apps/scheduler/src/locks.ts` (lines 16-28)
 
 **Issue**: Lock acquisition has a race condition due to KV's eventually consistent nature:
 
@@ -335,7 +335,7 @@ export async function acquireLock(
 
 **Severity**: Major
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/notifier.ts` (lines 75-93)
+**File**: `apps/scheduler/src/notifier.ts` (lines 75-93)
 
 **Issue**: The notification call to WebSocket server lacks authentication:
 
@@ -365,7 +365,7 @@ async function notifyUser(
 
 **Severity**: Major
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/publisher.ts` (lines 57-103)
+**File**: `apps/scheduler/src/publisher.ts` (lines 57-103)
 
 **Issue**: R2 listing does not handle pagination:
 
@@ -398,7 +398,7 @@ do {
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/publisher.ts` (lines 9-49)
+**File**: `apps/scheduler/src/publisher.ts` (lines 9-49)
 
 **Issue**: Time-of-check to time-of-use race condition:
 
@@ -428,7 +428,7 @@ await videoBucket.put(metadata.videoId, JSON.stringify(videoData), {...});
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/monitoring.ts` (lines 107-134)
+**File**: `apps/scheduler/src/monitoring.ts` (lines 107-134)
 
 **Issue**: Daily metrics use TTL of 24 hours but are never explicitly reset:
 
@@ -485,7 +485,7 @@ All 15+ instances of `console.log`/`console.error` have been replaced with struc
 
 **Severity**: Suggestion
 
-**File**: `/home/meywd/AlUmmahNow/apps/websocket-server/src/index.ts` (lines 64-77)
+**File**: `apps/websocket-server/src/index.ts` (lines 64-77)
 
 **Current Implementation**:
 ```typescript
@@ -506,7 +506,7 @@ if (!apiKey || apiKey !== c.env.INTERNAL_API_KEY) {
 
 **Severity**: Suggestion
 
-**File**: `/home/meywd/AlUmmahNow/apps/websocket-server/src/websocket.ts`
+**File**: `apps/websocket-server/src/websocket.ts`
 
 **Status**: Rate limiting is mentioned in README (100 messages/minute) but implementation should be verified.
 
@@ -527,7 +527,7 @@ export interface RateLimitInfo {
 
 **Severity**: Minor
 
-**File**: `/home/meywd/AlUmmahNow/apps/websocket-server/src/presence.ts`
+**File**: `apps/websocket-server/src/presence.ts`
 
 **Issue**: All presence operations catch and suppress errors:
 
@@ -650,7 +650,7 @@ try {
 
 #### 8.1.1 Scheduler Lock Race Condition
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/locks.ts`
+**File**: `apps/scheduler/src/locks.ts`
 
 **Risk**: Duplicate video publishes due to non-atomic locking
 
@@ -664,7 +664,7 @@ try {
 
 #### 8.2.1 Unauthenticated Notification Endpoint
 
-**File**: `/home/meywd/AlUmmahNow/apps/scheduler/src/notifier.ts`
+**File**: `apps/scheduler/src/notifier.ts`
 
 **Risk**: Any attacker knowing WebSocket URL can send fake notifications
 
@@ -734,35 +734,35 @@ try {
 
 | ID | Service | Issue | File |
 |----|---------|-------|------|
-| C1 | Scheduler | Lock race condition - use Durable Objects | `/home/meywd/AlUmmahNow/apps/scheduler/src/locks.ts` |
+| C1 | Scheduler | Lock race condition - use Durable Objects | `apps/scheduler/src/locks.ts` |
 
 ### 10.2 Major (Should Fix Before Merge)
 
 | ID | Service | Issue | File |
 |----|---------|-------|------|
-| M1 | Processor | DLQ should be mandatory in production | `/home/meywd/AlUmmahNow/apps/processor/src/index.ts` |
-| M2 | Processor | Reports DB operations need idempotency | `/home/meywd/AlUmmahNow/apps/processor/src/messageProcessor.ts` |
-| M3 | Scheduler | Add authentication to notification calls | `/home/meywd/AlUmmahNow/apps/scheduler/src/notifier.ts` |
-| M4 | Scheduler | Implement R2 listing pagination | `/home/meywd/AlUmmahNow/apps/scheduler/src/publisher.ts` |
+| M1 | Processor | DLQ should be mandatory in production | `apps/processor/src/index.ts` |
+| M2 | Processor | Reports DB operations need idempotency | `apps/processor/src/messageProcessor.ts` |
+| M3 | Scheduler | Add authentication to notification calls | `apps/scheduler/src/notifier.ts` |
+| M4 | Scheduler | Implement R2 listing pagination | `apps/scheduler/src/publisher.ts` |
 
 ### 10.3 Minor (Nice to Fix)
 
 | ID | Service | Issue | File |
 |----|---------|-------|------|
-| m1 | Processor | Make retry count configurable | `/home/meywd/AlUmmahNow/apps/processor/src/messageProcessor.ts` |
-| m2 | Processor | Remove unused channel-tab handler | `/home/meywd/AlUmmahNow/apps/processor/src/handlers/channel-tab.ts` |
-| m3 | Log Service | Add rate limiting | `/home/meywd/AlUmmahNow/apps/log-service/src/index.ts` |
-| m4 | Scheduler | Reset daily metrics properly | `/home/meywd/AlUmmahNow/apps/scheduler/src/monitoring.ts` |
-| m5 | WebSocket | Consider throwing on critical presence ops | `/home/meywd/AlUmmahNow/apps/websocket-server/src/presence.ts` |
+| m1 | Processor | Make retry count configurable | `apps/processor/src/messageProcessor.ts` |
+| m2 | Processor | Remove unused channel-tab handler | `apps/processor/src/handlers/channel-tab.ts` |
+| m3 | Log Service | Add rate limiting | `apps/log-service/src/index.ts` |
+| m4 | Scheduler | Reset daily metrics properly | `apps/scheduler/src/monitoring.ts` |
+| m5 | WebSocket | Consider throwing on critical presence ops | `apps/websocket-server/src/presence.ts` |
 
 ### 10.4 Suggestions (Optional)
 
 | ID | Service | Issue | File |
 |----|---------|-------|------|
-| S1 | Processor | Add concurrency limit for R2 operations | `/home/meywd/AlUmmahNow/apps/processor/src/index.ts` |
-| S2 | Log Service | SSE cleanup in try-finally | `/home/meywd/AlUmmahNow/apps/log-service/src/endpoints/streamLogsRealtime.ts` |
-| S3 | Scheduler | Add health check endpoint | `/home/meywd/AlUmmahNow/apps/scheduler/src/index.ts` |
-| S4 | WebSocket | Add rate limiting to broadcast endpoint | `/home/meywd/AlUmmahNow/apps/websocket-server/src/index.ts` |
+| S1 | Processor | Add concurrency limit for R2 operations | `apps/processor/src/index.ts` |
+| S2 | Log Service | SSE cleanup in try-finally | `apps/log-service/src/endpoints/streamLogsRealtime.ts` |
+| S3 | Scheduler | Add health check endpoint | `apps/scheduler/src/index.ts` |
+| S4 | WebSocket | Add rate limiting to broadcast endpoint | `apps/websocket-server/src/index.ts` |
 
 ---
 
@@ -771,8 +771,8 @@ try {
 ### 11.1 Processor Tests
 
 **New Tests Added**:
-- `/home/meywd/AlUmmahNow/apps/processor/src/__tests__/channel-section.test.ts` - 8 test cases
-- `/home/meywd/AlUmmahNow/apps/processor/src/__tests__/channel-tab.test.ts` - 10 test cases
+- `apps/processor/src/__tests__/channel-section.test.ts` - 8 test cases
+- `apps/processor/src/__tests__/channel-tab.test.ts` - 10 test cases
 
 **Coverage**: Good coverage for new handlers
 

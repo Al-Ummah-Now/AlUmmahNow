@@ -36,7 +36,7 @@ All files are in `./monorepo-configs/` directory:
 
 ```bash
 # 1. Create new directory
-cd F:/Code/Repos
+cd path/to/your/projects
 mkdir AlUmmahNow-mono
 cd AlUmmahNow-mono
 
@@ -48,7 +48,7 @@ cd AlUmmahNow-mono
 
 ```bash
 # 1. Create test directory
-cd F:/Code/Repos
+cd path/to/your/projects
 mkdir test-monorepo
 cd test-monorepo
 

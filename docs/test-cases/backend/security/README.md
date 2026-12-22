@@ -183,7 +183,7 @@ describe('JWT Validation Security Tests', () => {
     it('should reject malformed JWT tokens', async () => {
       const malformedTokens = [
         'invalid.token.here',
-        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.invalid.signature',
+        '<jwt-header>.invalid.signature',
         'header.payload', // Missing signature
         'too.many.parts.in.token',
         '', // Empty token

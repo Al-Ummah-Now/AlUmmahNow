@@ -81,7 +81,7 @@ TEST_EMAIL_DOMAIN=test.alummahnow.net
 
 #### 1.3 Environment Variables
 
-Create `/home/meywd/AlUmmahNow/.env.test.local`:
+Create `.env.test.local`:
 
 ```env
 # OpenAuth Configuration
@@ -124,14 +124,14 @@ WEB_URL=http://localhost:3001
 #### 2.1 Install Dependencies
 
 ```bash
-cd /home/meywd/AlUmmahNow/apps/web
+cd path/to/AlUmmahNow/apps/web
 
 pnpm add -D resend dotenv
 ```
 
 #### 2.2 Create Resend Client
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/test-utils/resend-client.ts`
+**File**: `apps/web/test-utils/resend-client.ts`
 
 ```typescript
 import { Resend } from 'resend';
@@ -244,7 +244,7 @@ export class ResendTestClient {
 
 #### 3.1 Create Registration Script
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/test-utils/register-test-user.ts`
+**File**: `apps/web/test-utils/register-test-user.ts`
 
 ```typescript
 import { chromium, Page, Browser } from '@playwright/test';
@@ -510,7 +510,7 @@ export { TestUserRegistration, TestUser, RegisteredUser };
 
 #### 4.1 Add Script to package.json
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/package.json`
+**File**: `apps/web/package.json`
 
 ```json
 {
@@ -524,7 +524,7 @@ export { TestUserRegistration, TestUser, RegisteredUser };
 #### 4.2 Install Additional Dependencies
 
 ```bash
-cd /home/meywd/AlUmmahNow/apps/web
+cd path/to/AlUmmahNow/apps/web
 
 pnpm add -D ts-node @types/node
 ```
@@ -535,7 +535,7 @@ pnpm add -D ts-node @types/node
 
 #### 5.1 Create Test Fixtures
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/e2e/test-users.fixture.ts`
+**File**: `apps/web/e2e/test-users.fixture.ts`
 
 ```typescript
 import dotenv from 'dotenv';
@@ -599,7 +599,7 @@ export function validateTestUsers(): void {
 
 #### 5.2 Update E2E Test to Use Real Users
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/e2e/19-dashboard-videos-ownership.spec.ts`
+**File**: `apps/web/e2e/19-dashboard-videos-ownership.spec.ts`
 
 ```typescript
 import { test, expect } from '@playwright/test';
@@ -668,7 +668,7 @@ test.describe('Dashboard Videos - Single Channel', () => {
 
 #### 6.1 GitHub Actions Workflow
 
-**File**: `/home/meywd/AlUmmahNow/.github/workflows/e2e-tests.yml`
+**File**: `.github/workflows/e2e-tests.yml`
 
 ```yaml
 name: E2E Tests
@@ -800,7 +800,7 @@ TEST_USER_PASSWORD=SecureTestPassword123!
 # 2. Create .env.test.local with Resend API key and test user emails
 
 # 3. Register test users
-cd /home/meywd/AlUmmahNow/apps/web
+cd path/to/AlUmmahNow/apps/web
 pnpm test:setup-users
 
 # 4. Verify registration

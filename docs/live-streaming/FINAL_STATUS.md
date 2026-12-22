@@ -40,7 +40,7 @@ All architecture and UX documentation has been successfully created, organized, 
 ## 📁 Directory Structure
 
 ```
-/home/meywd/AlUmmahNow/docs/live-streaming/
+docs/live-streaming/
 ├── README.md                          ← Main navigation (start here!)
 ├── phases-overview.md                 ← Phase comparison
 ├── FINAL_STATUS.md                    ← This file
@@ -86,27 +86,27 @@ All architecture and UX documentation has been successfully created, organized, 
 
 1. **Start Here**:
    ```bash
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/README.md
+   cat docs/live-streaming/README.md
    ```
 
 2. **Understand Phase 1**:
    ```bash
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/phase1/README.md
+   cat docs/live-streaming/phase1/README.md
    ```
 
 3. **Review First Task**:
    ```bash
    # Architecture
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
+   cat docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
 
    # UX Design
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/phase1/ux/task-1.1-stream-status-badge.md
+   cat docs/live-streaming/phase1/ux/task-1.1-stream-status-badge.md
    ```
 
 4. **Begin Implementation**:
    ```bash
    # Create component directory
-   mkdir -p /home/meywd/AlUmmahNow/apps/web/src/components/StreamStatusBadge
+   mkdir -p apps/web/src/components/StreamStatusBadge
 
    # Follow the specifications from task files
    ```
@@ -115,7 +115,7 @@ All architecture and UX documentation has been successfully created, organized, 
 
 1. **Review Overall Plan**:
    ```bash
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/phases-overview.md
+   cat docs/live-streaming/phases-overview.md
    ```
 
 2. **Check Each Phase**:
@@ -274,7 +274,7 @@ All architecture and UX documentation has been successfully created, organized, 
 
 Old documentation files have been moved to:
 ```
-/home/meywd/AlUmmahNow/docs/archive/live-streaming-old/
+docs/archive/live-streaming-old/
 ```
 
 These files contain the original comprehensive documents that were split into the organized structure.

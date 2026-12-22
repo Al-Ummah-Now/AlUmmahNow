@@ -436,8 +436,8 @@ All responses include security headers:
 #### 1. Repository Setup
 ```bash
 # Clone the repository
-git clone https://github.com/meywd/AlUmmahNowVideos.git
-cd AlUmmahNowVideos
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
+cd AlUmmahNow/apps/api-videos
 
 # Install dependencies (takes ~10-15 seconds)
 npm install
@@ -1157,7 +1157,7 @@ All API errors follow a consistent JSON structure:
   "details": {
     "header": "Authorization",
     "format": "Bearer <jwt-token>",
-    "example": "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..."
+    "example": "Authorization: Bearer <access-token>"
   },
   "retryable": false
 }

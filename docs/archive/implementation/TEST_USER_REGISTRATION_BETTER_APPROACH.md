@@ -48,7 +48,7 @@ Delete Test Users (Optional)
 
 ### Step 1: Playwright Global Setup
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/e2e/auth.setup.ts`
+**File**: `apps/web/e2e/auth.setup.ts`
 
 ```typescript
 import { chromium, FullConfig } from '@playwright/test';
@@ -155,7 +155,7 @@ export default globalSetup;
 
 ### Step 2: Update Playwright Config
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/playwright.config.ts`
+**File**: `apps/web/playwright.config.ts`
 
 ```typescript
 import { defineConfig, devices } from '@playwright/test';
@@ -213,7 +213,7 @@ export default defineConfig({
 
 ### Step 3: Update E2E Tests
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/e2e/19-dashboard-videos-ownership.spec.ts`
+**File**: `apps/web/e2e/19-dashboard-videos-ownership.spec.ts`
 
 ```typescript
 import { test, expect } from '@playwright/test';
@@ -293,7 +293,7 @@ pnpm test:e2e
 
 ### Step 5: Add .auth/ to .gitignore
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/.gitignore`
+**File**: `apps/web/.gitignore`
 
 ```
 # Playwright auth states (contain tokens)
@@ -308,7 +308,7 @@ If you don't need real OpenAuth integration, **mock the authentication** entirel
 
 ### Mock Auth Helper
 
-**File**: `/home/meywd/AlUmmahNow/apps/web/e2e/helpers/mock-auth.ts`
+**File**: `apps/web/e2e/helpers/mock-auth.ts`
 
 ```typescript
 import { Page } from '@playwright/test';

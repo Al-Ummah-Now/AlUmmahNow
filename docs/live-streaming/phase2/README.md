@@ -264,4 +264,4 @@ Phase 2 enables content creators to start live streams through a guided multi-st
 - **Design**: [Figma Mockups](TBD)
 - **API**: [Live Streams API - Creator Endpoints](/apps/api-videos/docs/endpoints/live-streams.md)
 - **Types**: [@al-ummah/shared-types](/packages/shared-types/src/livestream.ts)
-- **Project Board**: [GitHub Project Phase 2](https://github.com/meywd/AlUmmahNow/projects/1)
+- **Project Board**: [GitHub Project Phase 2](https://github.com/Al-Ummah-Now/AlUmmahNow/projects/1)

@@ -31,7 +31,7 @@ curl http://localhost:3089/logs
 Response:
 ```json
 {
-  "logDirectory": "/home/user/AlUmmahNow/logs",
+  "logDirectory": "/path/to/AlUmmahNow/logs",
   "files": ["web.log", "api-videos.log", "processor.log"]
 }
 ```
@@ -178,7 +178,7 @@ All log files use ISO 8601 timestamps with the following format:
 
 ## Log Files Location
 
-All logs are written to `/home/user/AlUmmahNow/logs/`:
+All logs are written to `logs/` at the repo root:
 
 - `web.log` - Next.js frontend logs
 - `api-videos.log` - API backend logs

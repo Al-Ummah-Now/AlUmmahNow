@@ -213,4 +213,4 @@ _No tasks in progress_
 - **Design**: [Figma Mockups](TBD)
 - **API**: [Live Streams API Documentation](/apps/api-videos/docs/endpoints/live-streams.md)
 - **Types**: [@al-ummah/shared-types](/packages/shared-types/src/livestream.ts)
-- **Project Board**: [GitHub Project Phase 1](https://github.com/meywd/AlUmmahNow/projects/1)
+- **Project Board**: [GitHub Project Phase 1](https://github.com/Al-Ummah-Now/AlUmmahNow/projects/1)

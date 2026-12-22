@@ -7,9 +7,9 @@ Al Ummah Now is a mature microservices platform deployed on Cloudflare Workers, 
 ## Project Structure
 
 ```
-/home/meywd/AlUmmahNow/
+AlUmmahNow/
 ├── apps/                           # Applications (4 services)
-│   ├── web/                       # Next.js 15 frontend
+│   ├── web/                       # Next.js 16 frontend
 │   │   ├── src/
 │   │   │   ├── app/              # App Router structure
 │   │   │   │   ├── en/           # English routes (LTR)
@@ -457,7 +457,7 @@ These patterns ensure consistent implementation across all AI agents:
 
 ```bash
 # Clone and install
-git clone https://github.com/meywd/AlUmmahNow.git
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
 cd AlUmmahNow
 pnpm install
 

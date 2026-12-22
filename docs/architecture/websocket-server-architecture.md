@@ -224,7 +224,7 @@ interface ChannelPresence {
 // WebSocket connection with JWT
 const ws = new WebSocket('wss://ws.alummahnow.net', [], {
   headers: {
-    'Authorization': 'Bearer eyJhbGciOiJIUzI1NiIs...'
+    'Authorization': 'Bearer <access-token>'
   }
 });
 

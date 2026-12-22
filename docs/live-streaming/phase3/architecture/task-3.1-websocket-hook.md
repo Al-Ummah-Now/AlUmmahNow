@@ -129,7 +129,7 @@ Message Arrives → Parse Type → Update Specific State
 Throttle Updates ← Batch Changes ← Trigger Re-render
 ```
 
-See full specification in /home/meywd/AlUmmahNow/docs/live-streaming-phase-3-architecture.md section 1.
+See full specification in docs/live-streaming-phase-3-architecture.md section 1.
 
 ---
 

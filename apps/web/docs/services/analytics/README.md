@@ -574,7 +574,7 @@ Throttling & Deduplication:
 
 ## References
 
-- **Phase 1.5**: [Issue #49 - Basic Analytics Tracking](https://github.com/meywd/AlUmmahNow/issues/49)
+- **Phase 1.5**: [Issue #49 - Basic Analytics Tracking](https://github.com/Al-Ummah-Now/AlUmmahNow/issues/49)
 - **Phase 3**: Integration Guide - `apps/web/PHASE_3_INTEGRATION_GUIDE.md`
 - **Service Code**: `src/services/analytics/video-analytics.ts`
 - **Component Integration**: `src/components/VideoPlayer/CustomVideoPlayer.tsx`

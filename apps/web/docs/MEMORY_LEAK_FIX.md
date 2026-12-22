@@ -34,7 +34,7 @@ The `VideoPerformanceMonitor` class had a memory leak where the `watchStartTimes
 ## Code Changes
 
 ### Modified Files
-- `/home/meywd/AlUmmahNow/apps/web/src/services/monitoring/video-performance.ts`
+- `apps/web/src/services/monitoring/video-performance.ts`
 
 ### Key Changes
 ```typescript
@@ -62,7 +62,7 @@ private cleanupTimer: NodeJS.Timeout | null = null;
 
 ## Testing
 Created comprehensive test suite in:
-`/home/meywd/AlUmmahNow/apps/web/src/services/monitoring/__tests__/video-performance.memory-leak.test.ts`
+`apps/web/src/services/monitoring/__tests__/video-performance.memory-leak.test.ts`
 
 ### Test Coverage
 ✅ Map size stays within MAX_WATCH_ENTRIES limit

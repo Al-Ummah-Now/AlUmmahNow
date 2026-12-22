@@ -53,7 +53,7 @@ const videoSources = [{
 
 #### 1.1 Create Streaming Proxy Endpoint
 
-**File:** `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/stream-proxy.ts`
+**File:** `apps/api-videos/src/endpoints/video/stream-proxy.ts`
 
 ```typescript
 import { OpenAPIRoute } from "chanfana";
@@ -147,7 +147,7 @@ export class VideoStreamProxy extends OpenAPIRoute {
 
 #### 1.2 Create Thumbnail Proxy Endpoint
 
-**File:** `/home/meywd/AlUmmahNow/apps/api-videos/src/endpoints/video/thumbnail-proxy.ts`
+**File:** `apps/api-videos/src/endpoints/video/thumbnail-proxy.ts`
 
 ```typescript
 import { OpenAPIRoute } from "chanfana";
@@ -204,7 +204,7 @@ export class VideoThumbnailProxy extends OpenAPIRoute {
 
 #### 1.3 Register Routes in api-videos
 
-**File:** `/home/meywd/AlUmmahNow/apps/api-videos/src/index.ts`
+**File:** `apps/api-videos/src/index.ts`
 
 Add these routes:
 ```typescript
@@ -220,7 +220,7 @@ openapi.get("/api/videos/:videoId/thumbnail.jpg", VideoThumbnailProxy);
 
 #### 2.1 Update VideoPlayer Component
 
-**File:** `/home/meywd/AlUmmahNow/apps/web/src/components/videoPlayer/index.tsx`
+**File:** `apps/web/src/components/videoPlayer/index.tsx`
 
 ```typescript
 // OLD (direct Bunny.net reference):
@@ -241,20 +241,20 @@ const posterUrl = `${API_BASE_URL}/api/videos/${options.id}/thumbnail.jpg`;
 
 #### 2.2 Update RTL VideoPlayer
 
-**File:** `/home/meywd/AlUmmahNow/apps/web/src/components/videoPlayer/rtl/index.tsx`
+**File:** `apps/web/src/components/videoPlayer/rtl/index.tsx`
 
 Apply the same changes as above.
 
 #### 2.3 Add Environment Variable
 
-**File:** `/home/meywd/AlUmmahNow/apps/web/.env.local`
+**File:** `apps/web/.env.local`
 
 ```bash
 # API Base URL for video streaming
 NEXT_PUBLIC_API_URL=http://127.0.0.1:3086
 ```
 
-**File:** `/home/meywd/AlUmmahNow/apps/web/.env.example`
+**File:** `apps/web/.env.example`
 
 ```bash
 # API Base URL for video streaming

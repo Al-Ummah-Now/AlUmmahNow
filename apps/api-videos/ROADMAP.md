@@ -225,7 +225,7 @@ The Al-Ummah Now Videos API serves as the backbone for a YouTube-alternative vid
 This roadmap is a living document shaped by community input and technical requirements. Here's how you can contribute:
 
 #### 🚀 For Developers
-- **Code Contributions**: Check [open issues](https://github.com/meywd/AlUmmahNowVideos/issues) labeled `good first issue`
+- **Code Contributions**: Check [open issues](https://github.com/Al-Ummah-Now/AlUmmahNow/issues) labeled `good first issue`
 - **Bug Reports**: Use our [bug report template](.github/ISSUE_TEMPLATE/bug_report.md)
 - **Feature Requests**: Submit ideas using [feature request template](.github/ISSUE_TEMPLATE/feature_request.md)
 - **Documentation**: Improve technical docs, add examples, or fix typos

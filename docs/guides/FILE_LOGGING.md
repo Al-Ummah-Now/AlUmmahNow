@@ -78,7 +78,7 @@ grep "1763178097773-2ovs16l" /tmp/al-ummah-logs/api-videos.log
 ### Search across all logs:
 ```bash
 # Find all occurrences of a user ID
-grep "9cc57a53c997b0308ed31596d9b5ea3a" /tmp/al-ummah-logs/*.log
+grep "<user-id>" /tmp/al-ummah-logs/*.log
 
 # Find all 500 errors
 grep "500" /tmp/al-ummah-logs/*.log
@@ -99,7 +99,7 @@ The API Videos app (`/tmp/al-ummah-logs/api-videos.log`) includes detailed syste
 [API REQUEST] Timestamp: 2025-11-15T03:41:37.774Z
 [API REQUEST] Method: POST
 [API REQUEST] Path: /api/profiles
-[API REQUEST] User ID: 9cc57a53c997b0308ed31596d9b5ea3a
+[API REQUEST] User ID: <user-id>
 [API REQUEST] Headers: {...}
 [API REQUEST] Body: {...}
 [API REQUEST] ========== PROCESSING ==========

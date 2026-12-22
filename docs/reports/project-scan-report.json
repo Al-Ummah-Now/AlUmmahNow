@@ -6,8 +6,8 @@
   },
   "mode": "initial_scan",
   "scan_level": "exhaustive",
-  "project_root": "/home/meywd/AlUmmahNow",
-  "output_folder": "/home/meywd/AlUmmahNow/docs",
+  "project_root": ".",
+  "output_folder": "docs",
   "completed_steps": [
     {"step": "step_1", "status": "completed", "timestamp": "2025-11-03T21:52:30.000Z", "summary": "Classified as monorepo with 5 parts"},
     {"step": "step_2", "status": "completed", "timestamp": "2025-11-03T21:53:00.000Z", "summary": "Found 20+ existing docs and 18 open GitHub issues"},

@@ -4,19 +4,19 @@
 
 ```bash
 # Count Phase 1 files
-find /home/meywd/AlUmmahNow/docs/live-streaming/phase1 -type f -name "*.md" | wc -l
+find docs/live-streaming/phase1 -type f -name "*.md" | wc -l
 # Expected: 25 (12 arch + 12 ux + 1 README)
 
 # Count Phase 2 files  
-find /home/meywd/AlUmmahNow/docs/live-streaming/phase2 -type f -name "*.md" | wc -l
+find docs/live-streaming/phase2 -type f -name "*.md" | wc -l
 # Expected: 1 (README only)
 
 # Count Phase 3 files
-find /home/meywd/AlUmmahNow/docs/live-streaming/phase3 -type f -name "*.md" | wc -l
+find docs/live-streaming/phase3 -type f -name "*.md" | wc -l
 # Expected: 1 (README only)
 
 # Total documentation files
-find /home/meywd/AlUmmahNow/docs/live-streaming -type f -name "*.md" | wc -l
+find docs/live-streaming -type f -name "*.md" | wc -l
 # Expected: ~30+ (including root docs)
 ```
 
@@ -24,7 +24,7 @@ find /home/meywd/AlUmmahNow/docs/live-streaming -type f -name "*.md" | wc -l
 
 ### Phase 1 Architecture ✅
 ```bash
-ls /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/
+ls docs/live-streaming/phase1/architecture/
 ```
 Expected files:
 - task-1.1-stream-status-badge.md
@@ -42,7 +42,7 @@ Expected files:
 
 ### Phase 1 UX ✅
 ```bash
-ls /home/meywd/AlUmmahNow/docs/live-streaming/phase1/ux/
+ls docs/live-streaming/phase1/ux/
 ```
 Expected files:
 - task-1.1-stream-status-badge.md
@@ -60,7 +60,7 @@ Expected files:
 
 ### Phase 2 ✅
 ```bash
-ls /home/meywd/AlUmmahNow/docs/live-streaming/phase2/
+ls docs/live-streaming/phase2/
 ```
 Expected:
 - README.md (comprehensive overview)
@@ -69,7 +69,7 @@ Expected:
 
 ### Phase 3 ✅
 ```bash
-ls /home/meywd/AlUmmahNow/docs/live-streaming/phase3/
+ls docs/live-streaming/phase3/
 ```
 Expected:
 - README.md (comprehensive overview)
@@ -78,7 +78,7 @@ Expected:
 
 ### Root Documentation ✅
 ```bash
-ls /home/meywd/AlUmmahNow/docs/live-streaming/*.md
+ls docs/live-streaming/*.md
 ```
 Expected:
 - README.md (existed)
@@ -92,7 +92,7 @@ Expected:
 ### Check File Size
 ```bash
 # Files should have substantial content
-find /home/meywd/AlUmmahNow/docs/live-streaming/phase1 -name "*.md" -exec wc -l {} \;
+find docs/live-streaming/phase1 -name "*.md" -exec wc -l {} \;
 # Most architecture files should be 300-500 lines
 # Most UX files should be 150-300 lines
 ```
@@ -100,14 +100,14 @@ find /home/meywd/AlUmmahNow/docs/live-streaming/phase1 -name "*.md" -exec wc -l 
 ### Check Cross-References
 ```bash
 # Verify internal links exist
-grep -r "](/docs/live-streaming" /home/meywd/AlUmmahNow/docs/live-streaming/phase1/
+grep -r "](/docs/live-streaming" docs/live-streaming/phase1/
 # Should show many cross-references
 ```
 
 ### Check Structure
 ```bash
 # Verify all files have required sections
-for file in /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/*.md; do
+for file in docs/live-streaming/phase1/architecture/*.md; do
   echo "Checking $file"
   grep -q "## Goal" "$file" && echo "✓ Has Goal" || echo "✗ Missing Goal"
   grep -q "## Architecture Pattern" "$file" && echo "✓ Has Pattern" || echo "✗ Missing Pattern"
@@ -121,7 +121,7 @@ done
 ### Sample Content Check
 ```bash
 # Check task 1.1 (should be most comprehensive)
-head -50 /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
+head -50 docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
 
 # Should show:
 # - Clear title
@@ -134,11 +134,11 @@ head -50 /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/task-1.1
 ### README Verification
 ```bash
 # Check Phase 2 README
-wc -l /home/meywd/AlUmmahNow/docs/live-streaming/phase2/README.md
+wc -l docs/live-streaming/phase2/README.md
 # Should be 300+ lines
 
 # Check Phase 3 README
-wc -l /home/meywd/AlUmmahNow/docs/live-streaming/phase3/README.md
+wc -l docs/live-streaming/phase3/README.md
 # Should be 270+ lines
 ```
 
@@ -147,18 +147,18 @@ wc -l /home/meywd/AlUmmahNow/docs/live-streaming/phase3/README.md
 Run this to get summary:
 ```bash
 echo "=== Phase 1 ==="
-echo "Architecture: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/*.md 2>/dev/null | wc -l) / 12"
-echo "UX: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase1/ux/*.md 2>/dev/null | wc -l) / 12"
+echo "Architecture: $(ls docs/live-streaming/phase1/architecture/*.md 2>/dev/null | wc -l) / 12"
+echo "UX: $(ls docs/live-streaming/phase1/ux/*.md 2>/dev/null | wc -l) / 12"
 
 echo "=== Phase 2 ==="
-echo "Architecture: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase2/architecture/*.md 2>/dev/null | wc -l) / 15"
-echo "UX: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase2/ux/*.md 2>/dev/null | wc -l) / 15"
-echo "README: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase2/README.md 2>/dev/null | wc -l)"
+echo "Architecture: $(ls docs/live-streaming/phase2/architecture/*.md 2>/dev/null | wc -l) / 15"
+echo "UX: $(ls docs/live-streaming/phase2/ux/*.md 2>/dev/null | wc -l) / 15"
+echo "README: $(ls docs/live-streaming/phase2/README.md 2>/dev/null | wc -l)"
 
 echo "=== Phase 3 ==="
-echo "Architecture: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase3/architecture/*.md 2>/dev/null | wc -l) / 12"
-echo "UX: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase3/ux/*.md 2>/dev/null | wc -l) / 12"
-echo "README: $(ls /home/meywd/AlUmmahNow/docs/live-streaming/phase3/README.md 2>/dev/null | wc -l)"
+echo "Architecture: $(ls docs/live-streaming/phase3/architecture/*.md 2>/dev/null | wc -l) / 12"
+echo "UX: $(ls docs/live-streaming/phase3/ux/*.md 2>/dev/null | wc -l) / 12"
+echo "README: $(ls docs/live-streaming/phase3/README.md 2>/dev/null | wc -l)"
 ```
 
 ## Expected Output

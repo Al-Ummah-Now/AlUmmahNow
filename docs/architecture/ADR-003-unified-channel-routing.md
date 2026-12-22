@@ -362,7 +362,7 @@ The main channel URL (`/channels/[id]/`) still provides good SEO, and most traff
 - [Next.js App Router Documentation](https://nextjs.org/docs/app)
 - [Al Ummah Now Channel Tabs API](/apps/api-videos/src/endpoints/channel/)
 - [Channel Tab Configuration Types](/packages/shared-types/src/channel-tabs.ts)
-- [Original Channel Implementation](https://github.com/meywd/AlUmmahNow/issues/23)
+- [Original Channel Implementation](https://github.com/Al-Ummah-Now/AlUmmahNow/issues/23)
 
 ## Appendix: Implementation Examples
 

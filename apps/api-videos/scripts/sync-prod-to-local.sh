@@ -8,7 +8,7 @@ echo "🔄 Syncing production R2 buckets to local preview buckets..."
 echo ""
 
 # Change to API directory
-cd /home/meywd/AlUmmahNow/apps/api-videos
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Color codes for output
 GREEN='\033[0;32m'
@@ -191,4 +191,4 @@ fi
 echo ""
 
 echo "🎉 You can now use the local API with production data!"
-echo "Start the API in local mode with: cd /home/meywd/AlUmmahNow/apps/api-videos && pnpm dev"
+echo "Start the API in local mode with: cd apps/api-videos && pnpm dev"

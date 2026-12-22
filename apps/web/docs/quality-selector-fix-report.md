@@ -2,7 +2,7 @@
 
 **Date:** 2025-10-24
 **Issue:** Quality selector menu clipped at bottom of video container
-**Fix Location:** `/home/meywd/AlUmmahNow/apps/web/src/styles/video-player.css` (lines 241-279)
+**Fix Location:** `apps/web/src/styles/video-player.css` (lines 241-279)
 
 ---
 
@@ -12,7 +12,7 @@
 The quality selector menu in the video player was opening **DOWNWARD** from the button and getting **CLIPPED** at the bottom edge of the video container. This made quality options (240p, 360p, 480p, 720p, 1080p) inaccessible or invisible to users.
 
 **Evidence:**
-- Screenshot: `/home/meywd/AlUmmahNow/.playwright-mcp/before-fix-quality-menu.png`
+- Screenshot: `.playwright-mcp/before-fix-quality-menu.png`
 - Menu appeared as text "auto" and "Auto" below video controls
 - Menu was positioned at the bottom edge, likely clipped
 
@@ -138,8 +138,8 @@ The quality selector menu in the video player was opening **DOWNWARD** from the 
 ```
 
 **Screenshots:**
-- Before: `/home/meywd/AlUmmahNow/.playwright-mcp/before-fix-quality-menu.png`
-- After: `/home/meywd/AlUmmahNow/.playwright-mcp/after-fix-quality-menu-open.png`
+- Before: `.playwright-mcp/before-fix-quality-menu.png`
+- After: `.playwright-mcp/after-fix-quality-menu-open.png`
 
 ### Test 2: Arabic (RTL) Mode
 
@@ -176,7 +176,7 @@ The quality selector menu in the video player was opening **DOWNWARD** from the 
 ```
 
 **Screenshot:**
-- RTL: `/home/meywd/AlUmmahNow/.playwright-mcp/rtl-quality-menu.png`
+- RTL: `.playwright-mcp/rtl-quality-menu.png`
 
 ---
 
@@ -279,7 +279,7 @@ The quality selector menu positioning issue has been **completely resolved**:
 
 ## Files Modified
 
-- `/home/meywd/AlUmmahNow/apps/web/src/styles/video-player.css` (lines 241-279)
+- `apps/web/src/styles/video-player.css` (lines 241-279)
 
 ## Test Screenshots
 

@@ -1,6 +1,6 @@
 # Al Ummah Now - Islamic Content Platform
 
-[![Deploy](https://github.com/meywd/AlUmmahNow/actions/workflows/deploy.yml/badge.svg)](https://github.com/meywd/AlUmmahNow/actions/workflows/deploy.yml)
+[![Deploy](https://github.com/Al-Ummah-Now/AlUmmahNow/actions/workflows/deploy.yml/badge.svg)](https://github.com/Al-Ummah-Now/AlUmmahNow/actions/workflows/deploy.yml)
 
 A comprehensive Islamic content platform built as a Turborepo monorepo with three Cloudflare Workers applications.
 
@@ -53,7 +53,7 @@ al-ummah-now/
 
 ```bash
 # Clone repository
-git clone https://github.com/meywd/AlUmmahNow.git
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
 cd AlUmmahNow
 
 # Install dependencies
@@ -325,9 +325,9 @@ This is a **pnpm monorepo**. Always use `pnpm` instead of `npm`.
 
 ## 🔗 Links
 
-- **Repository**: https://github.com/meywd/AlUmmahNow
+- **Repository**: https://github.com/Al-Ummah-Now/AlUmmahNow
 - **Project Board**: https://github.com/users/meywd/projects/1
-- **Issues**: https://github.com/meywd/AlUmmahNow/issues
+- **Issues**: https://github.com/Al-Ummah-Now/AlUmmahNow/issues
 
 ## 📝 License
 

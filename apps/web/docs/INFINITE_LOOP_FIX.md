@@ -140,17 +140,17 @@ export function useWebSocketSubscription(
 
 ## Files Changed
 
-1. `/home/meywd/AlUmmahNow/apps/web/src/hooks/useRealTimeNotifications.ts`
+1. `apps/web/src/hooks/useRealTimeNotifications.ts`
    - Added refs for callbacks and values (lines 48-56)
    - Changed handleNotificationUpdate to use refs with empty deps (lines 58-101)
    - Added `useRef` import (line 1)
 
-2. `/home/meywd/AlUmmahNow/apps/web/src/lib/websocket/WebSocketProvider.tsx`
+2. `apps/web/src/lib/websocket/WebSocketProvider.tsx`
    - Added callbackRef pattern to useWebSocketSubscription (lines 135-140)
    - Changed subscription to use stable wrapper (lines 142-158)
    - Added explanatory comments
 
-3. `/home/meywd/AlUmmahNow/apps/web/src/hooks/__tests__/useWebSocketSubscription.test.tsx`
+3. `apps/web/src/hooks/__tests__/useWebSocketSubscription.test.tsx`
    - New test file to prevent regression
    - Tests callback stability
    - Tests channel changes
@@ -166,7 +166,7 @@ export function useWebSocketSubscription(
 
 ### Automated Testing
 ```bash
-cd /home/meywd/AlUmmahNow/apps/web
+cd path/to/AlUmmahNow/apps/web
 pnpm test useWebSocketSubscription.test.tsx
 ```
 

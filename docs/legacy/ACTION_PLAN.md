@@ -19,7 +19,7 @@
 10. **Automated Testing Suite** (Medium Priority)
 
 **How to Create:**
-1. Go to https://github.com/meywd/AlUmmahNow/issues/new
+1. Go to https://github.com/Al-Ummah-Now/AlUmmahNow/issues/new
 2. Copy title and description from `GITHUB_ISSUES.md`
 3. Add labels: `roadmap`, `phase-1`, priority level
 4. Assign to project: https://github.com/users/meywd/projects/1

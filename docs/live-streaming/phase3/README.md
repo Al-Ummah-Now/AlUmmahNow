@@ -285,4 +285,4 @@ Phase 3 implements comprehensive WebSocket-based real-time features including li
 - **Design**: [Figma Mockups](TBD)
 - **WebSocket API**: [WebSocket Server Docs](/apps/websocket-server/README.md)
 - **Types**: [@al-ummah/shared-types](/packages/shared-types/src/websocket.ts)
-- **Project Board**: [GitHub Project Phase 3](https://github.com/meywd/AlUmmahNow/projects/1)
+- **Project Board**: [GitHub Project Phase 3](https://github.com/Al-Ummah-Now/AlUmmahNow/projects/1)

@@ -258,13 +258,13 @@ docs/live-streaming/
 
 1. **Review Phase 1**: Look at completed files as examples
    ```bash
-   ls -la /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/
-   cat /home/meywd/AlUmmahNow/docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
+   ls -la docs/live-streaming/phase1/architecture/
+   cat docs/live-streaming/phase1/architecture/task-1.1-stream-status-badge.md
    ```
 
 2. **Read Source Document**: Start with Phase 2 ADR
    ```bash
-   less /home/meywd/AlUmmahNow/docs/architecture/ADR-002-phase2-golive-architecture.md
+   less docs/architecture/ADR-002-phase2-golive-architecture.md
    ```
 
 3. **Follow Template**: Use established patterns from Phase 1

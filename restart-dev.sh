@@ -20,7 +20,7 @@ sleep 3
 
 # Start log service first (other apps depend on it)
 echo "📝 Starting log service..."
-cd /home/meywd/AlUmmahNow
+cd "$(dirname "${BASH_SOURCE[0]}")"
 pnpm --filter @al-ummah/log-service dev &
 sleep 2
 

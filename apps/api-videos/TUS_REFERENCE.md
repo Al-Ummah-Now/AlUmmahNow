@@ -697,7 +697,7 @@ cd apps/log-service && pnpm dev  # http://localhost:3089
 
 ```bash
 # Run all TUS proxy tests
-cd /home/meywd/AlUmmahNow/apps/web
+cd path/to/AlUmmahNow/apps/web
 pnpm test:e2e 17-tus-proxy-upload.spec.ts 18-tus-proxy-logs.spec.ts
 
 # Run security tests only (CRITICAL)
@@ -995,8 +995,8 @@ const session = await env.TUS_SESSIONS.get(`tus:upload:${uploadId}`);
 - Log Tests: `/apps/web/e2e/18-tus-proxy-logs.spec.ts`
 
 ### Support
-- GitHub Issues: https://github.com/meywd/AlUmmahNow/issues
-- Project Repository: https://github.com/meywd/AlUmmahNow
+- GitHub Issues: https://github.com/Al-Ummah-Now/AlUmmahNow/issues
+- Project Repository: https://github.com/Al-Ummah-Now/AlUmmahNow
 
 ---
 

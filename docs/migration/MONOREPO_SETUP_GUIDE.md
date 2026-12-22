@@ -17,7 +17,7 @@ This guide will help you migrate from the current single-repo structure to a mon
 
 ```bash
 # Navigate to your projects directory
-cd F:/Code/Repos
+cd path/to/your/projects
 
 # Create new monorepo directory
 mkdir AlUmmahNow-mono
@@ -284,7 +284,7 @@ git commit -m "feat: initialize monorepo structure with Turborepo
 # Create new repo on GitHub: AlUmmahNow-mono (or rename old repo)
 
 # Add remote and push
-git remote add origin https://github.com/meywd/AlUmmahNow-mono.git
+git remote add origin https://github.com/<owner>/AlUmmahNow-mono.git
 git push -u origin main
 ```
 
@@ -293,7 +293,7 @@ git push -u origin main
 If you want to convert the existing repo directly:
 
 ```bash
-cd F:/Code/Repos/AlUmmahNow
+cd path/to/your/projects/AlUmmahNow
 
 # Create new branch for migration
 git checkout -b monorepo-migration

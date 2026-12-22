@@ -131,7 +131,7 @@ cookieStore.set(SESSION_COOKIE_NAME, JSON.stringify(session), {
 #### RED-001: JWT Signature Verification is Optional
 
 **Severity:** RED Critical
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/middleware/auth.ts:46-48`
+**File:** `apps/admin-api/src/middleware/auth.ts:46-48`
 
 ```typescript
 const payload = AUTH_CONFIG.VERIFY_JWT_SIGNATURE
@@ -156,7 +156,7 @@ const payload = AUTH_CONFIG.VERIFY_JWT_SIGNATURE
 #### RED-002: No Frontend Role Verification
 
 **Severity:** RED Critical
-**File:** `/home/meywd/AlUmmahNow/apps/admin-web/src/app/api/callback/route.ts:38-51`
+**File:** `apps/admin-web/src/app/api/callback/route.ts:38-51`
 
 ```typescript
 // For now, we'll allow all authenticated users
@@ -190,7 +190,7 @@ await setAdminSession({
 #### ORANGE-001: Overly Permissive CORS Configuration
 
 **Severity:** ORANGE Major
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/index.ts:29-36`
+**File:** `apps/admin-api/src/index.ts:29-36`
 
 ```typescript
 app.use('*', cors({
@@ -218,7 +218,7 @@ origin: [
 #### ORANGE-002: SQL Query Built via String Concatenation
 
 **Severity:** ORANGE Major
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/moderation/ReportsList.ts:56-76`
+**File:** `apps/admin-api/src/endpoints/moderation/ReportsList.ts:56-76`
 
 ```typescript
 let query = 'SELECT * FROM reports';
@@ -246,7 +246,7 @@ params.push(Math.min(limit || 50, 100), offset || 0);
 #### ORANGE-003: Missing Input Validation on Translation Content
 
 **Severity:** ORANGE Major
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:64-65`
+**File:** `apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:64-65`
 
 ```typescript
 translations: z.record(z.any()).describe('Translation key-value pairs'),
@@ -272,8 +272,8 @@ translations: z.record(
 
 **Severity:** ORANGE Major
 **Files:**
-- `/home/meywd/AlUmmahNow/apps/admin-api/src/middleware/auth.ts` (adminMiddleware)
-- `/home/meywd/AlUmmahNow/apps/admin-api/src/base/AdminRoute.ts` (checkAdminRole)
+- `apps/admin-api/src/middleware/auth.ts` (adminMiddleware)
+- `apps/admin-api/src/base/AdminRoute.ts` (checkAdminRole)
 
 **Problem:** Role checking happens twice:
 1. `adminMiddleware` (line 93-141 in auth.ts)
@@ -288,7 +288,7 @@ This redundancy is confusing and may lead to inconsistent behavior if one is mod
 #### ORANGE-005: Sensitive Data in Logs
 
 **Severity:** ORANGE Major
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/middleware/auth.ts:57-67`
+**File:** `apps/admin-api/src/middleware/auth.ts:57-67`
 
 ```typescript
 logger.info('Auth token payload received', {
@@ -320,7 +320,7 @@ logger.info('Auth token payload received', {
 #### YELLOW-001: Console.log Used Instead of Logger
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-web/src/app/api/callback/route.ts:24,34,55`
+**File:** `apps/admin-web/src/app/api/callback/route.ts:24,34,55`
 
 ```typescript
 console.error('Token exchange failed:', exchanged.err);
@@ -335,7 +335,7 @@ console.error('Auth callback error:', error);
 #### YELLOW-002: Missing Error Details in API Responses
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:255-263`
+**File:** `apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:255-263`
 
 ```typescript
 catch (error) {
@@ -358,7 +358,7 @@ requestId: crypto.randomUUID(),
 #### YELLOW-003: Hardcoded API URLs in Client
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-web/src/lib/api/admin.ts:13`
+**File:** `apps/admin-web/src/lib/api/admin.ts:13`
 
 ```typescript
 const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
@@ -384,7 +384,7 @@ const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 #### YELLOW-005: Missing CSRF Protection
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-web/src/components/AdminNav.tsx:62-68`
+**File:** `apps/admin-web/src/components/AdminNav.tsx:62-68`
 
 ```typescript
 <form action="/api/logout" method="POST">
@@ -403,7 +403,7 @@ const ADMIN_API_URL = process.env.ADMIN_API_URL || 'http://127.0.0.1:3090';
 #### YELLOW-006: Weak Checksum Algorithm
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:23-28`
+**File:** `apps/admin-api/src/endpoints/i18n/translationsUpdate.ts:23-28`
 
 ```typescript
 function computeChecksum(data: string): string {
@@ -427,7 +427,7 @@ const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data
 #### YELLOW-007: Translation Editor Exposes All Keys
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-web/src/app/(protected)/translations/components/TranslationEditor.tsx`
+**File:** `apps/admin-web/src/app/(protected)/translations/components/TranslationEditor.tsx`
 
 **Problem:** All translation keys are displayed without access control. Some keys may be internal/sensitive.
 
@@ -438,7 +438,7 @@ const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data
 #### YELLOW-008: No Audit Trail for Translation Changes
 
 **Severity:** YELLOW Minor
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/i18n/translationsUpdate.ts`
+**File:** `apps/admin-api/src/endpoints/i18n/translationsUpdate.ts`
 
 **Problem:** Translation changes are logged but not tracked in database for audit purposes.
 
@@ -514,7 +514,7 @@ Moderator reviews -> reviewing
 
 #### No Undo/Restore Functionality
 
-**Location:** `/home/meywd/AlUmmahNow/apps/admin-api/src/endpoints/moderation/ReportAction.ts`
+**Location:** `apps/admin-api/src/endpoints/moderation/ReportAction.ts`
 
 **Problem:** Once content is banned, there's no endpoint to restore it.
 
@@ -656,7 +656,7 @@ CREATE TABLE IF NOT EXISTS reports (
 
 #### Excessive Debug Logging
 
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/base/AdminRoute.ts`
+**File:** `apps/admin-api/src/base/AdminRoute.ts`
 
 Multiple `logger.info` calls logging auth details - should be `logger.debug`.
 
@@ -664,7 +664,7 @@ Multiple `logger.info` calls logging auth details - should be `logger.debug`.
 
 #### Unused Parameter
 
-**File:** `/home/meywd/AlUmmahNow/apps/admin-api/src/base/AdminRoute.ts:89`
+**File:** `apps/admin-api/src/base/AdminRoute.ts:89`
 
 ```typescript
 private async checkAdminRole(c: AppContext, userId: string): Promise<boolean>

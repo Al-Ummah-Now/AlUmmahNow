@@ -4,7 +4,7 @@ This directory contains test media files generated dynamically during E2E tests.
 
 ## Overview
 
-Test files are **NOT committed to git** due to their size. They are created on-the-fly by test helpers in `/home/meywd/AlUmmahNow/apps/web/e2e/fixtures.ts`.
+Test files are **NOT committed to git** due to their size. They are created on-the-fly by test helpers in `apps/web/e2e/fixtures.ts`.
 
 ## File Generation
 

@@ -493,7 +493,7 @@ xl:  1280px  /* Large desktop */
 
 2. **Set Up Development Environment**
    ```bash
-   cd /home/meywd/AlUmmahNow
+   cd path/to/AlUmmahNow
    pnpm install
    pnpm --filter @al-ummah/shared-types build
    pnpm web:dev

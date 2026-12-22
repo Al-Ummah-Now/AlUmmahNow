@@ -23,19 +23,19 @@ Verify comprehensive API authentication mechanisms including JWT token validatio
 ```typescript
 const apiAuthTestData = {
   jwt: {
-    validToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFwaS0wMDEiLCJpYXQiOjE2MDAwMDAwMDAsImV4cCI6MTYwMDA4NjQwMH0.valid_signature',
-    expiredToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFwaS0wMDEiLCJpYXQiOjE2MDAwMDAwMDAsImV4cCI6MTYwMDAwMDAwMH0.expired_signature',
-    invalidSignature: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFwaS0wMDEiLCJpYXQiOjE2MDAwMDAwMDAsImV4cCI6MTYwMDA4NjQwMH0.invalid_signature'
+    validToken: '<valid-jwt>',
+    expiredToken: '<expired-jwt>',
+    invalidSignature: '<jwt-with-invalid-signature>'
   },
   apiKeys: {
-    validKey: 'ak_live_1234567890abcdef',
-    readOnlyKey: 'ak_read_0987654321fedcba',
-    expiredKey: 'ak_expired_1111111111111111',
-    revokedKey: 'ak_revoked_2222222222222222'
+    validKey: '<valid-api-key>',
+    readOnlyKey: '<read-only-api-key>',
+    expiredKey: '<expired-api-key>',
+    revokedKey: '<revoked-api-key>'
   },
   oauth: {
     clientId: 'api_client_123',
-    clientSecret: 'client_secret_456',
+    clientSecret: '<client-secret>',
     accessToken: 'oauth_access_token_789',
     refreshToken: 'oauth_refresh_token_012',
     scope: 'read write'

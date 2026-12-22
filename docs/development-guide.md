@@ -17,7 +17,7 @@
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/meywd/AlUmmahNow.git
+git clone https://github.com/Al-Ummah-Now/AlUmmahNow.git
 cd AlUmmahNow
 ```
 
