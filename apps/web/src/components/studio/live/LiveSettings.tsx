@@ -5,12 +5,14 @@ import { useId, useState, type FormEvent } from 'react';
 import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
-import { LiveApiError, saveChatSettings, updateStream, type LiveStreamRow } from '@/lib/live/api';
+import { LiveApiError, saveChatSettings, saveThumbnail, updateStream, type LiveStreamRow } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
 import type { LiveOffers } from '@/lib/studio/nav';
 import { LiveOptionsFields, optionsOf } from './LiveOptionsFields';
 import { StartFields, readStart, startOf } from './StartFields';
+import { ThumbnailField, type ThumbnailChange } from './ThumbnailField';
 import { apiErrorMessage } from '@/lib/brand';
+import { creatorRefusalMessage } from '@/lib/upload/friendly-error';
 
 export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRow; offers: LiveOffers; onSaved: () => void }) {
   const { t, lang } = useLanguage();
@@ -21,9 +23,9 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
   const timed = stream.status === 'scheduled' && (premiere || offers.schedule);
   const [start, setStart] = useState(() => startOf(stream.scheduledStartTime));
   const [options, setOptions] = useState(() => optionsOf(stream));
+  const [thumbnail, setThumbnail] = useState<ThumbnailChange>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
-  if (!timed && !offers.events && !offers.chat) return null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -43,12 +45,18 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
     try {
       if (Object.keys(patch).length) await updateStream(stream.id, patch);
       if (chat) await saveChatSettings(stream.id, chat);
+      if (thumbnail) {
+        await saveThumbnail(stream.id, thumbnail === 'remove' ? null : thumbnail.file);
+        setThumbnail(null);
+      }
       setNotice({ text: text.saved });
       onSaved();
     } catch (error) {
       const api = error instanceof LiveApiError ? error : null;
       if (!api?.code) logger.error('[StudioLive] Settings not saved', { streamId: stream.id, error });
-      setNotice({ text: apiErrorMessage(api?.code ?? '', api?.status ?? 0, lang), bad: true });
+      // The upload limit says how long to wait
+      const limit = api && thumbnail ? creatorRefusalMessage(t, { code: api.code ?? undefined, retryAfter: api.retryAfter ?? undefined }, lang) : null;
+      setNotice({ text: limit || apiErrorMessage(api?.code ?? '', api?.status ?? 0, lang), bad: true });
     } finally {
       setBusy(false);
     }
@@ -58,8 +66,9 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
     <section aria-labelledby={`${id}-title`} className="mb-6 rounded-lg border border-border bg-card p-4" data-testid="studio-live-settings">
       <h2 id={`${id}-title`} className="mb-3 text-base font-semibold text-foreground">{text.settings}</h2>
       <form className="grid gap-4" onSubmit={(e) => void submit(e)} noValidate>
+        <ThumbnailField stream={stream} value={thumbnail} onChange={setThumbnail} disabled={busy} />
         {timed && <StartFields value={start} onChange={setStart} required={premiere} />}
-        <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />
+        {(offers.events || offers.chat) && <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />}
         <PageSave>
           <p role="status" className={`text-sm empty:hidden ${notice?.bad ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-live-settings-notice">{notice?.text ?? ''}</p>
           <Button type="submit" variant="outline" disabled={busy} className="min-h-11" data-testid="studio-live-save">{busy ? text.saving : text.save}</Button>
