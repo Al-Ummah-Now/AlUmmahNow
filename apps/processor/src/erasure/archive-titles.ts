@@ -16,7 +16,7 @@
 import { archiveSubjectKey, archiveTitleOwnerIds, eraseArchiveTitles, MessageType, storageErrorCode } from '@al-ummah/shared-types';
 import type { Logger } from '@al-ummah/logger';
 import type { AlUmmahMessage, D1Database, QueueEnvironment } from '../types';
-import { archiveEntry } from '../lib/archive-record';
+import { archiveEntry, type ArchiveEntry } from '../lib/archive-record';
 
 /** Archived messages rewritten per delivery. */
 export const ARCHIVE_TITLES_PAGE = 50;
@@ -39,7 +39,8 @@ export function warnArchivePutFailure(error: unknown, type: MessageType, logger:
 
 /**
  * Scrubs and stores one archive entry, then indexes its titles under their owners. `extra` is added
- * to the record (typeName, timestampISO...), `customMetadata` to the object.
+ * to the record (typeName, timestampISO...), `customMetadata` to the object. `entry` is the scrubbed
+ * message when the caller already has it.
  */
 export async function writeArchiveEntry(
   env: Pick<QueueEnvironment, 'NOTIFICATIONS_DB' | 'MESSAGES_BUCKET'>,
@@ -47,9 +48,10 @@ export async function writeArchiveEntry(
   message: AlUmmahMessage,
   extra: Record<string, unknown>,
   customMetadata: Record<string, string>,
-  now = Date.now()
+  now = Date.now(),
+  entry?: ArchiveEntry
 ): Promise<{ titleRefs: number }> {
-  const { record, titleSubjects, titlesRedacted } = await archiveEntry(message, env, extra);
+  const { record, titleSubjects, titlesRedacted } = entry ?? (await archiveEntry(message, env, extra));
   try {
     await (env.MESSAGES_BUCKET as unknown as R2Like).put(key, JSON.stringify(record, null, 2), {
       httpMetadata: { contentType: 'application/json' },
