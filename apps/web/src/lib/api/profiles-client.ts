@@ -125,10 +125,8 @@ export const checkProfileExists = async (user: User | null | undefined): Promise
         logger.debug('[checkProfileExists] ========== END (SUCCESS) ==========');
         return exists;
     } catch (error) {
-        logger.error('[checkProfileExists] ❌ EXCEPTION during profile check:');
-        logger.error('[checkProfileExists] Error:', error);
-        logger.error('[checkProfileExists] Error message:', error instanceof Error ? error.message : 'Unknown');
-        logger.error('[checkProfileExists] Error stack:', error instanceof Error ? error.stack : 'N/A');
+        // One report, with the error in it: a lost connection is recognised and left out, anything else keeps its cause
+        logger.error('[checkProfileExists] Profile check failed', error);
         // On error, assume profile exists to avoid false redirects
         // This is safer during session updates or network issues
         logger.debug('[checkProfileExists] Returning TRUE (fail-safe) due to error');

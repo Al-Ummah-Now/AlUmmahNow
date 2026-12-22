@@ -102,11 +102,13 @@ const UNEXPECTED_ACTION_RESPONSE = /^An unexpected response was received from th
 /**
  * A crawler's page that lost a request: "Failed to fetch" and the like, or a Server Action answered
  * by something else. Crawlers cut requests short and get challenge pages; no viewer saw anything.
+ * A logged failure names the lost request in its `reason` (the channel list, lib/channels/report.ts).
  * Production 2026-12-16: the watch and shorts pages' related shelf and Server Actions, all "bot".
  * Other errors from crawlers are kept (a page that cannot render for them is a real problem).
  */
 export function isCrawlerNetworkNoise(e: ErrorEventInput, origin: RequestOrigin | undefined): boolean {
   if (origin?.surface !== 'bot') return false;
+  if (e.extra?.reason === 'network') return true;
   const message = String(e.message ?? '');
   return isNetworkError(message) || isNetworkError(`${e.name ?? ''}: ${message}`) || UNEXPECTED_ACTION_RESPONSE.test(message);
 }
