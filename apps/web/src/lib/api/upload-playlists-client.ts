@@ -50,7 +50,10 @@ export async function listChannelPlaylists(channelId: string): Promise<PlaylistW
 
 export interface NewPlaylistInput {
   title: string;
+  /** Per-language names and descriptions ('en', 'ar'); a language left out shows `title` / `description` */
+  titleLocalized?: Record<string, string>;
   description?: string;
+  descriptionLocalized?: Record<string, string>;
   isPublic: boolean;
 }
 
@@ -61,7 +64,13 @@ export async function createChannelPlaylist(channelId: string, input: NewPlaylis
       method: 'POST',
       path: '/api/playlists',
       channelId,
-      body: { title: input.title, ...(input.description ? { description: input.description } : {}), isPublic: input.isPublic },
+      body: {
+        title: input.title,
+        ...(input.titleLocalized && Object.keys(input.titleLocalized).length ? { titleLocalized: input.titleLocalized } : {}),
+        ...(input.description ? { description: input.description } : {}),
+        ...(input.descriptionLocalized && Object.keys(input.descriptionLocalized).length ? { descriptionLocalized: input.descriptionLocalized } : {}),
+        isPublic: input.isPublic,
+      },
     },
     'Playlist not created',
   );

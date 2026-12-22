@@ -22,7 +22,7 @@ export function setReuploadFileParams(
   video: { title?: string | null; titleLocalized?: Record<string, string | null | undefined> | null; originalFilename?: string | null; fileSize?: number | null },
 ): void {
   if (video.title) params.set('title', video.title);
-  // Each language's title, so the form fills each tab with its own (lib/upload/reupload-match.ts reuploadTitles)
+  // Each language's title, so the form fills each box with its own (lib/upload/reupload-match.ts reuploadTitles)
   const en = video.titleLocalized?.en?.trim();
   const ar = video.titleLocalized?.ar?.trim();
   if (en) params.set('titleEn', en);

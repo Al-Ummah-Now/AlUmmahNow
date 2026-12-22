@@ -263,17 +263,13 @@ export const helpers = {
     const ui = uploadUi(page);
     await selectVideo(page, options.videoPath);
 
-    await ui.langTabEn.click();
     await ui.titleEn.fill(options.titleEn);
     if (options.descriptionEn) {
       await ui.descriptionEn.fill(options.descriptionEn);
     }
 
-    if (options.titleAr || options.descriptionAr) {
-      await ui.langTabAr.click();
-      if (options.titleAr) await ui.titleAr.fill(options.titleAr);
-      if (options.descriptionAr) await ui.descriptionAr.fill(options.descriptionAr);
-    }
+    if (options.titleAr) await ui.titleAr.fill(options.titleAr);
+    if (options.descriptionAr) await ui.descriptionAr.fill(options.descriptionAr);
 
     if (options.isPublic !== undefined) {
       await ui.isPublic.setChecked(options.isPublic);

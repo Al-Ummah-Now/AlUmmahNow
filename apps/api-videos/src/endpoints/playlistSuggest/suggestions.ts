@@ -21,7 +21,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { rankSuggestedVideos } from '../../lib/playlistSuggest/group';
 import { queueSuggestScan } from '../../lib/playlistSuggest/scan-job';
 import {
-  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_SYSTEM_ACTOR, toMember, type SuggestEnv,
+  needsFullScan, readMemberships, scanState, readPreviews, readRowsForVideos, SUGGEST_SYSTEM_ACTOR, toMember, withPlaylistNames, type SuggestEnv,
 } from '../../lib/playlistSuggest/store';
 import R2Repository from '../../lib/r2Repo';
 
@@ -200,7 +200,7 @@ export class PlaylistSuggestionDetail extends AuthenticatedRoute {
     if (!row) return apiError(c, 404, 'not_found');
     const ids = parseList<string>(row.member_ids);
     const numbers = parseList<number | null>(row.numbers);
-    const [previews, memberships] = await Promise.all([readPreviews(db, query.channelId, ids), readMemberships(db, query.channelId, ids)]);
+    const [previews, memberships] = await Promise.all([readPreviews(db, query.channelId, ids), readMemberships(db, query.channelId, ids).then((m) => withPlaylistNames(suggestEnv(c), m))]);
     const members = ids.flatMap((id, i) => {
       const p = previews.get(id);
       return p ? [toMember(id, p, row.kind === 'series' ? numbers[i] ?? null : null, memberships.get(id) ?? [])] : [];
@@ -356,7 +356,7 @@ export class SuggestedVideosList extends AuthenticatedRoute {
     const { own, channel } = await readRowsForVideos(db, query.channelId, basis);
     const ranked = rankSuggestedVideos(own, channel, exclude, query.limit);
     const ids = ranked.map((r) => r.videoId);
-    const [previews, memberships] = await Promise.all([readPreviews(db, query.channelId, ids), readMemberships(db, query.channelId, ids)]);
+    const [previews, memberships] = await Promise.all([readPreviews(db, query.channelId, ids), readMemberships(db, query.channelId, ids).then((m) => withPlaylistNames(suggestEnv(c), m))]);
     const items = ranked.flatMap((r) => {
       const p = previews.get(r.videoId);
       return p ? [{ video: toMember(r.videoId, p, r.num, memberships.get(r.videoId) ?? []), reason: r.reason, number: r.num }] : [];

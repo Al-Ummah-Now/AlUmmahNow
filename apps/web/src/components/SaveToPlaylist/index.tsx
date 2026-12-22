@@ -12,7 +12,8 @@
  */
 
 import { playlistTextTooLong } from '@al-ummah/shared-types';
-import { playlistName } from '@/lib/playlists/playlist-names';
+import { PlaylistNameFields } from '@/components/playlists/PlaylistDetailsFields';
+import { pairPayload, playlistName, type LocalizedPair } from '@/lib/playlists/playlist-names';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListPlus, Lock, Plus, Search, X } from 'lucide-react';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -57,7 +58,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
   }, [controlled, onOpenChange, open]);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [newTitle, setNewTitle] = useState('');
+  const [newNames, setNewNames] = useState<LocalizedPair>({ en: '', ar: '' });
   const [newIsPublic, setNewIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -121,17 +122,21 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
   // Close on outside click / Escape
   useEffect(() => {
     if (!open) return;
+    // The "replace your text?" question of a Translate button opens outside the menu: answering it keeps the menu
+    const asking = () => !!document.querySelector('[role="alertdialog"]');
     const onPointer = (e: MouseEvent) => {
+      if (asking()) return;
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape' && !asking()) setOpen(false);
     };
     document.addEventListener('mousedown', onPointer);
-    document.addEventListener('keydown', onKey);
+    // Captured, so the question is still open when its own Escape is read here
+    document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onPointer);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [open, setOpen]);
 
@@ -169,12 +174,13 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creating) return;
-    const title = normalizePlaylistTitle(newTitle);
+    const names = pairPayload({ en: normalizePlaylistTitle(newNames.en) ?? '', ar: normalizePlaylistTitle(newNames.ar) ?? '' });
+    const title = names.base;
     if (!title) {
       setMessage({ type: 'error', text: t.playlist.nameRequired });
       return;
     }
-    const tooLong = playlistTextTooLong({ titles: [title] });
+    const tooLong = playlistTextTooLong({ titles: Object.values(names.localized) });
     if (tooLong) {
       setMessage({ type: 'error', text: apiErrorMessage(tooLong, 400, isRTL ? 'ar' : 'en') });
       return;
@@ -183,7 +189,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
     setCreating(true);
     setMessage(null);
     // No channel header without an active channel: a personal playlist, the user's own
-    const created = await createPlaylist({ name: title, isPublic: newIsPublic }, { channelId: channelId || '' });
+    const created = await createPlaylist({ name: title, titleLocalized: names.localized, isPublic: newIsPublic }, { channelId: channelId || '' });
     const playlist = created?.result?.playlist;
 
     if (!created?.success || !playlist) {
@@ -195,18 +201,19 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
 
     const added = await addVideoToPlaylist(playlist.id, { videoId }, { channelId: channelId || '' });
     setCreating(false);
-    setNewTitle('');
+    setNewNames({ en: '', ar: '' });
 
     const entry: PlaylistWithVideos = {
       ...playlist,
       name: playlist.name || title,
       title: playlist.title || title,
+      titleLocalized: playlist.titleLocalized ?? names.localized,
       videos: added?.success ? [videoId] : [],
     };
     setCreatedHere((prev) => [entry, ...prev.filter((p) => p.id !== entry.id)]);
     setVideosOf((prev) => new Map(prev).set(entry.id, entry.videos || []));
     setMessage(added?.success
-      ? { type: 'success', text: t.playlist.addedTo.replace('{title}', title) }
+      ? { type: 'success', text: t.playlist.addedTo.replace('{title}', playlistName(entry, isRTL ? 'ar' : 'en')) }
       : { type: 'error', text: t.playlist.saveFailed });
   };
 
@@ -317,16 +324,7 @@ export default function SaveToPlaylist({ videoId, channelId: channelIdProp, clas
               </div>
 
               <form onSubmit={handleCreate} className="border-t dark:border-gray-700 p-3 space-y-2" data-testid="save-to-playlist-create">
-                <label className="sr-only" htmlFor={`new-playlist-${videoId}`}>{t.playlist.nameLabel}</label>
-                <input
-                  id={`new-playlist-${videoId}`}
-                  type="text"
-                  value={newTitle}
-                  dir={newTitle ? 'auto' : undefined}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder={t.playlist.namePlaceholder}
-                  className="w-full px-3 py-2 text-sm border dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-                />
+                <PlaylistNameFields value={newNames} onChange={setNewNames} idPrefix={`save-to-playlist-${videoId}`} testId="save-to-playlist" disabled={creating} />
                 <div className="flex items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
                     <input

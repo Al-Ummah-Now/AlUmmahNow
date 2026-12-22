@@ -983,6 +983,7 @@ export const AR_TRANSLATIONS: AppTranslations = {
     // Metadata form
     titlePlaceholderEn: 'العنوان بالإنجليزية',
     titlePlaceholderAr: 'العنوان بالعربية',
+    titleOneLanguage: 'أدخل عنوانًا بالإنجليزية أو العربية. اللغة الفارغة تعرض الأخرى.',
     descriptionPlaceholderEn: 'الوصف بالإنجليزية',
     descriptionPlaceholderAr: 'الوصف بالعربية',
     closeForm: 'إغلاق',

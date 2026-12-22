@@ -327,7 +327,6 @@ test.describe('Upload form - real uploads', () => {
     const ui = uploadUi(page);
     await selectVideo(page, await helpers.createTestVideo('upl-007.mp4', 64));
     await ui.titleEn.fill('E2E Temp bilingual upload');
-    await ui.langTabAr.click();
     await ui.titleAr.fill('رفع ثنائي اللغة');
     await ui.descriptionAr.fill('وصف عربي');
     await page.getByTestId('category-select').selectOption('islamic_lectures');
@@ -380,9 +379,10 @@ test.describe('Upload form - playlists', () => {
     await expect(existingOption).toBeVisible({ timeout: 90_000 });
     await existingOption.check();
     await picker.getByTestId('upload-playlists-new').click();
-    await picker.getByTestId('upload-playlists-name').fill(`${prefix} created`);
+    await picker.getByTestId('upload-playlists-title-en').fill(`${prefix} created`);
+    await picker.getByTestId('upload-playlists-title-ar').fill('قائمة جديدة');
     await picker.getByTestId('upload-playlists-visibility-private').check();
-    await picker.getByTestId('upload-playlists-description').fill('Made while uploading');
+    await picker.getByTestId('upload-playlists-description-en').fill('Made while uploading');
     await picker.getByTestId('upload-playlists-create').click();
     await expect(picker.getByTestId('upload-playlists-message')).toContainText(`Created “${prefix} created” and selected it`);
     await expect(picker.getByTestId('upload-playlists-chip')).toHaveCount(2);
@@ -390,9 +390,9 @@ test.describe('Upload form - playlists', () => {
     await ui.submit.click();
     await expectUploadSuccess(page, `${prefix} video`);
     const [videoId] = [...tracker.videoIds];
-    const created = (await apiAs<{ data?: Array<{ id: string; title: string; isPublic?: boolean; description?: string }> }>('single', 'GET', `/api/playlists?channelId=${channelId()}&limit=100`))
+    const created = (await apiAs<{ data?: Array<{ id: string; title: string; isPublic?: boolean; description?: string; titleLocalized?: Record<string, string> }> }>('single', 'GET', `/api/playlists?channelId=${channelId()}&limit=100`))
       .body.data?.find((p) => p.title === `${prefix} created`);
-    expect(created).toMatchObject({ isPublic: false, description: 'Made while uploading' });
+    expect(created).toMatchObject({ isPublic: false, description: 'Made while uploading', titleLocalized: { en: `${prefix} created`, ar: 'قائمة جديدة' } });
     for (const id of [existing.id, created!.id]) {
       await expect
         .poll(async () => (await apiAs<{ videos?: string[] }>('single', 'GET', `/api/playlists/${id}`)).body.videos ?? [], { timeout: 90000 })

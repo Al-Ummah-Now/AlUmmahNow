@@ -79,20 +79,20 @@ describe('parseFileSize', () => {
 describe('reuploadTitles', () => {
   const both = { title: 'The Makkan years, episode 11', titleEn: 'The Makkan years, episode 11', titleAr: 'السيرة المكية، الحلقة ١١' };
 
-  it('fills each tab with its own language and opens on the page language', () => {
-    expect(reuploadTitles(both, 'ar')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', tab: 'ar' });
-    expect(reuploadTitles(both, 'en')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', tab: 'en' });
+  it('fills each box with its own language and names the video in the page language', () => {
+    expect(reuploadTitles(both, 'ar')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', shown: 'ar' });
+    expect(reuploadTitles(both, 'en')).toEqual({ en: 'The Makkan years, episode 11', ar: 'السيرة المكية، الحلقة ١١', shown: 'en' });
   });
 
-  it('opens on the other tab when the page language has no title', () => {
-    expect(reuploadTitles({ titleEn: 'Talk' }, 'ar')).toEqual({ en: 'Talk', ar: '', tab: 'en' });
-    expect(reuploadTitles({ titleAr: 'درس' }, 'en')).toEqual({ en: '', ar: 'درس', tab: 'ar' });
+  it('names the video in the other language when the page language has no title', () => {
+    expect(reuploadTitles({ titleEn: 'Talk' }, 'ar')).toEqual({ en: 'Talk', ar: '', shown: 'en' });
+    expect(reuploadTitles({ titleAr: 'درس' }, 'en')).toEqual({ en: '', ar: 'درس', shown: 'ar' });
   });
 
-  it('puts a main title alone on the tab of its script, never an Arabic title under English', () => {
-    expect(reuploadTitles({ title: 'السيرة المكية، الحلقة ١١' }, 'ar')).toEqual({ en: '', ar: 'السيرة المكية، الحلقة ١١', tab: 'ar' });
-    expect(reuploadTitles({ title: 'السيرة المكية' }, 'en')).toEqual({ en: '', ar: 'السيرة المكية', tab: 'ar' });
-    expect(reuploadTitles({ title: 'Seerah ep 11' }, 'ar')).toEqual({ en: 'Seerah ep 11', ar: '', tab: 'en' });
+  it('puts a main title alone in the box of its script, never an Arabic title under English', () => {
+    expect(reuploadTitles({ title: 'السيرة المكية، الحلقة ١١' }, 'ar')).toEqual({ en: '', ar: 'السيرة المكية، الحلقة ١١', shown: 'ar' });
+    expect(reuploadTitles({ title: 'السيرة المكية' }, 'en')).toEqual({ en: '', ar: 'السيرة المكية', shown: 'ar' });
+    expect(reuploadTitles({ title: 'Seerah ep 11' }, 'ar')).toEqual({ en: 'Seerah ep 11', ar: '', shown: 'en' });
   });
 
   it('is null with no title at all', () => {

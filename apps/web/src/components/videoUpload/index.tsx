@@ -24,6 +24,9 @@ import { markCreatorTermsRequired, refreshCreatorAccess } from "@/hooks/useCreat
 import { useHoldReloadWhile } from "@/lib/version-skew/VersionSkewProvider";
 import { VideoFormatChoice, type VideoFormatChoiceValue } from "@/components/videoFormat/VideoFormatChoice";
 import { useLanguage } from "@/hooks/useLanguage";
+import { getTranslations } from "@/lib/i18n";
+import { BilingualPair } from "@/components/bulkEdit/BilingualPair";
+import { hintClass, inputClass } from "@/components/bulkEdit/RenameFields";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { UploadButton } from "@/components/UploadButton";
 import { ThumbnailUploadSection, ThumbnailData } from "./ThumbnailUploadSection";
@@ -56,7 +59,7 @@ interface VideoUploadProps {
   resumeTitle?: string;
   /** That video's original file name and size: the picked file is checked against them (a warning, never a block) */
   resumeExpected?: ReuploadExpected;
-  /** A re-upload's title per language tab, and the tab to open on (lib/upload/reupload-match.ts) */
+  /** A re-upload's title in each language (lib/upload/reupload-match.ts) */
   resumeTitles?: ReuploadTitles | null;
   /** The channel's playlists (the page loads them once for both upload modes); no picker without them */
   playlists?: {
@@ -162,7 +165,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
   const pickedFileRef = useRef<File | null>(null);
   // The latest file pick (handleFileSelection): an older pick still being measured never replaces it
   const selectionRef = useRef(0);
-  const [activeTab, setActiveTab] = useState<'en' | 'ar'>('en');
   const [selectedThumbnail, setSelectedThumbnail] = useState<ThumbnailData | null>(null);
   const [scheduleData, setScheduleData] = useState<ScheduleData | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -281,7 +283,6 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
         titleEn: resumeTitles.en,
         titleAr: resumeTitles.ar,
       }));
-      setActiveTab(resumeTitles.tab);
     } else {
       const defaultTitle = resumeTitle || file.name.replace(/\.[^/.]+$/, "");
       setMetadata(prev => ({
@@ -311,6 +312,15 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
       void handleFileSelection(files[0]);
     }
   };
+
+  const uploading = uploadProgress?.state === 'uploading';
+  // Each box asks in its own language, whatever the page's
+  const boxText = (box: 'en' | 'ar') => (box === lang ? t : getTranslations(box)).upload;
+  // A translation that lands once the upload has started is dropped: the video was already sent without it
+  const uploadingRef = useRef(false);
+  useEffect(() => { uploadingRef.current = uploading; }, [uploading]);
+  const setTitleIn = (box: 'en' | 'ar', text: string) => setMetadata(prev => (box === 'en' ? { ...prev, titleEn: text, title: text } : { ...prev, titleAr: text }));
+  const setDescriptionIn = (box: 'en' | 'ar', text: string) => setMetadata(prev => (box === 'en' ? { ...prev, descriptionEn: text, description: text } : { ...prev, descriptionAr: text }));
 
   const formatSize = (bytes: number): string => formatBytes(lang, bytes);
 
@@ -959,102 +969,64 @@ const VideoUpload: React.FC<VideoUploadProps> = ({
             uploaderName={auth.user?.name || auth.user?.email}
           />
 
-          {/* Title with Language Tabs */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {t.video.videoTitle} *
-            </label>
-            {/* Language names are shown in their own script (autonyms) */}
-            <div className="flex gap-2 mb-2" role="tablist" aria-label={t.video.videoTitle}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'en'}
-                lang="en"
-                data-testid="upload-lang-tab-en"
-                onClick={() => setActiveTab('en')}
-                className="tab-item"
-                disabled={uploadProgress?.state === 'uploading'}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'ar'}
-                lang="ar"
-                data-testid="upload-lang-tab-ar"
-                onClick={() => setActiveTab('ar')}
-                className="tab-item"
-                disabled={uploadProgress?.state === 'uploading'}
-              >
-                العربية
-              </button>
-            </div>
-            {activeTab === 'en' && (
+          {/* Titles and descriptions: English and Arabic side by side; a title in one language is enough */}
+          <BilingualPair
+            legend={t.video.videoTitle}
+            labels={{ en: t.video.titleEnglish ?? t.bulkEdit.rename.langEn, ar: t.video.titleArabic ?? t.bulkEdit.rename.langAr }}
+            textOf={(box) => (box === 'en' ? metadata.titleEn : metadata.titleAr)}
+            onTranslated={(box, text) => { if (!uploadingRef.current) setTitleIn(box, text); }}
+            translates={() => !uploading}
+            field="title"
+            idPrefix="upload-title"
+            testId="upload-title-pair"
+          >
+            {(box, { heading }) => (
               <input
                 type="text"
-                value={metadata.titleEn}
-                onChange={(e) => setMetadata(prev => ({ ...prev, titleEn: e.target.value, title: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                placeholder={t.upload.titlePlaceholderEn}
-                aria-label={t.upload.titlePlaceholderEn}
-                data-testid="upload-title-en"
-                dir="ltr"
-                required={!metadata.titleAr.trim()}
-                disabled={uploadProgress?.state === 'uploading'}
+                value={box === 'en' ? metadata.titleEn : metadata.titleAr}
+                onChange={(e) => setTitleIn(box, e.target.value)}
+                className={`${inputClass} aun-disabled-field`}
+                placeholder={box === 'en' ? boxText('en').titlePlaceholderEn : boxText('ar').titlePlaceholderAr}
+                aria-labelledby={heading}
+                data-testid={`upload-title-${box}`}
+                dir={box === 'ar' ? 'rtl' : 'ltr'}
+                lang={box}
+                required={!hasAnyLanguage({ en: metadata.titleEn, ar: metadata.titleAr })}
+                aria-describedby="upload-title-help"
+                disabled={uploading}
               />
             )}
-            {activeTab === 'ar' && (
-              <input
-                type="text"
-                value={metadata.titleAr}
-                onChange={(e) => setMetadata(prev => ({ ...prev, titleAr: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                placeholder={t.upload.titlePlaceholderAr}
-                aria-label={t.upload.titlePlaceholderAr}
-                data-testid="upload-title-ar"
-                dir="rtl"
-                disabled={uploadProgress?.state === 'uploading'}
-              />
-            )}
-          </div>
+          </BilingualPair>
+          <p id="upload-title-help" className={`${hintClass} !-mt-2`}>{t.upload.titleOneLanguage}</p>
 
           <CaptionTitleSuggestion videoId={resumeVideoId} title={metadata.titleEn} localized={{ ar: metadata.titleAr }}
             saveOnAccept onAccept={({ ar, en }) => setMetadata((current) => ({ ...current, title: en, titleEn: en, titleAr: ar }))} />
 
-          {/* Description with Language Tabs */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              {t.video.videoDescription}
-            </label>
-            {activeTab === 'en' && (
+          <BilingualPair
+            legend={t.video.videoDescription}
+            labels={{ en: t.video.descriptionEnglish ?? t.bulkEdit.fields.descriptionEn, ar: t.video.descriptionArabic ?? t.bulkEdit.fields.descriptionAr }}
+            textOf={(box) => (box === 'en' ? metadata.descriptionEn : metadata.descriptionAr) ?? ''}
+            onTranslated={(box, text) => { if (!uploadingRef.current) setDescriptionIn(box, text); }}
+            translates={() => !uploading}
+            field="description"
+            idPrefix="upload-description"
+            testId="upload-description-pair"
+          >
+            {(box, { heading }) => (
               <textarea
-                value={metadata.descriptionEn}
-                onChange={(e) => setMetadata(prev => ({ ...prev, descriptionEn: e.target.value, description: e.target.value }))}
+                value={box === 'en' ? metadata.descriptionEn : metadata.descriptionAr}
+                onChange={(e) => setDescriptionIn(box, e.target.value)}
                 rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                placeholder={t.upload.descriptionPlaceholderEn}
-                aria-label={t.upload.descriptionPlaceholderEn}
-                data-testid="upload-description-en"
-                dir="ltr"
-                disabled={uploadProgress?.state === 'uploading'}
+                className={`${inputClass} resize-y py-2 aun-disabled-field`}
+                placeholder={box === 'en' ? boxText('en').descriptionPlaceholderEn : boxText('ar').descriptionPlaceholderAr}
+                aria-labelledby={heading}
+                data-testid={`upload-description-${box}`}
+                dir={box === 'ar' ? 'rtl' : 'ltr'}
+                lang={box}
+                disabled={uploading}
               />
             )}
-            {activeTab === 'ar' && (
-              <textarea
-                value={metadata.descriptionAr}
-                onChange={(e) => setMetadata(prev => ({ ...prev, descriptionAr: e.target.value }))}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                placeholder={t.upload.descriptionPlaceholderAr}
-                aria-label={t.upload.descriptionPlaceholderAr}
-                data-testid="upload-description-ar"
-                dir="rtl"
-                disabled={uploadProgress?.state === 'uploading'}
-              />
-            )}
-          </div>
+          </BilingualPair>
 
           {/* Category Selector */}
           <CategorySelector

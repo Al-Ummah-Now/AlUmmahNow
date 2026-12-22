@@ -75,12 +75,12 @@ const UploadPage: React.FC = () => {
   const resumeFileSize = parseFileSize(searchParams?.get('size'));
   const resumeTitleEn = searchParams?.get('titleEn') || undefined;
   const resumeTitleAr = searchParams?.get('titleAr') || undefined;
-  // Each language tab gets the video's own title in that language; the page's language shows first
+  // Each language's box gets the video's own title in that language; the page's language shows first
   const resumeTitles = useMemo(
     () => (resumeVideoId ? reuploadTitles({ title: resumeTitle, titleEn: resumeTitleEn, titleAr: resumeTitleAr }, lang) : null),
     [resumeVideoId, resumeTitle, resumeTitleEn, resumeTitleAr, lang],
   );
-  const resumeShownTitle = resumeTitles ? resumeTitles[resumeTitles.tab] : resumeTitle;
+  const resumeShownTitle = resumeTitles ? resumeTitles[resumeTitles.shown] : resumeTitle;
   const resumeExpected = useMemo(
     () => (resumeVideoId
       ? { fileName: resumeFileName, fileSize: resumeFileSize, title: resumeShownTitle, titleLocalized: resumeTitles ? { en: resumeTitles.en, ar: resumeTitles.ar } : null }

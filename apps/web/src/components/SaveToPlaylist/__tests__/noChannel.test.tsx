@@ -4,8 +4,9 @@
  * to say "a channel is required" and offer nothing.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SaveToPlaylist from '../index';
+import { registerTranslator } from '@/lib/i18n/translate-text';
 import { addVideoToPlaylist, createPlaylist, listPlaylists, removeVideoFromPlaylist } from '@/lib/api/playlists';
 
 let mockChannel: { id: string } | null = null;
@@ -61,9 +62,9 @@ describe('SaveToPlaylist without a channel', () => {
     const { container } = render(<SaveToPlaylist videoId="v1" />);
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(dialog.querySelector('input[type="text"], input:not([type])')!, { target: { value: 'Fresh' } });
+    fireEvent.change(screen.getByTestId('save-to-playlist-title-en'), { target: { value: 'Fresh' } });
     await act(async () => { fireEvent.submit(dialog.querySelector('form')!); });
-    expect(mockCreate).toHaveBeenCalledWith({ name: 'Fresh', isPublic: true }, { channelId: '' });
+    expect(mockCreate).toHaveBeenCalledWith({ name: 'Fresh', titleLocalized: { en: 'Fresh' }, isPublic: true }, { channelId: '' });
     expect(mockAdd).toHaveBeenCalledWith('pl_new', { videoId: 'v1' }, { channelId: '' });
     await waitFor(() => expect(container.querySelector('[data-playlist-id="pl_new"]')).not.toBeNull());
   });
@@ -75,6 +76,28 @@ describe('SaveToPlaylist without a channel', () => {
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await screen.findByRole('dialog');
     expect(mockList).toHaveBeenCalledWith({ channelId: 'ch1', limit: 50 });
+  });
+
+  it('stays open while the "replace your text?" question of a translation is answered', async () => {
+    mockList.mockResolvedValue({ data: [] } as never);
+    act(() => registerTranslator(async () => 'جديدة'));
+    render(<SaveToPlaylist videoId="v1" />);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    fireEvent.change(await screen.findByTestId('save-to-playlist-title-en'), { target: { value: 'Fresh' } });
+    fireEvent.change(screen.getByTestId('save-to-playlist-title-ar'), { target: { value: 'قديمة' } });
+    for (const answer of ['escape', 'replace']) {
+      fireEvent.click(screen.getByTestId('save-to-playlist-title-pair-translate-ar'));
+      const question = await screen.findByRole('alertdialog');
+      if (answer === 'escape') fireEvent.keyDown(question, { key: 'Escape' });
+      else {
+        const yes = within(question).getAllByRole('button').at(-1)!;
+        fireEvent.mouseDown(yes);
+        fireEvent.click(yes);
+      }
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.getByTestId('save-to-playlist-title-ar')).toHaveValue(answer === 'escape' ? 'قديمة' : 'جديدة');
+    }
+    act(() => registerTranslator(null));
   });
 
   it('opens from outside (the card menu) without its own button', async () => {

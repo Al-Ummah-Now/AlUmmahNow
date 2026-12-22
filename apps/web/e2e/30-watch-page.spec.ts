@@ -348,7 +348,7 @@ test.describe('watch page - save to playlist', () => {
       await expect(dialog).toBeVisible();
 
       const name = tempName('Watch Playlist');
-      await dialog.getByRole('textbox').fill(name);
+      await dialog.getByTestId(`save-to-playlist-title-${locale}`).fill(name);
       // createPlaylist is a server action (a POST to the page, not /api/playlists): wait for the
       // dialog's own confirmation, then read the new row's id
       await dialog.getByRole('button', { name: create }).click();

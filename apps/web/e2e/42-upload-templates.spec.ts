@@ -247,7 +247,6 @@ test.describe('Upload templates - upload form', () => {
       await expect(select).toHaveValue(template.id);
       await expect(select.locator(`option[value="${template.id}"]`)).toContainText('(افتراضي)');
       await expect(select.locator(`option[value="${template.id}"]`)).toContainText('قالب اختبار');
-      await uploadUi(page).langTabEn.click();
       await expect(uploadUi(page).titleEn).toHaveValue(`Lecture ${new Date().getFullYear()}`);
     } finally {
       await deleteTemplateQuietly(USER, template.id);

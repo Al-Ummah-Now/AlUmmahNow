@@ -66,7 +66,7 @@ test.describe('playlists without a channel', () => {
       const menu = page.getByTestId('save-to-playlist-menu');
       await expect(menu).toBeVisible();
       const create = menu.getByTestId('save-to-playlist-create');
-      await create.getByRole('textbox').fill(name);
+      await create.getByTestId(`save-to-playlist-title-${locale}`).fill(name);
       await create.locator('button[type="submit"]').click();
       await expect(menu.locator('label').filter({ hasText: name }).locator('input[type="checkbox"]')).toBeChecked({ timeout: 30000 });
       let mine = await myPlaylists(viewer);

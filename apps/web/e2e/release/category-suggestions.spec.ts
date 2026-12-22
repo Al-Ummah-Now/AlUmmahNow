@@ -48,12 +48,7 @@ async function openUploadForm(page: Page, locale: Locale): Promise<void> {
 }
 
 async function fillTitle(page: Page, locale: Locale, title: string): Promise<void> {
-  if (locale === 'ar') {
-    await page.getByTestId('upload-lang-tab-ar').click();
-    await page.getByTestId('upload-title-ar').fill(title);
-  } else {
-    await page.getByTestId('upload-title-en').fill(title);
-  }
+  await page.getByTestId(`upload-title-${locale}`).fill(title);
 }
 
 async function createChannel(user: WebUser): Promise<string> {

@@ -11,6 +11,7 @@ import { buildChannelOEmbed, buildOEmbed, fitSize, parseChannelUrl, parseContent
 import { loadChannelByHandle, loadChannelById } from '@/lib/channel-loaders';
 import { channelPath } from '@/lib/channel-url';
 import { requestOrigin } from '@/lib/embed/request-origin';
+import { playlistName } from '@/lib/playlists/playlist-names';
 import { shareImageUrl } from '@/lib/embed/share-image';
 
 const CORS_HEADERS = {
@@ -31,7 +32,7 @@ function json(body: unknown, status: number, cacheSeconds = 0): NextResponse {
 }
 
 /** `ar` for an /ar/ page URL, else `en` */
-function channelUrlLang(raw: string): 'en' | 'ar' {
+function pageLang(raw: string): 'en' | 'ar' {
   try {
     return /^\/ar(?:\/|$)/.test(new URL(raw).pathname) ? 'ar' : 'en';
   } catch {
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const channel = 'handle' in channelRef ? await loadChannelByHandle(channelRef.handle) : await loadChannelById(channelRef.id);
     if (!channel?.id || (channel as { isHidden?: boolean }).isHidden || (channel as { isPrivate?: boolean }).isPrivate) return json({ error: 'Not found' }, 404);
     // The language of the page asked about: an Arabic channel page gets its Arabic name, URL and mirrored card
-    const lang = channelUrlLang(url);
+    const lang = pageLang(url);
     return json(
       buildChannelOEmbed(origin, channel.id, {
         title: channel.nameLocalized?.[lang] || channel.name,
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const at = playlist ? playlist.videos.findIndex((v) => v.id === videoId) : -1;
     if (playlist && at >= 0) {
       ref = { kind: 'playlist', id: playlist.id, index: at };
-      content = { title: playlist.title, authorName: playlist.channelName || undefined, thumbnailUrl: playlist.videos[at].poster };
+      content = { title: playlistName(playlist, pageLang(url)), authorName: playlist.channelName || undefined, thumbnailUrl: playlist.videos[at].poster };
     }
   }
 
@@ -104,7 +105,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const playlist = await loadPublicPlaylist(ref.id);
     if (playlist && playlist.videos.length > 0) {
       content = {
-        title: playlist.title,
+        title: playlistName(playlist, pageLang(url)),
         authorName: playlist.channelName || undefined,
         thumbnailUrl: playlist.videos[0].poster ? shareImageUrl(origin, playlist.videos[0].id) : undefined,
       };

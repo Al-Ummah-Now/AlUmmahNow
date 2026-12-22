@@ -70,8 +70,6 @@ export function uploadUi(page: Page) {
     titleAr: page.getByTestId('upload-title-ar'),
     descriptionEn: page.getByTestId('upload-description-en'),
     descriptionAr: page.getByTestId('upload-description-ar'),
-    langTabEn: page.getByTestId('upload-lang-tab-en'),
-    langTabAr: page.getByTestId('upload-lang-tab-ar'),
     isPublic: page.getByTestId('upload-is-public'),
     submit: page.getByTestId('upload-submit'),
     cancelForm: page.getByTestId('upload-cancel-form'),

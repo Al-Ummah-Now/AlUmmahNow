@@ -984,6 +984,7 @@ export const EN_TRANSLATIONS: AppTranslations = {
     // Metadata form
     titlePlaceholderEn: 'Title in English',
     titlePlaceholderAr: 'Title in Arabic',
+    titleOneLanguage: 'Enter a title in English or Arabic. A language left empty shows the other one.',
     descriptionPlaceholderEn: 'Description in English',
     descriptionPlaceholderAr: 'Description in Arabic',
     closeForm: 'Close',

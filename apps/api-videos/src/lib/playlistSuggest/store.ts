@@ -10,6 +10,7 @@ import {
 import { hex, sha256 } from '../attestation/encoding';
 import { createJob, type JobEnv } from '../admin/jobs';
 import { logger } from '../logger';
+import R2Repository from '../r2Repo';
 import { videoKeys, type SuggestKey } from './keys';
 import type { KeyRow } from './group';
 
@@ -337,6 +338,30 @@ export async function readMemberships(db: D1Database, channelId: string, videoId
   return out;
 }
 
+/** Playlists a member's chips name; the web shows this many per video */
+const NAMED_PER_VIDEO = 2;
+/** A bound on the playlists read for one answer; the others show their base title */
+const NAMED_MAX = 40;
+
+/** The memberships with the shown playlists' names per language (the rows keep the base title only). */
+export async function withPlaylistNames(
+  env: { playlists: R2Bucket }, memberships: Map<string, { id: string; title: string }[]>,
+): Promise<Map<string, PlaylistSuggestionMember['playlists']>> {
+  const ids = [...new Set([...memberships.values()].flatMap((ps) => ps.slice(0, NAMED_PER_VIDEO).map((p) => p.id)))].slice(0, NAMED_MAX);
+  const repo = new R2Repository<{ id: string; titleLocalized?: Record<string, string> }>(env.playlists);
+  const names = new Map(await Promise.all(ids.map(async (id) => {
+    const playlist = await repo.getObject(id).catch((error: unknown) => {
+      logger.warn('[PlaylistSuggest] Playlist names not read', { playlistId: id, error });
+      return null;
+    });
+    return [id, playlist?.titleLocalized] as const;
+  })));
+  return new Map([...memberships].map(([video, ps]) => [video, ps.map((p) => {
+    const titleLocalized = names.get(p.id);
+    return titleLocalized ? { ...p, titleLocalized } : p;
+  })]));
+}
+
 export async function readPreviews(db: D1Database, channelId: string, videoIds: readonly string[]): Promise<Map<string, StoredPreview>> {
   const out = new Map<string, StoredPreview>();
   for (let i = 0; i < videoIds.length; i += 500) {
@@ -349,7 +374,7 @@ export async function readPreviews(db: D1Database, channelId: string, videoIds: 
   return out;
 }
 
-export function toMember(id: string, preview: StoredPreview, num: number | null, playlists: { id: string; title: string }[]): PlaylistSuggestionMember {
+export function toMember(id: string, preview: StoredPreview, num: number | null, playlists: PlaylistSuggestionMember['playlists']): PlaylistSuggestionMember {
   return {
     id, title: preview.title, titleEn: preview.titleEn, titleAr: preview.titleAr, thumbnailUrl: preview.thumbnailUrl,
     durationSeconds: preview.durationSeconds, number: num, isShort: preview.isShort, visibility: preview.visibility,

@@ -41,10 +41,10 @@ export function togglePlaylist(ids: readonly string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
 }
 
-/** Playlists whose name contains the query (any case; the query trimmed). */
-export function filterPlaylists<T extends { title?: string; name?: string }>(playlists: readonly T[], query: string): T[] {
+/** Playlists whose name, in either language, contains the query (any case; the query trimmed). */
+export function filterPlaylists<T extends { title?: string; name?: string; titleLocalized?: Record<string, string> }>(playlists: readonly T[], query: string): T[] {
   // Same normalisation and ranking as search suggestions (Arabic variants, word prefixes first)
-  return rankSuggestions(playlists, query, (p) => p.name || p.title || '', { alternates: (p) => [p.title] });
+  return rankSuggestions(playlists, query, (p) => p.name || p.title || '', { alternates: (p) => [p.title, ...Object.values(p.titleLocalized ?? {})] });
 }
 
 /** Whether an add still needs watching (its outcome is not known yet). */

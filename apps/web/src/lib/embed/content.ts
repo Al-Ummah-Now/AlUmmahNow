@@ -67,6 +67,8 @@ export interface EmbedVideo {
 export interface EmbedPlaylist {
   id: string;
   title: string;
+  /** Per-language names ('en', 'ar'); show with playlistName (lib/playlists/playlist-names.ts) */
+  titleLocalized?: Record<string, string>;
   channelName?: string;
   videos: EmbedVideo[];
 }
@@ -297,6 +299,7 @@ interface ApiPlaylist {
   id?: string;
   name?: string;
   title?: string;
+  titleLocalized?: Record<string, string>;
   isPublic?: boolean;
   channelName?: string;
   videoItems?: ApiVideo[];
@@ -304,7 +307,7 @@ interface ApiPlaylist {
 
 interface ApiQueuePage {
   result?: {
-    playlist?: { id?: string; title?: string; isPublic?: boolean; channelName?: string };
+    playlist?: { id?: string; title?: string; titleLocalized?: Record<string, string>; isPublic?: boolean; channelName?: string };
     total?: number;
     items?: Array<ApiVideo & { index?: number }>;
     nextOffset?: number | null;
@@ -338,7 +341,7 @@ export const loadPublicPlaylist = cache(async (playlistId: string): Promise<Embe
       const video = toEmbedVideo({ ...item, channelName: item.channelName });
       return video ? [{ ...video, listIndex: item.index }] : [];
     });
-    return { id: summary.id, title: summary.title || '', channelName: summary.channelName, videos };
+    return { id: summary.id, title: summary.title || '', titleLocalized: summary.titleLocalized, channelName: summary.channelName, videos };
   }
 
   const playlist = await anonymousGet<ApiPlaylist>(`/api/playlists/${id}?includeVideos=true`);
@@ -347,6 +350,7 @@ export const loadPublicPlaylist = cache(async (playlistId: string): Promise<Embe
   return {
     id: playlist.id,
     title: playlist.name || playlist.title || '',
+    titleLocalized: playlist.titleLocalized,
     channelName: playlist.channelName,
     videos,
   };

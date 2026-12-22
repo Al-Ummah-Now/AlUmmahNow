@@ -225,13 +225,10 @@ test.describe('Video Upload Flow', () => {
 
     await selectVideo(page, await helpers.createTestVideo('arabic-test.mp4', 64));
 
-    await ui.langTabAr.click();
-    await expect(ui.langTabAr).toHaveAttribute('aria-selected', 'true');
+    await expect(ui.titleEn).toHaveAttribute('dir', 'ltr');
     await expect(ui.titleAr).toHaveAttribute('dir', 'rtl');
     await ui.titleAr.fill('مرئي تجريبي');
 
-    // English title is required
-    await ui.langTabEn.click();
     await ui.titleEn.fill('Test Video');
     await ui.submit.click();
 
@@ -315,9 +312,10 @@ test.describe('Video Upload - Mobile', () => {
     await selectVideo(page, await helpers.createTestVideo('mobile-test.mp4', 16));
     await ui.titleEn.fill('Mobile Upload Test');
 
-    await ui.langTabAr.click();
+    // Both languages show at once, stacked on a phone
     await expect(ui.titleAr).toBeVisible();
-    await ui.langTabEn.click();
+    const [en, ar] = [await ui.titleEn.boundingBox(), await ui.titleAr.boundingBox()];
+    expect(ar!.y).toBeGreaterThan(en!.y + en!.height);
     await expect(ui.titleEn).toHaveValue('Mobile Upload Test');
 
     await ui.submit.scrollIntoViewIfNeeded();
@@ -402,13 +400,10 @@ test.describe('Video Upload - Accessibility', () => {
     const ui = uploadUi(page);
     await selectVideo(page, await helpers.createTestVideo('keyboard-test.mp4', 16));
 
-    // Language tabs, title and the upload button are reachable and operable by keyboard
-    await ui.langTabAr.focus();
-    await page.keyboard.press('Enter');
-    await expect(ui.langTabAr).toHaveAttribute('aria-selected', 'true');
-    await ui.langTabEn.focus();
-    await page.keyboard.press('Enter');
-
+    // Both titles and the upload button are reachable and operable by keyboard
+    await ui.titleAr.focus();
+    await page.keyboard.type('عنوان');
+    await expect(ui.titleAr).toHaveValue('عنوان');
     await ui.titleEn.focus();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('Keyboard Accessibility Test');
@@ -427,20 +422,19 @@ test.describe('Video Upload - Accessibility', () => {
     await selectVideo(page, await helpers.createTestVideo('aria-test.mp4', 16));
 
     await expect(ui.titleEn).toHaveAccessibleName(/.+/);
+    await expect(ui.titleAr).toHaveAccessibleName(/.+/);
     await expect(ui.descriptionEn).toHaveAccessibleName(/.+/);
+    await expect(ui.descriptionAr).toHaveAccessibleName(/.+/);
     await expect(ui.close).toHaveAccessibleName(/.+/);
     await expect(ui.submit).toHaveAccessibleName(/.+/);
-    // Two tab lists: the title language (EN / AR) and the page's single / batch mode
-    const languageTabs = page.getByRole('tablist').filter({ has: ui.langTabEn });
-    await expect(languageTabs).toHaveAccessibleName(/.+/);
-    await expect(languageTabs.getByRole('tab')).toHaveCount(2);
+    // One tab list: the page's single / batch mode (the languages are side by side)
     const modeTabs = page.getByTestId('upload-mode-tabs');
     await expect(modeTabs).toHaveAttribute('role', 'tablist');
     await expect(modeTabs).toHaveAccessibleName(/.+/);
     await expect(modeTabs.getByRole('tab')).toHaveCount(2);
     for (const tab of await modeTabs.getByRole('tab').all()) await expect(tab).toHaveAccessibleName(/.+/);
     await expect(modeTabs.getByRole('tab', { selected: true })).toHaveAttribute('aria-controls', /.+/);
-    await expect(page.getByRole('tablist')).toHaveCount(2);
+    await expect(page.getByRole('tablist')).toHaveCount(1);
     await expect(ui.isPublic).toHaveAccessibleName(/.+/);
   });
 });
