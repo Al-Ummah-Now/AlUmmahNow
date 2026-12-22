@@ -6,8 +6,9 @@
  *   GET    /internal/sites/:channelId              → { site }
  *   POST   /internal/sites/:channelId              { slug, tier, limits?, themeRef?, locales? } → 201 { site }
  *   PATCH  /internal/sites/:channelId              { status?, tier?, limits?, slug? } → { before, site }
- *   DELETE /internal/sites/:channelId              → { site }   (revoke; restorable for 30 days)
+ *   DELETE /internal/sites/:channelId              → { site }   (revoke; restorable for 90 days offline, then in the trash)
  *   POST   /internal/sites/:channelId/restore      → { site }
+ *   POST   /internal/sites/:channelId/lifecycle    → { outcome, site }   (a revoked site's next step, when due)
  *   GET    /internal/sites/:channelId/editor?userId= → { canEdit }   (channel.edit, for admin-api's Studio domain calls)
  *   POST   /internal/sites/:channelId/domains       { host } → 201 { site, domain }   (reserve: checks, host index)
  *   PATCH  /internal/sites/:channelId/domains/:host { cfId?, status?, records?, error? } → { site, domain }
@@ -54,7 +55,7 @@ import { removeDomain, reserveDomain, setPrimaryHost, updateDomain } from '../li
 import { apiError } from '../lib/api-error';
 import { forwardDomainsCall, hostBody, upstreamDomainsPath, type DomainCall } from '../lib/sites/studio-domains';
 import { createPage, deletePage, listPages, publicPage, publicPageById, readPage, restorePageRevision, updatePage } from '../lib/sites/pages';
-import { adminUpdateSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, siteUsesChannelDesign, slugAvailability, updateSiteSettings } from '../lib/sites/service';
+import { adminUpdateSite, advanceRevokedSite, grantSite, pickUpdate, publicSiteForHost, restoreSite, revokeSite, siteUsesChannelDesign, slugAvailability, updateSiteSettings } from '../lib/sites/service';
 
 type Env = { Bindings: SitesEnv & { VIDEOS_WEB_URL?: string }; Variables: { userId?: string } };
 
@@ -191,6 +192,14 @@ sitesInternalRouter.put('/:channelId/primary', async (c) => {
 sitesInternalRouter.post('/:channelId/restore', async (c) => {
 	try {
 		return c.json({ site: await restoreSite(c.env, c.req.param('channelId'), actorOf(c)) });
+	} catch (error) {
+		return fail(c, error);
+	}
+});
+
+sitesInternalRouter.post('/:channelId/lifecycle', async (c) => {
+	try {
+		return c.json(await advanceRevokedSite(c.env, c.req.param('channelId'), actorOf(c)));
 	} catch (error) {
 		return fail(c, error);
 	}

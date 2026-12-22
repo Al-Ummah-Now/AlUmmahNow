@@ -51,6 +51,7 @@ export const STEP_LABEL: Record<RetentionPurgeStep, MessageKey> = {
   'creator-tiers': 'platformSettings.retentionPurge.steps.creatorTiers',
   invites: 'platformSettings.retentionPurge.steps.invites',
   status: 'platformSettings.retentionPurge.steps.status',
+  sites: 'platformSettings.retentionPurge.steps.sites',
   content: 'platformSettings.retentionPurge.steps.content',
   bundles: 'platformSettings.retentionPurge.steps.bundles',
   events: 'platformSettings.retentionPurge.steps.events',

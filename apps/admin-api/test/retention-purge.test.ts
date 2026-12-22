@@ -340,7 +340,7 @@ describe('purge runs: advance', () => {
     const waiting = await advance(run.id);
     assert.equal(waiting?.status, 'running');
     assert.equal(waiting?.step, 'content');
-    assert.equal(waiting?.stepsDone, 5);
+    assert.equal(waiting?.stepsDone, 6);
     assert.equal(waiting?.steps.content?.jobId, 'job-1');
     assert.ok(waiting?.steps.content?.jobSeenAt);
     // Status step: the incidents' and webhooks' own rows (statements 2 and 4 of the batch)
@@ -358,7 +358,7 @@ describe('purge runs: advance', () => {
     videos.state.status = 'succeeded';
     const done = await advance(run.id);
     assert.equal(done?.status, 'succeeded');
-    assert.equal(done?.stepsDone, 6);
+    assert.equal(done?.stepsDone, 7);
     assert.equal(done?.steps.content?.purged, 4 + 2);
     assert.equal(videos.state.starts, 1);
     void env;
@@ -516,7 +516,7 @@ describe('purge runs: two advancers', () => {
     const [winner, loser] = a?.step === 'content' ? [a, b] : [b, a];
     assert.equal(winner?.step, 'content');
     assert.deepEqual([loser?.status, loser?.stepsDone], ['running', 0]);
-    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 5);
+    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 6);
   });
 
   it('a read of the job that takes longer than 3 s is never doubled: only STALE_MS takes it over', async () => {
@@ -577,7 +577,7 @@ describe('purge runs: two advancers', () => {
     const done = await a;
     assert.equal(done?.step, 'content');
     assert.equal(videos.state.starts, 1, 'one videos job');
-    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 5);
+    assert.equal((await getPurgeRun(db as never, run.id))?.stepsDone, 6);
   });
 
   it('an advancer whose run was taken over (it went quiet too long) stops at its next save and never overwrites', async () => {
@@ -590,7 +590,7 @@ describe('purge runs: two advancers', () => {
     clock.tick(STALE_MS + 1000);
     const b = await advancePurgeRun(env, run.id, { clock: clock.now });
     assert.equal(b?.step, 'content');
-    assert.equal(b?.stepsDone, 5);
+    assert.equal(b?.stepsDone, 6);
     const afterB = await getPurgeRun(db as never, run.id);
     held.release();
     const fromA = await a;
@@ -677,7 +677,7 @@ describe('purge runs: schedule and resume', () => {
   });
 
   it('only a run waiting on the job is read again by the polling', () => {
-    const base = { id: 'r', purge: 'restorable', trigger: 'manual', status: 'running', stepsDone: 5, stepsTotal: 6, step: 'content', steps: { content: { purged: 0, failed: 0, jobId: 'j' } }, error: null, actorId: 'a', createdAt: '2026-12-09T10:00:00.000Z', startedAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', finishedAt: null } as const;
+    const base = { id: 'r', purge: 'restorable', trigger: 'manual', status: 'running', stepsDone: 6, stepsTotal: 7, step: 'content', steps: { content: { purged: 0, failed: 0, jobId: 'j' } }, error: null, actorId: 'a', createdAt: '2026-12-09T10:00:00.000Z', startedAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', finishedAt: null } as const;
     const later = Date.parse('2026-12-09T10:00:10.000Z');
     assert.equal(waitsOnJob(base as never, later), true);
     assert.equal(claimable(base as never, later), true);
@@ -777,7 +777,7 @@ describe('/api/retention/purges', () => {
     await db.prepare('UPDATE retention_purge_runs SET updated_at = ? WHERE id = ?').bind(new Date(Date.now() - 60_000).toISOString(), result.run.id).run();
     const view = (await (await a.req('/api/retention/purges')).json()) as any;
     assert.equal(view.result.runs.restorable.status, 'succeeded');
-    assert.equal(view.result.runs.restorable.stepsDone, 6);
+    assert.equal(view.result.runs.restorable.stepsDone, 7);
   });
 
   it('raw step errors and the job id go to ops:read roles only; moderators get the codes', async () => {

@@ -4,7 +4,8 @@
  * retention_purge_runs, migration 0065). The schedule and a super admin's "Purge now" make the same run:
  *
  *   restorable  hourly: soft deletes past the restore window. Contact messages, themes, creator tiers and
- *               revoked invites (admin-api lib/trash.ts), status incidents and webhooks (STATUS_DB), then
+ *               revoked invites (admin-api lib/trash.ts), status incidents and webhooks (STATUS_DB), scholar
+ *               sites revoked 90 days ago (hosts released, then the trash; lib/sites/lifecycle.ts), then
  *               the videos side (api-videos admin job 'retention.purge-deleted': admin and creator deletes,
  *               Islamic seasons)
  *   errors      daily: Errors page data past the error window. Diagnostic bundles, then events, samples,
@@ -20,7 +21,7 @@ export const isRetentionPurge = (value: unknown): value is RetentionPurge => (RE
 
 /** The steps of each purge, in the order they run. */
 export const RETENTION_PURGE_STEPS = {
-  restorable: ['contact-messages', 'themes', 'creator-tiers', 'invites', 'status', 'content'],
+  restorable: ['contact-messages', 'themes', 'creator-tiers', 'invites', 'status', 'sites', 'content'],
   errors: ['bundles', 'events', 'source-maps'],
 } as const satisfies Record<RetentionPurge, readonly string[]>;
 export type RetentionPurgeStep = (typeof RETENTION_PURGE_STEPS)[RetentionPurge][number];

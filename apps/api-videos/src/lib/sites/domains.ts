@@ -104,12 +104,14 @@ export async function updateDomain(env: SitesEnv, channelId: string, rawHost: st
 export async function removeDomain(env: SitesEnv, channelId: string, rawHost: string, actor: string, now = new Date()): Promise<{ site: SiteSettings; removed: SiteDomain }> {
 	const host = normalizeSiteHost(rawHost) ?? '';
 	const current = await readSettings(env, channelId);
-	const s = liveSettings(current);
+	// A revoked site's own domains can go too: in the trash, or before a new grant replaces its settings
+	if (!current) throw new SiteError(404, 'site_not_found');
+	const s = current.settings;
 	const removed = (s.domains ?? []).find((d) => d.host === host);
 	if (!removed) throw new SiteError(404, 'domain_not_found');
 	const nextDomains = (s.domains ?? []).filter((d) => d.host !== host);
 	const after = bump({ ...s, domains: nextDomains, hosts: hostsFor({ ...s, hosts: s.hosts.filter((h) => h.host !== host) }, nextDomains, siteZone(env)) }, actor, now);
-	await writeSettings(env, after, current!.etag);
+	await writeSettings(env, after, current.etag);
 	await releaseHost(env, host, channelId);
 	return { site: after, removed };
 }

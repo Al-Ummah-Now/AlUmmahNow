@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatDateTime, parseDigits, SITE_TIER_SEEDS, suggestSiteSlug, validateSiteSlug, type AdminSuggestion, type SiteLimits, type SiteLocale, type SiteSettings, type SiteStatus, type SiteTier } from '@al-ummah/shared-types';
+import { formatDateTime, parseDigits, SITE_OFFLINE_DAYS, SITE_TIER_SEEDS, suggestSiteSlug, validateSiteSlug, type AdminSuggestion, type SiteLimits, type SiteLocale, type SiteSettings, type SiteStatus, type SiteTier } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
 import { Autocomplete } from '@/components/search/Autocomplete';
@@ -35,6 +35,14 @@ const STATUS_KEY: Record<SiteStatus, MessageKey> = {
 };
 const STATUS_TONE: Record<SiteStatus, 'good' | 'info' | 'warn' | 'bad'> = { setup: 'info', live: 'good', suspended: 'warn', revoked: 'bad' };
 const TIER_KEY: Record<SiteTier, MessageKey> = { 'white-label': 'scholarSites.tierWhiteLabel', 'white-label-domain': 'scholarSites.tierWhiteLabelDomain' };
+
+/** What a refused restore or grant means, for the codes an admin can act on. */
+const ERROR_KEY: Record<string, MessageKey> = {
+  host_taken: 'scholarSites.errorHostTaken',
+  hosts_releasing: 'scholarSites.errorHostsReleasing',
+  restore_window_passed: 'scholarSites.errorRestorePassed',
+  site_purging: 'scholarSites.errorPurging',
+};
 
 type SlugState = { state: 'idle' | 'checking' | 'free' | 'taken' | 'reserved' | 'invalid'; host?: string };
 
@@ -230,11 +238,18 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
   if (!site) return message ? <Notice tone="bad">{message.text}</Notice> : <p className="text-fg-muted text-sm">{t('common.loading')}</p>;
   const host = site.hosts.find((h) => h.primary)?.host ?? site.hosts[0]?.host ?? '';
 
-  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, at: 'top' | 'limits' = 'top') =>
+  // Where a revoked site stands: 90 days redirecting, then the trash, then gone
+  const offline = site.purgingAt
+    ? t('scholarSites.purgingNotice')
+    : site.trashedAt
+      ? detail?.restoreUntil && t('scholarSites.trashNotice', { date: formatDateTime(locale, detail.restoreUntil) })
+      : site.revokedAt && t('scholarSites.offlineNotice', { date: formatDateTime(locale, new Date(Date.parse(site.revokedAt) + SITE_OFFLINE_DAYS * 86_400_000).toISOString()) });
+
+  const act = (fn: () => Promise<{ ok: boolean; error?: string; code?: string }>, at: 'top' | 'limits' = 'top') =>
     start(async () => {
       const r = await fn();
       setConfirm(null);
-      setMessage(r.ok ? { at, tone: 'info', text: t('scholarSites.saved') } : { at, tone: 'bad', text: r.error ?? '' });
+      setMessage(r.ok ? { at, tone: 'info', text: t('scholarSites.saved') } : { at, tone: 'bad', text: r.code && ERROR_KEY[r.code] ? t(ERROR_KEY[r.code]) : (r.error ?? '') });
       if (r.ok) {
         setRename('');
         await load();
@@ -253,6 +268,7 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
         )}
       </div>
       {message && message.at !== 'limits' && <Notice tone={message.tone} testId="site-panel-message">{message.text}</Notice>}
+      {site.status === 'revoked' && offline && <Notice tone="info" testId="site-offline">{offline}</Notice>}
       {canManage ? (
         <>
           <div className="flex flex-wrap gap-2">
@@ -273,13 +289,13 @@ function SitePanel({ channelId, canManage, onChanged }: { channelId: string; can
                 {t('scholarSites.unsuspend')}
               </button>
             )}
-            {site.status === 'revoked' ? (
+            {site.status === 'revoked' ? !site.purgingAt && (
               <button type="button" className={smallButtonClass} data-testid="site-restore" disabled={pending} onClick={() => act(() => restoreSite(channelId))}>
                 {t('scholarSites.restore')}
               </button>
             ) : (
               <button type="button" className={smallButtonClass} data-testid="site-revoke" disabled={pending}
-                onClick={() => setConfirm({ title: t('scholarSites.confirmRevokeTitle'), body: t('scholarSites.confirmRevokeBody'), label: t('scholarSites.revoke'), danger: true, run: () => revokeSite(channelId) })}>
+                onClick={() => setConfirm({ title: t('scholarSites.confirmRevokeTitle'), body: t('scholarSites.confirmRevokeBody', { offlineDays: SITE_OFFLINE_DAYS }), label: t('scholarSites.revoke'), danger: true, run: () => revokeSite(channelId) })}>
                 {t('scholarSites.revoke')}
               </button>
             )}

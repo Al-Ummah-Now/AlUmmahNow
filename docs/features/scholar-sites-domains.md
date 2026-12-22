@@ -26,6 +26,20 @@ Owner decision SS16 and wiki AUN-SCHOLAR-SITES §4.2, issue #1212. A white-label
 4. **Live.** The domain joins the site's `hosts` (kind `custom`), so the sites Worker serves it. The owner can make it the main address; every other host then redirects to it.
 5. **Remove.** This deletes the Cloudflare hostname, frees the host index entry and stops the checks. The main address falls back to the subdomain. A live domain that stops verifying leaves `hosts` the same way.
 
+## When a site is revoked
+
+admin-api's hourly restorable purge moves revoked sites on (`lib/sites/lifecycle.ts`, the `sites` step in [Retention purges](admin-soft-delete.md#retention-purges)). It finds them by their `site.enabled = false` overrides, never by listing every site; api-videos `advanceRevokedSite` decides and does each step.
+
+| Stage | Addresses | Settings and pages | Restore |
+|---|---|---|---|
+| Offline, 90 days (`SITE_OFFLINE_DAYS`) | redirect to the channel | kept | brings everything back as it was |
+| Trash, for the restore window (Platform settings → Retention) | released: subdomain, old subdomains, own domains and their Cloudflare hostnames | kept | claims the subdomain again (`host_taken` when another site has it); own domains are added again |
+| Deleted | | deleted, with the add-on's override rows | no; a new grant starts a new site |
+
+- Own domains stay listed on the site until Cloudflare has removed them, and the site is not deleted before that. A run that fails goes on next hour, and Platform settings → Retention shows why.
+- Status checks of a revoked site's domains pause, and go on after a restore.
+- A new grant on a revoked site removes its old own domains first.
+
 ## Before Cloudflare for SaaS is on
 
 Until the owner enables Cloudflare for SaaS on `alummahnow.org`, Cloudflare answers 1404 ("no quota"), and admin-api returns `503 saas_unavailable`. Both screens then say own domains aren't available yet, and nothing is reserved. A missing token gives the same answer. Once SaaS is on, the one-time zone setup (fallback origin `sites.alummahnow.org`) is AlUmmahNowUI `apps/sites/docs/DOMAINS.md` §0. Run the "Sites zone" workflow with `mode=apply`.

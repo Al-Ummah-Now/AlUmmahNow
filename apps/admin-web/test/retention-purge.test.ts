@@ -66,10 +66,10 @@ describe('purge now: the model', () => {
   });
 
   it('shows steps done of the total and the step at work, none once finished', () => {
-    assert.deepEqual(progressOf(run()), { value: 2, max: 6, current: 'creator-tiers' });
-    assert.deepEqual(progressOf(run({ status: 'succeeded', stepsDone: 6, step: null })), { value: 6, max: 6, current: null });
+    assert.deepEqual(progressOf(run()), { value: 2, max: 7, current: 'creator-tiers' });
+    assert.deepEqual(progressOf(run({ status: 'succeeded', stepsDone: 7, step: null })), { value: 7, max: 7, current: null });
     // Never past the end, whatever the row says
-    assert.deepEqual(progressOf(run({ status: 'failed', stepsDone: 9, step: 'content' })), { value: 6, max: 6, current: null });
+    assert.deepEqual(progressOf(run({ status: 'failed', stepsDone: 9, step: 'content' })), { value: 7, max: 7, current: null });
   });
 
   it('lists results in run order and marks which steps are done', () => {

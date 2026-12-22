@@ -27,7 +27,7 @@ migration 0065; `lib/retention-purge.ts`):
 
 | Purge | Schedule | Steps, in order |
 |---|---|---|
-| `restorable` | admin-api hourly tick | contact messages, themes, creator tiers, revoked invites (admin-api `runTrashCleanup`), status incidents and webhooks (`STATUS_DB`, the same SQL as the status Worker's daily prune), then the videos side: the `retention.purge-deleted` admin job (admin and creator deletes, Islamic seasons) on the Jobs page, which the run waits for |
+| `restorable` | admin-api hourly tick | contact messages, themes, creator tiers, revoked invites (admin-api `runTrashCleanup`), status incidents and webhooks (`STATUS_DB`, the same SQL as the status Worker's daily prune), revoked scholar sites (90 days redirecting to the channel, then the trash with their addresses released, then deleted; `lib/sites/lifecycle.ts`), then the videos side: the `retention.purge-deleted` admin job (admin and creator deletes, Islamic seasons) on the Jobs page, which the run waits for |
 | `errors` | admin-api daily cron `17 3 * * *` | diagnostic bundles, error events/samples/references/hourly counts, source maps |
 
 - **One run per purge.** The schedule and **Purge now** make the same run; a unique index on open runs

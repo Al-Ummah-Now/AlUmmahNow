@@ -3,11 +3,13 @@
  *
  * - grant / admin update / revoke / restore: called by admin-api (/internal/sites), which records
  *   the add-on and the audit in its D1; this side keeps the site's own data (settings, hosts).
+ * - advanceRevokedSite: what admin-api's hourly purge asks for a revoked site (90 days offline, the trash, gone).
  * - Studio update and preview: the channel's owner and admins (channel roles, SS2).
  * - publicSiteForHost: what the sites Worker renders for a Host header.
  */
 import {
 	isSoftDeleteDue,
+	SITE_OFFLINE_DAYS,
 	SITE_TIER_SEEDS,
 	SITE_LOCALES,
 	SITE_PLATFORM_MARKS,
@@ -17,12 +19,15 @@ import {
 	isChoosableThemeRef,
 	normalizeSiteHost,
 	primarySiteHost,
+	sitePrefix,
+	siteSettingsKey,
 	siteSubdomainHost,
 	validateSiteSettingsUpdate,
 	validateSiteSlug,
 	type PublicSite,
 	type PublicSiteChannel,
 	type PublishedChannelDesign,
+	type SiteLifecycleOutcome,
 	type SiteLimits,
 	type SiteLocale,
 	type SiteSettings,
@@ -126,6 +131,7 @@ export async function grantSite(env: SitesEnv, channelId: string, input: GrantIn
 
 	const existing = await readSettings(env, channelId);
 	if (existing && existing.settings.status !== 'revoked') throw new SiteError(409, 'site_exists');
+	if (existing?.settings.purgingAt) throw new SiteError(409, 'site_purging');
 
 	const host = siteSubdomainHost(slug, siteZone(env));
 	const at = now.toISOString();
@@ -224,7 +230,7 @@ export async function adminUpdateSite(env: SitesEnv, channelId: string, input: A
 	return { before, after };
 }
 
-/** Takes the add-on away. Hosts stay reserved (they redirect to the channel) for the restore window. */
+/** Takes the add-on away. Hosts stay reserved and redirect to the channel for SITE_OFFLINE_DAYS (advanceRevokedSite). */
 export async function revokeSite(env: SitesEnv, channelId: string, actor: string, now = new Date()): Promise<SiteSettings> {
 	const current = await readSettings(env, channelId);
 	if (!current) throw new SiteError(404, 'site_not_found');
@@ -234,6 +240,8 @@ export async function revokeSite(env: SitesEnv, channelId: string, actor: string
 		status: 'revoked',
 		statusBeforeRevoke: current.settings.status,
 		revokedAt: now.toISOString(),
+		trashedAt: null,
+		hostsReleased: false,
 		configVersion: current.settings.configVersion + 1,
 		updatedAt: now.toISOString(),
 		updatedBy: actor,
@@ -247,19 +255,93 @@ export async function restoreSite(env: SitesEnv, channelId: string, actor: strin
 	if (!current) throw new SiteError(404, 'site_not_found');
 	const s = current.settings;
 	if (s.status !== 'revoked') return s;
-	// The window the site was revoked under (a shortening since never takes it back)
-	if (s.revokedAt && isSoftDeleteDue(s.revokedAt, now.getTime())) throw new SiteError(409, 'restore_window_passed');
+	// The window the site went to the trash under (a shortening since never takes it back)
+	if (s.purgingAt || (s.trashedAt && isSoftDeleteDue(s.trashedAt, now.getTime()))) throw new SiteError(409, 'restore_window_passed');
+	const reclaimed = s.trashedAt ? await reclaimHosts(env, s, now) : null;
 	const after: SiteSettings = {
 		...s,
+		...reclaimed,
 		status: s.statusBeforeRevoke && s.statusBeforeRevoke !== 'revoked' ? s.statusBeforeRevoke : 'setup',
 		statusBeforeRevoke: null,
 		revokedAt: null,
+		trashedAt: null,
+		hostsReleased: false,
 		configVersion: s.configVersion + 1,
 		updatedAt: now.toISOString(),
 		updatedBy: actor,
 	};
 	await writeSettings(env, after, current.etag);
 	return after;
+}
+
+/**
+ * A trashed site's hosts were released: it takes its subdomain back (409 host_taken when another site has it by now)
+ * and the old subdomains that would still redirect and are still free. Own domains are added again by their owner.
+ */
+async function reclaimHosts(env: SitesEnv, s: SiteSettings, now: Date): Promise<Pick<SiteSettings, 'hosts' | 'redirectHosts' | 'domains'>> {
+	// Still being released (this hour's purge step): a claim now could be taken away again
+	if (!s.hostsReleased || s.domains?.length) throw new SiteError(409, 'hosts_releasing');
+	const createdAt = now.toISOString();
+	const host = siteSubdomainHost(s.slug, siteZone(env));
+	await claimHost(env, { host, channelId: s.channelId, kind: 'subdomain', createdAt });
+	const redirectHosts: SiteSettings['redirectHosts'] = [];
+	for (const r of s.redirectHosts) {
+		if (Date.parse(r.until) <= now.getTime()) continue;
+		try {
+			await claimHost(env, { host: r.host, channelId: s.channelId, kind: 'redirect', until: r.until, createdAt });
+			redirectHosts.push(r);
+		} catch (error) {
+			if (!(error instanceof SiteError && error.code === 'host_taken')) throw error;
+		}
+	}
+	return { hosts: [{ host, kind: 'subdomain', primary: true }], redirectHosts, domains: [] };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Moves a revoked site one step on when it is due (admin-api's hourly restorable purge, lib/sites/lifecycle.ts):
+ *   offline SITE_OFFLINE_DAYS  its hosts redirect to the channel
+ *   then the trash             its host index entries go, so the names are free; settings and pages stay
+ *   then gone                  settings, pages and previews are deleted when the restore window has passed
+ * Every step is idempotent and ETag-guarded: one cut short goes on in the next run, and a restore or a new grant
+ * meanwhile wins. A site without a revoke date starts its 90 days now. Own domains stay listed until admin-api has
+ * removed them at Cloudflare; the site is not deleted before that.
+ */
+export async function advanceRevokedSite(env: SitesEnv, channelId: string, actor: string, now = new Date()): Promise<{ outcome: SiteLifecycleOutcome; site: SiteSettings | null }> {
+	const current = await readSettings(env, channelId);
+	if (!current) return { outcome: 'gone', site: null };
+	const s = current.settings;
+	if (s.status !== 'revoked') return { outcome: 'none', site: s };
+	const at = now.toISOString();
+	const save = async (from: SiteSettings, change: Partial<SiteSettings>, etag: string) => {
+		const site: SiteSettings = { ...from, ...change, configVersion: from.configVersion + 1, updatedAt: at, updatedBy: actor };
+		return { site, etag: await writeSettings(env, site, etag) };
+	};
+
+	if (!s.revokedAt) return { outcome: 'started', site: (await save(s, { revokedAt: at }, current.etag)).site };
+
+	if (!s.trashedAt || !s.hostsReleased) {
+		if (!s.trashedAt && Date.parse(s.revokedAt) + SITE_OFFLINE_DAYS * DAY_MS > now.getTime()) return { outcome: 'none', site: s };
+		// The trash first, the hosts second: a run cut short between the two goes on here
+		const trashed = s.trashedAt ? { site: s, etag: current.etag } : await save(s, { trashedAt: at, hostsReleased: false }, current.etag);
+		const hosts = new Set([siteSubdomainHost(s.slug, siteZone(env)), ...s.hosts.map((h) => h.host), ...s.redirectHosts.map((r) => r.host), ...(s.domains ?? []).map((d) => d.host)]);
+		for (const host of hosts) await releaseHost(env, host, channelId);
+		return { outcome: 'trashed', site: (await save(trashed.site, { hostsReleased: true }, trashed.etag)).site };
+	}
+
+	if (s.domains?.length || (!s.purgingAt && !isSoftDeleteDue(s.trashedAt, now.getTime()))) return { outcome: 'none', site: s };
+	// Marked first, so no grant writes a new site into what is being deleted; the settings go last
+	if (!s.purgingAt) await save(s, { purgingAt: at }, current.etag);
+	let cursor: string | undefined;
+	do {
+		const page = await env.channel_sections.list({ prefix: sitePrefix(channelId), cursor });
+		const keys = page.objects.map((o) => o.key).filter((key) => key !== siteSettingsKey(channelId));
+		if (keys.length) await env.channel_sections.delete(keys);
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	await env.channel_sections.delete(siteSettingsKey(channelId));
+	return { outcome: 'purged', site: null };
 }
 
 /** Studio → Site (owner and channel admins). `etag` guards against two editors overwriting each other. */

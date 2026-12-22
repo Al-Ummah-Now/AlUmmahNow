@@ -252,8 +252,17 @@ export interface SiteSettings {
   redirects?: SiteRedirect[];
   /** Bumped on every save: part of the sites Worker's cache key. */
   configVersion: number;
-  /** Set while `revoked`: when it happened (restore window: Platform settings → Retention). */
+  /** Set while `revoked`: when it happened. Its hosts redirect to the channel for SITE_OFFLINE_DAYS from here. */
   revokedAt?: string | null;
+  /**
+   * Set while `revoked`, once the offline period is over: the site is in the trash and its hosts are free.
+   * It is deleted for good when the restore window (Platform settings → Retention) from here has passed.
+   */
+  trashedAt?: string | null;
+  /** The trashed site's host index entries are gone (a restore waits for this, then claims them again). */
+  hostsReleased?: boolean;
+  /** Its deletion has begun: no restore and no new grant until it is done. */
+  purgingAt?: string | null;
   /** The status to go back to on restore. */
   statusBeforeRevoke?: SiteStatus | null;
   grantedAt: string;
@@ -262,10 +271,18 @@ export interface SiteSettings {
   updatedBy: string;
 }
 
+/** A revoked site's hosts redirect to its channel for this long; then the site goes to the trash (wiki AUN-SCHOLAR-SITES §4.4). */
+export const SITE_OFFLINE_DAYS = 90;
+
+/** What the lifecycle step did to a revoked site (POST /internal/sites/:channelId/lifecycle). */
+export type SiteLifecycleOutcome = 'none' | 'started' | 'trashed' | 'purged' | 'gone';
+
 /** The R2 key of a site's settings (bucket `channel_sections`). */
 export const siteSettingsKey = (channelId: string) => `site/${channelId}/settings.json`;
 /** The R2 key of a host index entry (bucket `channel_tabs`). */
 export const siteHostKey = (host: string) => `site-hosts/${host}.json`;
+/** Everything a site keeps in `channel_sections`: settings, pages, previews. */
+export const sitePrefix = (channelId: string) => `site/${channelId}/`;
 /** Studio previews: `site/{channelId}/previews/{token}.json` (10 minutes). */
 export const sitePreviewKey = (channelId: string, token: string) => `site/${channelId}/previews/${token}.json`;
 export const SITE_PREVIEW_TTL_MS = 10 * 60 * 1000;
