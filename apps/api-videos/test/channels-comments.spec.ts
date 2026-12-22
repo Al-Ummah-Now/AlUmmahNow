@@ -71,6 +71,23 @@ describe('handle validation', () => {
 		assert.equal(validateHandleFormat('settings'), 'reserved');
 	});
 
+	it('refuses lookalikes of the platform and its staff (#276)', () => {
+		for (const h of ['al_ummah_now', 'al.ummah.now', 'alummahnow1', 'alummahnow_official', 'official-alummahnow', 'My-UmmahNow-tv', 'AIummahNow', 'a1ummahn0w', 'alurnmah', 'al-ummah.kids', 'admin1', 'adm.in', '0fficial', 'official_support', 'support.team24', 'M0derat0r', 'log.in', 'sign-up'])
+			assert.equal(validateHandleFormat(h), 'reserved', h);
+	});
+
+	it('leaves other names alone, also those with a staff word beside a name', () => {
+		for (const h of ['mufti.official', 'official-noor', 'support-gaza', 'teamquran', 'ummah-voices', 'noor2026', 'almanar', 'administration-of-waqf', 'modern', 'helpers', 'channel-1a2b3c4d'])
+			assert.equal(validateHandleFormat(h), null, h);
+	});
+
+	it('a Super Admin may give a handle with the platform’s name; route and staff words stay blocked', () => {
+		assert.equal(validateHandleFormat('alummahnow-kids', { allowOfficial: true }), null);
+		assert.equal(validateHandleFormat('official', { allowOfficial: true }), null);
+		assert.equal(validateHandleFormat('support1', { allowOfficial: true }), 'reserved');
+		assert.equal(validateHandleFormat('log.in', { allowOfficial: true }), 'reserved');
+	});
+
 	it('indexes case-insensitively', () => {
 		assert.equal(normalizeHandleInput('  @@Noor '), 'Noor');
 		assert.equal(handleKey('@NoOr'), handleKey('noor'));
@@ -156,6 +173,16 @@ describe('channel handle endpoints', () => {
 		res = await superAdmin.request('/api/channels/c1', json({ handle: 'admin' }), e);
 		assert.equal(res.status, 409);
 		assert.equal(((await res.json()) as any).reason, 'reserved');
+	});
+
+	it('a lookalike that was claimed before the rule still opens, and can keep its channel’s other changes', async () => {
+		const e = env({
+			channels: new MemoryBucket({ c1: channel('c1', { handle: 'alummahnow1' }) }),
+			channel_tabs: new MemoryBucket({ 'channel-handles/alummahnow1': { handle: 'alummahnow1', channelId: 'c1', userId: 'owner', dateClaimed: '2026-01-01T00:00:00Z' } }),
+		});
+		const app = buildApp(routes, { userId: 'owner' });
+		assert.equal((await app.request('/api/channels/by-handle/alummahnow1', {}, e)).status, 200);
+		assert.equal((await app.request('/api/channels/c1', json({ handle: 'alummahnow1', location: 'Cairo' }), e)).status, 200);
 	});
 
 	it('stores About fields and returns them with totals', async () => {

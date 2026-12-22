@@ -54,6 +54,40 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
  */
 export const OFFICIAL_HANDLES: ReadonlySet<string> = new Set(OFFICIAL_CHANNEL_HANDLES);
 
+/** The platform's name as a skeleton: a handle holding one of these anywhere would read as ours. */
+const BRAND_SKELETONS = ['alummah', 'ummahnow'].map(handleSkeleton);
+
+/** Words that name the platform's staff. A handle made only of them (`official-support`) would read as ours. */
+const STAFF_WORDS = ['administrator', 'moderation', 'moderator', 'official', 'support', 'admins', 'admin', 'staff', 'mods', 'mod', 'team', 'help'].map(handleSkeleton);
+const STAFF_ONLY = new RegExp(`^(?:${STAFF_WORDS.join('|')})+$`);
+
+/** Lowercase without `.`, `_` and `-`: `Al.Ummah_Now` and `alummahnow` are one name to a reader. */
+function canonicalHandle(handle: string): string {
+	return handle.toLowerCase().replace(/[._-]/g, '');
+}
+
+/**
+ * What a handle looks like: its canonical form with the letters and digits that pass for one another
+ * made one (I, 1 and l; 0 and o; rn and m; vv and w). Only compared with other skeletons.
+ */
+function handleSkeleton(handle: string): string {
+	return canonicalHandle(handle).replace(/[i1]/g, 'l').replace(/0/g, 'o').replace(/rn/g, 'm').replace(/vv/g, 'w');
+}
+
+/** Whether the platform's name is in the handle, in any disguise. */
+function hasBrandName(handle: string): boolean {
+	const skeleton = handleSkeleton(handle);
+	return BRAND_SKELETONS.some((brand) => skeleton.includes(brand));
+}
+
+/**
+ * Whether a handle could be mistaken for the platform's own (issue #276). `official` or `support`
+ * beside another name is fine: many creators are `@name.official`. Digits at the end say nothing.
+ */
+export function isPlatformLookalike(handle: string): boolean {
+	return hasBrandName(handle) || STAFF_ONLY.test(handleSkeleton(canonicalHandle(handle).replace(/[0-9]+$/, '')));
+}
+
 /** Roles (as issued by auth) that may claim OFFICIAL_HANDLES. */
 /** Super admins only (the shared role check, packages/shared-types roles.ts). */
 export function canClaimOfficialHandles(roles: readonly string[] | undefined | null): boolean {
@@ -61,7 +95,7 @@ export function canClaimOfficialHandles(roles: readonly string[] | undefined | n
 }
 
 export interface HandleClaimOptions {
-	/** Allow OFFICIAL_HANDLES (caller has checked canClaimOfficialHandles). */
+	/** Allow OFFICIAL_HANDLES and other handles with the platform's name (caller has checked canClaimOfficialHandles). */
 	allowOfficial?: boolean;
 }
 
@@ -106,7 +140,8 @@ export function validateHandleFormat(input: string, options: HandleClaimOptions 
 	if (handle.length > HANDLE_MAX_LENGTH) return 'too_long';
 	if (!HANDLE_PATTERN.test(handle)) return 'invalid_characters';
 	const lower = handle.toLowerCase();
-	if (RESERVED_HANDLES.has(lower) && !(options.allowOfficial && OFFICIAL_HANDLES.has(lower))) return 'reserved';
+	if (options.allowOfficial && (OFFICIAL_HANDLES.has(lower) || hasBrandName(handle))) return null;
+	if (RESERVED_HANDLES.has(lower) || RESERVED_HANDLES.has(canonicalHandle(handle)) || isPlatformLookalike(handle)) return 'reserved';
 	return null;
 }
 
