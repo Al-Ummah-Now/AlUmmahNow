@@ -55,6 +55,21 @@ describe('POST /api/videos/:id/watch-time', () => {
 		assert.equal(typeof m.payload.timestamp, 'string');
 	});
 
+	it('retention buckets of the same flush go in the same message, and the answer says so (#864)', async () => {
+		const e = env();
+		const app = buildApp(routes, {});
+		const res = await post(app, 'v1', { seconds: 10, sessionId: SESSION, buckets: [0, 1, 2] }, e);
+		assert.equal(res.status, 202, await res.clone().text());
+		assert.deepEqual(await res.json(), { success: true, retention: true });
+		assert.equal(e.queue.messages.length, 1);
+		assert.deepEqual(e.queue.messages[0].payload.buckets, [0, 1, 2]);
+		const without = await post(app, 'v1', { seconds: 10, sessionId: SESSION }, e);
+		assert.deepEqual(await without.json(), { success: true });
+		assert.equal('buckets' in e.queue.messages[1].payload, false);
+		assert.equal((await post(app, 'v1', { seconds: 10, sessionId: SESSION, buckets: [-1] }, e)).status, 400);
+		assert.equal((await post(app, 'v1', { seconds: 10, sessionId: SESSION, buckets: [] }, e)).status, 400);
+	});
+
 	it('keeps a null channel for legacy videos', async () => {
 		const e = env();
 		const res = await post(buildApp(routes, {}), 'legacy', { seconds: 5, sessionId: SESSION }, e);

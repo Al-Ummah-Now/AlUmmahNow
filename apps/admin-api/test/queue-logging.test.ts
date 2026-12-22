@@ -3,6 +3,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { LOG_ONLY_MESSAGE_TYPES } from '@al-ummah/shared-types';
 import Queue, { MessageType } from '../src/lib/queue';
 import { logger } from '../src/lib/logger';
 
@@ -53,5 +54,19 @@ describe('admin-api Queue failure logging (#239)', () => {
       messageTypeName: 'ReportResolve',
       error: 'queue down',
     });
+  });
+});
+
+describe('messages the processor would only log are not queued (#864)', () => {
+  it('send and sendMessage', async () => {
+    const sent: MessageType[] = [];
+    const queue = new Queue({ send: async (m: { type: MessageType }) => { sent.push(m.type); } });
+    for (const type of LOG_ONLY_MESSAGE_TYPES) {
+      await queue.send(type, {});
+      await queue.sendMessage({ id: 'm', type, payload: {}, timestamp: 1 });
+    }
+    assert.deepEqual(sent, []);
+    await queue.send(MessageType.ReportResolve, {});
+    assert.deepEqual(sent, [MessageType.ReportResolve]);
   });
 });

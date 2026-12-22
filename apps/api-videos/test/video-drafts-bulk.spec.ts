@@ -1,7 +1,6 @@
 /** Drafts and the bulk actions added for Studio (docs/specs/CREATOR-STUDIO.md §4.4.1). */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MessageType } from '@al-ummah/shared-types';
 import { VideoBulkSchedule } from '../src/endpoints/video/videoBulkStudio';
 import { VideoScheduleCreate } from '../src/endpoints/video/scheduleCreate';
 import { VideoScheduleDelete } from '../src/endpoints/video/scheduleDelete';
@@ -84,7 +83,7 @@ describe('POST /api/videos/bulk-schedule', () => {
 		assert.equal(new Date(stored(e, 'b').scheduledPublishDate).getTime() - new Date(stored(e, 'a').scheduledPublishDate).getTime(), 3600000);
 		assert.equal(stored(e, 'b').isDraft, false);
 		assert.equal(e.SCHEDULED_VIDEOS.store.size, 2);
-		assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.VideoEdit).length, 2);
+		assert.equal(e.queue.messages.length, 0, 'the processor would only log an edit (#864)');
 	});
 
 	it('reports per video: public, already scheduled, not found, not yours', async () => {

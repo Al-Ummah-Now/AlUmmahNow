@@ -16,7 +16,7 @@ import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
-import { memoChannels, ownsRecord } from '../../lib/channelAccess';
+import { ownsRecord, requestChannels } from '../../lib/channelAccess';
 
 /** Videos loaded for a channel or owner search (one R2 get each, below the subrequest limit). */
 const INDEXED_CANDIDATES = 500;
@@ -204,7 +204,7 @@ export class VideoSearch extends OptionalAuthRoute {
 		const queryLower = query ? query.toLowerCase() : "";
 
 		// Whose private videos (and, with isOwner, whose videos at all) these are: the owner of the channel now
-		const channelsNow = memoChannels(c.env as never);
+		const channelsNow = requestChannels(c);
 		const theirs = new Set<string>();
 		await Promise.all((videos.items || []).map(async (video) => {
 			if ((isOwner || video.isPublic === false) && !isVideoRemoved(video) && await ownsRecord(channelsNow, video, userId)) theirs.add(video.id);
@@ -332,8 +332,7 @@ export class VideoSearch extends OptionalAuthRoute {
 		const channelMap = new Map<string, Channel>();
 
 		if (uniqueChannelIds.length > 0) {
-			const channelBucket = c.env.channels;
-			const channelRepo = new R2Repository<Channel>(channelBucket);
+			const channelRepo = new R2Repository<Channel>(channelsNow.channels!);
 
 			// Fetch channels in parallel
 			const channelPromises = uniqueChannelIds.map(async (channelId) => {

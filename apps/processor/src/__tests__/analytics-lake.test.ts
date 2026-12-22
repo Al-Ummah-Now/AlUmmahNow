@@ -138,6 +138,17 @@ describe('lake events', () => {
 		expect(await lakeEventsOf({ id: 'w2', type: MessageType.VideoWatchTime, timestamp: NOW, payload: { videoId: 'vid-1', seconds: -1 } }, RX, noViewer)).toEqual([]);
 	});
 
+	it('a watch-time report with buckets is a watch-time and a retention event with their own ids (#864)', async () => {
+		const payload = { videoId: 'vid-1', videoChannelId: 'ch-1', seconds: 10, buckets: [1, 0] };
+		const events = await lakeEventsOf({ id: 'w3', type: MessageType.VideoWatchTime, timestamp: NOW, payload }, RX, noViewer);
+		expect(events).toEqual([
+			expect.objectContaining({ event_id: 'w3', type: 'watch_time', watch_s: 10 }),
+			expect.objectContaining({ event_id: 'w3:retention', type: 'retention', retention_buckets: [0, 1] }),
+		]);
+		const bad = await lakeEventsOf({ id: 'w4', type: MessageType.VideoWatchTime, timestamp: NOW, payload: { ...payload, buckets: [999] } }, RX, noViewer);
+		expect(bad.map((e) => e.type)).toEqual(['watch_time']);
+	});
+
 	it('keeps sanitized retention buckets', async () => {
 		const [event] = await lakeEventsOf({ id: 'r1', type: MessageType.VideoRetention, timestamp: NOW, payload: { videoId: 'vid-1', buckets: [3, 0, 3, 1] } }, RX, noViewer);
 		expect(event).toMatchObject({ type: 'retention', retention_buckets: [0, 1, 3] });

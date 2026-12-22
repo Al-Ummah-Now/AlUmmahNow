@@ -11948,9 +11948,11 @@ export interface Operations {
 		body: {
 			seconds: number;
 			sessionId: string;
+			buckets?: number[];
 		};
 		response: {
 			success: boolean;
+			retention?: boolean;
 		};
 	};
 	/** POST /api/v1/blocked-channels — Block a channel or a person for the viewer */

@@ -554,7 +554,9 @@ export class MessageProcessor {
       this.logger.warn('Invalid watch-time message ignored', { videoId: payload.videoId });
       return;
     }
-    this.recordMessageCounters(message.id, increments, message.timestamp);
+    // The retention buckets of the same flush, when the report carries them
+    const retention = (message.payload as { buckets?: unknown }).buckets === undefined ? null : retentionIncrements(message.payload, message.timestamp);
+    this.recordMessageCounters(message.id, [...increments, ...(retention ?? [])], message.timestamp);
   }
 
   private processVideoRetentionMessage(message: AlUmmahMessage): void {

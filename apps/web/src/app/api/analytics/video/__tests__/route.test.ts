@@ -54,6 +54,43 @@ describe('POST /api/analytics/video', () => {
     expect(JSON.parse((init as { body: string }).body)).toEqual({ buckets: [0, 1], sessionId: 'session-1234' });
   });
 
+  describe('watch time and retention of one flush (#864)', () => {
+    const watch = (videoId = 'v1', sessionId = 'session-1234') => ({ videoId, eventType: 'watch_time', sessionId, data: { seconds: 10 } });
+    const reached = (videoId = 'v1', sessionId = 'session-1234') => ({ videoId, eventType: 'retention', sessionId, data: { buckets: [0, 1] } });
+    const calls = () => fetchMock.mock.calls.map(([url, init]) => [String(url).split('/api/videos/')[1], JSON.parse((init as { body: string }).body)]);
+    const send = async (events: unknown[]) => ((await POST(request({ events }))) as unknown as { body: { processed: unknown } }).body.processed;
+
+    it('is one call to the API', async () => {
+      fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, retention: true }) });
+      expect(await send([watch(), reached()])).toMatchObject({ watchTime: 1, retention: 1 });
+      expect(calls()).toEqual([['v1/watch-time', { seconds: 10, sessionId: 'session-1234', buckets: [0, 1] }]]);
+    });
+
+    it('sends the buckets on their own when the answer does not say it took them', async () => {
+      fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+      expect(await send([watch(), reached()])).toMatchObject({ watchTime: 1, retention: 1 });
+      expect(calls().map(([path]) => path)).toEqual(['v1/watch-time', 'v1/retention']);
+    });
+
+    it('sends the buckets on their own when the watch time is refused', async () => {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 429 }).mockResolvedValueOnce({ ok: true });
+      expect(await send([watch(), reached()])).toMatchObject({ watchTime: 0, retention: 1 });
+      expect(calls().map(([path]) => path)).toEqual(['v1/watch-time', 'v1/retention']);
+    });
+
+    it('does not send them twice when it cannot know whether the API took them', async () => {
+      fetchMock.mockRejectedValue(new Error('connection lost'));
+      expect(await send([watch(), reached()])).toMatchObject({ watchTime: 0, retention: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('never joins another video or session', async () => {
+      fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+      await send([watch(), reached('v2'), reached('v1', 'session-5678')]);
+      expect(calls().map(([path, body]) => [path, 'buckets' in body]).sort()).toEqual([['v1/retention', true], ['v1/watch-time', false], ['v2/retention', true]]);
+    });
+  });
+
   it('forwards an embed view with its origin', async () => {
     await POST(request({
       events: [{ videoId: 'v1', eventType: 'ready' }, { videoId: 'v1', eventType: 'play' }],

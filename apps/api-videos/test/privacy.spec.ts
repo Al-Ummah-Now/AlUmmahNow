@@ -432,7 +432,7 @@ describe('privacy endpoints', () => {
 		]);
 		const types = env.queue.messages.map((m: any) => m.type);
 		assert.ok(types.includes(MessageType.UserDataErased));
-		assert.ok(types.includes(MessageType.VideoDelete));
+		assert.equal(types.includes(MessageType.VideoDelete), false, 'the processor would only log it (#864)');
 	});
 
 	it('records consent decisions as an audit trail on the profile', async () => {

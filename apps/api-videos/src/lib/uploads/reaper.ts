@@ -38,7 +38,8 @@
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { bunnyRef } from '../media/providers';
-import { readRecordByBunnyGuid, videoIdForRef } from '../media/refs';
+import { readRecordByBunnyGuid, videoIdForRef, videoIdsForRefs } from '../media/refs';
+import { unfinishedUploadIds, videoIdsInIndex } from '../search/ownership';
 import { r2UploadOffset } from '../media/r2-tus';
 import { deleteOriginal } from '../media/originals';
 import { logger } from '../logger';
@@ -785,6 +786,42 @@ async function recentlyChecked(env: ReaperEnv, videoId: string, now: number): Pr
 }
 
 /**
+ * Keys of the records the abandoned part reads: the unfinished uploads by the ownership index (#864;
+ * it read every video of the site each hour), or the whole bucket while there is no complete index.
+ * A row still waiting for its repair is only late: the next sweep has it, and the check that decides
+ * reads the record.
+ */
+async function* recordsToSweep(env: ReaperEnv): AsyncGenerator<string> {
+	const indexed = await unfinishedUploadIds(env as never, [...ABANDONABLE_STATUSES]);
+	if (indexed) {
+		yield* indexed;
+		return;
+	}
+	let cursor: string | undefined;
+	do {
+		const page = await env.videos.list({ cursor, limit: 500 });
+		cursor = page.truncated ? page.cursor : undefined;
+		for (const object of page.objects) if (!object.key.includes('/') && !object.key.includes(':')) yield object.key;
+	} while (cursor);
+}
+
+/**
+ * The Bunny videos of one listing page that have a record by the index, in two or three queries. The
+ * others are looked up in the bucket one by one: only the bucket says a record is missing.
+ */
+async function knownBunnyVideos(env: ReaperEnv, guids: string[]): Promise<Set<string>> {
+	if (!guids.length || !env.SEARCH_DB) return new Set();
+	try {
+		const ids = await videoIdsForRefs(env, 'bunny', guids);
+		const stored = await videoIdsInIndex(env as never, [...guids, ...ids.values()]);
+		return new Set(guids.filter((guid) => stored.has(guid) || stored.has(ids.get(guid) ?? guid)));
+	} catch (error) {
+		logger.warn('[UploadReaper] Index lookup failed; reading the bucket', { error: error instanceof Error ? error.message : String(error) });
+		return new Set();
+	}
+}
+
+/**
  * Enqueue a check for every candidate. Capped per run; the orphan part walks
  * the Bunny library a few pages per run and resumes where it stopped.
  */
@@ -832,24 +869,18 @@ export async function sweepStaleUploads(
 	};
 
 	// Abandoned placeholders: our records
-	let cursor: string | undefined;
-	do {
-		const page = await env.videos.list({ cursor, limit: 500 });
-		cursor = page.truncated ? page.cursor : undefined;
-		for (const object of page.objects) {
-			if (object.key.includes('/') || object.key.includes(':')) continue;
-			stats.recordsScanned++;
-			let record: RecordView | null = null;
-			try {
-				record = (await (await env.videos.get(object.key))?.json<RecordView>()) ?? null;
-			} catch {
-				continue;
-			}
-			if (!record?.id || !isAbandonedCandidate(record, nowMs)) continue;
-			stats.abandonedCandidates++;
-			await consider(record.id, 'abandoned');
+	for await (const key of recordsToSweep(env)) {
+		stats.recordsScanned++;
+		let record: RecordView | null = null;
+		try {
+			record = (await (await env.videos.get(key))?.json<RecordView>()) ?? null;
+		} catch {
+			continue;
 		}
-	} while (cursor);
+		if (!record?.id || !isAbandonedCandidate(record, nowMs)) continue;
+		stats.abandonedCandidates++;
+		await consider(record.id, 'abandoned');
+	}
 
 	// Orphans: Bunny videos of this environment without a record, in every library its uploads went to
 	// (the primary one and legacy ones: the 2026-11-10 batch's empty entries sat in legacy 400189, #1163)
@@ -875,11 +906,15 @@ export async function sweepStaleUploads(
 				break;
 			}
 			stats.bunnyTotal += i === 0 ? listed.totalItems : 0;
-			for (const video of listed.items) {
-				if (!video.guid) continue;
+			const suspects = listed.items.filter((video) => {
+				if (!video.guid) return false;
 				stats.bunnyScanned++;
-				if (!belongsToEnv(video.title, prefix) || !ORPHAN_DELETABLE.has(video.status ?? -1)) continue;
-				if (nowMs - (Date.parse(video.dateUploaded || '') || nowMs) < ORPHAN_MIN_AGE_MS) continue;
+				if (!belongsToEnv(video.title, prefix) || !ORPHAN_DELETABLE.has(video.status ?? -1)) return false;
+				return nowMs - (Date.parse(video.dateUploaded || '') || nowMs) >= ORPHAN_MIN_AGE_MS;
+			});
+			const known = await knownBunnyVideos(env, suspects.map((video) => video.guid));
+			for (const video of suspects) {
+				if (known.has(video.guid)) continue;
 				let exists: boolean;
 				try {
 					// A new video's record is under our id; media_provider_refs maps the GUID to it

@@ -77,7 +77,7 @@ describe('POST /api/videos/bulk-update', () => {
 		assert.equal(videos.read('a').category, 'fiqh');
 		assert.deepEqual(videos.read('a').tags, ['old', 'Seerah']);
 		assert.equal(videos.read('theirs').isPublic, false, 'another user\'s video is untouched');
-		assert.equal(queue.messages.filter((m: any) => m.payload?.videoId).length, 2, 'one VideoEdit per changed video');
+		assert.equal(queue.messages.filter((m: any) => m.payload?.videoId).length, 0, 'an edit queues nothing: the processor would only log it (#864)');
 	});
 
 	it('400 for a request that changes nothing; 401 without a user', async () => {

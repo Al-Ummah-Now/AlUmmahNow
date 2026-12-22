@@ -396,6 +396,61 @@ async function listRead<T extends object>(env: OwnershipEnv, kinds: OwnershipKin
   }
 }
 
+/**
+ * Ids of the not-deleted videos with one of these upload statuses (idx_content_ownership_upload_created).
+ * Rows waiting for a repair do not matter to its caller, a sweep that comes back; null until the first
+ * full pass is complete, without an index, or when D1 fails.
+ */
+export async function unfinishedUploadIds(env: OwnershipEnv, statuses: string[]): Promise<string[] | null> {
+  const db = dbOf(env);
+  if (!db) return null;
+  try {
+    if (!(await hasCompleteMarker(db, 'video'))) return null;
+    const { results } = await db.prepare(
+      `SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND upload_status IN (${statuses.map(() => '?').join(', ')}) AND is_deleted = 0`,
+    ).bind(...statuses).all<{ id: string }>();
+    return byKey((results ?? []).map(r => r.id));
+  } catch (error) {
+    logger.warn('[Ownership] Index query failed, falling back to R2 scan', { kind: 'video', error: errorText(error) });
+    return null;
+  }
+}
+
+/** Which of `ids` have a video row, deleted ones included. Throws when D1 fails. */
+export async function videoIdsInIndex(env: OwnershipEnv, ids: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  const db = dbOf(env);
+  if (!db) return found;
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 90) {
+    const some = unique.slice(i, i + 90);
+    const { results } = await db.prepare(`SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND id IN (${some.map(() => '?').join(', ')})`).bind(...some).all<{ id: string }>();
+    for (const row of results ?? []) found.add(row.id);
+  }
+  return found;
+}
+
+/**
+ * Whether the index names the user as owner of any channel or video (deleted ones included) or as a
+ * member of any channel: whether a public list can hold more for them than for a visitor. A few index
+ * seeks. True when it cannot say (no index, D1 failed).
+ */
+export async function mayManageContent(env: OwnershipEnv, userId: string): Promise<boolean> {
+  const db = dbOf(env);
+  if (!db) return true;
+  try {
+    const row = await db.prepare(
+      `SELECT EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'channel' AND owner_id = ?1)
+           OR EXISTS (SELECT 1 FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND owner_id = ?1)
+           OR EXISTS (SELECT 1 FROM ${CHANNEL_ACCESS_TABLE} WHERE user_id = ?1) AS manages`,
+    ).bind(userId).first<{ manages: number }>();
+    return Number(row?.manages ?? 1) !== 0;
+  } catch (error) {
+    logger.warn('[Ownership] Index query failed', { error: errorText(error) });
+    return true;
+  }
+}
+
 /** Lists with a user's own private videos read both kinds: whose a video is, is its channel's row (checked again on the record). */
 function videoListRead<T extends object>(env: OwnershipEnv, query: ChannelVideoQuery, read: (db: SearchDb) => Promise<T>): Promise<(T & { incomplete?: true }) | null> {
   return listRead(env, typeof query.privateFor === 'string' ? ['channel', 'video'] : ['video'], read);

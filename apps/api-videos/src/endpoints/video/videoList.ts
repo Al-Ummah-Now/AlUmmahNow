@@ -9,7 +9,7 @@ import { VideoCategory, Channel } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
 import { isInternalRecord, isVideoListedFor } from "../../lib/visibility";
-import { waitUntilOf } from "../../lib/search/ownership";
+import { mayManageContent, waitUntilOf } from "../../lib/search/ownership";
 import { publicSearchCandidateIds } from "../../lib/feedIndex";
 import { apiError } from "../../lib/api-error";
 import { INDEX_CURSOR_PREFIX, MAX_INDEX_PAGE, channelVideosFromIndex, indexOffset, isIndexCursor } from "../../lib/search/channelVideoIndex";
@@ -19,9 +19,7 @@ import { FIRST_PAGE_TTL_SECONDS, videoListGeneration } from "../../lib/videoList
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
-import { memoChannels, ownsRecord } from '../../lib/channelAccess';
-
-/** Seconds the anonymous first page of the general feed is reused. */
+import { ownsRecord, requestChannels } from '../../lib/channelAccess';
 
 type VideoSort = "date" | "views" | "title" | "likes";
 type VideoFilter = "all" | "public" | "private" | "live";
@@ -138,7 +136,10 @@ export class VideosList extends OptionalAuthRoute {
 		// The anonymous first page is the same for every visitor and costs an R2
 		// read per video, so it is reused briefly. Pages and channel views are not.
 		// Keyed by the list's generation: a delete, edit or hide drops every cached variant (lib/videoListCache.ts)
-		const firstPageCacheUrl = !userId && !filterChannelId && !cursor && !format && !titleQuery
+		// A viewer with no channel, no video and no channel role gets that same page: the list adds only what
+		// its owner or team sees (private and unfinished videos, by the same index rows; why one failed) (#864)
+		const isGeneralFirstPage = !filterChannelId && !cursor && !format && !titleQuery;
+		const firstPageCacheUrl = isGeneralFirstPage && !(userId && (await mayManageContent(c.env as never, userId)))
 			? edgeCacheUrl(c.req.url, `videos/v1/first-page/${await videoListGeneration(c.env)}/${limit}/${sort}/${filter}/${category || "_"}`)
 			: null;
 		if (firstPageCacheUrl) {
@@ -157,7 +158,7 @@ export class VideosList extends OptionalAuthRoute {
 		const actingRole = c.get('channelRole');
 		const actsAsChannel = !!filterChannelId && channelId === filterChannelId && !!actingRole && actingRole !== 'owner' && can(actingRole, 'video.view_private');
 		// Theirs is decided by the channel of now (lib/channelAccess.ts), never by the account a record names
-		const channelsNow = memoChannels(c.env as never);
+		const channelsNow = requestChannels(c);
 		const isTheirs = async (video: VideoType) => (actsAsChannel && video.channelId === filterChannelId) || (await ownsRecord(channelsNow, video, userId));
 		const seesAllOfChannel = !!filterChannelId && (actsAsChannel || (await ownsRecord(channelsNow, { channelId: filterChannelId }, userId)));
 
@@ -321,8 +322,7 @@ export class VideosList extends OptionalAuthRoute {
 		const channelMap = new Map<string, Channel>();
 
 		if (channelIds.length > 0) {
-			const channelBucket = c.env.channels;
-			const channelRepo = new R2Repository<Channel>(channelBucket);
+			const channelRepo = new R2Repository<Channel>(channelsNow.channels!);
 
 			// Fetch channels in parallel
 			const channelPromises = channelIds.map(async (channelId) => {

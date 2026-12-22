@@ -110,7 +110,7 @@ describe('comment likes and fields (AV-11)', () => {
 		assert.equal(c.isHeartedByCreator, true);
 		assert.equal(c.content, 'Edited');
 		assert.equal(c.repliesCount, 5);
-		assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.PostCommentLiked).length, 20, 'one like event per user');
+		assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.PostCommentLiked).length, 0, 'the processor would only log it (#864)');
 	});
 
 	it('parallel unlikes (twice each) and likes end at the exact total', async () => {
@@ -241,8 +241,6 @@ describe('a user without a channel comments as themselves', () => {
 		const deleted = await as('solo').request(`${BASE}/${id}`, { method: 'DELETE' }, e);
 		assert.equal(deleted.status, 200, await deleted.text());
 		assert.ok(stored(e, id).deletedAt);
-		const event = e.queue.messages.find((m: any) => m.type === MessageType.PostCommentDeleted) as any;
-		assert.ok(event, 'delete event queued');
-		assert.equal(JSON.stringify(event).includes('null'), false, 'no null actor channel in the event');
+		assert.equal(e.queue.messages.some((m: any) => m.type === MessageType.PostCommentDeleted), false, 'the processor would only log it (#864)');
 	});
 });

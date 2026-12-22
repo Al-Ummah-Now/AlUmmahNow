@@ -1,4 +1,4 @@
-import { MessageType, QueueMessage } from '@al-ummah/shared-types';
+import { LOG_ONLY_MESSAGE_TYPES, MessageType, QueueMessage } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { currentRequestOrigin } from '@al-ummah/shared-types/error-trail';
 
@@ -37,7 +37,9 @@ export default class Queue {
         this.queue = queue;
     }
 
+    /** Sends one message. One the processor would only log is not sent (LOG_ONLY_MESSAGE_TYPES). */
     async send<T>(type: MessageType, payload: T) {
+        if (LOG_ONLY_MESSAGE_TYPES.has(type)) return;
         try {
             if (!this.queue) {
                 logger.warn("Queue binding not provided, skipping send", {
@@ -66,6 +68,7 @@ export default class Queue {
     }
 
     async sendMessage<T>(message: Message<T>) {
+        if (LOG_ONLY_MESSAGE_TYPES.has(message.type)) return;
         try {
             if (!this.queue) {
                 logger.warn("Queue binding not provided, skipping send", {
@@ -85,7 +88,9 @@ export default class Queue {
         }
     }
 
-    async sendBatch<T>(messages: Message<T>[]) {
+    async sendBatch<T>(all: Message<T>[]) {
+        const messages = all.filter((message) => !LOG_ONLY_MESSAGE_TYPES.has(message.type));
+        if (messages.length === 0) return;
         try {
             if (!this.queue) {
                 logger.warn("Queue binding not provided, skipping sendBatch", { count: messages.length });

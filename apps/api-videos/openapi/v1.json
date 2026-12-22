@@ -83495,6 +83495,17 @@
                     "minLength": 8,
                     "maxLength": 128,
                     "description": "Playback session id (one per player load)"
+                  },
+                  "buckets": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 19
+                    },
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "description": "Retention buckets this session newly reached (instead of a separate retention report)"
                   }
                 },
                 "required": [
@@ -83515,6 +83526,10 @@
                   "properties": {
                     "success": {
                       "type": "boolean"
+                    },
+                    "retention": {
+                      "type": "boolean",
+                      "description": "The buckets were accepted with the watch time"
                     }
                   },
                   "required": [
