@@ -19,6 +19,11 @@ describe('error origin', () => {
     assert.equal(isCrawlerNetworkNoise(ev('Error', 'An unexpected response was received from the server.'), bot), true);
     assert.equal(isCrawlerNetworkNoise(ev('TypeError', 'Failed to fetch'), person), false);
     assert.equal(isCrawlerNetworkNoise(ev('TypeError', "Cannot read properties of undefined (reading 'id')"), bot), false);
+    // The channel list logs what failed in `reason`: a lost request, or an answer from the API
+    const channels = (reason: string) => ({ ...ev('LoggedError', '[channels] channel list or team request failed'), kind: 'caught', extra: { reason } }) as ErrorEventInput;
+    assert.equal(isCrawlerNetworkNoise(channels('network'), bot), true);
+    assert.equal(isCrawlerNetworkNoise(channels('http'), bot), false);
+    assert.equal(isCrawlerNetworkNoise(channels('network'), person), false);
   });
 
   it('an expected 503 (X-Error-Expected) is not an error group; other 5xx are', () => {
