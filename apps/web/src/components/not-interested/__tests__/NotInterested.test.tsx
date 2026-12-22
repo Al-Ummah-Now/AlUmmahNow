@@ -6,6 +6,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import UndoToastHost from '@/components/common/UndoToastHost';
+import { MultiAccountContext } from '@/hooks/multiAccountContext';
 import { VideoCardMenu } from '@/components/library/VideoCardMenu';
 import { readDeviceList, writeDeviceList } from '@/lib/not-interested/device';
 import { NotInterestedProvider, SuggestionSurface, useSuggestions } from '../NotInterestedProvider';
@@ -124,6 +125,15 @@ describe('marking a video', () => {
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Undo' })); });
     expect(api.removeFromAccount).toHaveBeenCalledWith(A);
     expect(ids()).toEqual([A, B]);
+  });
+
+  it.each([['ch-1', false], ['ch-2', true]])('on a video someone else uploaded, a viewer who runs %s is offered Block and Not interested: %s', async (id, offered) => {
+    mockAuth.user = { id: 'u1' };
+    render(<MultiAccountContext.Provider value={{ user: { id: 'u1', channels: [{ id }] } } as never}>{tree(home)}</MultiAccountContext.Provider>);
+    await openMenu(A);
+    expect(await screen.findByText('Save to Watch later')).toBeInTheDocument();
+    expect(!!screen.queryByTestId('video-card-not-interested')).toBe(offered);
+    expect(!!screen.queryByText(/block/i)).toBe(offered);
   });
 
   it('signed in: shows the video again and says so when it could not be saved', async () => {

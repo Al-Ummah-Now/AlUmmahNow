@@ -9,7 +9,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { VideoDetails } from '../VideoDetails';
 import type { PlayerOptions } from '../interface';
 
-let account: { user: { id: string } | null; loading: boolean } = { user: null, loading: false };
+let account: { user: { id: string; channels?: Array<{ id: string; role?: string }> } | null; loading: boolean } = { user: null, loading: false };
 let authHeaders: Record<string, string> = {};
 
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => account }));
@@ -147,12 +147,23 @@ describe('VideoDetails channel row', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('https://api.test/api/channels/ch1/subscriptions', expect.objectContaining({ method: 'DELETE' }));
   });
 
-  it('the owner sees the count but no Subscribe', async () => {
-    account = { user: { id: 'usr_owner' }, loading: false };
+  it.each([
+    ['the owner', 'usr_owner', 'owner', 'usr_owner'],
+    ['the owner, on a video another account uploaded', 'usr_owner', 'owner', 'usr_importer'],
+    ['someone who helps run the channel', 'usr_editor', 'editor', 'usr_owner'],
+  ])('%s sees the count but no Subscribe', async (_who, id, role, uploader) => {
+    account = { user: { id, channels: [{ id: 'ch1', role }] }, loading: false };
     fetchMock.mockResolvedValue(status(false, 5));
-    renderRow();
+    renderRow({ userId: uploader });
     await waitFor(() => expect(screen.getByTestId('watch-subscriber-count')).toHaveTextContent('5 subscribers'));
     expect(screen.queryByTestId('watch-subscribe')).toBeNull();
+  });
+
+  it('someone with only another channel gets Subscribe, also on a video they uploaded here', async () => {
+    account = { user: { id: 'usr_importer', channels: [{ id: 'ch2', role: 'owner' }] }, loading: false };
+    fetchMock.mockResolvedValue(status(false, 5));
+    renderRow({ userId: 'usr_importer' });
+    await waitFor(() => expect(screen.getByTestId('watch-subscribe')).toBeEnabled());
   });
 
   it('a video without a channel id (legacy import) shows the avatar and name only', () => {

@@ -7,6 +7,8 @@ import { useSuggestions } from '@/components/not-interested/NotInterestedProvide
 import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider';
 import type { BlockNames } from '@/lib/viewer-blocks/store';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useAccountContext } from '@/hooks/multiAccountContext';
+import { isOwnContent } from '@/lib/own-content';
 import { MenuButton } from '@/components/common/MenuButton';
 import { LibraryService } from '@/services/api/library';
 import { fillTemplate } from '@/lib/i18n/translations/library-notifications';
@@ -35,10 +37,12 @@ interface VideoCardMenuProps {
 export function VideoCardMenu({ videoId, title, channel, className = '' }: VideoCardMenuProps) {
   const { user } = useAuth();
   const { requestBlock } = useViewerBlocks();
-  const canBlock = !!channel && (!user || channel.ownerId !== user.id);
+  // The uploader's, or on a channel the viewer owns or helps run, whoever uploaded it
+  const viewerChannels = useAccountContext()?.user?.channels;
+  const ownVideo = isOwnContent({ id: user?.id, channels: viewerChannels }, { userId: channel?.ownerId, channelId: channel?.id });
+  const canBlock = !!channel && !ownVideo;
   // Only where the site suggests videos (SuggestionSurface), and not for the viewer's own
   const { mark } = useSuggestions();
-  const ownVideo = !!user && channel?.ownerId === user.id;
   const { t, locale } = useLanguage();
   const blockText = useViewerBlocksText();
   const texts = t.library;
