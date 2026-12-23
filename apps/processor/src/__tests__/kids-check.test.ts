@@ -307,8 +307,7 @@ describe('its own transcript', () => {
     t.subtitles.put(KIDS_FILE, heard([[1, 28, 'the new one'], [30, 58, 'and once more'], [70, 88, 'the end']], { media: active }));
     expect((await t.check() as any).result).toBe('suitable');
     expect(said(t.run)).toContain('the new one');
-    // Back to the original: the transcript of the edit does not count for it
-    t.subtitles.files.delete(DRAFT);
+    // Back to the original: the transcript of the edit does not count for it, nor do our captions, which may be of the edit
     await t.edit(base({ studioMedia: { active: 'original' } }), 3);
     expect((await t.check() as any).result).toBe('transcript');
   });
