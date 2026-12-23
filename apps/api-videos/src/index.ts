@@ -317,7 +317,7 @@ app.use('/internal/admin/*', bunnySigningMiddleware);
 // RATE LIMITING
 // ==========================================
 
-// SECURITY: Uploading is by invitation (creator tiers, middleware/upload-limits.ts).
+// SECURITY: Uploading depends on the creator tier (middleware/upload-limits.ts).
 // No tier: every session route, TUS create and complete answer 403. A tier's
 // limits count new upload SESSIONS, once per video (#290); the calls that
 // continue an initiated upload (TUS HEAD/PATCH/DELETE, resume) are not counted.
@@ -390,7 +390,7 @@ for (const path of ['/api/move-offers/:id', '/api/move-offers/:id/accept', '/api
 // Viewer-side translated titles (public): direct callers share the search budget per IP or user
 app.use('/api/videos/:id/translated-metadata', edgeRateLimit('SEARCH_LIMITER', 'videos.translated_metadata', ['GET']));
 
-// Channel creation is by invitation too: a creator tier, within its channel limit
+// Channel creation depends on the creator tier too, within its channel limit
 app.use('/api/channels', channelCreateGate);
 app.use('/api/channels/', channelCreateGate);
 // Video categories (admin-managed; edge-cached for a minute) and the admin-api invalidation hook

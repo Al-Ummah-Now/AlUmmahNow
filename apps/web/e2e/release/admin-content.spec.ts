@@ -45,7 +45,7 @@ async function signInAsAdmin(page: Page, prefix: string): Promise<void> {
 }
 
 async function createChannel(user: WebUser, name: string): Promise<string> {
-  // Creating channels is by invitation: an admin makes the owner a Creator (channel members upload under it)
+  // Creating channels depends on the creator tier: an admin makes the owner a Creator (channel members upload under it)
   await grantCreatorTier(user);
   const res = await apiFetch(user, '/api/channels', {
     method: 'POST',

@@ -578,7 +578,7 @@ export default function VideoDashboardPage() {
           <div data-testid="dashboard-empty" className="bg-white dark:bg-gray-800 rounded-lg p-12 text-center">
             <UploadCloud size={64} className="mx-auto mb-4 text-gray-400" />
             <h2 className="text-2xl font-semibold mb-2 dark:text-white">{t.video.noVideosFound}</h2>
-            {/* The upload invitation only for an account whose tier allows uploads (by invitation) */}
+            {/* The upload invitation only for an account whose tier allows uploads */}
             {uploadsOn && <p className="text-gray-600 dark:text-gray-400" data-testid="dashboard-empty-upload">{t.video.uploadFirstVideo}</p>}
           </div>
         ) : (

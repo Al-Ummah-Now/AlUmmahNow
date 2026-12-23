@@ -52,7 +52,7 @@ async function ownChannel(user: WebUser): Promise<string> {
   const body = (await list.json().catch(() => ({}))) as { data?: Array<{ id: string; ownerId?: string; userId?: string }> };
   const mine = body.data?.find((c) => !user.userId || c.ownerId === user.userId || c.userId === user.userId);
   if (mine) return mine.id;
-  // Creating channels is by invitation: an admin makes the new user a Creator
+  // Creating channels depends on the creator tier: an admin makes the new user a Creator
   await grantCreatorTier(user);
   const res = await apiFetch(user, '/api/channels', {
     method: 'POST',

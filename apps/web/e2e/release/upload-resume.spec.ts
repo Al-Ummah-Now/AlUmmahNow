@@ -69,7 +69,7 @@ async function uploader(page: Page, prefix: string): Promise<Uploader> {
 
   const user = await signUpOnWeb(page, prefix);
   await createProfile(user);
-  // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+  // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
   await grantCreatorTier(user);
   // The channel through the account menu (also refreshes the web session's channels)
   const channelName = `Release E2E resume ${Date.now().toString(36)}`;

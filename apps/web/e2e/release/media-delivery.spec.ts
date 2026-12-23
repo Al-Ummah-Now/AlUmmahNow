@@ -107,7 +107,7 @@ test.describe('Release: R2 delivery', () => {
       // …-media-gate: the one run account api-videos transcodes
       const user = await signUpOnWeb(page, 'media-gate');
       await createProfile(user);
-      // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+      // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
       await grantCreatorTier(user);
       const channelId = await createChannelInMenu(page, user, `Release E2E media ${Date.now().toString(36)}`);
 

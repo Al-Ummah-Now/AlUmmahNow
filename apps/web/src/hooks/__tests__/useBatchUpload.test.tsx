@@ -352,7 +352,7 @@ describe('useBatchUpload', () => {
       await hook.result.current.addFiles([mp4('x.mp4')]);
     });
     expect(onError).toHaveBeenCalledWith("You’ve reached the upload limit; try again in 23 minutes");
-    initiate.mockResolvedValueOnce({ success: false, code: 'uploads_by_invitation', error: 'Uploading is by invitation for now' });
+    initiate.mockResolvedValueOnce({ success: false, code: 'uploads_by_invitation', error: 'Uploads are off for this account' });
     await act(async () => {
       await hook.result.current.addFiles([mp4('y.mp4')]);
     });

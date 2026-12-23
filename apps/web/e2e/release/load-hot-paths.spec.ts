@@ -67,7 +67,7 @@ test.describe('Release: hot paths under parallel load', { tag: '@load' }, () => 
     test.setTimeout(6 * 60_000);
     const user = await signUpOnWeb(page, 'rel-load');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
     const channelId = await createChannel(user);
 

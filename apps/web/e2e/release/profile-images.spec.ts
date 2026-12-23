@@ -77,7 +77,7 @@ test.describe('Release: profile and channel images', () => {
   test('channel avatar and cover show on the channel page, the channel card and in the edit form', async ({ page }) => {
     const user = await signUpOnWeb(page, 'rel-chimg');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
     await answerConsent(page);
     const name = `Release E2E channel images ${Date.now().toString(36)}`;

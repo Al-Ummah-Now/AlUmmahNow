@@ -1,5 +1,5 @@
 /**
- * Release regression: uploading and creating channels are by invitation
+ * Release regression: uploading and creating channels depend on the creator tier
  * (creator tiers, assigned by admins in the videos admin).
  * - A new account (Free, the default tier: no uploads or channels) is refused by the server (403
  *   uploads_by_invitation, never a raw error) and gets no upload or

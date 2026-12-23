@@ -60,7 +60,7 @@ describe('upload-client (plain API calls, no Server Actions)', () => {
     const res = await callUploadApi({ method: 'POST', path: '/x', channelId: 'c', retries: 3 }, 'fail', fetchImpl);
     expect(res).toEqual({ success: false, status: 429, code: 'upload_limit', retryAfter: 1380, error: "You've reached the upload limit; try again later" });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const invitation = jest.fn().mockResolvedValue(json(403, { success: false, code: 'uploads_by_invitation', error: 'Uploading is by invitation for now' }));
+    const invitation = jest.fn().mockResolvedValue(json(403, { success: false, code: 'uploads_by_invitation', error: 'Uploads are off for this account' }));
     expect((await callUploadApi({ method: 'POST', path: '/x', channelId: 'c' }, 'fail', invitation)).code).toBe('uploads_by_invitation');
   });
 

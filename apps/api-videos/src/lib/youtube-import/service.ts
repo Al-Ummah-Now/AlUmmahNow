@@ -128,7 +128,7 @@ export async function requireImporter(env: YtEnv, who: YtCaller, channelId: stri
 	const ownerId = channel.userId as string;
 	const creator = await resolveCreator(ytDb(env), { userId: who.userId, roles: who.roles, channelOwnerId: ownerId });
 	// Everyone holds a tier now (Member by default), so the tier must allow uploads, as on /upload
-	if (!tierAllowsUploads(creator.tier)) throw new YtHttpError(403, CREATOR_ERROR_CODES.uploadsByInvitation, 'Uploading is by invitation for now');
+	if (!tierAllowsUploads(creator.tier)) throw new YtHttpError(403, CREATOR_ERROR_CODES.uploadsByInvitation, 'Uploads are off for this account');
 	return { ownerId };
 }
 

@@ -166,7 +166,7 @@ test('a viewer (no channel, no creator tier) keeps the layer without Studio or C
   await expect(menu.getByTestId('nav-create-channel')).toHaveCount(0);
   await menu.getByTestId('nav-switch-channel').click();
   await expect(menu.getByTestId('nav-channel-option-none')).toHaveAttribute('aria-checked', 'true');
-  // By invitation (no tier) is not a limit: no limit line either
+  // A tier without uploads is not a limit: no limit line either
   await expect(menu.getByTestId('nav-channel-limit')).toHaveCount(0);
 });
 

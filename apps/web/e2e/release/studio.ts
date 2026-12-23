@@ -37,7 +37,7 @@ export async function settleSession(page: Page, locale: Locale = 'en', channelId
 export async function studioOwner(page: Page, prefix: string, locale: Locale = 'en'): Promise<{ user: WebUser; channelId: string }> {
   const user = await signUpOnWeb(page, prefix, locale);
   await createProfile(user);
-  // Channels and uploads are by invitation (creator tiers)
+  // Channels and uploads depend on the creator tier
   await grantCreatorTier(user);
   const res = await apiFetch(user, '/api/channels', {
     method: 'POST',

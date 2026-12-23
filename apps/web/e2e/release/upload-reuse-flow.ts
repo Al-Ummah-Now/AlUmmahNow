@@ -30,7 +30,7 @@ async function uploader(page: Page): Promise<{ user: WebUser; channelId: string 
   await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web, sameSite: 'Lax' }]);
   const user = await signUpOnWeb(page, 'rel-reuse');
   await createProfile(user);
-  // Creating a channel and uploading are by invitation: the Creator tier first
+  // Creating a channel and uploading depend on the creator tier: the Creator tier first
   await grantCreatorTier(user);
   const channelName = `Release E2E reuse ${Date.now().toString(36)}`;
   await page.goto(`${target().web}/en`);

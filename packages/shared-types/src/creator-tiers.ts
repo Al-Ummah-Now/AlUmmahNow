@@ -82,7 +82,7 @@ export interface CreatorTier {
   descriptionAr: string | null;
   /** No session, hourly, daily, concurrency or channel limit (implies uploads and channels) */
   unlimited: boolean;
-  /** May upload videos (the Member tier ships with false: uploads are by invitation) */
+  /** May upload videos (the Member tier ships with false) */
   uploads: boolean;
   /** May create channels, up to `maxChannels` */
   channels: boolean;

@@ -4,7 +4,7 @@
 // decision 2026-11-13, replacing the "+") and a short label. On phones (below 640px) the header has no room
 // left once language and light/dark sit in it, so Upload is the centre item of the bottom tab bar instead
 // (variant "tab", the YouTube pattern); the header's copy is hidden there.
-// Uploading is by invitation (creator tiers): a signed-out visitor sees no Upload at all, in the header or
+// Uploading depends on the creator tier: a signed-out visitor sees no Upload at all, in the header or
 // the tab bar (never a teaser or a sign-in detour), and nothing shows while the account's tier is being read.
 import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -34,10 +34,10 @@ export function UploadAction({ variant = 'header' }: { variant?: 'header' | 'tab
   // The accessible name says what it does; the visible label is the short "Upload"
   const label = t.upload.uploadVideo;
   const short = t.navigation.upload;
-  // Signed out: no Upload (uploads are by invitation, #1627); signed in: nothing until the tier is known,
+  // Signed out: no Upload (uploads depend on the creator tier, #1627); signed in: nothing until the tier is known,
   // so a member without upload access never sees Upload flash before the Request tier pill
   if (!user || creator.status !== 'ready') return null;
-  // Uploading is by invitation: a signed-in user whose tier allows no uploads (Free) gets a pill to /upgrade
+  // Uploading depends on the creator tier: a signed-in user whose tier allows no uploads (Free) gets a pill to /upgrade
   // in its place, labelled by the page's mode (owner, 2026-11-15): "Request tier" while it takes
   // requests, "Upgrade" while it sells, nothing while upgrades are closed or the mode is unknown
   if (!mayUpload(creator)) {

@@ -139,7 +139,7 @@ test.describe('Release: watch-page channel row', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     const user = await signUpOnWeb(page, 'rel-watch-subscribe', 'ar');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
 
     // Subscriptions are made by a channel: create it the way users do (account

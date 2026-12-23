@@ -157,6 +157,6 @@ jobs:
           OPENAUTH_CLIENT_ID: ${{ inputs.target == 'stage' && 'f0de3c30-0304-4ac4-86d6-1e185dec0439' || 'e0de3c30-0304-4ac4-86d6-1e185dec0439' }}
           D1_DATABASE_NAME: al-ummah-now-d1-${{ inputs.target }}
           D1_DATABASE_ID: ${{ inputs.target == 'stage' && '7652453b-c44d-4e6a-876f-7d772b02f3db' || '1773bd02-84a8-4e07-9c6f-ebdf1f573afa' }}
-          # Videos search D1: the seed accounts' creator tiers (uploading is by invitation)
+          # Videos search D1: the seed accounts' creator tiers
           SEARCH_D1_DATABASE_NAME: al-ummah-now-search-${{ inputs.target }}
           SEARCH_D1_DATABASE_ID: ${{ inputs.target == 'stage' && 'f5640ddc-f35e-4b96-9abd-bfa5c541777b' || '170ebcdf-7304-4495-be30-4900b66d2892' }}

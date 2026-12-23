@@ -64,7 +64,7 @@ test.describe('Release: upload processing', () => {
     test.setTimeout(15 * 60_000);
     const user = await signUpOnWeb(page, 'rel-processing');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
     const channelId = await createChannelInMenu(page, user, `Release E2E processing ${Date.now().toString(36)}`);
 

@@ -361,7 +361,7 @@ only that identity's avatar (photo or channel logo, accessible name = the identi
    At the tier's limit (`channel_limit`: `channelsOwned >= maxChannels`), the row is replaced by
    a `.aun-menu-note` "You can own up to {max} channels". A create the server refuses for the
    limit (another tab used it up) reads the tier again, closes the form and shows the same note,
-   never a generic error. Without a creator tier (by invitation) there is neither Create nor the note.
+   never a generic error. With a tier that allows no channels there is neither Create nor the note.
 
 Upload is **not** in the menu (owner review, revision 5, the YouTube pattern): the channel layer
 leads to Studio, and uploading starts from the header's Upload action (see [Header](#header)),
