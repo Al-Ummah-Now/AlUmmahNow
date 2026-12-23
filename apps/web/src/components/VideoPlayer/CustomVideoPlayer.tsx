@@ -754,10 +754,14 @@ export default function CustomVideoPlayer({
         };
         if (autoplayIntentRef.current) startAutoplayRef.current(player as ExtendedPlayer);
 
-        // Start position: applied once the duration is known (seeking earlier is ignored)
+        // Start position: applied once the duration is known (seeking earlier is ignored). Not when the
+        // video already opens there (the Titles page starts at 0): a seek flushes what was just buffered,
+        // and WebKit's Linux builds can block the page for good on one made while the video opens. A live
+        // stream has no end yet and still moves to the live edge, so its start is always asked for.
         if (explicitStart !== undefined) {
           const seekToStart = () => {
             const duration = player.duration();
+            if (duration && Number.isFinite(duration) && player.currentTime() === explicitStart) return;
             if (!duration || !Number.isFinite(duration) || explicitStart < duration) {
               player.currentTime(explicitStart);
             }

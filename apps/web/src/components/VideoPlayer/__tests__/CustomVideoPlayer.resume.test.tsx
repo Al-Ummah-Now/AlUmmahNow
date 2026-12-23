@@ -166,6 +166,7 @@ describe('CustomVideoPlayer resume (#242)', () => {
       if (args.length) position = args[0];
       return position;
     });
+    mockPlayer.duration.mockReturnValue(0);
     mockPlayer.hasStarted.mockReturnValue(false);
     mockPlayer.readyState.mockReturnValue(4);
     mockPlayer.tech.mockReturnValue(undefined);
@@ -267,9 +268,21 @@ describe('CustomVideoPlayer resume (#242)', () => {
   });
 
   it('treats zero as an explicit start position', async () => {
+    position = 12;
     renderWith(progress(222), { startTime: 0 });
     await act(async () => undefined);
     expect(mockPlayer.currentTime).toHaveBeenCalledWith(0);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
+    expect(startOver()).not.toBeInTheDocument();
+  });
+
+  // A seek flushes what was just buffered, and WebKit on Linux can block its page on one made while the video opens
+  it.each([[0, 0], [30, 30]])('does not seek to %s when the video already opens there', async (startTime, opensAt) => {
+    mockPlayer.duration.mockReturnValue(90);
+    position = opensAt;
+    renderWith(progress(222), { startTime });
+    await act(async () => undefined);
+    expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(startTime);
     expect(mockPlayer.currentTime).not.toHaveBeenCalledWith(222);
     expect(startOver()).not.toBeInTheDocument();
   });
