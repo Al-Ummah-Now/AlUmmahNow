@@ -30,6 +30,7 @@ app.get('/summary', async (c) => {
   const result = await widgetSummary(c.env as unknown as WidgetsEnv, {
     actorId: auth?.userId ?? 'unknown',
     may: { users: staff, costs: hasPermission(roles, 'ops:read'), visits: staff },
+    // tenant-safe cache: lib/widgets.ts wraps every key in tenantCacheKey
     cache: (globalThis as { caches?: { default?: Cache } }).caches?.default,
     defer: deferOf(c),
   });
