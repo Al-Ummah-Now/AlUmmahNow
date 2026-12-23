@@ -10,7 +10,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sqliteD1 } from './d1-sqlite';
-import { aiQueueOrder, aiQueueWhere, aiSearchCondition, aiLink, categoriesMatching, listAiQueue } from '../src/lib/queue/ai-queue';
+import { AI_QUEUE_SORTS, AI_QUEUE_TABS, AI_REASON_ORDER, DEFAULT_MODERATION_POLICIES, MODERATION_SURFACES, AI_WHERE_ORDER, aiModerationState, type AiQueueItem } from '@al-ummah/shared-types';
+import { aiQueueItem, aiQueueOrder, aiQueueSummary, aiQueueWhere, aiSearchCondition, aiLink, categoriesMatching, listAiQueue, type AiQueueFilters } from '../src/lib/queue/ai-queue';
 import { contactQueueWhere, contactSearchCondition, listContactQueue } from '../src/lib/queue/contact-queue';
 import { errorQueueWhere, listErrorQueue } from '../src/lib/queue/errors-queue';
 import { clampPage, likePattern, resolveMe, type QueueFilters } from '../src/lib/queue/common';
@@ -21,6 +22,7 @@ import { setErrorStatus } from '../src/lib/errors-store';
 import { MemoryR2 } from './r2-fake';
 
 const filters = (over: Partial<QueueFilters> = {}): QueueFilters => ({ tab: 'action', limit: 25, offset: 0, ...over });
+const aiFilters = (over: Partial<AiQueueFilters> = {}): AiQueueFilters => ({ tab: 'all', limit: 25, offset: 0, ...over });
 const run = (db: D1Database, sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).run();
 
 /** The search index tables the queues read (from the api-videos snapshot). */
@@ -98,7 +100,7 @@ describe('AI moderation queue', () => {
   it('splits the tabs: pending and untouched → Action needed (oldest first); reviewed or hidden → History (newest first)', async () => {
     const action = await listAiQueue(db, search, filters());
     assert.deepEqual(action.items.map((i) => i.id), ['old', 'new']);
-    assert.deepEqual(action.counts, { action: 2, history: 2 });
+    assert.deepEqual(action.counts, { action: 2, history: 2, all: 5 });
     assert.equal(action.total, 2);
     const history = await listAiQueue(db, search, filters({ tab: 'history' }));
     assert.deepEqual(history.items.map((i) => i.id), ['hidden', 'reviewed']);
@@ -134,13 +136,13 @@ describe('AI moderation queue', () => {
   it('filters History by outcome, actor and the handled date; counts follow the filters', async () => {
     const agreed = await listAiQueue(db, search, filters({ tab: 'history', outcome: 'agree' }));
     assert.deepEqual(agreed.items.map((i) => i.id), ['reviewed']);
-    assert.deepEqual(agreed.counts, { action: 2, history: 1 }, 'History-only filters leave the Action needed count alone');
+    assert.deepEqual(agreed.counts, { action: 2, history: 1, all: 5 }, 'History-only filters leave the Action needed count alone');
     assert.deepEqual((await listAiQueue(db, search, filters({ tab: 'history', actor: 'usr_gone' }))).items.map((i) => i.id), ['hidden']);
     assert.deepEqual((await listAiQueue(db, search, filters({ tab: 'history', from: '2026-11-07', to: '2026-11-07' }))).items.map((i) => i.id), ['hidden']);
     const dated = await listAiQueue(db, search, filters({ from: '2026-11-04' }));
     assert.deepEqual(dated.items.map((i) => i.id), ['new'], 'Action needed dates are when the flag came in');
     const typed = await listAiQueue(db, search, filters({ type: 'community_post', category: 'spam' }));
-    assert.deepEqual(typed.counts, { action: 1, history: 0 });
+    assert.deepEqual(typed.counts, { action: 1, history: 0, all: 1 });
   });
 
   it('searches titles and text, author and channel names, and category names', async () => {
@@ -154,7 +156,7 @@ describe('AI moderation queue', () => {
     assert.deepEqual(await ids('old'), ['old'], 'exact signal id');
     assert.deepEqual(await ids('nothing like this'), []);
     const counted = await listAiQueue(db, search, filters({ q: 'bilal' }));
-    assert.deepEqual(counted.counts, { action: 2, history: 2 });
+    assert.deepEqual(counted.counts, { action: 2, history: 2, all: 5 });
   });
 
   it('works without the search index: ids and categories only, no names', async () => {
@@ -201,6 +203,191 @@ describe('AI queue query building', () => {
   it('links each subject type', () => {
     assert.deepEqual(aiLink({ subject_type: 'video', subject_id: 'v1', parent_id: null, channel_id: 'ch' }), { kind: 'video', id: 'v1' });
     assert.deepEqual(aiLink({ subject_type: 'post_comment', subject_id: 'pc', parent_id: 'p1', channel_id: 'ch' }), { kind: 'post', id: 'p1', parentId: 'ch' });
+  });
+});
+
+describe('Everything checked (AI moderation, tab all)', () => {
+  let db: D1Database;
+  let search: D1Database;
+  const mod = { id: 'usr_mod', email: 'maryam@example.org' };
+  const at = (day: number) => `2026-11-${String(day).padStart(2, '0')}T10:00:00.000Z`;
+  const act = (subject: string, action: string, actor: 'ai' | 'user', created: string) =>
+    run(db, "INSERT INTO moderation_actions (id, subject_type, subject_id, action, actor_type, created_at) VALUES (?, 'comment', ?, ?, ?, ?)", `${subject}-${action}-${created}`, subject, action, actor, created);
+  const all = async (over: Partial<AiQueueFilters> = {}) => (await listAiQueue(db, search, aiFilters(over))).items;
+  const states = async () => Object.fromEntries((await all()).map((i): [string, unknown] => [i.id, [i.state, i.hiddenBy]]));
+
+  beforeEach(() => {
+    db = sqliteD1();
+    search = searchD1();
+  });
+
+  it('lists what passed and what was not checked too, newest first, with why', async () => {
+    await signal(db, { id: 'passed', decision: 'none', review_status: 'n/a', top_category: null, top_score: null, created_at: at(3) });
+    await signal(db, { id: 'budget', subject_id: 'c2', decision: 'skipped', skip_reason: 'budget', review_status: 'n/a', top_category: null, top_score: null, created_at: at(4) });
+    await signal(db, { id: 'failed', subject_id: 'c3', decision: 'skipped', skip_reason: 'error', review_status: 'pending', top_category: null, top_score: null, created_at: at(5) });
+    const page = await listAiQueue(db, search, aiFilters());
+    assert.deepEqual(page.items.map((i) => [i.id, i.state, i.skipReason]), [['failed', 'not_checked', 'error'], ['budget', 'not_checked', 'budget'], ['passed', 'passed', null]]);
+    assert.deepEqual(page.counts, { action: 1, history: 0, all: 3 }, 'a check that failed waits for a person; one the budget stopped does not');
+    assert.equal(page.total, 3);
+  });
+
+  it('says how each item stands now, and who hid it', async () => {
+    await signal(db, { id: 'waiting', subject_id: 'a', decision: 'flag' });
+    await signal(db, { id: 'recorded', subject_id: 'b', decision: 'would_hide' });
+    await signal(db, { id: 'by-ai', subject_id: 'c', decision: 'hide' });
+    await act('c', 'hide', 'ai', at(8));
+    await signal(db, { id: 'by-person', subject_id: 'd', decision: 'flag' });
+    await act('d', 'hide', 'user', at(9));
+    await signal(db, { id: 'restored', subject_id: 'e', decision: 'hide' });
+    await act('e', 'hide', 'ai', at(8));
+    await act('e', 'restore', 'user', at(9));
+    await signal(db, { id: 'looked-at', subject_id: 'f', decision: 'flag' });
+    await reviewSignal(db as unknown as D1Like, 'looked-at', 'disagree', mod, undefined, new Date(at(9)));
+    // Hidden by a person who then agreed with the AI: the latest decision is "agree", the comment is still hidden
+    await signal(db, { id: 'hidden-then-agreed', subject_id: 'g', decision: 'flag' });
+    await act('g', 'hide', 'user', at(9));
+    await reviewSignal(db as unknown as D1Like, 'hidden-then-agreed', 'agree', mod, undefined, new Date(at(10)));
+    // Restored, edited, flagged again
+    await signal(db, { id: 'again', subject_id: 'h', decision: 'flag', created_at: at(12) });
+    await act('h', 'restore', 'user', at(9));
+    assert.deepEqual(await states(), {
+      waiting: ['waiting', null], recorded: ['recorded', null], 'by-ai': ['hidden', 'ai'], 'by-person': ['hidden', 'person'], restored: ['restored', null],
+      'looked-at': ['left_up', null], 'hidden-then-agreed': ['hidden', 'person'], again: ['waiting', null],
+    });
+  });
+
+  it('says where each item is, by name; the text of a comment on a post is read from its store', async () => {
+    await signal(db, { id: 'comment' });
+    await signal(db, { id: 'title', subject_type: 'video', subject_id: 'v1', parent_id: null, surface: 'video_metadata' });
+    await signal(db, { id: 'post', subject_type: 'post', subject_id: 'p1', parent_id: null, surface: 'community_post' });
+    await signal(db, { id: 'on-post', subject_type: 'post_comment', subject_id: 'pc1', parent_id: 'p1', surface: 'post_comment' });
+    await signal(db, { id: 'chat', subject_type: 'live_chat', subject_id: 'm1', parent_id: 's1', surface: 'live_chat' });
+    const read: string[] = [];
+    const page = await listAiQueue(db, search, aiFilters(), async (post, id) => (read.push(`${post}/${id}`), 'a kind reply'));
+    const by = new Map(page.items.map((i) => [i.id, i]));
+    const place = (id: string) => [by.get(id)?.place?.kind, by.get(id)?.place?.name, by.get(id)?.subjectLabel, by.get(id)?.canHide];
+    assert.deepEqual(place('comment'), ['video', 'Tafsir of Surah Al-Kahf', 'a rude reply about the lecture', true]);
+    assert.deepEqual(place('title'), ['video', 'Tafsir of Surah Al-Kahf', 'Tafsir of Surah Al-Kahf', false]);
+    assert.deepEqual(place('post'), ['channel', 'Noor Channel', 'Charity drive for the masjid', false]);
+    assert.deepEqual(place('on-post'), ['post', 'Charity drive for the masjid', 'a kind reply', false]);
+    assert.deepEqual(place('chat'), ['channel', 'Noor Channel', 'a rude chat message', true]);
+    assert.deepEqual(read, ['p1/pc1']);
+    const broken = await listAiQueue(db, search, aiFilters(), async () => { throw new Error('store down'); });
+    assert.equal(broken.items.length, 5, 'a store that does not answer only costs the text');
+  });
+
+  it('filters by what the check said and by language, on every tab', async () => {
+    await signal(db, { id: 'p', decision: 'none', review_status: 'n/a', language: 'ar' });
+    await signal(db, { id: 'f', subject_id: 'c2', decision: 'flag' });
+    await signal(db, { id: 'w1', subject_id: 'c3', decision: 'would_flag' });
+    await signal(db, { id: 'w2', subject_id: 'c4', decision: 'would_hide' });
+    await signal(db, { id: 'h', subject_id: 'c5', decision: 'hide' });
+    await signal(db, { id: 's', subject_id: 'c6', decision: 'skipped', skip_reason: 'budget', review_status: 'n/a' });
+    const ids = async (over: Partial<AiQueueFilters>) => (await all(over)).map((i) => i.id).sort();
+    assert.deepEqual(await ids({ result: 'passed' }), ['p']);
+    assert.deepEqual(await ids({ result: 'flagged' }), ['f']);
+    assert.deepEqual(await ids({ result: 'recorded' }), ['w1', 'w2']);
+    assert.deepEqual(await ids({ result: 'hidden' }), ['h']);
+    assert.deepEqual(await ids({ result: 'not_checked' }), ['s']);
+    assert.deepEqual(await ids({ language: 'ar' }), ['p']);
+    assert.deepEqual((await listAiQueue(db, search, aiFilters({ result: 'recorded' }))).counts, { action: 2, history: 0, all: 2 });
+  });
+
+  it('one item is its row in the queue', async () => {
+    await signal(db, { id: 'one', decision: 'flag' });
+    assert.deepEqual(await aiQueueItem(db, search, 'one'), (await all())[0]);
+    assert.equal(await aiQueueItem(db, search, 'none'), null);
+  });
+
+  it('counts the last seven days for the empty states', async () => {
+    const now = new Date(at(20));
+    assert.deepEqual(await aiQueueSummary(db, true, now), { days: 7, checked: 0, passed: 0, found: 0, notChecked: 0, lastCheckedAt: null });
+    await signal(db, { id: 'old', decision: 'none', created_at: at(2) });
+    await signal(db, { id: 'p', decision: 'none', created_at: at(15) });
+    await signal(db, { id: 'f', decision: 'flag', created_at: at(16) });
+    await signal(db, { id: 's', decision: 'skipped', skip_reason: 'budget', created_at: at(17) });
+    assert.deepEqual(await aiQueueSummary(db, true, now), { days: 7, checked: 2, passed: 1, found: 1, notChecked: 1, lastCheckedAt: at(16) });
+  });
+});
+
+describe('sorting the AI moderation queue', () => {
+  let db: D1Database;
+  const search = searchD1();
+  const SCORES = [0.91, 0.5, null, 0.91, 0.5, 0.7, null, 0.91];
+  const REASONS = ['spam', 'S4', null, 'harassment', 'spam', 'S10', null, 'harassment'];
+  const DECISIONS = ['flag', 'would_flag', 'none', 'hide', 'flag', 'skipped', 'none', 'would_hide'];
+  beforeEach(async () => {
+    db = sqliteD1();
+    for (let i = 0; i < 8; i++) {
+      await signal(db, {
+        id: `s${i}`, subject_id: `x${i}`, top_score: SCORES[i], top_category: REASONS[i], decision: DECISIONS[i], priority: (i % 3) * 10,
+        surface: MODERATION_SURFACES[i % 5], review_status: 'pending',
+        // Pairs share a date: only the id tells them apart
+        created_at: `2026-11-0${1 + Math.floor(i / 2)}T10:00:00.000Z`, handled_at: null,
+      });
+    }
+    for (let i = 0; i < 8; i++) await signal(db, { id: `h${i}`, subject_id: `y${i}`, top_score: SCORES[i], top_category: REASONS[i], decision: DECISIONS[i], surface: MODERATION_SURFACES[i % 5], review_status: 'agreed', handled_action: 'agree', handled_at: `2026-11-1${Math.floor(i / 2)}T10:00:00.000Z` });
+  });
+  const list = async (tab: AiQueueFilters['tab'], sort: string | undefined, limit = 100, offset = 0) => (await listAiQueue(db, search, { tab, sort, limit, offset })).items;
+
+  it('pages through every tab in every order without skipping or repeating a row', async () => {
+    for (const tab of AI_QUEUE_TABS) {
+      for (const sort of AI_QUEUE_SORTS) {
+        const whole = (await list(tab, sort)).map((i) => i.id);
+        const paged: string[] = [];
+        for (let offset = 0; offset < whole.length; offset += 3) paged.push(...(await list(tab, sort, 3, offset)).map((i) => i.id));
+        assert.deepEqual(paged, whole, `${tab} ${sort}`);
+        assert.equal(new Set(paged).size, tab === 'all' ? 16 : 8, `${tab} ${sort}`);
+      }
+    }
+  });
+
+  const ordered = (items: AiQueueItem[], key: (i: AiQueueItem) => number | string | null, dir: 1 | -1, name: string) => {
+    const values = items.map(key).filter((v): v is number | string => v !== null);
+    const sorted = [...values].sort((a, b) => (a < b ? -dir : a > b ? dir : 0));
+    assert.deepEqual(values, sorted, name);
+    const firstEmpty = items.findIndex((i) => key(i) === null);
+    if (firstEmpty >= 0) assert.ok(items.slice(firstEmpty).every((i) => key(i) === null), `${name}: rows without a value are last`);
+  };
+
+  it('orders by date, confidence, reason, where and state, both ways', async () => {
+    for (const tab of AI_QUEUE_TABS) {
+      const date = (i: AiQueueItem) => (tab === 'history' ? i.handled!.at : i.createdAt);
+      ordered(await list(tab, 'oldest'), date, 1, `${tab} oldest`);
+      ordered(await list(tab, 'newest'), date, -1, `${tab} newest`);
+      for (const [name, dir] of [['asc', 1], ['desc', -1]] as const) {
+        ordered(await list(tab, `confidence_${name}`), (i) => i.score, dir, `${tab} confidence ${name}`);
+        ordered(await list(tab, `reason_${name}`), (i) => (i.category === null ? null : AI_REASON_ORDER.indexOf(i.category as never)), dir, `${tab} reason ${name}`);
+        ordered(await list(tab, `where_${name}`), (i) => AI_WHERE_ORDER.indexOf(i.surface), dir, `${tab} where ${name}`);
+      }
+    }
+    const byState = (await list('all', 'state_asc')).map((i) => i.state);
+    assert.deepEqual([...new Set(byState)], ['waiting', 'not_checked', 'recorded', 'left_up', 'hidden', 'passed']);
+    assert.deepEqual([...new Set((await list('all', 'state_desc')).map((i) => i.state))], [...new Set(byState)].reverse());
+  });
+
+  it('most urgent: by priority, then the longest wait', async () => {
+    const items = await list('action', 'priority');
+    assert.deepEqual(items.map((i) => i.id), ['s2', 's5', 's1', 's4', 's7', 's0', 's3', 's6']);
+  });
+
+  it('every reason and place has its position', () => {
+    assert.deepEqual([...AI_REASON_ORDER].sort(), Object.keys(DEFAULT_MODERATION_POLICIES).sort());
+    assert.deepEqual([...AI_WHERE_ORDER].sort(), [...MODERATION_SURFACES].sort());
+  });
+});
+
+describe('whether the text checks are off, only record or act', () => {
+  const config = (over: object = {}) => ({ enabled: true, extensionsEnabled: false, policies: {}, ...over });
+  it('reads the switch, the modes and the platform categories’ own switch', () => {
+    assert.equal(aiModerationState(config({ enabled: false })), 'off');
+    assert.equal(aiModerationState(config()), 'recording', 'the seed policies only record');
+    const enforce = { mode: 'enforce', threshold: 0.9, action: 'flag', enabled: true };
+    assert.equal(aiModerationState(config({ policies: { S10: enforce } })), 'acting');
+    assert.equal(aiModerationState(config({ policies: { S10: { ...enforce, enabled: false } } })), 'recording');
+    assert.equal(aiModerationState(config({ policies: { S10: { ...enforce, action: 'none' } } })), 'recording');
+    assert.equal(aiModerationState(config({ policies: { spam: enforce } })), 'recording', 'its classifier is off');
+    assert.equal(aiModerationState(config({ policies: { spam: enforce }, extensionsEnabled: true })), 'acting');
   });
 });
 

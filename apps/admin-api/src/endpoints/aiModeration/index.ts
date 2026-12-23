@@ -14,6 +14,7 @@ import { apiError } from '../../lib/api-error';
 import {
   getSignal,
   getSubjectContent,
+  postCommentText,
   listSignals,
   maySeeSignal,
   readConfig,
@@ -25,8 +26,8 @@ import {
   type D1Like,
   type R2Like,
 } from '../../lib/aiModeration';
-import { AI_DAILY_NEURON_CAP_RANGE, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_QUEUE_SORTS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
-import { listAiQueue } from '../../lib/queue/ai-queue';
+import { AI_DAILY_NEURON_CAP_RANGE, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { aiQueueItem, aiQueueSummary, listAiQueue } from '../../lib/queue/ai-queue';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
 
 const ok = (description: string) => ({ '200': { description } });
@@ -64,30 +65,50 @@ const AI_CATEGORIES = [...Object.keys(LLAMA_GUARD_CATEGORIES), ...MODERATION_EXT
 export class AiQueueList extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
-    summary: 'AI moderation flags as a queue: Action needed / History (docs/admin/QUEUES.md)',
+    summary: 'AI moderation checks as a queue: Action needed / History / All (docs/admin/QUEUES.md)',
     description:
-      'tab=action: flags awaiting review, oldest first. tab=history: reviewed flags (agree, disagree, hide, restore) with who and when, newest first. q searches the flagged item\'s title or text, its author and channel names (search index) and the category; type = surface, category = signal category, outcome = what the reviewer did, actor = who (id or me). Rows carry names and a link target. counts holds both tabs under the same filters.',
+      'tab=action: flags awaiting review, oldest first. tab=history: reviewed flags (agree, disagree, hide, restore) with who and when, newest first. tab=all: every stored check, also what passed or was not checked, newest first. q searches the flagged item\'s title or text, its author and channel names (search index) and the category; type = surface, category = signal category, outcome = what the reviewer did, actor = who (id or me), result = what the check said. Rows carry names, a link target, where the item is and how it stands now. counts holds every tab under the same filters.',
     request: {
       query: queueQuery(AI_QUEUE_SORTS, AI_QUEUE_OUTCOMES).extend({
         type: z.enum(MODERATION_SURFACES).optional(),
         category: z.enum(AI_CATEGORIES).optional(),
+        tab: z.enum(AI_QUEUE_TABS).default('action'),
+        result: z.enum(AI_CHECK_RESULTS).optional(),
+        language: z.enum(['ar', 'en', 'other']).optional(),
       }),
     },
-    responses: ok('AdminQueuePage<AiQueueItem>'),
+    responses: ok('AiQueuePage'),
   });
 
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
-    const result = await listAiQueue(c.env.REPORTS_DB, c.env.SEARCH_DB, { ...toFilters(query, this.getUserId(c)), withheld: !isSuperAdmin(this.getRoles(c)) });
+    const result = await listAiQueue(
+      c.env.REPORTS_DB,
+      c.env.SEARCH_DB,
+      { ...toFilters(query, this.getUserId(c)), result: query.result, language: query.language, withheld: !isSuperAdmin(this.getRoles(c)) },
+      (postId, id) => postCommentText(c.env.community_posts as unknown as R2Like | undefined, postId, id),
+    );
     logger.debug('[AiModeration] Queue listed', { tab: query.tab, total: result.total, searched: !!query.q });
     return { success: true, result };
+  }
+}
+
+export class AiQueueSummaryGet extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'How much was checked in the last days, and when a check last ran',
+    responses: ok('AiQueueSummary'),
+  });
+
+  async handle(c: AppContext) {
+    return { success: true, result: await aiQueueSummary(c.env.REPORTS_DB, !isSuperAdmin(this.getRoles(c))) };
   }
 }
 
 export class AiSignalGet extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
-    summary: 'Get a signal with its audit trail and the live subject text',
+    summary: 'Get a signal with its row in the queue (names, place, how it stands), its audit trail and the live subject text',
     request: { params: z.object({ id: Str() }) },
     responses: ok('Signal'),
   });
@@ -96,6 +117,7 @@ export class AiSignalGet extends AdminRoute {
     const { params } = await this.getValidatedData<typeof this.schema>();
     const found = (await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id)) ? await getSignal(db(c), params.id) : null;
     if (!found) return c.json({ success: false, error: 'not_found' }, 404);
+    const item = await aiQueueItem(c.env.REPORTS_DB, c.env.SEARCH_DB, params.id);
     let content = null;
     try {
       content = await getSubjectContent(
@@ -109,7 +131,7 @@ export class AiSignalGet extends AdminRoute {
     } catch (error) {
       logger.warn('[AiModeration] Subject content unavailable', { id: params.id, error });
     }
-    return { success: true, result: { ...found, content } };
+    return { success: true, result: { ...found, item, content } };
   }
 }
 

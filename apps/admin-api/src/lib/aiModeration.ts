@@ -204,6 +204,12 @@ export interface SubjectContent {
   canHide: boolean;
 }
 
+/** The text of a comment on a post, from where it is stored; null when the comment is gone. */
+export async function postCommentText(posts: R2Like | undefined, postId: string, commentId: string): Promise<string | null> {
+  const comment = await readJson<{ content?: string }>(posts, `comments/${postId}/top-level/${commentId}.json`);
+  return comment ? (comment.content ?? '') : null;
+}
+
 export async function getSubjectContent(
   buckets: { videos: R2Like; community_posts?: R2Like | undefined },
   signal: Pick<ModerationSignal, 'subject_type' | 'subject_id' | 'parent_id' | 'channel_id'>,
@@ -232,8 +238,8 @@ export async function getSubjectContent(
     return post ? { ...none, available: true, text: post.content ?? null } : none;
   }
   if (signal.subject_type === 'post_comment' && signal.parent_id) {
-    const comment = await readJson<{ content?: string }>(buckets.community_posts, `comments/${signal.parent_id}/top-level/${signal.subject_id}.json`);
-    return comment ? { ...none, available: true, text: comment.content ?? null } : none;
+    const text = await postCommentText(buckets.community_posts, signal.parent_id, signal.subject_id);
+    return text === null ? none : { ...none, available: true, text };
   }
   return none;
 }
