@@ -2,8 +2,11 @@
  * /api/review/* — the video review queue for people, web (admin-web) and native (the native admin
  * app) alike: JSON, cursor paging, the same auth (docs/specs/VIDEO-REVIEW.md §6).
  *
- *   GET  /queue?tab=action_needed|checking|history|shadow&cursor=&escalated=1   the queue
- *   GET  /stats                                     queue size, live queue time, today's cost, shadow report
+ *   GET  /queue?tab=action_needed|checking|passed|history|shadow&sort=&cursor=&escalated=1   the queue; a cursor
+ *                                                   belongs to its tab and sort, with another one the list starts again
+ *   GET  /stats                                     queue size, live queue time, what the check did today and what the
+ *                                                   checks cost, whether the checks are on, shadow report
+ *   GET  /video/:videoId                             what the checks of its text and of its picture and sound said
  *   GET  /alerts            POST /alerts {on}        my instant alerts (in-app + push, VR6)
  *   GET  /settings          PUT  /settings          review settings (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
@@ -23,8 +26,10 @@
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
-import { isAdmin, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, type ReviewSettingsBucket } from '@al-ummah/shared-types';
-import { alertsOn, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { aiModerationState, isAdmin, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
+import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { videoChecks } from '../lib/review/video-checks';
+import { readConfig, type D1Like } from '../lib/aiModeration';
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
 import type { AuthContext } from '../base/types';
@@ -53,19 +58,36 @@ app.onError((error, c) => {
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
 });
 
-const TABS = ['action_needed', 'checking', 'history', 'shadow'] as const;
+/** Whether videos are checked here (the stored mode does nothing where VIDEO_REVIEW_ALLOWED is not set). */
+async function modeHere(c: C) {
+  const settings = await readVideoReviewSettings(c.env.global_settings as ReviewSettingsBucket | undefined, true);
+  return { mode: effectiveReviewMode(settings, c.env.VIDEO_REVIEW_ALLOWED), allowedHere: c.env.VIDEO_REVIEW_ALLOWED === 'true' };
+}
+
+/** Whether AI moderation checks text (titles and descriptions too). */
+const textConfig = (c: C) => readConfig(c.env.REPORTS_DB as unknown as D1Like);
 
 app.get('/queue', async (c) => {
   const reviewer = reviewerOf(c);
   const tab = (c.req.query('tab') ?? 'action_needed') as QueueQuery['tab'];
-  if (!(TABS as readonly string[]).includes(tab)) throw new ReviewError(400, 'invalid_request', `tab must be one of ${TABS.join(', ')}`);
-  const result = await listQueue(c.env, reviewer, { tab, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1' });
+  if (!(REVIEW_QUEUE_TABS as readonly string[]).includes(tab)) throw new ReviewError(400, 'invalid_request', `tab must be one of ${REVIEW_QUEUE_TABS.join(', ')}`);
+  const sort = c.req.query('sort') as ReviewQueueSort | undefined;
+  if (sort && !(REVIEW_QUEUE_SORTS as readonly string[]).includes(sort)) throw new ReviewError(400, 'invalid_request', `sort must be one of ${REVIEW_QUEUE_SORTS.join(', ')}`);
+  const result = await listQueue(c.env, reviewer, { tab, sort, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1' });
   return c.json({ success: true, result });
 });
 
 app.get('/stats', async (c) => {
   const reviewer = reviewerOf(c);
-  return c.json({ success: true, result: await reviewStats(c.env.REPORTS_DB, reviewer) });
+  const now = new Date();
+  const [stats, today, mode, text] = await Promise.all([reviewStats(c.env.REPORTS_DB, reviewer, now), checksToday(c.env.REPORTS_DB, reviewer, now), modeHere(c), textConfig(c)]);
+  return c.json({ success: true, result: { ...stats, today, ...mode, textChecks: aiModerationState(text) } });
+});
+
+app.get('/video/:videoId', async (c) => {
+  const reviewer = reviewerOf(c);
+  const [{ mode }, text] = await Promise.all([modeHere(c), textConfig(c)]);
+  return c.json({ success: true, result: await videoChecks(c.env, reviewer, c.req.param('videoId'), { mode, text }) });
 });
 
 app.get('/alerts', async (c) => {

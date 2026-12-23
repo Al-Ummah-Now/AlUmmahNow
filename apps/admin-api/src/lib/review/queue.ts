@@ -15,13 +15,20 @@
  */
 import { logger } from '../logger';
 import {
+  REVIEW_HOLD_ORDER,
+  REVIEW_STATUS_ORDER,
   REVIEW_UNDO_MINUTES,
+  defaultReviewSort,
   isReviewReasonCode,
   isSeniorReviewer,
   isSuperAdmin,
   readVideoReviewSettings,
+  reviewSortsOf,
   type D1Database,
+  type ReviewChecksToday,
   type ReviewDecisionRequest,
+  type ReviewQueueSort,
+  type ReviewQueueTab,
   type ReviewSettingsBucket,
   type VideoReviewReasonCode,
 } from '@al-ummah/shared-types';
@@ -109,82 +116,138 @@ const statusIn = (statuses: string[]) => `status IN (${statuses.map((s) => `'${s
 
 // ---------- queue ----------
 
-function encodeCursor(a: string, id: string): string {
-  return btoa(JSON.stringify([a, id])).replace(/=+$/, '');
+/** One column of the order: an expression that is never null in the tab, and its direction. */
+interface SortKey {
+  sql: string;
+  dir: 'ASC' | 'DESC';
+}
+type KeyValue = string | number;
+
+/** A page ends at a row: its order's values and its id. The cursor names the tab and the sort they belong to. */
+interface Cursor {
+  tab: ReviewQueueTab;
+  sort: ReviewQueueSort;
+  values: KeyValue[];
+  id: string;
 }
 
-function decodeCursor(cursor: string | undefined): [string, string] | null {
+const encodeCursor = (c: Cursor): string => btoa(JSON.stringify([c.tab, c.sort, ...c.values, c.id])).replace(/=+$/, '');
+
+/** The cursor when it belongs to this tab and sort; one of another order (or an older version) starts at the first page. */
+function decodeCursor(cursor: string | undefined, tab: ReviewQueueTab, sort: ReviewQueueSort, keys: number): Pick<Cursor, 'values' | 'id'> | null {
   if (!cursor) return null;
   try {
-    const v = JSON.parse(atob(cursor));
-    return Array.isArray(v) && typeof v[0] === 'string' && typeof v[1] === 'string' ? [v[0], v[1]] : null;
+    const v = JSON.parse(atob(cursor)) as unknown[];
+    if (!Array.isArray(v) || v[0] !== tab || v[1] !== sort || v.length !== keys + 3) return null;
+    const values = v.slice(2, -1);
+    const id = v[v.length - 1];
+    if (typeof id !== 'string' || !values.every((x) => typeof x === 'string' || typeof x === 'number')) return null;
+    return { values: values as KeyValue[], id };
   } catch {
     return null;
   }
 }
 
+/** The rows after the cursor in a mixed order: later in the first key, or equal in it and later in the second, … */
+function afterCursor(keys: SortKey[], cursor: Pick<Cursor, 'values' | 'id'>): { sql: string; params: KeyValue[] } {
+  const all = [...keys, { sql: 'r.id', dir: 'ASC' as const }];
+  const values = [...cursor.values, cursor.id];
+  const params: KeyValue[] = [];
+  const sql = all.map((key, i) => {
+    params.push(...values.slice(0, i), values[i]!);
+    return `(${[...all.slice(0, i).map((k) => `${k.sql} = ?`), `${key.sql} ${key.dir === 'ASC' ? '>' : '<'} ?`].join(' AND ')})`;
+  });
+  return { sql: `(${sql.join(' OR ')})`, params };
+}
+
+/** The rows of each tab. `passed`: let through by the check alone; a person's decision moves it to history. */
+// `+` keeps an index out of it: by status or "no decision" the database would read and sort every pass there is, while the
+// index on checked_at has them in order
+const TAB_SQL: Record<ReviewQueueTab, string> = {
+  action_needed: statusIn(ACTION_STATUSES),
+  checking: "status = 'checking'",
+  passed: `+${statusIn(['approved', 'post_review'])} AND +decided_at IS NULL AND checked_at IS NOT NULL`,
+  history: 'decided_at IS NOT NULL',
+  shadow: "status = 'shadow'",
+};
+/** The date a tab goes by: when it came in, was checked or was decided. */
+const DATE_SQL: Record<ReviewQueueTab, string> = { action_needed: 'created_at', checking: 'created_at', passed: 'checked_at', history: 'decided_at', shadow: 'created_at' };
+const WAITING_SINCE = 'COALESCE(sla_due_at, created_at)';
+
+const rankSql = (column: string, order: readonly string[]) => `CASE ${column} ${order.map((v, i) => `WHEN '${v}' THEN ${i}`).join(' ')} ELSE ${order.length} END`;
+
+/** What a sort orders by, before the id. */
+function sortKeys(tab: ReviewQueueTab, sort: ReviewQueueSort): SortKey[] {
+  const newest: SortKey = { sql: DATE_SQL[tab], dir: 'DESC' };
+  const longest = sort === 'longest_wait';
+  switch (sort) {
+    case 'urgent':
+      return [{ sql: 'escalate', dir: 'DESC' }, { sql: WAITING_SINCE, dir: 'ASC' }];
+    case 'oldest':
+      return [{ sql: DATE_SQL[tab], dir: 'ASC' }];
+    case 'newest':
+      return [newest];
+    case 'longest_wait':
+    case 'shortest_wait':
+      // Still waiting: since when. Decided: the seconds it had waited
+      return tab === 'history'
+        ? [{ sql: `CAST(ROUND((julianday(decided_at) - julianday(COALESCE(sla_due_at, decided_at))) * 86400) AS INTEGER)`, dir: longest ? 'DESC' : 'ASC' }, newest]
+        : [{ sql: WAITING_SINCE, dir: longest ? 'ASC' : 'DESC' }];
+    case 'status_asc':
+    case 'status_desc':
+      return [{ sql: rankSql('status', REVIEW_STATUS_ORDER), dir: sort === 'status_asc' ? 'ASC' : 'DESC' }, newest];
+    case 'reason_asc':
+    case 'reason_desc':
+      // Nothing held it: last in both directions
+      return [{ sql: '(hold_cause IS NULL)', dir: 'ASC' }, { sql: rankSql('hold_cause', REVIEW_HOLD_ORDER), dir: sort === 'reason_asc' ? 'ASC' : 'DESC' }, newest];
+  }
+}
+
 export interface QueueQuery {
-  tab: 'action_needed' | 'history' | 'checking' | 'shadow';
+  tab: ReviewQueueTab;
+  /** One the tab has (reviewSortsOf); its default otherwise */
+  sort?: ReviewQueueSort;
   cursor?: string;
   limit?: number;
   escalatedOnly?: boolean;
 }
 
 /**
- * - action_needed: held or appealed, oldest deadline first (escalations first for seniors)
+ * - action_needed: held or appealed; escalations first (for seniors), then the longest wait
  * - checking: automated checks that have not finished (a stalled one shows here)
- * - history: decided, newest first
- * - shadow: what shadow mode would have done (rollout report)
+ * - passed: what the automated check let through by itself
+ * - history: decided by a person
+ * - shadow: what recording only would have done (rollout report)
  */
-export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuery, now = new Date()): Promise<{ items: ReviewView[]; nextCursor: string | null }> {
+export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuery, now = new Date()): Promise<{ items: ReviewView[]; nextCursor: string | null; sort: ReviewQueueSort }> {
   const db = env.REPORTS_DB;
   const limit = Math.min(Math.max(Number(q.limit) || 20, 1), PAGE_MAX);
-  const senior = isSeniorReviewer(reviewer.roles);
-  const after = decodeCursor(q.cursor);
-  const where: string[] = [];
+  const sort = q.sort && reviewSortsOf(q.tab).includes(q.sort) ? q.sort : defaultReviewSort(q.tab);
+  const keys = sortKeys(q.tab, sort);
+  const where = [TAB_SQL[q.tab], ...shownTo(reviewer)];
   const params: unknown[] = [];
-  let order: string;
-  let key: (r: ReviewRow) => string;
-  if (q.tab === 'action_needed') {
-    where.push(`status IN (${ACTION_STATUSES.map(() => '?').join(', ')})`);
-    params.push(...ACTION_STATUSES);
-    // The index (status, escalate DESC, sla_due_at): escalations are first within each status
-    order = 'sla_due_at ASC, id ASC';
-    key = (r) => r.sla_due_at ?? '';
-    if (after) {
-      where.push('(sla_due_at > ? OR (sla_due_at = ? AND id > ?))');
-      params.push(after[0], after[0], after[1]);
-    }
-  } else if (q.tab === 'checking') {
-    where.push("status = 'checking'");
-    order = 'created_at ASC, id ASC';
-    key = (r) => r.created_at;
-    if (after) {
-      where.push('(created_at > ? OR (created_at = ? AND id > ?))');
-      params.push(after[0], after[0], after[1]);
-    }
-  } else {
-    if (q.tab === 'shadow') where.push("status = 'shadow'");
-    else where.push("decided_at IS NOT NULL");
-    const col = q.tab === 'shadow' ? 'created_at' : 'decided_at';
-    order = `${col} DESC, id DESC`;
-    key = (r) => (q.tab === 'shadow' ? r.created_at : (r.decided_at ?? ''));
-    if (after) {
-      where.push(`(${col} < ? OR (${col} = ? AND id < ?))`);
-      params.push(after[0], after[0], after[1]);
-    }
-  }
-  if (!senior) where.push('escalate = 0');
-  if (withheldFrom(reviewer)) where.push(noCaseAboutReviewSql('r'));
   if (q.escalatedOnly) where.push('escalate = 1');
+  const cursor = decodeCursor(q.cursor, q.tab, sort, keys.length);
+  if (cursor) {
+    const after = afterCursor(keys, cursor);
+    where.push(after.sql);
+    params.push(...after.params);
+  }
   const rows = await db
-    .prepare(`SELECT * FROM content_reviews r WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`)
+    .prepare(`SELECT r.*, ${keys.map((k, i) => `${k.sql} AS sort_${i}`).join(', ')} FROM content_reviews r WHERE ${where.join(' AND ')} ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')}, r.id ASC LIMIT ?`)
     .bind(...params, limit + 1)
-    .all<ReviewRow>();
-  const items = (rows.results ?? []).slice(0, limit);
-  const more = (rows.results ?? []).length > limit;
+    .all<ReviewRow & Record<`sort_${number}`, KeyValue>>();
+  const found = rows.results ?? [];
+  const page = found.slice(0, limit);
+  const last = page[page.length - 1];
+  const nextCursor = found.length > limit && last ? encodeCursor({ tab: q.tab, sort, values: keys.map((_, i) => last[`sort_${i}`]!), id: last.id }) : null;
+  const items = page.map((row): ReviewRow => {
+    const rest: Partial<typeof row> = { ...row };
+    keys.forEach((_, i) => delete rest[`sort_${i}`]);
+    return rest as ReviewRow;
+  });
   const { views } = await viewsOf(env, reviewer, items, now);
-  return { items: views, nextCursor: more && items.length ? encodeCursor(key(items[items.length - 1]), items[items.length - 1].id) : null };
+  return { items: views, nextCursor, sort };
 }
 
 // ---------- one item ----------
@@ -217,6 +280,11 @@ interface VideoSummary {
 
 /** Items under a takedown are for super admins only (lib/moderation/takedown.ts). */
 const withheldFrom = (reviewer: Reviewer): boolean => !isSuperAdmin(reviewer.roles);
+
+/** Conditions of every list and count of reviews (alias r): no escalations for those who are not senior, nothing under a takedown. */
+function shownTo(reviewer: Reviewer): string[] {
+  return [...(isSeniorReviewer(reviewer.roles) ? [] : ['r.escalate = 0']), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql('r')] : [])];
+}
 
 /** The review, if this reviewer may open it. */
 async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promise<ReviewRow> {
@@ -674,8 +742,10 @@ export async function reviewStats(db: D1Database, reviewer?: Reviewer, now = new
   const shown = reviewer && withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('r')}` : '';
   const day = now.toISOString().slice(0, 10);
   const since = new Date(now.getTime() - 14 * 86_400_000).toISOString();
-  const counts = await db.prepare(`SELECT status, COUNT(*) AS n FROM content_reviews r WHERE status IN ('checking', 'in_review', 'appealed')${shown} GROUP BY status`).all<{ status: string; n: number }>();
-  const oldest = await db.prepare(`SELECT MIN(sla_due_at) AS t FROM content_reviews r WHERE status IN ('in_review', 'appealed')${shown}`).first<{ t: string | null }>();
+  // The number of waiting items is the length of the reviewer's own list
+  const listed = (reviewer ? shownTo(reviewer) : []).map((c) => ` AND ${c}`).join('');
+  const counts = await db.prepare(`SELECT status, COUNT(*) AS n FROM content_reviews r WHERE status IN ('checking', 'in_review', 'appealed')${listed} GROUP BY status`).all<{ status: string; n: number }>();
+  const oldest = await db.prepare(`SELECT MIN(sla_due_at) AS t FROM content_reviews r WHERE status IN ('in_review', 'appealed')${listed}`).first<{ t: string | null }>();
   // The live queue time creators see when flagged (VR6): median wait of the last 50 decisions
   const waits = await db
     .prepare(`SELECT (julianday(decided_at) - julianday(sla_due_at)) * 1440 AS m FROM content_reviews r WHERE decided_at IS NOT NULL AND sla_due_at IS NOT NULL${shown} ORDER BY decided_at DESC LIMIT 50`)
@@ -684,7 +754,7 @@ export async function reviewStats(db: D1Database, reviewer?: Reviewer, now = new
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
   const cost = await db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM ai_usage_daily WHERE day = ? AND feature = 'video_review'`).bind(day).first<{ usd: number }>();
   const shadow = await db
-    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' THEN 1 ELSE 0 END) AS held, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND created_at >= ?${shown}`)
+    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' THEN 1 ELSE 0 END) AS held, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND created_at >= ?${listed}`)
     .bind(since)
     .first<{ n: number; held: number | null; nsfw: number | null }>();
   return {
@@ -694,6 +764,27 @@ export async function reviewStats(db: D1Database, reviewer?: Reviewer, now = new
     todayCostUsd: Number(cost?.usd ?? 0),
     shadow14d: { checked: Number(shadow?.n ?? 0), wouldHold: Number(shadow?.held ?? 0), nsfw: Number(shadow?.nsfw ?? 0) },
   };
+}
+
+/** What the automated check did today: the UTC day its AI budget counts. Only what this reviewer may see. */
+export async function checksToday(db: D1Database, reviewer: Reviewer, now = new Date()): Promise<ReviewChecksToday> {
+  const day = now.toISOString().slice(0, 10);
+  const start = `${day}T00:00:00.000Z`;
+  const resetsAt = new Date(Date.parse(start) + 86_400_000).toISOString();
+  const shown = shownTo(reviewer).map((c) => ` AND ${c}`).join('');
+  const failed = "COALESCE(hold_cause, '') IN ('check_failed', 'budget')";
+  const count = (condition: string) => `SUM(CASE WHEN ${condition} THEN 1 ELSE 0 END)`;
+  const today = await db
+    .prepare(
+      `SELECT COUNT(*) AS checked, ${count("subject_type IN ('video', 'livestream')")} AS videos, ${count("route = 'approve'")} AS passed,
+         ${count(`route <> 'approve' AND NOT ${failed}`)} AS held, ${count(`route <> 'approve' AND ${failed}`)} AS failed
+       FROM content_reviews r WHERE checked_at >= ? AND checked_at < ?${shown}`,
+    )
+    .bind(start, resetsAt)
+    .first<Record<'checked' | 'videos' | 'passed' | 'held' | 'failed', number | null>>();
+  const last = await db.prepare(`SELECT checked_at FROM content_reviews r WHERE checked_at IS NOT NULL${shown} ORDER BY checked_at DESC LIMIT 1`).first<{ checked_at: string }>();
+  const n = (key: 'checked' | 'videos' | 'passed' | 'held' | 'failed') => Number(today?.[key] ?? 0);
+  return { day, resetsAt, checked: n('checked'), videos: n('videos'), passed: n('passed'), held: n('held'), failed: n('failed'), lastCheckedAt: last?.checked_at ?? null };
 }
 
 /** Retention (VR12): media and finding text 30 days after the decision; rows' findings after 12 months. */

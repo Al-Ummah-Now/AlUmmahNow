@@ -182,6 +182,15 @@ export function tokenUsage(result: unknown): { in: number; out: number } {
   return { in: u?.prompt_tokens ?? u?.input_tokens ?? 0, out: u?.completion_tokens ?? u?.output_tokens ?? 0 };
 }
 
+/** What one image costs at most, in tokens: the budget reserves it, and a call that reports no usage counts as it. */
+export const IMAGE_TOKENS = { screened: 1000, reviewed: 1500, verdict: 120 } as const;
+
+/** The tokens a call used; `expected` where the model did not say, so a call that ran never counts as free. */
+export function usedTokens(result: unknown, expected: { in: number; out: number }): { in: number; out: number } {
+  const t = tokenUsage(result);
+  return { in: t.in || expected.in, out: t.out || expected.out };
+}
+
 export class WorkersAiModerationProvider implements ModerationProvider {
   readonly kind = 'workers-ai' as const;
   constructor(
@@ -218,7 +227,7 @@ export class WorkersAiModerationProvider implements ModerationProvider {
       questions,
       images: images.map((img) => ({ content_type: img.contentType, base64: img.base64 })),
     })) as { answers?: Record<string, { noul?: number; probabilities?: Record<string, number> }> };
-    const t = tokenUsage(result);
+    const t = usedTokens(result, { in: images.length * IMAGE_TOKENS.screened, out: 0 });
     usage.push({ model: this.models.frames, inputUnits: t.in, outputUnits: t.out });
     const answers = result?.answers ?? {};
     if (!result?.answers) throw new ProviderError(`${this.models.frames}: no answers`, true);
@@ -240,7 +249,7 @@ export class WorkersAiModerationProvider implements ModerationProvider {
       temperature: 0,
       chat_template_kwargs: { enable_thinking: false },
     });
-    const t = tokenUsage(result);
+    const t = usedTokens(result, { in: IMAGE_TOKENS.reviewed, out: IMAGE_TOKENS.verdict });
     usage.push({ model: this.models.imageReview, inputUnits: t.in, outputUnits: t.out });
     const json = parseJsonObject(chatText(result));
     if (!json) throw new ProviderError(`${this.models.imageReview}: unreadable verdict`, true);
@@ -262,8 +271,8 @@ export class WorkersAiModerationProvider implements ModerationProvider {
 
   async guardText(text: string, usage: Usage[]): Promise<TextVerdict> {
     const result = await this.call(this.models.textGuard, { messages: [{ role: 'user', content: text }], max_tokens: 32, temperature: 0 });
-    const t = tokenUsage(result);
-    usage.push({ model: this.models.textGuard, inputUnits: t.in || Math.ceil(text.length / 4), outputUnits: t.out });
+    const t = usedTokens(result, { in: Math.ceil(text.length / 4), out: 0 });
+    usage.push({ model: this.models.textGuard, inputUnits: t.in, outputUnits: t.out });
     try {
       const verdict = parseGuardResponse(result);
       return { scores: Object.fromEntries(verdict.categories.map((code) => [code, 0.9])) };
@@ -282,8 +291,8 @@ export class WorkersAiModerationProvider implements ModerationProvider {
       temperature: 0,
       chat_template_kwargs: { enable_thinking: false },
     });
-    const t = tokenUsage(result);
-    usage.push({ model: this.models.textPolicy, inputUnits: t.in || Math.ceil(text.length / 3), outputUnits: t.out });
+    const t = usedTokens(result, { in: Math.ceil(text.length / 3), out: 0 });
+    usage.push({ model: this.models.textPolicy, inputUnits: t.in, outputUnits: t.out });
     return parseTextPolicyVerdict(chatText(result));
   }
 }

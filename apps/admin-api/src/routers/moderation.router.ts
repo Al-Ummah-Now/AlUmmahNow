@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { ReportsList, ReportGet, ReportAction, ReportReview, ReportStats } from '../endpoints/moderation';
-import { AiConfigGet, AiConfigUpdate, AiQueueList, AiSignalGet, AiSignalReview, AiSignalVisibility, AiSignalsList, AiUsageGet } from '../endpoints/aiModeration';
+import { AiConfigGet, AiConfigUpdate, AiQueueList, AiQueueSummaryGet, AiSignalGet, AiSignalReview, AiSignalVisibility, AiSignalsList, AiUsageGet } from '../endpoints/aiModeration';
 
 const app = new Hono();
 const moderationRouter = fromHono(app, { base: '' });
@@ -19,6 +19,7 @@ moderationRouter.post('/reports/:reportId/review', ReportReview);
 moderationRouter.get('/ai/signals', AiSignalsList);
 // Action needed / History tabs (docs/admin/QUEUES.md)
 moderationRouter.get('/ai/queue', AiQueueList);
+moderationRouter.get('/ai/summary', AiQueueSummaryGet);
 moderationRouter.get('/ai/signals/:id', AiSignalGet);
 moderationRouter.post('/ai/signals/:id/review', AiSignalReview);
 moderationRouter.post('/ai/signals/:id/visibility', AiSignalVisibility);

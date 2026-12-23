@@ -62,6 +62,7 @@
 --   apps/admin-api/migrations/0068_jobs_dashboard.sql
 --   apps/admin-api/migrations/0069_qa_app_clip_id.sql
 --   apps/admin-api/migrations/0070_review_claims.sql
+--   apps/admin-api/migrations/0071_review_checked_at.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -163,6 +164,7 @@ CREATE INDEX idx_contact_messages_unread ON contact_messages (created_at DESC) W
 CREATE INDEX idx_contact_messages_user ON contact_messages (user_id, created_at);
 CREATE INDEX idx_contact_notes_message ON contact_notes (message_id, created_at);
 CREATE INDEX idx_content_review_findings_review ON content_review_findings(review_id, score DESC);
+CREATE INDEX idx_content_reviews_checked ON content_reviews(checked_at DESC) WHERE checked_at IS NOT NULL;
 CREATE INDEX idx_content_reviews_created ON content_reviews(created_at);
 CREATE INDEX idx_content_reviews_decided ON content_reviews(decided_at DESC);
 CREATE INDEX idx_content_reviews_owner ON content_reviews(owner_id, created_at DESC);

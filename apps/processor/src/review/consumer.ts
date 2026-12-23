@@ -24,7 +24,7 @@ import { brandOfEnv } from '@al-ummah/tenancy';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor, usdFor, USD_PER_NEURON } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
-import { FixtureModerationProvider, ProviderError, WorkersAiModerationProvider, fixtureFrom, type AiRunner, type ModerationProvider, type Usage } from './provider';
+import { FixtureModerationProvider, IMAGE_TOKENS, ProviderError, WorkersAiModerationProvider, fixtureFrom, type AiRunner, type ModerationProvider, type Usage } from './provider';
 import { fetchReviewImage, runReviewPipeline, type ReviewMediaBucket } from './pipeline';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, startReviewRow } from './store';
 
@@ -121,8 +121,8 @@ async function alertReviewers(env: ReviewConsumerEnv, p: VideoReviewScanPayload,
 export function estimateReviewNeurons(p: VideoReviewScanPayload, frames: number, audioSeconds: number): number {
   const m = p.settings.models;
   return (
-    neuronsFor(m.frames, frames * 1000, 0) +
-    neuronsFor(m.imageReview, 21 * 1500, 21 * 120) +
+    neuronsFor(m.frames, frames * IMAGE_TOKENS.screened, 0) +
+    neuronsFor(m.imageReview, 21 * IMAGE_TOKENS.reviewed, 21 * IMAGE_TOKENS.verdict) +
     neuronsFor(m.transcribe, audioSeconds, 0) +
     neuronsFor(m.textPolicy, (p.metadataText.length + audioSeconds * 20) / 2, 2000) +
     neuronsFor(m.textGuard, (p.metadataText.length + audioSeconds * 20) / 3, 100)
@@ -283,7 +283,7 @@ export async function handleImageReviewScan(
     return { status: 'done', route: existing.route };
   }
   const m = p.settings.models;
-  const estimate = neuronsFor(m.imageReview, p.images.length * 1500, p.images.length * 120) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) / 2, 300);
+  const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) / 2, 300);
   const reserved = await reserveBudget(db, p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE);
   const usage: Usage[] = [];
   const findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];

@@ -487,18 +487,29 @@ describe('an item under a takedown', () => {
       t.db.prepare("INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, author_id, decision, review_status, translation, top_category, created_at) VALUES (?, ?, ?, ?, 'comment', 'usr_o', 'flag', 'pending', 'its translation', 'spam', '2026-11-24T00:00:00Z')").bind(id, type, subject, parent).run();
     await t.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-2', 'u', 'k2', 'paste', 'closed', 'x', 'a', 'x', 'x', 'comment', 'cmt-synth-01'), ('case-3', 'u', 'k3', 'paste', 'contained', 'x', 'a', 'x', 'x', 'livestream', 'live_taken')").run();
     for (const [id, type, subject, parent] of [['sig_video', 'video', 'vid-synth-01', null], ['sig_on_it', 'comment', 'cmt-2', 'vid-synth-01'], ['sig_post_comment', 'post_comment', 'cmt-synth-01', 'post-1'], ['sig_chat', 'live_chat', 'msg-1', 'live_taken'], ['sig_other', 'comment', 'cmt-3', 'vid-synth-02']] as const) await signal(id, type, subject, parent);
-    for (const path of ['/api/moderation/ai/signals', '/api/moderation/ai/queue?tab=action', '/api/moderation/ai/queue?tab=action&q=vid-synth-01', '/api/moderation/ai/queue?tab=action&q=usr_o']) {
+    for (const path of ['/api/moderation/ai/signals', '/api/moderation/ai/queue?tab=action', '/api/moderation/ai/queue?tab=action&q=vid-synth-01', '/api/moderation/ai/queue?tab=action&q=usr_o', '/api/moderation/ai/queue?tab=all', '/api/moderation/ai/queue?tab=all&q=vid-synth-01', '/api/moderation/ai/queue?tab=all&sort=state_desc&result=flagged', '/api/moderation/ai/queue?tab=all&sort=confidence_asc']) {
       const read = async (roles: string) => {
         const r = (await t.get(path, roles)).body.result;
-        return { ids: (r.signals ?? r.items).map((s: Json) => s.id).sort(), total: r.total, action: r.counts?.action };
+        return { ids: (r.signals ?? r.items).map((s: Json) => s.id).sort(), total: r.total, action: r.counts?.action, all: r.counts?.all };
       };
       const own = path.includes('q=vid') ? [] : ['sig_other'];
       for (const roles of ['moderator', 'admin']) {
         const seen = await read(roles);
-        assert.deepEqual([seen.ids, seen.total, seen.action ?? own.length], [own, own.length, own.length], `${path} ${roles}`);
+        assert.deepEqual([seen.ids, seen.total, seen.action ?? own.length, seen.all ?? own.length], [own, own.length, own.length, own.length], `${path} ${roles}`);
       }
       assert.equal((await read('super_admin')).total, path.includes('q=vid') ? 1 : 5, path);
     }
+    // Reviewed ones too
+    await t.db.prepare("UPDATE moderation_signals SET handled_action = 'agree', handled_at = '2026-11-25T00:00:00Z', review_status = 'agreed'").run();
+    for (const roles of ['moderator', 'admin']) {
+      const page = (await t.get('/api/moderation/ai/queue?tab=history&sort=where_desc', roles)).body.result;
+      assert.deepEqual([page.items.map((s: Json) => s.id), page.counts], [['sig_other'], { action: 0, history: 1, all: 1 }]);
+    }
+    assert.equal((await t.get('/api/moderation/ai/queue?tab=history', 'super_admin')).body.result.total, 5);
+    // The summary counts only what its reader may see
+    await t.db.prepare('UPDATE moderation_signals SET created_at = ?').bind(new Date().toISOString()).run();
+    assert.equal((await t.get('/api/moderation/ai/summary', 'admin')).body.result.checked, 1);
+    assert.equal((await t.get('/api/moderation/ai/summary', 'super_admin')).body.result.checked, 5);
     for (const id of ['sig_video', 'sig_on_it', 'sig_post_comment', 'sig_chat']) {
       for (const [method, path, sent] of [['GET', '', null], ['POST', '/review', { verdict: 'agree' }], ['POST', '/visibility', { hidden: true }]] as const) {
         const refused = await t.get(`/api/moderation/ai/signals/${id}${path}`, 'admin', { method, ...(sent ? { body: JSON.stringify(sent) } : {}) });

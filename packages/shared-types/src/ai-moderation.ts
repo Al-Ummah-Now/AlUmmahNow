@@ -247,3 +247,20 @@ export interface AiUsageDay {
   neurons: number;
   usd: number;
 }
+
+/**
+ * Whether the text checks are off, only record what they find, or also act on it (at least one category that
+ * is on flags to a person or hides in enforce mode). A category without a saved policy uses the seed policy; the
+ * platform categories count only while their classifier is on.
+ */
+export type AiModerationState = 'off' | 'recording' | 'acting';
+
+export function aiModerationState(config: Pick<AiModerationConfig, 'enabled' | 'extensionsEnabled' | 'policies'>): AiModerationState {
+  if (!config.enabled) return 'off';
+  const acts = (Object.keys(DEFAULT_MODERATION_POLICIES) as ModerationCategory[]).some((category) => {
+    if (!config.extensionsEnabled && (MODERATION_EXTENSION_CATEGORIES as readonly string[]).includes(category)) return false;
+    const policy = { ...DEFAULT_MODERATION_POLICIES[category], ...config.policies[category] };
+    return policy.enabled && policy.mode === 'enforce' && policy.action !== 'none';
+  });
+  return acts ? 'acting' : 'recording';
+}
