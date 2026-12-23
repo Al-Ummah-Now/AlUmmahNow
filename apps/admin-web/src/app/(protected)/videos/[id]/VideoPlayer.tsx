@@ -93,15 +93,18 @@ export function VideoPlayer({ playUrl, videoUrl, poster, title }: { playUrl: str
     );
   }
   // The message covers the frame. Under it, it would push the page down when the stream fails, a moment after the
-  // page opened: a click on Edit below landed beside the button and was lost.
+  // page opened: a click on Edit below landed beside the button and was lost. The outer box takes the space a help
+  // card keeps free beside its first element, so the message covers the video and not that space.
   return (
-    <div className="relative" data-testid="video-preview">
-      <video ref={ref} controls={!failed} playsInline preload="metadata" poster={poster ?? undefined} aria-label={title} className="aspect-video w-full rounded bg-fg" data-testid="video-player" />
-      {failed && (
-        <p role="status" className="absolute inset-0 flex items-center justify-center rounded bg-surface-2 text-sm text-fg-muted" data-testid="video-preview-failed">
-          {t('videos.noPreview')}
-        </p>
-      )}
+    <div>
+      <div className="relative" data-testid="video-preview">
+        <video ref={ref} controls={!failed} playsInline preload="metadata" poster={poster ?? undefined} aria-label={title} className="aspect-video w-full rounded bg-fg" data-testid="video-player" />
+        {failed && (
+          <p role="status" className="absolute inset-0 flex items-center justify-center rounded bg-surface-2 text-sm text-fg-muted" data-testid="video-preview-failed">
+            {t('videos.noPreview')}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
