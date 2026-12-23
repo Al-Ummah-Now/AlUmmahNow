@@ -11,7 +11,7 @@ import { linkClass } from '@/components/ui';
 import type { Locale } from '@/i18n/config';
 import { translateDynamic, type MessageKey, type Translator } from '@/i18n/translate';
 import { findingCategoryLabel } from '@/lib/review-labels';
-import { formatList, type VideoChecks, type VideoMediaCheck, type VideoTextCheck } from '@al-ummah/shared-types';
+import { formatList, isolateText, type VideoChecks, type VideoMediaCheck, type VideoTextCheck } from '@al-ummah/shared-types';
 
 const TEXT_TONE: Record<VideoTextCheck['state'], ChipTone> = { passed: 'good', flagged: 'warn', not_checked: 'neutral' };
 const MEDIA_TONE: Record<VideoMediaCheck['state'], ChipTone> = { not_checked: 'neutral', checking: 'info', passed: 'good', held: 'warn', recorded: 'warn', failed: 'warn', approved: 'good', rejected: 'bad', senior: 'warn' };
@@ -35,7 +35,7 @@ export function VideoChecksView({ checks, t, locale }: { checks: VideoChecks | n
       c.why && t(`videoChecks.why.${c.why}`),
       c.category && translateDynamic(t, 'aiReason', c.category),
       c.waiting && t('videoChecks.waiting'),
-      c.handled && t(`ai.handled.${c.handled}`, { name: nameOf(c) ?? t('videoChecks.aReviewer') }),
+      c.handled && t(`ai.handled.${c.handled}`, { name: isolateText(nameOf(c) ?? t('videoChecks.aReviewer')) }),
       c.at && when('videoChecks.byCheck', c.at),
     ], c.signalId ? { href: `/moderation/ai/${encodeURIComponent(c.signalId)}`, label: t('videoChecks.openText') } : null);
 

@@ -85,16 +85,22 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 
 | Route | Does |
 |---|---|
-| `GET /api/review/queue?status=action_needed\|history&cursor=&escalated=` | the queue: escalations first for seniors, then by SLA deadline |
+| `GET /api/review/queue?tab=action_needed\|checking\|passed\|history\|shadow&sort=&cursor=&limit=&escalated=` | the queue, below |
+| `GET /api/review/video/:videoId` | the two checks of one video: its title and description (AI moderation), and its picture and sound. Moderators and admins only |
 | `GET /api/review/:id` | detail: subject summary, findings, frame strip (signed short-lived URLs from MEDIA_PRIVATE through an admin-api media route), transcript spans, metadata, prior decisions, appeal |
 | `POST /api/review/:id/reveal` | audited reveal of a blurred NSFW item (moderation_actions `reveal`) |
 | `POST /api/review/:id/decision` | (optional `version`: the review as the reviewer saw it) approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
 | `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
 | `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |
-| `GET /api/review/stats` | queue size, median and live queue time, today's cost, shadow agreement |
+| `GET /api/review/stats` | queue size, median and live queue time, shadow agreement; the mode, whether the checks may run here, the state of the text checks; today's checks (videos, passed, held, failed, when the last one ended, when the day starts again) and their cost |
 | `POST /api/review/devices` | register a reviewer's push device (native), or reuse the existing push registration |
 | `GET /api/me` | the signed-in staff member: `userId`, `displayName`, `displayNameLocalized`, `roles`, `permissions`. Someone who is not staff gets 403 `staff_only` |
 
+- **Queue tabs and sorts:** `passed` is what the automated check let through by itself, by the time of the check. A person's decision is never in it.
+  - `sort` is `urgent` (action needed only: escalations, then the longest wait), `oldest`, `newest`, `longest_wait`, `shortest_wait`, `status_asc|desc` or `reason_asc|desc`. Action needed opens on `urgent`, every other tab on `newest`. Every order ends in the id, so it is stable.
+  - The cursor carries the tab and the sort it was made for. With another tab or sort it starts at the first page.
+- **Today:** the UTC day the AI budget counts. The cost is what `ai_usage_daily` has for the feature `video_review`: every AI call, also of a check that failed or was only partly done.
+- **One video's checks:** neither check speaks for the other. A review with the senior reviewers says only that to anyone else, and a video under a takedown answers like an unknown id.
 - **Two reviewers on one review (#1297):** the database decides, in one conditional write, who gets a claim and whose decision counts.
   - Claiming or deciding a review another reviewer holds answers 409 `claimed` with `assignedTo`, `assignedToName` and `claimExpiresAt`. There is no take-over: a claim that is not renewed runs out by itself.
   - A decision on an older `version`, or on a review that is already decided, answers 409 `already_decided` with `status`, `decision`, `decidedBy`, `decidedByName`, `decidedAt` and the current `version`. A client that sends no `version` is still refused once the review is decided. The version goes up on every change of the review, never on a claim.
@@ -106,7 +112,11 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 
 ## 7. admin-web
 
-The **Videos in review** queue sits under Moderation, with the Action needed and History pattern.
+The **Videos in review** queue sits under Moderation. Its tabs are Needs you, Being checked, Passed automatically, Decided and Only recorded. Each column with an order can be sorted, and the sort, the tab and the page size are in the URL.
+
+Above the list it says whether the check of picture and sound is on, only records or is off, what it did today and what that cost (never $0 when something was spent). While it is off, it says whether titles and descriptions are still checked on the AI moderation page.
+
+A video's page has a **Moderation check** card with one line for the title and description and one for the picture and sound.
 
 **Review screen:**
 - a player at 1× to 3× speed, with timeline markers at flagged timestamps (key `N` jumps to the next)

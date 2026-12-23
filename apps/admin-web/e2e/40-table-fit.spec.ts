@@ -5,7 +5,7 @@
  */
 import { test, expect } from './support/fixtures';
 
-const PAGES = ['/videos', '/moderation?status=pending', '/users', '/errors', '/operations/caption-jobs', '/operations/jobs', '/audit'];
+const PAGES = ['/videos', '/moderation?status=pending', '/moderation/ai?tab=all', '/moderation/review?tab=history', '/users', '/errors', '/operations/caption-jobs', '/operations/jobs', '/audit'];
 
 test.describe('admin tables fit', () => {
   test.skip(({ isMobile }) => isMobile, 'phones stack the rows into cards');

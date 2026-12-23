@@ -70,6 +70,16 @@ function signal(db: D1Database, over: Record<string, unknown>) {
 }
 
 describe('queue helpers', () => {
+  it('a pasted sentence stays within what D1 takes in one pattern, and still finds its text', async () => {
+    const text = 'كلامك كله غلط وأنت لا تفهم شيئًا، اترك الطبخ لغيرك من فضلك';
+    const pattern = likePattern(text);
+    assert.ok(new TextEncoder().encode(pattern).length <= 50, pattern);
+    assert.ok(text.startsWith(pattern.slice(1, -1)));
+    const search = searchD1();
+    await run(search, "INSERT INTO content_ownership (kind, id, admin_title) VALUES ('video', 'vid_long', ?)", text);
+    assert.deepEqual((await matchIds(search, text, ['videos'])).videos, ['vid_long']);
+  });
+
   it('escapes LIKE wildcards, clamps pages and resolves "me"', () => {
     assert.equal(likePattern(' 100%_off\\ '), '%100\\%\\_off\\\\%');
     assert.deepEqual(clampPage(500, -3), { limit: 100, offset: 0 });

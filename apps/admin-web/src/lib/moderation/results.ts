@@ -10,6 +10,7 @@ import {
   LLAMA_GUARD_CATEGORIES,
   MODERATION_EXTENSION_CATEGORIES,
   MODERATION_SURFACES,
+  isolateText,
   type AiCheckResult,
   type AiModerationConfig,
   type AiQueueItem,
@@ -81,7 +82,8 @@ export function outcomeText(t: Translator, item: Standing): string {
 /** Who looked at it and what they said: "Maryam agreed". Null while nobody has. */
 export function handledText(t: Translator, item: Pick<AiQueueItem, 'handled' | 'state'>): string | null {
   if (!item.handled) return null;
-  const name = item.handled.by?.name ?? t('ai.unknownPerson');
+  // Isolated: an Arabic name in an English sentence (or the other way round) keeps the sentence's order
+  const name = isolateText(item.handled.by?.name ?? t('ai.unknownPerson'));
   // Nothing was found or said that one could agree with: the person only looked
   const outcome = item.state === 'not_checked' ? 'seen' : item.handled.outcome;
   return t(`ai.handled.${outcome}` as MessageKey, { name });

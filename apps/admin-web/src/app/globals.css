@@ -691,6 +691,8 @@ html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav)
 
   .stack-table > :is(tbody, tfoot) > tr > :is(td, th)[data-label]::before {
     content: attr(data-label);
+    /* Its own run: an Arabic name neither joins its last letter to the value nor changes places with a number */
+    unicode-bidi: isolate;
     margin-inline-end: 0.5rem;
     /* The column's name in the page's own type, also over a code cell (an endpoint, an id) */
     font-family: var(--fanous-font-latin), system-ui, sans-serif;
