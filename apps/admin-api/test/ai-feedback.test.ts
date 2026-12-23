@@ -154,6 +154,14 @@ describe('GET /ai/feedback', () => {
     assert.equal(all.categories.find((c) => c.category === 'S4')!.advice, 'child_safety');
   });
 
+  it('reads the settings as the checks do: S13 in enforce mode flags, so another category over its limit is no avoided false alarm', async () => {
+    for (let i = 0; i < 20; i++) await s.signal({ id: `r${i}`, review_status: 'agreed', categories_json: '{"harassment":0.95}' });
+    await s.signal({ id: 'both', review_status: 'disagreed', categories_json: '{"harassment":0.72,"S13":1}' });
+    assert.equal((await feedback()).categories[0]!.advice, 'suggested');
+    await s.db.prepare("INSERT INTO moderation_config (key, value, updated_at) VALUES ('policies', ?, 'x')").bind(JSON.stringify({ S13: { mode: 'enforce' } })).run();
+    assert.equal((await feedback()).categories[0]!.advice, 'nothing_to_gain');
+  });
+
   it('changes no setting', async () => {
     for (let i = 0; i < 25; i++) await s.signal({ id: `r${i}`, review_status: i ? 'disagreed' : 'agreed', categories_json: JSON.stringify({ harassment: i ? 0.75 : 0.95 }) });
     assert.equal((await feedback()).categories[0]!.advice, 'suggested');
@@ -196,6 +204,29 @@ describe('POST /ai/signals/:id/review with restore', () => {
   });
 });
 
+describe('POST /ai/signals/:id/review on a check that flagged nothing', () => {
+  it('refuses an answer about a text that passed, before it shows or records anything', async () => {
+    const s = setup();
+    await s.signal({ decision: 'none', review_status: 'n/a' });
+    for (const body of [{ verdict: 'disagree' }, { verdict: 'disagree', restore: true }, { verdict: 'agree' }]) {
+      const res = await s.call('/ai/signals/s1/review', body);
+      assert.equal(res.status, 409, JSON.stringify(body));
+    }
+    const row = await s.stored('s1');
+    assert.deepEqual([row.review_status, row.reviewed_at, row.handled_at], ['n/a', null, null]);
+    assert.match(s.videos.data.get('v1')!, /"status":"held"/);
+    assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions').first<{ n: number }>())!.n, 0);
+  });
+
+  it('one that did not run can be marked as looked at, not as wrong', async () => {
+    const s = setup();
+    await s.signal({ decision: 'skipped', skip_reason: 'error', top_category: null });
+    assert.equal((await s.call('/ai/signals/s1/review', { verdict: 'disagree' })).status, 409);
+    assert.equal((await s.call('/ai/signals/s1/review', { verdict: 'agree' })).status, 200);
+    assert.equal((await s.call('/ai/signals/none/review', { verdict: 'agree' })).status, 404);
+  });
+});
+
 describe('POST /ai/signals/:id/missed', () => {
   let s: ReturnType<typeof setup>;
   beforeEach(() => {
@@ -215,8 +246,20 @@ describe('POST /ai/signals/:id/missed', () => {
 
     assert.equal((await s.call('/ai/signals/s1/missed', { category: null })).status, 200);
     const back = await s.stored('s1');
-    assert.deepEqual([back.missed_category, back.handled_action, back.handled_by_id, back.handled_at], [null, null, null, null]);
+    assert.deepEqual([back.missed_category, back.handled_action, back.handled_by_id, back.handled_at, back.reviewed_at], [null, null, null, null, null]);
     assert.equal((await s.call('/ai/feedback')).body.result.categories.length, 0);
+  });
+
+  it('keeps when it was said, also when the item is shown again afterwards', async () => {
+    await s.signal({ decision: 'none', review_status: 'n/a' });
+    await s.call('/ai/signals/s1/missed', { category: 'spam' });
+    const said = await s.stored('s1');
+    assert.ok(said.reviewed_at && said.reviewed_at === said.handled_at);
+    await new Promise((done) => setTimeout(done, 5));
+    assert.equal((await s.call('/ai/signals/s1/visibility', { hidden: false })).status, 200);
+    const after = await s.stored('s1');
+    assert.deepEqual([after.handled_action, after.reviewed_at], ['restore', said.reviewed_at]);
+    assert.notEqual(after.handled_at, said.handled_at);
   });
 
   it('refuses a text that was flagged, child safety and an unknown reason', async () => {

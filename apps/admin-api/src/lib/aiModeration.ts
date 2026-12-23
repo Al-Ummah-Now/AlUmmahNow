@@ -153,17 +153,30 @@ function handledStatement(db: D1Like, signalId: string, action: 'agree' | 'disag
     .bind(action, r.id, r.email, iso, signalId);
 }
 
-/** Feedback label (spec §6): the reviewer agrees or disagrees with the AI. */
-export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'disagree', reviewer: Reviewer, note?: string, now = new Date()) {
+export type AiVerdict = 'agree' | 'disagree';
+
+/**
+ * Whether a check takes this answer. One that passed said nothing that could be right or wrong (what it missed has its own
+ * way, markMissed), and one that did not run can only be marked as looked at.
+ */
+const takesAnswer = (decision: string, verdict: AiVerdict) => decision !== 'none' && (decision !== 'skipped' || verdict === 'agree');
+
+/** Why this answer cannot be given, before anything is changed for it. */
+export async function answerProblem(db: D1Like, id: string, verdict: AiVerdict): Promise<'not_found' | 'not_flagged' | null> {
+  const row = await db.prepare('SELECT decision FROM moderation_signals WHERE id = ?').bind(id).first<{ decision: string }>();
+  if (!row) return 'not_found';
+  return takesAnswer(row.decision, verdict) ? null : 'not_flagged';
+}
+
+/** Feedback label (spec §6): the reviewer agrees or disagrees with the AI. Null when there is no such check to answer (answerProblem). */
+export async function reviewSignal(db: D1Like, id: string, verdict: AiVerdict, reviewer: Reviewer, note?: string, now = new Date()) {
   const reviewerId = reviewerOf(reviewer).id;
-  const row = await db.prepare('SELECT id, subject_type, subject_id FROM moderation_signals WHERE id = ?').bind(id).first<{ id: string; subject_type: string; subject_id: string }>();
-  if (!row) return null;
+  const row = await db.prepare('SELECT subject_type, subject_id, decision FROM moderation_signals WHERE id = ?').bind(id).first<{ subject_type: string; subject_id: string; decision: string }>();
+  if (!row || !takesAnswer(row.decision, verdict)) return null;
   const iso = now.toISOString();
-  // What a takedown is about is always asked about again: its answers keep no hash to recognise the text by
-  const forget = verdict === 'disagree' ? `, text_hash = CASE WHEN ${noCaseAboutSignalSql('moderation_signals')} THEN text_hash END` : '';
   await db.batch([
     db
-      .prepare(`UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ?${forget} WHERE id = ?`)
+      .prepare('UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ? WHERE id = ?')
       .bind(verdict === 'agree' ? 'agreed' : 'disagreed', reviewerId, verdict, iso, id),
     actionStatement(db, { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: verdict, actorId: reviewerId, reason: note }, iso),
     handledStatement(db, id, verdict, reviewer, iso),
@@ -173,7 +186,8 @@ export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'd
 
 /**
  * A person says what the AI missed in a text it let through, or takes that back (`category` null). Only on a check that
- * passed. It is counted next to the category's answers, and the same text is no longer taken for fine.
+ * passed. It is counted next to the category's answers, and the same text is no longer taken for fine. `reviewed_at` keeps
+ * when it was said: a later hide or restore of the item changes handled_at only.
  */
 export async function markMissed(db: D1Like, id: string, category: AiMissedCategory | null, reviewer: Reviewer, note?: string, now = new Date()): Promise<{ ok: true } | { ok: false; error: 'not_found' | 'not_passed' }> {
   const row = await db
@@ -184,7 +198,7 @@ export async function markMissed(db: D1Like, id: string, category: AiMissedCateg
   if (row.decision !== 'none') return { ok: false, error: 'not_passed' };
   const iso = now.toISOString();
   const statements = [
-    db.prepare('UPDATE moderation_signals SET missed_category = ? WHERE id = ?').bind(category, id),
+    db.prepare('UPDATE moderation_signals SET missed_category = ?, reviewed_at = ? WHERE id = ?').bind(category, category ? iso : null, id),
     actionStatement(
       db,
       { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: category ? 'missed' : 'missed_undone', actorId: reviewerOf(reviewer).id, reason: note, details: { category: category ?? row.missed_category } },

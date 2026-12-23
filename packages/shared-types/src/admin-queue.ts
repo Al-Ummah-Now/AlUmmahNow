@@ -186,9 +186,16 @@ export interface AiQueueItem {
   handled: AdminQueueHandled<AiQueueOutcome> | null;
 }
 
-export interface AiQueuePage extends Omit<AdminQueuePage<AiQueueItem>, 'tab' | 'counts'> {
+/** A tab is counted up to this many checks: every check is kept for a year, and counting them all would slow each page. */
+export const AI_QUEUE_COUNT_LIMIT = 10_000;
+
+export interface AiQueuePage extends Omit<AdminQueuePage<AiQueueItem>, 'tab' | 'counts' | 'total'> {
   tab: AiQueueTab;
+  /** Never above AI_QUEUE_COUNT_LIMIT; a tab in `more` has more than its number says */
   counts: AiQueueCounts;
+  more: AiQueueTab[];
+  /** Null when the open tab has more than is counted */
+  total: number | null;
 }
 
 /** Days the summary of the checks looks back. */

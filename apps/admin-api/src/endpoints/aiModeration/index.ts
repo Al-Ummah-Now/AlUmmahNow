@@ -15,6 +15,7 @@ import {
   getSignal,
   getSubjectContent,
   postCommentText,
+  answerProblem,
   listSignals,
   markMissed,
   maySeeSignal,
@@ -145,7 +146,7 @@ export class AiSignalReview extends AdminRoute {
     tags: ['AI Moderation'],
     summary: 'Say whether the AI is right (docs/specs/AI-MODERATION.md §6)',
     description:
-      'The answer takes the item off Needs you, counts towards how often the AI is right and the suggested limits, and with verdict=disagree the same text of the same item is not flagged again for that category (never for child safety). restore=true with disagree also shows the item again; when that fails, nothing is recorded.',
+      'The answer takes the item off Needs you, counts towards how often the AI is right and the suggested limits, and with verdict=disagree the same text of the same item is not flagged again for that category (never for child safety). A check that passed takes no answer (409): say what it missed instead. restore=true with disagree also shows the item again; when that fails, nothing is recorded.',
     request: {
       params: z.object({ id: Str() }),
       body: { content: { 'application/json': { schema: z.object({ verdict: z.enum(['agree', 'disagree']), restore: z.boolean().optional(), note: z.string().max(500).optional() }) } } },
@@ -156,6 +157,8 @@ export class AiSignalReview extends AdminRoute {
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
+    const problem = await answerProblem(db(c), params.id, body.verdict);
+    if (problem) return problem === 'not_found' ? apiError(c, 404, 'not_found') : apiError(c, 409, 'conflict');
     if (body.restore && body.verdict === 'disagree') {
       // First: an answer that is recorded while the item stays hidden would take it off the list unseen
       const shown = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, false, reviewerOf(this.getAuth(c)), body.note, undefined, chatVisibility(c, this.getUserId(c)));

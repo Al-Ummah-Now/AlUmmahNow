@@ -74,21 +74,29 @@ export function clampPage(limit?: number, offset?: number): { limit: number; off
 /**
  * One D1 batch: the page of the requested tab and the count of every tab.
  * `select` is the SELECT … part; `order` the ORDER BY expression.
+ * `countUpTo`: a tab is counted no further than this; `more` names the tabs that have more.
  */
 export async function pageAndCounts<Row, Tab extends string = AdminQueueTab>(
   db: D1Database,
-  q: { select: string; from: string; order: string; tab: Tab; tabs: Record<Tab, Where>; limit: number; offset: number },
-): Promise<{ rows: Row[]; counts: Record<Tab, number> }> {
+  q: { select: string; from: string; order: string; tab: Tab; tabs: Record<Tab, Where>; limit: number; offset: number; countUpTo?: number },
+): Promise<{ rows: Row[]; counts: Record<Tab, number>; more: Tab[] }> {
   const current = q.tabs[q.tab];
   const names = Object.keys(q.tabs) as Tab[];
   const [rows, ...totals] = await db.batch([
     db.prepare(`${q.select} FROM ${q.from} ${clauseOf(current)} ORDER BY ${q.order} LIMIT ? OFFSET ?`).bind(...current.args, q.limit, q.offset),
-    ...names.map((tab) => db.prepare(`SELECT COUNT(*) AS n FROM ${q.from} ${clauseOf(q.tabs[tab])}`).bind(...q.tabs[tab].args)),
+    ...names.map((tab) => {
+      const found = `FROM ${q.from} ${clauseOf(q.tabs[tab])}`;
+      return q.countUpTo === undefined
+        ? db.prepare(`SELECT COUNT(*) AS n ${found}`).bind(...q.tabs[tab].args)
+        : db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 ${found} LIMIT ?)`).bind(...q.tabs[tab].args, q.countUpTo + 1);
+    }),
   ]);
   const n = (r: unknown) => Number(((r as { results?: { n?: number }[] }).results?.[0]?.n) ?? 0);
+  const most = q.countUpTo ?? Infinity;
   return {
     rows: ((rows as { results?: Row[] }).results ?? []) as Row[],
-    counts: Object.fromEntries(names.map((tab, i) => [tab, n(totals[i])])) as Record<Tab, number>,
+    counts: Object.fromEntries(names.map((tab, i) => [tab, Math.min(n(totals[i]), most)])) as Record<Tab, number>,
+    more: names.filter((_, i) => n(totals[i]) > most),
   };
 }
 

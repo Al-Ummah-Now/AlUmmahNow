@@ -17,7 +17,8 @@ export function MissedPicker({ busy, onSave, onCancel }: { busy: boolean; onSave
   return (
     <div className="flex flex-col gap-2 rounded border border-border p-3" data-testid="ai-missed-picker">
       <label htmlFor={id} className="text-sm font-medium text-fg">{t('ai.missed.question')}</label>
-      <Select id={id} value={category} disabled={busy} onChange={(e) => setCategory(e.target.value)} className={`${fieldClass} w-full min-w-0`} data-testid="ai-missed-category">
+      {/* Floating: the results table cuts off a list that reaches out of it, which a short table's last row does */}
+      <Select floating id={id} value={category} disabled={busy} onChange={(e) => setCategory(e.target.value)} className={`${fieldClass} w-full min-w-0`} data-testid="ai-missed-category">
         <option value="">{t('ai.missed.choose')}</option>
         {AI_MISSED_CATEGORIES.map((c) => <option key={c} value={c}>{translateDynamic(t, 'aiCategory', c)}</option>)}
       </Select>

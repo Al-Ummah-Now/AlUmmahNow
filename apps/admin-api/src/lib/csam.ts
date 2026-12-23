@@ -223,24 +223,12 @@ async function getCase(db: Db, id: string): Promise<CaseRow> {
   return row;
 }
 
-function caseUpdate(db: Db, id: string, fields: Partial<Omit<CaseRow, 'id'>>) {
-  const entries = Object.entries({ ...fields, updated_at: nowIso() });
-  return db.prepare(`UPDATE csam_cases SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...entries.map(([, v]) => v ?? null), id);
-}
-
 async function updateCase(db: Db, id: string, fields: Partial<Omit<CaseRow, 'id'>>): Promise<void> {
-  await caseUpdate(db, id, fields).run();
-}
-
-/**
- * Sets the item a case is about. In the same write every "the AI is wrong" about the item, or about what is on it,
- * loses the hash of its text: the AI's checks ask about it again (docs/specs/AI-MODERATION.md §6) and the worker that
- * runs them learns nothing about cases. An answer given later never keeps its hash (aiModeration.ts reviewSignal).
- */
-async function setCaseItem(db: Db, id: string, item: ItemRef | null): Promise<void> {
-  const update = caseUpdate(db, id, { item_type: item?.type ?? null, item_id: item?.id ?? null });
-  const forget = item ? [db.prepare("UPDATE moderation_signals SET text_hash = NULL WHERE review_status = 'disagreed' AND (subject_id = ? OR parent_id = ?)").bind(item.id, item.id)] : [];
-  await db.batch([update, ...forget]);
+  const entries = Object.entries({ ...fields, updated_at: nowIso() });
+  await db
+    .prepare(`UPDATE csam_cases SET ${entries.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`)
+    .bind(...entries.map(([, v]) => v ?? null), id)
+    .run();
 }
 
 function summaryOf(row: CaseRow, days: number): CsamCaseSummary {
@@ -497,7 +485,8 @@ export const noCaseAboutReviewSql = (a: string): string =>
 async function containCase(env: CsamEnv, row: CaseRow, resolution: CsamResolution, actorId: string): Promise<void> {
   const facts = await captureFacts(env, row.matched_url, row.detected_at, resolution);
   // First: from here on only super admins see the item in the reports
-  await setCaseItem(env.REPORTS_DB, row.id, itemOfCase(resolution));
+  const item = itemOfCase(resolution);
+  await updateCase(env.REPORTS_DB, row.id, { item_type: item?.type ?? null, item_id: item?.id ?? null });
   const out = await callVideos<{ job: { id: string }; account?: string }>(env, '/contain', { ...csam, method: 'POST', json: { caseId: row.id, matchedUrl: row.matched_url, resolution }, actorId });
   await updateCase(env.REPORTS_DB, row.id, {
     status: 'containing',

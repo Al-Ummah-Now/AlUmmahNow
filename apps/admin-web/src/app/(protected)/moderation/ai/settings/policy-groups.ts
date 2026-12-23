@@ -7,6 +7,7 @@ import {
   AI_HIDEABLE_CATEGORIES,
   DEFAULT_MODERATION_POLICIES,
   LLAMA_GUARD_CATEGORIES,
+  policyInForce,
   type ModerationCategory,
   type ModerationCategoryPolicy,
   type ModerationPolicyAction,
@@ -32,9 +33,9 @@ export type PolicyField = keyof ModerationCategoryPolicy;
 
 export const canHide = (category: string): boolean => (AI_HIDEABLE_CATEGORIES as readonly string[]).includes(category);
 
-/** The policy in force: the admin's value over the seed default. */
+/** The policy in force, as the checks themselves read it: the admin's value over the seed default. */
 export function effectivePolicy(category: ModerationCategory, stored: Policies): ModerationCategoryPolicy {
-  return { ...DEFAULT_MODERATION_POLICIES[category], ...(stored[category] ?? {}) };
+  return policyInForce(category, stored);
 }
 
 /** The fields whose value differs from the seed default. */

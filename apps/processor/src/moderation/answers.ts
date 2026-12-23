@@ -24,39 +24,56 @@ interface AnswerRow {
 
 const CHILD_SAFETY_SCORED = CHILD_SAFETY_CATEGORIES.map((c) => `COALESCE(json_extract(s.categories_json, '$.${c}'), 0) > 0`).join(' OR ');
 
+/** What people did to the item itself, in the action log of the AI's page and in the site's audit log (Reports, Content). */
+const REMOVED = ['hide', 'delete', 'unpublish'];
+const SHOWN = ['restore', 'republish'];
+const VISIBILITY = [...REMOVED, ...SHOWN].map((a) => `'${a}'`).join(', ');
+/** The audit log's key of an item; it calls a comment on a post a comment too. */
+const auditKey = (type: string, id: string) => `content:${type === 'post_comment' ? 'comment' : type}:${id}`;
+
 /**
  * Whether the text has to be asked about whatever was answered: a check of it ever scored for child safety (also one
- * nobody has answered), a person hid the item and it was not shown again, or it has an open report or any
- * child-safety report. The hide is read from the action log: a later answer
- * overwrites handled_action, never the log.
- * An item under a case never gets here: admin-api takes the hash off its answers (lib/csam.ts, reviewSignal), so
+ * nobody has answered); a person hid, deleted or unpublished the item and it was not shown again; a reviewer's last
+ * decision on it was to reject it; or it has a report that was not dismissed, or any about child safety. What was done
+ * is read from the logs: a later answer overwrites handled_action, never a log.
+ * An item under a case never gets here: the database takes the hash off its answers (admin-api migration 0072), so
  * nothing about a case is read in this worker.
  */
 async function alwaysAsked(db: D1Database, payload: ModerationScanPayload, hash: string): Promise<boolean> {
   const type = MODERATION_SURFACE_SUBJECT[payload.surface];
+  const id = payload.subjectId;
   const row = await db
     .prepare(
       `SELECT EXISTS (SELECT 1 FROM moderation_signals s WHERE s.subject_type = ? AND s.subject_id = ? AND s.text_hash = ? AND (${CHILD_SAFETY_SCORED})) AS child,
-              (SELECT a.action FROM moderation_actions a WHERE a.subject_type = ? AND a.subject_id = ? AND a.actor_type = 'user' AND a.action IN ('hide', 'restore')
-                ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS visibility,
-              EXISTS (SELECT 1 FROM reports r WHERE r.entity_id = ? AND (r.status IN ('pending', 'reviewing') OR r.reason = 'child_safety')) AS reported`
+              (SELECT v.action FROM (
+                SELECT a.action AS action, a.created_at AS at, a.rowid AS n FROM moderation_actions a
+                  WHERE a.subject_type = ? AND a.subject_id = ? AND a.actor_type = 'user' AND a.action IN (${VISIBILITY})
+                UNION ALL
+                SELECT json_extract(l.new_value, '$.action'), l.created_at, l.rowid FROM site_settings_log l
+                  WHERE l.key = ? AND json_extract(l.new_value, '$.action') IN (${VISIBILITY})
+              ) v ORDER BY v.at DESC, v.n DESC LIMIT 1) AS visibility,
+              (SELECT c.status FROM content_reviews c WHERE c.subject_type = ? AND c.subject_id IN (?, ?) AND c.decided_at IS NOT NULL
+                ORDER BY c.decided_at DESC LIMIT 1) AS review,
+              EXISTS (SELECT 1 FROM reports r WHERE r.entity_id = ? AND (r.status <> 'dismissed' OR r.reason = 'child_safety')) AS reported`
     )
-    .bind(type, payload.subjectId, hash, type, payload.subjectId, payload.subjectId)
-    .first<{ child: number; visibility: string | null; reported: number }>();
-  return !row || !!row.child || row.visibility === 'hide' || !!row.reported;
+    // A review names a post as <channel>/<post>
+    .bind(type, id, hash, type, id, auditKey(type, id), type, id, `${payload.channelId ?? ''}/${id}`, id)
+    .first<{ child: number; visibility: string | null; review: string | null; reported: number }>();
+  return !row || !!row.child || REMOVED.includes(row.visibility ?? '') || row.review === 'rejected' || !!row.reported;
 }
 
 /**
  * Categories a person has already called wrong for this very text, each with the check they answered. The latest
  * answer counts. "The AI is right" speaks for its category only; saying that the AI missed something is about the
- * whole text, so it ends every older "wrong".
+ * whole text, so it ends every older "wrong". Which answer is the latest goes by when it was given (reviewed_at):
+ * hiding or restoring the item changes handled_at. Only a check that flagged the text can have been wrong about it.
  */
 export async function answeredCategories(db: D1Database, payload: ModerationScanPayload, hash: string): Promise<Map<string, string>> {
   const { results } = await db
     .prepare(
       `SELECT id, top_category, review_status, missed_category FROM moderation_signals
-       WHERE subject_type = ? AND subject_id = ? AND text_hash = ? AND (review_status IN ('agreed', 'disagreed') OR missed_category IS NOT NULL)
-       ORDER BY COALESCE(handled_at, reviewed_at) DESC, rowid DESC LIMIT 50`
+       WHERE subject_type = ? AND subject_id = ? AND text_hash = ? AND ((review_status IN ('agreed', 'disagreed') AND decision NOT IN ('none', 'skipped')) OR missed_category IS NOT NULL)
+       ORDER BY COALESCE(reviewed_at, handled_at) DESC, rowid DESC LIMIT 50`
     )
     .bind(MODERATION_SURFACE_SUBJECT[payload.surface], payload.subjectId, hash)
     .all<AnswerRow>();

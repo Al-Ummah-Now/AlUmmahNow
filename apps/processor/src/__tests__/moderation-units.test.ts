@@ -3,7 +3,8 @@ import { detectLanguage, estimateTokens, isThinText, normalizeText, SPAM_HIDE_MI
 import { parseExtensionResponse, parseGuardResponse } from '../moderation/ai';
 import { neuronsFor } from '../moderation/pricing';
 import { decide } from '../moderation/decide';
-import { DEFAULT_POLICIES, sanitizePolicy } from '../moderation/config';
+import { sanitizePolicy } from '@al-ummah/shared-types';
+import { DEFAULT_POLICIES } from '../moderation/config';
 import type { ModerationCategoryPolicy } from '@al-ummah/shared-types';
 import { MODERATION_EXTENSION_CATEGORIES } from '@al-ummah/shared-types';
 

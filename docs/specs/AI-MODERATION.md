@@ -129,11 +129,20 @@ content write (api-videos)
   3. **Not asked twice:** when the same text of the same item is checked again and a person had said that the AI
      was wrong about it, that category does not flag it again. The check is recorded as passed with
      `answered_by_signal` and shown as "A person already said this is fine". Other categories over their limits are
-     still asked. Changed text is checked afresh. The rule does not apply when any check of the text scored for
-     child safety, when a person hid the item and it was not shown again, when it has an open report or any
-     child-safety report, when there is a case about it or what it is on, or once a person marks that the AI missed
-     something in it. For a case, admin-api takes the hash off the item's answers (when the case gets its item, and on
-     every later answer), so the processor never reads anything about cases. If the earlier answers cannot be read, the item is flagged as usual. The AI still runs, so
+     still asked. Changed text is checked afresh. The latest answer counts, by when it was given (`reviewed_at`);
+     hiding or restoring the item does not change that. The rule does not apply:
+     - when any check of the text scored for child safety;
+     - when a person removed the item and it was not shown again: hidden on the AI page or by Reports, deleted or
+       unpublished in Content (`moderation_actions` and the `content:` lines of `site_settings_log`), or rejected by a
+       reviewer (`content_reviews`);
+     - when it has a report that was not dismissed, or any about child safety;
+     - when there is a case about it or what it is on;
+     - once a person marks that the AI missed something in it.
+
+     For a case, the database takes the hash off the item's answers (triggers of migration 0072: when the case gets its
+     item, and on every later answer). So the processor reads nothing about cases, and the rule holds whichever version of
+     admin-api is running. Only a check that flagged the text can be answered: the API refuses an answer on one that
+     passed (409), and the processor ignores any there is. If the earlier answers cannot be read, the item is flagged as usual. The AI still runs, so
      this saves people's time, not AI cost.
 - If the AI hid the item, "The AI is wrong" asks whether to show it again and does both in one step
   (`restore: true` on the review call); if it cannot be shown again, nothing is recorded.
@@ -151,6 +160,8 @@ content write (api-videos)
 
 Built, per category (the same for every surface and language):
 
+- One rule reads a saved policy everywhere (`policyInForce` in shared-types): the checks, this page and the suggested
+  limits. S13 and S14 only record by default; in enforce mode without a chosen action they flag.
 - On or off, the limit (0 to 1), the action (none / send to a person / hide; hide only for spam and charity
   scams) and whether it only records or acts.
 - The limits that the answers suggest (section 6).

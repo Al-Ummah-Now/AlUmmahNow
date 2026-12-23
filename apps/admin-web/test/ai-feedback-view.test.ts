@@ -2,7 +2,7 @@
  * How often the AI is right, on the AI moderation settings (docs/specs/AI-MODERATION.md §6): the numbers in plain words,
  * the suggested limits, and that Apply only fills in the form that the page's one Save stores.
  */
-import './support/next-navigation-stub';
+import { stubModule } from './support/next-navigation-stub';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -18,6 +18,8 @@ import { mount, openDom } from './support/dom';
 import { dropBubbles, renderStatic } from './support/render';
 
 (globalThis as unknown as { React: unknown }).React = React;
+const sent: { policies?: unknown }[] = [];
+stubModule('@/lib/api/admin', { updateAiConfig: async (patch: { policies?: unknown }) => (sent.push(patch), { ok: true, data: {} }) });
 
 type Locale = 'en' | 'ar';
 const LOCALES = [['en', en], ['ar', ar]] as const;
@@ -108,6 +110,21 @@ describe('how often the AI is right', () => {
       assert.deepEqual(applied, [['harassment', 0.78]]);
       assert.equal(m.q('ai-suggestion-applied')!.textContent, en.ai.feedback.applied);
       assert.equal(m.q('ai-suggestion-apply'), null);
+      await m.unmount();
+    });
+
+    it('on the real form nothing is sent until its one Save, which sends that limit', async () => {
+      const { SettingsForm } = await import('../src/app/(protected)/moderation/ai/settings/SettingsForm');
+      const initial = { enabled: true, dailyNeuronCap: 50000, liveChatShare: 0.5, extensionsEnabled: true, policies: {}, canEdit: true };
+      const v = view(category('harassment', counts(12, 8), { advice: 'suggested', suggestion }));
+      const m = await mount(React.createElement(SettingsForm, { initial: initial as never, feedback: v }));
+      await m.click('ai-suggestion-apply');
+      assert.ok(m.q('ai-suggestion-applied') && m.q('ai-config-unsaved'));
+      assert.equal(sent.length, 0);
+      await m.click('ai-config-save');
+      assert.equal(sent.length, 1);
+      assert.deepEqual(sent[0]!.policies, { harassment: { threshold: 0.78 } });
+      assert.ok(m.q('ai-config-saved') && !m.q('ai-config-unsaved'));
       await m.unmount();
     });
   });

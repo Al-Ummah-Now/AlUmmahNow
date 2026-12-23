@@ -116,7 +116,7 @@ The **Videos in review** queue sits under Moderation. Its tabs are Needs you, Be
 
 Above the list it says whether the check of picture and sound is on, only records or is off, what it did today and what that cost (never $0 when something was spent). While it is off, it says whether titles and descriptions are still checked on the AI moderation page.
 
-A video's page has a **Moderation check** card with one line for the title and description and one for the picture and sound.
+A video's page has a **Moderation check** card with one line for the title and description and one for the picture and sound. The line for the text shows the newest text (`moderation_signals.text_at`; a long text is checked in parts that share it), except that a flag nobody has looked at yet comes first, because it waits in the queue. A text the AI let through and a person marked shows as flagged, with what was missed and who said so, never as passed.
 
 **Review screen:**
 - a player at 1× to 3× speed, with timeline markers at flagged timestamps (key `N` jumps to the next)
