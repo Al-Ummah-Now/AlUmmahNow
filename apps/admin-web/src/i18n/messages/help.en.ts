@@ -161,7 +161,7 @@ const help = {
       forecast: {
         label: 'Month-end forecast',
         tip: 'Where the month will end at the recent daily rate. The line under it is a straight-line forecast from the month so far.',
-        body: 'The forecast is the month so far plus the last full week’s daily average for the days left, without one-time bursts. “Straight line” under it spreads the month so far evenly over the whole month instead. Amber or red means the forecast passes a budget alert level.',
+        body: 'The forecast is the month so far plus the last full week’s daily average for the days left, without one-time bursts. “Straight line” under it spreads the month so far evenly over the whole month instead, once a week of it has passed. Amber or red means the forecast passes a budget alert level.',
       },
       idle: {
         label: 'Projected idle cost',
