@@ -207,10 +207,24 @@ async function expectSaveLast(page: Page, path: string, actionsTestId: string, e
   }
 }
 
+/**
+ * The preview of a video nobody can play yet says so inside its frame. As a line under the frame it moved the page
+ * 28 px down when the stream failed: a press on Edit that started before and ended after was no click on the button,
+ * so the editor did not open (run 51396201956). WebKit plays HLS itself and reports no failure here.
+ */
+async function expectPreviewKeepsItsPlace(page: Page, browserName: string): Promise<void> {
+  if (browserName === 'webkit') return;
+  const failed = page.getByTestId('video-preview-failed');
+  await expect(failed).toBeVisible({ timeout: 30000 });
+  const [frame, video, message] = await Promise.all([page.getByTestId('video-preview'), page.getByTestId('video-player'), failed].map((el) => el.boundingBox()));
+  expect(frame?.height, 'the preview grew when its stream failed').toBeCloseTo(video?.height ?? 0, 0);
+  expect(message, 'the message is not on the frame').toEqual(video);
+}
+
 test.describe('Release: admin content management', () => {
   test.describe.configure({ retries: 0 });
 
-  test('an admin finds, edits, suspends, unsuspends and deletes a channel and its video', async ({ page, browser }, testInfo) => {
+  test('an admin finds, edits, suspends, unsuspends and deletes a channel and its video', async ({ page, browser, browserName }, testInfo) => {
     test.skip(!process.env.TEST_PROMOTE_SECRET, 'TEST_PROMOTE_SECRET is not set: cannot create an admin user');
     // Two sign-ups, three queued jobs and index polling: longer than the suite's default
     test.setTimeout(360000);
@@ -276,6 +290,7 @@ test.describe('Release: admin content management', () => {
       await findInList(page, `${target().adminWeb}/videos?q=${encodeURIComponent(videoId)}`, videoRow);
       await openDetail(page, `/videos/${encodeURIComponent(videoId)}`, 'video-actions');
       await expect(page.getByTestId('video-detail')).toBeVisible();
+      await expectPreviewKeepsItsPlace(page, browserName);
       const newTitle = `${videoTitle} (edited)`;
       const newTitleAr = `مرئي اختبار الإصدار ${tag}`;
       await page.getByTestId('video-edit-open').click();
