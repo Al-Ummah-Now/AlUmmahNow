@@ -354,6 +354,12 @@ describe('sorting the AI moderation queue', () => {
   });
   const list = async (tab: AiQueueFilters['tab'], sort: string | undefined, limit = 100, offset = 0) => (await listAiQueue(db, search, { tab, sort, limit, offset })).items;
 
+  it('ends every order with the id, so checks of the same date keep their place between pages', () => {
+    for (const tab of ['action', 'history', 'all'] as const) {
+      for (const sort of [undefined, ...AI_QUEUE_SORTS]) assert.match(aiQueueOrder({ tab, sort }), /, s\.id$/, `${tab} ${sort}`);
+    }
+  });
+
   it('pages through every tab in every order without skipping or repeating a row', async () => {
     for (const tab of AI_QUEUE_TABS) {
       for (const sort of AI_QUEUE_SORTS) {
