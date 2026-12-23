@@ -3,7 +3,8 @@
  *
  * Ranking used to read up to 500 full video objects from R2 per request (7+ s
  * on production). Candidates now come from the D1 search index in one batch,
- * bounded per source, and only the winners are read from R2. The bucket scan
+ * bounded per source, and only the winners' cards are read (kept between requests,
+ * lib/videoCards.ts, else from R2). The bucket scan
  * remains as the fallback for an unavailable or empty index.
  */
 import {
@@ -24,7 +25,7 @@ import { isInternalVideoKey } from '@al-ummah/shared-types';
 export const CANDIDATE_LIMITS = { category: 100, channel: 40, text: 50, recent: 50, recentWithoutSeeds: 200 };
 /** Distinct seed categories and channels queried. */
 const MAX_SEED_FACETS = 3;
-/** Extra winners read from R2 to replace any the index had stale. */
+/** Extra winners ranked to replace any the index had stale; read only when one is needed. */
 const HYDRATE_BUFFER = 5;
 /** History entries used as seeds. */
 export const MAX_HISTORY_SEEDS = 10;
@@ -37,6 +38,7 @@ const LISTED = 'd.visible = 1 AND (c.id IS NULL OR c.visible = 1)';
 interface CandidateRow {
   id: string;
   payload: string;
+  source_version?: number | null;
   /** The joined channel row's payload (its names per language) */
   channel_payload?: string | null;
 }
@@ -68,6 +70,7 @@ function fromRow(row: CandidateRow): DiscoveryVideo | null {
       category: payload.category,
       language: payload.language,
       tags: payload.tags,
+      ...(row.source_version ? { indexVersion: Number(row.source_version) } : {}),
       ...(payload.madeForKids ? { madeForKids: true } : {}),
     };
   } catch {
@@ -97,7 +100,7 @@ export async function indexedSeeds(db: SearchDb, ids: string[]): Promise<Map<str
 
 /** Bounded candidates sharing a category, channel or words with the seeds, plus recent videos. */
 export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): Promise<DiscoveryVideo[]> {
-  const select = `SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${LISTED}`;
+  const select = `SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${LISTED}`;
   const statements: SearchStatement[] = [
     ...distinct(seeds.map(seed => seed.category)).map(category =>
       db.prepare(`${select} AND d.category = ? ORDER BY d.created_at DESC LIMIT ?`).bind(category, CANDIDATE_LIMITS.category)),
@@ -114,7 +117,7 @@ export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): 
   if (match) {
     statements.push(
       db.prepare(
-        `SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
+        `SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
          WHERE ${VIDEOS_FTS} MATCH ? AND ${LISTED} ORDER BY bm25(${VIDEOS_FTS}, 10.0, 2.0) LIMIT ?`,
       ).bind(match, CANDIDATE_LIMITS.text),
     );
@@ -189,6 +192,27 @@ export function hydrationCount(limit: number): number {
 }
 
 /**
+ * The first `limit` ranked items whose video `read` still finds listed, in rank order. The spare
+ * candidates (hydrationCount) are read only when one of the first is gone.
+ */
+export async function takeListed<T extends { video: DiscoveryVideo }, V>(
+  ranked: T[],
+  limit: number,
+  read: (video: DiscoveryVideo) => Promise<V | null>,
+): Promise<Array<Omit<T, 'video'> & { video: V }>> {
+  const kept: Array<Omit<T, 'video'> & { video: V }> = [];
+  for (const batch of [ranked.slice(0, limit), ranked.slice(limit)]) {
+    if (kept.length >= limit) break;
+    const videos = await Promise.all(batch.map(item => read(item.video)));
+    batch.forEach((item, i) => {
+      const video = videos[i];
+      if (video) kept.push({ ...item, video });
+    });
+  }
+  return kept.slice(0, limit);
+}
+
+/**
  * Read ranked winners from R2 in rank order, dropping any that are no longer
  * discoverable (the index is updated asynchronously), at most `limit` of them.
  */
@@ -197,17 +221,16 @@ export async function hydrateRanked<T extends { video: DiscoveryVideo }>(
   ranked: T[],
   limit: number,
 ): Promise<T[]> {
-  const loaded = await Promise.all(ranked.map(async item => {
+  return await takeListed(ranked, limit, async ({ id }) => {
     try {
-      const object = isInternalVideoKey(item.video.id) ? null : await bucket.get(item.video.id);
+      const object = isInternalVideoKey(id) ? null : await bucket.get(id);
       const video = object ? await object.json<DiscoveryVideo>() : null;
-      return isDiscoverable(video) ? { ...item, video } : null;
+      return isDiscoverable(video) ? video : null;
     } catch (error) {
-      logger.warn('[Recommendations] Skipping unreadable video', { videoId: item.video.id, error });
+      logger.warn('[Recommendations] Skipping unreadable video', { videoId: id, error });
       return null;
     }
-  }));
-  return loaded.filter((item): item is NonNullable<typeof item> => !!item).slice(0, limit) as T[];
+  }) as unknown as T[];
 }
 
 export interface RecentHistory {
@@ -274,9 +297,9 @@ function seriesTitles(payload: string): string[] {
 /**
  * The listed video that continues `videoId`'s numbered series in its channel (lib/series.ts), from
  * the search index: the video's own row and its channel's listed rows (idx_search_videos_channel,
- * bounded). Never a bucket scan; null without the index, a channel or a continuation.
+ * bounded), with the index row's version. Never a bucket scan; null without the index, a channel or a continuation.
  */
-export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string): Promise<string | null> {
+export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string): Promise<Pick<DiscoveryVideo, 'id' | 'indexVersion'> | null> {
   const current = await db.prepare(`SELECT id, channel_id, payload FROM ${VIDEOS} WHERE id = ?`).bind(videoId).first<SeriesRow>();
   let titles = current ? seriesTitles(current.payload) : [];
   let channelId = current?.channel_id ?? null;
@@ -289,9 +312,10 @@ export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoI
   }
   if (!channelId || titles.length === 0 || !titles.some((t) => /\d|[٠-٩۰-۹]/.test(t))) return null;
   const result = await db
-    .prepare(`SELECT d.id, d.payload, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
+    .prepare(`SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
     .bind(channelId, SERIES_CHANNEL_LIMIT)
     .all<CandidateRow>();
-  const siblings = ((result as { results?: CandidateRow[] }).results ?? []).map((r) => ({ id: r.id, titles: seriesTitles(r.payload) }));
-  return findSeriesNext({ id: videoId, titles }, siblings);
+  const rows = (result as { results?: CandidateRow[] }).results ?? [];
+  const next = findSeriesNext({ id: videoId, titles }, rows.map((r) => ({ id: r.id, titles: seriesTitles(r.payload) })));
+  return next ? { id: next, indexVersion: Number(rows.find((r) => r.id === next)?.source_version) || undefined } : null;
 }

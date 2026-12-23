@@ -47,6 +47,8 @@ export interface DiscoveryVideo {
   likes?: Array<{ dateCreated?: string }>;
   /** Set instead of `likes` on index rows, which store only the count. */
   likesCount?: number;
+  /** Index rows only: the stored object's version the row was written from (its R2 `uploaded` time) */
+  indexVersion?: number;
   dislikes?: Array<{ dateCreated?: string }>;
   comments?: Array<{ dateCreated?: string; isDeleted?: boolean }>;
   isPublic?: boolean;
@@ -447,39 +449,73 @@ export async function loadChannels(bucket: R2Bucket, maxChannels = 300): Promise
 }
 
 /**
- * Attach channel name/avatar and derived counters for API responses.
+ * Everything a list response needs of one stored video, without the record's arrays (likes, comments):
+ * what lib/videoCards.ts keeps between requests. The channel's own name and avatar are added when serving.
  */
-export function toVideoResponse(video: DiscoveryVideo, channels: Map<string, DiscoveryChannel>) {
-  const channel = video.channelId ? channels.get(video.channelId) : undefined;
+export function videoCard(video: DiscoveryVideo) {
   return {
     id: video.id,
     title: video.title || '',
-    // Per-language title and description: an Arabic page shows the Arabic title (Up next showed English)
-    ...(video.titleLocalized ? { titleLocalized: video.titleLocalized } : {}),
+    titleLocalized: video.titleLocalized,
     description: video.description,
-    ...(video.descriptionLocalized ? { descriptionLocalized: video.descriptionLocalized } : {}),
+    descriptionLocalized: video.descriptionLocalized,
     thumbnailUrl: video.thumbnailUrl,
     videoUrl: video.videoUrl,
     playUrl: video.playUrl,
     userId: video.userId,
-    channelId: video.channelId || '',
-    channel: channel?.name || video.channelName || '',
-    ...channelNameFields(channel, video.channelName || ''),
-    channelAvatarUrl: channel?.avatarUrl || video.channelAvatarUrl,
+    channelId: video.channelId,
+    channelName: video.channelName,
+    channelAvatarUrl: video.channelAvatarUrl,
     dateCreated: video.dateCreated,
-    ...(video.publishedAt ? { publishedAt: video.publishedAt } : {}),
+    publishedAt: video.publishedAt,
     dateModified: video.dateModified,
-    createdAt: video.dateCreated,
-    updatedAt: video.dateModified,
     views: video.views || 0,
     likesCount: Array.isArray(video.likes) ? video.likes.length : 0,
-    dislikesCount: PUBLIC_DISLIKES_COUNT,
     commentsCount: Array.isArray(video.comments) ? video.comments.filter(c => !c?.isDeleted).length : 0,
     duration: video.duration,
     category: video.category,
     tags: video.tags || [],
     isPublic: video.isPublic !== false,
     isLive: video.isLive === true,
+  };
+}
+
+export type VideoCard = ReturnType<typeof videoCard>;
+
+/**
+ * Attach channel name/avatar for API responses.
+ */
+export function toVideoResponse(card: VideoCard, channels: Map<string, DiscoveryChannel>) {
+  const channel = card.channelId ? channels.get(card.channelId) : undefined;
+  return {
+    id: card.id,
+    title: card.title,
+    // Per-language title and description: an Arabic page shows the Arabic title (Up next showed English)
+    ...(card.titleLocalized ? { titleLocalized: card.titleLocalized } : {}),
+    description: card.description,
+    ...(card.descriptionLocalized ? { descriptionLocalized: card.descriptionLocalized } : {}),
+    thumbnailUrl: card.thumbnailUrl,
+    videoUrl: card.videoUrl,
+    playUrl: card.playUrl,
+    userId: card.userId,
+    channelId: card.channelId || '',
+    channel: channel?.name || card.channelName || '',
+    ...channelNameFields(channel, card.channelName || ''),
+    channelAvatarUrl: channel?.avatarUrl || card.channelAvatarUrl,
+    dateCreated: card.dateCreated,
+    ...(card.publishedAt ? { publishedAt: card.publishedAt } : {}),
+    dateModified: card.dateModified,
+    createdAt: card.dateCreated,
+    updatedAt: card.dateModified,
+    views: card.views,
+    likesCount: card.likesCount,
+    dislikesCount: PUBLIC_DISLIKES_COUNT,
+    commentsCount: card.commentsCount,
+    duration: card.duration,
+    category: card.category,
+    tags: card.tags,
+    isPublic: card.isPublic,
+    isLive: card.isLive,
   };
 }
 

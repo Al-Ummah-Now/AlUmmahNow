@@ -5,7 +5,8 @@
  *
  * The order is also materialized into the stored `videos` array: every write
  * re-sorts it, and reads re-sort from fresh video data (views change) at most
- * once per ORDER_REFRESH_MS, writing the order back with `orderRefreshedAt`.
+ * once per ORDER_REFRESH_MS, writing the order back after the response with
+ * `orderRefreshedAt` (one conditional write, dropped when another got there first).
  * Between refreshes every reader uses the stored, already sorted order, so
  * an anonymous read never loads the whole playlist and pages stay stable.
  */
@@ -109,7 +110,11 @@ export async function persistAutoOrder(env: { playlists: R2Bucket; videos: R2Buc
 	return stored ? stored.videos || [] : null;
 }
 
-/** After a read sorted from fresh data: store the order in the background when it differs. */
+/**
+ * After a read sorted from fresh data: store the order in the background. Every reader of a stale order
+ * comes here at once, so it is one conditional write: dropped when another reader has already stored the
+ * order or anyone changed the playlist meanwhile (an add or edit sorts it itself).
+ */
 export function refreshStoredOrder(
 	env: { playlists: R2Bucket; videos: R2Bucket },
 	playlist: PlaylistType,
@@ -119,7 +124,16 @@ export function refreshStoredOrder(
 ): void {
 	// Only after a read that re-sorted (stale order): store it and the refresh time
 	if (playlistSortOf(playlist).sortMode !== 'auto' || videos.size === 0) return;
-	const task = persistAutoOrder(env, playlist.id, videos).catch((error) => {
+	const sorted = new Set(ordered);
+	const task = new R2Repository<PlaylistType>(env.playlists).refreshObject(playlist.id, (fresh) => {
+		const sort = playlistSortOf(fresh);
+		if (sort.sortMode !== 'auto' || !isOrderStale(fresh)) return false;
+		// A video this read did not load: whoever added it stores the order
+		if ((fresh.videos || []).some((id) => !sorted.has(id))) return false;
+		fresh.videos = orderOf(fresh, videos, sort);
+		markOrderRefreshed(fresh);
+		return true;
+	}).catch((error) => {
 		logger.warn('[PlaylistOrder] Could not store the refreshed order', { playlistId: playlist.id, error: error instanceof Error ? error.message : String(error) });
 	});
 	if (waitUntil) waitUntil(task);

@@ -779,7 +779,8 @@ async function trySnapshotBuild(env: HomeCacheEnv, requestUrl: string, waitUntil
 	}
 }
 
-async function readVisibilityEpochs(settings: R2Bucket) {
+/** The visibility epoch of each video now; null for all when the markers cannot be read. */
+export async function readVisibilityEpochs(settings: R2Bucket): Promise<(id: string) => string | null> {
 	try {
 		return await discoveryVisibilityEpochs(settings);
 	} catch (error) {
