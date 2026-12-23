@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { currentVersion, isMissingWorker, parseVersionId, promote, releaseApps, ReleaseError, addressLine, type PromoteDeps, type ReleaseApp } from '../promote.ts';
+import { currentVersion, isMissingWorker, parseVersionId, promote, releaseApps, ReleaseError, addressLine, UPLOAD_PAUSE_MS, UPLOAD_TRIES, type PromoteDeps, type ReleaseApp } from '../promote.ts';
 import { migrationRollbackBlock, parseRollbackArgs, rollbackCommands, rollbackTarget } from '../rollback.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -220,6 +220,43 @@ describe('promote', () => {
 		assert.ok(calls.some((c) => c.args.join(' ').startsWith(`versions deploy ${V(10)}@100%`)));
 		assert.equal(calls.filter((c) => c.args[0] === 'triggers').length, 2);
 		assert.deepEqual(overridesSeen, [{ videos: V(10), 'al-ummah-now-production': V(11) }, undefined]);
+	});
+
+	describe('an upload that fails', () => {
+		const usedToken = 'wrangler versions upload failed: A request to the Cloudflare API failed.\n  Completion token has already been consumed [code: 100312]';
+		const failing = (times: number, message: string) => {
+			const { run, calls } = fakeRun({ 'api-videos': V(1), web: V(2) });
+			let uploads = 0;
+			const pauses: number[] = [];
+			const flaky: PromoteDeps['run'] = (cwd, args, input) => {
+				const answer = run(cwd, args, input);
+				if (args[1] === 'upload' && cwd.endsWith('web') && ++uploads <= times) throw new Error(message);
+				return answer;
+			};
+			return { calls, pauses, uploads: () => uploads, deps: { ...deps(flaky), pause: async (ms: number) => void pauses.push(ms) } };
+		};
+
+		it('is sent again when Cloudflare failed it, and the release goes on', async () => {
+			const f = failing(2, usedToken);
+			const released = await promote(twoApps('production'), 'production', 'r', f.deps);
+			assert.equal(released.length, 2);
+			assert.equal(f.uploads(), UPLOAD_TRIES);
+			assert.deepEqual(f.pauses, [UPLOAD_PAUSE_MS, UPLOAD_PAUSE_MS]);
+		});
+
+		it('stops the release with no traffic moved when Cloudflare keeps failing it', async () => {
+			const f = failing(Infinity, usedToken);
+			await assert.rejects(promote(twoApps('production'), 'production', 'r', f.deps), /100312/);
+			assert.equal(f.uploads(), UPLOAD_TRIES);
+			assert.ok(!f.calls.some((c) => c.args[0] === 'versions' && c.args[1] === 'deploy'));
+		});
+
+		it('fails at once when the fault is ours', async () => {
+			const f = failing(Infinity, 'wrangler versions upload failed: Your Worker exceeded the size limit [code: 10027]');
+			await assert.rejects(promote(twoApps('production'), 'production', 'r', f.deps), /10027/);
+			assert.equal(f.uploads(), 1);
+			assert.deepEqual(f.pauses, []);
+		});
 	});
 
 	it('rolls every worker back (front ends first) when the pre-traffic smoke fails', async () => {

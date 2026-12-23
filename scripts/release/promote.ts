@@ -23,6 +23,7 @@
  * served by it after the promote. Old versions are never deleted; a rollback
  * re-deploys a version together with its own mapping.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -103,6 +104,17 @@ export function isMissingWorker(message: string): boolean {
 }
 
 /**
+ * Cloudflare failed the upload, not the bundle: an assets token it says is already used (100312),
+ * its internal error (10013), a 5xx or a lost connection. A new upload asks for a new token.
+ */
+export function isCloudflareUploadFault(message: string): boolean {
+	return /code: (?:100312|10013)\]|\b50[0234] (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)|fetch failed|ECONNRESET|ETIMEDOUT/i.test(message);
+}
+
+export const UPLOAD_TRIES = 3;
+export const UPLOAD_PAUSE_MS = 10_000;
+
+/**
  * What to show from a failed wrangler run: its [ERROR] blocks first (bundler
  * warnings can fill the tail and push the real error out), then the tail.
  */
@@ -180,7 +192,23 @@ export interface PromoteDeps {
 	checkSkew?: (env: ReleaseEnv, snapshots: BuildSnapshot[], overrides?: Record<string, string>) => Promise<CheckResult[]>;
 	/** The Worker's workers.dev and preview URL setting (read after `triggers deploy`) */
 	addressSetting?: (worker: string) => Promise<{ enabled?: unknown; previews_enabled?: unknown }>;
+	/** The wait before an upload that Cloudflare failed is sent again */
+	pause?: (ms: number) => Promise<void>;
 	log: (line: string) => void;
+}
+
+/** An upload moves no traffic, so one that Cloudflare failed is sent again; anything else fails at once. */
+async function uploadVersion(a: ReleaseApp, args: string[], { run, log, pause = sleep }: PromoteDeps): Promise<string> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return parseVersionId(run(a.cwd, ['versions', 'upload', ...args]));
+		} catch (error) {
+			const { message } = error as Error;
+			if (attempt === UPLOAD_TRIES || !isCloudflareUploadFault(message)) throw error;
+			log(`${a.worker}: Cloudflare failed upload ${attempt} of ${UPLOAD_TRIES}, sending it again\n${message}`);
+			await pause(UPLOAD_PAUSE_MS);
+		}
+	}
 }
 
 // (plain fields: node's strip-only TypeScript has no parameter properties)
@@ -230,7 +258,7 @@ export async function promote(apps: ReleaseApp[], env: ReleaseEnv, message: stri
 		} else if (migrationTag) {
 			log(`${a.worker}: pending Durable Object migration ${migrationTag}; deploy after 0% smoke`);
 		} else {
-			const candidate = parseVersionId(run(a.cwd, ['versions', 'upload', ...args, '--message', message]));
+			const candidate = await uploadVersion(a, [...args, '--message', message], deps);
 			released.set(a.app, { app: a.app, worker: a.worker, previous, candidate });
 			log(`${a.worker}: uploaded ${candidate} (serving ${previous})`);
 		}
