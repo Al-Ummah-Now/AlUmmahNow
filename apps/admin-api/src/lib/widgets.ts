@@ -1,12 +1,15 @@
 /**
  * The desktop widgets of Admin Tools (AlUmmahNowTools): users, costs and site visits in one small answer. Counts and
  * amounts only, never a name, an email or an id. Each section is read on its own, so one that fails or that the admin may
- * not see leaves the others as they are, and each keeps its last good answer for a few minutes (the app asks every 15).
+ * not see leaves the others as they are, and each keeps its last good answer for a few minutes.
+ *
+ * This is the first answer, for an app that asks for nothing by name. An app that names its widgets gets each of them in
+ * full from lib/widgets-board.ts.
  */
 import { COST_VENDORS, sumLedgerLines, tenantCacheKey, type CostProvenance, type CostVendor } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { costsDashboard } from './costs';
-import { callVideos, type VideosClientEnv } from './content/videosClient';
+import { callVideos, VideosError, type VideosClientEnv } from './content/videosClient';
 import { logger } from './logger';
 
 const DAY_MS = 86_400_000;
@@ -59,15 +62,17 @@ export interface WidgetSummary {
 export interface WidgetsEnv extends VideosClientEnv {
   SEARCH_DB?: D1Database;
   COSTS_DB?: D1Database;
+  REPORTS_DB?: D1Database;
+  STATUS_DB?: D1Database;
   ENVIRONMENT?: string;
 }
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-class NotConfigured extends Error {}
+export class NotConfigured extends Error {}
 
 /** The Users page's accounts: profiles that are neither deleted nor in Recently deleted. */
-const ACCOUNTS = `FROM content_ownership p
+export const ACCOUNTS = `FROM content_ownership p
   WHERE p.kind = 'profile' AND p.is_deleted = 0
     AND NOT EXISTS (SELECT 1 FROM admin_deletions d WHERE d.kind = 'user' AND d.target_id = p.id AND d.purged_at IS NULL)`;
 
@@ -126,23 +131,39 @@ async function visitsSection(env: WidgetsEnv, _now: number, actorId: string): Pr
   };
 }
 
-type Cached = Pick<Cache, 'match' | 'put'>;
+export type Cached = Pick<Cache, 'match' | 'put'>;
 
-/** Reads one section, or its answer of the last few minutes. Never throws. */
-async function answer<T extends object>(env: WidgetsEnv, section: WidgetSection, now: number, cache: Cached | undefined, defer: (work: Promise<unknown>) => void, read: () => Promise<T & { asOf?: string }>): Promise<SectionAnswer<T>> {
-  const key = new Request(tenantCacheKey(`https://widgets.cache.invalid/${section}?env=${encodeURIComponent(env.ENVIRONMENT ?? 'production')}`));
+/** Where the answers are kept: by the brand and the environment, never by the admin */
+export interface Shelf {
+  env: WidgetsEnv;
+  cache?: Cached;
+  defer: (work: Promise<unknown>) => void;
+}
+const keyOf = (env: WidgetsEnv, name: string) => new Request(tenantCacheKey(`https://widgets.cache.invalid/${name}?env=${encodeURIComponent(env.ENVIRONMENT ?? 'production')}`));
+
+/** What `read` gave less than `seconds` ago, or what it gives now. One that throws is not kept. */
+export async function kept<T>({ env, cache, defer }: Shelf, name: string, seconds: number, read: () => Promise<T>): Promise<T> {
+  const key = keyOf(env, name);
   const hit = await cache?.match(key).catch(() => undefined);
-  if (hit) return (await hit.json()) as SectionAnswer<T>;
+  if (hit) return (await hit.json()) as T;
+  const value = await read();
+  if (cache) defer(cache.put(key, new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${seconds}` } })).catch(() => undefined));
+  return value;
+}
+
+/** Reads one section, or its answer of the last `seconds`. Never throws. */
+export async function answer<T extends object>(shelf: Shelf, name: string, seconds: number, now: number, read: () => Promise<T & { asOf?: string }>): Promise<SectionAnswer<T>> {
   try {
-    const value = await read();
-    const ok = { state: 'ok', ...value, asOf: value.asOf ?? new Date(now).toISOString() } as SectionAnswer<T>;
-    if (cache) defer(cache.put(key, new Response(JSON.stringify(ok), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${WIDGET_CACHE_S}` } })).catch(() => undefined));
-    return ok;
+    return await kept(shelf, name, seconds, async () => {
+      const value = await read();
+      return { state: 'ok', ...value, asOf: value.asOf ?? new Date(now).toISOString() } as SectionAnswer<T>;
+    });
   } catch (error) {
-    if (error instanceof NotConfigured) return { state: 'unavailable', code: 'not_configured' };
+    if (error instanceof NotConfigured || (error instanceof VideosError && error.code === 'not_configured')) return { state: 'unavailable', code: 'not_configured' };
     const message = error instanceof Error ? error.message : String(error);
-    if (/no such table/i.test(message)) return { state: 'unavailable', code: 'not_ready' };
-    logger.error('[Widgets] A section could not be read', { section, error: message });
+    // A table not made yet, or an api-videos that is older than this service
+    if (/no such table/i.test(message) || (error instanceof VideosError && error.status === 404)) return { state: 'unavailable', code: 'not_ready' };
+    logger.error('[Widgets] A section could not be read', { section: name, error: message });
     return { state: 'unavailable', code: 'failed' };
   }
 }
@@ -157,10 +178,11 @@ export interface WidgetRequest {
 
 export async function widgetSummary(env: WidgetsEnv, { actorId, may, now = Date.now(), cache, defer = () => undefined }: WidgetRequest): Promise<WidgetSummary> {
   const forbidden = { state: 'forbidden' } as const;
+  const shelf = { env, cache, defer };
   const [users, costs, visits] = await Promise.all([
-    may.users ? answer<UsersSection>(env, 'users', now, cache, defer, () => usersSection(env, now)) : forbidden,
-    may.costs ? answer<CostsSection>(env, 'costs', now, cache, defer, () => costsSection(env, now)) : forbidden,
-    may.visits ? answer<VisitsSection>(env, 'visits', now, cache, defer, () => visitsSection(env, now, actorId)) : forbidden,
+    may.users ? answer<UsersSection>(shelf, 'users', WIDGET_CACHE_S, now, () => usersSection(env, now)) : forbidden,
+    may.costs ? answer<CostsSection>(shelf, 'costs', WIDGET_CACHE_S, now, () => costsSection(env, now)) : forbidden,
+    may.visits ? answer<VisitsSection>(shelf, 'visits', WIDGET_CACHE_S, now, () => visitsSection(env, now, actorId)) : forbidden,
   ]);
   return { users, costs, visits };
 }

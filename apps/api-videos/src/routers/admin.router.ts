@@ -89,6 +89,7 @@ import { agentUsageByClient } from '../lib/agents/usage';
 import { listPullJobs } from '../lib/agents/pull';
 import { assignTier, createTier, CreatorTierError, deleteTier, purgeTiers, readAssignment, readDefaultTierId, readDeletedTiers, readTier, readTiers, reorderTiers, requestTierPurge, restoreTier, saveTier, setDefaultTier } from '../lib/creatorTiers';
 import { shortLinkClicksReport, siteVisitsReport } from '../lib/site-visits';
+import { liveWidget, topVideosWidget, visitsRange } from '../lib/widgets';
 import { decideTierRequest, decisionNotificationPayload, listTierRequests, readRequestRow, readTierRequestForAdmin, recordDelivery, TierRequestError, type TierRequestsEnv } from '../lib/tierRequests';
 import { enqueueNotification, type NotificationsEnv } from '../lib/notifications';
 import { InitiateBodySchema, initiateUpload, type InitiateBody } from '../endpoints/video/uploadInitiate';
@@ -375,6 +376,21 @@ app.get('/analytics/visits', async (c) => {
 	const days = Number(c.req.query('days') ?? 30);
 	const [visits, shortLinks] = await Promise.all([siteVisitsReport(db, days), shortLinkClicksReport(db, days)]);
 	return ok(c, { ...visits, shortLinks });
+});
+// The desktop widgets of Admin Tools (admin-api lib/widgets-sections.ts): counts and public titles only
+const WidgetDays = z.object({ days: z.enum(['7', '30', '90']).transform(Number) });
+const IsoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const WidgetRange = z.object({ from: IsoDay, to: IsoDay, split: IsoDay });
+const countersDb = (c: Context<Env>) => {
+	const db = (c.env as { NOTIFICATIONS_DB?: D1Database }).NOTIFICATIONS_DB;
+	if (!db) throw new admin.AdminError(503, 'not_configured', 'NOTIFICATIONS_DB is not configured');
+	return db;
+};
+app.get('/widgets/live', async (c) => ok(c, await liveWidget(c.env as never)));
+app.get('/widgets/videos', async (c) => ok(c, await topVideosWidget({ SEARCH_DB: searchDb(c), NOTIFICATIONS_DB: countersDb(c) }, parse(WidgetDays, c.req.query()).days)));
+app.get('/widgets/visits', async (c) => {
+	const { from, to, split } = parse(WidgetRange, c.req.query());
+	return ok(c, await visitsRange(countersDb(c), from, to, split));
 });
 app.get('/channels', async (c) => ok(c, await listChannels(c.env, parse(ChannelQuery, c.req.query()) as never, waitUntilOf(c))));
 app.get('/channels/:id', async (c) => ok(c, await admin.channelDetail(c.env, c.req.param('id'))));
