@@ -109,7 +109,7 @@ const ar: Messages = {
     more: 'عرض الإشعارات الأقدم',
     email: 'إرسال ملخص بالبريد كل ساعة أيضًا',
     categories: { releases: 'ملاحظات الإصدار', costs: 'تنبيه التكاليف', errors: 'خطأ أو إجراء مطلوب', contact: 'رسالة تواصل', reports: 'بلاغ', approvals: 'تحديث الموافقات', tiers: 'طلب ترقية' },
-    cost: { allowance: 'حصة {meter}', budget: 'الميزانية الشهرية', projected: 'الإنفاق المتوقع', spike: 'ارتفاع الإنفاق' },
+    cost: { allowance: 'حصة {meter}', allowanceProjected: 'توقّع نفاد حصة {meter}', budget: 'الميزانية الشهرية', projected: 'الإنفاق المتوقع', spike: 'ارتفاع الإنفاق' },
   },
   meta: {
     title: '{brand} - الإدارة',
@@ -5075,6 +5075,8 @@ const ar: Messages = {
       providerFailing: '{provider} يتعطّل',
       capacity: 'السعة: {metric} فوق الحد',
       ops: 'التشغيل: {metric} فوق الحد',
+      allowanceUsed: 'استُخدم {percent} من الحصة المجانية: {meter}',
+      allowanceProjected: 'يُتوقّع نفاد الحصة المجانية: {meter}',
     },
     metrics: {
       error_rate: 'معدل الأخطاء',
@@ -5097,6 +5099,8 @@ const ar: Messages = {
       notFound: 'لم يُعثر على شيء يحتاجه.',
       deadLettered: 'فشلت الرسالة في كل المحاولات فوُضعت جانبًا.',
       httpStatus: 'ردّت الخدمة بخطأ ({status}).',
+      allowance: 'استُخدم {used} من أصل {included} مشمولة في دورة الفوترة من {day}، والتكلفة المتوقعة للدورة {cost}.',
+      allowanceEarly: 'استُخدم {used} من أصل {included} مشمولة في دورة الفوترة من {day}، ولم يمضِ من الدورة ما يكفي لتوقّع تكلفتها.',
       source: {
         queue: 'فشلت مهمة في الطابور في كل المحاولات.',
         dlq: 'فشلت الرسالة في كل المحاولات فوُضعت جانبًا.',
@@ -6202,6 +6206,7 @@ const ar: Messages = {
       forecast: 'المتوقّع بنهاية\u00a0الشهر',
       forecastSub: 'بناءً على آخر {#7} أيام',
       linear: 'بوتيرة هذا\u00a0الشهر: {value}',
+      linearEarly: 'بوتيرة هذا\u00a0الشهر: لم يمضِ منه ما يكفي لتوقّعها',
       left: 'المتبقي من الميزانية',
       leftSub: 'حتى نهاية {month}',
       levels: 'تنبيهات عند {levels} من الميزانية',
@@ -6223,7 +6228,9 @@ const ar: Messages = {
       alert: {
         budget: 'استُهلك {percent} من ميزانية {month}',
         budgetFull: 'استُهلكت ميزانية {month} بالكامل',
-        allowance: 'اقترب نفاد الحصة المجانية لبند {meter} ({month})',
+        allowance: 'اقترب نفاد الحصة المجانية لبند {meter} ({period})',
+        allowanceProjected: 'يُتوقّع نفاد الحصة المجانية لبند {meter} ({period})',
+        periodFrom: 'دورة الفوترة من {day}',
         projected: 'يُتوقّع أن يتجاوز {month} الميزانية',
         spikeTotal: 'قفز الإنفاق اليومي في {env}',
         spikeResource: 'قفز الإنفاق على {name} ({env})',
@@ -6322,6 +6329,7 @@ const ar: Messages = {
       billingAnalytics: 'تقدير Workers من تحليلات Cloudflare، ويشمل الطلبات غير المنسوبة. كميات الفوترة وتكاليف الاستخدام غير متاحة.',
       projectTitle: 'تفاصيل {brand} للشهر الميلادي',
       billingShare: 'استُخدم {share} من الحصة، والتكلفة المتوقعة للدورة {cost}',
+      billingShareEarly: 'استُخدم {share} من الحصة، ولم يمضِ من الدورة ما يكفي لتوقّع تكلفتها',
       billingTitle: 'فوترة حساب Cloudflare',
       billingPeriod: 'دورة الفوترة من {start} إلى {end}',
       billingBillable: 'الاستخدام الخاضع للفوترة',

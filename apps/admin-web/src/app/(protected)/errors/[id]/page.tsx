@@ -159,7 +159,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               {causes.map((cause) => {
                 const causeId = cause.cause_key ?? 'none';
                 const selected = view.cause === causeId;
-                const causeReason = needsActionReason(t, { source: cause.source, title: storedTitle, reason: cause.reason });
+                const causeReason = needsActionReason(t, locale, { source: cause.source, title: storedTitle, reason: cause.reason });
                 return (
                   <li key={causeId} className={`rounded border p-3 ${selected ? 'border-accent bg-surface-2' : 'border-border'}`} data-testid="group-cause" data-cause={causeId} data-items={cause.items}>
                     {/* The reason and its count read together, on the reader's side */}
@@ -217,7 +217,7 @@ export default async function ErrorGroupPage({ params, searchParams }: PageProps
               const failure = item.item_id ? failures[item.item_id] : undefined;
               // The same file fails again: Retry is not offered
               const buttons = itemActionsFor(role, item).filter((b) => b !== 'retry' || !causedByFile(failure));
-              const itemReason = needsActionReason(t, { source: item.source, title: item.title, reason: item.detail });
+              const itemReason = needsActionReason(t, locale, { source: item.source, title: item.title, reason: item.detail });
               return (
                 <li key={item.id} className="py-4 first:pt-0 last:pb-0" data-testid="error-item" data-item-id={item.id} data-status={item.status}>
                   <div className="flex flex-wrap items-start justify-between gap-3">

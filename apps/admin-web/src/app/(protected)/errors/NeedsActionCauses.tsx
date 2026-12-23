@@ -42,7 +42,7 @@ export function NeedsActionCauses({ data, filters, role, t, locale, webOrigin }:
       <ul className="space-y-4">
         {data.causes.map((cause) => {
           const title = needsActionTitle(t, locale, cause.title);
-          const reason = needsActionReason(t, { source: cause.source, title: cause.title, reason: cause.reason });
+          const reason = needsActionReason(t, locale, { source: cause.source, title: cause.title, reason: cause.reason });
           const causeId = cause.cause_key ?? 'none';
           return (
             <li

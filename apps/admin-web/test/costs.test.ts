@@ -85,7 +85,9 @@ describe('costs model: data age and token notice', () => {
 describe('costs model: alerts, connections, deltas', () => {
   it('reads the alert keys admin-api opens', () => {
     assert.deepEqual(parseAlertKey('ops-cost:budget:2026-11:80'), { type: 'budget', month: '2026-11', percent: 80 });
-    assert.deepEqual(parseAlertKey('ops-cost:allowance:2026-12:containers_egress_na_eu_gb'), { type: 'allowance', month: '2026-12', meter: 'containers_egress_na_eu_gb' });
+    assert.deepEqual(parseAlertKey('ops-cost:allowance:2026-12:containers_egress_na_eu_gb'), { type: 'allowance', period: '2026-12', meter: 'containers_egress_na_eu_gb' });
+    assert.deepEqual(parseAlertKey('ops-cost:allowance:2026-12-23:workers_cpu_ms'), { type: 'allowance', period: '2026-12-23', meter: 'workers_cpu_ms' });
+    assert.deepEqual(parseAlertKey('ops-cost:allowance-projected:2026-12-23:workers_cpu_ms'), { type: 'allowanceProjected', period: '2026-12-23', meter: 'workers_cpu_ms' });
     assert.deepEqual(parseAlertKey('ops-cost:projected:2026-11'), { type: 'projected', month: '2026-11' });
     assert.deepEqual(parseAlertKey('ops-cost:spike:production:total'), { type: 'spike', env: 'production', total: true, resource: 'total' });
     assert.deepEqual(parseAlertKey('ops-cost:spike:qa:worker:abc'), { type: 'spike', env: 'qa', total: false, resource: 'worker:abc' });
@@ -419,6 +421,14 @@ describe('costs sections render', () => {
     const ar = render(React.createElement(sections.TokenNotice as React.FC, { d: { ...d, canManage: false }, t: createTranslator('ar'), f: opsFormats('ar'), check } as never));
     assert.ok(ar.includes('Account\u00a0Analytics:\u00a0Read'));
     assert.ok(!ar.includes('costs-token-check'));
+  });
+
+  it('an allowance alert says whether it is used or projected, with its billing period, in both languages', () => {
+    const d = freshDashboard();
+    const line = (locale: 'en' | 'ar', key: string) => sections.alertText(d, key, createTranslator(locale), opsFormats(locale));
+    assert.equal(line('en', 'ops-cost:allowance:2026-12-23:workers_cpu_ms'), 'Free Workers CPU time allowance nearly used up (billing period from Dec 23)');
+    assert.equal(line('en', 'ops-cost:allowance-projected:2026-12-23:workers_cpu_ms'), 'Free Workers CPU time allowance projected to run out (billing period from Dec 23)');
+    assert.equal(line('ar', 'ops-cost:allowance-projected:2026-12-23:workers_cpu_ms'), 'يُتوقّع نفاد الحصة المجانية لبند وقت معالج Workers (دورة الفوترة من ٢٣ ديسمبر)');
   });
 
   it('turns open alerts into readable lines', () => {

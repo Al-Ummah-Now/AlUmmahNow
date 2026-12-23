@@ -1,6 +1,7 @@
 /** Needs action words in the reader's language (#2198): titles, reasons and Retry results. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { allowanceAlertMessage, allowanceAlertTitle, CF_METER_NAMES, formatPercent, type AllowanceAlertFacts } from '@al-ummah/shared-types';
 import { createTranslator } from '../src/i18n/translate';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -47,18 +48,45 @@ describe('Needs action titles', () => {
 
 describe('Needs action reasons', () => {
   it('transcode codes read as on the Delivery page, the stored words kept for Details', () => {
-    const r = needsActionReason(t.ar, { source: 'processing', title: 'R2 transcode failed (Bunny unaffected)', reason: 'container_stopped: exit 137 after 12 min' });
+    const r = needsActionReason(t.ar, 'ar', { source: 'processing', title: 'R2 transcode failed (Bunny unaffected)', reason: 'container_stopped: exit 137 after 12 min' });
     assert.equal(r.text, ar.transcodeTroubleshoot.reasons.container_stopped);
     assert.equal(r.raw, 'container_stopped: exit 137 after 12 min');
   });
 
   it('caption, status-code and unknown reasons read as one localized line', () => {
-    assert.equal(needsActionReason(t.ar, { source: 'ai', title: 'Caption job failed', reason: 'Audio extraction failed: no stream' }).text, 'تعذّرت قراءة الصوت.');
-    assert.equal(needsActionReason(t.ar, { source: 'dlq', title: 'x', reason: 'processor /dlq/replay: 503 upstream' }).text, 'ردّت الخدمة بخطأ (٥٠٣).');
-    const other = needsActionReason(t.ar, { source: 'email', title: 'Contact email not sent', reason: 'Resend said no' });
+    assert.equal(needsActionReason(t.ar, 'ar', { source: 'ai', title: 'Caption job failed', reason: 'Audio extraction failed: no stream' }).text, 'تعذّرت قراءة الصوت.');
+    assert.equal(needsActionReason(t.ar, 'ar', { source: 'dlq', title: 'x', reason: 'processor /dlq/replay: 503 upstream' }).text, 'ردّت الخدمة بخطأ (٥٠٣).');
+    const other = needsActionReason(t.ar, 'ar', { source: 'email', title: 'Contact email not sent', reason: 'Resend said no' });
     assert.equal(other.text, ar.needsActionCopy.reasons.source.email);
     assert.equal(other.raw, 'Resend said no');
-    assert.deepEqual(needsActionReason(t.ar, { source: 'email', title: 'x', reason: null }), { text: ar.errorsPage.causeNoReason, raw: null });
+    assert.deepEqual(needsActionReason(t.ar, 'ar', { source: 'email', title: 'x', reason: null }), { text: ar.errorsPage.causeNoReason, raw: null });
+  });
+});
+
+describe('Free allowance alerts', () => {
+  const facts: AllowanceAlertFacts = { basis: 'projection', meter: 'workers_cpu_ms', used: 15_000_000.4, included: 30e6, period: '2026-12-23', projectedCost: 0.34, scope: 'whole-account Analytics estimate' };
+
+  it('the title says projected or used, in both languages', () => {
+    const projected = allowanceAlertTitle(facts);
+    assert.equal(needsActionTitle(t.en, 'en', projected), 'Free allowance projected to run out: Workers CPU time');
+    assert.equal(needsActionTitle(t.ar, 'ar', projected), 'يُتوقّع نفاد الحصة المجانية: وقت معالج Workers');
+    const used = allowanceAlertTitle({ ...facts, basis: 'use', used: 25.6e6 });
+    assert.equal(needsActionTitle(t.en, 'en', used), 'Free allowance 85% used: Workers CPU time');
+    assert.equal(needsActionTitle(t.ar, 'ar', used), `استُخدم ${formatPercent('ar', 0.85)} من الحصة المجانية: وقت معالج Workers`);
+  });
+
+  it('the reason has readable amounts with units, the stored words kept for Details', () => {
+    const raw = allowanceAlertMessage(facts);
+    const read = (locale: 'en' | 'ar', reason: string) => needsActionReason(t[locale], locale, { source: 'ops', title: 'x', reason });
+    assert.deepEqual(read('en', raw), { text: '15M\u00a0ms of the included 30M\u00a0ms used in the billing period from Dec 23; $0.34 projected for the period.', raw });
+    assert.equal(read('ar', raw).text, 'استُخدم ١٥\u00a0م\u00a0مللي\u00a0ثانية من أصل ٣٠\u00a0م\u00a0مللي\u00a0ثانية مشمولة في دورة الفوترة من ٢٣ ديسمبر، والتكلفة المتوقعة للدورة ٠٫٣٤\u00a0دولار\u00a0أمريكي.');
+    assert.match(read('en', allowanceAlertMessage({ ...facts, projectedCost: null })).text, /too early in the period to project/);
+  });
+
+  it('names every meter as the Costs page does', () => {
+    const plain = (names: Record<string, string>) => Object.fromEntries(Object.entries(names).map(([k, v]) => [k, v.replace(/\u00a0/g, ' ')]));
+    assert.deepEqual(plain(CF_METER_NAMES.en), plain(en.costs.cloudflare.meters));
+    assert.deepEqual(plain(CF_METER_NAMES.ar), plain(ar.costs.cloudflare.meters));
   });
 });
 

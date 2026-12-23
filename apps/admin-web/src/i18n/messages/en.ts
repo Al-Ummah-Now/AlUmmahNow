@@ -111,7 +111,7 @@ const en = {
     more: 'Load older notifications',
     email: 'Also send an hourly email',
     categories: { releases: 'Release notes', costs: 'Cost alert', errors: 'Error or action', contact: 'Contact message', reports: 'Report', approvals: 'Approval update', tiers: 'Tier request' },
-    cost: { allowance: '{meter} allowance', budget: 'Monthly budget', projected: 'Projected spend', spike: 'Spending jump' },
+    cost: { allowance: '{meter} allowance', allowanceProjected: '{meter} allowance, projected', budget: 'Monthly budget', projected: 'Projected spend', spike: 'Spending jump' },
   },
   meta: {
     title: '{brand} - Admin',
@@ -5083,6 +5083,8 @@ const en = {
       providerFailing: '{provider} is failing',
       capacity: 'Capacity: {metric} over threshold',
       ops: 'Ops: {metric} over threshold',
+      allowanceUsed: 'Free allowance {percent} used: {meter}',
+      allowanceProjected: 'Free allowance projected to run out: {meter}',
     },
     metrics: {
       error_rate: 'error rate',
@@ -5105,6 +5107,8 @@ const en = {
       notFound: 'Something it needs was not found.',
       deadLettered: 'The message failed on every try and was set aside.',
       httpStatus: 'The service answered with an error ({status}).',
+      allowance: '{used} of the included {included} used in the billing period from {day}; {cost} projected for the period.',
+      allowanceEarly: '{used} of the included {included} used in the billing period from {day}; too early in the period to project a\u00a0cost.',
       source: {
         queue: 'A queued task failed on every try.',
         dlq: 'The message failed on every try and was set aside.',
@@ -6211,6 +6215,7 @@ const en = {
       forecast: 'Month-end forecast',
       forecastSub: 'From the last {#7} days',
       linear: 'At this\u00a0month’s pace: {value}',
+      linearEarly: 'At this\u00a0month’s pace: too early to say',
       left: 'Budget left',
       leftSub: 'Until the end of {month}',
       levels: 'Alerts at {levels} of the budget',
@@ -6232,7 +6237,9 @@ const en = {
       alert: {
         budget: '{percent} of the {month} budget used',
         budgetFull: 'The {month} budget is used up',
-        allowance: 'Free {meter} allowance nearly used up ({month})',
+        allowance: 'Free {meter} allowance nearly used up ({period})',
+        allowanceProjected: 'Free {meter} allowance projected to run out ({period})',
+        periodFrom: 'billing period from {day}',
         projected: '{month} is forecast to go over the budget',
         spikeTotal: 'Daily spend jumped in {env}',
         spikeResource: 'Spend jumped on {name} ({env})',
@@ -6331,6 +6338,7 @@ const en = {
       billingAnalytics: 'Cloudflare Analytics estimate for Workers. Includes unattributed invocations. Billing quantities and usage costs are unavailable.',
       projectTitle: '{brand} calendar-month breakdown',
       billingShare: '{share} of allowance used, {cost} projected for the period',
+      billingShareEarly: '{share} of allowance used; too early in the period to project a\u00a0cost',
       billingTitle: 'Cloudflare account billing',
       billingPeriod: 'Billing period {start} through {end}',
       billingBillable: 'Billable usage',

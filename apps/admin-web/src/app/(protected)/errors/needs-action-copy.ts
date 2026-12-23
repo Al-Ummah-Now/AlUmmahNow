@@ -6,11 +6,13 @@
  * transcode ones through lib/media/transcode-reason, as on the Delivery page), and the stored text
  * stays behind Details. Only an unknown title is shown as it was stored.
  */
-import { STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
+import { formatPercent, parseAllowanceAlertMessage, parseAllowanceAlertTitle, STATUS_COMPONENTS, transcodeErrorReason } from '@al-ummah/shared-types';
 import en from '@/i18n/messages/en';
 import type { Locale } from '@/i18n/config';
 import type { MessageKey, Translator } from '@/i18n/translate';
 import { REASON_LABEL } from '@/lib/media/transcode-reason';
+import { usage } from '../costs/meter-usage';
+import { opsFormats } from '../operations/model';
 import { localizedQafError } from './ui';
 
 type TitleSlug = keyof typeof en.needsActionCopy.titles;
@@ -43,6 +45,15 @@ const PATTERNS: { re: RegExp; text: (t: Translator, m: RegExpMatchArray, locale:
       const component = STATUS_COMPONENTS.find((c) => c.en === m[1]);
       if (!component) return null;
       return t(m[2] === 'is down' ? 'needsActionCopy.patterns.statusDown' : 'needsActionCopy.patterns.statusPartial', { component: locale === 'ar' ? component.ar : component.en });
+    },
+  },
+  {
+    re: /^Free allowance /,
+    text: (t, m, locale) => {
+      const alert = parseAllowanceAlertTitle(m.input ?? '');
+      if (!alert) return null;
+      const meter = t(`costs.cloudflare.meters.${alert.meter}`);
+      return alert.share === null ? t('needsActionCopy.patterns.allowanceProjected', { meter }) : t('needsActionCopy.patterns.allowanceUsed', { percent: formatPercent(locale, alert.share), meter });
     },
   },
   { re: /^Queue message dead-lettered \((.+)\)$/, text: (t, m) => t(titleKey(m[1] === 'AdminJob' ? 'adminJobDlq' : 'queueDlq')) },
@@ -85,11 +96,17 @@ const SOURCES = ['queue', 'dlq', 'processing', 'email', 'ai', 'admin-job', 'ops'
  * the line says all of it). Transcode failures read as on the Delivery page; caption, timeout,
  * not-found, rate-limit and status-code failures by their shape; anything else by its source.
  */
-export function needsActionReason(t: Translator, item: { source: string; title: string; reason: string | null }): { text: string; raw: string | null } {
+export function needsActionReason(t: Translator, locale: Locale, item: { source: string; title: string; reason: string | null }): { text: string; raw: string | null } {
   const raw = item.reason?.trim() || null;
   if (!raw) return { text: t('errorsPage.causeNoReason'), raw: null };
   const qaf = localizedQafError(t, raw);
   if (qaf !== raw) return { text: qaf, raw: null };
+  const allowance = parseAllowanceAlertMessage(raw);
+  if (allowance) {
+    const f = opsFormats(locale);
+    const facts = { used: usage({ key: allowance.meter }, allowance.used, t, f), included: usage({ key: allowance.meter }, allowance.included, t, f), day: f.day(allowance.period) };
+    return { text: allowance.projectedCost === null ? t('needsActionCopy.reasons.allowanceEarly', facts) : t('needsActionCopy.reasons.allowance', { ...facts, cost: f.usd(allowance.projectedCost) }), raw };
+  }
   const transcode = item.source === 'processing' || /transcode|re-encode|Video processing failed/i.test(item.title);
   if (transcode) {
     const code = transcodeErrorReason(raw);

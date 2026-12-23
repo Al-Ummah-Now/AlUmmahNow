@@ -112,7 +112,12 @@ All reads are guarded by a new permission `ops:read` (admins and super admins; m
     (production admin only, keys `ops-cost:budget:<month>:<level>` / `ops-cost:projected:<month>`,
     resolved when the month turns); a daily spend jump per env total or per driver (yesterday or
     today so far at ≥ 2× the previous 7 days' average and ≥ $0.50 above it, $2 for a total; key
-    `ops-cost:spike:<env>:<resource|total>`, every env), resolved when it clears.
+    `ops-cost:spike:<env>:<resource|total>`, every env), resolved when it clears; a free Cloudflare
+    allowance at 80% real use (`ops-cost:allowance:<period start>:<meter>`, at any time in the billing
+    period) or projected to bill (`ops-cost:allowance-projected:<period start>:<meter>`, once
+    `PROJECTION_MIN_DAYS` = 7 days of the period are measured), resolved on the next tick that no longer
+    wants it. While the account's bill cannot be read, open allowance alerts stay as they are. The Costs
+    page's "at this month's pace" figure waits for the same 7 days.
 
   Each crossing becomes:
   1. an **Errors page item**: the collector posts a needs-action event to admin-api `/internal/errors` (`kind: 'action'`, `source: 'ops'`, `key: ops:<rule>:<resource>`) and resolves it with `resolveActionItems` when the metric recovers. This reuses the Errors page's Action needed queue (#821), dedupe and email limits;

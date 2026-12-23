@@ -13,9 +13,9 @@ import { openCostCredential, type CostCredentialRow } from '@al-ummah/shared-typ
 import costsRouter from '../src/routers/costs.router';
 import { apportionCents, envLines, envsFromRows, lineDayCents, moversByEnv, productLines, resourceDayCents, splitDayCents, trendByKind, withCloudflareLines, runWeeklyDigest, testBunny, testCloudflare, testResend, topMovers, CF_API } from '../src/lib/costs';
 import { localTime, processCostAlertMailJob, queueCostEmails, renderCostEmail } from '../src/lib/cost-alert-mail';
-import { allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
-import { billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
-import { billLine, CF_METERS, type CfMeterKey } from '@al-ummah/shared-types';
+import { alertEvent, allowanceAlerts, findSpikes, loadContainerResourceDays, syncCostAlerts, type CostAlert, type AlertSink, type ResourceDay } from '../src/lib/opsCost';
+import { accountAllowanceLines, billedCloudflare, meterUsageOf, type MeterUsage } from '../src/lib/cfBilling';
+import { billLine, CF_METERS, PROJECTION_MIN_DAYS, type CfMeterKey } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
 import { analyticsFromRun, costsDashboard, testValue } from '../src/lib/costs';
 import { sqliteD1 } from './d1-sqlite';
@@ -923,7 +923,7 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.deepEqual(d.cloudflare.account.other, [{ name: 'Stream Minutes Delivered', quantity: 30, unit: 'Minutes' }]);
   });
 
-  it('a free allowance 80% used, or projected to bill, opens one alert per meter and month', () => {
+  it('a free allowance 80% used, or projected to bill, opens one alert per meter and period, keyed by its reason', () => {
     const lines = [
       { key: 'containers_egress_na_eu_gb' as const, used: 850, included: 1000, projectedCost: 0, account: true, billed: true },
       { key: 'kv_reads' as const, used: 1.09e6, included: 10e6, projectedCost: 0, account: true, billed: true },
@@ -931,10 +931,98 @@ describe('containers, Workers AI and the whole account on Costs', () => {
       { key: 'workers_cpu_ms' as const, used: 100e6, included: 30e6, projectedCost: 1.42, account: true, billed: true },
       { key: 'analytics_engine_writes' as const, used: 9e6, included: 10e6, projectedCost: 0, account: true, billed: false },
     ];
-    const alerts = allowanceAlerts(lines, '2026-11', brandOf());
-    assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11:containers_egress_na_eu_gb', 'ops-cost:allowance:2026-11:do_requests']);
+    const alerts = allowanceAlerts(lines, '2026-11-23', brandOf());
+    assert.deepEqual(alerts.map((a) => a.key), ['ops-cost:allowance:2026-11-23:containers_egress_na_eu_gb', 'ops-cost:allowance-projected:2026-11-23:do_requests']);
     assert.equal(alerts[0]!.kind, 'budget');
     assert.equal(alerts[0]!.data.type, 'allowance');
+    assert.equal(alerts[0]!.title, 'Free allowance 85% used: Containers egress, North America and Europe');
+    assert.equal(alerts[0]!.message, 'Containers egress, North America and Europe: 850 GB of the included 1,000 GB used since 2026-11-23 (whole account). Projected to bill $0.00 by the end of the period');
+    assert.equal(alerts[1]!.title, 'Free allowance projected to run out: Durable Objects requests');
+    assert.equal(alerts[1]!.message, 'Durable Objects requests: 741,870 of the included 1,000,000 used since 2026-11-23 (Al Ummah Now only). Projected to bill $0.15 by the end of the period');
+    // Both open the Cloudflare tab, and the stored text is not redacted
+    for (const a of alerts) {
+      const event = alertEvent(a, 'production', new Date('2026-12-01T00:00:00Z'))!;
+      assert.equal(event.action?.itemUrl, '/costs/cloudflare');
+      assert.equal(event.action?.title, a.title);
+      assert.equal(event.message, a.message);
+    }
+  });
+
+  /** The account's bill as the Analytics fallback reads it: the period from 23 December, used so far. */
+  const cpuBill = (through: string, used: number) => ({
+    start: '2026-12-23T00:00:00.000Z', end: '2027-01-23T00:00:00.000Z', through, currency: null, analyticsCycleDay: 23,
+    lines: [{ id: 'workers_cpu_ms', name: 'Workers CPU time', meter: 'workers_cpu_ms' as const, used, unit: 'Milliseconds', billable: null, pricingUnit: null, cost: null }],
+  });
+  const putBill = (db: ReturnType<typeof costsD1>, bill: unknown) =>
+    db.prepare("INSERT OR REPLACE INTO cost_settings (key, value, updated_at) VALUES ('account_usage', ?, 'x')").bind(JSON.stringify({ access: 'no_billing_read', bill })).run();
+  const recorder = () => {
+    const reported: string[] = [];
+    const resolved: string[] = [];
+    const sink: AlertSink = { report: async (events) => void reported.push(...events.map((e) => e.action!.key)), resolve: async (keys) => void resolved.push(...keys) };
+    return { reported, resolved, sink };
+  };
+  const CPU_USE = 'ops-cost:allowance:2026-12-23:workers_cpu_ms';
+  const CPU_PROJECTED = 'ops-cost:allowance-projected:2026-12-23:workers_cpu_ms';
+
+  it('minutes into a period are not projected: no alert, and the open false one resolves on the next tick (prod 2026-12-23)', async () => {
+    // 0.14% used ten minutes in, which scaled to a $2.84 bill
+    const bill = cpuBill('2026-12-23T00:10:30.000Z', 40_620.052);
+    assert.equal(accountAllowanceLines(bill)[0]!.projectedCost, null);
+    const db = costsD1();
+    await putBill(db, bill);
+    await db.prepare('INSERT INTO ops_cost_alerts (key, value, opened_at, last_seen_at) VALUES (?, 0, ?, ?)').bind(CPU_USE, 'x', 'x').run();
+    const { reported, resolved, sink } = recorder();
+    const now = new Date('2026-12-23T01:20:00Z');
+    assert.deepEqual(await syncCostAlerts({ COSTS_DB: db, ENVIRONMENT: 'production' }, sink, now), { opened: 0, resolved: 1 });
+    assert.deepEqual([reported, resolved], [[], [CPU_USE]]);
+    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM ops_cost_alerts').first<{ n: number }>())!.n, 0);
+  });
+
+  it('projects from PROJECTION_MIN_DAYS on, by the measured cutoff and not the clock', () => {
+    const at = (days: number) => new Date(Date.parse('2026-12-23T00:00:00Z') + days * 86_400_000).toISOString();
+    assert.equal(accountAllowanceLines(cpuBill(at(PROJECTION_MIN_DAYS - 0.01), 10e6))[0]!.projectedCost, null);
+    // 10M ms in 7 of 31 days → 44.3M: 14.3M past the 30M, 15 whole millions × $0.02
+    assert.equal(accountAllowanceLines(cpuBill(at(PROJECTION_MIN_DAYS), 10e6))[0]!.projectedCost, 0.3);
+    assert.equal(accountAllowanceLines(cpuBill(at(PROJECTION_MIN_DAYS), 5e6))[0]!.projectedCost, 0);
+  });
+
+  it('80% really used alerts on the first day; a projection alert gives way to it and both resolve when the period turns', async () => {
+    const env = { ENVIRONMENT: 'production' };
+    const early = costsD1();
+    await putBill(early, cpuBill('2026-12-23T06:00:00.000Z', 25e6));
+    const first = recorder();
+    await syncCostAlerts({ COSTS_DB: early, ...env }, first.sink, new Date('2026-12-23T06:10:00Z'));
+    assert.deepEqual(first.reported, [CPU_USE]);
+
+    const db = costsD1();
+    const { reported, resolved, sink } = recorder();
+    await putBill(db, cpuBill('2027-01-02T00:00:00.000Z', 15e6));
+    await syncCostAlerts({ COSTS_DB: db, ...env }, sink, new Date('2027-01-02T00:10:00Z'));
+    assert.deepEqual(reported, [CPU_PROJECTED]);
+    // A bill that cannot be read says nothing about the allowance: the alert stays
+    await putBill(db, undefined);
+    await syncCostAlerts({ COSTS_DB: db, ...env }, sink, new Date('2027-01-05T00:10:00Z'));
+    assert.deepEqual(resolved, []);
+    await putBill(db, cpuBill('2027-01-08T00:00:00.000Z', 25e6));
+    await syncCostAlerts({ COSTS_DB: db, ...env }, sink, new Date('2027-01-08T00:10:00Z'));
+    assert.deepEqual([reported, resolved], [[CPU_PROJECTED, CPU_USE], [CPU_PROJECTED]]);
+    const next = { ...cpuBill('2027-01-23T00:10:00.000Z', 50_000), start: '2027-01-23T00:00:00.000Z', end: '2027-02-23T00:00:00.000Z' };
+    await putBill(db, next);
+    await syncCostAlerts({ COSTS_DB: db, ...env }, sink, new Date('2027-01-23T00:20:00Z'));
+    assert.deepEqual(resolved, [CPU_PROJECTED, CPU_USE]);
+  });
+
+  it('a busy first minutes of a month: the budget projection carries the last 7 days, and the month’s own pace waits', async () => {
+    const db = costsD1();
+    const day = (d: string, cost: number) => db.prepare("INSERT INTO cost_product_daily (day, env, product, quantity, unit, cost_usd, source, updated_at) VALUES (?, 'account', 'bunny', 1, 'x', ?, 'x', 'x')").bind(d, cost).run();
+    for (let d = 24; d <= 30; d++) await day(`2026-11-${d}`, 1);
+    await day('2026-12-01', 0.5);
+    const early = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, new Date('2026-12-01T00:10:00Z'));
+    assert.equal(early.forecast.linear, null);
+    // $0.50 so far and $1 a day for the 31 days left, not $0.50 × 4,464
+    assert.ok(Math.abs(early.budget.parts.bunny.projected - 31.5) < 0.02, String(early.budget.parts.bunny.projected));
+    const later = await costsDashboard({ COSTS_DB: db, REPORTS_DB: sqliteD1() } as never, new Date('2026-12-08T00:00:00Z'));
+    assert.equal(typeof later.forecast.linear, 'number');
   });
 
   it('uses the account billing window and its measured cutoff for Workers request alerts', async () => {
@@ -950,8 +1038,8 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     const fresh: CostAlert[] = [];
     await syncCostAlerts({ COSTS_DB: db, ENVIRONMENT: 'production' }, sink, now, async (alerts) => { fresh.push(...alerts); });
     assert.equal(fresh.length, 1);
-    assert.equal(fresh[0]!.key, 'ops-cost:allowance:2026-11-20:workers_requests');
-    assert.deepEqual(fresh[0]!.data, { type: 'allowance', month: '2026-11-20', meter: 'workers_requests', used: 7_000_000, included: 10_000_000, share: 0.7, projectedCost: 1.2, account: true });
+    assert.equal(fresh[0]!.key, 'ops-cost:allowance-projected:2026-11-20:workers_requests');
+    assert.deepEqual(fresh[0]!.data, { type: 'allowance', basis: 'projection', month: '2026-11-20', meter: 'workers_requests', used: 7_000_000, included: 10_000_000, share: 0.7, projectedCost: 1.2, account: true });
   });
 
   it('uses the fallback snapshot for allowance alerts only while its cycle setting matches', async () => {
@@ -975,7 +1063,7 @@ describe('containers, Workers AI and the whole account on Costs', () => {
   });
 
   it('the allowance email names the line in each language, Arabic numbers never grouped', () => {
-    const payload = { type: 'allowance' as const, month: '2026-11', meter: 'containers_egress_na_eu_gb' as const, used: 1234.5, included: 1000 * 2, share: 0.6172, projectedCost: 0, account: true };
+    const payload = { type: 'allowance' as const, basis: 'use' as const, month: '2026-11', meter: 'containers_egress_na_eu_gb' as const, used: 1234.5, included: 1000 * 2, share: 0.6172, projectedCost: 0, account: true };
     const en = renderCostEmail({ brand: brandOf(), to: 'a@example.com', locale: 'en', payload });
     assert.match(en.subject, /61% of the free Containers egress, North America and Europe used/);
     assert.match(en.text, /whole Cloudflare account/);
@@ -983,6 +1071,17 @@ describe('containers, Workers AI and the whole account on Costs', () => {
     assert.match(ar.subject, /بيانات الحاويات الصادرة، أمريكا الشمالية وأوروبا/);
     assert.ok(ar.text.includes('١٢٣٤٫٥'), ar.text);
     assert.ok(!/[٬,]\d|٬/.test(ar.text.replace(/[A-Za-z@.:/]+/g, '')), 'no grouping in Arabic');
+    assert.ok(en.text.includes('1,234.5\u00a0GB') && ar.text.includes('١٢٣٤٫٥\u00a0غيغابايت'), 'amounts carry their unit');
+    // A projection says so, never "0% used"; real use too early to project says that
+    const projected = { ...payload, basis: 'projection' as const, meter: 'workers_cpu_ms' as const, used: 15_000_000.4, included: 30e6, share: 0.5, projectedCost: 0.34 };
+    const mail = (locale: 'en' | 'ar', p: Parameters<typeof renderCostEmail>[0]['payload']) => renderCostEmail({ brand: brandOf(), to: 'a@example.com', locale, payload: p });
+    assert.match(mail('en', projected).subject, /the free Workers CPU time is projected to run out/);
+    assert.doesNotMatch(mail('en', projected).subject, /%/);
+    assert.ok(mail('en', projected).text.includes('15,000,000\u00a0ms'));
+    assert.match(mail('ar', projected).subject, /يُتوقع نفاد الحصة المجانية لبند وقت معالج Workers/);
+    assert.ok(mail('ar', projected).text.includes('١٥٠٠٠٠٠٠\u00a0مللي\u00a0ثانية'));
+    assert.ok(mail('en', { ...payload, projectedCost: null }).text.includes('Too early in the period to say'));
+    assert.ok(mail('ar', { ...payload, projectedCost: null }).text.includes('لم يمضِ من الدورة ما يكفي لتوقّعها'));
   });
 
   it('the token test treats Billing Read as optional: without it the token still passes, and says what the account totals need', async () => {

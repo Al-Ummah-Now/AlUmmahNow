@@ -70,7 +70,7 @@ export interface CostSpike {
   baseline: number;
 }
 
-/** An open cost alert (ops_cost_alerts): ops-cost:budget:<month>:<pct>, ops-cost:projected:<month>, ops-cost:spike:<env>:<resource|total>. */
+/** An open cost alert (ops_cost_alerts): ops-cost:budget:<month>:<pct>, ops-cost:projected:<month>, ops-cost:allowance[-projected]:<period start>:<meter>, ops-cost:spike:<env>:<resource|total>. */
 export interface CostAlertRow {
   key: string;
   value: number;
@@ -149,7 +149,7 @@ export interface CostCloudflareAccount {
   access: 'ok' | 'no_billing_read' | 'unavailable' | 'unknown';
   at: string | null;
   bill?: CfAccountBill;
-  allowances?: { key: CfMeterKey; used: number; included: number; projectedCost: number }[];
+  allowances?: { key: CfMeterKey; used: number; included: number; projectedCost: number | null }[];
   /** Per-UTC-day totals for per-day meters (Workers AI). Missing from an older admin-api. */
   daily?: Partial<Record<CfMeterKey, number[]>>;
   /** Billed lines of other products on the account, as Cloudflare states them. */
@@ -187,7 +187,7 @@ export interface CostAiFeatureSpend {
 
 export interface CostsDashboard {
   budget: CostBudget;
-  forecast: { linear: number; trailing: number };
+  forecast: { linear: number | null; trailing: number };
   /** COSTS-ACCURACY: every vendor and product with its days, provenance, quotas and access. Missing from an older admin-api. */
   ledger?: CostLedger;
   products: CostProductLine[];
