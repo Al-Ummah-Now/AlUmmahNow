@@ -98,6 +98,33 @@ test.describe('results of the automatic checks', () => {
     });
   }
 
+  for (const locale of ['en', 'ar'] as const) {
+    test(`MR-04 ${locale}: the settings say how often the AI is right; the answer line leads there`, async ({ page }) => {
+      await setPreferences(page, { locale });
+      await page.goto(`/moderation/ai?q=${author}`);
+      await page.getByTestId('ai-answer-hint').getByRole('link').click();
+      await expect(page).toHaveURL(/\/moderation\/ai\/settings\?focus=ai-moderation-feedback/);
+      const card = page.getByTestId('ai-feedback');
+      await expect(card).toBeVisible();
+      expect(await card.innerText()).not.toMatch(/would_|shadow|neuron|threshold/i);
+      await expect(page.getByTestId('ai-config-save')).toHaveCount(1);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('MR-05 a passed text can be marked as missed and the mark taken back', async ({ page }) => {
+    await page.goto(`/moderation/ai?q=${author}&tab=all`);
+    const row = page.locator(`[data-testid="ai-row"][data-signal-id="${title}"]`);
+    await row.getByTestId('ai-row-missed').click();
+    await pickOption(row.getByTestId('ai-missed-category'), 'harassment');
+    await row.getByTestId('ai-missed-confirm').click();
+    await expect(row.getByTestId('ai-row-handled')).toContainText('Harassment');
+    await page.goto(`/moderation/ai/${title}`);
+    await page.getByTestId('ai-missed-undo').click();
+    await expect(page.getByTestId('ai-missed-undo')).toHaveCount(0);
+    await expect(page.getByTestId('ai-missed-open')).toBeVisible();
+  });
+
   test('MR-03 agreeing on the row takes the item from Needs you to Reviewed', async ({ page }) => {
     await page.goto(`/moderation/ai?q=${author}`);
     const row = page.locator(`[data-testid="ai-row"][data-signal-id="${unsure}"]`);

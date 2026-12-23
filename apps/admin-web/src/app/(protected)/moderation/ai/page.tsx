@@ -15,6 +15,7 @@ import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { AI_CATEGORIES, AI_LANGUAGES, aiListQuery, aiSortsOf, defaultAiSort } from '@/lib/moderation/results';
 import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AnswerHint } from './AnswerHint';
 import { ChecksState } from './ChecksState';
 import { ResultsTable } from './ResultsTable';
 import { RowActionsApi } from './RowActionsApi';
@@ -113,6 +114,7 @@ export default async function AiModerationPage({ searchParams }: { searchParams:
       {data && data.items.length > 0 && (
         <>
           <SortMenu value={sort} standard={standard} options={options(aiSortsOf(tab), 'ai.sorts')} />
+          {tab === 'action' && <AnswerHint t={t} className="mb-3 max-w-prose" />}
           <ResultsTable items={data.items} tab={tab} sort={sort} sortHref={(s) => sortHref(PATH, here, s, standard)} t={t} locale={locale} actions={(item) => <RowActionsApi item={item} />} />
         </>
       )}

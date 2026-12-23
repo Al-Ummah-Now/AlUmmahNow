@@ -63,6 +63,7 @@
 --   apps/admin-api/migrations/0069_qa_app_clip_id.sql
 --   apps/admin-api/migrations/0070_review_claims.sql
 --   apps/admin-api/migrations/0071_review_checked_at.sql
+--   apps/admin-api/migrations/0072_moderation_feedback.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -116,7 +117,7 @@ CREATE TABLE job_spend (scope TEXT NOT NULL, quarter INTEGER NOT NULL, pipeline 
 CREATE TABLE moderation_actions (id TEXT PRIMARY KEY, signal_id TEXT, subject_type TEXT, subject_id TEXT, action TEXT NOT NULL, actor_type TEXT NOT NULL, actor_id TEXT, model TEXT, prompt_version TEXT, category TEXT, score REAL, reason TEXT, details_json TEXT, created_at TEXT NOT NULL);
 CREATE TABLE moderation_appeals (id TEXT PRIMARY KEY, action_id TEXT, signal_id TEXT, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, user_id TEXT NOT NULL, message TEXT, status TEXT NOT NULL DEFAULT 'open', reviewer_id TEXT, resolved_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE moderation_config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL);
-CREATE TABLE moderation_signals (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, parent_id TEXT, surface TEXT NOT NULL, author_id TEXT, channel_id TEXT, language TEXT, categories_json TEXT NOT NULL DEFAULT '{}', top_category TEXT, top_score REAL, models TEXT, prompt_version TEXT, decision TEXT NOT NULL, skip_reason TEXT, priority INTEGER NOT NULL DEFAULT 0, review_status TEXT NOT NULL DEFAULT 'n/a', reviewer_id TEXT, reviewer_decision TEXT, reviewed_at TEXT, translation TEXT, translation_expires_at TEXT, created_at TEXT NOT NULL, handled_action TEXT, handled_by_id TEXT, handled_by_email TEXT, handled_at TEXT);
+CREATE TABLE moderation_signals (id TEXT PRIMARY KEY, subject_type TEXT NOT NULL, subject_id TEXT NOT NULL, parent_id TEXT, surface TEXT NOT NULL, author_id TEXT, channel_id TEXT, language TEXT, categories_json TEXT NOT NULL DEFAULT '{}', top_category TEXT, top_score REAL, models TEXT, prompt_version TEXT, decision TEXT NOT NULL, skip_reason TEXT, priority INTEGER NOT NULL DEFAULT 0, review_status TEXT NOT NULL DEFAULT 'n/a', reviewer_id TEXT, reviewer_decision TEXT, reviewed_at TEXT, translation TEXT, translation_expires_at TEXT, created_at TEXT NOT NULL, handled_action TEXT, handled_by_id TEXT, handled_by_email TEXT, handled_at TEXT, text_hash TEXT, answered_by_signal TEXT, missed_category TEXT);
 CREATE TABLE newsletter_deliveries (issue_id TEXT NOT NULL, subscriber_id TEXT NOT NULL, status TEXT NOT NULL, provider_id TEXT, error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (issue_id, subscriber_id));
 CREATE TABLE newsletter_issues (id TEXT PRIMARY KEY, subject_en TEXT NOT NULL DEFAULT '', subject_ar TEXT NOT NULL DEFAULT '', body_en TEXT NOT NULL DEFAULT '', body_ar TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('draft', 'sending', 'sent')), created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_by TEXT, send_started_at TEXT, fanned_out_at TEXT, finished_at TEXT);
 CREATE TABLE newsletter_subscribers (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, locale TEXT NOT NULL CHECK (locale IN ('en', 'ar')), status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'unsubscribed')), confirm_token_hash TEXT, confirm_expires_at TEXT, confirm_sent_at TEXT, confirm_status TEXT, confirm_error TEXT, unsubscribe_token TEXT NOT NULL UNIQUE, ip_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, confirmed_at TEXT, unsubscribed_at TEXT);
@@ -245,6 +246,7 @@ CREATE INDEX idx_modsig_created ON moderation_signals(created_at);
 CREATE INDEX idx_modsig_decision ON moderation_signals(decision, created_at DESC);
 CREATE INDEX idx_modsig_handled ON moderation_signals (handled_at DESC) WHERE handled_at IS NOT NULL;
 CREATE INDEX idx_modsig_handled_by ON moderation_signals (handled_by_id, handled_at DESC) WHERE handled_at IS NOT NULL;
+CREATE INDEX idx_modsig_missed ON moderation_signals(missed_category) WHERE missed_category IS NOT NULL;
 CREATE INDEX idx_modsig_queue_action ON moderation_signals (created_at) WHERE review_status = 'pending' AND handled_at IS NULL;
 CREATE INDEX idx_modsig_review ON moderation_signals(review_status, priority DESC, created_at DESC);
 CREATE INDEX idx_modsig_subject ON moderation_signals(subject_type, subject_id);

@@ -1,6 +1,6 @@
 'use server';
 
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -136,8 +136,19 @@ async function mutate<T>(endpoint: string, method: string, body: unknown): Promi
   }
 }
 
-export async function reviewAiSignal(id: string, verdict: 'agree' | 'disagree', note?: string): Promise<ActionResult<unknown>> {
-  return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/review`, 'POST', { verdict, ...(note ? { note } : {}) });
+/** Whether the AI is right; `restore` also shows the item again (with `disagree`), in one step. */
+export async function reviewAiSignal(id: string, verdict: 'agree' | 'disagree', note?: string, restore?: boolean): Promise<ActionResult<unknown>> {
+  return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/review`, 'POST', { verdict, ...(restore ? { restore } : {}), ...(note ? { note } : {}) });
+}
+
+/** What the AI missed in a text it let through; null takes it back. */
+export async function markAiMissed(id: string, category: AiMissedCategory | null, note?: string): Promise<ActionResult<unknown>> {
+  return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/missed`, 'POST', { category, ...(note ? { note } : {}) });
+}
+
+/** How often the AI is right, and the limits the answers suggest. */
+export async function getAiFeedback(): Promise<AiFeedbackView> {
+  return fetchAdmin<AiFeedbackView>('/api/moderation/ai/feedback');
 }
 
 export async function setAiSignalVisibility(id: string, hidden: boolean, reason?: string): Promise<ActionResult<unknown>> {

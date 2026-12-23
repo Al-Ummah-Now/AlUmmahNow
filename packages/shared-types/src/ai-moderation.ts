@@ -81,6 +81,19 @@ export type ModerationCategory = ModerationExtensionCategory | LlamaGuardCategor
 export const AI_HIDEABLE_CATEGORIES: readonly ModerationCategory[] = ['spam', 'charity_scam'];
 
 /**
+ * Child safety. An earlier "the AI is wrong" never lets such a text pass unseen, and no limit is ever
+ * suggested for these categories.
+ */
+export const CHILD_SAFETY_CATEGORIES: readonly ModerationCategory[] = ['S4'];
+export const isChildSafetyCategory = (category: string): boolean => (CHILD_SAFETY_CATEGORIES as readonly string[]).includes(category);
+
+/** What a person can say the AI missed in a text it let through. Child safety has its own way: a report. */
+export const AI_MISSED_CATEGORIES = [
+  'spam', 'charity_scam', 'harassment', 'S10', 'sectarian_hate', 'violent_extremism', 'S1', 'sexual', 'S7', 'S5', 'impersonation', 'misinfo_health', 'S11', 'S2', 'religious_authenticity',
+] as const satisfies readonly ModerationCategory[];
+export type AiMissedCategory = (typeof AI_MISSED_CATEGORIES)[number];
+
+/**
  * Where an enforced AI hide is applied: the subjects a reviewer can hide and restore (video comments,
  * live chat messages). Elsewhere an enforced hide goes to a person as a flag.
  */
@@ -236,6 +249,61 @@ export interface ModerationSignal {
   created_at: string;
   /** The reviewer's latest decision (agree, disagree, hide, restore), when there is one */
   handled_action?: string | null;
+  /** The earlier check whose answer let this one pass: the same text, which a person called fine */
+  answered_by_signal?: string | null;
+  /** What a person says the AI missed (only on a check that passed) */
+  missed_category?: string | null;
+}
+
+/** Answers a category needs before a limit is suggested for it. */
+export const AI_SUGGESTION_MIN_ANSWERS = 20;
+
+/** Answers of people about what the AI flagged, and what they say it missed. */
+export interface AiFeedbackCounts {
+  answers: number;
+  /** "The AI is right" */
+  right: number;
+  /** "The AI is wrong": a false alarm */
+  wrong: number;
+  /** Texts that passed and a person marked as wrong. Not part of `answers`. */
+  missed: number;
+}
+export const AI_FEEDBACK_LANGUAGES = ['ar', 'en', 'other'] as const;
+export type AiFeedbackLanguage = (typeof AI_FEEDBACK_LANGUAGES)[number];
+
+/**
+ * A higher limit for a category, from the answers. `of` are the false alarms at the current limit, `avoided`
+ * those that would not have been flagged. No text that a person confirmed would be lost: a limit that loses one
+ * is never suggested.
+ */
+export interface AiLimitSuggestion {
+  current: number;
+  suggested: number;
+  avoided: number;
+  of: number;
+  /** Confirmed flags at the current limit; all of them stay flagged */
+  kept: number;
+}
+
+/**
+ * Why there is a suggestion or none: child safety never gets one; `yes_no` categories (Llama Guard) have no score
+ * a limit could cut; `off` is a category that flags nothing; `few` answers so far; `never_right`: no answer agreed,
+ * so no limit can be told; `nothing_to_gain`: no higher limit avoids a false alarm without losing a right one.
+ */
+export type AiLimitAdvice = 'suggested' | 'child_safety' | 'yes_no' | 'off' | 'few' | 'never_right' | 'nothing_to_gain';
+
+export interface AiFeedbackCategory {
+  category: ModerationCategory;
+  total: AiFeedbackCounts;
+  languages: Record<AiFeedbackLanguage, AiFeedbackCounts>;
+  advice: AiLimitAdvice;
+  suggestion: AiLimitSuggestion | null;
+}
+
+/** GET /api/moderation/ai/feedback: how often the AI is right, per category with at least one answer. */
+export interface AiFeedbackView {
+  minAnswers: number;
+  categories: AiFeedbackCategory[];
 }
 
 export interface AiUsageDay {

@@ -16,6 +16,7 @@ import {
   getSubjectContent,
   postCommentText,
   listSignals,
+  markMissed,
   maySeeSignal,
   readConfig,
   readUsage,
@@ -26,15 +27,19 @@ import {
   type D1Like,
   type R2Like,
 } from '../../lib/aiModeration';
-import { AI_DAILY_NEURON_CAP_RANGE, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, AI_MISSED_CATEGORIES, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { aiQueueItem, aiQueueSummary, listAiQueue } from '../../lib/queue/ai-queue';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
+import { readFeedback } from '../../lib/moderation/ai-feedback';
 
 const ok = (description: string) => ({ '200': { description } });
 const db = (c: AppContext) => c.env.REPORTS_DB as unknown as D1Like;
 const mayTouch = (c: AppContext, superAdmin: boolean, id: string) => maySeeSignal(db(c), id, superAdmin);
 /** The reviewer as the History tab names them: id, and email when there is no profile name. */
 const reviewerOf = (auth: { userId: string; email?: string }) => ({ id: auth.userId, email: auth.email || null });
+/** Hides or restores a live chat message through api-videos */
+const chatVisibility = (c: AppContext, actorId: string) => (id: string, action: 'removed' | 'restored') =>
+  callVideos<{ found: boolean; changed: boolean }>(c.env as never, '/live-moderation', { method: 'POST', json: { entityType: 'live_chat', entityId: id, action }, actorId });
 
 export class AiSignalsList extends AdminRoute {
   schema = addAuthToSchema({
@@ -138,10 +143,12 @@ export class AiSignalGet extends AdminRoute {
 export class AiSignalReview extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
-    summary: 'Agree or disagree with the AI (feedback label)',
+    summary: 'Say whether the AI is right (docs/specs/AI-MODERATION.md §6)',
+    description:
+      'The answer takes the item off Needs you, counts towards how often the AI is right and the suggested limits, and with verdict=disagree the same text of the same item is not flagged again for that category (never for child safety). restore=true with disagree also shows the item again; when that fails, nothing is recorded.',
     request: {
       params: z.object({ id: Str() }),
-      body: { content: { 'application/json': { schema: z.object({ verdict: z.enum(['agree', 'disagree']), note: z.string().max(500).optional() }) } } },
+      body: { content: { 'application/json': { schema: z.object({ verdict: z.enum(['agree', 'disagree']), restore: z.boolean().optional(), note: z.string().max(500).optional() }) } } },
     },
     responses: ok('Reviewed'),
   });
@@ -149,10 +156,49 @@ export class AiSignalReview extends AdminRoute {
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
+    if (body.restore && body.verdict === 'disagree') {
+      // First: an answer that is recorded while the item stays hidden would take it off the list unseen
+      const shown = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, false, reviewerOf(this.getAuth(c)), body.note, undefined, chatVisibility(c, this.getUserId(c)));
+      if ('error' in shown) return shown.error === 'unsupported' ? apiError(c, 409, 'conflict') : apiError(c, 404, 'not_found');
+    }
     const result = await reviewSignal(db(c), params.id, body.verdict, reviewerOf(this.getAuth(c)), body.note);
     if (!result) return c.json({ success: false, error: 'not_found' }, 404);
-    logger.info('[AiModeration] Signal reviewed', { id: params.id, verdict: body.verdict, reviewerId: this.getUserId(c) });
+    logger.info('[AiModeration] Signal reviewed', { id: params.id, verdict: body.verdict, restored: !!body.restore, reviewerId: this.getUserId(c) });
     return { success: true, result };
+  }
+}
+
+export class AiSignalMissed extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'Say what the AI missed in a text it let through, or take that back (category null)',
+    request: {
+      params: z.object({ id: Str() }),
+      body: { content: { 'application/json': { schema: z.object({ category: z.enum(AI_MISSED_CATEGORIES).nullable(), note: z.string().max(500).optional() }) } } },
+    },
+    responses: ok('Recorded'),
+  });
+
+  async handle(c: AppContext) {
+    const { params, body } = await this.getValidatedData<typeof this.schema>();
+    if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
+    const result = await markMissed(db(c), params.id, body.category, reviewerOf(this.getAuth(c)), body.note);
+    if ('error' in result) return result.error === 'not_found' ? apiError(c, 404, 'not_found') : apiError(c, 409, 'conflict');
+    logger.info('[AiModeration] Missed item marked', { id: params.id, category: body.category, reviewerId: this.getUserId(c) });
+    return { success: true, result: { id: params.id, missedCategory: body.category } };
+  }
+}
+
+export class AiFeedbackGet extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'How often the AI is right per category and language, and limits the answers suggest',
+    description: 'From what people answered on flagged items, so it measures false alarms; what was missed is known only where a person marked it. Items under a takedown count for super admins only. A suggestion is never applied by itself.',
+    responses: ok('AiFeedbackView'),
+  });
+
+  async handle(c: AppContext) {
+    return { success: true, result: await readFeedback(db(c), !isSuperAdmin(this.getRoles(c))) };
   }
 }
 
@@ -170,9 +216,7 @@ export class AiSignalVisibility extends AdminRoute {
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
-    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, reviewerOf(this.getAuth(c)), body.reason, undefined, (id, action) =>
-      callVideos(c.env as never, '/live-moderation', { method: 'POST', json: { entityType: 'live_chat', entityId: id, action }, actorId: this.getUserId(c) })
-    );
+    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, reviewerOf(this.getAuth(c)), body.reason, undefined, chatVisibility(c, this.getUserId(c)));
     if ('error' in result) {
       const status = result.error === 'not_found' || result.error === 'subject_missing' ? 404 : 400;
       return c.json({ success: false, error: result.error }, status);

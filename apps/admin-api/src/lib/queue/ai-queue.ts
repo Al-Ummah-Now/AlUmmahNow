@@ -3,7 +3,7 @@
  *
  * Action needed: signals awaiting review (review_status 'pending') that no
  * reviewer has acted on. History: signals a reviewer agreed or disagreed
- * with, hid or restored (handled_* columns, migration 0019), with who and when.
+ * with, hid or restored, or said the AI missed (handled_* columns, migration 0019), with who and when.
  * All: every stored check, also the ones that found nothing or did not run.
  *
  * The takedown filter is part of every tab's WHERE (`base` below), so an item
@@ -201,11 +201,13 @@ interface Row {
   handled_by_id: string | null;
   handled_by_email: string | null;
   handled_at: string | null;
+  answered_by_signal: string | null;
+  missed_category: string | null;
   state_rank: number;
   visibility_by: 'ai' | 'user' | null;
 }
 
-const ROW_SQL = `SELECT s.id, s.subject_type, s.subject_id, s.parent_id, s.surface, s.author_id, s.channel_id, s.language, s.top_category, s.top_score, s.decision, s.skip_reason, s.review_status, s.priority, s.created_at, s.handled_action, s.handled_by_id, s.handled_by_email, s.handled_at,
+const ROW_SQL = `SELECT s.id, s.subject_type, s.subject_id, s.parent_id, s.surface, s.author_id, s.channel_id, s.language, s.top_category, s.top_score, s.decision, s.skip_reason, s.review_status, s.priority, s.created_at, s.handled_action, s.handled_by_id, s.handled_by_email, s.handled_at, s.answered_by_signal, s.missed_category,
   ${STATE_RANK_SQL} AS state_rank, ${VISIBILITY_SQL('actor_type')} AS visibility_by`;
 
 /** Where a signal's row leads in the admin. */
@@ -286,6 +288,8 @@ async function toItems(search: D1Database | undefined, rows: Row[], postComment?
       score: r.top_score,
       decision: r.decision,
       skipReason: r.skip_reason,
+      answeredBefore: !!r.answered_by_signal,
+      missedCategory: r.missed_category,
       reviewStatus: r.review_status,
       state,
       hiddenBy: state !== 'hidden' ? null : r.visibility_by === 'user' ? 'person' : 'ai',

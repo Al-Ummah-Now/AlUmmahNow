@@ -247,6 +247,21 @@ describe('intake', () => {
     }
   });
 
+  it('takes the hash off what people answered about the item and what is on it, so the AI asks about it again', async () => {
+    const t = setup();
+    const signal = (id: string, subject: string, parent: string | null, status: string) =>
+      t.db
+        .prepare("INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, decision, review_status, text_hash, created_at) VALUES (?, ?, ?, ?, 'video_comment', 'flag', ?, 'abc', '2026-11-08')")
+        .bind(id, parent ? 'comment' : 'video', subject, parent, status)
+        .run();
+    await signal('item', 'vid-synth-01', null, 'disagreed');
+    await signal('on', 'c-1', 'vid-synth-01', 'disagreed');
+    await signal('else', 'c-2', 'vid-other', 'disagreed');
+    await t.json('/api/csam/intake', { method: 'POST', json: { text: VIDEO_URL } });
+    const { results } = await t.db.prepare('SELECT id FROM moderation_signals WHERE text_hash IS NOT NULL').all<{ id: string }>();
+    assert.deepEqual(results.map((r) => r.id), ['else']);
+  });
+
   it('a hand mapping takes an unmapped case down', async () => {
     const t = setup();
     const [avatar] = (await t.json('/api/csam/intake', { method: 'POST', json: { text: AVATAR_URL } })).body.result.cases;

@@ -236,7 +236,7 @@ function PolicyRow({ category, policy, readOnly, onChange }: { category: Moderat
           aria-label={label('ai.colThreshold')}
           min={0}
           max={1}
-          step={0.05}
+          step={0.01}
           value={threshold ?? String(policy.threshold)}
           disabled={readOnly}
           onChange={(e) => {

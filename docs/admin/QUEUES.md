@@ -60,7 +60,7 @@ Filters that only exist on History (`actor`, `outcome`) do not change the Action
 
 | Queue | Action needed | History | `outcome` values |
 | --- | --- | --- | --- |
-| AI moderation | Flags awaiting review (`review_status = 'pending'`) that no reviewer has acted on. | Flags a reviewer agreed or disagreed with, hid or restored. | `agree`, `disagree`, `hide`, `restore` |
+| AI moderation | Flags awaiting review (`review_status = 'pending'`) that no reviewer has acted on. | Flags a reviewer called right or wrong, hid or restored, and passed texts a reviewer said the AI missed. | `agree`, `disagree`, `hide`, `restore`, `missed` |
 | Contact | `new` and `open` messages (still waiting for a reply), plus any message whose delivery finally failed (`send_failed`), whatever its status. | `replied`, `closed` and `spam` messages with no failed delivery. | `replied`, `closed`, `spam` |
 | Errors | `new` and `acknowledged` groups, plus any group with an open needs-action item, whatever its status. | `resolved` and `ignored` groups with nothing open. | `resolved`, `ignored` |
 
@@ -68,7 +68,7 @@ The Errors page's own badges count causes, not items (#2198): its Needs action t
 
 Migration `0019_admin_queues.sql` records who handled an item, and when, on the item's own row (`handled_*` columns). History is filtered and sorted by these columns, using an index, instead of reading the audit logs. The columns are written by:
 
-- AI: `reviewSignal` (agree, disagree) and `setCommentHidden` (hide, restore).
+- AI: `reviewSignal` (agree, disagree), `setCommentHidden` (hide, restore) and `markMissed` (missed; taking it back clears the decision).
 - Contact: `updateContactMessage` when the status moves to replied, closed or spam. Saving the same status again keeps the first handler. A delivered reply records the reply's author (`recordDelivery`).
 - Errors: `setErrorStatus` when a group is resolved or ignored.
 
@@ -83,6 +83,8 @@ Besides the names, every AI row carries:
 - `state`: how the item stands now. `waiting`, `not_checked`, `recorded`, `left_up`, `hidden`, `restored` or `passed`. `hiddenBy` says whether the AI or a person hid it, and `skipReason` why a check did not run.
 - `place`: the video, post or channel it was written on, with its name and link. For `video_metadata` it is the video itself. That check reads the title and description only. The picture and sound are a separate check (Videos in review, `docs/specs/VIDEO-REVIEW.md`).
 - `canHide`: whether hide and restore work on it (video comments and live chat messages).
+- `answeredBefore`: it passed because a person had already called the same text of the same item fine (docs/specs/AI-MODERATION.md §6).
+- `missedCategory`: what a person says the AI missed in a text it let through.
 
 The column sorts are `confidence`, `reason`, `where` and `state`, each with `_asc` and `_desc`. The orders are `AI_REASON_ORDER` (most serious first), `AI_WHERE_ORDER` and `AI_ITEM_STATES` in shared-types. Equal rows are newest first, then by id, so paging never repeats or skips one. Rows without a value come last both ways.
 

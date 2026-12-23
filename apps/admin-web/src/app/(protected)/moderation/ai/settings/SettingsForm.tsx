@@ -2,20 +2,22 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AI_DAILY_NEURON_CAP_RANGE, DEFAULT_MODERATION_DAILY_NEURON_CAP, DEFAULT_LIVE_CHAT_SHARE, parseDigits, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, DEFAULT_MODERATION_DAILY_NEURON_CAP, DEFAULT_LIVE_CHAT_SHARE, parseDigits, type AiFeedbackView, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
 import { updateAiConfig } from '@/lib/api/admin';
 import type { AiConfigView } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { NumberField } from '@/components/forms/NumberField';
+import { FeedbackCard } from './FeedbackCard';
 import { PolicyGroups } from './PolicyGroups';
 import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
 import { HelpCard } from '@/components/help/HelpCard';
 type Policy = Partial<ModerationCategoryPolicy>;
 
-export function SettingsForm({ initial }: { initial: AiConfigView }) {
+/** `feedback` is null when it could not be read: the settings work without it. */
+export function SettingsForm({ initial, feedback }: { initial: AiConfigView; feedback: AiFeedbackView | null }) {
   const router = useRouter();
   const { t } = useLanguage();
   const readOnly = !initial.canEdit;
@@ -104,6 +106,8 @@ export function SettingsForm({ initial }: { initial: AiConfigView }) {
         </label>
         <RelatedSettings settingId="ai-moderation-caps" />
       </HelpCard>
+
+      {feedback && <FeedbackCard view={feedback} policies={policies} readOnly={readOnly} onApply={(category, threshold) => setPolicy({ [category]: { threshold } })} />}
 
       <HelpCard help="moderation.ai-policies" id={settingAnchorId('ai-moderation-policies')} className={`relative ${cardClass} ${SETTING_SECTION_CLASS}`}>
         <PolicyGroups policies={policies} readOnly={readOnly} onChange={setPolicy} />
