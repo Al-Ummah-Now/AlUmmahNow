@@ -20,17 +20,19 @@ import { isWatchHistoryPaused } from "../../lib/watch-history";
 import { waitUntilOf } from "../../lib/search/ownership";
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from "../../lib/edge-cache";
 import { videoListGeneration } from "../../lib/videoListCache";
+import { videoCardReader } from "../../lib/videoCards";
+import { readVisibilityEpochs } from "../../lib/ranking/homeCache";
 import { FeedVideoFields, RailInfoSchema, feedItem, railItems } from "../../lib/ranking/sectionResponse";
 import { railLabelFields, railPage, railScope } from "../../lib/ranking/serve";
 import { sectionFromIndex } from "../../lib/sections/sectionIndex";
 import {
   RecentHistory,
-  hydrateRanked,
   hydrationCount,
   loadCandidatePool,
   loadRecentHistory,
   recommendationsCachePath,
   seriesNextFromIndex,
+  takeListed,
 } from "../../lib/recommendations";
 
 const ErrorSchema = z.object({ success: z.boolean(), error: z.string() });
@@ -381,6 +383,13 @@ export class RecommendationsGet extends OptionalAuthRoute {
 
       // Made for kids (wiki E20 §5.5): unreadable switches count as on
       const kidsRules = history.watchedIds.length > 0 && await ageRulesOn(c.env).catch(() => true);
+      // Read alongside the ranking: whether a card kept from an earlier request may be used (lib/videoCards.ts)
+      const readCard = videoCardReader({
+        bucket: c.env.videos,
+        requestUrl: c.req.url,
+        epochs: c.env.global_settings ? readVisibilityEpochs(c.env.global_settings) : Promise.resolve(() => null),
+        waitUntil: waitUntilOf(c as never),
+      });
       const pool = await loadCandidatePool(c.env, query.videoId, history.seedIds, kidsRules);
       // Next to a video made for kids nothing of the viewer's shapes the list
       const personal = !(kidsRules && isMadeForKids(pool.seeds.find(seed => seed.id === query.videoId)));
@@ -399,7 +408,7 @@ export class RecommendationsGet extends OptionalAuthRoute {
         limit: hydrationCount(limit),
         now: Date.now(),
       });
-      const winners = await hydrateRanked(c.env.videos, ranked, limit);
+      const winners = await takeListed(ranked, limit, readCard);
       if (excludeWatched && winners.length < limit) {
         // Not enough unwatched videos: fill the shelf with watched ones, after them.
         const missing = limit - winners.length;
@@ -409,29 +418,29 @@ export class RecommendationsGet extends OptionalAuthRoute {
           limit: hydrationCount(missing),
           now: Date.now(),
         });
-        winners.push(...await hydrateRanked(c.env.videos, backfill, missing));
+        winners.push(...await takeListed(backfill, missing, readCard));
       }
       // A numbered series continues in order (lib/series.ts): its next video leads the shelf,
       // flagged so every player (web, embed, native) plays it next
-      let seriesId: string | null = null;
+      let series: Awaited<ReturnType<typeof seriesNextFromIndex>> = null;
       const searchDb = c.env.SEARCH_DB as SearchDb | undefined;
       if (query.videoId && searchDb) {
         try {
-          seriesId = await seriesNextFromIndex(searchDb, c.env.videos, query.videoId);
+          series = await seriesNextFromIndex(searchDb, c.env.videos, query.videoId);
         } catch (error) {
           logger.warn("[Recommendations] Series lookup failed", { videoId: query.videoId, error });
         }
       }
-      if (seriesId) {
-        const at = winners.findIndex(w => w.video.id === seriesId);
-        const series = at >= 0
+      let seriesId: string | null = null;
+      if (series) {
+        const at = winners.findIndex(w => w.video.id === series.id);
+        const next = at >= 0
           ? winners.splice(at, 1)[0]
-          : (await hydrateRanked(c.env.videos, [{ video: { id: seriesId } as DiscoveryVideo, score: 0 }], 1))[0];
-        if (series) {
-          winners.unshift(series);
+          : (await takeListed([{ video: series, score: 0 }], 1, readCard))[0];
+        if (next) {
+          winners.unshift(next);
           winners.splice(limit);
-        } else {
-          seriesId = null;
+          seriesId = series.id;
         }
       }
       const channels = await loadChannelMap(c.env.channels, winners.map(r => r.video.channelId || ""));

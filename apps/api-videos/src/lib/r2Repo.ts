@@ -198,6 +198,21 @@ class R2Repository<T> {
   }
 
   /**
+   * One conditional write of data any later read can work out again (a playlist's stored automatic
+   * order): when another writer got in between, this one is dropped, not retried. `mutate` as in
+   * `updateObject`. Never for a change a person made: that must not be dropped. Resolves to whether
+   * it was written.
+   */
+  async refreshObject(id: string, mutate: (data: T) => boolean | void): Promise<boolean> {
+    if (this.foreign(id)) return false;
+    const object = await withStorageRetry('get', () => this.bucket.get(id), READ_RETRY);
+    if (!object) return false;
+    const data = await object.json<T>();
+    if (mutate(data) === false) return false;
+    return (await this.bucket.put(id, JSON.stringify(data), this.putOptions(data, { etagMatches: object.etag }))) !== null;
+  }
+
+  /**
    * `updateObject` for handlers that validate the fresh object: `mutate`
    * returns `{ reject: value }` to stop without writing (e.g. the comment it
    * edits was deleted meanwhile), false to skip the write, or nothing to

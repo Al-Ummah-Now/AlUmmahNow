@@ -293,6 +293,7 @@ Key facts that drive most findings:
 | Token revocations | KV `TOKEN_REVOCATIONS` (written by auth worker + web/admin-web single sign-out) | `u:<userId>`, `s:<sid>` (#442, #762), `t:<sha256>` (no-sid fallback) | read-only here + 10 s isolate cache |
 | App config / flags | KV (APP_CONFIG) | `flags`, `config`, `versions` | Admin full-document replace; 60 s isolate cache |
 | Edge caches | Cache API (per colo) | `<origin>/__edge-cache/...` | anon first page of videos, recommendations (per user-hash key) |
+| Video cards | Cache API (per colo) | `<origin>/__edge-cache/video-card/v1/<videoId>` | One entry per video for every recommendations list (lib/videoCards.ts), 6 h; used only while the video's visibility epoch and index version still match, else R2 |
 | In-memory | module scope | openauth client, revocation map, app-config map | see OK section |
 | Queues | `queue` (al-ummah-now-videos), `MODERATION_QUEUE` | — | producer only; consumers live in other workers |
 

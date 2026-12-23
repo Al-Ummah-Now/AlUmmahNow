@@ -10,6 +10,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { ADMIN_JOB_MAX_RETRIES, PLAYLIST_BULK_SYNC_MAX, mergePlaylistOrder, playlistSortOf, sortPlaylistVideoIds, uniqueVideoIds, type PlaylistSort } from '@al-ummah/shared-types';
 import { deliverScheduledJobs, MemoryBucket, MemoryQueue, SlowBucket, buildApp, videoFixture } from './helpers';
+import { logger } from '../src/lib/logger';
 import { orderOf } from '../src/lib/playlistOrder';
 import type { VideoType } from '../src/lib/playlists';
 import { runOwnershipPass } from '../src/lib/search/ownership';
@@ -686,6 +687,129 @@ describe('playlist order: manual or automatic', () => {
 		env.playlists.store.set('pl', JSON.stringify(playlist('pl')));
 		assert.equal((await call(env, OWNER, 'PATCH', '/api/playlists/pl', { sortMode: 'auto', sortField: 'likes' }, { channelId: 'ch' })).status, 400);
 		assert.equal((await call(env, OWNER, 'POST', '/api/playlists', { title: 'x', sortDirection: 'up' }, { channelId: 'ch' })).status, 400);
+	});
+});
+
+/**
+ * A read of a sorted playlist whose order is due stores the new order. Readers arrive together (production,
+ * 2026-12-22: one playlist, dozens of "Concurrent update, retrying" a day), so only one of them may write.
+ */
+describe('parallel reads of a sorted playlist', () => {
+	const STALE = '2026-01-01T00:00:00.000Z';
+
+	/** Holds every read of the playlist until `readers` have read it (or a moment passed: a retry reads alone), so each one sees the same due order. */
+	class RaceBucket extends MemoryBucket {
+		waiting: Array<() => void> = [];
+		puts: Array<{ won: boolean }> = [];
+		constructor(private readers: number) { super(); }
+		async get(key: string) {
+			const object = await super.get(key);
+			if (this.readers > 0) {
+				await new Promise<void>((resume) => {
+					this.waiting.push(resume);
+					if (this.waiting.length === this.readers) this.waiting.splice(0).forEach((r) => r());
+					else setTimeout(resume, 200);
+				});
+			}
+			return object;
+		}
+		async put(key: string, value: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
+			const written = await super.put(key, value, options);
+			this.puts.push({ won: written !== null });
+			return written;
+		}
+		release() { this.readers = 0; this.waiting.splice(0).forEach((r) => r()); }
+	}
+
+	const sorted = (overrides: Record<string, unknown> = {}) => playlist('pl', { videos: ['v0000', 'v0001', 'v0002'], sortMode: 'auto', sortField: 'views', sortDirection: 'desc', orderRefreshedAt: STALE, orderVersion: 2, ...overrides });
+	const extraVideos = Object.fromEntries([0, 1, 2].map((i) => [`v000${i}`, videoFixture({ id: `v000${i}`, title: `Lesson ${i}`, userId: OWNER, channelId: 'ch', views: i * 10 })]));
+
+	/** Runs `work`, then every background task it left; returns the warnings logged meanwhile (these videos have no media, which playback says). */
+	async function watching(work: (ctx: { waitUntil(p: Promise<unknown>): void; passThroughOnException(): void }) => Promise<void>) {
+		const warnings: string[] = [];
+		const real = logger.warn;
+		logger.warn = ((message: string) => { if (!message.startsWith('[Media]')) warnings.push(message); }) as never;
+		const background: Promise<unknown>[] = [];
+		try {
+			await work({ waitUntil: (p) => void background.push(p), passThroughOnException: () => {} });
+			while (background.length) await background.shift();
+		} finally {
+			logger.warn = real;
+		}
+		return warnings;
+	}
+	const read = (env: unknown, ctx: unknown, path: string) => buildApp(ROUTES, { userId: OWNER }).request(path, {}, env as never, ctx as never);
+
+	for (const path of ['/api/playlists/pl', '/api/playlists/pl?includeVideos=true', '/api/playlists/pl/items']) {
+		it(`${path}: twenty readers, one write, no retry, the same answer`, async () => {
+			const readers = 20;
+			const bucket = new RaceBucket(readers);
+			const env = setup({ videos: 0, extraVideos, playlistsBucket: bucket, playlists: { pl: sorted() } });
+			const answers: string[] = [];
+			const warnings = await watching(async (ctx) => {
+				answers.push(...await Promise.all(Array.from({ length: readers }, async () => {
+					const res = await read(env, ctx, path);
+					assert.equal(res.status, 200);
+					return res.text();
+				})));
+			});
+			assert.equal(new Set(answers).size, 1);
+			assert.deepEqual(warnings, []);
+			assert.equal(bucket.puts.filter((p) => p.won).length, 1);
+			assert.deepEqual(stored(env), ['v0002', 'v0001', 'v0000']);
+			assert.ok(env.playlists.read('pl').orderRefreshedAt > STALE);
+
+			// Fresh now: a later read writes nothing
+			bucket.release();
+			const attempts = bucket.puts.length;
+			await watching(async (ctx) => { await (await read(env, ctx, path)).text(); });
+			assert.equal(bucket.puts.length, attempts);
+		});
+	}
+
+	it('answers before the order is stored', async () => {
+		const bucket = new MemoryBucket();
+		const env = setup({ videos: 0, extraVideos, playlistsBucket: bucket, playlists: { pl: sorted() } });
+		let store = () => {};
+		const held = new Promise<void>((resume) => { store = resume; });
+		const put = bucket.put.bind(bucket);
+		bucket.put = (async (...args: Parameters<MemoryBucket['put']>) => { await held; return put(...args); }) as never;
+		await watching(async (ctx) => {
+			const body = await (await read(env, ctx, '/api/playlists/pl')).json() as { videos: string[] };
+			assert.deepEqual(body.videos, ['v0002', 'v0001', 'v0000']);
+			assert.deepEqual(stored(env), ['v0000', 'v0001', 'v0002'], 'not stored yet');
+			store();
+		});
+		assert.deepEqual(stored(env), ['v0002', 'v0001', 'v0000']);
+	});
+
+	it('an edit made meanwhile is kept: the read\'s write is dropped', async () => {
+		const bucket = new MemoryBucket();
+		const env = setup({ videos: 0, extraVideos, playlistsBucket: bucket, playlists: { pl: sorted() } });
+		const put = bucket.put.bind(bucket);
+		bucket.put = (async (...args: Parameters<MemoryBucket['put']>) => {
+			bucket.put = put as never;
+			// Someone renames the playlist between the refresh's read and its write
+			await put('pl', JSON.stringify({ ...bucket.read('pl'), title: 'Renamed' }));
+			return put(...args);
+		}) as never;
+		const warnings = await watching(async (ctx) => { await (await read(env, ctx, '/api/playlists/pl')).text(); });
+		assert.deepEqual(warnings, []);
+		assert.equal(bucket.read('pl').title, 'Renamed');
+		assert.equal(bucket.read('pl').orderRefreshedAt, STALE, 'the next read stores the order');
+	});
+
+	it('a video added meanwhile keeps its place: the refresh leaves the order to whoever added it', async () => {
+		const bucket = new MemoryBucket();
+		const env = setup({ videos: 0, extraVideos, playlistsBucket: bucket, playlists: { pl: sorted() } });
+		const get = bucket.get.bind(bucket);
+		let reads = 0;
+		bucket.get = (async (key: string) => {
+			if (++reads === 2) await bucket.put('pl', JSON.stringify(sorted({ videos: ['v0000', 'v0001', 'v0002', 'new'] })));
+			return get(key);
+		}) as never;
+		await watching(async (ctx) => { await (await read(env, ctx, '/api/playlists/pl')).text(); });
+		assert.deepEqual(stored(env), ['v0000', 'v0001', 'v0002', 'new']);
 	});
 });
 
