@@ -5,7 +5,9 @@ Every queue in the videos admin works the same way. A queue has two tabs:
 - **Action needed** (the default) lists only the items that still need a decision, oldest first.
 - **History** lists the items someone has handled, showing who did what and when, newest first.
 
-Both tabs use the same search and filters. The filters are URL query parameters, so a filtered view can be bookmarked and shared. Each response carries the count for both tabs, for the tab badges.
+AI moderation has a third tab, **Everything checked** (`all`): see [AI moderation: everything checked](#ai-moderation-everything-checked).
+
+Both tabs use the same search and filters. The filters are URL query parameters, so a filtered view can be bookmarked and shared. Each response carries the count for every tab, for the tab badges.
 
 This page covers AI moderation flags, contact messages and errors. Reports follow the same contract in their own PR. The types live in `packages/shared-types/src/admin-queue.ts`. The code is in `apps/admin-api/src/lib/queue/`.
 
@@ -43,10 +45,11 @@ The parameters have the same names and meaning on every queue. Each one is optio
 | `from`, `to` | UTC days (`YYYY-MM-DD`), inclusive, on the tab's date. On Action needed this is when the item came in. On History it is when the item was handled. |
 | `actor` | Who handled it: a user id or `me`. Applies to History only. |
 | `outcome` | What was done (see the table below). Applies to History only. |
-| `type` | The kind of item. AI: surface (`video_comment`, `community_post`, `post_comment`, `video_metadata`). Errors: error kind (`unhandled`, `fetch`, `action`, and so on). |
+| `type` | The kind of item. AI: surface (`video_comment`, `live_chat`, `community_post`, `post_comment`, `video_metadata`). Errors: error kind (`unhandled`, `fetch`, `action`, and so on). |
 | `category` | The reason. AI: signal category (`S1`–`S14` or an extension such as `spam`). Contact: topic. |
 | `assignee` | `me`, `unassigned` or a user id. Contact and errors only. |
-| `sort` | `oldest` or `newest`, on the tab's date. Action needed defaults to `oldest` and History to `newest`. AI also offers `priority`. Errors also offer `count` and `users`. |
+| `sort` | `oldest` or `newest`, on the tab's date. Action needed defaults to `oldest` and History to `newest`. AI also offers `priority` and the column sorts below. Errors also offer `count` and `users`. |
+| `language`, `result` | AI only: the language of the text (`ar`, `en`, `other`), and what the check itself said (`passed`, `flagged`, `hidden`, `recorded`, `not_checked`). |
 | `limit`, `offset` | Page size (1–100, default 25) and offset. All three queues already used offset paging. |
 
 Errors also take `app`, `environment` and `includeTest=1`. Test groups from the release E2E are hidden unless `includeTest=1` is set or the search is an `ERR-…` reference.
@@ -70,6 +73,22 @@ Migration `0019_admin_queues.sql` records who handled an item, and when, on the 
 - Errors: `setErrorStatus` when a group is resolved or ignored.
 
 The migration fills in these columns for items handled before it ran, using the audit logs: `moderation_actions`, the reply notes and `error_group_activity`. Contact messages closed or marked as spam before the migration have a time but no handler, because the handler was not recorded.
+
+## AI moderation: everything checked
+
+`tab=all` lists every stored check, also the ones that found nothing and the ones that did not run, by the date of the check. `counts` has a third number, `all`. Live chat messages that passed are not stored at all, so they are in no list and no count, and the page says so.
+
+Besides the names, every AI row carries:
+
+- `state`: how the item stands now. `waiting`, `not_checked`, `recorded`, `left_up`, `hidden`, `restored` or `passed`. `hiddenBy` says whether the AI or a person hid it, and `skipReason` why a check did not run.
+- `place`: the video, post or channel it was written on, with its name and link. For `video_metadata` it is the video itself. That check reads the title and description only. The picture and sound are a separate check (Videos in review, `docs/specs/VIDEO-REVIEW.md`).
+- `canHide`: whether hide and restore work on it (video comments and live chat messages).
+
+The column sorts are `confidence`, `reason`, `where` and `state`, each with `_asc` and `_desc`. The orders are `AI_REASON_ORDER` (most serious first), `AI_WHERE_ORDER` and `AI_ITEM_STATES` in shared-types. Equal rows are newest first, then by id, so paging never repeats or skips one. Rows without a value come last both ways.
+
+`GET /api/moderation/ai/summary` says how many items were checked in the last 7 days, how many passed, were marked or could not be checked, and when a check last ran.
+
+An item under a takedown is a super admin's only. For everyone else it is missing from every tab, count, search result, sort and the summary.
 
 ## Search
 

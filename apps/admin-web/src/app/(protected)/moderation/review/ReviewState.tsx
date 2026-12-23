@@ -8,7 +8,7 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { LocalTime } from '@/components/LocalTime';
 import { cardClass, linkClass } from '@/components/ui';
 import type { Locale } from '@/i18n/config';
-import type { Translator } from '@/i18n/translate';
+import { formatDuration, type Translator } from '@/i18n/translate';
 import type { ReviewStatsView } from '@/lib/api/review';
 import { smallMoney } from '@/lib/moderation/money';
 import { joinMeta } from '@al-ummah/shared-types';
@@ -48,7 +48,7 @@ export function ReviewState({ stats, opensAi, t, locale }: { stats: ReviewStatsV
       )}
       <p className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-fg-muted" data-testid="review-stats">
         <span>{t('review.statsOpen', { count: waiting })}</span>
-        {stats.queueMinutes !== null && <span>{t('review.statsQueue', { minutes: stats.queueMinutes })}</span>}
+        {stats.queueMinutes !== null && <span>{t('review.statsQueue', { time: formatDuration(stats.queueMinutes * 60, locale) })}</span>}
         {today && <span data-testid="review-last-check">{today.lastCheckedAt ? fillNodes(t('review.lastCheck'), { time: <LocalTime value={today.lastCheckedAt} withTime /> }) : t('review.neverChecked')}</span>}
         {today && today.checked > 0 && <span data-testid="review-resets">{fillNodes(t('review.resets'), { time: <LocalTime value={today.resetsAt} timeOnly /> })}</span>}
       </p>
