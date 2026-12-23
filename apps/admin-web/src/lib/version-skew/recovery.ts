@@ -181,14 +181,39 @@ export function setActiveSkewRecovery(recovery: SkewRecovery | null): void {
 }
 
 /**
+ * The recovery while no provider is mounted: an error boundary that catches an error during the page's first
+ * render runs before the provider, and the global error page has none. Same delay and loop guard, no notice.
+ * The delay matters most here: a person who leaves while the page still loads makes the browser drop the scripts
+ * on their way, which looks like a missing chunk. An immediate reload took that person back to the page they were
+ * leaving, every time.
+ */
+export function createUnmountedRecovery(deps: Pick<RecoveryDeps, 'reload' | 'storage' | 'now' | 'schedule'>): (error: unknown, source: string) => boolean {
+  let blocked = false;
+  const recovery = createSkewRecovery({ ...deps, report: () => undefined, setState: (state) => { blocked = state === 'reload-blocked'; } });
+  // Blocked: nothing here can say so, so the caller shows its own error (its screen offers a reload)
+  return (error, source) => recovery.handle(error, source) && !blocked;
+}
+
+let unmounted: ReturnType<typeof createUnmountedRecovery> | null = null;
+
+function browserStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * For catch blocks and error boundaries: if `error` is version skew, starts
  * the recovery (notice + reload) and returns true, so the caller shows nothing
- * of its own. Returns false for every other error.
+ * of its own. Returns false for every other error, and when a reload has just
+ * been tried and no notice can say so.
  */
 export function recoverFromVersionSkew(error: unknown, source = 'caught'): boolean {
   if (!isVersionSkewError(error)) return false;
   if (active) return active.handle(error, source);
-  // No provider mounted (should not happen): plain reload is still better than a raw error
-  if (typeof window !== 'undefined' && !isReloadHeld()) window.location.reload();
-  return true;
+  if (typeof window === 'undefined') return true;
+  unmounted ??= createUnmountedRecovery({ reload: () => window.location.reload(), storage: browserStorage() });
+  return unmounted(error, source);
 }

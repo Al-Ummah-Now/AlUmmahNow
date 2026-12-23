@@ -1,5 +1,6 @@
 import {
   createSkewRecovery,
+  createUnmountedRecovery,
   holdReload,
   isReloadHeld,
   isVersionSkewError,
@@ -160,5 +161,52 @@ describe('recoverFromVersionSkew', () => {
     expect(recoverFromVersionSkew(new Error('validation failed'))).toBe(false);
     expect(recoverFromVersionSkew(new Error(INCIDENT), 'boundary')).toBe(true);
     expect(t.report).toHaveBeenCalledWith(expect.objectContaining({ source: 'boundary' }));
+  });
+});
+
+describe('without a mounted provider (an error during the first render, the global error page)', () => {
+  const chunk = () => named('ChunkLoadError', 'Failed to load chunk /_next/static/chunks/a.js');
+
+  function unmounted(recentReloadAt?: number) {
+    const store = new Map<string, string>();
+    if (recentReloadAt !== undefined) store.set('aun:version-skew-reload-at', String(recentReloadAt));
+    const reload = jest.fn();
+    const timers: { fn: () => void; ms: number }[] = [];
+    const recover = createUnmountedRecovery({
+      reload,
+      storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+      now: () => 1_000_000,
+      schedule: (fn, ms) => timers.push({ fn, ms }),
+    });
+    return { recover, reload, timers, store };
+  }
+
+  it('waits before it reloads: a page being left must not take the person back', () => {
+    const t = unmounted();
+    expect(t.recover(chunk(), 'boundary')).toBe(true);
+    expect(t.reload).not.toHaveBeenCalled();
+    expect(t.timers.map((x) => x.ms)).toEqual([1500]);
+    t.timers[0]!.fn();
+    expect(t.reload).toHaveBeenCalledTimes(1);
+    expect(t.store.get('aun:version-skew-reload-at')).toBe('1000000');
+  });
+
+  it('does not reload again right after a reload: the caller shows its own error', () => {
+    const t = unmounted(1_000_000 - 5_000);
+    expect(t.recover(chunk(), 'boundary')).toBe(false);
+    expect(t.timers).toEqual([]);
+    expect(t.reload).not.toHaveBeenCalled();
+  });
+
+  it('is what a boundary gets before the provider mounts', () => {
+    jest.useFakeTimers();
+    try {
+      window.sessionStorage.setItem('aun:version-skew-reload-at', String(Date.now()));
+      expect(recoverFromVersionSkew(chunk(), 'boundary')).toBe(false);
+      expect(recoverFromVersionSkew(new Error('boom'), 'boundary')).toBe(false);
+    } finally {
+      window.sessionStorage.clear();
+      jest.useRealTimers();
+    }
   });
 });
