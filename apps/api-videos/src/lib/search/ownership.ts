@@ -484,17 +484,32 @@ export async function ownVideoIds(env: OwnershipEnv, userId: string, opts: { new
  * Ids of the not-deleted videos on `channelIds`, and of the user's in no channel, moderation-hidden
  * ones included: owner-only views such as analytics still count them.
  */
-export function ownedVideoIds(env: OwnershipEnv, userId: string, channelIds: string[]): Promise<string[] | null> {
+export async function ownedVideoIds(env: OwnershipEnv, userId: string, channelIds: string[]): Promise<string[] | null> {
+  return (await ownedVideoRows(env, userId, channelIds))?.map(row => row.id) ?? null;
+}
+
+/** A video as the index has it: which version of the record its row was written from (0: unknown), and its views now. */
+export interface OwnedVideoRow {
+  id: string;
+  version: number;
+  views: number;
+}
+
+/** The rows of `ownedVideoIds`, in the same order. */
+export function ownedVideoRows(env: OwnershipEnv, userId: string, channelIds: string[]): Promise<OwnedVideoRow[] | null> {
   return whenComplete(env, 'video', async db => {
-    const ids: string[] = [];
-    const add = (results: Array<{ id: string }> | undefined) => ids.push(...(results ?? []).map(r => r.id));
-    add((await db.prepare(`SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND owner_id = ? AND channel_id IS NULL AND is_deleted = 0`).bind(userId).all<{ id: string }>()).results);
+    const rows = new Map<string, OwnedVideoRow>();
+    const add = (results: OwnedVideoRow[] | undefined) => {
+      for (const { id, version, views } of results ?? []) rows.set(id, { id, version: Number(version) || 0, views: Number(views) || 0 });
+    };
+    const select = `SELECT id, source_version AS version, views FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND`;
+    add((await db.prepare(`${select} owner_id = ? AND channel_id IS NULL AND is_deleted = 0`).bind(userId).all<OwnedVideoRow>()).results);
     // By the channel, whoever its rows name (idx_content_ownership_channel)
     for (let i = 0; i < channelIds.length; i += 90) {
       const some = channelIds.slice(i, i + 90);
-      add((await db.prepare(`SELECT id FROM ${OWNERSHIP_TABLE} WHERE kind = 'video' AND channel_id IN (${some.map(() => '?').join(', ')}) AND is_deleted = 0`).bind(...some).all<{ id: string }>()).results);
+      add((await db.prepare(`${select} channel_id IN (${some.map(() => '?').join(', ')}) AND is_deleted = 0`).bind(...some).all<OwnedVideoRow>()).results);
     }
-    return byKey(ids);
+    return byKey([...rows.keys()]).map(id => rows.get(id)!);
   });
 }
 

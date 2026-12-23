@@ -1,11 +1,12 @@
 import { can, channelRoleOf } from "@al-ummah/shared-types";
-import { canOnVideo, loadChannelRecord } from "../../lib/channelAccess";
+import { canOnVideo, loadChannelRecord, requestChannels } from "../../lib/channelAccess";
 import { Bool, Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { AuthenticatedRoute, AppContext } from "../../base";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import { logger } from "../../lib/logger";
 import { waitUntilOf } from "../../lib/search/ownership";
+import { loadChannelVideos } from "../../lib/videoTallies";
 import {
   attachSubscriberStats,
   type DateRange,
@@ -103,39 +104,39 @@ interface Scope {
   videos: AnalyticsVideo[];
 }
 
+const refused = (status: 403 | 404 | 503, error: string): Scope => ({ ok: false, status, error, channels: [], videos: [] });
+
 /**
- * Resolve the channels (and their videos) the user may see analytics for.
- * With `channelId`, the user must own that channel; otherwise all owned channels.
+ * Resolve the channels (and their videos) the user may see analytics for: with `channelId` that one,
+ * if they own it or are a channel admin of it; otherwise all the channels they own.
  */
 async function loadScope(c: AppContext, userId: string, channelId?: string, range: DateRange = parseRange()): Promise<Scope> {
   const lookup: OwnershipLookup = { env: c.env as never, waitUntil: waitUntilOf(c as never) };
-  const owned = await loadOwnedChannels(c.env.channels, userId, lookup);
-  let channels = owned;
-  // Whose content the scope reads: the caller's, or the owner's of a channel the caller is a channel admin of
-  let ownerId = userId;
-  if (channelId) {
-    let match = owned.find(ch => ch.id === channelId);
-    if (!match) {
-      const record = await loadChannelRecord(c.env as never, channelId);
-      if (!record || record.isDeleted) return { ok: false, status: 404, error: "Channel not found", channels: [], videos: [] };
-      // The overview stays owned channels only; one channel's analytics also show to its channel admins
-      if (!can(channelRoleOf(record, userId), 'analytics.view') || !record.userId) {
-        return { ok: false, status: 403, error: "You can only view analytics for channels you own", channels: [], videos: [] };
-      }
-      ownerId = record.userId;
-      match = (await loadOwnedChannels(c.env.channels, ownerId, lookup)).find(ch => ch.id === channelId);
-      if (!match) return { ok: false, status: 404, error: "Channel not found", channels: [], videos: [] };
-    }
-    channels = [match];
-  }
+  let channels: AnalyticsChannel[];
+  let videos: AnalyticsVideo[] = [];
   let incomplete = false;
-  const videos = channels.length
-    ? await loadOwnedVideos(c.env.videos, ownerId, new Set(channels.map(ch => ch.id)), undefined, lookup, () => { incomplete = true; })
-    : [];
+  const onIncomplete = () => { incomplete = true; };
+  if (channelId) {
+    // The live record decides, on every request and before anything kept is looked up
+    const read = () => loadChannelRecord(requestChannels(c as never), channelId);
+    const record = await read().catch(read);
+    if (!record || record.isDeleted || record.id !== channelId) return refused(404, "Channel not found");
+    // The overview stays owned channels only; one channel's analytics also show to its channel admins
+    if (!can(channelRoleOf(record, userId), 'analytics.view') || !record.userId) {
+      return refused(403, "You can only view analytics for channels you own");
+    }
+    channels = [record as AnalyticsChannel];
+    videos = await loadChannelVideos({ bucket: c.env.videos, requestUrl: c.req.url, channelId, ownerId: record.userId, lookup, onIncomplete });
+  } else {
+    channels = await loadOwnedChannels(c.env.channels, userId, lookup);
+    if (channels.length) {
+      videos = await loadOwnedVideos(c.env.videos, userId, new Set(channels.map(ch => ch.id)), undefined, lookup, onIncomplete);
+    }
+  }
   // While the ownership index heals, a bounded scan can miss videos: totals would be silently low
   // (QA 2026-11-11: 1 of 7 videos, 1,987 of 6,379 views). Answer like Top content does, so clients retry.
   // Without an index at all (local dev, previews) the bounded scan is the designed behaviour
-  if (incomplete && (c.env as { SEARCH_DB?: unknown }).SEARCH_DB) return { ok: false, status: 503, error: "index_rebuilding", channels: [], videos: [] };
+  if (incomplete && (c.env as { SEARCH_DB?: unknown }).SEARCH_DB) return refused(503, "index_rebuilding");
   // Subscribers (members and channels) from the subscription store, per day in range + current totals
   return { ok: true, channels: await attachSubscriberStats(c.env as never, channels, range), videos };
 }

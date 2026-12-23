@@ -19,10 +19,23 @@ import { logger } from './logger';
 import { OwnershipEnv, ownedVideoIds, ownerContentIds, scheduleOwnershipHeal } from './search/ownership';
 import { FALLBACK_SCAN_OBJECTS } from './scanBudget';
 import { RETENTION_BUCKET_COUNT } from '@al-ummah/shared-types';
-import { subscriberDailyStats } from './subscription-store';
+import { SLOT_MS, subscriberDailyStats } from './subscription-store';
 import { localDayEnd, localDayKey, localDayStart, validTimeZone } from './local-day';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 import { TOTALS_KEEP_DAYS } from './analytics/lake-rebuild';
+
+/**
+ * A video's reactions as numbers: how many there are, and when they were made, without who made them
+ * or what they wrote. The times are pairs of a 15-minute slot (epoch ms / SLOT_MS) and a count.
+ */
+export interface VideoTally {
+  likes: number;
+  dislikes: number;
+  /** Comments that are not deleted */
+  comments: number;
+  likeSlots: number[];
+  commentSlots: number[];
+}
 
 export interface AnalyticsVideo {
   id: string;
@@ -37,6 +50,8 @@ export interface AnalyticsVideo {
   likes?: Array<{ dateCreated?: string }>;
   dislikes?: Array<{ dateCreated?: string }>;
   comments?: Array<{ dateCreated?: string; isDeleted?: boolean }>;
+  /** Set instead of the three lists above on a video kept between requests (videoTallies.ts) */
+  tally?: VideoTally;
   isDeleted?: boolean;
 }
 
@@ -147,19 +162,57 @@ function emptySeries(days: string[]): Map<string, DailyMetric> {
   return new Map(days.map(date => [date, { date, views: 0, likes: 0, comments: 0, shares: 0, subscribers: 0, watchTime: 0 }]));
 }
 
+type DatedEvents = Array<{ dateCreated?: string; isDeleted?: boolean }>;
+
+/** When the events that are not deleted were made (epoch ms); an event without a readable date has no day. */
+function eventTimes(events: DatedEvents | undefined): number[] {
+  const times: number[] = [];
+  for (const event of events || []) {
+    if (!event?.dateCreated || event.isDeleted) continue;
+    const time = new Date(event.dateCreated).getTime();
+    if (Number.isFinite(time)) times.push(time);
+  }
+  return times;
+}
+
 function countByDay(
   series: Map<string, DailyMetric>,
-  events: Array<{ dateCreated?: string; isDeleted?: boolean }> | undefined,
+  events: DatedEvents | undefined,
   field: 'likes' | 'comments' | 'subscribers',
   timeZone = 'UTC'
 ): void {
-  for (const event of events || []) {
-    if (!event?.dateCreated || event.isDeleted) continue;
-    const date = new Date(event.dateCreated);
-    if (!Number.isFinite(date.getTime())) continue;
-    const entry = series.get(dayKey(date, timeZone));
+  for (const time of eventTimes(events)) {
+    const entry = series.get(localDayKey(time, timeZone));
     if (entry) entry[field] += 1;
   }
+}
+
+function slotsOf(events: DatedEvents | undefined): number[] {
+  const slots = new Map<number, number>();
+  for (const time of eventTimes(events)) {
+    const slot = Math.floor(time / SLOT_MS);
+    slots.set(slot, (slots.get(slot) ?? 0) + 1);
+  }
+  return [...slots].flat();
+}
+
+/** As countByDay, from a tally: every zone's midnight falls between two slots, so a slot is on one day. */
+function countSlotsByDay(series: Map<string, DailyMetric>, slots: number[], field: 'likes' | 'comments', timeZone = 'UTC'): void {
+  for (let i = 0; i + 1 < slots.length; i += 2) {
+    const entry = series.get(localDayKey(slots[i] * SLOT_MS, timeZone));
+    if (entry) entry[field] += slots[i + 1];
+  }
+}
+
+/** The video's reactions as numbers (VideoTally). */
+export function tallyOf(video: AnalyticsVideo): VideoTally {
+  return {
+    likes: likeCount(video),
+    dislikes: dislikeCount(video),
+    comments: activeComments(video),
+    likeSlots: slotsOf(video.likes),
+    commentSlots: slotsOf(video.comments),
+  };
 }
 
 /**
@@ -176,6 +229,11 @@ export function buildDailySeries(
   const days = daysInRange(range);
   const series = emptySeries(days);
   for (const video of videos) {
+    if (video.tally) {
+      countSlotsByDay(series, video.tally.likeSlots, 'likes', range.timeZone);
+      countSlotsByDay(series, video.tally.commentSlots, 'comments', range.timeZone);
+      continue;
+    }
     countByDay(series, video.likes, 'likes', range.timeZone);
     countByDay(series, video.comments, 'comments', range.timeZone);
   }
@@ -218,7 +276,15 @@ export function sumSeries(series: DailyMetric[]): Omit<DailyMetric, 'date'> {
 }
 
 export function activeComments(video: AnalyticsVideo): number {
-  return (video.comments || []).filter(c => !c?.isDeleted).length;
+  return video.tally?.comments ?? (video.comments || []).filter(c => !c?.isDeleted).length;
+}
+
+function likeCount(video: AnalyticsVideo): number {
+  return video.tally?.likes ?? (video.likes?.length || 0);
+}
+
+function dislikeCount(video: AnalyticsVideo): number {
+  return video.tally?.dislikes ?? (video.dislikes?.length || 0);
 }
 
 /** (likes + comments) / views as a percentage, one decimal. */
@@ -254,7 +320,7 @@ export interface VideoAnalyticsResult {
  */
 export function videoAnalytics(video: AnalyticsVideo, rollups: MonthlyRollup[] = [], range?: DateRange): VideoAnalyticsResult {
   const views = video.views || 0;
-  const likes = video.likes?.length || 0;
+  const likes = likeCount(video);
   const comments = activeComments(video);
   const inRange = range ? new Set(daysInRange(range)) : null;
   let rollupViews = 0;
@@ -272,7 +338,7 @@ export function videoAnalytics(video: AnalyticsVideo, rollups: MonthlyRollup[] =
     titleLocalized: video.titleLocalized,
     views,
     likes,
-    dislikes: video.dislikes?.length || 0,
+    dislikes: dislikeCount(video),
     comments,
     shares: 0,
     watchTime: Math.round(watchTime),
@@ -304,7 +370,7 @@ export interface SummaryResult {
 
 export function buildSummary(videos: AnalyticsVideo[], channels: AnalyticsChannel[]): SummaryResult {
   const totalViews = videos.reduce((n, v) => n + (v.views || 0), 0);
-  const totalLikes = videos.reduce((n, v) => n + (v.likes?.length || 0), 0);
+  const totalLikes = videos.reduce((n, v) => n + likeCount(v), 0);
   const totalComments = videos.reduce((n, v) => n + activeComments(v), 0);
   const totalSubscribers = channels.reduce((n, c) => n + (c.subscriberTotal ?? c.subscribers?.length ?? 0), 0);
   const top = rankTopVideos(videos, 1);
@@ -384,6 +450,11 @@ export async function loadOwnedChannels(bucket: R2Bucket, userId: string, lookup
   return owned;
 }
 
+/** Not deleted, and on one of the channels, whoever the record names; a video without a channel is its own owner's. */
+export function isOwnedVideo(video: AnalyticsVideo | null, userId: string, channelIds: Set<string>): video is AnalyticsVideo {
+  return !!video?.id && !video.isDeleted && (video.channelId ? channelIds.has(video.channelId) : video.userId === userId);
+}
+
 /**
  * Videos (any visibility) of the given channels (the user's, or ones they may see), and the user's own without a channel.
  * Reads only those videos when the ownership index is complete; otherwise
@@ -398,9 +469,7 @@ export async function loadOwnedVideos(
   /** Called when the fallback scan stopped at its bound, so the list may miss videos. */
   onIncomplete?: () => void
 ): Promise<AnalyticsVideo[]> {
-  const isOwned = (video: AnalyticsVideo | null): video is AnalyticsVideo =>
-    // On one of the channels, whoever the record names; a video without a channel is its own owner's
-    !!video?.id && !video.isDeleted && (video.channelId ? channelIds.has(video.channelId) : video.userId === userId);
+  const isOwned = (video: AnalyticsVideo | null): video is AnalyticsVideo => isOwnedVideo(video, userId, channelIds);
   const ids = await indexedIds(lookup, 'video', userId, channelIds);
   if (ids) {
     const videos = await Promise.all(ids.map(id => readJson<AnalyticsVideo>(bucket, id)));

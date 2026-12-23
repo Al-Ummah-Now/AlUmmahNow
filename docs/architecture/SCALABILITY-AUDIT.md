@@ -294,6 +294,7 @@ Key facts that drive most findings:
 | App config / flags | KV (APP_CONFIG) | `flags`, `config`, `versions` | Admin full-document replace; 60 s isolate cache |
 | Edge caches | Cache API (per colo) | `<origin>/__edge-cache/...` | anon first page of videos, recommendations (per user-hash key) |
 | Video cards | Cache API (per colo) | `<origin>/__edge-cache/video-card/v1/<videoId>` | One entry per video for every recommendations list (lib/videoCards.ts), 6 h; used only while the video's visibility epoch and index version still match, else R2 |
+| Channel video numbers | Cache API (per colo) | `<origin>/__edge-cache/channel-videos/v1/<channelId>` | One entry per channel for its analytics, summary and daily metrics (lib/videoTallies.ts), 6 h; title, thumbnail, views and reaction counts, no user ids or comment text. The caller's role is checked on the live channel first and the video ids come from the index on every request; a video is read from R2 again when its index version is newer |
 | In-memory | module scope | openauth client, revocation map, app-config map | see OK section |
 | Queues | `queue` (al-ummah-now-videos), `MODERATION_QUEUE` | — | producer only; consumers live in other workers |
 
