@@ -44,6 +44,7 @@ import { registerAdminNotificationContract } from './routers/admin-notifications
 import notificationsRouter from './routers/admin-notifications.router';
 import { collectTierNotifications, purgeAdminNotifications } from './lib/admin-notifications';
 import costsRouter from './routers/costs.router';
+import widgetsRouter from './routers/widgets.router';
 import helpRouter from './routers/help.router';
 import invitesRouter from './routers/invites.router';
 import sitesRouter from './routers/sites.router';
@@ -384,6 +385,8 @@ app.route('/api/ops/jobs', jobsRouter);
 app.route('/api/ops', opsRouter);
 // Costs page (COST-1): connections, alert settings, opt-in alert emails, the cost dashboard
 app.route('/api/costs', costsRouter);
+// The desktop widgets of Admin Tools: users, costs and site visits in one small, cached answer (each section by its own page's rule)
+app.route('/api/widgets', widgetsRouter);
 // The admin guide synced from the wiki (wiki AUN-ADMIN-HELP AH-22): every admin role reads; Sync now needs help:sync
 app.route('/api/help', helpRouter);
 app.route('/api/notifications', notificationsRouter);
