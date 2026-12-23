@@ -178,6 +178,51 @@ const moderation = {
       tip: 'Approve, or reject with a reason; the creator is told. You can undo a decision for {#10} minutes.',
       body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. Assign to me keeps other reviewers from deciding it while you have it open; it is free again a few minutes after you leave. For {#10} minutes after deciding you can undo it.',
     },
+    'kids-list': {
+      label: 'Kids check',
+      tip: 'The videos for kids, with what the check or a person found, why, and when.',
+      body: 'A video is for kids when its category is for kids, or when it is marked made for kids. Each one is checked when it is published and when its title, description, tags, thumbnail or captions change. The kids categories show it only while it is suitable. Needs a decision holds what the check found not suitable, could not be sure about, or could not check.',
+    },
+    'kids-state': {
+      label: 'State',
+      tip: 'Green: suitable. Red: not suitable, or the check failed. Amber: a person must decide. Blue: waiting.',
+      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because there are no captions. Check failed (red): it could not be checked after several tries. Waiting (blue): in the queue, being checked, or waiting for the next day’s AI budget.',
+    },
+    'kids-restricted': {
+      label: 'Child safety',
+      tip: 'The check found something that may be child abuse material. It was sent to child safety reports.',
+      body: 'Its picture is not shown here. Only people who handle escalated reviews see its details and decide, and an edit or a new check does not change that. The report is in the usual child safety queue, and is handled there.',
+    },
+    'kids-video': {
+      label: 'The video',
+      tip: 'The video with its title, description and tags, as people see it.',
+      body: 'Watch enough of it to decide. A time under “What the check found” starts the video there.',
+    },
+    'kids-reasons': {
+      label: 'What the check found',
+      tip: 'Each reason, with the words or the time it is about, and what the check was able to read.',
+      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. A video without captions always comes to a person, because what is said in it was not read. So does one whose only captions come from its channel, because they may not match what is said.',
+    },
+    'kids-decision': {
+      label: 'Decision',
+      tip: 'Confirm it is suitable or not, move it to another category, remove the mark, or check it again.',
+      body: 'None of these removes or hides the video itself. A decision stands until the title, description, tags, thumbnail or captions change; then the video is checked again. After a person found it not suitable, only a person can find a new version suitable. Moving it to a category that is not for kids, or removing the mark, ends the check.',
+    },
+    'kids-log': {
+      label: 'This attempt',
+      tip: 'What happened in the current attempt only, step by step.',
+      body: 'A new check clears the steps of the one before. A failed step shows the error, which you can copy.',
+    },
+    'kids-history': {
+      label: 'Who did what',
+      tip: 'The decisions and changes people made on this video for the kids check, newest first.',
+      body: 'Every action on this page is recorded with who did it and when.',
+    },
+    'kids-settings': {
+      label: 'Kids check settings',
+      tip: 'Whether videos for kids are checked, and how much AI the check may use in a day.',
+      body: 'With the check off, or the day’s budget used, videos wait and stay out of the kids categories; they are never passed. Turning it on or raising the budget sends the waiting ones again.',
+    },
     'csam-intake': {
       label: 'Paste a Cloudflare CSAM alert',
       tip: 'Paste the alert email or the matched URLs. Each URL on our sites opens a case and takes the item down.',

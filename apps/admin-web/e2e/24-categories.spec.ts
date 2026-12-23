@@ -3,7 +3,7 @@
  * category (English + Arabic), it is live at once in api-videos' GET /api/categories and in the web
  * search filter; a rename (en + ar) keeps the value; Alt+↑ / ↓ reorder it; Retire hides it from the
  * public list's active categories (Undo restores), Restore brings it back; the Arabic page is right
- * to left; a moderator only reads. Local placement: it deletes its own category and audit rows
+ * to left; a moderator only reads; the kids switch (owner 2026-12-23) asks once for a children's name. Local placement: it deletes its own category and audit rows
  * straight from the stack's D1 afterwards (categories have no delete: values stay for old videos).
  * Only its own run-namespaced category is changed; the built-in ones are never touched.
  */
@@ -15,12 +15,13 @@ import { chooseLanguage } from './support/ui';
 
 const SUFFIX = `${RUN_TAG}-${Date.now().toString(36)}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(-24);
 const VALUE = `e2e_${SUFFIX}`.replace(/_+$/, '');
+const KIDS_VALUE = `${VALUE}_k`;
 const LABEL_EN = `E2E category ${SUFFIX}`;
 const LABEL_AR = `تصنيف تجريبي ${SUFFIX}`;
 const RENAMED_EN = `E2E renamed ${SUFFIX}`;
 const RENAMED_AR = `تصنيف معدّل ${SUFFIX}`;
 
-interface PublicCategory { value: string; label: { en: string; ar: string }; retired: boolean }
+interface PublicCategory { value: string; label: { en: string; ar: string }; retired: boolean; kids?: boolean }
 
 async function publicCategories(): Promise<PublicCategory[]> {
   const res = await fetch(`${VIDEOS_API_URL}/api/categories?e2e=${Date.now()}`);
@@ -31,8 +32,8 @@ async function publicCategories(): Promise<PublicCategory[]> {
 /** Its own category and audit rows only (and the relabel touches only rows with this value: none). */
 async function cleanup() {
   if (!LOCAL_STACK) return;
-  await stackSql('al-ummah-now-search', `DELETE FROM video_categories WHERE value = '${VALUE}'`);
-  await stackSql('al-ummah-now-reports', `DELETE FROM site_settings_log WHERE key = 'content:category:${VALUE}' OR (key = 'content:category:*order' AND instr(new_value, '${VALUE}') > 0)`);
+  await stackSql('al-ummah-now-search', `DELETE FROM video_categories WHERE value IN ('${VALUE}', '${KIDS_VALUE}')`);
+  await stackSql('al-ummah-now-reports', `DELETE FROM site_settings_log WHERE key IN ('content:category:${VALUE}', 'content:category:${KIDS_VALUE}') OR (key = 'content:category:*order' AND instr(new_value, '${VALUE}') > 0)`);
   // The stack's api-videos drops its cached list (as admin-api does after a change)
   await fetch(`${VIDEOS_API_URL}/internal/categories/invalidate`, { method: 'POST', headers: { 'X-API-Key': process.env.LOCAL_STACK_INTERNAL_API_KEY || 'local-stack-internal-key' } }).catch(() => undefined);
 }
@@ -147,6 +148,37 @@ test.describe('video categories', () => {
     await expect(page.getByTestId('categories-history-row').first()).toBeVisible();
     const actions = await page.getByTestId('categories-history-row').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-action')));
     expect(actions).toEqual(expect.arrayContaining(['create', 'update', 'reorder', 'retire', 'restore']));
+  });
+
+  test('CAT-04 the kids switch: a children\'s name asks once, and the switch is live, shown and in the history', async ({ page }) => {
+    const row = page.locator(`[data-testid="category-row"][data-value="${KIDS_VALUE}"]`);
+    const kids = async () => (await publicCategories()).find((c) => c.value === KIDS_VALUE)?.kids;
+    await page.goto('/categories');
+    await expect(page.locator('[data-testid="category-row"][data-value="islamic_kids"]').getByTestId('category-kids-chip')).toBeVisible();
+    await page.getByTestId('category-add-open').click();
+    const form = page.getByTestId('category-add-form');
+    await form.getByTestId('category-add-label-en').fill(`Kids stories ${SUFFIX}`);
+    await form.getByTestId('category-add-value').fill(KIDS_VALUE);
+    await form.getByTestId('category-add-label-ar').fill(`قصص الأطفال ${SUFFIX}`);
+    await expect(form.getByTestId('category-add-kids')).not.toBeChecked();
+    await form.getByTestId('category-add-submit').click();
+    // Asked, nothing stored yet; "no" is taken as the answer
+    await expect(page.getByTestId('category-add-kids-question')).toBeVisible();
+    expect(await kids()).toBeUndefined();
+    await page.getByTestId('category-add-kids-question-no').click();
+    await expect(page.getByTestId('category-add-dialog')).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('category-kids-chip')).toHaveCount(0);
+    expect(await kids()).toBe(false);
+
+    await page.getByTestId(`category-edit-${KIDS_VALUE}`).click();
+    const edit = page.getByTestId(`category-edit-form-${KIDS_VALUE}`);
+    await edit.getByTestId('category-edit-kids').check();
+    await edit.getByTestId('category-edit-save').click();
+    await expect(row.getByTestId('category-kids-chip')).toBeVisible();
+    expect(await kids()).toBe(true);
+    await page.reload();
+    await expect(page.getByTestId('categories-history-kids').first()).toBeVisible();
   });
 
   test('CAT-03 the Arabic page is right to left with Arabic labels', async ({ page }) => {

@@ -296,6 +296,11 @@ export const SUB_PAGES: Record<string, SubPage[]> = {
     { id: 'subscriptions', href: '/status/subscriptions', label: 'subPages.status.subscriptions', requires: (a) => a.ops },
     { id: 'webhooks', href: '/status/webhooks', label: 'subPages.status.webhooks', requires: (a) => a.ops },
   ],
+  // Videos in review and the kids check (owner 2026-12-23): both are a person's decision about a video, for the same people
+  '/moderation/review': [
+    { id: 'videos', href: '/moderation/review', label: 'nav.videoReview' },
+    { id: 'kids', href: '/moderation/review/kids', label: 'subPages.review.kids' },
+  ],
   '/users': [
     { id: 'users', href: '/users', label: 'nav.users' },
     { id: 'invites', href: '/users/invites', label: 'subPages.users.invites', requires: (a) => a.invites !== false },

@@ -8,6 +8,8 @@ export * from './token-key-refetch';
 export * from './token-tenant';
 export * from './video-visibility';
 export * from './content-flags';
+export * from './kids-categories.ts';
+export * from './kids-check';
 export * from './video-review';
 export * from './quran';
 export * from './captions';

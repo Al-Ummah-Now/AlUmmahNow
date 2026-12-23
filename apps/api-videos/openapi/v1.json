@@ -80504,6 +80504,311 @@
         }
       }
     },
+    "/api/v1/videos/{id}/kids-check": {
+      "get": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Whether your video is shown as for kids",
+        "description": "🔒 Authenticated; people who may edit the video. A public video in a kids category, or marked made for kids, is checked for young children before places for kids show it. It stays public everywhere else meanwhile.",
+        "operationId": "get_KidsCheckGet",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "checking",
+                            "shown",
+                            "not_shown"
+                          ],
+                          "description": "none: not for kids, or not public yet; checking: no answer yet; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
+                        },
+                        "kidsCategory": {
+                          "type": "boolean",
+                          "description": "The video's category is for kids; false: only its made-for-kids mark is why it is checked"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "object",
+                                "properties": {
+                                  "en": {
+                                    "type": "string"
+                                  },
+                                  "ar": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "en",
+                                  "ar"
+                                ]
+                              },
+                              "quote": {
+                                "type": "string",
+                                "description": "The words it is about, as the video has them"
+                              },
+                              "at": {
+                                "type": "number",
+                                "description": "Seconds into the video"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "text"
+                            ]
+                          }
+                        },
+                        "canAskAgain": {
+                          "type": "boolean",
+                          "description": "POST …/kids-check/ask is open: once for each version of the video"
+                        },
+                        "asked": {
+                          "type": "boolean",
+                          "description": "Another look was asked for and a person has not answered yet"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "kidsCategory",
+                        "reasons",
+                        "canAskAgain",
+                        "asked"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such video, or not yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/videos/{id}/kids-check/ask": {
+      "post": {
+        "tags": [
+          "Videos"
+        ],
+        "summary": "Ask for another look at a video kept out of the kids category",
+        "description": "🔒 Authenticated; people who may edit the video. Only while it is `not_shown`, once for each version of the video.",
+        "operationId": "post_KidsCheckAsk",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Asked: a person will look at it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "checking",
+                            "shown",
+                            "not_shown"
+                          ],
+                          "description": "none: not for kids, or not public yet; checking: no answer yet; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
+                        },
+                        "kidsCategory": {
+                          "type": "boolean",
+                          "description": "The video's category is for kids; false: only its made-for-kids mark is why it is checked"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "object",
+                                "properties": {
+                                  "en": {
+                                    "type": "string"
+                                  },
+                                  "ar": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "en",
+                                  "ar"
+                                ]
+                              },
+                              "quote": {
+                                "type": "string",
+                                "description": "The words it is about, as the video has them"
+                              },
+                              "at": {
+                                "type": "number",
+                                "description": "Seconds into the video"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "text"
+                            ]
+                          }
+                        },
+                        "canAskAgain": {
+                          "type": "boolean",
+                          "description": "POST …/kids-check/ask is open: once for each version of the video"
+                        },
+                        "asked": {
+                          "type": "boolean",
+                          "description": "Another look was asked for and a person has not answered yet"
+                        }
+                      },
+                      "required": [
+                        "state",
+                        "kidsCategory",
+                        "reasons",
+                        "canAskAgain",
+                        "asked"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such video, or not yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing to ask about, or already asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/videos/{id}/likes": {
       "post": {
         "tags": [

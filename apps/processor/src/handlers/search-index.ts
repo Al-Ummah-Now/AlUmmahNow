@@ -28,6 +28,7 @@ import {
   SearchIndexSyncPayload,
   applyOwnershipModeration,
   loadVideoCategories,
+  isMadeForKids,
   ownershipKindFor,
   recordIndexRepair,
   removeSearchDocument,
@@ -35,6 +36,8 @@ import {
   syncSearchDocument,
   channelSubscriberCount,
   refreshChannelSubscribers,
+  sendDueKidsChecks,
+  type ContentFlagFields,
   type IndexRepairEntity,
   type IndexRepairReason,
 } from '@al-ummah/shared-types';
@@ -108,9 +111,18 @@ export async function handleSearchIndexSync(message: AlUmmahMessage, env: QueueE
     const subscribers = entity === 'channel' && object ? await channelSubscriberCount(env.NOTIFICATIONS_DB, id) : undefined;
     const result = await syncSearchDocument(db, entity, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}) });
     logger.debug('Search index synced', { entity, id, version, result });
+    if (entity === 'video' && object && isMadeForKids(object as ContentFlagFields)) await queueKidsCheck(db, env, id, logger);
   } catch (error) {
     await repairOrThrow(db, { entity, id, key, reason: 'search-write' }, error, logger);
   }
+}
+
+/** A new or edited video for kids is checked right away. A send that fails is only logged: the check stays due, and api-videos' cron sends it. */
+async function queueKidsCheck(db: SearchDb, env: QueueEnvironment, videoId: string, logger: Logger): Promise<void> {
+  if (!env.MESSAGE_QUEUE) return;
+  await sendDueKidsChecks(db, env.MESSAGE_QUEUE as never, { videoId }).catch((error: unknown) =>
+    logger.warn('[KidsCheck] Not queued now; the next sweep sends it', { videoId, error: error instanceof Error ? error.message : String(error) }),
+  );
 }
 
 /**

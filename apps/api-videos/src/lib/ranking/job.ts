@@ -17,7 +17,7 @@
  *   4. trims viewer rows older than the longest window and keeps a run summary
  *      in search_meta ('discovery:last-run') for the admin.
  */
-import { DISCOVERY_PIN_RAILS, reportNeedsAction, resolveNeedsAction, type AdminJob, type DiscoveryPinSkip, type ErrorReporterEnv } from '@al-ummah/shared-types';
+import { DISCOVERY_PIN_RAILS, isKidsCategory, loadVideoCategories, reportNeedsAction, resolveNeedsAction, type AdminJob, type DiscoveryPinSkip, type ErrorReporterEnv } from '@al-ummah/shared-types';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
 import { logger } from '../logger';
 import { buildAndStoreHomeSnapshot } from './homeCache';
@@ -126,6 +126,7 @@ interface VideoRow {
 	id: string;
 	channel_id: string | null;
 	category: string | null;
+	kids?: number;
 	language: string | null;
 	is_short: number;
 	is_live: number;
@@ -142,7 +143,7 @@ interface VideoRow {
 	excluded: number;
 }
 
-const VIDEO_SQL = `SELECT v.rowid AS rid, v.id, v.channel_id, v.category, v.language, v.is_short, v.is_live, v.duration, v.created_at,
+const VIDEO_SQL = `SELECT v.rowid AS rid, v.id, v.channel_id, v.category, v.kids, v.language, v.is_short, v.is_live, v.duration, v.created_at,
   json_extract(v.payload, '$.addedAt') AS added_at,
   (coalesce(json_extract(v.payload, '$.thumbnailUrl'), '') <> '') AS thumb,
   (json_extract(v.payload, '$.titleLocalized.ar') IS NOT NULL) AS t_ar,
@@ -177,6 +178,7 @@ export function toRankVideo(row: VideoRow, seeds: ReadonlySet<string> = new Set(
 		id: row.id,
 		channelId: row.channel_id || null,
 		category: row.category || null,
+		...(isKidsCategory(row.category) && Number(row.kids) !== 2 ? { kidsHeld: true } : {}),
 		language,
 		isShort: row.is_short === 1,
 		isLive: row.is_live === 1,
@@ -558,6 +560,8 @@ export async function runDiscoveryRank(env: DiscoveryEnv, now = Date.now()): Pro
 	const database = db(env);
 	if (!database) throw new Error('SEARCH_DB is not bound');
 	const started = Date.now();
+	// Which categories are for kids (their rails take only videos found suitable)
+	await loadVideoCategories(env.SEARCH_DB as never);
 	// Closed days of raw viewer rows become counts first (D1-3a); time-boxed, the rest waits for the next run
 	const notifDb = counters(env);
 	const rollup = notifDb

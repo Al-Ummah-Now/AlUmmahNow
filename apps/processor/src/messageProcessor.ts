@@ -10,6 +10,8 @@ import { handlePostLikeEvent } from './handlers/post-like';
 import { eraseUserPostInteractions } from './lib/post-counters';
 import { applyModerationToSearchIndex, handleSearchIndexSync, refreshChannelSearchSubscribers } from './handlers/search-index';
 import { handleCategoryRelabel } from './handlers/category-relabel';
+import { handleKidsCategorySync } from './kids-check/queue';
+import { DELETED_USER_ID } from './lib/deleted-user';
 import { retentionIncrements, viewIncrements, watchTimeIncrements } from './lib/analytics-rollup';
 import { CounterBatch, type CounterIncrement } from './lib/analytics-counters';
 import { RankViewerBatch, rankViewerRow } from './lib/discovery-viewers';
@@ -37,7 +39,7 @@ import { ARCHIVE_PRIVACY_VERSION, ARCHIVE_TITLES_VERSION, archiveSubjectKey, sto
 import { ArchiveBatch, archivesInBatch, forBatchArchive } from './lib/archive-batch';
 import { archiveEntry } from './lib/archive-record';
 import type { NotificationCreatePayload, NotificationFanoutPayload, PushDispatchPayload, PushRetryDevice, ReportSubject, SocialEventPayload } from '@al-ummah/shared-types';
-import { featureGate, lineParams, PUSH_RETRY_DELAYS_SECONDS } from '@al-ummah/shared-types';
+import { featureGate, isKidsCategory, lineParams, loadVideoCategories, PUSH_RETRY_DELAYS_SECONDS, type SearchDb } from '@al-ummah/shared-types';
 import { socialEventMessage } from './social/consumer';
 import { publishAdminLive, isNotificationFanoutKind } from '@al-ummah/shared-types';
 import { dispatchPush, enqueuePush } from './push/dispatch';
@@ -46,7 +48,7 @@ import { shortLinkIncrements, visitIncrements } from './lib/site-visits';
 import { isValidEnvelope } from './lib/envelope';
 
 /** Tombstone replacing a user id after GDPR erasure (matches api-videos lib/privacy/user-data.ts). */
-export const DELETED_USER_ID = 'deleted-user';
+export { DELETED_USER_ID };
 // Channel tabs are frontend-only, no backend processing needed
 // import { handleChannelTabEvent } from './handlers/channel-tab';
 
@@ -379,6 +381,11 @@ export class MessageProcessor {
         await handleCategoryRelabel(message, env, this.logger);
         break;
 
+      // A category's kids switch changed: its videos are re-indexed, which opens or closes their kids checks
+      case MessageType.KidsCategorySync:
+        await handleKidsCategorySync(message, env, this.logger);
+        break;
+
       // Channel tab events: tabs are frontend-only, there is no backend processing.
       // The message is already archived by saveMessageToR2; acknowledge it. These
       // used to fall through to `Unknown message type`, which was retried and
@@ -672,7 +679,8 @@ export class MessageProcessor {
       actionUrl: payload.actionUrl,
     };
     // Made for kids: nobody is notified, social still hears about it (wiki E20 §5.5). An unreadable switch retries, before anything went out
-    const quiet = payload.madeForKids === true && (await featureGate(env as never, 'ageRules')).on;
+    if (payload.category) await loadVideoCategories((env as unknown as { SEARCH_DB?: SearchDb }).SEARCH_DB);
+    const quiet = (payload.madeForKids === true || isKidsCategory(payload.category)) && (await featureGate(env as never, 'ageRules')).on;
     // The first page also tells social (auto-posts, webhooks): once per event, whatever the subscriber count
     if (!payload.afterUserId && !reminders) await this.announceToSocial(env, { channelId: payload.channelId, event: payload.kind === 'live_started' ? 'live' : payload.isHighlight ? 'video' : 'short', entityId: payload.entityId });
     if (quiet) {

@@ -9,7 +9,7 @@
  *
  * Returns null when SEARCH_DB is not bound or the query fails.
  */
-import { buildFtsQuery } from '@al-ummah/shared-types';
+import { buildFtsQuery, kidsListedSql } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 const CHANNELS_PER_QUERY = 90;
@@ -91,6 +91,8 @@ export async function publicSearchCandidateIds(env: { SEARCH_DB?: unknown }, que
 		if (options.category) {
 			where.push('b.category = ?');
 			binds.push(options.category);
+			const kids = kidsListedSql(options.category, 'b.kids');
+			if (kids) where.push(kids);
 		}
 		if (options.format) where.push(`b.is_short = ${options.format === 'short' ? 1 : 0}`);
 		if (options.liveOnly) where.push('b.is_live = 1');

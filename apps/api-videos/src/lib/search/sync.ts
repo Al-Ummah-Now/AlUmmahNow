@@ -47,6 +47,8 @@ import {
   syncOwnership,
   r2Version,
   syncSearchDocument,
+  isMadeForKids,
+  sendDueKidsChecks,
   channelSubscriberCount,
   type SubscriberCountDb,
   transcriptTrackForKey,
@@ -164,8 +166,8 @@ export async function repairLater(
 export class SearchSyncQueue {
   private chains = new Map<string, Promise<void>>();
 
-  /** `repair`: where a failed write goes (index_repairs); `counts`: NOTIFICATIONS_DB, for channels' live subscriber count (#1633) */
-  constructor(private db: SearchDb, private waitUntil: (promise: Promise<unknown>) => void, private repair?: RepairContext, private counts?: SubscriberCountDb) {}
+  /** `repair`: where a failed write goes (index_repairs); `counts`: NOTIFICATIONS_DB, for channels' live subscriber count (#1633); `kids`: MODERATION_QUEUE, for the kids check */
+  constructor(private db: SearchDb, private waitUntil: (promise: Promise<unknown>) => void, private repair?: RepairContext, private counts?: SubscriberCountDb, private kids?: QueueBinding) {}
 
   /** `version`: R2 `uploaded` time of the written object, or the delete time (PR-8 order guard). */
   enqueue(type: SearchEntityType, id: string, source: ObjectSource, version: number = Date.now(), key: string = id): void {
@@ -183,6 +185,11 @@ export class SearchSyncQueue {
         const subscribers = type === 'channel' && object ? await channelSubscriberCount(this.counts, id).catch(() => undefined) : undefined;
         const result = await syncSearchDocument(this.db, type, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}), ...(type === 'post' ? { channelIdFromKey: postChannelIdFromKey(key) } : {}) });
         logger.debug('[SearchSync] Index updated', { type, id, result });
+        // The sync opened a kids check when the video is for kids and its content is new (search/kids-checks.ts).
+        // Not sent now, the next minute's cron sends it (index.ts).
+        if (type === 'video' && this.kids && isMadeForKids(object as never)) {
+          await sendDueKidsChecks(this.db, this.kids, { videoId: id }).catch(error => logger.warn('[SearchSync] Kids check not queued yet', { id, error: error instanceof Error ? error.message : String(error) }));
+        }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         if (!this.repair) {
@@ -478,7 +485,7 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
     jobs: env as unknown as RepairJobEnv,
     waitUntil: promise => ctx.waitUntil(promise),
   };
-  const queue = new SearchSyncQueue(db, promise => ctx.waitUntil(promise), repair, (env as { NOTIFICATIONS_DB?: SubscriberCountDb }).NOTIFICATIONS_DB);
+  const queue = new SearchSyncQueue(db, promise => ctx.waitUntil(promise), repair, (env as { NOTIFICATIONS_DB?: SubscriberCountDb }).NOTIFICATIONS_DB, (env as { MODERATION_QUEUE?: QueueBinding }).MODERATION_QUEUE);
   const wrapped: Record<string, unknown> = { ...(env as Record<string, unknown>) };
   // Privacy footprints (lib/privacy/footprints.ts): who each write names, so erasure needs no bucket scan
   for (const binding of FOOTPRINT_BUCKETS) {

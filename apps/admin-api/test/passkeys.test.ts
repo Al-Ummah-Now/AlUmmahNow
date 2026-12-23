@@ -188,6 +188,7 @@ describe('step-up routes', () => {
       'POST /api/invites/:id/purge',
       'POST /api/review/:id/reveal',
       'POST /api/review/:id/decision',
+      'POST /api/review/kids/:id/decision',
       'PUT /api/content/captions/deepl-key',
       'DELETE /api/content/captions/deepl-key',
       'PUT /api/site-settings/mobile-apps/play-integrity-key',

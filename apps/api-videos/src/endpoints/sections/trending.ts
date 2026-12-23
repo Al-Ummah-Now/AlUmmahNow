@@ -1,4 +1,4 @@
-import { CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { CATEGORY_SLUG_PATTERN, mayBeKidsCategory } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { publicVideoFields } from '../../lib/transformations';
 import { isVideoPubliclyVisible } from "../../lib/visibility";
@@ -163,6 +163,17 @@ export class TrendingVideosSection extends PublicRoute {
             nextUpdate: new Date(Date.now() + INDEX_STALENESS_THRESHOLD.trending * 60 * 1000).toISOString(),
             fromIndex: true,
           },
+        });
+      }
+
+      // The fallbacks below read records, which do not say what is suitable for kids: a kids category stays empty
+      if (mayBeKidsCategory(category)) {
+        const now = new Date();
+        return c.json({
+          success: true,
+          data: [],
+          cursor: undefined,
+          metadata: { algorithmVersion: "1.0.0", lastCalculated: now.toISOString(), nextUpdate: new Date(now.getTime() + INDEX_STALENESS_THRESHOLD.trending * 60 * 1000).toISOString(), fromIndex: false },
         });
       }
 

@@ -3,7 +3,7 @@ import { categoryRefusal } from "../../lib/categories";
 import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/libraries';
 import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
-import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { VIDEO_VISIBILITIES, CATEGORY_SLUG_PATTERN, kidsCategoryConflict } from "@al-ummah/shared-types";
 import { Video as BusinessVideo, Playlist as BusinessPlaylist, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
 import Queue, { MessageType } from "../../lib/queue";
@@ -33,6 +33,7 @@ import { AuthenticatedRoute, AppContext } from '../../base';
 import { settleTitleReview } from "../../lib/videoTitle";
 import { executionCtxOf } from "../../lib/channelComments";
 import { markPublished } from "../../lib/published";
+import { premiereFollowsKids } from "../../lib/live/premieres";
 import { agentScopeRefusal, asksForPublic, isListedPublic } from "../../lib/agents/gate";
 
 type VideoType = z.infer<typeof BusinessVideo>;
@@ -51,6 +52,7 @@ const MESSAGES = {
 	playlist_full: "The playlist is full",
 	changed_since: "Changed since the edit; newer values kept",
 	text_changed: "The text changed since it was read",
+	content_flags_conflict: "A video can't be both age-restricted and made for kids",
 	nothing_to_undo: "Nothing to undo (expired or not edited)",
 	failed: "Update failed",
 } as const;
@@ -381,6 +383,7 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 			logger.error('[VideoBulkUpdate] VideoEdit event not sent', { videoId, error: err instanceof Error ? err.message : String(err) });
 		}
 		if (!previous) return;
+		inBackground(c, 'premiere-kids', () => premiereFollowsKids(c.env as never, previous, video));
 		if (previous.isPublic === false && video.isPublic !== false) {
 			inBackground(c, 'video-published', () => announceNewVideo(c.env, { ...video, id: videoId }));
 		}
@@ -469,8 +472,10 @@ export class VideoBulkUndo extends AuthenticatedRoute {
 				let kept: string[] = [];
 				let restoredAny = false;
 				let previous: VideoType | null = null;
-				const { data: video } = await repository.updateObjectOrReject<never>(videoId, (fresh) => {
+				const { data: video, rejected } = await repository.updateObjectOrReject<FailureCode>(videoId, (fresh) => {
 					const reverted = revertFields(fresh, record.before, record.after, now);
+					// Age-restricted since the edit: it does not go back into a kids category
+					if (reverted.restored.includes('category') && kidsCategoryConflict(reverted.video, reverted.video.category)) return { reject: 'content_flags_conflict' };
 					kept = reverted.kept;
 					restoredAny = reverted.restored.length > 0;
 					if (!restoredAny) return false;
@@ -482,9 +487,11 @@ export class VideoBulkUndo extends AuthenticatedRoute {
 					return true;
 				});
 				if (!video) return void results.set(videoId, fail(videoId, 'not_found'));
+				if (rejected) return void results.set(videoId, fail(videoId, rejected));
 				records.set(videoId, record);
 				await writeUndo(kv, userId, body.operationId, videoId, { ...record, undoneAt: now });
 				if (restoredAny) {
+					inBackground(c, 'premiere-kids', () => premiereFollowsKids(env as never, previous, video));
 					await new Queue(env.queue).send(MessageType.VideoEdit, { videoId, userId, channelId: video.channelId, timestamp: now });
 					if (previous && video.title !== (previous as VideoType).title) {
 						scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId: video.channelId, text: videoScanText(video) });

@@ -5,7 +5,7 @@ import { bunnyClientForVideo, type LibraryHints } from '../../lib/bunny/librarie
 import { verifyThumbnailUrl } from "../../lib/thumbnail/repair";
 import { unsignedBunnyUrl } from "../../lib/bunny-signing";
 import { canOnVideo } from "../../lib/channelAccess";
-import { applyContentFlags, applyFormatChoice, hasOnlyPlaceholderTitles, placeholderTitleSnapshot, type ContentFlagProblem } from "@al-ummah/shared-types";
+import { applyContentFlags, applyFormatChoice, hasOnlyPlaceholderTitles, kidsCategoryConflict, placeholderTitleSnapshot, type ContentFlagProblem } from "@al-ummah/shared-types";
 import { contentFlagProblem, contentFlagRefusal } from '../../lib/contentFlags';
 import { Bool, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -17,7 +17,7 @@ import { VideoView } from "../../lib/model/view";
 import { pinThumbnailChoice } from '../../lib/media/thumbnail-choices';
 import { transformVideoToView } from "../../lib/transformations";
 import R2Repository from "../../lib/r2Repo";
-import { heldForPremiere, markPremiereMadeForKids } from '../../lib/live/premieres';
+import { heldForPremiere, premiereFollowsKids } from '../../lib/live/premieres';
 import { apiError } from '../../lib/api-error';
 import Queue, { MessageType } from "../../lib/queue";
 import { logger } from '../../lib/logger';
@@ -182,8 +182,10 @@ export class VideoUpdate extends AuthenticatedRoute {
 
 		// Age-restricted / made for kids (switch ageRules, lib/contentFlags.ts)
 		const flags = { ageRestricted: videoUpdateInput.ageRestricted, madeForKids: videoUpdateInput.madeForKids };
-		const flagsRefused = await contentFlagRefusal(c, flags, existingVideo);
+		const flagsRefused = await contentFlagRefusal(c, flags, videoUpdateInput.category === undefined ? existingVideo : { ...existingVideo, category: videoUpdateInput.category });
 		if (flagsRefused) return flagsRefused;
+		const kidsConflict = kidsCategoryConflict(existingVideo, videoUpdateInput.category);
+		if (kidsConflict) return contentFlagProblem(c, kidsConflict);
 
 		// A new thumbnail must have the video's shape (lib/thumbnail/shape.ts)
 		let thumbnailType: 'auto' | 'custom' | undefined;
@@ -278,7 +280,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 			if (fresh.userId !== existingVideo.userId) return { reject: true };
 			if (titleChanged(fresh)) return { reject: 'title_changed' };
 			// Staff may have locked it, or the other flag been set, since the check above
-			const flagProblem = applyContentFlags({ ...fresh }, flags);
+			const flagProblem = applyContentFlags({ ...fresh, ...(category !== undefined ? { category } : {}) }, flags) ?? kidsCategoryConflict(fresh, category);
 			if (flagProblem) return { reject: flagProblem };
 			// Held since the check above
 			if (changesVisibility && (fresh as { premiereHold?: unknown }).premiereHold) return { reject: 'held' };
@@ -318,9 +320,8 @@ export class VideoUpdate extends AuthenticatedRoute {
 
 		settleTitleReview(c.env, executionCtxOf(c), id, previous, updatedVideo);
 
-		// Held for a premiere: its stream follows a video newly marked as made for kids
-		const premiere = (updatedVideo as { premiereHold?: { streamId: string } }).premiereHold;
-		if (flags.madeForKids === true && premiere) await markPremiereMadeForKids(c.env as never, premiere.streamId);
+		// Held for a premiere: its stream follows a video that became made for kids (marked, or moved to a kids category)
+		await premiereFollowsKids(c.env as never, previous, updatedVideo as never, flags.madeForKids === true);
 
 		// Made public after processing: tell subscribers (processor de-duplicates per video)
 		if (previous.isPublic === false && updatedVideo.isPublic !== false) {

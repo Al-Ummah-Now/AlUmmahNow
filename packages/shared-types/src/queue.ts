@@ -144,6 +144,9 @@ export enum MessageType {
   // An enforced AI hide of spam or a charity scam (payload: ModerationAutoHidePayload, ai-moderation.ts):
   // queued by the moderation consumer on the videos queue, applied by the processor (retry, then the DLQ).
   ModerationAutoHide = 235,
+  // Kids check of one video (kids-check.ts, processor kids-check/): is it suitable for young children?
+  // Moderation queue, retry with backoff, then the DLQ and the admin Errors page. Payload: KidsCheckPayload.
+  KidsCheck = 236,
 
   // Admin content job (api-videos lib/admin/jobs.ts), on the admin-jobs queue. Payload: { jobId }.
   AdminJob = 240,
@@ -207,6 +210,9 @@ export enum MessageType {
   // index text of the videos and channels that have it, one page per delivery (retry with backoff,
   // then the DLQ and the admin Errors page). Payload: CategoryRelabelPayload.
   CategoryRelabel = 290,
+  // A category's kids switch changed: its videos are read again and re-indexed a page per delivery, which
+  // opens (or closes) their kids checks. Same queue and retries. Payload: KidsCategorySyncPayload (kids-check.ts).
+  KidsCategorySync = 291,
 
   // Shorts (AUN-SHORTS-SUGGEST). Explicit values in their own reserved range (300-309).
   // Suggested Shorts for one video (processor shorts/suggest.ts): reads the transcript and the audio

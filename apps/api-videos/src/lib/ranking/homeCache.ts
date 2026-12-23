@@ -17,7 +17,7 @@
  *       If D1 fails, a 60s D1 backoff marker (isolate + Cache API) and stale-if-error fallback
  *       prevent D1 failures from repeating per request.
  */
-import { discoveryVisibilityEpochs, DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
+import { discoveryVisibilityEpochs, isKidsCategory, DISCOVERY_HOME_RAILS, type DiscoveryHomeRail, type VideoObject, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
 import { channelNamesByIds } from '../channelNames';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../edge-cache';
 import { logger } from '../logger';
@@ -27,7 +27,7 @@ import type { RailId } from './job';
 import type { ItemReason } from './rank';
 import { mapVideoReads } from './videoReads';
 import { feedItem } from './sectionResponse';
-import { encodeRailCursor, railLabelFields, railScope, type RailMeta } from './serve';
+import { encodeRailCursor, isKidsScope, railItemsSql, railLabelFields, railScope, type RailMeta } from './serve';
 
 export const HOME_RAIL_KEYS = DISCOVERY_HOME_RAILS;
 export type HomeRailKey = DiscoveryHomeRail;
@@ -559,8 +559,8 @@ async function readHomeRailsFromD1(
 		db,
 		uniquePairs.map((p) =>
 			db
-				.prepare('SELECT position, video_id, reason, score FROM discovery_rail_items WHERE rail = ? AND scope = ? AND position > 0 ORDER BY position LIMIT ?')
-				.bind(p.rail, p.scope, itemFetchLimit),
+				.prepare(railItemsSql(isKidsScope(p.scope)))
+				.bind(p.rail, p.scope, 0, itemFetchLimit),
 		),
 	);
 	let itemFailures = 0;
@@ -818,6 +818,8 @@ function createCachedVideoReader(requestUrl: string | null, bucket: R2Bucket, wa
  */
 async function indexedVisibility(db: HomeDb, ids: string[], requestUrl: string | null, waitUntil: WaitUntil) {
 	const known = new Map<string, boolean>();
+	// Found suitable for young children (kids-check.ts): the only videos a kids category's row shows
+	const kids = new Set<string>();
 	try {
 		const statement = db.prepare(`
 			SELECT v.id, CASE
@@ -827,21 +829,22 @@ async function indexedVisibility(db: HomeDb, ids: string[], requestUrl: string |
 				WHEN v.visible = 1 AND o.is_public = 1 AND o.is_hidden = 0 AND o.is_deleted = 0
 					AND o.studio_status = 'published' AND o.source_version = v.source_version
 					AND v.source_version > 0 AND r.id IS NULL THEN 1
-			END AS visible
+			END AS visible, v.kids AS kids
 			FROM search_videos v
 			LEFT JOIN content_ownership o ON o.kind = 'video' AND o.id = v.id
 			LEFT JOIN index_repairs r ON r.entity = 'video' AND r.id = v.id
 			WHERE v.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids));
 		const [result] = await runBatchSettled(db, [statement]);
 		if (!result?.ok || !Array.isArray(result.results)) throw result?.error ?? new Error('Missing visibility results');
-		for (const { id, visible } of result.results as { id: string; visible: number | null }[]) {
+		for (const { id, visible, kids: state } of result.results as { id: string; visible: number | null; kids?: number }[]) {
+			if (state === 2) kids.add(id);
 			if (visible === 0 || visible === 1) known.set(id, visible === 1);
 		}
 	} catch (error) {
 		logger.warn('[Discovery] Snapshot visibility lookup failed', { error: String(error) });
 		tripD1Backoff(requestUrl ?? undefined, waitUntil);
 	}
-	return known;
+	return { known, kids };
 }
 
 export async function revalidateSnapshotForRequest(
@@ -884,13 +887,13 @@ export async function revalidateSnapshotForRequest(
 		env.global_settings ? readVisibilityEpochs(env.global_settings) : () => null,
 		db && ids.length && !(requestUrl && await checkD1Backoff(requestUrl))
 			? indexedVisibility(db, ids, requestUrl, waitUntil)
-			: new Map<string, boolean>(),
+			: { known: new Map<string, boolean>(), kids: new Set<string>() },
 	]);
 	const resolved = new Map<string, boolean>();
 	const validateEntries = async (entries: HomeRailOut['entries']) => {
 		const missing = [...new Set(idsOf(entries))].filter((id) => !resolved.has(id));
 		await mapVideoReads(missing, async (id) => {
-			const visible = indexed.get(id);
+			const visible = indexed.known.get(id);
 			const stamp = epoch(id);
 			if (visible === false) {
 				resolved.set(id, false);
@@ -920,7 +923,9 @@ export async function revalidateSnapshotForRequest(
 			const checkedCount = checkedCounts.get(r);
 			if (checkedCount === undefined) return [];
 			const checkedSlice = r.entries.slice(0, checkedCount);
-			const kept = checkedSlice.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true);
+			// Without the index a kids row stays empty: "not known" is never "suitable"
+			const kidsOnly = isKidsCategory(r.category);
+			const kept = checkedSlice.filter((e) => typeof e.video.id === 'string' && resolved.get(e.video.id) === true && (!kidsOnly || indexed.kids.has(e.video.id)));
 			const hasUncheckedTail = checkedCount < r.entries.length;
 			const lastCheckedPos = checkedSlice.at(-1)?.position;
 			// Preserve continuation into the unchecked tail (e.g. a pin at position 21) instead of jumping to the snapshot's end cursor
@@ -981,9 +986,12 @@ async function revalidateStaleBody(
 	const readVideo = createCachedVideoReader(requestUrl, env.videos, waitUntil, () => {
 		r2Failed = true;
 	});
+	// Only the index knows what is suitable for kids, and it is what failed: leave those rows out
+	const staleRails = stale.data.rails.filter((rail) => !isKidsCategory(rail.category));
+	if (staleRails.length < stale.data.rails.length) dropped = true;
 	const uniqueIds = [
 		...new Set(
-			stale.data.rails
+			staleRails
 				.flatMap((r) => r.data.map((v) => (typeof v.id === 'string' ? v.id : null)))
 				.filter((id): id is string => !!id),
 		),
@@ -994,14 +1002,14 @@ async function revalidateStaleBody(
 		visible.set(id, ok);
 		if (!ok) dropped = true;
 	});
-	const rails = stale.data.rails
+	const rails = staleRails
 		.map((rail) => {
 			const data = rail.data.filter((v) => typeof v.id === 'string' && visible.get(v.id) === true);
 			if (data.length < rail.data.length) dropped = true;
 			return { ...rail, data };
 		})
 		.filter((rail) => rail.data.length >= MIN_HOME_ITEMS);
-	if (rails.length < stale.data.rails.length) dropped = true;
+	if (rails.length < staleRails.length) dropped = true;
 	return {
 		body: { success: true, data: { rails } },
 		clean: !dropped && !r2Failed,

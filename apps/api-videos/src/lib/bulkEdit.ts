@@ -6,8 +6,8 @@
  * previous and new value of each field it touched, so an undo can put back
  * exactly those fields, and only while nobody changed them since.
  */
-import { applyTextEdit, charCount, languageFields, otherTitleLanguage, textByLanguage, TITLE_LANGUAGES, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
-import type { VideoVisibility } from '@al-ummah/shared-types';
+import { applyTextEdit, charCount, kidsCategoryConflict, languageFields, otherTitleLanguage, textByLanguage, TITLE_LANGUAGES, VIDEO_DESCRIPTION_MAX, VIDEO_TITLE_MAX, type TextEdit, type TitleLanguage } from '@al-ummah/shared-types';
+import type { ContentFlagFields, VideoVisibility } from '@al-ummah/shared-types';
 import { applyVisibilityInput } from './visibility';
 
 /** Same limits as the single-video update (VideoUpdateInput). */
@@ -89,7 +89,7 @@ interface Editable {
   isDraft?: boolean;
 }
 
-export type BulkEditError = 'scheduled' | 'too_many_tags' | 'title_empty' | 'title_too_long' | 'description_too_long' | 'changed_since' | 'text_changed';
+export type BulkEditError = 'scheduled' | 'too_many_tags' | 'title_empty' | 'title_too_long' | 'description_too_long' | 'changed_since' | 'text_changed' | 'content_flags_conflict';
 
 /** True when the request changes nothing. */
 export function isEmptyChange(changes: BulkVideoChanges, perVideo?: Record<string, PerVideoChanges>): boolean {
@@ -149,6 +149,7 @@ export function changedFields<T extends Editable>(before: T, after: T): Editable
  * - `too_many_tags`: the result would exceed MAX_TAGS
  * - `title_empty` / `title_too_long`, `description_too_long`
  * - `changed_since`: a translation meant for an empty field, which has text by now
+ * - `content_flags_conflict`: an age-restricted video into a kids category
  * - `text_changed`: a swap of texts the video no longer has
  * Tag matching for removal ignores case; added tags keep their spelling and
  * are not duplicated. `fields` lists what actually changed.
@@ -162,6 +163,9 @@ export function applyBulkChanges<T extends Editable>(
   if ((changes.isPublic !== undefined || changes.visibility !== undefined) && (video.scheduledPublishStatus === 'scheduled' || video.premiereHold)) {
     return { ok: false, error: 'scheduled' };
   }
+
+  const conflict = kidsCategoryConflict(video as ContentFlagFields, changes.category);
+  if (conflict === 'content_flags_conflict') return { ok: false, error: conflict };
 
   const current = video.tags ?? [];
   let tags = current;

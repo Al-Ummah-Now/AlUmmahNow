@@ -14,6 +14,8 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CellTime, CellValue } from '@/components/list/Cell';
 import { stackTable } from '@/components/stack-table';
+import { PageTabs } from '@/components/PageTabs';
+import { requireTab } from '@/lib/area-access';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
@@ -27,6 +29,7 @@ interface PageProps {
 
 /** Videos in review (docs/specs/VIDEO-REVIEW.md §7): Action needed, Checking, History, Shadow. */
 export default async function VideoReviewQueuePage({ searchParams }: PageProps) {
+  if (!(await requireTab('/moderation/review', 'videos'))) return null;
   const raw = await searchParams;
   const { t, locale } = await getI18n();
   const tab: ReviewTab = TABS.includes(raw.tab as ReviewTab) ? (raw.tab as ReviewTab) : 'action_needed';
@@ -62,6 +65,8 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
           <Link href="/moderation/review/settings" className={linkClass}>{t('review.settingsLink')}</Link>
         </div>
       </div>
+
+      <PageTabs area="/moderation/review" label="subPages.review.label" testId="review-area-tabs" />
 
       {stats && (
         <p className="text-sm text-fg-muted flex flex-wrap gap-x-4 gap-y-1" data-testid="review-stats">

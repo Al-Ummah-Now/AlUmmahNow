@@ -27,6 +27,7 @@ jest.mock('../SubtitleUploadSection', () => ({ __esModule: true, default: () => 
 jest.mock('../ChapterUpload', () => ({ __esModule: true, default: () => null }));
 jest.mock('../ScheduleSection', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/videoFormat/VideoFormatChoice', () => ({ VideoFormatChoice: () => null, formatChoiceOf: () => 'auto' }));
+jest.mock('@/lib/api/kids-check-client', () => ({ getKidsCheck: jest.fn(async () => null) }));
 jest.mock('@/lib/api/category-suggestion-client', () => ({ getCategorySuggestion: jest.fn(async () => null) }));
 jest.mock('@/lib/api/channels', () => ({ getChannelForOwner: jest.fn(async () => null) }));
 

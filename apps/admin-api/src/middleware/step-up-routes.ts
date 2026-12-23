@@ -10,6 +10,7 @@
 import type { Context, Hono } from 'hono';
 import { stepUp } from './passkeys';
 import { approveNeedsStepUp, revealNeedsStepUp } from '../routers/review.router';
+import { kidsSuitableNeedsStepUp } from '../routers/kidsChecks.router';
 import { featureProposalNeedsStepUp, requestNeedsStepUp, tierProposalNeedsStepUp } from '../routers/workflows.router';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -38,6 +39,8 @@ export const STEP_UP_ROUTES: readonly { method: Method; path: string; what: stri
   // approving an escalated item (minors, extremism)
   { method: 'POST', path: '/api/review/:id/reveal', what: 'Reveal a review item with a minor flagged', when: revealNeedsStepUp },
   { method: 'POST', path: '/api/review/:id/decision', what: 'Approve an escalated review item', when: approveNeedsStepUp },
+  // Kids check: calling a video held for child safety suitable for kids, which lifts the hold
+  { method: 'POST', path: '/api/review/kids/:id/decision', what: 'Call a video held for child safety suitable for kids', when: kidsSuitableNeedsStepUp },
   // Permanent deletes ("Delete permanently now")
   { method: 'POST', path: '/api/content/deletions/:kind/:id/purge', what: 'Delete permanently: videos content' },
   { method: 'POST', path: '/api/trash/:kind/:id/purge', what: 'Delete permanently: contact messages, themes, creator tiers' },

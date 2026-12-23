@@ -117,6 +117,7 @@ export const SETTING_IDS = [
   'ai-moderation-policies',
   'review-settings',
   'review-alerts-rota',
+  'kids-check-settings',
   'categorize-settings',
   'categories-list',
   'discovery-home-rails',
@@ -473,6 +474,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     labelKey: 'relatedSettings.items.reviewAlertsRota',
     pageLabelKey: 'nav.reviewAlerts',
     access: 'any_admin',
+  },
+  'kids-check-settings': {
+    id: 'kids-check-settings',
+    route: '/moderation/review/kids/settings',
+    anchor: 'kids-check-settings',
+    labelKey: 'relatedSettings.items.kidsCheckSettings',
+    pageLabelKey: 'subPages.review.kids',
+    access: 'review_or_admin',
   },
   'categorize-settings': {
     id: 'categorize-settings',
@@ -995,6 +1004,9 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'review-settings', to: 'costs-thresholds', kind: 'shared_budget' },
 
   { from: 'review-alerts-rota', to: 'users-directory', kind: 'depends_on' },
+
+  { from: 'kids-check-settings', to: 'categories-list', kind: 'depends_on' },
+  { from: 'kids-check-settings', to: 'costs-workers-ai', kind: 'shared_budget' },
 
   { from: 'categorize-settings', to: 'features-ai-category-suggest', kind: 'depends_on' },
   { from: 'categorize-settings', to: 'categories-list', kind: 'depends_on' },

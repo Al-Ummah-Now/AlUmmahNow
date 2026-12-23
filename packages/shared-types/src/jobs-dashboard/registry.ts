@@ -151,6 +151,7 @@ export const MESSAGE_PIPELINES: Readonly<Record<keyof typeof MessageType, JobPip
   VideoReviewAppeal: 'review',
   ImageReviewScan: 'review',
   ModerationAutoHide: 'review',
+  KidsCheck: 'review',
   AdminJob: 'admin',
   ReviewAlert: 'review',
   ContactDataErase: 'admin',
@@ -165,6 +166,7 @@ export const MESSAGE_PIPELINES: Readonly<Record<keyof typeof MessageType, JobPip
   SocialEvent: 'social',
   SocialDelivery: 'social',
   CategoryRelabel: 'review',
+  KidsCategorySync: 'review',
   ShortsSuggest: 'shorts',
 };
 

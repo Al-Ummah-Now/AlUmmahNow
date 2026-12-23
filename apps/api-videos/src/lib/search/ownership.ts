@@ -60,7 +60,7 @@ import {
 import { logger } from '../logger';
 import { IndexUnavailableError } from './index-unavailable';
 import { syncCommentIndex } from '../admin/commentIndex';
-import { isInternalVideoKey } from '@al-ummah/shared-types';
+import { isInternalVideoKey, kidsListedSql } from '@al-ummah/shared-types';
 import { kickRepairJob, type RepairJobEnv } from './repairs';
 
 /** R2 binding of each kind (live streams share the videos bucket under `livestream:`). */
@@ -589,6 +589,12 @@ export interface ChannelVideoQuery {
  */
 export const READY_SQL = "(upload_status IS NULL OR upload_status = 'ready')";
 
+/** In a kids category other people see only the videos found suitable for young children (kids-check.ts). */
+const ownKidsListed = (category: string | undefined) => {
+  const kids = kidsListedSql(category, 'k.kids');
+  return kids ? ` AND EXISTS (SELECT 1 FROM search_videos k WHERE k.id = ${OWNERSHIP_TABLE}.id AND ${kids})` : '';
+};
+
 /**
  * The index form of lib/visibility.ts isVideoListedFor plus the list filters:
  * never deleted or hidden; private, scheduled and not-ready videos only for
@@ -608,7 +614,7 @@ function videoListFilters(channelId: string, query: ChannelVideoQuery): { where:
     params.push(query.category);
   }
   // Public, ready and not waiting for a scheduled publish, unless the viewer may see it
-  const PUBLIC = `(is_public = 1 AND ${READY_SQL} AND (schedule_status IS NULL OR schedule_status NOT IN ('scheduled', 'publishing')))`;
+  const PUBLIC = `(is_public = 1 AND ${READY_SQL} AND (schedule_status IS NULL OR schedule_status NOT IN ('scheduled', 'publishing'))${ownKidsListed(query.category)})`;
   if (typeof query.privateFor === 'string') {
     where.push(`(${PUBLIC} OR ${THEIRS_ON_CHANNEL})`);
     params.push(channelId, query.privateFor, query.privateFor, channelId);
@@ -677,7 +683,7 @@ export function channelVideoIds(
     }
     // Videos still uploading/processing (or failed) are listed only to their
     // owner: the playlist does not exist yet (2026-11-10 incident)
-    const PUBLIC = `(is_public = 1 AND ${READY_SQL})`;
+    const PUBLIC = `(is_public = 1 AND ${READY_SQL}${ownKidsListed(query.category)})`;
     if (typeof query.privateFor === 'string' && channelId === null) {
       // Every channel's: what is public in list order, and only then the caller's own rest by their
       // channels, and by their rows where there is no channel (never the whole index, row by row)

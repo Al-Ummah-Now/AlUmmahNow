@@ -19,6 +19,7 @@ import { VideoDelete } from '../endpoints/video/videoDelete';
 import { VideoBulkDelete } from '../endpoints/video/videoBulkDelete';
 import { VideoBulkUpdate, VideoBulkUndo } from '../endpoints/video/videoBulkUpdate';
 import { VideoFetch } from '../endpoints/video/videoFetch';
+import { KidsCheckAsk, KidsCheckGet } from '../endpoints/video/kidsCheck';
 import { CategorySuggestionGet, CategorySuggestionRequest } from '../endpoints/video/categorySuggestions';
 import { VideosList } from '../endpoints/video/videoList';
 import { VideoSearch } from '../endpoints/video/videoSearch';
@@ -268,6 +269,9 @@ videoRouter.delete('/:id/schedule', VideoScheduleDelete);
 // Publish video immediately (authenticated)
 videoRouter.post('/:id/publish-now', VideoSchedulePublishNow);
 videoRouter.post('/:id/premiere', VideoPremiereCreate);
+// Whether a video for kids is shown in the kids category, and asking for another look
+videoRouter.get('/:id/kids-check', KidsCheckGet);
+videoRouter.post('/:id/kids-check/ask', KidsCheckAsk);
 // Pre-publication review: the creator's appeal and resubmit (docs/specs/VIDEO-REVIEW.md)
 videoRouter.post('/:id/review/appeal', VideoReviewAppeal);
 videoRouter.post('/:id/review/resubmit', VideoReviewResubmit);

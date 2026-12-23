@@ -10,6 +10,9 @@
 import { SEARCH_TABLES, SearchEntityType, SearchRow, projectSearchDocument, searchRowHash } from './documents';
 import { removeVideoTranscriptStatements } from './transcripts';
 import { syncAdminPost } from './admin-posts';
+import { closeKidsCheckStatements, kidsColumnStatement, openKidsCheck, removeKidsCheckStatement } from './kids-checks';
+import { isMadeForKids, type ContentFlagFields } from '../content-flags';
+import { loadVideoCategories } from '../video-categories';
 
 /** Minimal D1 surface used by the search index (structurally compatible with Cloudflare's D1Database). */
 export interface SearchDb {
@@ -91,9 +94,10 @@ function boolInt(value: boolean): number {
 
 /**
  * Insert or update a projected row. A row with `visible = false` (non-public
- * channel) keeps its base row but has no full-text entry.
+ * channel) keeps its base row but has no full-text entry. `before.kids` is set to a video's kids column
+ * as it was, from the same lookup.
  */
-export async function upsertSearchRow(db: SearchDb, row: SearchRow, options: SearchSyncOptions = {}): Promise<SearchSyncResult> {
+export async function upsertSearchRow(db: SearchDb, row: SearchRow, options: SearchSyncOptions = {}, before: { kids?: number } = {}): Promise<SearchSyncResult> {
   const { base, fts } = SEARCH_TABLES[row.type];
   const hash = searchRowHash(row);
   const now = options.now ?? Date.now();
@@ -102,12 +106,13 @@ export async function upsertSearchRow(db: SearchDb, row: SearchRow, options: Sea
   // One lookup: the indexed row (if any) and the item's last delete
   const found = await db
     .prepare(
-      `SELECT b.content_hash, b.source_version, b.views, b.popularity, b.payload,
+      `SELECT b.content_hash, b.source_version, b.views, b.popularity, b.payload,${row.type === 'video' ? ' b.kids,' : ''}
          (SELECT version FROM ${TOMBSTONE_TABLE} WHERE entity = ? AND id = ?) AS tomb
        FROM (SELECT 1) LEFT JOIN ${base} b ON b.id = ?`,
     )
     .bind(row.type, row.id, row.id)
-    .first<{ content_hash: string | null; source_version: number | null; views: number | null; popularity: number | null; payload: string | null; tomb: number | null }>();
+    .first<{ content_hash: string | null; source_version: number | null; views: number | null; popularity: number | null; payload: string | null; kids?: number | null; tomb: number | null }>();
+  before.kids = Number(found?.kids ?? 0);
   const existing = found && found.source_version !== null ? { content_hash: found.content_hash, source_version: Number(found.source_version) } : null;
   if ((found?.tomb != null && Number(found.tomb) >= version) || (existing && existing.source_version > version)) return 'stale';
   const payload = JSON.stringify(row.payload);
@@ -217,6 +222,8 @@ export async function removeSearchDocument(
   }
   // A deleted video's transcript passages go with it (transcripts.ts); a hidden one is filtered at query time
   if (type === 'video' && final) statements.push(...removeVideoTranscriptStatements(db, id));
+  // Its kids check goes with it; a video that is only hidden keeps the result for when it is public again
+  if (type === 'video') statements.push(...(final ? [removeKidsCheckStatement(db, id)] : closeKidsCheckStatements(db, id, at)));
   await db.batch(statements);
   return type === 'channel' ? 'hidden' : 'removed';
 }
@@ -243,7 +250,21 @@ export async function syncSearchDocument(
     // Deleted (no object) is final; present but not searchable is an ordinary version
     return removeSearchDocument(db, type, id, now, options.version ?? now, object == null);
   }
-  return upsertSearchRow(db, row, options);
+  if (type !== 'video') return upsertSearchRow(db, row, options);
+  // The kids switch of its category decides with the video's own mark whether it is for kids (content-flags.ts)
+  await loadVideoCategories(db);
+  const version = options.version ?? options.now ?? Date.now();
+  if (isMadeForKids(object as ContentFlagFields)) {
+    // Before the row itself: edited content leaves the kids categories first, and is never listed unchecked
+    await openKidsCheck(db, id, object, version, options.now);
+    const result = await upsertSearchRow(db, row, options);
+    if (result !== 'stale') await kidsColumnStatement(db, id).run();
+    return result;
+  }
+  const before: { kids?: number } = {};
+  const result = await upsertSearchRow(db, row, options, before);
+  if (result !== 'stale' && before.kids) await db.batch([...closeKidsCheckStatements(db, id, version), kidsColumnStatement(db, id)]);
+  return result;
 }
 
 /** Delete rows not refreshed since `before` (run after a full backfill pass). */
