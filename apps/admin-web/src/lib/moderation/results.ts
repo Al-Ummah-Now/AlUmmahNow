@@ -67,6 +67,7 @@ export function sureness(score: number): MessageKey {
   return score >= 0.5 ? 'ai.sure.little' : 'ai.sure.unsure';
 }
 
+
 type Standing = Pick<AiQueueItem, 'state' | 'reviewStatus' | 'handled' | 'hiddenBy' | 'skipReason'>;
 
 /** The item still waits for a person. */
@@ -80,17 +81,18 @@ export function outcomeText(t: Translator, item: Standing): string {
 }
 
 /** Who looked at it and what they said: "Maryam agreed". Null while nobody has. */
-export function handledText(t: Translator, item: Pick<AiQueueItem, 'handled' | 'state'>): string | null {
+export function handledText(t: Translator, item: Pick<AiQueueItem, 'handled' | 'state' | 'missedCategory'>): string | null {
   if (!item.handled) return null;
   // Isolated: an Arabic name in an English sentence (or the other way round) keeps the sentence's order
   const name = isolateText(item.handled.by?.name ?? t('ai.unknownPerson'));
   // Nothing was found or said that one could agree with: the person only looked
   const outcome = item.state === 'not_checked' ? 'seen' : item.handled.outcome;
-  return t(`ai.handled.${outcome}` as MessageKey, { name });
+  return t(`ai.handled.${outcome}` as MessageKey, { name, reason: translateDynamic(t, 'aiCategory', item.missedCategory ?? '') });
 }
 
 /** Why it was marked: "Looks like spam". Null when there is no reason to give (it was not checked). */
-export function reasonText(t: Translator, item: Pick<AiQueueItem, 'state' | 'category'>): string | null {
+export function reasonText(t: Translator, item: Pick<AiQueueItem, 'state' | 'category' | 'answeredBefore'>): string | null {
+  if (item.answeredBefore) return t('ai.answeredBefore');
   if (item.state === 'passed') return t('ai.reasonPassed');
   return item.category ? translateDynamic(t, 'aiReason', item.category) : null;
 }

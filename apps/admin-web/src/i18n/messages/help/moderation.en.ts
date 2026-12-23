@@ -71,7 +71,7 @@ const moderation = {
     'ai-review': {
       label: 'What you can do',
       tip: 'Say whether the AI was right, and hide the text or show it again if needed. Hiding can always be undone.',
-      body: 'Agreeing or disagreeing records what you think, with your note, and takes the item off Needs you. It does not hide anything. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
+      body: 'Your answer is saved with your note and takes the item off Needs you. It does not hide anything by itself. It counts in How often the AI is right and in the suggested limits, on the settings page. After “The AI is wrong”, the same text of the same item is not flagged again for that reason; changed text is checked afresh, and so is anything about child safety or under a report. If the AI hid the item, “The AI is wrong” lets you show it again in the same step. On a text that passed you can say that the AI missed something. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
     },
     'ai-caps': {
       label: 'AI moderation switches and budget',
@@ -80,13 +80,18 @@ const moderation = {
     },
     'ai-policies': {
       label: 'Categories',
-      tip: 'For each category: whether it is on, the score that counts as a hit, and what happens on a hit.',
-      body: 'The categories are in three groups: Safety (the Llama Guard categories S1 to S14), Community (hate, extremism, harassment, health misinformation and other platform categories) and Spam and scams. Each group’s header sums it up: how many categories are on, their mode and their action; open a group to change its categories one by one, or set the mode, action or on/off for the whole group at once. Each category has a mode, a threshold from {#0} to {#1} and an action. Only record notes what would have happened; Act does it. Only spam and charity scams can be hidden automatically: the AI never deletes, and every other category goes to a person for review, or is only recorded when its action is None. Spam in a very short text without a link, a phone number or an @handle is flagged, not hidden. A charity scam is hidden only when its author is not a member of the channel and is new or has no approved comments yet. Hidden items stay stored and can be shown again from the AI moderation page. Let a category only record before you let it act.',
+      tip: 'For each category: whether it is on, the limit from which a score counts, and what happens then.',
+      body: 'The categories are in three groups: Safety (the Llama Guard categories S1 to S14), Community (hate, extremism, harassment, health misinformation and other platform categories) and Spam and scams. Each group’s header sums it up: how many categories are on, their mode and their action; open a group to change its categories one by one, or set the mode, action or on/off for the whole group at once. Each category has a mode, a limit from {#0} to {#1} and an action. A higher limit flags less. Only record notes what would have happened; Act does it. Only spam and charity scams can be hidden automatically: the AI never deletes, and every other category goes to a person for review, or is only recorded when its action is None. Spam in a very short text without a link, a phone number or an @handle is flagged, not hidden. A charity scam is hidden only when its author is not a member of the channel and is new or has no approved comments yet. Hidden items stay stored and can be shown again from the AI moderation page. Let a category only record before you let it act.',
+    },
+    'ai-feedback': {
+      label: 'How often the AI is right',
+      tip: 'What people answered about the texts the AI flagged, per category and language, and limits those answers suggest.',
+      body: 'Each “The AI is right” or “The AI is wrong” is counted for the category that flagged the text. This shows false alarms; what the AI missed is known only where someone marked a passed text. From {#20} answers on, a higher limit is suggested if it would have avoided false alarms without losing a flag that someone confirmed. Apply puts it into the form below; nothing changes until you save. Child safety never gets a suggestion, and the categories S1 to S14 have no scores in between, so a limit changes nothing for them.',
     },
     'ai-policy-changed': {
       label: 'Changed',
       tip: 'This category has a value that differs from its default. Reset puts the default back.',
-      body: 'A category marked Changed has an on/off, mode, threshold or action that is not the seed default. The default is shown under the changed value; Reset brings all of them back (save to keep it).',
+      body: 'A category marked Changed has an on/off, mode, limit or action that is not the seed default. The default is shown under the changed value; Reset brings all of them back (save to keep it).',
     },
     'ai-category-code': {
       label: 'Safety category code',

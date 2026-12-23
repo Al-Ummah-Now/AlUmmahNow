@@ -7,6 +7,10 @@ export const TRANSLATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export interface SignalInput {
   payload: ModerationScanPayload;
   language: string | null;
+  /** ./answers.ts textHash: what makes the same text of the same item recognisable, without the text */
+  textHash: string;
+  /** The earlier check whose answer let this one pass */
+  answeredBy?: string | undefined;
   scores: Record<string, number>;
   topCategory: string | null;
   topScore: number | null;
@@ -37,8 +41,8 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
       .prepare(
         `INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, author_id, channel_id, language,
            categories_json, top_category, top_score, models, prompt_version, decision, skip_reason, priority,
-           review_status, translation, translation_expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           review_status, translation, translation_expires_at, text_hash, answered_by_signal, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         id,
@@ -60,6 +64,8 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
         needsReview ? 'pending' : 'n/a',
         translation,
         translation ? new Date(now + TRANSLATION_TTL_MS).toISOString() : null,
+        input.textHash,
+        input.answeredBy ?? null,
         createdAt
       ),
   ];
@@ -98,7 +104,7 @@ export const SIGNAL_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 
 /**
  * GDPR erasure (story 1.3): tombstone the author on the user's signals and drop their reviewer
- * translations (the only content-derived field). Appeals filed by the user are tombstoned too.
+ * translations and text hashes (the content-derived fields). Appeals filed by the user are tombstoned too.
  */
 export async function eraseUserModerationData(db: D1Database, userId: string, tombstone: string): Promise<void> {
   await db.batch([
@@ -107,7 +113,7 @@ export async function eraseUserModerationData(db: D1Database, userId: string, to
       .prepare('UPDATE moderation_actions SET reason = NULL, details_json = NULL WHERE signal_id IN (SELECT id FROM moderation_signals WHERE author_id = ?)')
       .bind(userId),
     db
-      .prepare('UPDATE moderation_signals SET author_id = ?, translation = NULL, translation_expires_at = NULL WHERE author_id = ?')
+      .prepare('UPDATE moderation_signals SET author_id = ?, translation = NULL, translation_expires_at = NULL, text_hash = NULL WHERE author_id = ?')
       .bind(tombstone, userId),
     db.prepare('UPDATE moderation_appeals SET user_id = ?, message = NULL WHERE user_id = ?').bind(tombstone, userId),
   ]);

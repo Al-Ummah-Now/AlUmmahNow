@@ -13,6 +13,7 @@ import {
   DEFAULT_LIVE_CHAT_SHARE,
   LLAMA_GUARD_CATEGORIES,
   MODERATION_EXTENSION_CATEGORIES,
+  type AiMissedCategory,
   type AiModerationConfig,
   type ModerationCategory,
   type ModerationCategoryPolicy,
@@ -52,17 +53,20 @@ export interface SignalFilters {
   offset?: number | undefined;
 }
 
-type SignalRow = Omit<ModerationSignal, 'categories'> & { categories_json: string };
+type SignalRow = Omit<ModerationSignal, 'categories'> & { categories_json: string; text_hash?: string | null };
+
+export function parseScores(json: string | null): Record<string, number> {
+  try {
+    return JSON.parse(json || '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
 
 function toSignal(row: SignalRow): ModerationSignal {
-  const { categories_json, ...rest } = row;
-  let categories: Record<string, number> = {};
-  try {
-    categories = JSON.parse(categories_json || '{}');
-  } catch {
-    categories = {};
-  }
-  return { ...rest, categories };
+  // The hash is for the repeat check only (processor moderation/answers.ts); it leaves with no answer
+  const { categories_json, text_hash: _hash, ...rest } = row;
+  return { ...rest, categories: parseScores(categories_json) };
 }
 
 export async function listSignals(db: D1Like, filters: SignalFilters, withheld = false) {
@@ -142,7 +146,7 @@ export type Reviewer = string | { id: string; email?: string | null | undefined 
 const reviewerOf = (r: Reviewer) => (typeof r === 'string' ? { id: r, email: null } : { id: r.id, email: r.email ?? null });
 
 /** Records the reviewer's latest decision on the signal: it moves to the History tab (docs/admin/QUEUES.md). */
-function handledStatement(db: D1Like, signalId: string, action: 'agree' | 'disagree' | 'hide' | 'restore', reviewer: Reviewer, iso: string) {
+function handledStatement(db: D1Like, signalId: string, action: 'agree' | 'disagree' | 'hide' | 'restore' | 'missed', reviewer: Reviewer, iso: string) {
   const r = reviewerOf(reviewer);
   return db
     .prepare('UPDATE moderation_signals SET handled_action = ?, handled_by_id = ?, handled_by_email = ?, handled_at = ? WHERE id = ?')
@@ -155,14 +159,43 @@ export async function reviewSignal(db: D1Like, id: string, verdict: 'agree' | 'd
   const row = await db.prepare('SELECT id, subject_type, subject_id FROM moderation_signals WHERE id = ?').bind(id).first<{ id: string; subject_type: string; subject_id: string }>();
   if (!row) return null;
   const iso = now.toISOString();
+  // What a takedown is about is always asked about again: its answers keep no hash to recognise the text by
+  const forget = verdict === 'disagree' ? `, text_hash = CASE WHEN ${noCaseAboutSignalSql('moderation_signals')} THEN text_hash END` : '';
   await db.batch([
     db
-      .prepare('UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ? WHERE id = ?')
+      .prepare(`UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ?${forget} WHERE id = ?`)
       .bind(verdict === 'agree' ? 'agreed' : 'disagreed', reviewerId, verdict, iso, id),
     actionStatement(db, { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: verdict, actorId: reviewerId, reason: note }, iso),
     handledStatement(db, id, verdict, reviewer, iso),
   ]);
   return { id, review_status: verdict === 'agree' ? 'agreed' : 'disagreed' };
+}
+
+/**
+ * A person says what the AI missed in a text it let through, or takes that back (`category` null). Only on a check that
+ * passed. It is counted next to the category's answers, and the same text is no longer taken for fine.
+ */
+export async function markMissed(db: D1Like, id: string, category: AiMissedCategory | null, reviewer: Reviewer, note?: string, now = new Date()): Promise<{ ok: true } | { ok: false; error: 'not_found' | 'not_passed' }> {
+  const row = await db
+    .prepare('SELECT id, subject_type, subject_id, decision, missed_category, handled_action FROM moderation_signals WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; subject_type: string; subject_id: string; decision: string; missed_category: string | null; handled_action: string | null }>();
+  if (!row) return { ok: false, error: 'not_found' };
+  if (row.decision !== 'none') return { ok: false, error: 'not_passed' };
+  const iso = now.toISOString();
+  const statements = [
+    db.prepare('UPDATE moderation_signals SET missed_category = ? WHERE id = ?').bind(category, id),
+    actionStatement(
+      db,
+      { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: category ? 'missed' : 'missed_undone', actorId: reviewerOf(reviewer).id, reason: note, details: { category: category ?? row.missed_category } },
+      iso
+    ),
+  ];
+  if (category) statements.push(handledStatement(db, id, 'missed', reviewer, iso));
+  // Taken back: nobody has said anything about it. A hide or restore made since stays on record.
+  else if (row.handled_action === 'missed') statements.push(db.prepare('UPDATE moderation_signals SET handled_action = NULL, handled_by_id = NULL, handled_by_email = NULL, handled_at = NULL WHERE id = ?').bind(id));
+  await db.batch(statements);
+  return { ok: true };
 }
 
 // ---------- subject content (live from R2, never from D1) ----------

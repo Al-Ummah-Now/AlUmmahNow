@@ -115,6 +115,7 @@ export const SETTING_IDS = [
   // Moderation, categorize, video review & alerts
   'ai-moderation-caps',
   'ai-moderation-policies',
+  'ai-moderation-feedback',
   'review-settings',
   'review-alerts-rota',
   'kids-check-settings',
@@ -456,6 +457,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     route: '/moderation/ai/settings',
     anchor: 'ai-moderation-policies',
     labelKey: 'relatedSettings.items.aiModerationPolicies',
+    pageLabelKey: 'nav.aiModeration',
+    access: 'any_admin',
+  },
+  'ai-moderation-feedback': {
+    id: 'ai-moderation-feedback',
+    route: '/moderation/ai/settings',
+    anchor: 'ai-moderation-feedback',
+    labelKey: 'relatedSettings.items.aiModerationFeedback',
     pageLabelKey: 'nav.aiModeration',
     access: 'any_admin',
   },
@@ -999,6 +1008,8 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'ai-moderation-caps', to: 'review-settings', kind: 'affects' },
 
   { from: 'ai-moderation-policies', to: 'review-settings', kind: 'affects' },
+  // The answers suggest limits for the categories
+  { from: 'ai-moderation-feedback', to: 'ai-moderation-policies', kind: 'affects' },
 
   { from: 'review-settings', to: 'review-alerts-rota', kind: 'affects' },
   { from: 'review-settings', to: 'costs-thresholds', kind: 'shared_budget' },

@@ -44,7 +44,8 @@ interface SignalRow {
   skip_reason: ModerationSkipReason | null;
   top_category: string | null;
   review_status: ModerationReviewStatus;
-  handled_action: AiQueueOutcome | null;
+  /** Never 'missed': only a check that passed has that */
+  handled_action: Exclude<AiQueueOutcome, 'missed'> | null;
   handled_by_id: string | null;
   handled_by_email: string | null;
   handled_at: string | null;

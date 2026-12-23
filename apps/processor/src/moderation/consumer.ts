@@ -9,11 +9,15 @@
  * Enforced hide (spec M2): spam, and charity scams from low-trust authors (./trust.ts), on video comments
  * and live chat. The decision is recorded as an AI action (category, score), then the hide is queued on
  * the videos queue (./auto-hide.ts) and applied as a reviewer's Hide is, so Restore undoes it.
+ *
+ * A category that a person already called wrong for the same text of the same item is not asked again
+ * (./answers.ts); child safety always is.
  */
 import type { Logger } from '@al-ummah/logger';
 import type { D1Database, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
-import { AI_AUTO_HIDE_SURFACES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_AUTO_HIDE_SURFACES, CHILD_SAFETY_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
+import { answeredCategories, textHash } from './answers';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
 import { loadConfig, PROMPT_VERSION } from './config';
 import { decide } from './decide';
@@ -66,7 +70,8 @@ export async function handleModerationScan(
   // so the cap here is generous: cutting at the same length would drop the end of the text unscanned.
   const text = normalizeText(payload.text.slice(0, MODERATION_MAX_TEXT)).slice(0, MODERATION_MAX_TEXT * 2);
   const language = detectLanguage(text);
-  const base = { payload, language, scores: {}, topCategory: null, topScore: null, models: [], promptVersion: PROMPT_VERSION, priority: 0 };
+  const hash = await textHash(payload, text);
+  const base = { payload, language, textHash: hash, scores: {}, topCategory: null, topScore: null, models: [], promptVersion: PROMPT_VERSION, priority: 0 };
 
   if (!text) {
     return { status: 'done', decision: 'skipped:empty' };
@@ -149,11 +154,32 @@ export async function handleModerationScan(
   const autoHideAvailable = (AI_AUTO_HIDE_SURFACES as readonly string[]).includes(payload.surface) && !!payload.parentId;
   // The last part of a long text can be a few words; the text itself is not short
   const thinText = (payload.parts ?? 1) <= 1 && isThinText(text);
-  const result = decide(scores, config.policies, { lowTrust, autoHideAvailable, thinText });
+  const context = { lowTrust, autoHideAvailable, thinText };
+  let result = decide(scores, config.policies, context);
+  // Categories a person already answered for this text are left out; whatever else is over its limit is still asked
+  let open = scores;
+  let answeredBy: string | undefined;
+  if (result.decision !== 'none' && !CHILD_SAFETY_CATEGORIES.some((c) => (scores[c] ?? 0) > 0)) {
+    let answered = new Map<string, string>();
+    try {
+      answered = await answeredCategories(db, payload, hash);
+    } catch (error) {
+      logger.warn('[Moderation] Earlier answers unreadable, asked again', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) });
+    }
+    if (answered.size) {
+      const asked = result;
+      open = Object.fromEntries(Object.entries(scores).filter(([category]) => !answered.has(category)));
+      result = decide(open, config.policies, context);
+      if (result.decision === 'none') {
+        answeredBy = answered.get(asked.topCategory!);
+        result = { ...result, topCategory: asked.topCategory, topScore: asked.topScore };
+      }
+    }
+  }
   // An enforced hide takes the message off screen for everyone; no creator-configured hold on top of it
-  const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(scores, config.policies) : null;
+  const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(open, config.policies) : null;
   // Keep an audit signal for strict hold candidates even below the policy's flag threshold.
-  const signalId = !chat || result.decision !== 'none' || level
+  const signalId = !chat || result.decision !== 'none' || level || answeredBy
     ? await writeSignal(
         db,
         {
@@ -167,6 +193,7 @@ export async function handleModerationScan(
           translation,
           rationale,
           note: result.note,
+          answeredBy,
         },
         now
       )
@@ -198,6 +225,7 @@ export async function handleModerationScan(
     topScore: result.topScore,
     neurons: Math.round(ctx.spent * 1000) / 1000,
     signalId,
+    answeredBy,
     lowTrust,
     autoHide,
   });

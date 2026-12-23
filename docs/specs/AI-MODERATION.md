@@ -60,7 +60,7 @@ with a custom policy prompt (section 4):
 | `misinfo_health` | Dangerous medical claims (e.g. "stop insulin, use only…") | Flag for review |
 | `religious_authenticity` (opt-in) | Fabricated hadith attribution, flagged for **scholar review**, never auto-actioned | Flag only |
 
-Admins can tune thresholds and actions per category, per surface and per language (section 7).
+Admins can tune the limit and action per category (section 7).
 
 ---
 
@@ -113,8 +113,31 @@ content write (api-videos)
 - **Admin moderation queue (admin-web):** new columns and filters for AI category, confidence,
   language, model rationale (short), translation shown next to the original, one-click actions,
   keyboard triage; "AI-suggested" vs "user-reported" sources; bulk actions on spam clusters.
-- **Feedback loop:** every human decision is stored as a label (agree/disagree with AI) to measure
-  precision/recall and tune thresholds.
+- **Feedback loop (built):** on each flagged item a person presses "The AI is right" or "The AI is wrong"
+  (`review_status` agreed/disagreed). An answer does three things; no model is trained on it and nothing is sent anywhere:
+  1. **How often the AI is right** (AI moderation settings, `GET /api/moderation/ai/feedback`): answers per
+     category, split by Arabic / English / other ("Right 18 of 20 times"). Only answered flags count, so this
+     measures false alarms (precision). It cannot measure recall: what the AI missed is known only where a person
+     marked a passed text under Everything checked ("The AI missed this",
+     `POST /api/moderation/ai/signals/:id/missed`, `missed_category`), and those are counted apart. Child safety
+     is not in that list: it is reported, which puts it at the top of the reports.
+  2. **Suggested limits:** from 20 answers for a category (`AI_SUGGESTION_MIN_ANSWERS`), the lowest higher limit
+     that would have avoided the most false alarms **and lost no flag a person confirmed**. A false alarm counts as
+     avoided only if no other category would still flag the text. An admin presses Apply, then the page's Save;
+     nothing changes by itself, and a lower limit is never suggested. Never for child safety (S4). S1 to S14 answer
+     only yes or no, so a limit changes nothing for them and none is suggested. The newest 5,000 answers are used.
+  3. **Not asked twice:** when the same text of the same item is checked again and a person had said that the AI
+     was wrong about it, that category does not flag it again. The check is recorded as passed with
+     `answered_by_signal` and shown as "A person already said this is fine". Other categories over their limits are
+     still asked. Changed text is checked afresh. The rule does not apply when any check of the text scored for
+     child safety, when a person hid the item and it was not shown again, when it has an open report or any
+     child-safety report, when there is a case about it or what it is on, or once a person marks that the AI missed
+     something in it. For a case, admin-api takes the hash off the item's answers (when the case gets its item, and on
+     every later answer), so the processor never reads anything about cases. If the earlier answers cannot be read, the item is flagged as usual. The AI still runs, so
+     this saves people's time, not AI cost.
+- If the AI hid the item, "The AI is wrong" asks whether to show it again and does both in one step
+  (`restore: true` on the review call); if it cannot be shown again, nothing is recorded.
+- Items under a takedown are in none of these numbers or suggestions for anyone but a super admin.
 - **Appeals:** affected users can appeal any AI-originated action; appeals go to a human.
 - **Creator/Site moderation (Studio, Epic 26.5):** creators and site owners see AI flags on their own
   comments/discussions and choose per channel/site: "hold flagged comments" or "show but mark". This
@@ -126,8 +149,15 @@ content write (api-videos)
 
 ## 7. Configuration (admin-web → Moderation → AI)
 
-- Per category × surface × language: threshold, action (none / flag / hold / hide / escalate), enabled.
-- Shadow-mode toggle per category (log only).
+Built, per category (the same for every surface and language):
+
+- On or off, the limit (0 to 1), the action (none / send to a person / hide; hide only for spam and charity
+  scams) and whether it only records or acts.
+- The limits that the answers suggest (section 6).
+
+Not built:
+
+- Limits and actions per surface or per language, and the actions hold and escalate.
 - Keyword/regex lists (Arabic and Latin, with normalisation), allow-lists (e.g. Qur'anic phrases,
   common religious terms that trip naive filters).
 - Model/prompt version selection with staged rollout (percentage) and instant rollback.
@@ -142,8 +172,8 @@ content write (api-videos)
 2. Compare candidate pipelines (Llama Guard on translation vs a native multilingual LLM vs both).
    Target per category/language: precision ≥ 0.90 for auto-actions, recall ≥ 0.80 for flags.
 3. **Shadow mode 2–4 weeks** on QA, then production, before any hold/hide action is enabled.
-4. Ongoing: weekly metrics (agreement rate, false-positive rate by language), drift alerts, and
-   re-evaluation on any model/prompt change (CI job on the golden set).
+4. Ongoing: how often the AI is right, by category and language, is on the settings page (section 6). Weekly
+   reports, drift alerts and re-evaluation on any model/prompt change (CI job on the golden set) are not built.
 
 ---
 
@@ -194,6 +224,10 @@ Creator/site-facing controls are tiered (seed values, admin-editable):
 - `moderation_signals` (D1, admin-owned): subject type/id, surface, language, categories with
   scores, model + prompt version, decision, reviewer decision, timestamps. **No full content copies**:
   references only. Translations for review are cached up to 30 days.
+- `text_hash` recognises the same text of the same item (section 6): SHA-256 over the kind of item, its id and
+  the normalised text. The text is not stored, and the same sentence on two items has two hashes. It is removed with the
+  author's account, leaves in no API answer, and goes with the signal after 12 months (then the item can be
+  asked about again).
 - Retention: signals 12 months (appeals/audits), then aggregated; erased with the subject under
   story 1.3 data deletion.
 - DPIA update: automated processing, legal basis (legitimate interest / platform safety), no solely

@@ -108,7 +108,7 @@ export const AI_QUEUE_TABS = [...ADMIN_QUEUE_TABS, 'all'] as const;
 export type AiQueueTab = (typeof AI_QUEUE_TABS)[number];
 export type AiQueueCounts = Record<AiQueueTab, number>;
 
-export const AI_QUEUE_OUTCOMES = ['agree', 'disagree', 'hide', 'restore'] as const;
+export const AI_QUEUE_OUTCOMES = ['agree', 'disagree', 'hide', 'restore', 'missed'] as const;
 export type AiQueueOutcome = (typeof AI_QUEUE_OUTCOMES)[number];
 /**
  * `priority`: the most urgent first, then the oldest. The column sorts name the column and the direction:
@@ -170,6 +170,10 @@ export interface AiQueueItem {
   decision: ModerationDecision;
   /** Why the check did not run (decision `skipped`) */
   skipReason: ModerationSkipReason | null;
+  /** It passed because a person already called the same text fine */
+  answeredBefore: boolean;
+  /** What a person says the AI missed (decision `none`) */
+  missedCategory: string | null;
   reviewStatus: ModerationReviewStatus;
   state: AiItemState;
   /** Who hid it (state `hidden`) */
@@ -268,10 +272,11 @@ export const ADMIN_QUEUE_LABELS: Record<'en' | 'ar', Record<AiQueueTab | AiQueue
     action: 'Action needed',
     history: 'History',
     all: 'Everything checked',
-    agree: 'Agreed with AI',
-    disagree: 'Disagreed with AI',
+    agree: 'The AI is right',
+    disagree: 'The AI is wrong',
     hide: 'Hidden',
     restore: 'Restored',
+    missed: 'The AI missed it',
     replied: 'Replied',
     closed: 'Closed',
     spam: 'Spam',
@@ -283,10 +288,11 @@ export const ADMIN_QUEUE_LABELS: Record<'en' | 'ar', Record<AiQueueTab | AiQueue
     action: 'بحاجة إلى إجراء',
     history: 'السجل',
     all: 'كل ما فُحص',
-    agree: 'موافقة على الذكاء الاصطناعي',
-    disagree: 'عدم موافقة على الذكاء الاصطناعي',
+    agree: 'الذكاء الاصطناعي على صواب',
+    disagree: 'الذكاء الاصطناعي على خطأ',
     hide: 'مخفي',
     restore: 'مُستعاد',
+    missed: 'فات الذكاء الاصطناعي',
     replied: 'تم الرد',
     closed: 'مغلق',
     spam: 'رسالة مزعجة',

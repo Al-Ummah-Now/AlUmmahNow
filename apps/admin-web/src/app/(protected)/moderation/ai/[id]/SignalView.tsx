@@ -21,7 +21,8 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
   const scores = Object.entries(s.categories).sort((a, b) => b[1] - a[1]);
   const passed = s.decision === 'none';
   const skipped = s.decision === 'skipped';
-  const reason = passed ? t('ai.detail.passed') : skipped ? t('ai.detail.not_checked') : (reasonText(t, { state: 'waiting', category: s.top_category }) ?? t('ai.detail.unknown'));
+  const answeredBefore = passed && !!s.answered_by_signal;
+  const reason = answeredBefore ? t('ai.answeredBefore') : passed ? t('ai.detail.passed') : skipped ? t('ai.detail.not_checked') : (reasonText(t, { state: 'waiting', category: s.top_category, answeredBefore: false }) ?? t('ai.detail.unknown'));
   // The row's outcome is what was recorded; whether the text shows right now is read from the item itself
   const outcome = item ? outcomeText(t, item) : translateDynamic(t, 'aiDecision', s.decision);
   const handled = item ? handledText(t, item) : null;
@@ -38,6 +39,7 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
         <HelpCard help="moderation.ai-signal" className={cardClass} data-testid="ai-signal">
           <h1 className="text-2xl font-bold text-fg" data-testid="ai-signal-reason">{reason}</h1>
           <p className="mt-1 text-lg text-fg" data-testid="ai-signal-outcome" data-state={item?.state}>{outcome}</p>
+          {answeredBefore && <p className="mt-1"><Link href={`/moderation/ai/${encodeURIComponent(s.answered_by_signal!)}`} className={`${linkClass} underline`} data-testid="ai-answered-link">{t('ai.answeredBeforeLink')}</Link></p>}
 
           <h2 className="mt-5 mb-2 font-semibold text-fg">{t('ai.originalText')}</h2>
           {content?.available ? (

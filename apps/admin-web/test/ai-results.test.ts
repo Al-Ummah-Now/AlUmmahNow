@@ -143,7 +143,7 @@ describe('the AI moderation list: a row in plain words', () => {
       item('yes', { state: 'left_up', reviewStatus: 'agreed', handled: { ...handled, outcome: 'agree' } } as Partial<AiQueueItem>),
       item('seen', { state: 'not_checked', reviewStatus: 'agreed', handled: { ...handled, outcome: 'agree' } } as Partial<AiQueueItem>),
     ]);
-    assert.equal(words(at(rowOf(doc, 'yes'), 'ai-row-handled')), 'Maryam Adel agreed');
+    assert.equal(words(at(rowOf(doc, 'yes'), 'ai-row-handled')), 'Maryam Adel said the AI is right');
     assert.equal(words(at(rowOf(doc, 'seen'), 'ai-row-handled')), 'Looked at by Maryam Adel');
   });
 
@@ -198,14 +198,15 @@ describe('the AI moderation list: sorting by a column', () => {
 });
 
 describe('the AI moderation list: what can be done on a row', () => {
-  it('a verdict while it waits, hide or restore where that works, nothing on what passed', () => {
+  it('a verdict while it waits, hide or restore where that works, on what passed only that the AI missed something', () => {
     assert.deepEqual(rowActionsOf(item('a')), ['agree', 'disagree', 'hide']);
     assert.deepEqual(rowActionsOf(item('a', { canHide: false })), ['agree', 'disagree']);
     assert.deepEqual(rowActionsOf(item('a', { state: 'hidden', hiddenBy: 'ai' })), ['agree', 'disagree', 'restore']);
     assert.deepEqual(rowActionsOf(item('a', { state: 'hidden', reviewStatus: 'agreed' })), ['restore']);
     assert.deepEqual(rowActionsOf(item('a', { state: 'restored', reviewStatus: 'disagreed' })), ['hide']);
     assert.deepEqual(rowActionsOf(item('a', { state: 'not_checked', canHide: false })), ['seen']);
-    assert.deepEqual(rowActionsOf(item('a', { state: 'passed', reviewStatus: 'n/a' })), []);
+    assert.deepEqual(rowActionsOf(item('a', { state: 'passed', reviewStatus: 'n/a' })), ['missed']);
+    assert.deepEqual(rowActionsOf(item('a', { state: 'passed', reviewStatus: 'n/a', missedCategory: 'spam' })), []);
   });
 
   describe('pressing them', () => {
@@ -216,7 +217,8 @@ describe('the AI moderation list: what can be done on a row', () => {
     const actions = (calls: Call[], extra: Partial<AiQueueItem>, ok = true) =>
       React.createElement(RowActions, {
         item: item('s1', extra),
-        review: async (id: string, verdict: string) => (calls.push(['review', id, verdict]), { ok, status: ok ? 200 : 500 }),
+        review: async (id: string, verdict: string, restore?: boolean) => (calls.push(['review', id, restore ? `${verdict}+restore` : verdict]), { ok, status: ok ? 200 : 500 }),
+        markMissed: async (id: string, category: string) => (calls.push(['missed', id, category]), { ok, status: ok ? 200 : 500 }),
         setHidden: async (id: string, hidden: boolean) => (calls.push(['hidden', id, hidden]), { ok, status: ok ? 200 : 500 }),
       });
 
@@ -243,6 +245,54 @@ describe('the AI moderation list: what can be done on a row', () => {
       assert.deepEqual(calls, [['hidden', 's1', true], ['review', 's1', 'disagree'], ['review', 's1', 'agree']]);
     });
 
+    it('"The AI is wrong" about something the AI hid asks whether to show it again, in the same step', async () => {
+      const hidden = { state: 'hidden', hiddenBy: 'ai' } as const;
+      for (const [button, expected] of [['ai-row-wrong-restore', 'disagree+restore'], ['ai-row-wrong-keep', 'disagree']] as const) {
+        const calls: Call[] = [];
+        const m = await mount(actions(calls, hidden));
+        await m.click('ai-row-disagree');
+        assert.deepEqual(calls, [], 'nothing is recorded before the answer is complete');
+        assert.ok(m.q('ai-row-wrong')!.textContent!.includes(en.ai.wrongHidden));
+        await m.click(button);
+        assert.deepEqual(calls, [['review', 's1', expected]]);
+        await m.unmount();
+      }
+      // Cancel records nothing; what a person hid is no hide of the AI's to undo
+      const calls: Call[] = [];
+      const m = await mount(actions(calls, hidden));
+      await m.click('ai-row-disagree');
+      await m.click('ai-row-wrong-cancel');
+      assert.ok(m.q('ai-row-disagree') && !calls.length);
+      await m.unmount();
+      const person = await mount(actions(calls, { state: 'hidden', hiddenBy: 'person' }));
+      await person.click('ai-row-disagree');
+      assert.deepEqual(calls, [['review', 's1', 'disagree']]);
+      await person.unmount();
+    });
+
+    it('when it cannot be shown again it says that nothing was saved', async () => {
+      const m = await mount(actions([], { state: 'hidden', hiddenBy: 'ai' }, false));
+      await m.click('ai-row-disagree');
+      await m.click('ai-row-wrong-restore');
+      assert.equal(m.container.querySelector('[role="alert"]')!.textContent, en.ai.restoreFailed);
+      assert.ok(m.q('ai-row-wrong'));
+      await m.unmount();
+    });
+
+    it('a passed text: what the AI missed, by reason, without child safety', async () => {
+      const calls: Call[] = [];
+      const m = await mount(actions(calls, { state: 'passed', reviewStatus: 'n/a' }));
+      await m.click('ai-row-missed');
+      const values = [...m.container.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('data-value'));
+      assert.ok(values.includes('spam') && !values.includes('S4'), values.join());
+      assert.ok(m.q<HTMLButtonElement>('ai-missed-confirm')!.disabled, 'no reason, no answer');
+      assert.ok(m.q('ai-missed-picker')!.textContent!.includes(en.ai.missed.childSafety));
+      await React.act(async () => m.container.querySelector<HTMLElement>('[role="option"][data-value="harassment"]')!.click());
+      await m.click('ai-missed-confirm');
+      assert.deepEqual(calls, [['missed', 's1', 'harassment']]);
+      await m.unmount();
+    });
+
     it('a failure says so, reads nothing again and can be tried again', async () => {
       routerCalls.splice(0);
       const m = await mount(actions([], { state: 'hidden', hiddenBy: 'ai' }, false));
@@ -257,7 +307,7 @@ describe('the AI moderation list: what can be done on a row', () => {
       const agree = m.q('ai-row-agree')!;
       assert.ok(agree.getAttribute('aria-label')!.includes('Click here to win a free phone'));
       assert.match(agree.className, /max-md:min-h-11/);
-      assert.match(agree.className, /max-md:flex-1/);
+      assert.match(agree.className, /max-md:grow/);
       await m.unmount();
     });
   });
@@ -356,6 +406,21 @@ describe('one checked item: the answer first', () => {
     assert.equal(words(passed.querySelector('h1')), en.ai.detail.passed);
     assert.equal(at(passed, 'ai-signal-sure'), null);
     assert.equal(words(view(detail({ decision: 'skipped', skip_reason: 'error' }, { state: 'not_checked', skipReason: 'error' })).querySelector('h1')), en.ai.detail.not_checked);
+  });
+
+  it('a text that passed because a person had called it fine says so, and leads to that answer', () => {
+    for (const [locale, m] of LOCALES) {
+      const doc = view(detail({ decision: 'none', answered_by_signal: 'sig-0' }, { state: 'passed', answeredBefore: true }), locale);
+      assert.equal(words(doc.querySelector('h1')), m.ai.answeredBefore);
+      assert.equal(at(doc, 'ai-answered-link')!.getAttribute('href'), '/moderation/ai/sig-0');
+      assert.equal(words(at(rowOf(table([item('a', { state: 'passed', answeredBefore: true })], locale), 'a'), 'ai-row-reason')), m.ai.answeredBefore);
+    }
+  });
+
+  it('who said what the AI missed, by its name', () => {
+    const missed = { state: 'passed', reviewStatus: 'n/a', missedCategory: 'harassment', handled: { outcome: 'missed', by: { id: 'u2', name: 'Maryam' }, at: '2026-12-22T10:00:00.000Z' } } as Partial<AiQueueItem>;
+    assert.equal(words(at(rowOf(table([item('a', missed)]), 'a'), 'ai-row-handled')), 'Maryam said the AI missed this: Harassment');
+    assert.equal(words(at(rowOf(table([item('a', missed)], 'ar'), 'a'), 'ai-row-handled')), 'رأي Maryam: فات الذكاء الاصطناعي هذا (تحرش وإساءة)');
   });
 
   it('an admin-api from before the names still shows the item', () => {
