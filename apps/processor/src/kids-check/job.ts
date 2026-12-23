@@ -223,7 +223,7 @@ async function ownDrafts(env: KidsCheckEnv, videoId: string): Promise<CaptionDra
 /**
  * What is said: our own speech-to-text (made for this check, or else the review's and our captions), the published
  * caption tracks, and each added audio track's own transcript. Captions count as heard only with the stored draft that
- * proves it, and only while the video plays what they were heard in; every other track is the channel's words about
+ * proves it, and only on a video that was never edited in Studio; every other track is the channel's words about
  * what is said, and is read as that.
  */
 async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Logger): Promise<Transcript> {
@@ -237,7 +237,8 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
     warn(what, error);
   };
   const own = await kidsTranscript(env, video, logger);
-  const edited = editedMediaOf(video) !== '';
+  // A draft does not say which media it was heard in. After a Studio edit it may be of the edit, also when the original plays again
+  const draftsCount = !video.studioMedia?.active;
   /** We listened from start to end: asking again would hear the same */
   let whole = own !== null;
   if (own) heard.push(...kidsLinesFromCues(own.cues));
@@ -272,7 +273,7 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
   const ordered = [...tracks].sort((a, b) => Number(b.track.isDefault === true) - Number(a.track.isDefault === true)).slice(0, KIDS_TEXT_LIMITS.tracks);
   for (const { track, draft } of ordered) {
     try {
-      if (heardByUs(draft) && !edited) {
+      if (heardByUs(draft) && draftsCount) {
         ours(draft);
         continue;
       }
@@ -288,7 +289,7 @@ async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Log
       note(track.language, error);
     }
   }
-  if (!whole && !edited) {
+  if (!whole && draftsCount) {
     try {
       const drafts = (await ownDrafts(env, video.id!)).filter((d) => !ordered.some(({ draft }) => draft?.language === d.language && draft.version === d.version));
       for (const draft of drafts.slice(0, KIDS_TEXT_LIMITS.tracks)) ours(draft);

@@ -23,7 +23,7 @@ video saved, public, for kids ─▶ kids_checks row (waiting) ─▶ MessageTyp
 
 ## Its own transcript
 
-The check needs to know what is said, and most videos were never transcribed by us. The channel's own captions are read, but they are not enough: they may not match what is said. So the check gets a transcript for itself (`apps/api-videos/src/lib/kidsTranscripts.ts`).
+The check needs to know what is said, and most videos were never transcribed by us. The channel's own captions are read, but they are not enough: they may not match what is said. Captions our own speech-to-text wrote count, unless the video was ever edited in Studio: they do not say whether they were heard in the edit or in the original. So the check gets a transcript for itself (`apps/api-videos/src/lib/kidsTranscripts.ts`).
 
 1. The processor finds no transcript of ours, or one about only part of the video, and asks `POST /internal/kids-check/:id/transcript`.
 2. api-videos starts an ordinary caption job: `requestCaptionJob` with `waive`, `detect` and origin `kids_check`. The row waits with reason `transcript` ("Waiting for its transcript" in the admin).
