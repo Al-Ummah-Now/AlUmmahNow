@@ -137,7 +137,7 @@ test.describe('Release: Short vs video', () => {
     test.setTimeout(15 * 60 * 1000);
     const user = await signUpOnWeb(page, 'rel-format');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
     const stamp = Date.now().toString(36);
     const channelId = await createChannelInMenu(page, user, `Release E2E format ${stamp}`);

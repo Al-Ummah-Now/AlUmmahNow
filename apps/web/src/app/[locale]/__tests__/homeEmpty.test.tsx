@@ -64,7 +64,7 @@ describe('home with no videos (#1629)', () => {
     expect(screen.getByTestId('home-empty-explore')).toHaveTextContent(action);
     expect(screen.queryByTestId('video-grid')).not.toBeInTheDocument();
     expect(screen.queryByTestId('home-load-more')).not.toBeInTheDocument();
-    // Never an upload invitation: uploading is by invitation (creator tiers)
+    // Never an upload invitation: uploading depends on the creator tier
     expect(document.querySelector('a[href*="/upload"]')).toBeNull();
     expect(empty.textContent).not.toMatch(/upload|ارفع|رفع/i);
   });

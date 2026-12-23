@@ -913,7 +913,6 @@ export const AR_TRANSLATIONS: AppTranslations = {
   },
 
   creator: {
-    invitationShort: 'الرفع بدعوة فقط حاليًا',
     requestAccess: 'اطلب فئة',
     upgrade: 'ترقية',
     uploadsOff: 'لا يمكن رفع المرئيات من هذا الحساب.',

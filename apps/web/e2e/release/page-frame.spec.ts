@@ -3,7 +3,7 @@
  * "Header"). The top bar holds the menu button, the logo lockup, the header search (#475), then
  * Upload, the bell, language, light/dark and the account (Sign in when signed out);
  * desktop has a sidebar the menu button widens; phones have a drawer and a bottom tab bar that
- * also carries Upload and More (the drawer). Uploading is by invitation (creator tiers): a
+ * also carries Upload and More (the drawer). Uploading depends on the creator tier: a
  * signed-out visitor sees no Upload anywhere (header or tab bar); it is hidden for a signed-in
  * user with no channel, and opens the upload form once they have one.
  */
@@ -81,7 +81,7 @@ test.describe('Release: page frame', () => {
         await expect(header).toBeVisible();
         const toggle = header.getByTestId('nav-drawer-toggle');
         await expect(toggle).toBeVisible();
-        // Uploading is by invitation: a signed-out visitor has no Upload (never a teaser)
+        // Uploading depends on the creator tier: a signed-out visitor has no Upload (never a teaser)
         await expect(header.getByTestId('header-sign-in')).toBeVisible();
         await expect(page.getByTestId('header-upload')).toHaveCount(0);
         // Signed out the account control is the solid Sign in; language and light/dark sit beside it
@@ -143,7 +143,7 @@ test.describe('Release: page frame', () => {
         await answerConsent(context);
         await page.goto(`${target().web}/${locale}`);
         // Below 640px the drawer's button leaves the header for the tab bar; signed out there is no
-        // Upload in either (uploading is by invitation)
+        // Upload in either (uploading depends on the creator tier)
         const toggle = page.getByTestId('nav-more-tab');
         await expect(page.getByTestId('nav-drawer-toggle')).toBeHidden();
         await expect(page.getByTestId('header-upload')).toHaveCount(0);
@@ -296,7 +296,7 @@ test.describe('Release: page frame', () => {
     await page.setViewportSize(DESKTOP);
     const user = await signUpOnWeb(page, 'rel-frame-upload');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
 
     await page.goto(`${target().web}/en`);

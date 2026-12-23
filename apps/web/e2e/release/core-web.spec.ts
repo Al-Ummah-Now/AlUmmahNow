@@ -78,7 +78,7 @@ test.describe('Release: live comments', () => {
     await answerConsent(context);
     const author = await signUpOnWeb(page, 'rel-live-comment');
     await createProfile(author);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(author);
     const channelRes = await apiFetch(author, '/api/channels', {
       method: 'POST',

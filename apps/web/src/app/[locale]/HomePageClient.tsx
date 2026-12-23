@@ -281,7 +281,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
             </div>
           ) : shownVideos.length === 0 ? (
             // No public videos yet (#1629, no hollow pages): what will appear here and where to go
-            // meanwhile. No upload invitation: uploading is by invitation (creator tiers).
+            // meanwhile. No upload invitation: uploading depends on the creator tier.
             <div data-testid="home-empty" className="c empty">
               <Film aria-hidden="true" />
               <h4>{t.video.homeEmptyTitle}</h4>

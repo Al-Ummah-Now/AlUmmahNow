@@ -327,7 +327,7 @@ export class DataScope {
   }
 
   /**
-   * The Creator tier (uploads and channels are by invitation). Local stack: written directly to
+   * The Creator tier (uploads and channels). Local stack: written directly to
    * the stack's database (a fast path; the tier UI has its own specs). QA/stage: the admin-web control.
    */
   async grantCreator(user: WebUser, tierId = 'creator'): Promise<void> {

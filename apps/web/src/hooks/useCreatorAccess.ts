@@ -2,7 +2,7 @@
 
 /**
  * What the signed-in user may do as a creator (api-videos GET /api/me/creator):
- * upload, create channels. Uploading and creating channels are by invitation
+ * upload, create channels. Uploading and creating channels depend on the creator tier
  * (creator tiers, assigned in the videos admin), so the Upload button, the
  * upload page and "Create channel" follow this.
  *
@@ -135,7 +135,7 @@ export const mayUpload = (state: CreatorAccessState) => state.status !== 'ready'
  * Whether to show an entry point to uploading (the header and tab bar Upload, "upload your first
  * video" invitations): only once the server said this account's tier allows it. Signed out, while
  * loading and when the answer could not be read there is none: a feature the visitor can't use is
- * never shown or teased (uploads are by invitation).
+ * never shown or teased (uploads depend on the creator tier).
  */
 export const showsUpload = (state: CreatorAccessState) => state.status === 'ready' && state.access.canUpload;
 export const mayCreateChannel = (state: CreatorAccessState) => state.status !== 'ready' || state.access.canCreateChannel;

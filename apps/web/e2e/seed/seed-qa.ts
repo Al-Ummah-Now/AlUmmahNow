@@ -958,7 +958,7 @@ async function main(): Promise<void> {
   }
   log.info('Creator token', { userId: creator.userId, exp: decodeJwtPayload(creator.accessToken).exp });
 
-  // Uploading and creating channels are by invitation (creator tiers): the
+  // Uploading and creating channels depend on the creator tier: the
   // accounts that seed channels and videos hold the Creator tier
   log.group('Creator tiers');
   const videosD1 = new D1Client({ databaseName: SEARCH_D1_NAME, databaseId: SEARCH_D1_ID });

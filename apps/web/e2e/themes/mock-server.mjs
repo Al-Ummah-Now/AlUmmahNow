@@ -110,7 +110,7 @@ export const CHANNEL_FIXTURES = {
   },
   // Owns c1 (CHANNEL): its settings pages open (photo-picker.spec.ts)
   'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
-  // A viewer: no channel, no creator tier (uploads and channels are by invitation)
+  // A viewer: no channel, no creator tier (no uploads, no channels)
   'nav-viewer': {
     channels: [],
     creator: { tier: null, via: 'none', canUpload: false, canCreateChannel: false, channelsOwned: 0, maxChannels: null, limits: null, usage: { hour: 0, day: 0 } },

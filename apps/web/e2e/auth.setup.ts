@@ -77,7 +77,7 @@ async function provisionAndRefreshSession(
     minAgeMs: user.disposableChannelGraceMs ?? 0,
   });
   if (purged.length > 0) ciLogger.warn(`[Setup] Deleted leftover throwaway channels of ${user.email}`, { purged });
-  // Creating channels and uploading are by invitation (creator tiers): users
+  // Creating channels and uploading depend on the creator tier: users
   // that own channels get the Creator tier from an admin (the release suite's
   // promoted admin, or E2E_ADMIN_EMAIL); the no-channel user keeps no tier.
   if (user.channels.length > 0) {

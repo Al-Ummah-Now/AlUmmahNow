@@ -116,7 +116,7 @@ async function expectHeader(page: Page, locale: Locale, width: number, signedIn:
   });
   const names = items.map((i) => i.name);
   for (const required of ['menu', 'logo', 'search']) expect(names, `${where}: ${required} is shown`).toContain(required);
-  // Upload only for a creator (uploads are by invitation); a signed-out visitor has none at all
+  // Upload only for a creator (uploads depend on the creator tier); a signed-out visitor has none at all
   if (signedIn) expect(names, `${where}: upload is shown`).toContain('upload');
   else await expect(page.getByTestId('header-upload'), `${where}: no Upload signed out`).toHaveCount(0);
 
@@ -201,7 +201,7 @@ test.describe('Release: watch page and header layout, tablet to desktop', () => 
       // measurements: create the profile the way the other signed-in specs do.
       const user = await signUpOnWeb(page, 'watch-layout', locale);
       await createProfile(user);
-      // The header's Upload button shows only with a creator tier (uploads are by invitation) and
+      // The header's Upload button shows only with a tier that allows uploads and
       // while acting as a channel (acting as yourself there is no Upload: owner rule 6)
       await grantCreatorTier(user);
       await data.createChannel(user, { isMain: true });

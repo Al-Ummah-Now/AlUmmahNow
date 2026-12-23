@@ -92,7 +92,7 @@ test.describe('Release: several accounts at once', () => {
     test.setTimeout(300000);
     const a = await signUpOnWeb(page, 'rel-multi-a');
     await createProfile(a);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(a);
     await createChannelsInMenu(page, 'A', 3);
 
@@ -117,7 +117,7 @@ test.describe('Release: several accounts at once', () => {
     const b = { email: bEmail, ...(await webAccessToken(page)) };
     expect(b.userId).not.toBe(a.userId);
     await createProfile(b);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(b);
     await createChannelsInMenu(page, 'B', 3);
 

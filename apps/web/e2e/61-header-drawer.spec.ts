@@ -120,7 +120,7 @@ test.describe('Header', () => {
       await expect(page.getByTestId('header-sign-in')).toBeVisible();
       await expect(page.getByTestId('header-sign-in')).toHaveText(lang === 'ar' ? 'تسجيل الدخول' : 'Sign in');
       await expect(page.getByTestId('nav-menu-trigger')).toHaveCount(0);
-      // Uploading is by invitation (creator tiers): no Upload in the header or the phone tab bar
+      // Uploading depends on the creator tier: no Upload in the header or the phone tab bar
       await expect(page.getByTestId('header-upload')).toHaveCount(0);
       await expect(page.getByTestId('tab-upload')).toHaveCount(0);
       await expect(page.locator('header, nav.tabbar').locator('a[href*="/upload"]')).toHaveCount(0);

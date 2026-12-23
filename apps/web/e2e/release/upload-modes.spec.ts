@@ -70,7 +70,7 @@ test.describe('Release: single and bulk uploads behave the same', () => {
     test.setTimeout(15 * 60_000);
     const user = await signUpOnWeb(page, 'rel-upload-modes');
     await createProfile(user);
-    // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+    // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
     await grantCreatorTier(user);
     const channelId = await createChannelInMenu(page, user, `Release E2E modes ${Date.now().toString(36)}`);
     const stamp = Date.now().toString(36);

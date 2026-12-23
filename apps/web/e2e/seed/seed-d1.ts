@@ -88,7 +88,7 @@ export class D1Client {
 
   /**
    * Gives a user a creator tier (videos search D1: creator_tier_assignments).
-   * Uploading and creating channels are by invitation, so accounts that seed
+   * Uploading and creating channels depend on the creator tier, so accounts that seed
    * channels and videos need one. Idempotent; never downgrades an existing tier.
    */
   ensureCreatorTier(userId: string, tierId: string): 'created' | 'exists' {

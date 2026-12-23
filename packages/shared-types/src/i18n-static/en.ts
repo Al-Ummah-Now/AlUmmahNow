@@ -914,7 +914,6 @@ export const EN_TRANSLATIONS: AppTranslations = {
   },
 
   creator: {
-    invitationShort: 'Uploading is by invitation for now',
     requestAccess: 'Request tier',
     upgrade: 'Upgrade',
     uploadsOff: "This account can’t upload videos.",

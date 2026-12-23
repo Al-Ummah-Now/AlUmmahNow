@@ -101,7 +101,7 @@ test.describe('Release: uploads', () => {
     providerAttempts(browser, testInfo, {}, async ({ page }) => {
       const user = await signUpOnWeb(page, 'rel-images');
       await createProfile(user);
-      // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+      // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
       await grantCreatorTier(user);
 
       const profileRes = await apiFetch(user, '/api/profile/avatar', { method: 'PUT', body: imageForm() });
@@ -124,7 +124,7 @@ test.describe('Release: uploads', () => {
     providerAttempts(browser, testInfo, {}, async ({ page }) => {
       const user = await signUpOnWeb(page, 'rel-upload');
       await createProfile(user);
-      // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+      // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
       await grantCreatorTier(user);
       const channelName = `Release E2E uploads ${Date.now().toString(36)}`;
       const channelId = await createChannelInMenu(page, user, channelName);
@@ -183,7 +183,7 @@ test.describe('Release: uploads', () => {
     providerAttempts(browser, testInfo, {}, async ({ page }) => {
       const user = await signUpOnWeb(page, 'rel-thumb-aspect');
       await createProfile(user);
-      // Uploading and creating channels are by invitation: an admin makes the new user a Creator
+      // Uploading and creating channels depend on the creator tier: an admin makes the new user a Creator
       await grantCreatorTier(user);
       const channelId = await createChannelInMenu(page, user, `Release E2E thumbs ${Date.now().toString(36)}`);
 

@@ -182,7 +182,7 @@ test.describe('Release: SSO journey across every app', () => {
       // A creator (profile + channel) who is also an admin
       const user = await signUpOnWeb(page, `rel-sso-${locale}`, locale);
       await createProfile(user);
-      // Creating channels is by invitation: an admin grants the Creator plan, in effect at once
+      // Creating channels depends on the creator tier: an admin grants the Creator plan, in effect at once
       await grantCreatorTier(user);
       const channel = await apiFetch(user, '/api/channels', {
         method: 'POST',

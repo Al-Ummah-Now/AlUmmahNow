@@ -168,13 +168,12 @@ export interface AppTranslations {
     /** Marks an item that is already added (shown, not pickable again) */
     alreadyAdded: string;
   };
-  /** Creator tiers: uploading and creating channels are by invitation */
+  /** Creator tiers: uploading and creating channels depend on the tier */
   creator: {
     /** A refused upload on an account that can no longer upload: a plain fact, no upsell (hidden when off) */
     uploadsOff: string;
     termsRequired: string;
-    invitationShort: string;
-    /** Link to /upgrade wherever uploading is by invitation */
+    /** Link to /upgrade where the tier allows no uploads */
     requestAccess: string;
     /** The header pill to /upgrade while the page sells (UPGRADE_MODES 'pay') */
     upgrade: string;

@@ -30,7 +30,7 @@ export const ChannelManagementSection: React.FC<ChannelManagementSectionProps> =
   const { t, lang, dir } = useLanguage();
   const locale = lang;
   const { user } = useAuth();
-  // Creating channels is by invitation (creator tiers) and bounded by the tier's channel limit
+  // Creating channels depends on the creator tier and bounded by the tier's channel limit
   const creatorAccess = useCreatorAccess();
   const canCreate = mayCreateChannel(creatorAccess);
   const [dialogOpen, setDialogOpen] = useState(false);

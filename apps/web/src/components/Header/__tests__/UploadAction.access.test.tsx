@@ -1,5 +1,5 @@
 /**
- * Upload is by invitation (creator tiers, #1627): the header and tab bar Upload show only for a
+ * Upload depends on the creator tier (#1627): the header and tab bar Upload show only for a
  * signed-in account whose tier allows uploads. Signed out, while the tier is being read or when it
  * could not be read there is no Upload at all: never a teaser or a sign-in detour. (Without a tier
  * the Request tier pill takes its place: UploadAction.test.tsx.)
