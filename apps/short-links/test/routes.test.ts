@@ -364,7 +364,7 @@ describe('short-links domain association files (/.well-known/*, E22-D8)', () => 
     assert.equal(asset.status, 200);
     assert.equal(await asset.text(), assetBody);
 
-    // Admin API outage after 2 minutes still serves last-good within 10-minute grace window
+    // Admin API outage after 2 minutes still serves last-good
     shouldFail = true;
     const stale = (await shortLinksWellKnownResponse(
       new Request('https://alummahnow.link/.well-known/apple-app-site-association'),
@@ -375,13 +375,86 @@ describe('short-links domain association files (/.well-known/*, E22-D8)', () => 
     assert.equal(stale.status, 200);
     assert.equal(await stale.text(), aasaBody);
 
-    // Past 10 minutes with outage -> 503
+    // Past a week of outage -> 503
     const expired = (await shortLinksWellKnownResponse(
       new Request('https://alummahnow.link/.well-known/apple-app-site-association'),
       envWithAdmin,
       fetchMock,
-      t0 + 11 * 60_000,
+      t0 + 7 * 86_400_000 + 1,
     ))!;
     assert.equal(expired.status, 503);
+  });
+
+  const ADMIN = { ADMIN_API_ORIGIN: 'https://admin.api.alummahnow.net' };
+  const T0 = 1_000_000;
+  const FILES = [
+    { path: '/.well-known/assetlinks.json', body: JSON.stringify([{ relation: ['x'], target: { namespace: 'android_app' } }]) },
+    { path: '/.well-known/apple-app-site-association', body: JSON.stringify({ applinks: { details: [] } }) },
+  ];
+  const edge = () => {
+    const stored = new Map<string, Response>();
+    return {
+      stored,
+      cache: { match: async (key: RequestInfo | URL) => stored.get(String(key))?.clone(), put: async (key: RequestInfo | URL, res: Response) => void stored.set(String(key), res.clone()) },
+    };
+  };
+  const answers = (status: number, body: string) => async () => new Response(body, { status });
+  const down = async () => { throw new Error('network'); };
+  /** What a new isolate answers: its memory is empty, the edge cache is not. */
+  const newIsolate = async (path: string, upstream: () => Promise<Response>, cache: ReturnType<typeof edge>['cache'], at: number, method = 'GET') => {
+    resetShortLinksWellKnownCache();
+    return (await shortLinksWellKnownResponse(new Request(`https://alummahnow.link${path}`, { method }), ADMIN, upstream, at, { cache }))!;
+  };
+
+  for (const { path, body } of FILES) {
+    it(`a new isolate serves the last good ${path} while admin-api fails`, async () => {
+      const { cache, stored } = edge();
+      assert.equal((await newIsolate(path, down, cache, T0)).status, 503, 'nothing kept yet');
+      assert.equal((await newIsolate(path, answers(200, body), cache, T0)).status, 200);
+      for (const upstream of [down, answers(503, 'x'), answers(200, '<html>')]) {
+        const res = await newIsolate(path, upstream, cache, T0 + 3_600_000);
+        assert.equal(res.status, 200);
+        assert.equal(await res.text(), body);
+      }
+      const head = await newIsolate(path, down, cache, T0 + 3_600_000, 'HEAD');
+      assert.deepEqual([head.status, await head.text()], [200, '']);
+      assert.equal((await newIsolate(path, down, cache, T0 + 7 * 86_400_000)).status, 503, 'a week later it is not served');
+      assert.equal(stored.size, 1);
+    });
+  }
+
+  it('an invalid body is never kept, and a kept copy that is not valid is not served', async () => {
+    const { cache, stored } = edge();
+    const path = FILES[0]!.path;
+    for (const bad of ['<html>', '[]', '{}', '']) assert.equal((await newIsolate(path, answers(200, bad), cache, T0)).status, 503);
+    assert.equal(stored.size, 0);
+    await newIsolate(path, answers(200, FILES[0]!.body), cache, T0);
+    const key = [...stored.keys()][0]!;
+    for (const bad of ['not json', JSON.stringify({ status: 200, body: '{}', at: T0 }), JSON.stringify({ status: 200, body: FILES[0]!.body })]) {
+      stored.set(key, new Response(bad));
+      assert.equal((await newIsolate(path, down, cache, T0 + 1)).status, 503, bad);
+    }
+  });
+
+  it('files removed in admin stay not_configured through an outage: the newest answer wins over an older kept one', async () => {
+    const { cache, stored } = edge();
+    const { path, body } = FILES[0]!;
+    await newIsolate(path, answers(200, body), cache, T0);
+    const removed = await newIsolate(path, answers(404, '{}'), cache, T0 + 120_000);
+    assert.deepEqual([removed.status, await removed.json()], [404, { error: 'not_configured' }]);
+    assert.equal((await newIsolate(path, down, cache, T0 + 240_000)).status, 404);
+    // This isolate still holds the 404; another one has since kept the file again
+    const inMemory = (at: number, upstream: () => Promise<Response>) => shortLinksWellKnownResponse(new Request(`https://alummahnow.link${path}`), ADMIN, upstream, at, { cache });
+    resetShortLinksWellKnownCache();
+    await inMemory(T0 + 300_000, answers(404, '{}'));
+    await cache.put([...stored.keys()][0]!, Response.json({ status: 200, body, at: T0 + 400_000 }));
+    assert.equal((await inMemory(T0 + 500_000, down))!.status, 200);
+  });
+
+  it('a cache that throws changes nothing', async () => {
+    const broken = { match: async () => { throw new Error('cache'); }, put: async () => { throw new Error('cache'); } };
+    const { path, body } = FILES[0]!;
+    assert.equal((await newIsolate(path, answers(200, body), broken as never, T0)).status, 200);
+    assert.equal((await newIsolate(path, down, broken as never, T0)).status, 503);
   });
 });

@@ -73,8 +73,8 @@ export function allEmails(brand: Brand, hosts: { web: string; admin: string; www
       budget: { type: 'budget', level: 0.8, ...base },
       projected: { type: 'projected', ...base },
       spike: { type: 'spike', env: 'qa', resource: true, name: 'videos-qa', day: '2026-11-14', cost: 9.5, baseline: 1.25 },
-      allowance: { type: 'allowance', meter: 'd1_rows_read', month: '2026-11', share: 0.8, used: 8, included: 10, projectedCost: 1 },
-      allowanceAccount: { type: 'allowance', meter: 'd1_rows_read', month: '2026-11', share: 0.8, used: 8, included: 10, projectedCost: 1, account: true },
+      allowance: { type: 'allowance', basis: 'use', meter: 'd1_rows_read', month: '2026-11', share: 0.8, used: 8, included: 10, projectedCost: 1 },
+      allowanceAccount: { type: 'allowance', basis: 'projection', meter: 'd1_rows_read', month: '2026-11', share: 0.5, used: 5, included: 10, projectedCost: 1, account: true },
       capacity: { type: 'capacity', metric: 'storage_days_to_70', env: 'qa', name: 'db', value: 7, threshold: 60 },
       digest: { type: 'digest', week: '2026-11-16', mtd: 120, cap: 400, projected: 310, lastWeek: 50, weekBefore: 40, products: [{ product: 'bunny', mtd: 60 }], envs: { production: 80 }, movers: [], openAlerts: 1 },
     };

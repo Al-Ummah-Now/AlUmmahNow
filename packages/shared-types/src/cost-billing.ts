@@ -290,6 +290,19 @@ export interface CfAccountBill {
   }[];
 }
 
+/**
+ * Days of a period that must have passed before its own pace is carried to the end of it. Minutes
+ * into a period, a few thousand CPU ms scale up to a bill (2026-12-23: 10 minutes × 4,200). A week
+ * covers the busy and the quiet days, and hides nothing: a meter that runs out in the first week is
+ * 80% used within it, which alerts on the real use.
+ */
+export const PROJECTION_MIN_DAYS = 7;
+
+/** How many times over the whole period is what has passed of it; null while too little has passed to project. */
+export function paceScale(elapsedDays: number, periodDays: number): number | null {
+  return elapsedDays >= PROJECTION_MIN_DAYS ? Math.max(1, periodDays / elapsedDays) : null;
+}
+
 /** Monthly UTC billing dates, clamping the configured day to the end of short months. */
 export function cloudflareBillingPeriod(now: Date, day: number): { start: string; end: string } {
   const year = now.getUTCFullYear();

@@ -138,7 +138,7 @@ function notFound(url: URL, env: Env, method: string): Response {
 
 export async function handle(request: Request, env: Env, ctx: Ctx, deps: Deps): Promise<Response> {
   const url = new URL(request.url);
-  const wellKnown = await shortLinksWellKnownResponse(request, env, deps.fetch);
+  const wellKnown = await shortLinksWellKnownResponse(request, env, deps.fetch, Date.now(), { cache: deps.cache, waitUntil: (p) => ctx.waitUntil(p) });
   if (wellKnown) return wellKnown;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { ...NOINDEX, Allow: 'GET, HEAD' } });

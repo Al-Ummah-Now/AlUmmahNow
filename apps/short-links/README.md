@@ -25,6 +25,10 @@ pages, and nothing on this host is indexed.
   (`/api/videos/:id`, `/api/channels/:id`, `/api/channels/by-handle/:handle`, `/api/playlists/:id`,
   `/api/community/posts/:postId`), cached at the edge for 10 minutes (not found: 1 minute). If the API
   is down, a video, channel or playlist link still goes to its page (302, not cached); a post answers 503.
+- **App association files:** `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`
+  (also `/apple-app-site-association`) come from admin-api, fresh every minute per isolate. The last good
+  answer is kept for a week in the isolate and the edge cache (per brand and data centre) and served while
+  admin-api fails; 503 only when neither has one. 404 `not_configured` until admin has the app ids.
 - **Search engines:** every response has `X-Robots-Tag: noindex, nofollow`; `robots.txt` refuses all
   crawlers except the link previewers that read robots.txt before building a card (X, LinkedIn, Slack,
   Telegram, Discord, WhatsApp, Facebook, Pinterest).

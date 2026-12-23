@@ -12,7 +12,7 @@
  *   Plan        the Workers Paid subscription, PLAN_BASE_USD a month whatever the usage
  * The pure functions below are what the tests cover; loaders and the alert job follow them.
  */
-import { accruedMonthCents, centsByDay, COST_ALERT_DEFAULTS, COST_RATE_BASELINE, COST_RATES_SETTING_KEY, effectiveCfMeters, mediaPricesFromRates, parseCostRatesSetting, resolveCostRates, type CostRatesSetting, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
+import { accruedMonthCents, allowanceAlertMessage, allowanceAlertTitle, type AllowanceAlertBasis, centsByDay, COST_ALERT_DEFAULTS, COST_RATE_BASELINE, COST_RATES_SETTING_KEY, effectiveCfMeters, mediaPricesFromRates, parseCostRatesSetting, resolveCostRates, type CostRatesSetting, type CfMeterKey, dayElapsed, newErrorRef, parseCostAlertSettings, scrubEvent, type CostAlertSettings, type ErrorEventInput } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { steadyMean } from './steady';
 import type { D1Database } from './types';
@@ -558,7 +558,7 @@ export function costWindowStart(now: Date): string {
 /** What an alert email says, in data (rendered per subscriber language by lib/cost-alert-mail.ts). */
 export type CostAlertData =
   | { type: 'budget'; month: string; level: number; mtd: number; cap: number; projected: number }
-  | { type: 'allowance'; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number; account: boolean; analytics?: boolean }
+  | { type: 'allowance'; basis: AllowanceAlertBasis; month: string; meter: CfMeterKey; used: number; included: number; share: number; projectedCost: number | null; account: boolean; analytics?: boolean }
   | { type: 'projected'; month: string; mtd: number; cap: number; projected: number }
   | { type: 'spike'; env: string; name: string; resource: boolean; day: string; cost: number; baseline: number };
 
@@ -579,32 +579,39 @@ export interface AllowanceUse {
   /** The month so far: the whole account's usage when Cloudflare gives it, else ours. */
   used: number;
   included: number;
-  /** What the line is projected to bill by the end of the month. */
-  projectedCost: number;
+  /** What the line is projected to bill by the end of the period; null while too little of it has passed. */
+  projectedCost: number | null;
   account: boolean;
   analytics?: boolean;
   billed: boolean;
 }
 
+/** Alerts on the whole account's bill: kept open while that bill cannot be read. */
+const ALLOWANCE_KEYS = ['ops-cost:allowance:', 'ops-cost:allowance-projected:'] as const;
+const isAllowanceKey = (key: string) => ALLOWANCE_KEYS.some((prefix) => key.startsWith(prefix));
+
 /**
- * Free allowances running out: a billed meter that is still free this month but has used
- * ALLOWANCE_ALERT_SHARE of its included amount, or is projected to bill. One alert per meter and
- * month (key ops-cost:allowance:<month>:<meter>); it resolves when the month turns.
+ * Free allowances running out: a billed meter that is still free this period but has used
+ * ALLOWANCE_ALERT_SHARE of its included amount (key ops-cost:allowance:<period start>:<meter>), or
+ * is projected to bill (ops-cost:allowance-projected:…). Each reason has its own key, so every page
+ * can say which it is, and a projection that turns into real use closes as the use alert opens.
+ * Both resolve on the next tick that no longer wants them.
  */
 export function allowanceAlerts(lines: AllowanceUse[], month: string, brand: Brand): CostAlert[] {
   const out: CostAlert[] = [];
   for (const l of lines) {
     if (!l.billed || l.included <= 0) continue;
     const share = l.used / l.included;
-    if (share >= 1 || (share < ALLOWANCE_ALERT_SHARE && l.projectedCost <= 0)) continue;
-    const pct = Math.floor(share * 100);
+    if (share >= 1 || (share < ALLOWANCE_ALERT_SHARE && !(l.projectedCost !== null && l.projectedCost > 0))) continue;
+    const basis: AllowanceAlertBasis = share >= ALLOWANCE_ALERT_SHARE ? 'use' : 'projection';
+    const scope = l.analytics ? 'whole-account Analytics estimate' : l.account ? 'whole account' : `${brandName(brand, 'en')} only`;
     out.push({
-      key: `ops-cost:allowance:${month}:${l.key}`,
-      title: `Free allowance ${pct}% used: ${l.key}`,
-      message: `${l.key}: ${l.used} of ${l.included} included used in ${month}${l.analytics ? ' (whole-account Analytics estimate)' : l.account ? ' (whole account)' : ` (${brandName(brand, 'en')} only)`}; projected to bill ${usd(l.projectedCost)} by the end of the billing period`,
+      key: `${ALLOWANCE_KEYS[basis === 'use' ? 0 : 1]}${month}:${l.key}`,
+      title: allowanceAlertTitle({ basis, meter: l.key, used: l.used, included: l.included }),
+      message: allowanceAlertMessage({ basis, meter: l.key, used: l.used, included: l.included, period: month, projectedCost: l.projectedCost, scope }),
       value: round2(share),
       kind: 'budget',
-      data: { type: 'allowance', month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account, ...(l.analytics ? { analytics: true } : {}) },
+      data: { type: 'allowance', basis, month, meter: l.key, used: l.used, included: l.included, share: Math.round(share * 1e4) / 1e4, projectedCost: l.projectedCost, account: l.account, ...(l.analytics ? { analytics: true } : {}) },
     });
   }
   return out;
@@ -822,7 +829,7 @@ export function alertEvent(a: CostAlert, environment: string | undefined, now: D
     environment,
     occurredAt: now.toISOString(),
     // Spend lives on Costs (owner 2026-11-21): a jump opens the drivers table (a transcoder's, the Containers panel), the budget alerts the page
-    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? (a.key.includes(':container:') ? '/costs/cloudflare#containers' : '/costs#drivers') : a.key.startsWith('ops-cost:allowance:') ? '/costs/cloudflare' : '/costs' },
+    action: { key: a.key, source: 'ops', title: a.title, itemType: 'ops-cost', itemId: a.key, itemUrl: a.key.startsWith('ops-cost:spike:') ? (a.key.includes(':container:') ? '/costs/cloudflare#containers' : '/costs#drivers') : isAllowanceKey(a.key) ? '/costs/cloudflare' : '/costs' },
   });
 }
 
@@ -861,7 +868,7 @@ export async function syncCostAlerts(
   const stamp = now.toISOString();
   const upsert = 'INSERT INTO ops_cost_alerts (key, value, opened_at, last_seen_at) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, last_seen_at = excluded.last_seen_at';
   const wantedKeys = new Set(wanted.map((a) => a.key));
-  const stale = [...openKeys].filter((k) => !wantedKeys.has(k) && (billingAvailable || !k.startsWith('ops-cost:allowance:')));
+  const stale = [...openKeys].filter((k) => !wantedKeys.has(k) && (billingAvailable || !isAllowanceKey(k)));
   if (stale.length) await sink.resolve(stale);
   const statements = [
     ...wanted.map((a) => db.prepare(upsert).bind(a.key, a.value, stamp, stamp)),

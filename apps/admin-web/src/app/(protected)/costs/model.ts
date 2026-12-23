@@ -36,20 +36,22 @@ export function tokenNotice(collector: Pick<CostCollectorState, 'tokenSource' | 
 
 export type AlertLine =
   | { type: 'budget'; month: string; percent: number }
-  | { type: 'allowance'; month: string; meter: CfMeterKey }
+  /** `period`: the billing period's first day (YYYY-MM-DD; a month on the oldest alerts). */
+  | { type: 'allowance'; period: string; meter: CfMeterKey }
+  | { type: 'allowanceProjected'; period: string; meter: CfMeterKey }
   | { type: 'projected'; month: string }
   | { type: 'spike'; env: string; total: boolean; resource: string }
   | { type: 'other'; key: string };
 
-/** ops-cost:budget:2026-11:80, ops-cost:allowance:2026-12:containers_egress_na_eu_gb, ops-cost:projected:2026-11, ops-cost:spike:<env>:<resource|total>. */
+/** ops-cost:budget:2026-11:80, ops-cost:allowance:2026-12-23:containers_egress_na_eu_gb, ops-cost:allowance-projected:2026-12-23:workers_cpu_ms, ops-cost:projected:2026-11, ops-cost:spike:<env>:<resource|total>. */
 export function parseAlertKey(key: string): AlertLine {
   const parts = key.split(':');
   if (parts[0] !== 'ops-cost') return { type: 'other', key };
   if (parts[1] === 'budget' && parts.length === 4 && /^\d{4}-\d{2}$/.test(parts[2]) && /^\d+$/.test(parts[3])) {
     return { type: 'budget', month: parts[2], percent: Number(parts[3]) };
   }
-  if (parts[1] === 'allowance' && parts.length === 4 && /^\d{4}-\d{2}$/.test(parts[2]) && parts[3] in CF_METERS) {
-    return { type: 'allowance', month: parts[2], meter: parts[3] as CfMeterKey };
+  if ((parts[1] === 'allowance' || parts[1] === 'allowance-projected') && parts.length === 4 && /^\d{4}-\d{2}(-\d{2})?$/.test(parts[2]) && parts[3] in CF_METERS) {
+    return { type: parts[1] === 'allowance' ? 'allowance' : 'allowanceProjected', period: parts[2], meter: parts[3] as CfMeterKey };
   }
   if (parts[1] === 'projected' && parts.length === 3 && /^\d{4}-\d{2}$/.test(parts[2])) return { type: 'projected', month: parts[2] };
   if (parts[1] === 'spike' && parts.length >= 4) {

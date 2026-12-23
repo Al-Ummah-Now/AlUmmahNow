@@ -240,6 +240,7 @@ export * from './events-calendar';
 
 export * from './player-links';
 export * from './cost-billing';
+export * from './cost-alert-text';
 export * from './cost-rates';
 export * from './cost-fixed';
 export * from './cost-ledger';

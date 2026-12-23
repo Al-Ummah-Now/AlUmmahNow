@@ -78,7 +78,7 @@ export function AdminNotifications({ full = false, initialPage }: { full?: boole
   const costDetail = (key: string) => {
     const alert = parseAlertKey(key);
     if (alert.type === 'other') return null;
-    if (alert.type === 'allowance') return t('notifications.cost.allowance', { meter: t(`costs.cloudflare.meters.${alert.meter}`) });
+    if (alert.type === 'allowance' || alert.type === 'allowanceProjected') return t(`notifications.cost.${alert.type}`, { meter: t(`costs.cloudflare.meters.${alert.meter}`) });
     return t(`notifications.cost.${alert.type}`);
   };
   const unread = page?.unread ? formatNumber(page.unread, locale) : null;

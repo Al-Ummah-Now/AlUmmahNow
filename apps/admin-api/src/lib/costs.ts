@@ -62,7 +62,7 @@ import { apportionCents } from './opsCost';
 export { apportionCents };
 import { accountAllowanceLines, hasAiUsage, hasContainerUsage, idleBilledCloudflare, loadAccountUsage, loadAiNeuronDays, loadContainerApps, OWN_PART_METERS, STORAGE_METERS, type MeterUsage } from './cfBilling';
 import { buildLedger, loadCredentialsOk, loadDeeplDays, loadImportsByDay, loadPlans, loadTranscodes, loadSourceDays, mergePlansSetting, planCost, planFee } from './costLedger';
-import { billLine, centsByDay, CF_METERS, CF_PRODUCT_METERS, COST_RATES_R2_KEY, COST_RATES_SETTING_KEY, costRatesView, fixedCostsDay, validateCostRatesInput, type CfMeter, type CfMeterKey, type CostLineId, type CostRatesSetting, type CostRatesView } from '@al-ummah/shared-types';
+import { billLine, paceScale, centsByDay, CF_METERS, CF_PRODUCT_METERS, COST_RATES_R2_KEY, COST_RATES_SETTING_KEY, costRatesView, fixedCostsDay, validateCostRatesInput, type CfMeter, type CfMeterKey, type CostLineId, type CostRatesSetting, type CostRatesView } from '@al-ummah/shared-types';
 import type { D1Database } from './types';
 import { loadD1Limits, parseD1LimitsInput } from './d1Capacity';
 import type { D1Limits } from '@al-ummah/shared-types';
@@ -1146,11 +1146,12 @@ export async function costsDashboard(env: CostsEnv, now = new Date()) {
     .catch(() => ({ results: [] }))).results ?? [];
   const lastRun = recentRuns.find((r) => analyticsFromRun(r).state !== 'refused') ?? null;
   // Containers and Workers AI are in billed.linear once their usage is collected per meter: their list-price days are then not added again
-  const nonCloudflareLinear = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.deepl, ...extras.resend]), now).linear;
+  const pace = projectMonth(sumByDay([...extras.bunny, ...(hasContainerUsage(billed.usage.mtd) ? [] : extras.containers), ...(hasAiUsage(billed.usage.mtd) ? [] : extras.ai), ...extras.deepl, ...extras.resend]), now);
   return {
     budget,
-    // Linear: the month so far scaled to the whole month; trailing: the last 7 full days carried forward (drives alerts)
-    forecast: { linear: round2(nonCloudflareLinear + planCost(billed.linear, billed.linear.lines.map((l) => l.key), plans.workersPaid) + fee.projected + fixed.projected), trailing: budget.projected },
+    // Linear: the month so far scaled to the whole month, null while too little of it has passed (paceScale);
+    // trailing: the last 7 full days carried forward (drives alerts)
+    forecast: { linear: paceScale(pace.daysElapsed, pace.daysInMonth) === null ? null : round2(pace.linear + planCost(billed.linear, billed.linear.lines.map((l) => l.key), plans.workersPaid) + fee.projected + fixed.projected), trailing: budget.projected },
     ledger,
     products,
     envs: envsFromRows(rows, products, productDays, extras.sources.containers, now),

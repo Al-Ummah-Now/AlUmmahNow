@@ -10,7 +10,7 @@
  * invoice also carries the other projects' usage (Browser Run hours, for one, are not ours) and
  * runs on Cloudflare's billing cycle, not the calendar month used here.
  */
-import { billLine, billMonth, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeter, type CfMeterKey } from '@al-ummah/shared-types';
+import { billLine, billMonth, paceScale, toMeterUnit, type CfAccountBill, COST_ALERT_DEFAULTS, CF_METERS, CF_PRODUCT_METERS, CONTAINER_METERS, LOG_EVENTS_PER_REQUEST, type BillOptions, type CfBill, type CfMeter, type CfMeterKey } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { steadyMean } from './steady';
 import type { D1Database } from './types';
@@ -419,8 +419,11 @@ export async function loadContainerApps(db: D1Database | undefined, month: strin
   }
 }
 
-/** Allowance and forecast share the billing API's scope and reporting cutoff. */
-/** `meters`: the meters at the admin-managed rates of the period (default: built-in). */
+/**
+ * The account's meters against their allowances. Use and projection share the billing API's scope
+ * and reporting cutoff; projectedCost is null until enough of the period has passed (paceScale).
+ * `meters`: the meters at the admin-managed rates of the period (default: built-in).
+ */
 export function accountAllowanceLines(bill: CfAccountBill, meters?: Record<CfMeterKey, CfMeter>) {
   const totals = new Map<CfMeterKey, { used: number; cost: number }>();
   for (const line of bill.lines) {
@@ -430,14 +433,14 @@ export function accountAllowanceLines(bill: CfAccountBill, meters?: Record<CfMet
     total.cost += line.cost ?? 0;
     totals.set(line.meter, total);
   }
-  const duration = Date.parse(bill.end) - Date.parse(bill.start);
-  const elapsed = Date.parse(bill.through) - Date.parse(bill.start);
-  const scale = elapsed > 0 ? Math.max(1, duration / elapsed) : 1;
+  const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  const daysInMonth = days(bill.start, bill.end);
+  const scale = paceScale(days(bill.start, bill.through), daysInMonth);
   return [...totals].map(([key, total]) => ({
     key,
     used: total.used,
     included: CF_METERS[key].included,
-    projectedCost: billLine(key, total.used * scale, { daysInMonth: duration / 86400_000, meters }).cost,
+    projectedCost: scale === null ? null : billLine(key, total.used * scale, { daysInMonth, meters }).cost,
     account: true,
     analytics: bill.analyticsCycleDay !== undefined,
     billed: (CF_METERS[key] as { billed?: boolean }).billed !== false && total.cost === 0,
