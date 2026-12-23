@@ -8,6 +8,10 @@ UPDATE video_categories SET kids = 1 WHERE value = 'islamic_kids';
 -- A kids category lists only its 2s, so a row this column was never set on stays out of it.
 ALTER TABLE search_videos ADD COLUMN kids INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_search_videos_kids ON search_videos (category, created_at) WHERE kids = 2;
+-- A public video a Worker from before this migration indexed during the deploy: for kids, but its column says 0. The
+-- cron looks for them every minute (missedKidsVideos), by category and by the creator's mark.
+CREATE INDEX IF NOT EXISTS idx_search_videos_kids_missed ON search_videos (category) WHERE kids = 0 AND visible = 1;
+CREATE INDEX IF NOT EXISTS idx_search_videos_kids_missed_mark ON search_videos (id) WHERE kids = 0 AND visible = 1 AND json_extract(payload, '$.madeForKids') = 1;
 
 -- One row per video that is, or was, for kids. A row whose video stops being for kids is kept (active = 0), so a
 -- person's decision still stands if it comes back unchanged. No creator can write here.

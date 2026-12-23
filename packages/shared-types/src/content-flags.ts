@@ -1,4 +1,4 @@
-import { isKidsCategory } from './kids-categories.ts';
+import { isKidsCategory, kidsRulesOn } from './kids-categories.ts';
 
 /**
  * Content flags on a video (wiki E20 §5.4, §5.5), as YouTube has them: age-restricted (signed-in 18+
@@ -34,6 +34,15 @@ export function isMadeForKids(video: ContentFlagFields | null | undefined): bool
 export function isMarkedForKids(video: ContentFlagFields | null | undefined): boolean {
   if (typeof video?.madeForKids === 'boolean') return video.madeForKids;
   return (video?.importedFrom as { madeForKids?: unknown } | undefined)?.madeForKids === true;
+}
+
+/**
+ * Whether a video is shown and stored with the made-for-kids protections (no comments with it, no live chat). A mark
+ * brings them as it always has; a category for kids only while the `ageRules` switch is on, so switching a category
+ * changes nothing else on its own. Callers load the switch first (api-videos loadKidsRules).
+ */
+export function hasKidsProtections(video: ContentFlagFields | null | undefined): boolean {
+  return isMarkedForKids(video) || (kidsRulesOn() && isMadeForKids(video));
 }
 
 export interface ContentFlagInput {

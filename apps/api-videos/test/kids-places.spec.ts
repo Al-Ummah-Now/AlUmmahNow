@@ -15,7 +15,9 @@ import { RecentVideosSection } from '../src/endpoints/sections/recent';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
 import { CategoryVideosSection } from '../src/endpoints/sections/by-category';
 import { handleListCategories } from '../src/lib/categories';
-import { sendKidsChecks } from '../src/lib/kidsChecks';
+import { creatorKidsCheck, sendKidsChecks } from '../src/lib/kidsChecks';
+import { createKidsCheckInternalRouter } from '../src/endpoints/video/kidsCheckInternal';
+import { videoListGeneration } from '../src/lib/videoListCache';
 import { resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
 import { categoryCounts, searchIndex } from '../src/lib/search/query';
@@ -174,6 +176,72 @@ describe('places for kids', () => {
 	});
 });
 
+describe('after a refusal', () => {
+	class Cache {
+		entries = new Map<string, string>();
+		match = async (url: string) => (this.entries.has(url) ? new Response(this.entries.get(url)) : undefined);
+		put = async (url: string, response: Response) => void this.entries.set(url, await response.text());
+	}
+	beforeEach(() => void ((globalThis as any).caches = { default: new Cache() }));
+	afterEach(() => void delete (globalThis as any).caches);
+	const trending = (env: unknown, category: string) => buildApp(routes, null).request(`/api/trending?limit=50&category=${category}`, {}, env as never);
+
+	it('admin-api’s call drops the cached lists, so it leaves them at once; a kids list is never kept longer than 30 seconds', async () => {
+		const { env, db } = await library();
+		await runDiscoveryRank(env, Date.now());
+		const before = await trending(env, KIDS);
+		assert.equal(before.headers.get('Cache-Control'), 'public, max-age=30');
+		assert.equal((await trending(env, 'fiqh')).headers.get('Cache-Control'), 'public, max-age=120');
+		const [first] = ((await before.json()) as any).data;
+		await find(db, first.id, 'not_suitable');
+		const generation = await videoListGeneration(env);
+		assert.equal((await createKidsCheckInternalRouter().request('/changed', { method: 'POST' }, env)).status, 200);
+		assert.notEqual(await videoListGeneration(env), generation);
+		const after = await trending(env, KIDS);
+		assert.equal(after.headers.get('X-Trending-Cache'), 'MISS');
+		assert.ok(!((await after.json()) as any).data.some((v: any) => v.id === first.id));
+	});
+});
+
+describe('the pictures the check looks at', () => {
+	const pictures = async (video: Record<string, unknown>) => {
+		const env = { videos: new MemoryBucket({ v: { id: 'v', ...video } }), MEDIA_PUBLIC_HOST: 'media.test', MEDIA_SIGN_KEY: 'key' };
+		const res = await createKidsCheckInternalRouter().request('/v/pictures', {}, env as never);
+		return ((await res.json()) as any).result as { thumbnail: string | null; stills: string[] };
+	};
+	const stored = { status: 'ready', access: 'priv', rev: '123456abcdef', result: { thumbnailChoices: [1, 2, 3, 4, 5].map((n) => `choice_${n}.jpg`) } };
+
+	it('the stills every transcode stored, signed, without any new work; no thumbnail while there is none yet', async () => {
+		const made = await pictures({ r2: stored, thumbnailUrl: 'https://images.test/a.jpg' });
+		assert.equal(made.thumbnail, 'https://images.test/a.jpg');
+		assert.equal(made.stills.length, 5);
+		for (const url of made.stills) assert.match(url, /^https:\/\/media\.test\/priv\/f[^/]+\/v\//);
+		assert.equal((await pictures({ r2: stored, thumbnailUrl: 'https://images.test/a.jpg', thumbnailPending: true })).thumbnail, null);
+		assert.equal((await createKidsCheckInternalRouter().request('/none/pictures', {}, { videos: new MemoryBucket() } as never)).status, 404);
+	});
+});
+
+describe('the pictures of an older Bunny video', () => {
+	const guid = '0d6e7a1c-3b5f-4e8a-9c2d-1f4b6a8e0c3d';
+	const env = (record: object) => ({ videos: new MemoryBucket({ [guid]: { id: guid, uploadStatus: 'ready', thumbnailUrl: 'https://images.test/a.jpg', ...record } }), 'bunny-stream-key': 'key', bunny_stream_library_id: '1', bunny_hostname: 'primary.b-cdn.net' });
+	const ask = (e: object) => createKidsCheckInternalRouter().request(`/${guid}/pictures`, {}, e as never);
+	const realFetch = globalThis.fetch;
+	afterEach(() => void (globalThis.fetch = realFetch));
+
+	it('asks Bunny once how many stills it made when the record does not say', async () => {
+		const asked: string[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL) => (asked.push(String(input)), Response.json({ guid, thumbnailCount: 3, status: 4 }))) as typeof fetch;
+		const { stills } = ((await (await ask(env({}))).json()) as any).result;
+		assert.deepEqual(stills, [1, 2, 3].map((n) => `https://primary.b-cdn.net/${guid}/thumbnail_${n}.jpg`));
+		assert.equal(asked.length, 1);
+	});
+
+	it('is an error while Bunny does not answer, so the check is tried again', async () => {
+		globalThis.fetch = (async () => new Response('down', { status: 503 })) as typeof fetch;
+		assert.equal((await ask(env({}))).status, 500);
+	});
+});
+
 describe('a creator’s own video', () => {
 	const ask = (env: unknown, videoId: string, user: string | null) => buildApp(routes, user ? { userId: user } : null).request(`/api/videos/${videoId}/kids-check/ask`, { method: 'POST' }, env as never);
 
@@ -211,6 +279,12 @@ describe('a creator’s own video', () => {
 		assert.ok(!sorted((await get(env, `/api/videos?limit=50&category=${KIDS}`)).data).includes(id(1)));
 	});
 
+	it('an age restriction is named, and nobody is asked to look again', async () => {
+		const row = { active: 1, state: 'not_suitable', asked_at: null, needs_decision: 1, reasons_json: JSON.stringify([{ code: 'age_restricted', level: 'clear' }]) };
+		const seen = creatorKidsCheck({ category: KIDS, ageRestricted: true }, row as never);
+		assert.deepEqual([seen.state, seen.reasons.map((r) => r.code), seen.canAskAgain], ['not_shown', ['age_restricted'], false]);
+	});
+
 	it('nothing a creator sends can say it was checked', async () => {
 		const { env, db } = await library();
 		const queue = new MemoryQueue();
@@ -227,6 +301,30 @@ describe('a creator’s own video', () => {
 		assert.equal(row.state, 'waiting');
 		assert.equal((db.db.prepare('SELECT kids FROM search_videos WHERE id = ?').get(id(1)) as any).kids, 1);
 		assert.deepEqual((kidsQueue as any).messages.filter((m: any) => m.payload?.videoId === id(1) && m.type === 236).length, 1, 'the edit queued one check');
+	});
+
+	it('the minute’s sweep also opens and sends what an older Worker indexed during the deploy', async () => {
+		const { env, db } = await library();
+		const sent: any[] = [];
+		const wired = { SEARCH_DB: db as never, videos: env.videos, MODERATION_QUEUE: { send: async (m: unknown) => void sent.push(m), sendBatch: async (m: any[]) => void sent.push(...m.map((x) => x.body)) } };
+		await sendKidsChecks(wired);
+		sent.length = 0;
+		// As that Worker leaves them: no row, the column's default. One is in the category, one only marked, one unreadable
+		const marked = kid(3, { id: 'other3', category: 'fiqh', madeForKids: true });
+		await env.videos.put('other3', JSON.stringify(marked));
+		await env.videos.put(id(5), '{"id":');
+		db.db.prepare("UPDATE search_videos SET payload = json_set(payload, '$.madeForKids', json('true')) WHERE id = 'other3'").run();
+		for (const v of [id(1), id(5), 'other3']) {
+			db.db.prepare('DELETE FROM kids_checks WHERE video_id = ?').run(v);
+			db.db.prepare('UPDATE search_videos SET kids = 0 WHERE id = ?').run(v);
+		}
+		assert.equal(await sendKidsChecks(wired), 3);
+		assert.deepEqual(sent.map((m) => m.payload.videoId).sort(), [id(1), id(5), 'other3'].sort());
+		for (const v of [id(1), id(5), 'other3']) {
+			assert.equal((await getKidsCheck(db as never, v))?.state, 'waiting', v);
+			assert.equal((db.db.prepare('SELECT kids FROM search_videos WHERE id = ?').get(v) as any).kids, 1, v);
+		}
+		assert.equal(await sendKidsChecks(wired), 0, 'once');
 	});
 
 	it('the minute’s sweep sends what is due in pages and is one indexed read when nothing is', async () => {

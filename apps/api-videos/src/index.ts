@@ -129,6 +129,8 @@ import { sweepStalledUploads } from "./lib/uploads/lifecycle";
 export { TusUploadGate } from './endpoints/video/tus/tusProxy';
 import { createTusRouter } from "./endpoints/video/tus";
 import { createProcessingInternalRouter } from "./endpoints/video/processingInternal";
+import { loadKidsRules } from "./lib/contentFlags";
+import { createKidsCheckInternalRouter } from "./endpoints/video/kidsCheckInternal";
 import { handleInvalidateCategories, handleListCategories, videoCategoriesMiddleware } from "./lib/categories";
 import scholarsInternalRouter from "./routers/scholars-internal.router";
 import postsInternalRouter from "./routers/posts-internal.router";
@@ -546,6 +548,7 @@ app.route('/internal/downloads', createDownloadsInternalRouter() as never);
 app.route('/internal/platform-limits', createPlatformLimitsInternalRouter() as never);
 // Pre-publication review: the processor's outcomes and admin-api's decisions (docs/specs/VIDEO-REVIEW.md)
 app.route('/internal/review', createReviewInternalRouter() as never);
+app.route('/internal/kids-check', createKidsCheckInternalRouter() as never);
 // Move from YouTube (wiki AUN-YT-IMPORT): admin settings (admin-api proxies with media:manage + audit), Errors page retry
 app.route('/internal/youtube-import', createYoutubeImportInternalRouter() as never);
 app.route('/internal/account-events', createAccountEventsInternalRouter() as never);
@@ -781,7 +784,7 @@ app.get("/", async (c) => {
 async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
 	rawEnv = withDiscoveryVisibilityWrites(rawEnv);
 	// Which categories are for kids, for the jobs below (no request loaded it here)
-	await loadVideoCategories((rawEnv as { SEARCH_DB?: SearchDb }).SEARCH_DB);
+	await Promise.all([loadVideoCategories((rawEnv as { SEARCH_DB?: SearchDb }).SEARCH_DB), loadKidsRules(rawEnv)]);
 	// Fresh: every cleanup uses the window saved now, not one this isolate read earlier
 	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {

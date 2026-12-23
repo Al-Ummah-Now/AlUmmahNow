@@ -3,7 +3,7 @@
  * search/kids-checks.ts).
  *
  * row still waiting → read the video fresh → still for kids and the same content? → switch and budget → read the
- * captions, the thumbnail and up to four frames the review already made → model → decideKids → write the result,
+ * transcript of every audio track, the thumbnail and up to four stills → model → decideKids → write the result,
  * only while the row is still about that content and this run.
  *
  * Idempotent: a repeat finds a decided row and ends. An edit or a person's decision in the meantime makes this
@@ -19,13 +19,16 @@ import {
   KIDS_CRITERIA,
   KIDS_TEXT_LIMITS,
   captionCuesFromVtt,
+  captionDraftVersionKey,
   decideKids,
   finishKidsRun,
   getKidsCheck,
+  isAgeRestricted,
   isInternalVideoKey,
   isMadeForKids,
   isVideoPubliclyVisible,
   kidsContentKey,
+  kidsDubs,
   kidsLinesFromCues,
   kidsLinesFromReview,
   kidsParts,
@@ -40,7 +43,9 @@ import {
   subtitleTrackKey,
   subtitleTrackKeysByPreference,
   syncSearchDocument,
-  transcriptCovers,
+  transcriptCoverage,
+  type AudioTrack,
+  type CaptionDraft,
   type ContentFlagFields,
   type D1Database,
   type KidsAnswer,
@@ -54,6 +59,7 @@ import {
   type ReviewTranscriptFile,
   type SearchDb,
   type SubtitleTrack,
+  type TranscriptCoverage,
   type VideoVisibilityFields,
 } from '@al-ummah/shared-types';
 import { brandName, brandOfEnv } from '@al-ummah/tenancy';
@@ -70,7 +76,12 @@ interface ReadBucket {
   get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date } | null>;
 }
 
+type Secret = string | { get(): Promise<string> } | undefined;
+
 export interface KidsCheckEnv {
+  /** api-videos: the only Worker that can sign the video's pictures */
+  VIDEOS?: { fetch(url: string, init?: RequestInit): Promise<Response> } | undefined;
+  INTERNAL_API_KEY?: Secret;
   REPORTS_DB: D1Database;
   SEARCH_DB?: D1Database | undefined;
   videos?: ReadBucket | undefined;
@@ -108,7 +119,9 @@ interface StoredVideo extends KidsVideoText, ContentFlagFields {
   thumbnailPending?: boolean;
   thumbnailType?: string;
   subtitles?: SubtitleTrack[];
+  audioTracks?: AudioTrack[];
   review?: { manifestKey?: string };
+  r2?: { result?: { review?: { manifestKey?: string } | null } | null } | null;
 }
 
 /** Just after the next UTC midnight, spread over half an hour so a waiting batch does not start at once. */
@@ -128,86 +141,162 @@ async function loadConfig(db: D1Database) {
 
 interface Transcript {
   lines: KidsLine[];
-  /** The lines our own speech-to-text wrote */
-  heard: KidsLine[];
+  /** Of what was heard, or without that of what the captions say */
+  coverage: TranscriptCoverage;
+  /** An added audio track whose own transcript is missing or not about all of it */
+  dubUnread: boolean;
   unreadable: boolean;
   /** More caption tracks than are read */
   more: boolean;
   by?: KidsChecked['captionsBy'];
 }
 
+/** The review's files: the review names its manifest, else the transcoder's result does. */
+const reviewManifestKey = (video: StoredVideo): string | undefined => video.review?.manifestKey ?? video.r2?.result?.review?.manifestKey;
+
+/** What our own speech-to-text heard for a review manifest, null when there is no such file (any more). */
+async function reviewTranscript(env: KidsCheckEnv, manifestKey: string | undefined): Promise<KidsLine[] | null> {
+  if (!manifestKey || !env.REVIEW_MEDIA) return null;
+  const object = await env.REVIEW_MEDIA.get(manifestKey.replace(/manifest\.json$/, 'transcript.json'));
+  return object ? kidsLinesFromReview(JSON.parse(await object.text()) as ReviewTranscriptFile) : null;
+}
+
+/** The copy of the draft a machine track was published from. Only this service writes it, so it says what the track cannot. */
+async function publishedDraft(env: KidsCheckEnv, videoId: string, track: SubtitleTrack): Promise<CaptionDraft | null> {
+  if (track.origin !== 'machine' || !track.version) return null;
+  const object = await env.subtitles?.get(captionDraftVersionKey(videoId, track.language, track.version));
+  const draft = object ? (JSON.parse(await object.text()) as CaptionDraft) : null;
+  return draft && draft.version === track.version ? draft : null;
+}
+
+/** Heard by our own speech-to-text, and unchanged since: not a transcript the channel sent (`on_device`), nor its edits. */
+const heardByUs = (draft: CaptionDraft | null): draft is CaptionDraft =>
+  !!draft && draft.kind === 'source' && draft.edited === false && (draft.origin === 'transcription' || draft.origin === 'review_transcript');
+
 /**
- * What is said: the review's own speech-to-text and the published caption tracks. Both are read when both
- * exist, since captions are the creator's words about what is said.
+ * What is said: the review's own speech-to-text, the published caption tracks, and each added audio track's own
+ * transcript. Captions count as heard only with the stored draft that proves it; every other track is the channel's
+ * words about what is said, and is read as that.
  */
 async function readTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Logger): Promise<Transcript> {
   const lines: KidsLine[] = [];
   const heard: KidsLine[] = [];
   let creator = false;
   let unreadable = false;
+  const warn = (what: string, error: unknown) => logger.warn('[KidsCheck] Transcript unreadable', { videoId: video.id, what, error: error instanceof Error ? error.message : String(error) });
   const note = (what: string, error: unknown) => {
     unreadable = true;
-    logger.warn('[KidsCheck] Captions unreadable', { videoId: video.id, what, error: error instanceof Error ? error.message : String(error) });
+    warn(what, error);
   };
-  const manifestKey = video.review?.manifestKey;
-  if (manifestKey && env.REVIEW_MEDIA) {
+  try {
+    const found = (await reviewTranscript(env, reviewManifestKey(video))) ?? [];
+    heard.push(...found);
+    lines.push(...found);
+  } catch (error) {
+    note('review', error);
+  }
+  const published = (video.subtitles ?? []).filter((t) => t?.language && t.status !== 'error' && t.status !== 'processing');
+  const tracks: Array<{ track: SubtitleTrack; draft: CaptionDraft | null }> = [];
+  for (const track of published) {
     try {
-      const object = await env.REVIEW_MEDIA.get(manifestKey.replace(/manifest\.json$/, 'transcript.json'));
-      const found = object ? kidsLinesFromReview(JSON.parse(await object.text()) as ReviewTranscriptFile) : [];
-      heard.push(...found);
-      lines.push(...found);
+      const draft = await publishedDraft(env, video.id!, track);
+      // Our translation of a version that is read itself says nothing new; of anything else, it is read
+      const source = track.machineTranslation && draft?.sourceVersion ? published.find((t) => !t.machineTranslation && t.language === draft.sourceLanguage && t.version === draft.sourceVersion) : undefined;
+      if (!source) tracks.push({ track, draft });
     } catch (error) {
-      note('review', error);
+      note(track.language, error);
     }
   }
-  const tracks = (video.subtitles ?? []).filter((t) => t?.language && t.status !== 'error' && t.status !== 'processing' && !(t.machineTranslation && t.origin === 'machine'));
-  const ordered = [...tracks].sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true)).slice(0, KIDS_TEXT_LIMITS.tracks);
-  for (const track of ordered) {
+  const ordered = [...tracks].sort((a, b) => Number(b.track.isDefault === true) - Number(a.track.isDefault === true)).slice(0, KIDS_TEXT_LIMITS.tracks);
+  for (const { track, draft } of ordered) {
     try {
+      if (heardByUs(draft)) {
+        const found = kidsLinesFromCues(draft.cues);
+        heard.push(...found);
+        lines.push(...found);
+        continue;
+      }
       const keys = [...new Set([subtitleTrackKey(video.id!, track), ...subtitleTrackKeysByPreference(video.id!, track.language)])];
       let object: Awaited<ReturnType<ReadBucket['get']>> = null;
       for (const key of keys) if ((object = (await env.subtitles?.get(key)) ?? null)) break;
       if (!object) throw new Error('file missing');
       const found = kidsLinesFromCues(captionCuesFromVtt(await object.text()));
       if (!found.length) continue;
-      if (track.origin === 'machine') heard.push(...found);
-      else creator = true;
+      creator = true;
       lines.push(...found);
     } catch (error) {
       note(track.language, error);
     }
   }
+  const coverage = transcriptCoverage(heard.length ? heard : lines, video.duration);
+  let dubUnread = false;
+  for (const dub of kidsDubs(video)) {
+    try {
+      const found = (await reviewTranscript(env, dub.review?.manifestKey)) ?? [];
+      lines.push(...found);
+      if (transcriptCoverage(found, video.duration) !== 'whole') dubUnread = true;
+    } catch (error) {
+      dubUnread = true;
+      warn(`audio track ${dub.language}`, error);
+    }
+  }
   const machine = heard.length > 0;
-  return { lines, heard, unreadable, more: tracks.length > KIDS_TEXT_LIMITS.tracks, ...(machine || creator ? { by: machine && creator ? 'both' : machine ? 'machine' : 'creator' } : {}) };
+  return { lines, coverage, dubUnread, unreadable, more: tracks.length > KIDS_TEXT_LIMITS.tracks, ...(machine || creator ? { by: machine && creator ? 'both' : machine ? 'machine' : 'creator' } : {}) };
 }
 
-/** The thumbnail, then frames spread over the video. A frame that cannot be read is only left out. */
-async function readPictures(env: KidsCheckEnv, video: StoredVideo, fetchImpl: typeof fetch, logger: Logger): Promise<{ thumbnail: ReviewImage | null; frames: ReviewImage[] }> {
-  const url = video.thumbnailPending === true && video.thumbnailType !== 'custom' ? undefined : video.thumbnailUrl;
-  let thumbnail: ReviewImage | null = null;
-  if (url) {
-    try {
-      thumbnail = await fetchReviewImage(fetchImpl, url, brandOfEnv(env));
-    } catch (error) {
-      logger.warn('[KidsCheck] Thumbnail unreadable', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
-    }
+interface Pictures {
+  thumbnail: ReviewImage | null;
+  frames: ReviewImage[];
+  /** A still that was asked for could not be read */
+  framesUnreadable: boolean;
+}
+
+/** The middles of `count` equal parts of the list, so the last part of the video is looked at too. */
+export function spread<T>(list: readonly T[], count: number): T[] {
+  if (list.length <= count) return [...list];
+  return Array.from({ length: count }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / count)]!);
+}
+
+/** The thumbnail and the stills as URLs that can be fetched now. Throws when api-videos can't say: the check is tried again. */
+async function pictureUrls(env: KidsCheckEnv, videoId: string): Promise<{ thumbnail: string | null; stills: string[] }> {
+  if (!env.VIDEOS) throw new Error('VIDEOS service binding missing');
+  const key = typeof env.INTERNAL_API_KEY === 'string' ? env.INTERNAL_API_KEY : ((await env.INTERNAL_API_KEY?.get()) ?? '');
+  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/kids-check/${encodeURIComponent(videoId)}/pictures`, { headers: { 'X-API-Key': key } });
+  if (!res.ok) throw new Error(`The video's pictures could not be listed (${res.status})`);
+  return ((await res.json()) as { result: { thumbnail: string | null; stills: string[] } }).result;
+}
+
+/**
+ * The thumbnail, then stills spread over the video: the review's frames where it made them, else the ones stored for
+ * the thumbnail picker (every transcode and every Bunny video has them, so an older video needs no new work).
+ */
+async function readPictures(env: KidsCheckEnv, video: StoredVideo, fetchImpl: typeof fetch, logger: Logger): Promise<Pictures> {
+  const urls = await pictureUrls(env, video.id!);
+  if (env.REVIEW_PROVIDER === 'fixture') {
+    const image: ReviewImage = { contentType: 'image/jpeg', base64: '' };
+    return { thumbnail: urls.thumbnail ? image : null, frames: spread(urls.stills, KIDS_TEXT_LIMITS.frames).map(() => image), framesUnreadable: false };
   }
-  const frames: ReviewImage[] = [];
-  const manifestKey = video.review?.manifestKey;
-  if (manifestKey && env.REVIEW_MEDIA) {
-    try {
-      const object = await env.REVIEW_MEDIA.get(manifestKey);
-      const all = object ? ((JSON.parse(await object.text()) as ReviewMediaManifest).frames ?? []) : [];
-      const step = Math.max(1, all.length / KIDS_TEXT_LIMITS.frames);
-      for (let i = 0; i < KIDS_TEXT_LIMITS.frames && i * step < all.length; i++) {
-        const frame = await readReviewImage(env.REVIEW_MEDIA, all[Math.floor(i * step)]!.key);
-        if (frame) frames.push(frame);
-      }
-    } catch (error) {
-      logger.warn('[KidsCheck] Review frames unreadable; checked without them', { videoId: video.id, error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-  return { thumbnail, frames };
+  const unreadable = (what: string) => (error: unknown) => {
+    logger.warn('[KidsCheck] Picture unreadable', { videoId: video.id, what, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  };
+  const fetched = (url: string, what: string) => fetchReviewImage(fetchImpl, url, brandOfEnv(env)).catch(unreadable(what));
+  const thumbnail = urls.thumbnail ? await fetched(urls.thumbnail, 'thumbnail') : null;
+  const manifestKey = reviewManifestKey(video);
+  const review = manifestKey && env.REVIEW_MEDIA ? await reviewFrames(env.REVIEW_MEDIA, manifestKey).catch(unreadable('review frames')) : null;
+  if (review?.length) return { thumbnail, frames: review, framesUnreadable: false };
+  // No review of this video, or its files are gone after their time (they are kept for some weeks)
+  const read = await Promise.all(spread(urls.stills, KIDS_TEXT_LIMITS.frames).map((url) => fetched(url, 'still')));
+  const frames = read.filter((image): image is ReviewImage => !!image);
+  return { thumbnail, frames, framesUnreadable: frames.length < read.length };
+}
+
+/** The review's frames, all that were picked or none. */
+async function reviewFrames(media: ReviewMediaBucket, manifestKey: string): Promise<ReviewImage[] | null> {
+  const object = await media.get(manifestKey);
+  const picked = object ? spread((JSON.parse(await object.text()) as ReviewMediaManifest).frames ?? [], KIDS_TEXT_LIMITS.frames) : [];
+  const read = await Promise.all(picked.map((frame) => readReviewImage(media, frame.key)));
+  return read.every((image) => image) ? (read as ReviewImage[]) : null;
 }
 
 /** The most one check can cost, reserved before the call. */
@@ -239,20 +328,49 @@ export async function handleKidsCheck(
 
   const object = await env.videos.get(videoId);
   const version = object?.uploaded?.getTime() ?? now;
-  const video = object ? (JSON.parse(await object.text()) as StoredVideo) : null;
+  const attempt = opts.attempt ?? 1;
+  const log: KidsLogLine[] = [];
+  const note = (event: string, detail?: string) => void log.push({ at: opts.now ?? Date.now(), event, ...(detail ? { detail } : {}) });
+  note('started', `attempt ${attempt}`);
+  /** The attempt ends without a result: once more, or for good (Errors page, with Retry). */
+  const giveUp = async (run: { videoId: string; runId: string; contentKey: string }, message: string): Promise<KidsCheckOutcome> => {
+    note('failed', message);
+    if (!opts.lastAttempt) {
+      await parkKidsRun(db, run, { wait: 'retry', nextAt: now + KIDS_CHECK_LEASE_MS }, log, now, message);
+      return { status: 'retry', error: message };
+    }
+    // Not this content any more: nothing to flag, the edit queued its own check
+    if (!(await parkKidsRun(db, run, { failed: message }, log, now))) return { status: 'done', result: 'stale' };
+    return { status: 'failed', error: message };
+  };
+
+  let video: StoredVideo | null = null;
+  try {
+    video = object ? (JSON.parse(await object.text()) as StoredVideo) : null;
+  } catch (error) {
+    // There is no content to name, so the run is about whatever the row says
+    const run = { videoId, runId: crypto.randomUUID(), contentKey: row.content_key };
+    if (!(await startKidsRun(db, { ...run, version, attempt, log, now }))) return { status: 'done', result: 'stale' };
+    return giveUp(run, `The video's record is damaged: ${error instanceof Error ? error.message : String(error)}`);
+  }
   if (!video || !isMadeForKids(video) || !isVideoPubliclyVisible(video as VideoVisibilityFields)) {
     // The index missed a write: bring it (and this row) in line with the stored video
     await syncSearchDocument(db, 'video', videoId, video, { version });
     return { status: 'done', result: video ? 'not_for_kids' : 'gone' };
   }
 
+  video.id = videoId;
   const contentKey = await kidsContentKey(video);
-  const attempt = opts.attempt ?? 1;
   const run = { videoId, runId: crypto.randomUUID(), contentKey };
-  const log: KidsLogLine[] = [];
-  const note = (event: string, detail?: string) => void log.push({ at: opts.now ?? Date.now(), event, ...(detail ? { detail } : {}) });
-  note('started', `attempt ${attempt}`);
   if (!(await startKidsRun(db, { ...run, version, attempt, log, now }))) return { status: 'done', result: 'stale' };
+
+  if (isAgeRestricted(video)) {
+    // Nothing to read or ask: a person cannot call it suitable either (admin-api kidsChecks.ts)
+    note('decided', 'not_suitable');
+    const checked: KidsChecked = { text: false, picture: false, transcript: false, frames: 0 };
+    const written = await finishKidsRun(db, run, { state: 'not_suitable', reasons: [{ code: 'age_restricted', level: 'clear' }], checked, model: null, log }, now);
+    return { status: 'done', result: written ? 'not_suitable' : 'stale' };
+  }
 
   const fixture = env.REVIEW_PROVIDER === 'fixture';
   const hook = fixture || env.CATEGORY_AI_TEST_HOOK === 'true' ? (kidsTestAnswer(video.title) ?? (fixture ? clear() : null)) : null;
@@ -265,7 +383,7 @@ export async function handleKidsCheck(
 
   try {
     const transcript = await readTranscript(env, video, logger);
-    const { thumbnail, frames } = fixture ? { thumbnail: video.thumbnailUrl ? ({ contentType: 'image/jpeg', base64: '' } as ReviewImage) : null, frames: [] } : await readPictures(env, video, opts.fetchImpl ?? fetch, logger);
+    const { thumbnail, frames, framesUnreadable } = await readPictures(env, video, opts.fetchImpl ?? fetch, logger);
     const { parts, complete } = kidsParts(video, transcript.lines);
     const checked: KidsChecked = { text: true, picture: !!thumbnail, transcript: transcript.lines.length > 0 && !transcript.unreadable, frames: frames.length, ...(transcript.by ? { captionsBy: transcript.by } : {}) };
     note('read', `${parts.length} pieces of text, ${transcript.lines.length} caption lines, thumbnail ${thumbnail ? 'yes' : 'no'}, ${frames.length} frames`);
@@ -310,7 +428,7 @@ export async function handleKidsCheck(
       }
     }
 
-    const decision = decideKids({ answer, parts, complete: complete && !transcript.more, checked, transcriptUnreadable: transcript.unreadable, transcriptPartial: !transcriptCovers(transcript.heard.length ? transcript.heard : transcript.lines, video.duration) });
+    const decision = decideKids({ answer, parts, complete: complete && !transcript.more, checked, transcriptUnreadable: transcript.unreadable, coverage: transcript.coverage, dubUnread: transcript.dubUnread, durationSec: video.duration, framesUnreadable });
     if (decision.childSafety) {
       // The one path there is for this: a child safety report, with its alert. Before the result, so it is never lost;
       // the same content gives the same report
@@ -340,14 +458,6 @@ export async function handleKidsCheck(
     logger.info('[KidsCheck] Checked', { videoId, result, reasons: decision.reasons.map((r) => r.code), model, frames: frames.length });
     return { status: 'done', result };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    note('failed', message);
-    if (!opts.lastAttempt) {
-      await parkKidsRun(db, run, { wait: 'retry', nextAt: now + KIDS_CHECK_LEASE_MS }, log, now, message);
-      return { status: 'retry', error: message };
-    }
-    // Not this content any more: nothing to flag, the edit queued its own check
-    if (!(await parkKidsRun(db, run, { failed: message }, log, now))) return { status: 'done', result: 'stale' };
-    return { status: 'failed', error: message };
+    return giveUp(run, error instanceof Error ? error.message : String(error));
   }
 }

@@ -37,8 +37,8 @@ export interface VideosCall {
   idempotencyKey?: string;
   appLocale?: string;
   duplicateCanRemove?: boolean;
-  /** Path prefix on api-videos (default /internal/admin; CSAM /internal/csam; Payments /internal/billing; Discovery /internal/discovery; Help sync /internal/help) */
-  base?: '/internal/admin' | '/internal/csam' | '/internal/billing' | '/internal/support' | '/internal/discovery' | '/internal/help';
+  /** Path prefix on api-videos (default /internal/admin; CSAM /internal/csam; Payments /internal/billing; Discovery /internal/discovery; Help sync /internal/help; Kids check /internal/kids-check) */
+  base?: '/internal/admin' | '/internal/csam' | '/internal/billing' | '/internal/support' | '/internal/discovery' | '/internal/help' | '/internal/kids-check';
 }
 
 async function internalKey(env: VideosClientEnv): Promise<string> {

@@ -166,6 +166,7 @@ export async function publishDraft(
 		origin: draft.edited ? 'machine_edited' : 'machine',
 		...(draft.kind === 'translation' ? { machineTranslation: true, sourceLanguage: draft.sourceLanguage } : {}),
 		version: draft.version,
+		draftOrigin: draft.origin,
 		hasQuranText: containsQuranText(vtt),
 		uploadedBy: userId,
 		uploadedAt: now,

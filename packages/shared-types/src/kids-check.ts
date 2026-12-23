@@ -2,7 +2,7 @@
  * The kids check (owner 2026-12-23: anything tagged for kids is checked so that it is proper for kids).
  *
  * Every public video that is for kids (isMadeForKids, content-flags.ts) is read by one queued job in the
- * processor: title, description, tags, thumbnail and transcript, plus frames the review pipeline already has.
+ * processor: title, description, tags, thumbnail, transcript (each audio track's), and stills from inside the video.
  * The answer is suitable, not suitable, or a person must decide. Until it is suitable the video is left out of
  * the kids categories; it stays watchable and listed everywhere else.
  *
@@ -25,9 +25,10 @@ export const KIDS_CHECK_TEST_MODEL = 'test-hook';
 export const KIDS_CRITERIA = ['violence', 'graphic', 'adult', 'language', 'dangerous', 'disputes', 'advertising', 'contact', 'not_for_children'] as const;
 export type KidsCriterion = (typeof KIDS_CRITERIA)[number];
 /** Why a person must decide although no question was answered "clear". */
-export const KIDS_GAPS = ['no_transcript', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'unsure', 'instructions', 'child_safety'] as const;
+export const KIDS_GAPS = ['no_transcript', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unsure', 'instructions', 'child_safety'] as const;
 export type KidsGap = (typeof KIDS_GAPS)[number];
-export type KidsReasonCode = KidsCriterion | KidsGap;
+/** `age_restricted` is a fact about the video, not an answer: it is never suitable for kids, whoever looks at it. */
+export type KidsReasonCode = KidsCriterion | KidsGap | 'age_restricted';
 
 export const KIDS_CHECK_STATES = ['waiting', 'suitable', 'not_suitable', 'needs_person', 'failed'] as const;
 export type KidsCheckState = (typeof KIDS_CHECK_STATES)[number];
@@ -85,6 +86,11 @@ const REASON_TEXT: Record<KidsReasonCode, { en: string; ar: string }> = {
   captions_unconfirmed: { en: 'The captions come from the channel, so what is said could not be confirmed', ar: 'الترجمة النصية من القناة، فتعذّر التأكد مما يُقال' },
   refused_before: { en: 'A person found an earlier version not suitable', ar: 'وجد أحد المراجعين نسخة سابقة غير مناسبة' },
   picture_unreadable: { en: 'The thumbnail could not be read', ar: 'تعذّرت قراءة الصورة المصغّرة' },
+  no_frames: { en: 'Too few pictures from inside the video, so what it shows could not be checked', ar: 'الصور من داخل المرئي غير كافية، فتعذّر فحص ما يظهر فيه' },
+  frames_unreadable: { en: 'Some pictures from inside the video could not be read', ar: 'تعذّرت قراءة بعض الصور من داخل المرئي' },
+  dub_unread: { en: 'What is said in an added audio track could not be read in full', ar: 'تعذّرت قراءة كل ما يُقال في مسار صوتي مضاف' },
+  duration_unknown: { en: 'The video’s length is not known, so it is not clear that everything said was read', ar: 'مدة المرئي غير معروفة، فلا يمكن التأكد من قراءة كل ما يُقال فيه' },
+  age_restricted: { en: 'The video is age-restricted', ar: 'المرئي مقيّد بالعمر' },
   unsure: { en: 'The check was not sure', ar: 'لم يكن الفحص متأكدًا' },
   instructions: { en: 'The text tries to steer the check', ar: 'في النص محاولة لتوجيه نتيجة الفحص' },
   child_safety: { en: 'Sent to child safety reports', ar: 'أُرسل إلى بلاغات سلامة الأطفال' },
@@ -99,7 +105,7 @@ export function kidsReasonText(code: KidsReasonCode): { en: string; ar: string }
 }
 
 /** What a creator may read: the questions and what they can fix, never how the check works or a safety report. */
-const CREATOR_CODES: ReadonlySet<KidsReasonCode> = new Set([...KIDS_CRITERIA, 'no_transcript', 'transcript_partial']);
+const CREATOR_CODES: ReadonlySet<KidsReasonCode> = new Set([...KIDS_CRITERIA, 'no_transcript', 'transcript_partial', 'age_restricted']);
 
 export function creatorKidsReasons(reasons: readonly KidsReason[]): KidsReason[] {
   return reasons.filter((r) => CREATOR_CODES.has(r.code));
@@ -130,6 +136,7 @@ export interface KidsVideoText {
 
 export interface KidsLine {
   startMs: number;
+  endMs: number;
   text: string;
 }
 
@@ -140,12 +147,12 @@ const QURAN_LINE = '(Quran)';
 /** Caption cues as lines; a Quran span has no words of its own. */
 export function kidsLinesFromCues(cues: readonly CaptionCue[]): KidsLine[] {
   return cues
-    .map((c) => ({ startMs: c.startMs, text: clean(c.segments.map((s) => (s.type === 'speech' ? s.text : QURAN_LINE)).join(' ')) }))
+    .map((c) => ({ startMs: c.startMs, endMs: c.endMs, text: clean(c.segments.map((s) => (s.type === 'speech' ? s.text : QURAN_LINE)).join(' ')) }))
     .filter((l) => l.text);
 }
 
 export function kidsLinesFromReview(file: ReviewTranscriptFile): KidsLine[] {
-  return (file.segments ?? []).map((s) => ({ startMs: Number(s.startMs) || 0, text: s.quran ? QURAN_LINE : clean(s.text) })).filter((l) => l.text);
+  return (file.segments ?? []).map((s) => ({ startMs: Number(s.startMs) || 0, endMs: Number(s.endMs) || 0, text: s.quran ? QURAN_LINE : clean(s.text) })).filter((l) => l.text);
 }
 
 export interface KidsPart {
@@ -349,21 +356,55 @@ export interface KidsDecisionInput {
   complete: boolean;
   checked: KidsChecked;
   transcriptUnreadable?: boolean;
-  /** The captions stop long before the video does (transcriptCovers) */
-  transcriptPartial?: boolean;
+  /** How much of the video the transcript is about (transcriptCoverage) */
+  coverage: TranscriptCoverage;
+  /** How long the video is, for how many stills it needs */
+  durationSec?: unknown;
+  /** A still that was asked for could not be read */
+  framesUnreadable?: boolean;
+  /** An added audio track whose speech was not read, or not all of it */
+  dubUnread?: boolean;
 }
 
-/** Captions that end before half of the video say little about the rest of it. */
-export function transcriptCovers(lines: readonly KidsLine[], durationSec: unknown): boolean {
-  const duration = Number(durationSec);
-  if (!lines.length) return false;
-  if (!Number.isFinite(duration) || duration <= 60) return true;
-  return Math.max(...lines.map((l) => l.startMs)) >= duration * 500;
+export type TranscriptCoverage = 'whole' | 'partial' | 'duration_unknown';
+
+/** One spoken line counts for at most this long: speech-to-text works in 30 s windows, a longer span holds silence. */
+const LINE_MAX_MS = 30_000;
+/** A pause this short is part of ordinary speech. */
+const PAUSE_MS = 10_000;
+
+/**
+ * Whether the lines are about the whole video, by the time they really span. Silence and music are normal, so two
+ * limits, not one: no single stretch without words may be longer than a tenth of the video (at least 15 s, an intro;
+ * at most 2 minutes; never a third of it), and such stretches together stay under a third. Recited Quran is a line
+ * of its own and counts for all its time. A video of unknown length can't be judged.
+ */
+export function transcriptCoverage(lines: readonly KidsLine[], durationSec: unknown): TranscriptCoverage {
+  const total = Number(durationSec) * 1000;
+  if (!Number.isFinite(total) || total <= 0) return 'duration_unknown';
+  const longest = Math.min(total / 3, Math.min(120_000, Math.max(15_000, total / 10)));
+  const spans = lines
+    .map((l) => ({ from: Math.max(0, l.startMs), to: Math.min(total, l.text.includes(QURAN_LINE) ? l.endMs : Math.min(l.endMs, l.startMs + LINE_MAX_MS)) }))
+    .filter((s) => s.to > s.from)
+    .sort((x, y) => x.from - y.from);
+  let heardUntil = 0;
+  let unheard = 0;
+  for (const span of [...spans, { from: total, to: total }]) {
+    const gap = span.from - heardUntil;
+    if (gap > longest) return 'partial';
+    if (gap > PAUSE_MS) unheard += gap;
+    heardUntil = Math.max(heardUntil, span.to);
+  }
+  return unheard <= total / 3 ? 'whole' : 'partial';
 }
+
+/** Stills from inside the video a result needs: the stored choices are spread over it, and a clip of a minute may have two. */
+export const kidsFramesNeeded = (durationSec: unknown): number => (Number(durationSec) > 0 && Number(durationSec) <= 60 ? 2 : 3);
 
 /**
  * The model's levels and what was really read, as a result. Suitable needs all of: every question "no", a high
- * certainty, the whole text, a transcript of our own and the thumbnail read, no link or contact, and no text written for the checker.
+ * certainty, the whole text, a transcript of our own that is about the whole video (and each added audio track), the thumbnail and
+ * enough stills read, no link or contact, and no text written for the checker.
  */
 export function decideKids(input: KidsDecisionInput): KidsDecision {
   const { answer, parts, checked } = input;
@@ -384,11 +425,14 @@ export function decideKids(input: KidsDecisionInput): KidsDecision {
   if (steering) reasons.push(steering);
   if (answer.childAbuse) reasons.unshift({ code: 'child_safety', level: 'possible' });
   if (!checked.transcript) reasons.push({ code: input.transcriptUnreadable ? 'transcript_unreadable' : 'no_transcript', level: 'possible' });
-  else if (input.transcriptPartial) reasons.push({ code: 'transcript_partial', level: 'possible' });
+  else if (input.coverage !== 'whole') reasons.push({ code: input.coverage === 'partial' ? 'transcript_partial' : 'duration_unknown', level: 'possible' });
   // The channel's own captions are its word about what is said; suitable needs our own speech-to-text too
   if (checked.transcript && checked.captionsBy !== 'machine' && checked.captionsBy !== 'both') reasons.push({ code: 'captions_unconfirmed', level: 'possible' });
   if (!input.complete) reasons.push({ code: 'transcript_too_long', level: 'possible' });
+  if (input.dubUnread) reasons.push({ code: 'dub_unread', level: 'possible' });
   if (!checked.picture) reasons.push({ code: 'picture_unreadable', level: 'possible' });
+  if (input.framesUnreadable) reasons.push({ code: 'frames_unreadable', level: 'possible' });
+  else if (checked.frames < kidsFramesNeeded(input.durationSec)) reasons.push({ code: 'no_frames', level: 'possible' });
   if (!reasons.length && !(answer.sure >= KIDS_SURE)) reasons.push({ code: 'unsure', level: 'possible' });
   const result: KidsResult = answer.childAbuse ? 'needs_person' : clear ? 'not_suitable' : reasons.length ? 'needs_person' : 'suitable';
   return { result, reasons, childSafety: answer.childAbuse };

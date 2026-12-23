@@ -32,6 +32,7 @@ const ERRORS: Record<string, MessageKey> = {
   kids_kids_category: 'kidsCheck.errors.kidsCategory',
   kids_not_marked: 'kidsCheck.errors.notMarked',
   kids_still_kids: 'kidsCheck.errors.stillKids',
+  kids_age_restricted: 'kidsCheck.actions.ageRestricted',
   not_found: 'kidsCheck.errors.gone',
   forbidden: 'kidsCheck.errors.forbidden',
 };
@@ -54,6 +55,8 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
   const { video, categories } = detail;
   const title = adminVideoTitle({ id: detail.videoId, title: video?.title, titleLocalized: video?.titleLocalized }, locale) ?? detail.videoId;
   const description = video?.descriptionLocalized?.[locale] || video?.description;
+  // Nobody can call it suitable then (admin-api refuses it too), so the button says why instead of failing
+  const cannotBeSuitable = !video ? 'noVideo' : video.ageRestricted ? 'ageRestricted' : null;
   const choices = categories.filter((c) => !c.kids && !c.retired);
 
   async function run(action: string, done: MessageKey, call: () => Promise<ActionResult<KidsCheckDetailView | null>>) {
@@ -145,14 +148,14 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
               ))}
             </ul>
           )}
-          {detail.checked && (
+          {detail.checked?.text && (
             <div className="mt-5 border-t border-border pt-4 text-sm" data-testid="kids-checked">
               <h3 className="font-medium text-fg">{t('kidsCheck.readTitle')}</h3>
               <ul className="mt-1 space-y-0.5 text-fg-muted">
                 <li>{t('kidsCheck.read.text')}</li>
                 <li>{t(detail.checked.picture ? 'kidsCheck.read.picture' : 'kidsCheck.read.noPicture')}</li>
                 <li>{t(detail.checked.transcript ? `kidsCheck.read.captions_${detail.checked.captionsBy ?? 'machine'}` : 'kidsCheck.read.noCaptions')}</li>
-                {detail.checked.frames > 0 && <li>{t('kidsCheck.read.frames', { count: detail.checked.frames })}</li>}
+                <li>{detail.checked.frames > 0 ? t('kidsCheck.read.frames', { count: detail.checked.frames }) : t('kidsCheck.read.noFrames')}</li>
               </ul>
             </div>
           )}
@@ -178,10 +181,10 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
           {!detail.restricted && (
             <>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primaryButtonClass} disabled={busy || (detail.state === 'suitable' && detail.decidedBy === 'person')} onClick={() => void decide(true)} data-testid="kids-suitable">{t('kidsCheck.actions.suitable')}</button>
+                <button type="button" className={primaryButtonClass} disabled={busy || !!cannotBeSuitable || (detail.state === 'suitable' && detail.decidedBy === 'person')} aria-describedby="kids-decide-hint" onClick={() => void decide(true)} data-testid="kids-suitable">{t('kidsCheck.actions.suitable')}</button>
                 <button type="button" className={secondaryButtonClass} disabled={busy || (detail.state === 'not_suitable' && detail.decidedBy === 'person')} onClick={() => void decide(false)} data-testid="kids-not-suitable">{t('kidsCheck.actions.notSuitable')}</button>
               </div>
-              <p className="text-xs text-fg-muted">{t('kidsCheck.actions.decideHint')}</p>
+              <p id="kids-decide-hint" className="text-xs text-fg-muted">{t(`kidsCheck.actions.${cannotBeSuitable ?? 'decideHint'}`)}</p>
               <div className="space-y-2 border-t border-border pt-4">
                 <label htmlFor="kids-move" className="block text-sm font-medium text-fg">{t('kidsCheck.actions.move')}</label>
                 <div className="flex flex-wrap gap-2">

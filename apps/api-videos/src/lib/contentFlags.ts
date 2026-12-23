@@ -1,7 +1,7 @@
 /**
  * Content flags in api-videos (wiki E20 §5.4, §5.5). They act only while the `ageRules` switch is on.
  */
-import { applyContentFlags, featureGate, hasContentFlagInput, isMadeForKids, loadVideoCategories, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem, type SearchDb } from '@al-ummah/shared-types';
+import { applyContentFlags, featureGate, hasContentFlagInput, isMadeForKids, isMarkedForKids, loadVideoCategories, setKidsRulesOn, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem, type SearchDb } from '@al-ummah/shared-types';
 import type { Context } from 'hono';
 import { apiError } from './api-error';
 import { getCommentSettings, type CommentSettings } from './comments';
@@ -36,6 +36,21 @@ export async function kidsRulesApply(env: unknown, video: ContentFlagFields | nu
 		logger.warn('[ContentFlags] Switch unreadable; made-for-kids rules kept on', { error: error instanceof Error ? error.message : String(error) });
 		return true;
 	}
+}
+
+/**
+ * Keeps this isolate's copy of the switch current, for the views that are built without waiting (hasKidsProtections).
+ * The switches are read at most once every 30 s; unreadable means on, as everywhere here.
+ */
+export async function loadKidsRules(env: unknown): Promise<boolean> {
+	const on = await ageRulesOn(env).catch(() => true);
+	setKidsRulesOn(on);
+	return on;
+}
+
+/** Whether something that is stored or sent for this video has the made-for-kids protections: see hasKidsProtections. */
+export async function kidsProtectionsApply(env: unknown, video: ContentFlagFields | null | undefined): Promise<boolean> {
+	return isMarkedForKids(video) || (await kidsRulesApply(env, video));
 }
 
 /** The same by id, for a write that doesn't read the video otherwise: it is read only while the rules are on. */

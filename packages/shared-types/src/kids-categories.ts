@@ -14,9 +14,20 @@ export function setKidsCategories(values: Iterable<string>): void {
   kids.value = new Set(values);
 }
 
+export const kidsCategories = (): readonly string[] => [...kids.value];
+
 export function isKidsCategory(value: unknown): boolean {
   return typeof value === 'string' && kids.value.has(value);
 }
+
+/** The made-for-kids rules (the `ageRules` switch, api-videos lib/contentFlags.ts loadKidsRules) are on. */
+const rules = perTenant(() => false);
+
+export function setKidsRulesOn(on: boolean): void {
+  rules.value = on;
+}
+
+export const kidsRulesOn = (): boolean => rules.value;
 
 /** The list could not be read since this isolate started: the switch of any category is unknown. */
 const unread = perTenant(() => false);

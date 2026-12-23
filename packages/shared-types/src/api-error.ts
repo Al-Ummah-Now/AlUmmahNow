@@ -138,6 +138,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   kids_kids_category: { action: 'none', en: 'Its category is for kids, so taking the mark off changes nothing. Move it to another category instead.', ar: 'تصنيفه للأطفال، فإزالة العلامة لا تغيّر شيئًا. انقله إلى تصنيف آخر.' },
   kids_not_marked: { action: 'none', en: 'This video is not marked as made for kids.', ar: 'هذا المرئي غير معلَّم بأنه مخصص للأطفال.' },
   kids_still_kids: { action: 'none', en: 'That category is for kids too. Pick one that is not.', ar: 'ذلك التصنيف للأطفال أيضًا. اختر تصنيفًا ليس للأطفال.' },
+  kids_age_restricted: { action: 'none', en: 'This video is age-restricted, so it cannot be suitable for kids. Take the age restriction off first.', ar: 'هذا المرئي مقيّد بالعمر، فلا يمكن أن يكون مناسبًا للأطفال. أزل التقييد العمري أولًا.' },
   kids_check_not_open: { action: 'none', en: 'Another look has already been asked for, or the video is no longer kept out of the kids category.', ar: 'سبق طلب مراجعة أخرى، أو لم يعد المرئي محجوبًا عن تصنيف الأطفال.' },
   title_changed: { action: 'retry', en: 'The title changed while you were reviewing it. Reload to see the current title.', ar: 'تغيّر العنوان أثناء مراجعته. أعد التحميل لرؤية العنوان الحالي.' },
   suggestion_failed: { action: 'retry', en: 'Could not suggest a title. Try again.', ar: 'تعذّر اقتراح عنوان. أعد المحاولة.' },

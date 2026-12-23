@@ -5,6 +5,11 @@
 import {
 	creatorKidsReasons,
 	isKidsCategory,
+	kidsCategories,
+	missedKidsVideos,
+	openUnreadKidsCheck,
+	r2Version,
+	syncSearchDocument,
 	isMadeForKids,
 	kidsReasonText,
 	parseKidsReasons,
@@ -22,9 +27,36 @@ const PAGE = 100;
 /** Per run: a category of thousands is sent over a few minutes. */
 const MAX_PAGES = 5;
 
+/** Videos the index missed that are read again per run; the rest wait for the next minute. */
+const MISSED_PER_RUN = 25;
+
+/**
+ * Opens the check of videos for kids that a Worker from before the kids check indexed (during a deploy): each is read
+ * and indexed again. Two indexed reads when there are none.
+ */
+export async function openMissedKidsChecks(env: { SEARCH_DB?: SearchDb; videos?: Pick<R2Bucket, 'get'> }): Promise<number> {
+	const db = env.SEARCH_DB;
+	if (!db || !env.videos) return 0;
+	const ids = await missedKidsVideos(db, kidsCategories(), MISSED_PER_RUN);
+	for (const id of ids) {
+		try {
+			const object = await env.videos.get(id);
+			const result = await syncSearchDocument(db, 'video', id, object ? JSON.parse(await object.text()) : null, { version: r2Version(object as never) ?? Date.now() });
+			if (result === 'stale') await openUnreadKidsCheck(db, id);
+		} catch (error) {
+			logger.warn('[KidsCheck] Missed video not indexed again; the check reads it itself', { videoId: id, error: error instanceof Error ? error.message : String(error) });
+			await openUnreadKidsCheck(db, id);
+		}
+	}
+	if (ids.length) logger.info('[KidsCheck] Missed videos opened', { videos: ids.length });
+	return ids.length;
+}
+
 /** Sends every check that is due, in pages. One indexed read when there is none. */
-export async function sendKidsChecks(env: { SEARCH_DB?: SearchDb; MODERATION_QUEUE?: Producer }): Promise<number> {
+export async function sendKidsChecks(env: { SEARCH_DB?: SearchDb; MODERATION_QUEUE?: Producer; videos?: Pick<R2Bucket, 'get'> }): Promise<number> {
 	if (!env.SEARCH_DB || !env.MODERATION_QUEUE) return 0;
+	// First, so they are sent in the same run; a failure here must not stop the checks that are already due
+	const missed = await openMissedKidsChecks(env).then(() => null, (error: unknown) => ({ error }));
 	let sent = 0;
 	for (let page = 0; page < MAX_PAGES; page++) {
 		const count = await sendDueKidsChecks(env.SEARCH_DB, env.MODERATION_QUEUE, { limit: PAGE });
@@ -32,6 +64,7 @@ export async function sendKidsChecks(env: { SEARCH_DB?: SearchDb; MODERATION_QUE
 		if (count < PAGE) break;
 	}
 	if (sent) logger.info('[KidsCheck] Checks sent', { sent });
+	if (missed) throw missed.error;
 	return sent;
 }
 
@@ -42,16 +75,18 @@ export function creatorKidsCheck(video: ContentFlagFields, row: KidsCheckRow | n
 	if (row.state === 'suitable') return { ...none, state: 'shown' };
 	if (row.state !== 'not_suitable') return { ...none, state: 'checking' };
 	const asked = row.asked_at !== null && Number(row.needs_decision) === 1;
+	const reasons = parseKidsReasons(row.reasons_json);
 	return {
 		...none,
 		state: 'not_shown',
-		reasons: creatorKidsReasons(parseKidsReasons(row.reasons_json)).map((r) => ({
+		reasons: creatorKidsReasons(reasons).map((r) => ({
 			code: r.code,
 			text: kidsReasonText(r.code),
 			...(r.quote ? { quote: r.quote } : {}),
 			...(typeof r.atMs === 'number' ? { at: Math.floor(r.atMs / 1000) } : {}),
 		})),
-		canAskAgain: row.asked_at === null,
+		// Nobody can find an age-restricted video suitable for kids
+		canAskAgain: row.asked_at === null && !reasons.some((r) => r.code === 'age_restricted'),
 		asked,
 	};
 }

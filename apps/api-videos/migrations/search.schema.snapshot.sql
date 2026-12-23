@@ -587,6 +587,8 @@ CREATE INDEX idx_search_videos_channel_created ON search_videos (channel_id, cre
 CREATE INDEX idx_search_videos_created ON search_videos (created_at);
 CREATE INDEX idx_search_videos_indexed ON search_videos (indexed_at);
 CREATE INDEX idx_search_videos_kids ON search_videos (category, created_at) WHERE kids = 2;
+CREATE INDEX idx_search_videos_kids_missed ON search_videos (category) WHERE kids = 0 AND visible = 1;
+CREATE INDEX idx_search_videos_kids_missed_mark ON search_videos (id) WHERE kids = 0 AND visible = 1 AND json_extract(payload, '$.madeForKids') = 1;
 CREATE INDEX idx_search_videos_language ON search_videos (language, created_at);
 CREATE INDEX idx_search_videos_live ON search_videos (channel_id) WHERE is_live = 1;
 CREATE INDEX idx_search_videos_short ON search_videos (is_short, created_at);

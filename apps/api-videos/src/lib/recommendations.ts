@@ -13,7 +13,9 @@ import {
   SearchStatement,
   SearchVideoPayload,
   buildFtsQuery,
+  isKidsCategory,
   isMadeForKids,
+  kidsListedSql,
 } from '@al-ummah/shared-types';
 import { DiscoveryVideo, isDiscoverable, loadDiscoverableVideos } from './discovery';
 import { logger } from './logger';
@@ -39,6 +41,8 @@ interface CandidateRow {
   id: string;
   payload: string;
   source_version?: number | null;
+  /** 0 not for kids, 1 for kids and not found suitable, 2 suitable (search/kids-checks.ts) */
+  kids?: number | null;
   /** The joined channel row's payload (its names per language) */
   channel_payload?: string | null;
 }
@@ -98,12 +102,19 @@ export async function indexedSeeds(db: SearchDb, ids: string[]): Promise<Map<str
   return new Map(rowsOf(result).map(video => [video.id, video]));
 }
 
-/** Bounded candidates sharing a category, channel or words with the seeds, plus recent videos. */
-export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): Promise<DiscoveryVideo[]> {
-  const select = `SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${LISTED}`;
+/** Next to a video for kids: found suitable, or not for kids at all. Only the index knows which (the payload has no result). */
+const besideKids = (row: CandidateRow, video: DiscoveryVideo) => Number(row.kids) === 2 || (Number(row.kids) === 0 && !isMadeForKids(video));
+
+/**
+ * Bounded candidates sharing a category, channel or words with the seeds, plus recent videos. `nextToKids`: the list is
+ * shown beside a video for kids, so one that is for kids is in it only once it was found suitable.
+ */
+export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[], nextToKids = false): Promise<DiscoveryVideo[]> {
+  const listed = nextToKids ? `${LISTED} AND d.kids <> 1` : LISTED;
+  const select = `SELECT d.id, d.payload, d.source_version, d.kids, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE ${listed}`;
   const statements: SearchStatement[] = [
     ...distinct(seeds.map(seed => seed.category)).map(category =>
-      db.prepare(`${select} AND d.category = ? ORDER BY d.created_at DESC LIMIT ?`).bind(category, CANDIDATE_LIMITS.category)),
+      db.prepare(`${select}${nextToKids && isKidsCategory(category) ? ` AND ${kidsListedSql(category, 'd.kids')}` : ''} AND d.category = ? ORDER BY d.created_at DESC LIMIT ?`).bind(category, CANDIDATE_LIMITS.category)),
     ...distinct(seeds.map(seed => seed.channelId)).map(channelId =>
       db.prepare(`${select} AND d.channel_id = ? ORDER BY d.created_at DESC LIMIT ?`).bind(channelId, CANDIDATE_LIMITS.channel)),
     db.prepare(`${select} ORDER BY d.created_at DESC LIMIT ?`)
@@ -117,15 +128,18 @@ export async function indexedCandidates(db: SearchDb, seeds: DiscoveryVideo[]): 
   if (match) {
     statements.push(
       db.prepare(
-        `SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
-         WHERE ${VIDEOS_FTS} MATCH ? AND ${LISTED} ORDER BY bm25(${VIDEOS_FTS}, 10.0, 2.0) LIMIT ?`,
+        `SELECT d.id, d.payload, d.source_version, d.kids, c.payload AS channel_payload FROM ${VIDEOS_FTS} JOIN ${VIDEOS} d ON d.rowid = ${VIDEOS_FTS}.rowid ${JOIN_CHANNEL}
+         WHERE ${VIDEOS_FTS} MATCH ? AND ${listed} ORDER BY bm25(${VIDEOS_FTS}, 10.0, 2.0) LIMIT ?`,
       ).bind(match, CANDIDATE_LIMITS.text),
     );
   }
 
   const unique = new Map<string, DiscoveryVideo>();
   for (const result of await db.batch(statements)) {
-    for (const video of rowsOf(result)) unique.set(video.id, video);
+    for (const row of (result as { results?: CandidateRow[] })?.results ?? []) {
+      const video = fromRow(row);
+      if (video && (!nextToKids || besideKids(row, video))) unique.set(video.id, video);
+    }
   }
   return [...unique.values()];
 }
@@ -134,6 +148,8 @@ export interface CandidatePool {
   seeds: DiscoveryVideo[];
   candidates: DiscoveryVideo[];
   source: 'index' | 'scan';
+  /** Shown beside a video for kids */
+  nextToKids: boolean;
 }
 
 /**
@@ -155,16 +171,19 @@ async function poolFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string | u
   // A video outside the index (e.g. private) can still seed its own shelf.
   const seed = videoId ? found.get(videoId) ?? await readSeedObject(bucket, videoId) : null;
   const seeds = poolSeeds(seed, historyIds.map(id => found.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
-  const candidates = await indexedCandidates(db, seeds);
-  return candidates.length > 0 ? { seeds, candidates, source: 'index' } : null;
+  const nextToKids = isMadeForKids(seed);
+  const candidates = await indexedCandidates(db, seeds, nextToKids);
+  return candidates.length > 0 ? { seeds, candidates, source: 'index', nextToKids } : null;
 }
 
 async function poolFromScan(bucket: R2Bucket, videoId: string | undefined, historyIds: string[], kidsRules: boolean): Promise<CandidatePool> {
-  const candidates = await loadDiscoverableVideos(bucket);
-  const byId = new Map(candidates.map(video => [video.id, video]));
+  const all = await loadDiscoverableVideos(bucket);
+  const byId = new Map(all.map(video => [video.id, video]));
   const seed = videoId ? byId.get(videoId) ?? await readSeedObject(bucket, videoId) : null;
   const seeds = poolSeeds(seed, historyIds.map(id => byId.get(id)).filter((video): video is DiscoveryVideo => !!video), kidsRules);
-  return { seeds, candidates, source: 'scan' };
+  // The records don't say what was found suitable: beside a video for kids, none that is for kids
+  const nextToKids = isMadeForKids(seed);
+  return { seeds, candidates: nextToKids ? all.filter(video => !isMadeForKids(video)) : all, source: 'scan', nextToKids };
 }
 
 /** Candidates from the index, falling back to a bucket scan when it cannot answer. */
@@ -283,6 +302,7 @@ interface SeriesRow {
   id: string;
   channel_id: string | null;
   payload: string;
+  kids?: number | null;
 }
 
 function seriesTitles(payload: string): string[] {
@@ -297,25 +317,32 @@ function seriesTitles(payload: string): string[] {
 /**
  * The listed video that continues `videoId`'s numbered series in its channel (lib/series.ts), from
  * the search index: the video's own row and its channel's listed rows (idx_search_videos_channel,
- * bounded), with the index row's version. Never a bucket scan; null without the index, a channel or a continuation.
+ * bounded), with the index row's version. After a video for kids, one that is for kids and not found suitable is
+ * not named. Never a bucket scan; null without the index, a channel or a continuation.
  */
 export async function seriesNextFromIndex(db: SearchDb, bucket: R2Bucket, videoId: string): Promise<Pick<DiscoveryVideo, 'id' | 'indexVersion'> | null> {
-  const current = await db.prepare(`SELECT id, channel_id, payload FROM ${VIDEOS} WHERE id = ?`).bind(videoId).first<SeriesRow>();
+  const current = await db.prepare(`SELECT id, channel_id, payload, kids FROM ${VIDEOS} WHERE id = ?`).bind(videoId).first<SeriesRow>();
   let titles = current ? seriesTitles(current.payload) : [];
   let channelId = current?.channel_id ?? null;
+  let nextToKids = !!current && (Number(current.kids) > 0 || isMadeForKids(fromRow(current)));
   if (!current) {
     // A video outside the index (private, unlisted) still continues its channel's public series
     const own = await readSeedObject(bucket, videoId) as (DiscoveryVideo & { titleLocalized?: Record<string, string> }) | null;
     if (!own) return null;
     titles = [own.title ?? '', ...Object.values(own.titleLocalized ?? {})].filter(Boolean);
     channelId = own.channelId ?? null;
+    nextToKids = isMadeForKids(own);
   }
   if (!channelId || titles.length === 0 || !titles.some((t) => /\d|[٠-٩۰-۹]/.test(t))) return null;
   const result = await db
-    .prepare(`SELECT d.id, d.payload, d.source_version, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
+    .prepare(`SELECT d.id, d.payload, d.source_version, d.kids, c.payload AS channel_payload FROM ${VIDEOS} d ${JOIN_CHANNEL} WHERE d.channel_id = ? AND ${LISTED} ORDER BY d.created_at ASC LIMIT ?`)
     .bind(channelId, SERIES_CHANNEL_LIMIT)
     .all<CandidateRow>();
   const rows = (result as { results?: CandidateRow[] }).results ?? [];
   const next = findSeriesNext({ id: videoId, titles }, rows.map((r) => ({ id: r.id, titles: seriesTitles(r.payload) })));
-  return next ? { id: next, indexVersion: Number(rows.find((r) => r.id === next)?.source_version) || undefined } : null;
+  const row = next ? rows.find((r) => r.id === next) : undefined;
+  if (!next || !row) return null;
+  const video = nextToKids ? fromRow(row) : null;
+  if (nextToKids && !(video && besideKids(row, video))) return null;
+  return { id: next, indexVersion: Number(row.source_version) || undefined };
 }

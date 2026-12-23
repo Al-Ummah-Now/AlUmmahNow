@@ -16,12 +16,14 @@
  * (middleware/step-up-routes.ts), as approving an escalated review does.
  *
  * 409 `changed_since`: the video was edited after the page was loaded, so the decision was about something else.
+ * 409 `age_restricted`: an age-restricted video is never suitable for kids; the restriction comes off first.
  */
 import { Hono, type Context } from 'hono';
 import { CATEGORY_SLUG_PATTERN, categoryAssignability, getKidsCheck, getVideoCategories, kidsCheckNeedsActionKey, loadVideoCategories, resolveNeedsAction, type SearchDb } from '@al-ummah/shared-types';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { apiError } from '../lib/api-error';
 import type { D1Like, Producer } from '../lib/categorySuggestions';
+import { callVideos, type VideosClientEnv } from '../lib/content/videosClient';
 import {
   KIDS_CHECK_VIEWS,
   decideKids,
@@ -155,7 +157,19 @@ app.get('/:id', async (c) => {
   return item ? c.json({ success: true, result: item }) : apiError(c, 404, 'not_found');
 });
 
-const STATUS = { not_found: 404, video_missing: 404, changed_since: 409, kids_category: 409, not_marked: 409, still_kids: 400 } as const;
+const STATUS = { not_found: 404, video_missing: 404, changed_since: 409, kids_category: 409, not_marked: 409, still_kids: 400, age_restricted: 409 } as const;
+
+/**
+ * api-videos drops the lists it cached, so a video found not suitable leaves them now. Best effort, after the answer:
+ * they expire within 30 seconds anyway.
+ */
+async function dropCachedLists(c: C, videoId: string): Promise<void> {
+  try {
+    await callVideos(c.env as VideosClientEnv, '/changed', { method: 'POST', base: '/internal/kids-check', actorId: actorOf(c) });
+  } catch (error) {
+    logger.warn('[KidsCheck] api-videos did not drop its cached lists', { videoId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
 
 /** Runs one action on one video, then answers with the video as it is now (null: it is no longer for kids). */
 async function act(c: C, action: string, run: (env: KidsCheckEnv, id: string) => Promise<KidsActionResult>) {
@@ -171,6 +185,7 @@ async function act(c: C, action: string, run: (env: KidsCheckEnv, id: string) =>
   }
   // A person dealt with it: a failed check is no longer waiting on the Errors page
   if (action !== 'recheck') resolveNeedsAction(c.env as never, c.executionCtx, [kidsCheckNeedsActionKey(id)]);
+  c.executionCtx.waitUntil(dropCachedLists(c, id));
   logger.info('[KidsCheck] Action', { actorId: actorOf(c), videoId: id, action });
   return c.json({ success: true, result: await detail(c, id) });
 }

@@ -14,6 +14,7 @@ import {
   KIDS_CHECK_STATES,
   decideKidsCheck,
   getKidsCheck,
+  isAgeRestricted,
   isKidsCategory,
   isMarkedForKids,
   requeueKidsCheck,
@@ -30,6 +31,7 @@ import {
   type SearchDb,
 } from '@al-ummah/shared-types';
 import { applyAdminCategory, type D1Like, type Producer } from './categorySuggestions';
+import { logger } from './logger';
 import { updateJson, type CasBucket } from './r2Cas';
 
 /** `decide`: a person is needed, whatever the reason. The other views are the states themselves. */
@@ -126,17 +128,31 @@ export interface KidsCheckDetail extends KidsCheckView {
     kidsCategory: boolean;
     /** Marked made for kids by its creator or on YouTube */
     marked: boolean;
+    /** Then nobody can call it suitable */
+    ageRestricted: boolean;
   } | null;
   history: Array<{ action: string; actorId: string | null; at: string; details: unknown }>;
 }
 
 export const KIDS_ACTIONS = ['kids_suitable', 'kids_not_suitable', 'kids_unmark', 'kids_recheck'] as const;
 
+/** The stored video. Null when it is gone or its record is damaged: the check then ends as failed, and its page must still open. */
+async function readVideo(env: KidsCheckEnv, videoId: string): Promise<Record<string, unknown> | null> {
+  const object = await env.videos.get(videoId);
+  if (!object) return null;
+  try {
+    return JSON.parse(await object.text()) as Record<string, unknown> | null;
+  } catch (error) {
+    logger.warn('[KidsCheck] The video record is damaged', { videoId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
+
 export async function readKidsCheck(env: KidsCheckEnv, videoId: string): Promise<KidsCheckDetail | null> {
   const row = await getKidsCheck(env.db, videoId);
   if (!row || Number(row.active) !== 1) return null;
-  const [object, history] = await Promise.all([
-    env.videos.get(videoId),
+  const [video, history] = await Promise.all([
+    readVideo(env, videoId),
     env.reports
       .prepare(
         `SELECT action, actor_id, created_at, details_json FROM moderation_actions
@@ -145,7 +161,6 @@ export async function readKidsCheck(env: KidsCheckEnv, videoId: string): Promise
       .bind(videoId, ...KIDS_ACTIONS, 'category_set')
       .all<{ action: string; actor_id: string | null; created_at: string; details_json: string | null }>(),
   ]);
-  const video = object ? (JSON.parse(await object.text()) as Record<string, unknown>) : null;
   const localized = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, string>) : null);
   return {
     ...toKidsCheckView(row),
@@ -160,6 +175,7 @@ export async function readKidsCheck(env: KidsCheckEnv, videoId: string): Promise
       category: text(video.category),
       kidsCategory: isKidsCategory(video.category),
       marked: isMarkedForKids(video as ContentFlagFields),
+      ageRestricted: isAgeRestricted(video as ContentFlagFields),
     },
     history: (history.results ?? []).map((h) => ({ action: h.action, actorId: h.actor_id, at: h.created_at, details: h.details_json ? JSON.parse(h.details_json) : null })),
   };
@@ -167,7 +183,7 @@ export async function readKidsCheck(env: KidsCheckEnv, videoId: string): Promise
 
 // ---------- what a person does ----------
 
-export type KidsActionResult = { ok: true } | { ok: false; error: 'not_found' | 'changed_since' | 'kids_category' | 'not_marked' | 'still_kids' | 'video_missing' };
+export type KidsActionResult = { ok: true } | { ok: false; error: 'not_found' | 'changed_since' | 'kids_category' | 'not_marked' | 'still_kids' | 'video_missing' | 'age_restricted' };
 
 function audit(reports: D1Like, action: (typeof KIDS_ACTIONS)[number] | 'kids_check_config', actorId: string, videoId: string | null, details: unknown, now: number) {
   return reports
@@ -182,6 +198,11 @@ function audit(reports: D1Like, action: (typeof KIDS_ACTIONS)[number] | 'kids_ch
 export async function decideKids(env: KidsCheckEnv, input: { videoId: string; contentKey: string; suitable: boolean; held?: boolean }, actorId: string, now = Date.now()): Promise<KidsActionResult> {
   const row = await getKidsCheck(env.db, input.videoId);
   if (!row || Number(row.active) !== 1) return { ok: false, error: 'not_found' };
+  if (input.suitable) {
+    const video = await readVideo(env, input.videoId);
+    if (!video) return { ok: false, error: 'video_missing' };
+    if (isAgeRestricted(video as ContentFlagFields)) return { ok: false, error: 'age_restricted' };
+  }
   if (!(await decideKidsCheck(env.db, { ...input, userId: actorId, now }))) return { ok: false, error: 'changed_since' };
   await audit(env.reports, input.suitable ? 'kids_suitable' : 'kids_not_suitable', actorId, input.videoId, { from: row.state, contentKey: input.contentKey }, now);
   return { ok: true };

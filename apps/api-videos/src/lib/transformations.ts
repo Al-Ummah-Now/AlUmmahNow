@@ -5,7 +5,7 @@ import { resolvePublicProfilePrivacy } from './userHandles';
 import { z } from "zod";
 import { Video as BusinessVideo, Channel as BusinessChannel, Profile as BusinessProfile, Playlist as BusinessPlaylist, Comment as BusinessComment } from "./types";
 import { VideoView, ChannelView, ProfileView, PlaylistView, CommentView } from "./model/view";
-import { audibleAudioTracks, can, isUploadIssueCode, type UploadIssueCode, channelRoleOf, creatorReviewView, isMadeForKids, isShort, resolveDisplayName, type ChannelRoleSource } from "@al-ummah/shared-types";
+import { audibleAudioTracks, can, isUploadIssueCode, type UploadIssueCode, channelRoleOf, creatorReviewView, hasKidsProtections, isShort, resolveDisplayName, type ChannelRoleSource } from "@al-ummah/shared-types";
 import { isVideoReady } from './visibility';
 import { withoutMoveMark } from './channelMoveData';
 import { getCommentSettings, isCommentVisible, StoredComment, withoutDislikes } from './comments';
@@ -56,7 +56,7 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
         ...rest,
         ...(Array.isArray(rest.dislikes) ? { dislikes: [] } : {}),
         // A video made for kids never carries its comments along; the comment routes decide (wiki E20 §5.5)
-        ...(Array.isArray(rest.comments) ? { comments: isMadeForKids(video) ? [] : (rest.comments as StoredComment[]).map(withoutDislikes) } : {}),
+        ...(Array.isArray(rest.comments) ? { comments: hasKidsProtections(video) ? [] : (rest.comments as StoredComment[]).map(withoutDislikes) } : {}),
         ...(processingIssue ? { processingIssueKind: processingIssue.kind } : {}),
         ...(review ? { review } : {}),
         ...(audioTracks.length ? { audioTracks } : {}),
@@ -104,9 +104,9 @@ export function transformVideoToView(
     return {
         ...publicVideoFields(video),
         // Stored comments as they are (minus hidden ones and dislikes), as before zod 4 typed them precisely
-        comments: (isMadeForKids(video) ? [] : publicComments) as unknown as z.infer<typeof VideoView>['comments'],
+        comments: (hasKidsProtections(video) ? [] : publicComments) as unknown as z.infer<typeof VideoView>['comments'],
         commentSettings: getCommentSettings(video),
-        ...(isMadeForKids(video) ? { madeForKids: true } : {}),
+        ...(hasKidsProtections(video) ? { madeForKids: true } : {}),
         ...channelNameFields(channel),
         channelAvatarUrl: channel?.avatarUrl,
         channelCoverUrl: channel?.coverUrl,
