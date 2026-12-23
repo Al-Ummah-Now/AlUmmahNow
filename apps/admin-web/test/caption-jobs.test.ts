@@ -71,6 +71,7 @@ const JOBS = [
   job('mine', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'person', requestedBy: 'usr_owner' }),
   job('auto', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'auto', requestedBy: 'system:auto-captions', waived: true }),
   job('run', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'bulk', requestedBy: 'usr_owner' }),
+  job('kids', 'waiting_budget', { kind: 'transcribe', language: 'ar', sourceLanguage: null, origin: 'kids_check', requestedBy: 'system:kids-check', waived: true }),
   job('t', 'transcribing', { kind: 'transcribe', language: 'ar', sourceLanguage: null, model: '@cf/openai/whisper-large-v3-turbo', progress: { done: 3, total: 7 }, costUsd: 0.0021 }),
   job('r', 'ready', { costUsd: 0.0123, attempts: 2 }),
   job('f', 'failed', { error: 'translation_failed', videoTitle: null }),
@@ -90,6 +91,7 @@ const VIEW = {
     { kind: 'transcribe' as const, origin: 'person' as const, count: 1 },
     { kind: 'transcribe' as const, origin: 'bulk' as const, count: 45 },
     { kind: 'transcribe' as const, origin: 'auto' as const, count: 1 },
+    { kind: 'transcribe' as const, origin: 'kids_check' as const, count: 6 },
     { kind: 'translate' as const, origin: 'import' as const, count: 730 },
   ],
 };
@@ -168,10 +170,10 @@ describe('Captions jobs view', () => {
     const groups = [...r.container.querySelectorAll<HTMLElement>('[data-testid="caption-jobs-waiting-group"]')];
     assert.deepEqual(
       groups.map((g) => g.textContent),
-      ['Transcription, one at a time, by people1', 'Transcription, bulk runs, by people45', 'Transcription, automatic1', 'Translation, admin import730'],
+      ['Transcription, one at a time, by people1', 'Transcription, bulk runs, by people45', 'Transcription, automatic1', 'Transcription, for the kids check6', 'Translation, admin import730'],
     );
     const split = r.q('caption-jobs-waiting-split')!;
-    assert.ok(split.textContent!.includes('Jobs people start one at a time go first, then bulk runs, with creators taking turns. Automatic and imported jobs go last and use at most 80% of the budget'));
+    assert.ok(split.textContent!.includes('Jobs people start one at a time go first, then bulk runs, with creators taking turns. Automatic and imported jobs, and transcripts for the kids check, go last and use at most 80% of the budget'));
     // The related settings link: the budget section of Captions & translation, its anchor kept through sign-in
     assert.equal(r.q('caption-jobs-budget-settings')!.getAttribute('href'), '/captions-settings?focus=caption-budget#caption-budget');
     // As shown: without the closed tooltips
@@ -191,12 +193,15 @@ describe('Captions jobs view', () => {
     assert.ok(!started('auto').querySelector('button'));
     assert.equal(started('auto').textContent, en.captionJobs.startedAuto);
     assert.ok(!started('auto').querySelector('a'));
+    // Why it exists, and the way to the check it is for
+    assert.equal(started('kids').textContent, 'For the kids check only. Not published.');
+    assert.equal(started('kids').getAttribute('href'), '/moderation/review/kids/vid_kids');
     await r.unmount();
     // Arabic: Arabic digits and the percent sign in Arabic
     const a = await mount(false, 'ar');
     assert.equal(shown(a.q('caption-job-started-by', a.row('run'))!), 'بدأها Owner Name مع عدة مرئيات');
     const arGroups = [...a.container.querySelectorAll<HTMLElement>('[data-testid="caption-jobs-waiting-group"]')].map((g) => g.textContent);
-    assert.ok(arGroups[3]!.includes('٧٣٠'), arGroups[3]);
+    assert.ok(arGroups[4]!.includes('٧٣٠'), arGroups[4]);
     assert.ok(a.q('caption-jobs-waiting-split')!.textContent!.includes('٨٠'), 'Arabic digits in the share');
     assert.ok(!/[0-9]/.test(a.q('caption-jobs-waiting-split')!.textContent!), 'no ASCII digits');
     await a.unmount();

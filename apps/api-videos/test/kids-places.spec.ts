@@ -327,7 +327,7 @@ describe('a creator’s own video', () => {
 		assert.equal(await sendKidsChecks(wired), 0, 'once');
 	});
 
-	it('the minute’s sweep sends what is due in pages and is one indexed read when nothing is', async () => {
+	it('the minute’s sweep sends what is due in pages and is a few indexed reads when nothing is', async () => {
 		const { env, db } = await library();
 		const sent: unknown[] = [];
 		const producer = { send: async (m: unknown) => void sent.push(m), sendBatch: async (m: unknown[]) => void sent.push(...m) };
@@ -335,7 +335,8 @@ describe('a creator’s own video', () => {
 		assert.equal(sent.length, N / 2);
 		db.trace = [];
 		assert.equal(await sendKidsChecks({ SEARCH_DB: db as never, MODERATION_QUEUE: producer }), 0);
-		assert.equal(db.trace.length, 1);
-		for (const step of db.plan(db.trace[0])) assert.doesNotMatch(step, /^SCAN kids_checks(?! USING)/, step);
+		// The transcripts nobody needs, those that ended, the next in line, and what is due
+		assert.equal(db.trace.length, 4);
+		for (const query of db.trace) for (const step of db.plan(query)) assert.doesNotMatch(step, /^SCAN (kids_checks|k|caption_jobs|j)(?! USING (COVERING )?INDEX idx_(kids_checks|caption_jobs_kids))/, step);
 	});
 });

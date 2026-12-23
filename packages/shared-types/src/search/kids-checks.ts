@@ -12,6 +12,7 @@ import type { SearchDb, SearchStatement } from './store';
 import { MessageType } from '../queue';
 import { isAudibleTrack, ORIGINAL_AUDIO_TRACK_ID, type AudioTrack } from '../audio-tracks';
 import { isAgeRestricted } from '../content-flags';
+import { CAPTION_JOB_TERMINAL, editedMediaOf } from '../caption-jobs';
 import {
   KIDS_TEXT_LIMITS,
   parseKidsReasons,
@@ -26,6 +27,8 @@ import {
 export const KIDS_CHECKS_TABLE = 'kids_checks';
 /** A queued message that never arrived is sent again after this long. */
 export const KIDS_CHECK_LEASE_MS = 60 * 60_000;
+/** A check waiting for its transcript is looked at again after this long, whatever woke it or did not. */
+export const KIDS_TRANSCRIPT_WAIT_MS = 6 * 60 * 60_000;
 /** Lines kept of the current attempt. */
 const LOG_LINES = 20;
 
@@ -51,6 +54,10 @@ export interface KidsCheckRow {
   decided_user: string | null;
   decided_at: number | null;
   asked_at: number | null;
+  /** The caption job this check waits for, or last waited for. NULL while waiting: it is in line for one */
+  transcript_job: string | null;
+  /** When a person last asked for a new check: a transcript that failed before then may be tried again */
+  transcript_from: number;
   attempts: number;
   log_json: string | null;
   last_error: string | null;
@@ -85,7 +92,7 @@ export function kidsDubs(video: unknown): AudioTrack[] {
 }
 
 /**
- * What a result is about: title, description, tags, thumbnail, captions, added audio tracks and an age restriction. Views, likes and other edits leave
+ * What a result is about: title, description, tags, thumbnail, captions, added audio tracks, an age restriction and which Studio edit plays. Views, likes and other edits leave
  * it alone, so a person's decision stands until one of these changes.
  */
 export async function kidsContentKey(video: unknown): Promise<string> {
@@ -98,7 +105,7 @@ export async function kidsContentKey(video: unknown): Promise<string> {
   const dubs = kidsDubs(v)
     .map((t) => [t.id, t.language, t.jobId, t.review?.reviewId].map((x) => String(x ?? '')).join('|'))
     .sort();
-  const text = JSON.stringify(ordered([v.title, v.titleLocalized, v.description, v.descriptionLocalized, Array.isArray(v.tags) ? v.tags : [], thumbnail, captions, dubs, isAgeRestricted(v as never)]));
+  const text = JSON.stringify(ordered([v.title, v.titleLocalized, v.description, v.descriptionLocalized, Array.isArray(v.tags) ? v.tags : [], thumbnail, captions, dubs, isAgeRestricted(v as never), editedMediaOf(v as never)]));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -242,6 +249,66 @@ export async function wakeKidsChecks(db: SearchDb, now = Date.now()): Promise<nu
   );
 }
 
+/** A check that cannot go on without a transcript. */
+const NEEDS_TRANSCRIPT = `active = 1 AND state = 'waiting' AND wait_reason = 'transcript'`;
+/** `j`, a caption job, has not ended. */
+const JOB_ACTIVE = `j.status NOT IN (${CAPTION_JOB_TERMINAL.map((s) => `'${s}'`).join(', ')})`;
+const DUE_NOW = `next_at = ?1, wait_reason = 'queued', updated_at = ?1`;
+
+/**
+ * The transcripts checks waited for, once a minute. Due now: every check whose caption job ended or is gone, and, oldest
+ * first, as many of those in line as `slots` jobs of ours allow at a time. So a category of thousands is listened to a
+ * few videos at a time, and a budget that stops the jobs stops the line with them, until both go on by themselves.
+ */
+export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Date.now()): Promise<number> {
+  const [ended, started] = await db.batch([
+    db
+      .prepare(
+        `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM caption_jobs j WHERE j.id = ${KIDS_CHECKS_TABLE}.transcript_job AND ${JOB_ACTIVE})`,
+      )
+      .bind(now),
+    db
+      .prepare(
+        `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE video_id IN (SELECT video_id FROM ${KIDS_CHECKS_TABLE} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NULL ORDER BY created_at, video_id
+           LIMIT max(0, ?2 - (SELECT COUNT(*) FROM caption_jobs j WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE})))`,
+      )
+      .bind(now, slots),
+  ]);
+  return changes(ended) + changes(started);
+}
+
+/** Our own jobs at work that no check waits for any more: decided by a person, moved, hidden or deleted meanwhile. */
+export async function unneededKidsTranscripts(db: SearchDb): Promise<Array<{ id: string; videoId: string }>> {
+  const found = await db
+    .prepare(
+      `SELECT j.id AS id, j.video_id AS videoId FROM caption_jobs j WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE}
+         AND NOT EXISTS (SELECT 1 FROM ${KIDS_CHECKS_TABLE} k WHERE k.video_id = j.video_id AND k.active = 1 AND (k.state = 'waiting' OR (k.state = 'needs_person' AND k.transcript_job = j.id)))
+       LIMIT 50`,
+    )
+    .all<{ id: string; videoId: string }>();
+  return found.results ?? [];
+}
+
+/** A job that was stopped because nobody needed it: if the video comes back, it may be asked for again. */
+export async function forgetKidsTranscript(db: SearchDb, jobId: string, videoId: string): Promise<void> {
+  await db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET transcript_job = NULL WHERE video_id = ?1 AND transcript_job = ?2`).bind(videoId, jobId).run();
+}
+
+/**
+ * A transcript is there after all (Retry on the Errors page): the check that gave up waiting for it and left the video
+ * to a person runs again. What a person decided stays.
+ */
+export async function reopenKidsCheckForTranscript(db: SearchDb, videoId: string, jobId: string, now = Date.now()): Promise<boolean> {
+  const [written] = await db.batch([
+    db
+      .prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET ${FRESH}, next_at = ?3, updated_at = ?3 WHERE video_id = ?1 AND transcript_job = ?2 AND active = 1 AND state = 'needs_person' AND decided_by = 'ai'`)
+      .bind(videoId, jobId, now),
+    kidsColumnStatement(db, videoId),
+  ]);
+  return changes(written) > 0;
+}
+
 // ---------- the job ----------
 
 const log = (lines: readonly KidsLogLine[]) => JSON.stringify(lines.slice(-LOG_LINES).map((l) => ({ ...l, ...(l.detail ? { detail: l.detail.slice(0, 300) } : {}) })));
@@ -273,7 +340,7 @@ const THIS_RUN = `video_id = ?1 AND run_id = ?2 AND content_key = ?3 AND state =
 export async function finishKidsRun(
   db: SearchDb,
   run: { videoId: string; runId: string; contentKey: string },
-  result: { state: KidsResult; reasons: KidsReason[]; checked: KidsChecked; /** null: decided by a fact about the video, without a model */ model: string | null; log: KidsLogLine[]; hold?: boolean },
+  result: { state: KidsResult; reasons: KidsReason[]; checked: KidsChecked; /** null: decided by a fact about the video, without a model */ model: string | null; log: KidsLogLine[]; hold?: boolean; /** The caption job whose failure it is about */ transcriptJob?: string | null },
   now = Date.now(),
 ): Promise<boolean> {
   const [written] = await db.batch([
@@ -281,19 +348,19 @@ export async function finishKidsRun(
       .prepare(
         `UPDATE ${KIDS_CHECKS_TABLE} SET state = CASE WHEN (safety_hold = 1 OR person_refused = 1) AND ?4 = 'suitable' THEN 'needs_person' ELSE ?4 END, wait_reason = NULL,
            needs_decision = max(?5, safety_hold, person_refused), safety_hold = max(?11, safety_hold), reasons_json = ?6, checked_json = ?7, model = ?8, decided_by = 'ai', decided_user = NULL,
-           decided_at = ?9, log_json = ?10, last_error = NULL, next_at = NULL, updated_at = ?9 WHERE ${THIS_RUN}`,
+           decided_at = ?9, transcript_job = COALESCE(?12, transcript_job), log_json = ?10, last_error = NULL, next_at = NULL, updated_at = ?9 WHERE ${THIS_RUN}`,
       )
-      .bind(run.videoId, run.runId, run.contentKey, result.state, result.state === 'suitable' ? 0 : 1, JSON.stringify(result.reasons), JSON.stringify(result.checked), result.model, now, log(result.log), result.hold ? 1 : 0),
+      .bind(run.videoId, run.runId, run.contentKey, result.state, result.state === 'suitable' ? 0 : 1, JSON.stringify(result.reasons), JSON.stringify(result.checked), result.model, now, log(result.log), result.hold ? 1 : 0, result.transcriptJob ?? null),
     kidsColumnStatement(db, run.videoId),
   ]);
   return changes(written) > 0;
 }
 
-/** The run ended without a result: it waits (budget, off, a retry) until `nextAt`, or it gave up. */
+/** The run ended without a result: it waits (a transcript, budget, off, a retry) until `nextAt`, or it gave up. `transcriptJob`: the caption job it waits for, null when it is in line for one. */
 export async function parkKidsRun(
   db: SearchDb,
   run: { videoId: string; runId: string; contentKey: string },
-  park: { wait: Exclude<KidsWaitReason, 'queued' | 'running'>; nextAt: number } | { failed: string },
+  park: { wait: Exclude<KidsWaitReason, 'queued' | 'running'>; nextAt: number; transcriptJob?: string | null } | { failed: string },
   lines: KidsLogLine[],
   now = Date.now(),
   error: string | null = null,
@@ -301,18 +368,19 @@ export async function parkKidsRun(
   const failed = 'failed' in park;
   return changes(
     await db
-      .prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET state = ?4, wait_reason = ?5, needs_decision = ?6, last_error = ?7, next_at = ?8, log_json = ?9, updated_at = ?10 WHERE ${THIS_RUN}`)
-      .bind(run.videoId, run.runId, run.contentKey, failed ? 'failed' : 'waiting', failed ? null : park.wait, failed ? 1 : 0, (failed ? park.failed : error)?.slice(0, 500) ?? null, failed ? null : park.nextAt, log(lines), now)
+      .prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET state = ?4, wait_reason = ?5, needs_decision = ?6, last_error = ?7, next_at = ?8, log_json = ?9, updated_at = ?10,
+           transcript_job = CASE WHEN ?5 = 'transcript' THEN ?11 ELSE transcript_job END WHERE ${THIS_RUN}`)
+      .bind(run.videoId, run.runId, run.contentKey, failed ? 'failed' : 'waiting', failed ? null : park.wait, failed ? 1 : 0, (failed ? park.failed : error)?.slice(0, 500) ?? null, failed ? null : park.nextAt, log(lines), now, failed ? null : (park.transcriptJob ?? null))
       .run(),
   ) > 0;
 }
 
 // ---------- people ----------
 
-/** Check again: a failed row, or one an admin wants read once more. The kids column follows. */
+/** Check again: a failed row, or one an admin wants read once more. A transcript that failed is tried again too. The kids column follows. */
 export async function requeueKidsCheck(db: SearchDb, videoId: string, now = Date.now()): Promise<boolean> {
   const [written] = await db.batch([
-    db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET ${FRESH}, next_at = ?2, updated_at = ?2 WHERE video_id = ?1 AND active = 1`).bind(videoId, now),
+    db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET ${FRESH}, transcript_job = NULL, transcript_from = ?2, next_at = ?2, updated_at = ?2 WHERE video_id = ?1 AND active = 1`).bind(videoId, now),
     kidsColumnStatement(db, videoId),
   ]);
   return changes(written) > 0;
@@ -364,6 +432,8 @@ export interface KidsCheckView {
   decidedUser: string | null;
   decidedAt: number | null;
   askedAt: number | null;
+  /** The caption job that writes down what is said, while the check waits for it or when it failed */
+  transcriptJob: string | null;
   attempts: number;
   log: KidsLogLine[];
   lastError: string | null;
@@ -402,6 +472,7 @@ export function toKidsCheckView(row: KidsCheckRow): KidsCheckView {
     decidedUser: row.decided_user,
     decidedAt: row.decided_at,
     askedAt: row.asked_at,
+    transcriptJob: (row.state === 'waiting' && row.wait_reason === 'transcript') || reasons.some((r) => r.code === 'transcript_failed') ? row.transcript_job : null,
     attempts: Number(row.attempts) || 0,
     log: Array.isArray(lines) ? lines : [],
     lastError: row.last_error,

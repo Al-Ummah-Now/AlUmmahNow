@@ -34,7 +34,16 @@ const draft = (said = SAID, over: Record<string, unknown> = {}) => ({
 const DRAFT = 'k1/drafts/en/v1.json';
 const PICTURES = { thumbnail: 'https://images.alummahnow.net/thumb.jpg', stills: [1, 2, 3, 4, 5].map((i) => `https://images.alummahnow.net/still${i}.jpg`) };
 /** api-videos' answer to "what may be looked at" */
-const videosApi = (pictures: unknown = PICTURES, status = 200) => ({ fetch: jest.fn(async () => new Response(JSON.stringify({ success: status === 200, result: pictures }), { status })) });
+const NO_TRANSCRIPTS = { state: 'off', why: 'switched_off' };
+/** ... and to "please write down what is said": transcription is off, unless the test says otherwise */
+const videosApi = (pictures: unknown = PICTURES, status = 200, transcript: unknown = NO_TRANSCRIPTS) => ({
+  fetch: jest.fn(async (url: string, init?: RequestInit) => {
+    const asks = url.endsWith('/transcript');
+    if (asks !== (init?.method === 'POST')) return new Response('{}', { status: 405 });
+    return new Response(JSON.stringify({ success: status === 200, result: asks ? transcript : pictures }), { status: transcript instanceof Error && asks ? 500 : status });
+  }),
+});
+const asksFor = (e: KidsCheckEnv, what: 'pictures' | 'transcript') => (e.VIDEOS!.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).endsWith(`/${what}`)).length;
 const codes = (row: { reasons_json: string | null }) => (JSON.parse(row.reasons_json ?? '[]') as Array<{ code: string }>).map((r) => r.code);
 
 const reply = (levels: Record<string, unknown> = {}, over: Record<string, unknown> = {}) => ({
@@ -52,6 +61,9 @@ class Bucket {
   files = new Map<string, { text: string; uploaded: Date }>();
   put(key: string, value: unknown, version = 1) {
     this.files.set(key, { text: typeof value === 'string' ? value : JSON.stringify(value), uploaded: new Date(version) });
+  }
+  async list({ prefix }: { prefix: string }) {
+    return { objects: [...this.files.keys()].filter((k) => k.startsWith(prefix) && !k.slice(prefix.length).includes('/')).map((key) => ({ key })) };
   }
   async get(key: string) {
     const f = this.files.get(key);
@@ -182,6 +194,166 @@ describe('one check', () => {
   });
 });
 
+describe('its own transcript', () => {
+  const KIDS_FILE = 'k1/kids-check/transcript.json';
+  const heard = (said = SAID, over: Record<string, unknown> = {}) => ({ v: 1, videoId: 'k1', jobId: 'job-1', media: '', language: 'en', cues: draft(said).cues, createdAt: '', ...over });
+  const CREATOR = [{ id: 's1', language: 'en', status: 'ready', origin: 'upload', uploadedAt: 'a', fileSize: 1 }];
+  const events = (row: { log_json: string | null }) => (JSON.parse(row.log_json ?? '[]') as Array<{ event: string }>).map((l) => l.event);
+  const waiting = (jobId = 'job-1') => videosApi(PICTURES, 200, { state: 'waiting', jobId });
+  const said = (run: jest.Mock) => (run.mock.calls.at(-1)![1] as any).messages[1].content.at(-1).text as string;
+
+  it('no captions, or only the channel’s: it asks for one and waits, and looks at nothing else yet', async () => {
+    for (const subtitles of [[], CREATOR]) {
+      const t = await setup(base({ subtitles }), { VIDEOS: waiting() as never });
+      expect(await t.check()).toEqual({ status: 'done', result: 'transcript' });
+      const row = await t.row();
+      expect(row).toMatchObject({ state: 'waiting', wait_reason: 'transcript', transcript_job: 'job-1', needs_decision: 0 });
+      expect(row.next_at).toBeGreaterThan(NOW + 60 * 60_000);
+      expect(events(row)).toEqual(['started', 'transcript_wait']);
+      expect(t.kids()).toBe(1);
+      expect(t.run).not.toHaveBeenCalled();
+      expect([asksFor(t.e, 'transcript'), asksFor(t.e, 'pictures')]).toEqual([1, 0]);
+    }
+  });
+
+  it('is there: the check goes on with what was heard, next to the channel’s captions, and asks for no other', async () => {
+    const t = await setup(base({ subtitles: CREATOR }), { VIDEOS: waiting() as never });
+    await t.check();
+    t.subtitles.put(KIDS_FILE, heard([[1, 28, 'he drew the sword'], [30, 58, 'and once more'], [70, 88, 'the end']]));
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(said(t.run)).toContain('he drew the sword');
+    expect(said(t.run)).toContain('one two three');
+    expect(JSON.parse((await t.row()).checked_json!)).toMatchObject({ transcript: true, captionsBy: 'both' });
+    expect(asksFor(t.e, 'transcript')).toBe(1);
+    expect(t.kids()).toBe(2);
+  });
+
+  it('in line for one is waiting too, without a job yet', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: videosApi(PICTURES, 200, { state: 'in_line' }) as never });
+    expect((await t.check() as any).result).toBe('transcript');
+    expect(await t.row()).toMatchObject({ wait_reason: 'transcript', transcript_job: null });
+    expect(events(await t.row())).toEqual(['started', 'transcript_line']);
+  });
+
+  it('could not be made: a person decides, with that reason and its job', async () => {
+    for (const subtitles of [[], CREATOR]) {
+      const t = await setup(base({ subtitles }), { VIDEOS: videosApi(PICTURES, 200, { state: 'failed', jobId: 'job-9' }) as never });
+      expect((await t.check() as any).result).toBe('needs_person');
+      expect(codes(await t.row())).toEqual(['transcript_failed']);
+      expect((await t.row()).transcript_job).toBe('job-9');
+      expect(t.kids()).toBe(1);
+    }
+  });
+
+  it('switched off, too long or not ready: a person decides, and the attempt says why', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: videosApi(PICTURES, 200, { state: 'off', why: 'too_long' }) as never });
+    expect((await t.check() as any).result).toBe('needs_person');
+    expect(codes(await t.row())).toEqual(['no_transcript']);
+    expect(JSON.parse((await t.row()).log_json!)).toContainEqual({ at: NOW, event: 'transcript_off', detail: 'too_long' });
+    const typed = await setup(base({ subtitles: CREATOR }), { VIDEOS: videosApi(PICTURES, 200, { state: 'off', why: 'switched_off' }) as never });
+    await typed.check();
+    expect(codes(await typed.row())).toEqual(['captions_unconfirmed']);
+  });
+
+  it('nothing was said, or only music: a fact of its own, and a person watches it', async () => {
+    for (const subtitles of [[], CREATOR]) {
+      const t = await setup(base({ subtitles }), { VIDEOS: waiting() as never });
+      t.subtitles.put(KIDS_FILE, heard([]));
+      expect((await t.check() as any).result).toBe('needs_person');
+      expect(codes(await t.row())).toEqual(['no_speech']);
+      expect(asksFor(t.e, 'transcript')).toBe(0);
+      expect(t.kids()).toBe(1);
+    }
+  });
+
+  it('words in only part of the video: a person decides, and it is not listened to again', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    t.subtitles.put(KIDS_FILE, heard([[1, 20, 'only the start']]));
+    expect((await t.check() as any).result).toBe('needs_person');
+    expect(codes(await t.row())).toEqual(['transcript_partial']);
+    expect(asksFor(t.e, 'transcript')).toBe(0);
+  });
+
+  it('the review heard only part of it: the whole is listened to once', async () => {
+    const media = new Bucket();
+    media.put('review/k1/r1/manifest.json', { frames: [], audio: [] });
+    media.put('review/k1/r1/transcript.json', { videoId: 'k1', segments: [{ startMs: 1_000, endMs: 5_000, text: 'only the start' }] });
+    const t = await setup(base({ subtitles: [], review: { status: 'approved', manifestKey: 'review/k1/r1/manifest.json' } }), { REVIEW_MEDIA: media as never, VIDEOS: waiting() as never });
+    expect((await t.check() as any).result).toBe('transcript');
+    t.subtitles.put(KIDS_FILE, heard());
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(said(t.run)).not.toContain('only the start');
+  });
+
+  it('our own transcript in the creator’s Studio, unpublished and unchanged, is enough; an edited one is not', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    t.subtitles.put('k1/drafts/en.json', draft());
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(asksFor(t.e, 'transcript')).toBe(0);
+    const edited = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    edited.subtitles.put('k1/drafts/en.json', draft(SAID, { edited: true }));
+    expect((await edited.check() as any).result).toBe('transcript');
+  });
+
+  it('after the media was replaced in Studio, what was heard in the old one no longer counts', async () => {
+    const t = await setup();
+    t.subtitles.put(KIDS_FILE, heard());
+    expect((await t.check() as any).result).toBe('suitable');
+    const active = '3f2b1c4d-0000-4000-8000-0123456789ab';
+    t.e.VIDEOS = waiting('job-2') as never;
+    await t.edit(base({ studioMedia: { active } }), 2);
+    expect(t.kids()).toBe(1);
+    expect((await t.check() as any).result).toBe('transcript');
+    t.subtitles.put(KIDS_FILE, heard([[1, 28, 'the new one'], [30, 58, 'and once more'], [70, 88, 'the end']], { media: active }));
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(said(t.run)).toContain('the new one');
+    // Back to the original: the transcript of the edit does not count for it
+    t.subtitles.files.delete(DRAFT);
+    await t.edit(base({ studioMedia: { active: 'original' } }), 3);
+    expect((await t.check() as any).result).toBe('transcript');
+  });
+
+  it('asking fails: the check is tried again, then fails for good, never passed', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: videosApi(PICTURES, 200, new Error('down')) as never });
+    expect((await t.check()).status).toBe('retry');
+    expect(await t.row()).toMatchObject({ state: 'waiting', wait_reason: 'retry' });
+    expect((await t.check({ lastAttempt: true })).status).toBe('failed');
+    expect(await t.row()).toMatchObject({ state: 'failed', needs_decision: 1 });
+  });
+
+  it('a damaged transcript counts as none', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: videosApi(PICTURES, 200, { state: 'failed', jobId: 'job-1' }) as never });
+    t.subtitles.put(KIDS_FILE, '{"cues":');
+    expect((await t.check() as any).result).toBe('needs_person');
+    expect(codes(await t.row())).toEqual(['transcript_failed']);
+  });
+
+  it('a repeated message while it waits asks again and changes nothing; an edit meanwhile starts over', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    await t.check();
+    expect((await t.check() as any).result).toBe('transcript');
+    expect(await t.row()).toMatchObject({ wait_reason: 'transcript', transcript_job: 'job-1' });
+    await t.edit(base({ subtitles: [], title: 'New title' }), 2);
+    expect(await t.row()).toMatchObject({ state: 'waiting', wait_reason: 'queued' });
+  });
+
+  it('waiting is not an outcome: the Errors page item of an earlier failure stays until there is one', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never, ERRORS_INGEST_URL: 'https://admin.example/internal/errors' } as never);
+    const posted: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => (posted.push(String(init?.body)), new Response('{}'))) as never;
+    try {
+      const m = { body: { type: MessageType.KidsCheck, payload: { videoId: 'k1' } }, attempts: 1, ack: jest.fn(), retry: jest.fn() };
+      await processKidsCheckMessages([m], t.e as never, undefined, logger);
+      expect(m.ack).toHaveBeenCalledTimes(1);
+      expect((await t.row()).wait_reason).toBe('transcript');
+      expect(posted).toEqual([]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
+
 describe('who heard it', () => {
   it('a transcript the channel sent from its own device is its own words, whatever the published track says', async () => {
     // What api-videos published before it copied the draft's origin onto the track: nothing on the track tells
@@ -231,7 +403,7 @@ describe('the pictures', () => {
     await t.check({ fetchImpl: async (url: any) => (asked.push(String(url?.url ?? url)), (image as any)(url)) });
     expect(asked[0]).toBe(PICTURES.thumbnail);
     expect(asked.slice(1).sort()).toEqual([1, 2, 4, 5].map((i) => `https://images.alummahnow.net/still${i}.jpg`));
-    expect((t.e.VIDEOS!.fetch as jest.Mock).mock.calls[0]).toEqual(['https://videos.internal/internal/kids-check/k1/pictures', { headers: { 'X-API-Key': 'k' } }]);
+    expect((t.e.VIDEOS!.fetch as jest.Mock).mock.calls[0]).toEqual(['https://videos.internal/internal/kids-check/k1/pictures', { method: 'GET', headers: { 'X-API-Key': 'k' } }]);
   });
 
   it('none, too few, or one that cannot be read: a person decides', async () => {

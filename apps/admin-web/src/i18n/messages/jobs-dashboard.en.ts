@@ -170,6 +170,7 @@ export default {
     bunnyRemoval: 'Old video copy removal',
     backfill: 'Transcode of older videos',
     transcribe: 'Captions',
+    transcribeKids: 'Transcript for the kids check',
     translate: 'Caption translation',
     shortSuggest: 'Short suggestions',
     shortExtract: 'Short export',

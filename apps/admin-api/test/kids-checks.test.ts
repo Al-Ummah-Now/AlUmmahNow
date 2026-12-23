@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import { MessageType, finishKidsRun, getKidsCheck, resetVideoCategories, startKidsRun, syncSearchDocument, type KidsReason, type SearchDb } from '@al-ummah/shared-types';
+import { MessageType, captionJobNeedsActionKey, finishKidsRun, getKidsCheck, kidsCheckNeedsActionKey, resetVideoCategories, startKidsRun, syncSearchDocument, type KidsReason, type SearchDb } from '@al-ummah/shared-types';
 import { registerStepUpRoutes } from '../src/middleware/step-up-routes';
 import router, { kidsSuitableNeedsStepUp } from '../src/routers/kidsChecks.router';
 import { sqliteD1 } from './d1-sqlite';
@@ -73,7 +73,7 @@ async function setup() {
   };
   const audit = () => (reports.prepare("SELECT action, subject_id, actor_id FROM moderation_actions ORDER BY created_at, rowid").all() as Promise<any>).then((r) => r.results.map((x: any) => [x.action, x.subject_id, x.actor_id]));
   const kids = (id: string) => (search.raw.prepare('SELECT kids FROM search_videos WHERE id = ?').get(id) as { kids: number }).kids;
-  return { internal, videosApi: VIDEOS as { fetch: (...args: any[]) => Promise<Response> }, search, reports, videos, messages, add, result, as, audit, kids };
+  return { env, internal, videosApi: VIDEOS as { fetch: (...args: any[]) => Promise<Response> }, search, reports, videos, messages, add, result, as, audit, kids };
 }
 
 afterEach(() => resetVideoCategories());
@@ -226,6 +226,43 @@ describe('/api/review/kids', () => {
     assert.equal((await t.as(['moderator']).post('/a/recheck')).json.result.state, 'waiting');
     assert.equal(t.kids('a'), 1);
     assert.deepEqual(t.messages.map((m) => [m.type, m.payload]), [[MessageType.KidsCheck, { videoId: 'a' }]]);
+  });
+
+  it('waiting for its transcript: its caption job comes with the list and the page, and is no longer named once it is there', async () => {
+    const t = await setup();
+    await t.add('a');
+    await t.add('line');
+    t.search.raw.exec("UPDATE kids_checks SET wait_reason = 'transcript', transcript_job = CASE video_id WHEN 'a' THEN 'job-a' END");
+    const staff = t.as(['content_reviewer']);
+    const list = (await staff.get('/?view=waiting')).json.result;
+    assert.deepEqual(list.items.map((i: any) => [i.videoId, i.state, i.waitReason, i.transcriptJob]).sort(), [['a', 'waiting', 'transcript', 'job-a'], ['line', 'waiting', 'transcript', null]]);
+    assert.equal((await staff.get('/a')).json.result.transcriptJob, 'job-a');
+    await t.result('a', 'suitable');
+    assert.equal((await staff.get('/a')).json.result.transcriptJob, null);
+  });
+
+  it('a transcript that failed: a person’s decision closes it on the Errors page; "Check again" tries a new one and leaves it open until then', async (t0) => {
+    const t = await setup();
+    const closed: string[] = [];
+    Object.assign(t.env, { ERRORS_INGEST_URL: 'https://errors.test' });
+    t0.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      closed.push(...JSON.parse(String(init.body)).resolved.map((x: { key: string }) => x.key));
+      return new Response('{}');
+    });
+    for (const id of ['a', 'b']) {
+      await t.add(id);
+      t.search.raw.prepare('UPDATE kids_checks SET transcript_job = ? WHERE video_id = ?').run(`job-${id}`, id);
+      await t.result(id, 'needs_person', [{ code: 'transcript_failed', level: 'possible' }]);
+    }
+    const staff = t.as(['moderator']);
+    const key = (await staff.get('/a')).json.result.contentKey;
+    assert.equal((await staff.get('/a')).json.result.transcriptJob, 'job-a');
+    await staff.post('/a/decision', { suitable: true, contentKey: key });
+    await staff.post('/b/recheck');
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(closed, [kidsCheckNeedsActionKey('a'), captionJobNeedsActionKey('job-a')]);
+    const again = (await getKidsCheck(t.search, 'b'))!;
+    assert.deepEqual([again.state, again.transcript_job, again.transcript_from > 0], ['waiting', null, true]);
   });
 
   it('held for possible child abuse: no picture for anyone here, and only senior reviewers decide, also after an edit', async () => {

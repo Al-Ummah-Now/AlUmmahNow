@@ -85,12 +85,12 @@ async function videoTitles(env: CaptionJobsEnv, ids: string[]): Promise<Map<stri
 	}
 }
 
-/** Active jobs of the same video, language and kind after the oldest one. */
+/** Active jobs of the same video, language and kind after the oldest one. The kids check's own is a job of another kind, not a duplicate. */
 async function activeDuplicateGroups(env: CaptionJobsEnv): Promise<Array<{ video_id: string; language: string; kind: string; n: number }>> {
 	const rows = await db(env)
 		.prepare(
 			`SELECT video_id, language, kind, COUNT(*) AS n FROM caption_jobs
-			 WHERE status IN (${placeholders(ACTIVE_CAPTION_STATUSES.length)})
+			 WHERE status IN (${placeholders(ACTIVE_CAPTION_STATUSES.length)}) AND kids_media IS NULL
 			 GROUP BY video_id, language, kind HAVING COUNT(*) > 1`,
 		)
 		.bind(...ACTIVE_CAPTION_STATUSES)
@@ -205,7 +205,7 @@ export async function cancelDuplicateCaptionJobs(env: CaptionJobsEnv, now = new 
 		const rows = await db(env)
 			.prepare(
 				`SELECT id, video_id FROM caption_jobs
-				 WHERE status IN (${placeholders(ACTIVE_CAPTION_STATUSES.length)}) AND video_id = ? AND language = ? AND kind = ?
+				 WHERE status IN (${placeholders(ACTIVE_CAPTION_STATUSES.length)}) AND video_id = ? AND language = ? AND kind = ? AND kids_media IS NULL
 				 ORDER BY created_at ASC, id ASC`,
 			)
 			.bind(...ACTIVE_CAPTION_STATUSES, g.video_id, g.language, g.kind)

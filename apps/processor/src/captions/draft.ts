@@ -8,9 +8,12 @@ import {
   captionDraftKey,
   matchQuran,
   transcriptWords,
+  kidsTranscriptKey,
   validateCaptionCues,
+  type CaptionCue,
   type CaptionDraft,
   type CaptionDraftOrigin,
+  type KidsTranscriptFile,
   type QuranIndex,
   type ReviewTranscriptFile,
 } from '@al-ummah/shared-types';
@@ -21,6 +24,32 @@ export interface DraftBucket {
 }
 
 export type DraftOutcome = { status: 'drafted'; cues: number; quran: number } | { status: 'draft_exists' };
+
+/** What was said as cues, with recitation as references to the official text. Throws when they fail validation. */
+function transcriptCues(index: QuranIndex, segments: ReviewTranscriptFile['segments']): CaptionCue[] {
+  const checked = validateCaptionCues(captionCuesFromTranscript(segments, matchQuran(index, transcriptWords(segments))));
+  if (!checked.ok) throw new Error(`draft failed validation: ${(checked as Extract<typeof checked, { ok: false }>).error}`);
+  return (checked as Extract<typeof checked, { ok: true }>).cues;
+}
+
+const quranSpans = (cues: readonly CaptionCue[]) => cues.reduce((n, c) => n + c.segments.filter((s) => s.type === 'quran').length, 0);
+
+/**
+ * The kids check's transcript (KidsTranscriptFile): not a draft, so no one reads or publishes it. No segments: the whole
+ * video was listened to and nothing was said. A newer job's file replaces it; writing it twice changes nothing.
+ */
+export async function writeKidsTranscript(
+  subtitles: DraftBucket,
+  index: QuranIndex | null,
+  t: { videoId: string; jobId: string; media: string; language: string; segments: ReviewTranscriptFile['segments'] },
+  now = new Date(),
+): Promise<{ cues: number; quran: number }> {
+  if (t.segments.length && !index) throw new Error('no copy of the Quran text');
+  const cues = t.segments.length ? transcriptCues(index!, t.segments) : [];
+  const file: KidsTranscriptFile = { v: 1, videoId: t.videoId, jobId: t.jobId, media: t.media, language: t.language, cues, createdAt: now.toISOString() };
+  await subtitles.put(kidsTranscriptKey(t.videoId), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
+  return { cues: cues.length, quran: quranSpans(cues) };
+}
 
 /**
  * Writes the draft of `language`. Without `replace` an existing draft is kept (draft_exists);
@@ -40,10 +69,7 @@ export async function writeTranscriptDraft(
   },
   now = new Date(),
 ): Promise<DraftOutcome> {
-  const matches = matchQuran(index, transcriptWords(d.segments));
-  const checked = validateCaptionCues(captionCuesFromTranscript(d.segments, matches));
-  if (!checked.ok) throw new Error(`draft failed validation: ${(checked as Extract<typeof checked, { ok: false }>).error}`);
-  const cues = (checked as Extract<typeof checked, { ok: true }>).cues;
+  const cues = transcriptCues(index, d.segments);
 
   const at = now.toISOString();
   const draft: CaptionDraft = {
@@ -69,6 +95,5 @@ export async function writeTranscriptDraft(
     const written = await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagDoesNotMatch: '*' } });
     if (!written) return { status: 'draft_exists' };
   }
-  const quran = cues.reduce((n, c) => n + c.segments.filter((s) => s.type === 'quran').length, 0);
-  return { status: 'drafted', cues: cues.length, quran };
+  return { status: 'drafted', cues: cues.length, quran: quranSpans(cues) };
 }

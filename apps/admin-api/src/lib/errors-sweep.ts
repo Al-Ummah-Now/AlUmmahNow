@@ -60,9 +60,9 @@ export async function captionClosures(db: D1Database, search: D1Database | undef
     const part = items.slice(i, i + 50);
     const ids = part.map((it) => it.item_key.slice('caption-job:'.length));
     const rows = await search
-      .prepare(`SELECT id, video_id, language, status, created_at FROM caption_jobs WHERE id IN (${placeholders(ids.length)})`)
+      .prepare(`SELECT id, video_id, language, status, created_at, kids_media IS NOT NULL AS kids FROM caption_jobs WHERE id IN (${placeholders(ids.length)})`)
       .bind(...ids)
-      .all<{ id: string; video_id: string; language: string; status: string; created_at: string }>();
+      .all<{ id: string; video_id: string; language: string; status: string; created_at: string; kids: number }>();
     const jobs = new Map((rows.results ?? []).map((r) => [r.id, r]));
     for (const item of part) {
       const job = jobs.get(item.item_key.slice('caption-job:'.length));
@@ -71,8 +71,9 @@ export async function captionClosures(db: D1Database, search: D1Database | undef
       else if (job.status === 'cancelled') out.push({ id: item.id, status: 'dismissed', reason: 'The caption job was cancelled' });
       else if (job.status === 'failed') {
         const newer = await search
-          .prepare("SELECT id FROM caption_jobs WHERE video_id = ? AND language = ? AND status = 'ready' AND created_at > ? ORDER BY created_at DESC LIMIT 1")
-          .bind(job.video_id, job.language, job.created_at)
+          // The kids check's jobs (kids_media) are about the video whatever the language, and never stand in for a creator's
+          .prepare("SELECT id FROM caption_jobs WHERE video_id = ?1 AND (kids_media IS NOT NULL) = ?4 AND (?4 = 1 OR language = ?2) AND status = 'ready' AND created_at > ?3 ORDER BY created_at DESC LIMIT 1")
+          .bind(job.video_id, job.language, job.created_at, Number(job.kids))
           .first<{ id: string }>();
         if (newer) out.push({ id: item.id, status: 'resolved', reason: `Superseded: a newer caption job for this video and language finished (${newer.id})` });
       }

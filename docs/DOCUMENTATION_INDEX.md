@@ -31,6 +31,7 @@
 | `FILE_LOGGING.md` | docs/guides/ | Developer guide |
 | `LOG_MONITORING.md` | docs/guides/ | Developer guide |
 | `MODERATION.md` | docs/features/ | Feature documentation |
+| `kids-check.md` | docs/features/ | Feature documentation |
 | `FRONTEND_IMPLEMENTATION_GUIDE.md` | docs/guides/ | Developer guide |
 | `IMPLEMENTATION_SUMMARY.md` | docs/archive/implementation/ | Historical |
 

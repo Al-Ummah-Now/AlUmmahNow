@@ -167,6 +167,13 @@ function WaitingByKind({ view }: { view: CaptionJobsView }) {
 /** Who started a job: the person (a link to their account), the importing admin, or the automatic captions. */
 function StartedBy({ job, names }: { job: AdminCaptionJob; names?: AdminNames | null }) {
   const { t } = useLanguage();
+  if (job.origin === 'kids_check') {
+    return (
+      <Link href={`/moderation/review/kids/${encodeURIComponent(job.videoId)}`} className={`${linkClass} block text-xs`} data-testid="caption-job-started-by" data-origin="kids_check">
+        {t('captionJobs.startedKids')}
+      </Link>
+    );
+  }
   if (job.origin === 'auto' || job.requestedBy === AUTO_CAPTIONS_REQUESTER) {
     return <span className="block text-xs text-fg-muted" data-testid="caption-job-started-by" data-origin="auto">{t('captionJobs.startedAuto')}</span>;
   }

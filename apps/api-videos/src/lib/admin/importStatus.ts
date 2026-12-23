@@ -90,7 +90,7 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 
 	const [jobRows, captionRows] = await Promise.all([
 		jobIds.length ? db.prepare(`SELECT * FROM admin_jobs WHERE id IN (${marks(jobIds.length)})`).bind(...jobIds).all<Parameters<typeof toJob>[0]>() : Promise.resolve({ results: [] }),
-		db.prepare(`SELECT video_id, language, kind, status, error, created_at FROM caption_jobs WHERE video_id IN (${marks(videoIds.length)}) ORDER BY created_at DESC`).bind(...videoIds).all<CaptionRow>(),
+		db.prepare(`SELECT video_id, language, kind, status, error, created_at FROM caption_jobs WHERE video_id IN (${marks(videoIds.length)}) AND kids_media IS NULL ORDER BY created_at DESC`).bind(...videoIds).all<CaptionRow>(),
 	]);
 	const jobs = new Map<string, AdminJob>((jobRows.results ?? []).map((r) => [r.id, toJob(r)]));
 	// The newest caption job per video and language

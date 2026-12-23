@@ -8,6 +8,8 @@ import { getKidsCheck } from '@/lib/api/kids-check';
 import type { KidsCheckDetailView } from '@/lib/api/kids-check-types';
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
+import { captionJobHref } from '@/lib/jobs/caption-job-href';
+import { navAccessFor } from '@/lib/nav-access-for';
 import { isReviewOnly } from '@/lib/roles';
 import { KidsCheckItem } from './KidsCheckItem';
 
@@ -39,10 +41,11 @@ export default async function KidsCheckItemPage({ params }: PageProps) {
     }
   }
   const role = (await getAdminSession())?.user.role;
+  const transcriptHref = detail?.transcriptJob ? ((await captionJobHref(navAccessFor(role)))?.(detail.transcriptJob) ?? null) : null;
   return (
     <div className="space-y-6">
       <BackLink href="/moderation/review/kids" label={t('kidsCheck.back')} />
-      {detail ? <KidsCheckItem key={detail.contentKey} detail={detail} media={media} videoPage={!isReviewOnly(role)} /> : <ErrorAlert testId="kids-check-error">{t('kidsCheck.loadError')}</ErrorAlert>}
+      {detail ? <KidsCheckItem key={detail.contentKey} detail={detail} media={media} videoPage={!isReviewOnly(role)} transcriptHref={transcriptHref} /> : <ErrorAlert testId="kids-check-error">{t('kidsCheck.loadError')}</ErrorAlert>}
     </div>
   );
 }

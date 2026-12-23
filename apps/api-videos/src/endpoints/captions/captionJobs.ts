@@ -22,7 +22,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { SubtitleService } from '../../lib/subtitles';
 import { featureOff } from '../../lib/features/off';
 import { captionFeatureFor } from '../../lib/features';
-import { CaptionJobHttpError, cancelJob, checkLanguageCap, listJobs, minutesForVideo, readCaptionSettings, requestCaptionJob, requestTranslationJob, translatedLanguages } from '../../lib/captions/jobs';
+import { CaptionJobHttpError, cancelJob, checkLanguageCap, listJobs, minutesForVideo, readCaptionSettings, readJob, requestCaptionJob, requestTranslationJob, translatedLanguages } from '../../lib/captions/jobs';
 import { CaptionMinutesError } from '../../lib/captions/minutes';
 import { logger } from '../../lib/logger';
 import { editableVideo } from './captionDrafts';
@@ -191,6 +191,8 @@ export class CaptionJobCancel extends AuthenticatedRoute {
 		const access = await editableVideo(c, params.videoId, this.getUserId(c));
 		if ('response' in access) return access.response;
 		try {
+			// The kids check's own job is not the creator's to see or stop
+			if ((await readJob(c.env as never, params.jobId))?.origin === 'kids_check') throw new CaptionJobHttpError(404, 'job_not_found');
 			return c.json({ success: true, data: { job: publicJob(await cancelJob(c.env as never, params.videoId, params.jobId)) } });
 		} catch (error) {
 			return failure(c, error);

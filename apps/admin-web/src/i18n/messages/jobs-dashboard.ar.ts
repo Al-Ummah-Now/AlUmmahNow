@@ -174,6 +174,7 @@ const ar: Words<typeof en> = {
     bunnyRemoval: 'إزالة نسخة قديمة من مرئي',
     backfill: 'ترميز المرئيات الأقدم',
     transcribe: 'تفريغ الكلام',
+    transcribeKids: 'تفريغ الكلام لفحص محتوى الأطفال',
     translate: 'ترجمة النص المفرّغ',
     shortSuggest: 'اقتراح مقاطع قصيرة',
     shortExtract: 'تصدير مقطع قصير',

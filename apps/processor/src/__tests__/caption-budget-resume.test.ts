@@ -62,7 +62,7 @@ function setup() {
   resetLiveBudgetCache();
   const SEARCH_DB = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   SEARCH_DB.raw.exec(
-    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT '', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL, kind TEXT NOT NULL, waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT '', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0, kids_media TEXT)",
   );
   SEARCH_DB.raw.exec(readFileSync(join(__dirname, '../../../api-videos/migrations/search/0176_caption_budget_resumes.sql'), 'utf8'));
   SEARCH_DB.raw.exec('CREATE TABLE caption_settings (path TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL)');

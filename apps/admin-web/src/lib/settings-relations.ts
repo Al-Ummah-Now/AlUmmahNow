@@ -1007,6 +1007,8 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
 
   { from: 'kids-check-settings', to: 'categories-list', kind: 'depends_on' },
   { from: 'kids-check-settings', to: 'costs-workers-ai', kind: 'shared_budget' },
+  { from: 'kids-check-settings', to: 'caption-budget', kind: 'shared_budget' },
+  { from: 'kids-check-settings', to: 'features-captions-transcribe', kind: 'depends_on' },
 
   { from: 'categorize-settings', to: 'features-ai-category-suggest', kind: 'depends_on' },
   { from: 'categorize-settings', to: 'categories-list', kind: 'depends_on' },

@@ -139,4 +139,14 @@ describe('caption audio of any length', () => {
 		assert.equal(isCaptionAudioJobMessage({ ...next, fromChunk: -1 }), false);
 		assert.equal(isCaptionAudioJobMessage({ ...next, durationSeconds: 0 }), false);
 	});
+
+	it('which Studio edit to listen to stays with the job in every continuation, and only a real one is taken', () => {
+		assert.equal('studioSource' in captionAudioContinuation(JOB, 12, 21_600), false, 'a creator’s job listens to what it always did');
+		for (const studioSource of ['original', '0b8f3c1e-7d2a-4c55-9a53-1f0e6b7c8d90']) {
+			const next = captionAudioContinuation({ ...JOB, studioSource }, 12, 21_600);
+			assert.ok(isCaptionAudioJobMessage(next));
+			assert.equal(next.studioSource, studioSource);
+		}
+		for (const studioSource of ['', '../v2', 'latest', 7]) assert.equal(isCaptionAudioJobMessage({ ...JOB, studioSource }), false, String(studioSource));
+	});
 });

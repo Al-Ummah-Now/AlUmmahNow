@@ -6,7 +6,7 @@
  *    but any waiting job of level 1 goes before them, and creators take turns: each creator's next job
  *    comes before anyone's second, and the creator whose bulk job finished longest ago goes first. So
  *    one creator's run over hundreds of videos never holds up another creator's.
- * 3. Automatic and imported jobs. They may reserve only (1 - CAPTION_PERSON_RESERVE_SHARE) of the
+ * 3. Automatic and imported jobs, and the kids check's transcripts. They may reserve only (1 - CAPTION_PERSON_RESERVE_SHARE) of the
  *    period's cap (captionBudgetCap). A backlog of hundreds of imported translations used to take the
  *    whole day's budget every day from the reset on, so a transcription a person started waited behind
  *    it for days. The reserved share keeps budget for a person who asks later in the day. Nothing goes
@@ -56,8 +56,8 @@ function periodRange(now: number, period: BudgetPeriod): [string, string] {
   return [day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)), day(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))];
 }
 
-/** Automatic captions and the importer's translations: the only jobs that stop below the share kept for people. */
-export const isReserveLimited = (origin: CaptionJobOrigin) => origin === 'auto' || origin === 'import';
+/** Automatic captions, the importer's translations and the kids check's transcripts: the only jobs that stop below the share kept for people. */
+export const isReserveLimited = (origin: CaptionJobOrigin) => origin === 'auto' || origin === 'import' || origin === 'kids_check';
 
 /**
  * SQL ORDER BY terms of the queue's levels and, within bulk runs, of the creators' turns (see the file

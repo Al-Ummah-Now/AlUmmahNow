@@ -3,6 +3,7 @@
  *
  * Every public video that is for kids (isMadeForKids, content-flags.ts) is read by one queued job in the
  * processor: title, description, tags, thumbnail, transcript (each audio track's), and stills from inside the video.
+ * A video we never listened to is transcribed first, for the check alone (`kids_check` caption jobs, caption-jobs.ts).
  * The answer is suitable, not suitable, or a person must decide. Until it is suitable the video is left out of
  * the kids categories; it stays watchable and listed everywhere else.
  *
@@ -25,14 +26,14 @@ export const KIDS_CHECK_TEST_MODEL = 'test-hook';
 export const KIDS_CRITERIA = ['violence', 'graphic', 'adult', 'language', 'dangerous', 'disputes', 'advertising', 'contact', 'not_for_children'] as const;
 export type KidsCriterion = (typeof KIDS_CRITERIA)[number];
 /** Why a person must decide although no question was answered "clear". */
-export const KIDS_GAPS = ['no_transcript', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unsure', 'instructions', 'child_safety'] as const;
+export const KIDS_GAPS = ['no_transcript', 'transcript_failed', 'no_speech', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unsure', 'instructions', 'child_safety'] as const;
 export type KidsGap = (typeof KIDS_GAPS)[number];
 /** `age_restricted` is a fact about the video, not an answer: it is never suitable for kids, whoever looks at it. */
 export type KidsReasonCode = KidsCriterion | KidsGap | 'age_restricted';
 
 export const KIDS_CHECK_STATES = ['waiting', 'suitable', 'not_suitable', 'needs_person', 'failed'] as const;
 export type KidsCheckState = (typeof KIDS_CHECK_STATES)[number];
-export type KidsWaitReason = 'queued' | 'running' | 'retry' | 'budget' | 'off';
+export type KidsWaitReason = 'queued' | 'running' | 'retry' | 'transcript' | 'budget' | 'off';
 export type KidsResult = Extract<KidsCheckState, 'suitable' | 'not_suitable' | 'needs_person'>;
 export type KidsLevel = 'none' | 'possible' | 'clear';
 export type KidsEvidenceSource = 'title' | 'description' | 'tags' | 'transcript' | 'picture' | 'frames';
@@ -62,6 +63,15 @@ export interface KidsCheckPayload {
   videoId: string;
 }
 
+/**
+ * api-videos' answer when the check asks for a transcript of what is said (its lib/kidsTranscripts.ts):
+ * `waiting` for a caption job, `in_line` for one of ours, `failed` for good until a person asks again, or `off`.
+ */
+export type KidsTranscriptAnswer =
+  | { state: 'waiting' | 'failed'; jobId: string }
+  | { state: 'in_line' }
+  | { state: 'off'; why: 'switched_off' | 'too_long' | 'not_ready' };
+
 /** Payload of MessageType.KidsCategorySync: re-index the category's videos, a page per delivery. */
 export interface KidsCategorySyncPayload {
   category: string;
@@ -79,9 +89,11 @@ const REASON_TEXT: Record<KidsReasonCode, { en: string; ar: string }> = {
   advertising: { en: 'Advertising', ar: 'إعلانات' },
   contact: { en: 'Links or requests for personal details', ar: 'روابط أو طلب معلومات شخصية' },
   not_for_children: { en: 'Not made for young children', ar: 'ليس موجّهًا للأطفال الصغار' },
-  no_transcript: { en: 'No captions, so what is said could not be read', ar: 'لا توجد ترجمة نصية، فتعذّرت قراءة ما يُقال' },
-  transcript_unreadable: { en: 'The captions could not be read', ar: 'تعذّرت قراءة الترجمة النصية' },
-  transcript_partial: { en: 'The captions cover only part of the video', ar: 'الترجمة النصية تغطي جزءًا من المرئي فقط' },
+  no_transcript: { en: 'There is no transcript, so what is said could not be read', ar: 'لا يوجد نص لما يُقال، فتعذّرت قراءته' },
+  transcript_failed: { en: 'The transcript could not be made, so what is said could not be read', ar: 'تعذّر تحويل الكلام إلى نص، فتعذّرت قراءة ما يُقال' },
+  no_speech: { en: 'Nothing was heard, or only music, so a person must watch it', ar: 'لم يُسمع كلام، أو سُمعت موسيقى فقط، فيجب أن يشاهده أحد المراجعين' },
+  transcript_unreadable: { en: 'The transcript or the captions could not be read', ar: 'تعذّرت قراءة النص أو الترجمة النصية' },
+  transcript_partial: { en: 'Speech was heard in only part of the video', ar: 'سُمع الكلام في جزء من المرئي فقط' },
   transcript_too_long: { en: 'Too long to be read in full', ar: 'أطول من أن يُقرأ كاملًا' },
   captions_unconfirmed: { en: 'The captions come from the channel, so what is said could not be confirmed', ar: 'الترجمة النصية من القناة، فتعذّر التأكد مما يُقال' },
   refused_before: { en: 'A person found an earlier version not suitable', ar: 'وجد أحد المراجعين نسخة سابقة غير مناسبة' },
@@ -105,7 +117,7 @@ export function kidsReasonText(code: KidsReasonCode): { en: string; ar: string }
 }
 
 /** What a creator may read: the questions and what they can fix, never how the check works or a safety report. */
-const CREATOR_CODES: ReadonlySet<KidsReasonCode> = new Set([...KIDS_CRITERIA, 'no_transcript', 'transcript_partial', 'age_restricted']);
+const CREATOR_CODES: ReadonlySet<KidsReasonCode> = new Set([...KIDS_CRITERIA, 'age_restricted']);
 
 export function creatorKidsReasons(reasons: readonly KidsReason[]): KidsReason[] {
   return reasons.filter((r) => CREATOR_CODES.has(r.code));
@@ -358,6 +370,10 @@ export interface KidsDecisionInput {
   complete: boolean;
   checked: KidsChecked;
   transcriptUnreadable?: boolean;
+  /** Our speech-to-text ended without a transcript, and is not tried again by itself */
+  transcriptFailed?: boolean;
+  /** Our speech-to-text listened to the whole video and heard no words */
+  noSpeech?: boolean;
   /** How much of the video the transcript is about (transcriptCoverage) */
   coverage: TranscriptCoverage;
   /** How long the video is, for how many stills it needs */
@@ -426,10 +442,17 @@ export function decideKids(input: KidsDecisionInput): KidsDecision {
   const steering = findKidsSteering(parts) ?? (answer.speaksToChecker ? ({ code: 'instructions', level: 'possible' } as const) : null);
   if (steering) reasons.push(steering);
   if (answer.childAbuse) reasons.unshift({ code: 'child_safety', level: 'possible' });
-  if (!checked.transcript) reasons.push({ code: input.transcriptUnreadable ? 'transcript_unreadable' : 'no_transcript', level: 'possible' });
-  else if (input.coverage !== 'whole') reasons.push({ code: input.coverage === 'partial' ? 'transcript_partial' : 'duration_unknown', level: 'possible' });
-  // The channel's own captions are its word about what is said; suitable needs our own speech-to-text too
-  if (checked.transcript && checked.captionsBy !== 'machine' && checked.captionsBy !== 'both') reasons.push({ code: 'captions_unconfirmed', level: 'possible' });
+  const heard = checked.captionsBy === 'machine' || checked.captionsBy === 'both';
+  // Silence is an answer, but not "suitable": sung words over music can be missed, so a person watches it
+  if (input.transcriptUnreadable && !checked.transcript) reasons.push({ code: 'transcript_unreadable', level: 'possible' });
+  else if (input.noSpeech) reasons.push({ code: 'no_speech', level: 'possible' });
+  else if (input.transcriptFailed && !heard) reasons.push({ code: 'transcript_failed', level: 'possible' });
+  else if (!checked.transcript) reasons.push({ code: 'no_transcript', level: 'possible' });
+  else {
+    if (input.coverage !== 'whole') reasons.push({ code: input.coverage === 'partial' ? 'transcript_partial' : 'duration_unknown', level: 'possible' });
+    // The channel's own captions are its word about what is said; suitable needs our own speech-to-text too
+    if (!heard) reasons.push({ code: 'captions_unconfirmed', level: 'possible' });
+  }
   if (!input.complete) reasons.push({ code: 'transcript_too_long', level: 'possible' });
   if (input.dubUnread) reasons.push({ code: 'dub_unread', level: 'possible' });
   if (!checked.picture) reasons.push({ code: 'picture_unreadable', level: 'possible' });

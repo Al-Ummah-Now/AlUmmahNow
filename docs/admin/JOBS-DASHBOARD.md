@@ -28,7 +28,7 @@ Work with no job table sends the whole change instead (`emitJob`): dubs (their s
 | Pipeline | Sources |
 |---|---|
 | Transcoding | `media_jobs`, `media_backfill_runs`, `media_bunny_removals`, dead letters of the transcode queue, admin jobs (retry, cancel, thumbnails, originals) |
-| Captions & translation | `caption_jobs`, caption title jobs, dead letters |
+| Captions & translation | `caption_jobs` (also the kids check's own transcripts, kind `transcribe-kids`), caption title jobs, dead letters |
 | Shorts | `short_suggestion_runs`, `short_extractions` |
 | Audio tracks | tracks and packages (events) |
 | Imports | `yt_imports`, `video_pull_jobs`, failed files of `import_items`, admin jobs (`import.*`) |

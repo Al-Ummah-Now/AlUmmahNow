@@ -115,15 +115,16 @@ export function attentionReasons(row: { attention: number; attentionExt?: number
 
 /**
  * The `attention_ext` value of the content_ownership row being updated (bind nothing): a caption job
- * whose latest attempt for that kind and language failed, and a duplicate group in the channel's
- * Studio scope with a pair nobody dismissed. The triggers of api-videos migration
- * search/0164_studio_attention.sql run it whenever caption_jobs or the duplicate tables change, so it
+ * whose latest attempt for that kind and language failed (never the kids check's own: the creator did not
+ * start it and can do nothing about it), and a duplicate group in the channel's
+ * Studio scope with a pair nobody dismissed. The triggers of api-videos migrations
+ * search/0164_studio_attention.sql and 0182_kids_checks.sql run it whenever caption_jobs or the duplicate tables change, so it
  * is never joined at read time (a test checks the migration carries this exact text).
  */
 export const ATTENTION_EXT_SQL = `(
   (CASE WHEN EXISTS (
-    SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed'
-      AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind
+    SELECT 1 FROM caption_jobs j WHERE j.video_id = content_ownership.id AND j.status = 'failed' AND j.kids_media IS NULL
+      AND NOT EXISTS (SELECT 1 FROM caption_jobs k WHERE k.video_id = j.video_id AND k.kind = j.kind AND k.kids_media IS NULL
         AND COALESCE(k.language, '') = COALESCE(j.language, '') AND k.created_at > j.created_at)
   ) THEN ${ATTENTION_BITS.caption_failed} ELSE 0 END)
   | (CASE WHEN EXISTS (

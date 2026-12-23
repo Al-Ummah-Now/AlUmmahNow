@@ -275,9 +275,10 @@ describe('Rows from before the attention columns', () => {
 		assert.deepEqual(rows.map((r: any) => [r.id, r.admin_cols]), [['nothumb', OWNERSHIP_ADMIN_COLS_VERSION], ['v0', 0]]);
 	});
 
-	it('the migration carries the shared attention_ext SQL word for word', () => {
-		const migration = readFileSync(join(__dirname, '..', 'migrations', 'search', '0164_studio_attention.sql'), 'utf8');
+	it('every attention_ext trigger there is carries the shared SQL word for word', () => {
 		const oneLine = (text: string) => text.split(/\s+/).join(' ').trim();
-		assert.ok(oneLine(migration).includes(oneLine(ATTENTION_EXT_SQL)), 'attention_ext SQL drifted from shared-types ATTENTION_EXT_SQL');
+		const triggers = new SqliteD1().db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%SET attention_ext%'").all() as Array<{ name: string; sql: string }>;
+		assert.equal(triggers.length, 9);
+		for (const t of triggers) assert.ok(oneLine(t.sql).includes(oneLine(ATTENTION_EXT_SQL)), `${t.name} drifted from shared-types ATTENTION_EXT_SQL`);
 	});
 });

@@ -23,6 +23,13 @@ import {
 	CAPTION_LANGUAGE_CODES,
 	autoTranslateLanguages,
 	AUTO_CAPTIONS_REQUESTER,
+	KIDS_CHECK_REQUESTER,
+	editedMediaOf,
+	kidsTranscriptKey,
+	reopenKidsCheckForTranscript,
+	type KidsTranscriptFile,
+	captionJobFailedTitle,
+	captionJobNeedsActionKey,
 	captionJobOriginOf,
 	type CaptionJobOrigin,
 	type CaptionBudgetResumePayload,
@@ -403,6 +410,8 @@ export interface JobRow {
 	origin?: string | null;
 	/** One of a person's bulk run (search migration 0177) */
 	bulk_run?: number | null;
+	/** The kids check's own job, and which of the video's media it listened to (search migration 0182); NULL: any other job */
+	kids_media?: string | null;
 	created_at: string;
 	updated_at: string;
 	finished_at: string | null;
@@ -429,7 +438,7 @@ export const toJob = (r: JobRow): CaptionJob => ({
 	minutesCharged: r.minutes_charged === null ? null : Number(r.minutes_charged),
 	...(r.lines_needing_review > 0 ? { linesNeedingReview: Number(r.lines_needing_review) } : {}),
 	waived: Number(r.waived) === 1,
-	origin: captionJobOriginOf({ origin: r.origin, bulkRun: r.bulk_run, requestedBy: r.requested_by, kind: r.kind, waived: r.waived }),
+	origin: captionJobOriginOf({ origin: r.origin, bulkRun: r.bulk_run, kidsMedia: r.kids_media, requestedBy: r.requested_by, kind: r.kind, waived: r.waived }),
 	error: r.error && (CAPTION_JOB_ERRORS as readonly string[]).includes(r.error) ? (r.error as CaptionJobError) : r.error ? 'failed' : null,
 	createdAt: r.created_at,
 	updatedAt: r.updated_at,
@@ -445,8 +454,9 @@ export async function readJob(env: CaptionJobsEnv, jobId: string): Promise<Capti
 	return row ? toJob(row) : null;
 }
 
+/** The video's jobs as Studio lists them. The kids check's own are not the creator's: they are only in the admin's views. */
 export async function listJobs(env: CaptionJobsEnv, videoId: string, limit = 20): Promise<CaptionJob[]> {
-	const rows = (await db(env).prepare('SELECT * FROM caption_jobs WHERE video_id = ? ORDER BY created_at DESC LIMIT ?').bind(videoId, limit).all<JobRow>()).results ?? [];
+	const rows = (await db(env).prepare('SELECT * FROM caption_jobs WHERE video_id = ? AND kids_media IS NULL ORDER BY created_at DESC LIMIT ?').bind(videoId, limit).all<JobRow>()).results ?? [];
 	return rows.map(toJob);
 }
 
@@ -455,10 +465,14 @@ async function sha256(text: string): Promise<string> {
 	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The video review's audio manifest, while the review media still hold it. */
-export async function reviewAudioManifest(env: CaptionJobsEnv, video: object): Promise<string | null> {
+/**
+ * The video review's audio manifest, while the review media still hold it. `asPlayed`: of the media that plays now. The
+ * review of a video whose media was replaced in Studio is still about the original; the edit's own came with its rendition.
+ */
+export async function reviewAudioManifest(env: CaptionJobsEnv, video: object, asPlayed = false): Promise<string | null> {
 	const v = video as { review?: { manifestKey?: string } | null; r2?: { result?: { review?: { manifestKey?: string } | null } | null } | null };
-	const key = v.review?.manifestKey ?? v.r2?.result?.review?.manifestKey;
+	const rendition = v.r2?.result?.review?.manifestKey;
+	const key = asPlayed && editedMediaOf(video) ? rendition : (v.review?.manifestKey ?? rendition);
 	if (!key || !/^review\/.+manifest\.json$/.test(key) || !env.MEDIA_PRIVATE) return null;
 	const found = env.MEDIA_PRIVATE.head ? await env.MEDIA_PRIVATE.head(key) : await env.MEDIA_PRIVATE.get(key);
 	return found ? key : null;
@@ -474,14 +488,15 @@ export { AUTO_CAPTIONS_REQUESTER };
 /** Who started a new job: the automatic requester is `auto`; anyone else is a person unless the caller says (the importer). */
 const originFor = (userId: string, origin: CaptionJobOrigin | undefined): CaptionJobOrigin => origin ?? (userId === AUTO_CAPTIONS_REQUESTER ? 'auto' : 'person');
 
-function jobMessage(job: CaptionJob, manifestKey: string, prompt: string | undefined, settings: CaptionSettings, now: Date): { id: string; type: MessageType; payload: CaptionJobPayload; timestamp: number } {
+function jobMessage(job: CaptionJob, manifestKey: string, title: string | undefined, settings: CaptionSettings, now: Date, kidsMedia?: string | null): { id: string; type: MessageType; payload: CaptionJobPayload; timestamp: number } {
 	// Automatic transcription with "auto-detect": Whisper names the language on the first chunk (processor job.ts)
 	// and so does a job started with no language chosen (a bulk run)
 	const detectLanguage = job.detectLanguage === true || (job.requestedBy === AUTO_CAPTIONS_REQUESTER && settings.transcription.sourceLanguage === 'auto');
+	const forKids = job.origin === 'kids_check';
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
-		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, ...(job.origin ? { origin: job.origin } : {}), audioManifestKey: manifestKey, nextChunk: 0, prompt, model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
+		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, ...(job.origin ? { origin: job.origin } : {}), audioManifestKey: manifestKey, nextChunk: 0, ...(forKids ? { kidsMedia: kidsMedia ?? '' } : { prompt: title?.slice(0, 200) }), model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
 		timestamp: now.getTime(),
 	};
 }
@@ -552,6 +567,10 @@ async function snapshotPublishedSource(env: CaptionJobsEnv, job: CaptionJob, vtt
 }
 
 async function dispatch(env: CaptionJobsEnv, job: CaptionJob, video: VideoObject, now: Date, publishedVtt?: string): Promise<CaptionJobStatus> {
+	// The kids check judges what plays: a Studio edit is listened to instead of the original upload
+	const forKids = job.origin === 'kids_check';
+	const kidsMedia = forKids ? editedMediaOf(video as object) : null;
+	if (forKids) await db(env).prepare('UPDATE caption_jobs SET kids_media = ? WHERE id = ?').bind(kidsMedia, job.id).run();
 	if (job.kind === 'translate') {
 		if (!env.queue) throw new CaptionJobHttpError(503, 'queue_unavailable');
 		if (job.source === 'published') await snapshotPublishedSource(env, job, publishedVtt);
@@ -559,15 +578,15 @@ async function dispatch(env: CaptionJobsEnv, job: CaptionJob, video: VideoObject
 		await setStatus(env, job.id, { status: 'queued' }, now);
 		return 'queued';
 	}
-	const manifest = await reviewAudioManifest(env, video);
+	const manifest = await reviewAudioManifest(env, video, forKids);
 	if (manifest) {
 		if (!env.queue) throw new CaptionJobHttpError(503, 'queue_unavailable');
-		await env.queue.send(jobMessage(job, manifest, video.title?.slice(0, 200), await readCaptionSettings(env), now));
+		await env.queue.send(jobMessage(job, manifest, video.title, await readCaptionSettings(env), now, kidsMedia));
 		await setStatus(env, job.id, { status: 'queued', audio: manifest }, now);
 		return 'queued';
 	}
 	if (!env.TRANSCODE_QUEUE) throw new CaptionJobHttpError(503, 'queue_unavailable');
-	const message: CaptionAudioJobMessage = { kind: 'caption_audio', jobId: job.id, videoId: job.videoId, out: captionWorkPrefix(job.id), queuedAt: now.toISOString() };
+	const message: CaptionAudioJobMessage = { kind: 'caption_audio', jobId: job.id, videoId: job.videoId, out: captionWorkPrefix(job.id), queuedAt: now.toISOString(), ...(kidsMedia ? { studioSource: kidsMedia } : {}) };
 	await env.TRANSCODE_QUEUE.send(message);
 	await setStatus(env, job.id, { status: 'extracting' }, now);
 	return 'extracting';
@@ -595,14 +614,16 @@ export async function requestCaptionJob(
 		payer?: Parameters<typeof captionSubject>[1];
 		/** One of a run over several videos: it goes after jobs started one at a time (processor budget-order.ts) */
 		bulkRun?: boolean;
-		/** Who started it; default: `auto` for AUTO_CAPTIONS_REQUESTER, else `person` */
+		/** Who started it; default: `auto` for AUTO_CAPTIONS_REQUESTER, else `person`. `kids_check`: KidsTranscriptFile is all it writes */
 		origin?: CaptionJobOrigin;
 	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
 	const { video } = input;
+	const forKids = input.origin === 'kids_check';
 	const settings = await readCaptionSettings(env);
-	const key = await sha256(`${video.id}|transcribe|${input.language}|${CAPTION_PROVIDER}`);
+	// One of the kids check's own per video, whatever the language; it neither blocks a creator's job nor waits for one
+	const key = await sha256(forKids ? `${video.id}|kids_check|${CAPTION_PROVIDER}` : `${video.id}|transcribe|${input.language}|${CAPTION_PROVIDER}`);
 	const active = await db(env)
 		.prepare("SELECT * FROM caption_jobs WHERE idempotency_key = ? AND status NOT IN ('ready', 'failed', 'cancelled')")
 		.bind(key)
@@ -612,7 +633,7 @@ export async function requestCaptionJob(
 	if (video.uploadStatus && video.uploadStatus !== 'ready') throw new CaptionJobHttpError(409, 'video_not_ready');
 	const duration = videoDurationSeconds(video);
 	if (!duration) throw new CaptionJobHttpError(409, 'video_not_ready');
-	if (!input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
+	if (!forKids && !input.replace && (await subtitleObject(env, captionDraftKey(video.id, input.language)))) throw new CaptionJobHttpError(409, 'draft_exists');
 
 	const subject = input.waive ? null : await captionSubject(db(env), input.payer ?? { userId: input.userId, roles: input.roles, channelOwnerId: video.userId });
 	const minutes = captionMinutesFor(duration, 1);
@@ -625,10 +646,10 @@ export async function requestCaptionJob(
 	const at = now.toISOString();
 	const inserted = await db(env)
 		.prepare(
-			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, bulk_run, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 1, ?, ?)`,
+			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, bulk_run, kids_media, attempts, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 1, ?, ?)`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, forKids ? 'auto' : originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, forKids ? editedMediaOf(video as object) : null, at, at)
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job
@@ -643,7 +664,9 @@ export async function requestCaptionJob(
 		return { job: { ...job, status }, existing: false };
 	} catch (error) {
 		await releaseMinutes(db(env), jobId, now);
-		await setStatus(env, jobId, { status: 'failed', error: 'failed', finished: true }, now);
+		// Nothing ran: the kids check asks again with its own retries, and a failed job here would read as "tried"
+		if (forKids) await db(env).prepare('DELETE FROM caption_jobs WHERE id = ?').bind(jobId).run();
+		else await setStatus(env, jobId, { status: 'failed', error: 'failed', finished: true }, now);
 		logger.error('[CaptionJobs] Could not send the job', { jobId, videoId: video.id, error: error instanceof Error ? error.message : String(error) });
 		throw error instanceof CaptionJobHttpError ? error : new CaptionJobHttpError(503, 'queue_unavailable');
 	}
@@ -878,13 +901,13 @@ export async function minutesForVideo(env: CaptionJobsEnv, video: VideoObject, u
 
 type Ctx = ExecutionContextLike | undefined;
 
-export const jobNeedsActionKey = (jobId: string) => `caption-job:${jobId}`;
+export const jobNeedsActionKey = captionJobNeedsActionKey;
 
-function flagAdmin(env: CaptionJobsEnv, ctx: Ctx, job: CaptionJob, reason: string): void {
+export function flagAdmin(env: CaptionJobsEnv, ctx: Ctx, job: CaptionJob, reason: string): void {
 	reportNeedsAction('api-videos', env as ErrorReporterEnv, ctx, {
 		key: jobNeedsActionKey(job.id),
 		source: 'queue',
-		title: 'Caption job failed',
+		title: captionJobFailedTitle(job.origin),
 		message: reason.slice(0, 500),
 		itemType: 'video',
 		itemId: job.videoId,
@@ -892,6 +915,12 @@ function flagAdmin(env: CaptionJobsEnv, ctx: Ctx, job: CaptionJob, reason: strin
 		retryLabel: 'Try again',
 		extra: { language: job.language, jobId: job.id },
 	});
+}
+
+async function writeSilentKidsTranscript(env: CaptionJobsEnv, row: JobRow, now: Date): Promise<void> {
+	if (!env.subtitles?.put) throw new CaptionJobHttpError(503, 'unavailable');
+	const file: KidsTranscriptFile = { v: 1, videoId: row.video_id, jobId: row.id, media: row.kids_media ?? '', language: row.language, cues: [], createdAt: now.toISOString() };
+	await env.subtitles.put(kidsTranscriptKey(row.video_id), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
 }
 
 /** The media worker extracted the job's audio (or gave up). */
@@ -907,14 +936,20 @@ export async function onAudioReport(env: CaptionJobsEnv, jobId: string, report: 
 	const failure = 'error' in report ? report.error : null;
 	if ('manifestKey' in report && report.manifestKey === `${captionWorkPrefix(jobId)}manifest.json`) {
 		if (!env.queue) throw new CaptionJobHttpError(503, 'queue_unavailable');
-		await env.queue.send(jobMessage(job, report.manifestKey, videoTitle?.slice(0, 200), await readCaptionSettings(env), now));
+		await env.queue.send(jobMessage(job, report.manifestKey, videoTitle, await readCaptionSettings(env), now, row.kids_media));
 		await setStatus(env, jobId, { status: 'queued', audio: report.manifestKey }, now);
 		return (await readJob(env, jobId))!;
+	}
+	const noAudio = !!failure && /no_audio/.test(failure);
+	if (noAudio && job.origin === 'kids_check') {
+		// Nothing to listen to is an answer for the kids check, the same as a silent video
+		await writeSilentKidsTranscript(env, row, now);
+		return finishJob(env, jobId, { outcome: 'ready', minutesUsed: 0 }, ctx, now);
 	}
 	const reason = failure ?? 'unexpected manifest key';
 	const done = await finishJob(env, jobId, { outcome: 'failed', error: 'audio_unavailable' }, ctx, now);
 	// No audio track is the video's own state, not a fault
-	if (!(failure && /no_audio/.test(failure))) flagAdmin(env, ctx, job, `Audio extraction failed: ${reason}`);
+	if (!noAudio) flagAdmin(env, ctx, job, `Audio extraction failed: ${reason}`);
 	return done;
 }
 
@@ -929,6 +964,14 @@ export async function adoptDetectedLanguage(env: CaptionJobsEnv, jobId: string, 
 	const row = await readRow(env, jobId);
 	if (!row || !isCaptionJobActive(row.status) || row.kind !== 'transcribe') return false;
 	if (row.language === language) return true;
+	if (typeof row.kids_media === 'string') {
+		// The kids check reads every language, and has no draft or other job to run into
+		const changed = await db(env)
+			.prepare("UPDATE caption_jobs SET language = ?, updated_at = ? WHERE id = ? AND status NOT IN ('ready', 'failed', 'cancelled')")
+			.bind(language, now.toISOString(), jobId)
+			.run();
+		return (changed.meta?.changes ?? 0) > 0;
+	}
 	const stop = async (why: string) => {
 		logger.info('[CaptionJobs] Transcription stopped after language detection', { jobId, videoId: row.video_id, detected: language, why });
 		await cancelJob(env, row.video_id, jobId, now).catch(() => undefined);
@@ -1002,6 +1045,7 @@ export async function finishJob(
 		return toJob(row);
 	}
 	const at = now.toISOString();
+	const forKids = typeof row.kids_media === 'string';
 	if (end.outcome === 'ready') {
 		// A translation costs the video's minutes per language produced (the estimate it reserved)
 		const used = row.kind === 'translate' ? Number(row.minutes_reserved) : end.minutesUsed;
@@ -1010,10 +1054,11 @@ export async function finishJob(
 			.prepare("UPDATE caption_jobs SET status = 'ready', minutes_charged = ?, lines_needing_review = ?, error = NULL, finished_at = ?, updated_at = ? WHERE id = ?")
 			.bind(hold?.charged ?? 0, row.kind === 'translate' ? (end.linesNeedingReview ?? 0) : 0, at, at, jobId)
 			.run();
-		// Its own item, and those of older failed jobs for the same video and language: this one supersedes them (#2198)
+		// Its own item, and those of older failed jobs for the same video and language: this one supersedes them (#2198).
+		// The kids check's jobs are about the video whatever the language, and supersede only each other
 		const older = await db(env)
-			.prepare("SELECT id FROM caption_jobs WHERE video_id = ? AND language = ? AND status = 'failed' AND created_at <= ? AND id <> ? ORDER BY created_at DESC LIMIT 49")
-			.bind(row.video_id, row.language, row.created_at, jobId)
+			.prepare("SELECT id FROM caption_jobs WHERE video_id = ?1 AND (kids_media IS NOT NULL) = ?5 AND (?5 = 1 OR language = ?2) AND status = 'failed' AND created_at <= ?3 AND id <> ?4 ORDER BY created_at DESC LIMIT 49")
+			.bind(row.video_id, row.language, row.created_at, jobId, forKids ? 1 : 0)
 			.all<{ id: string }>();
 		resolveNeedsAction(env as ErrorReporterEnv, ctx, [jobNeedsActionKey(jobId), ...(older.results ?? []).map((r) => jobNeedsActionKey(r.id))]);
 	} else {
@@ -1024,7 +1069,11 @@ export async function finishJob(
 			.run();
 	}
 	await clearJobWork(env, jobId);
-	if (row.kind === 'transcribe') {
+	if (forKids) {
+		// Nothing else follows from it: no translation, no Short suggestions, no message. The check that waits for it goes on
+		// with the next minute's cron (kidsChecks.ts); one that had given up on it (Retry, Errors page) runs again
+		if (end.outcome === 'ready') await reopenKidsCheckForTranscript(db(env) as never, row.video_id, jobId, now.getTime());
+	} else if (row.kind === 'transcribe') {
 		// Suggested Shorts waiting for these subtitles go ahead, or fail (AUN-SHORTS-SUGGEST §5.2)
 		await resumeShortSuggestionRuns(env, { id: jobId, videoId: row.video_id, language: row.language, ok: end.outcome === 'ready' }, now).catch((error) =>
 			logger.error('[CaptionJobs] Could not resume the Short suggestions waiting on this job', { jobId, error: error instanceof Error ? error.message : String(error) }),
