@@ -20,7 +20,7 @@
  * Imports stay inside e2e/release (the release suite runs from a copy).
  */
 import { appendFileSync } from 'fs';
-import { test, type Browser, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test';
+import { test, type Browser, type BrowserContext, type Page, type Request, type Response, type TestInfo } from '@playwright/test';
 import { target } from './targets';
 import { classifyAnswer, decideAfterFailure, isBunnyHost, isTimeout, isVendorAnswer, type ProviderEvent } from './provider-rules';
 import { classifyLostUploads, isBunnyLostUpload, troubleIsVendor } from './vendor-rules';
@@ -109,6 +109,25 @@ export function watchProviderHealth(context: BrowserContext): void {
       })
       .catch(() => undefined);
   });
+}
+
+/**
+ * The page's first chunk answer that is not Bunny losing the just-created upload: the web client
+ * starts a lost upload again for the same video, as it does for a creator, so the test follows it
+ * there. Any other answer, our own "Upload not found" included, is returned for the caller to judge.
+ */
+export function firstChunkAnswer(page: Page, timeout = 90_000): Promise<Response> {
+  // Answers are judged in the order they came: reading an error's body must not let a later success overtake it
+  let judged: Promise<unknown> = Promise.resolve();
+  return page.waitForResponse(
+    (r) => {
+      if (r.request().method() !== 'PATCH' || !/\/api\/videos\/tus\//.test(r.url())) return false;
+      const verdict = judged.then(async () => !isBunnyLostUpload(r.status(), r.ok() ? '' : await r.text().catch(() => '')));
+      judged = verdict;
+      return verdict;
+    },
+    { timeout },
+  );
 }
 
 /** Records the context's provider requests that have been waiting longer than SLOW_MS (a hung navigation never finishes). */

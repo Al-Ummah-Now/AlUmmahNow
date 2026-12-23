@@ -10,7 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { test, expect, type Page } from '@playwright/test';
 import { trackRunUploads } from './run-videos';
-import { providerAttempts } from './provider-retry';
+import { firstChunkAnswer, providerAttempts } from './provider-retry';
 import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
 import { grantCreatorTier } from './creator-tier';
@@ -141,7 +141,7 @@ test.describe('Release: uploads', () => {
       // The first chunk follows initiate, the TUS create and a resume HEAD (#1188 retries it): on a busy
       // stage that took longer than the default 15 s (v2026.11.13.8 encode part). Uploads run with no
       // retries (Bunny cap), so give it the time the upload has (success waits 150 s)
-      const tus = page.waitForResponse((r) => /\/api\/videos\/tus\//.test(r.url()) && r.request().method() === 'PATCH', { timeout: 90_000 });
+      const tus = firstChunkAnswer(page);
       await page.getByTestId('upload-submit').click();
       expect((await tus).status(), 'TUS chunk upload').toBeLessThan(300);
       await expect(page.getByTestId('upload-success')).toBeVisible({ timeout: 150000 });

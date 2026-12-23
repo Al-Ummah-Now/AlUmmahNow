@@ -19,6 +19,7 @@ import { target } from './targets';
 import { apiFetch, createProfile, signUpOnWeb, type WebUser } from './web-session';
 import { grantCreatorTier } from './creator-tier';
 import { submitNewChannelInMenu } from './account-menu';
+import { firstChunkAnswer } from './provider-retry';
 
 // Signs in through the auth server: traces would hold the typed password and code
 test.use({ trace: 'off' });
@@ -61,7 +62,7 @@ async function uploadOnPage(page: Page, user: WebUser, channelId: string, file: 
   await expect(page.getByTestId('video-upload-format-short')).toBeVisible();
   await expect(page.getByTestId('video-upload-format-video')).toBeVisible();
 
-  const tus = page.waitForResponse((r) => /\/api\/videos\/tus\//.test(r.url()) && r.request().method() === 'PATCH', { timeout: 90_000 });
+  const tus = firstChunkAnswer(page);
   await page.getByTestId('upload-submit').click();
   expect((await tus).status(), 'TUS chunk upload').toBeLessThan(300);
   await expect(page.getByTestId('upload-success')).toBeVisible({ timeout: 150000 });
