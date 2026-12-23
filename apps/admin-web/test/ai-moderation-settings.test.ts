@@ -41,6 +41,8 @@ describe('policy groups (logic)', () => {
   it('changed means different from the default, whatever was stored', () => {
     assert.deepEqual(changedFields('spam', effectivePolicy('spam', { spam: { threshold: 0.9, mode: 'shadow' } })), []);
     assert.deepEqual(changedFields('spam', effectivePolicy('spam', { spam: { threshold: 0.8, mode: 'enforce' } })), ['mode', 'threshold']);
+    // As the checks read it: S13 in enforce mode flags
+    assert.equal(effectivePolicy('S13', { S13: { mode: 'enforce' } }).action, 'flag');
   });
 
   it('a bulk hide reaches only the categories that may be hidden', () => {

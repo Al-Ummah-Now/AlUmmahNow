@@ -61,6 +61,11 @@ function setHidden(db: Db, id: string, action: 'hide' | 'restore', actor = 'user
     .prepare("INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, created_at) VALUES (?, ?, 'comment', 'c-1', ?, ?, ?)")
     .run(`a-${clock}`, id, action, actor, at());
 }
+/** What the AI missed, as admin-api records it */
+const markMissed = (db: Db, id: string, category: string) => {
+  act(db, id, 'missed', category);
+  db.raw.prepare('UPDATE moderation_signals SET reviewed_at = handled_at WHERE id = ?').run(id);
+};
 const row = (db: Db, id: string) => db.raw.prepare('SELECT * FROM moderation_signals WHERE id = ?').get(id) as Record<string, unknown>;
 
 describe('a text a person already called fine', () => {
@@ -140,6 +145,36 @@ describe('a text a person already called fine', () => {
     expect((await scan()).decision).toBe('would_flag');
   });
 
+  it('a hide and restore of an older check changes nothing about which answer is the latest', async () => {
+    // Wrong, then a later pass marked as missed: the item is asked about, also after the first one was hidden and shown again
+    const { db, scan } = setup({ harassment: 0.9 });
+    const first = await scan();
+    answer(db, first.signalId!, 'disagree');
+    markMissed(db, (await scan()).signalId!, 'sectarian_hate');
+    setHidden(db, first.signalId!, 'hide');
+    setHidden(db, first.signalId!, 'restore');
+    expect((await scan()).decision).toBe('would_flag');
+
+    // Two checks of one text: wrong about the first, right about the second, then the first one is shown again
+    const other = setup({ harassment: 0.9 });
+    const a = await other.scan();
+    const b = await other.scan();
+    answer(other.db, a.signalId!, 'disagree');
+    answer(other.db, b.signalId!, 'agree');
+    setHidden(other.db, a.signalId!, 'restore');
+    expect((await other.scan()).decision).toBe('would_flag');
+  });
+
+  it('is asked although someone called a check wrong that had passed the text', async () => {
+    const { db, scan, current } = setup({ harassment: 0.1 });
+    const passed = await scan();
+    expect(passed.decision).toBe('none');
+    db.raw.prepare("UPDATE moderation_signals SET top_category = 'harassment' WHERE id = ?").run(passed.signalId!);
+    answer(db, passed.signalId!, 'disagree');
+    current.scores = { harassment: 0.9 };
+    expect((await scan()).decision).toBe('would_flag');
+  });
+
   it('is not hidden by itself again', async () => {
     const { db, env, scan } = setup({ spam: 0.97 }, { policies: { spam: { ...DEFAULT_MODERATION_POLICIES.spam, mode: 'enforce' } } });
     const text = 'Follow my page for more https://example.com/page';
@@ -159,6 +194,24 @@ describe('a text a person already called fine', () => {
     const again = await scan(TEXT, chat);
     expect(again.decision).toBe('none');
     expect(row(db, again.signalId!)).toMatchObject({ answered_by_signal: first.signalId });
+  });
+
+  it('is not held in live chat again, while another reason still holds it', async () => {
+    const enforced = { mode: 'enforce', action: 'flag', enabled: true };
+    const { db, env, scan, current } = setup({ harassment: 0.9 }, { policies: { harassment: { ...enforced, threshold: 0.7 }, sexual: { ...enforced, threshold: 0.7 } } });
+    const holds: unknown[][] = [];
+    Object.assign(env, { SEARCH_DB: { prepare: () => ({ bind: (...args: unknown[]) => ({ run: async () => (holds.push(args), { meta: { changes: 0 } }) }) }) } });
+    const chat = { surface: 'live_chat' as const, subjectId: 'm-1', parentId: 's-1' };
+    const first = await scan(TEXT, chat);
+    expect(first.decision).toBe('flag');
+    expect(holds).toHaveLength(1);
+    answer(db, first.signalId!, 'disagree');
+    expect((await scan(TEXT, chat)).decision).toBe('none');
+    expect(holds).toHaveLength(1);
+    // Close to its own limit: not flagged, and held where the creator chose the strict setting
+    current.scores = { harassment: 0.9, sexual: 0.6 };
+    expect((await scan(TEXT, chat)).decision).toBe('none');
+    expect(holds).toHaveLength(2);
   });
 
   it('is asked again when the earlier answers cannot be read', async () => {
@@ -183,6 +236,15 @@ describe('child safety, reports and items under a case', () => {
     current.guard = 'unsafe\nS4';
     const again = await scan();
     expect(row(db, again.signalId!)).toMatchObject({ decision: 'would_flag', top_category: 'S4' });
+  });
+
+  it.each([{ action: 'none' }, { enabled: false }])('also while child safety itself flags nothing (%o)', async (off) => {
+    const { db, scan, current } = setup({ harassment: 0.9 }, { policies: { S4: off } });
+    answer(db, (await scan()).signalId!, 'disagree');
+    current.guard = 'unsafe\nS4';
+    const again = await scan();
+    expect(again.decision).toBe('would_flag');
+    expect(row(db, again.signalId!)).toMatchObject({ top_category: 'harassment', answered_by_signal: null });
   });
 
   it('a text that once scored for child safety is asked again for every category', async () => {
@@ -212,6 +274,8 @@ describe('child safety, reports and items under a case', () => {
   it.each([
     ['pending', 'spam', 'would_flag'],
     ['reviewing', 'spam', 'would_flag'],
+    // Upheld: a person removed it
+    ['resolved', 'spam', 'would_flag'],
     ['dismissed', 'spam', 'none'],
     ['dismissed', 'child_safety', 'would_flag'],
   ])('a %s report (%s) → %s', async (status, reason, decision) => {
@@ -221,12 +285,80 @@ describe('child safety, reports and items under a case', () => {
     expect((await scan()).decision).toBe(decision);
   });
 
-  it('an answer whose hash admin-api took away, as it does for an item under a case', async () => {
+  /** A line of the site's audit log, as admin-api writes it for Reports and Content */
+  const audit = (db: Db, key: string, action: string) =>
+    db.raw
+      .prepare("INSERT INTO site_settings_log (id, key, new_value, actor_id, created_at) VALUES (?, ?, ?, 'u-9', ?)")
+      .run(`l-${clock}`, `content:${key}`, JSON.stringify({ action, details: { soft: true } }), at());
+
+  it.each([
+    ['a comment hidden by Reports', { surface: 'video_comment', subjectId: 'c-1' }, 'comment:c-1', 'hide', 'restore'],
+    ['a comment deleted from Content', { surface: 'video_comment', subjectId: 'c-1' }, 'comment:c-1', 'delete', 'restore'],
+    ['a comment on a post', { surface: 'post_comment', subjectId: 'pc-1' }, 'comment:pc-1', 'delete', 'restore'],
+    ['a post', { surface: 'community_post', subjectId: 'p-1' }, 'post:p-1', 'delete', 'restore'],
+    ['a video deleted', { surface: 'video_metadata', subjectId: 'v-1' }, 'video:v-1', 'delete', 'restore'],
+    ['a video unpublished', { surface: 'video_metadata', subjectId: 'v-1' }, 'video:v-1', 'unpublish', 'republish'],
+  ] as const)('%s by a person, until it is shown again', async (_name, item, key, remove, show) => {
+    const { db, scan } = setup({ harassment: 0.9 });
+    answer(db, (await scan(TEXT, item)).signalId!, 'disagree');
+    // Neither another item nor another kind of change counts
+    audit(db, `${key}0`, remove);
+    audit(db, key, 'edit');
+    expect((await scan(TEXT, item)).decision).toBe('none');
+    audit(db, key, remove);
+    audit(db, key, 'edit');
+    expect((await scan(TEXT, item)).decision).toBe('would_flag');
+    audit(db, key, show);
+    expect((await scan(TEXT, item)).decision).toBe('none');
+  });
+
+  it('the last of both logs counts', async () => {
     const { db, scan } = setup({ harassment: 0.9 });
     const { signalId } = await scan();
     answer(db, signalId!, 'disagree');
-    db.raw.prepare('UPDATE moderation_signals SET text_hash = NULL WHERE id = ?').run(signalId!);
+    audit(db, 'comment:c-1', 'delete');
+    setHidden(db, signalId!, 'restore');
+    expect((await scan()).decision).toBe('none');
+    audit(db, 'comment:c-1', 'delete');
     expect((await scan()).decision).toBe('would_flag');
+  });
+
+  it.each([
+    ['video', 'v-1', { surface: 'video_metadata', subjectId: 'v-1' }],
+    ['post', 'ch-1/p-1', { surface: 'community_post', subjectId: 'p-1', channelId: 'ch-1' }],
+  ] as const)('a %s that a reviewer rejected, until one approves it', async (type, subject, item) => {
+    const { db, scan } = setup({ harassment: 0.9 });
+    const review = (status: string) =>
+      db.raw
+        .prepare("INSERT INTO content_reviews (id, subject_type, subject_id, channel_id, owner_id, status, mode, timing, trigger, created_at, updated_at, decided_at, decided_by) VALUES (?, ?, ?, 'ch-1', 'u-1', ?, 'enforce', 'pre', 'upload', 'x', 'x', ?, 'u-9')")
+        .run(`rev-${status}`, type, subject, status, at());
+    answer(db, (await scan(TEXT, item)).signalId!, 'disagree');
+    review('rejected');
+    expect((await scan(TEXT, item)).decision).toBe('would_flag');
+    review('approved');
+    expect((await scan(TEXT, item)).decision).toBe('none');
+  });
+
+  // The database takes the hash off the answer, whichever version of admin-api opens the case or records the answer
+  it.each(['added', 'mapped later', 'before the answer', 'about the video it is on'])('an item under a case (%s)', async (when) => {
+    const { db, scan } = setup({ harassment: 0.9 });
+    const [type, id] = when === 'about the video it is on' ? ['video', 'v-1'] : ['comment', 'c-1'];
+    const add = (item: string | null) =>
+      db.raw
+        .prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, item_type, item_id, detected_at, created_by, created_at, updated_at) VALUES ('case-1', 'u', 'k', 'paste', 'unmapped', ?, ?, 'x', 'a', 'x', 'x')")
+        .run(item && type!, item);
+    const first = await scan();
+    const second = await scan(TEXT, { subjectId: 'c-2', parentId: 'v-2' });
+    if (when === 'before the answer') add(id!);
+    answer(db, first.signalId!, 'disagree');
+    answer(db, second.signalId!, 'disagree');
+    if (when === 'mapped later') {
+      add(null);
+      expect((await scan()).decision).toBe('none');
+      db.raw.prepare('UPDATE csam_cases SET item_type = ?, item_id = ? WHERE id = ?').run(type!, id!, 'case-1');
+    } else if (when !== 'before the answer') add(id!);
+    expect((await scan()).decision).toBe('would_flag');
+    expect((await scan(TEXT, { subjectId: 'c-2', parentId: 'v-2' })).decision).toBe('none');
   });
 });
 
@@ -237,6 +369,7 @@ describe('what is kept', () => {
     const stored = row(db, signalId!);
     expect(stored.text_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(stored)).not.toContain('never answer');
+    expect(stored.text_at).toBe(new Date(NOW).toISOString());
     expect(await textHash({ surface: 'video_comment', subjectId: 'c-2' }, TEXT)).not.toBe(await textHash({ surface: 'video_comment', subjectId: 'c-1' }, TEXT));
     answer(db, signalId!, 'disagree');
     await eraseUserModerationData(db, 'u-1', 'deleted-user');

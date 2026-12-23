@@ -11,6 +11,7 @@ import {
   MODERATION_EXTENSION_CATEGORIES,
   MODERATION_SURFACES,
   isolateText,
+  policyInForce,
   type AiCheckResult,
   type AiModerationConfig,
   type AiQueueItem,
@@ -106,7 +107,7 @@ export function whereText(t: Translator, item: Pick<AiQueueItem, 'surface'>): st
 export function actingCategories(config: Pick<AiModerationConfig, 'extensionsEnabled' | 'policies'>): { hides: ModerationCategory[]; someRecorded: boolean } {
   const on = (Object.keys(DEFAULT_MODERATION_POLICIES) as ModerationCategory[])
     .filter((category) => config.extensionsEnabled || !(MODERATION_EXTENSION_CATEGORIES as readonly string[]).includes(category))
-    .map((category) => ({ category, policy: { ...DEFAULT_MODERATION_POLICIES[category], ...config.policies[category] } }))
+    .map((category) => ({ category, policy: policyInForce(category, config.policies) }))
     .filter(({ policy }) => policy.enabled && policy.action !== 'none');
   return {
     hides: on.filter(({ policy }) => policy.mode === 'enforce' && policy.action === 'hide').map(({ category }) => category),

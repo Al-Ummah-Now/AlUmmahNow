@@ -6,6 +6,7 @@ import { SortMenu } from '@/components/list/SortMenu';
 import { TablePager } from '@/components/list/TablePager';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { ErrorAlert, linkClass } from '@/components/ui';
+import type { Locale } from '@/i18n/config';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
 import { getAiConfig, getAiSummary, getAiUsage, listAiQueue } from '@/lib/api/admin';
@@ -14,7 +15,7 @@ import { sortHref } from '@/lib/list/sort';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { AI_CATEGORIES, AI_LANGUAGES, aiListQuery, aiSortsOf, defaultAiSort } from '@/lib/moderation/results';
-import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES, type AiQueuePage, type AiQueueTab } from '@al-ummah/shared-types';
 import { AnswerHint } from './AnswerHint';
 import { ChecksState } from './ChecksState';
 import { ResultsTable } from './ResultsTable';
@@ -23,6 +24,9 @@ import { RowActionsApi } from './RowActionsApi';
 export const dynamic = 'force-dynamic';
 
 const PATH = '/moderation/ai';
+
+/** "245", or "10,000+" where a tab holds more than is counted. */
+const countText = (data: AiQueuePage, tab: AiQueueTab, locale: Locale) => `${formatNumber(data.counts[tab], locale)}${data.more.includes(tab) ? '+' : ''}`;
 
 /** What the AI said about comments, chat, posts and titles: what needs a person, what was reviewed, and every check. */
 export default async function AiModerationPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -76,8 +80,8 @@ export default async function AiModerationPage({ searchParams }: { searchParams:
           // Another tab, the same filters, in its own order
           href: hrefWith(PATH, query, { tab: id === 'action' ? undefined : id, sort: undefined }),
           current: id === tab,
-          extra: data ? <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs" data-pill="plain" data-help-exempt="the tab's count, named by the tab" data-testid={`ai-tab-count-${id}`}>{formatNumber(data.counts[id], locale)}</span> : undefined,
-          extraKey: data ? String(data.counts[id]) : undefined,
+          extra: data ? <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs" data-pill="plain" data-help-exempt="the tab's count, named by the tab" data-testid={`ai-tab-count-${id}`}>{countText(data, id, locale)}</span> : undefined,
+          extraKey: data ? countText(data, id, locale) : undefined,
         }))}
       />
 

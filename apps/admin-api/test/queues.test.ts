@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sqliteD1 } from './d1-sqlite';
-import { AI_QUEUE_SORTS, AI_QUEUE_TABS, AI_REASON_ORDER, DEFAULT_MODERATION_POLICIES, MODERATION_SURFACES, AI_WHERE_ORDER, aiModerationState, type AiQueueItem } from '@al-ummah/shared-types';
+import { AI_QUEUE_COUNT_LIMIT, AI_QUEUE_SORTS, AI_QUEUE_TABS, AI_REASON_ORDER, DEFAULT_MODERATION_POLICIES, MODERATION_SURFACES, AI_WHERE_ORDER, aiModerationState, type AiQueueItem } from '@al-ummah/shared-types';
 import { aiQueueItem, aiQueueOrder, aiQueueSummary, aiQueueWhere, aiSearchCondition, aiLink, categoriesMatching, listAiQueue, type AiQueueFilters } from '../src/lib/queue/ai-queue';
 import { contactQueueWhere, contactSearchCondition, listContactQueue } from '../src/lib/queue/contact-queue';
 import { errorQueueWhere, listErrorQueue } from '../src/lib/queue/errors-queue';
@@ -301,6 +301,20 @@ describe('Everything checked (AI moderation, tab all)', () => {
     assert.deepEqual(await ids({ result: 'not_checked' }), ['s']);
     assert.deepEqual(await ids({ language: 'ar' }), ['p']);
     assert.deepEqual((await listAiQueue(db, search, aiFilters({ result: 'recorded' }))).counts, { action: 2, history: 0, all: 2 });
+  });
+
+  it('counts a tab up to the limit and says that there is more; the next page is still there', async () => {
+    const many = (count: number, extra: string) =>
+      run(db, `INSERT INTO moderation_signals (id, subject_type, subject_id, surface, decision, review_status, created_at)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count}) SELECT '${extra}' || i, 'comment', '${extra}' || i, 'video_comment', 'none', 'n/a', '2026-11-08T10:00:00.000Z' FROM n`);
+    await signal(db, { id: 'waiting' });
+    await many(AI_QUEUE_COUNT_LIMIT - 1, 'a');
+    const exact = await listAiQueue(db, search, aiFilters());
+    assert.deepEqual([exact.counts, exact.more, exact.total], [{ action: 1, history: 0, all: AI_QUEUE_COUNT_LIMIT }, [], AI_QUEUE_COUNT_LIMIT]);
+    await many(5, 'b');
+    const over = await listAiQueue(db, search, aiFilters({ offset: AI_QUEUE_COUNT_LIMIT }));
+    assert.deepEqual([over.counts, over.more, over.total, over.items.length], [{ action: 1, history: 0, all: AI_QUEUE_COUNT_LIMIT }, ['all'], null, 5]);
+    assert.equal((await listAiQueue(db, search, aiFilters({ tab: 'action' }))).total, 1);
   });
 
   it('one item is its row in the queue', async () => {

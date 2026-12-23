@@ -14,6 +14,7 @@ import { ResultsTable } from '../src/app/(protected)/moderation/ai/ResultsTable'
 import { RowActions, rowActionsOf } from '../src/app/(protected)/moderation/ai/RowActions';
 import { SignalView } from '../src/app/(protected)/moderation/ai/[id]/SignalView';
 import { ReviewState } from '../src/app/(protected)/moderation/review/ReviewState';
+import { MissedPicker } from '../src/app/(protected)/moderation/ai/MissedPicker';
 import { VideoChecksView } from '../src/app/(protected)/videos/[id]/VideoChecksView';
 import { SortMenu } from '../src/components/list/SortMenu';
 import { createTranslator } from '../src/i18n/translate';
@@ -417,6 +418,12 @@ describe('one checked item: the answer first', () => {
     }
   });
 
+  it('its list of reasons opens over the page: the table cuts off what reaches out of it', () => {
+    // The raw markup: dropBubbles takes every popover for a tooltip
+    const doc = JSDOM.fragment(renderStatic(React.createElement(MissedPicker, { busy: false, onSave: () => undefined }), 'en'));
+    assert.equal(at(doc, 'ai-missed-category-list')!.getAttribute('popover'), 'manual');
+  });
+
   it('who said what the AI missed, by its name', () => {
     const missed = { state: 'passed', reviewStatus: 'n/a', missedCategory: 'harassment', handled: { outcome: 'missed', by: { id: 'u2', name: 'Maryam' }, at: '2026-12-22T10:00:00.000Z' } } as Partial<AiQueueItem>;
     assert.equal(words(at(rowOf(table([item('a', missed)]), 'a'), 'ai-row-handled')), 'Maryam said the AI missed this: Harassment');
@@ -536,6 +543,16 @@ describe("a video's two checks", () => {
     const doc = card({ text: text(), media: media({ state: 'senior', why: null }) });
     assert.equal(words(at(doc, 'video-check-media')), `${en.videoChecks.media}:${en.videoChecks.mediaState.senior}`);
   });
+
+  for (const [locale, m] of LOCALES) {
+    it(`a title a person marked: what the AI missed and who said so, never "looks like" (${locale})`, () => {
+      const doc = card({ text: text({ state: 'flagged', category: 'spam', handled: 'missed', by_name: 'Maryam' }), media: media() }, locale);
+      const line = words(at(doc, 'video-check-text'));
+      assert.equal(words(at(doc, 'video-check-text-state')), m.videoChecks.textState.flagged);
+      assert.ok(line.includes(m.ai.handled.missed.replace('{name}', 'Maryam').replace('{reason}', m.aiCategory.spam)), line);
+      assert.ok(!line.includes(m.aiReason.spam) && !line.includes('{'), line);
+    });
+  }
 
   it('a flagged title: the reason, that it waits, and the item', () => {
     const doc = card({ text: text({ state: 'flagged', category: 'spam', waiting: true }), media: media() });

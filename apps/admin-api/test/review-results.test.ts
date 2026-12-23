@@ -283,6 +283,33 @@ describe('the two checks of one video', () => {
     assert.equal((await checks(t)).text.state, 'passed', 'the title was changed and checked again');
   });
 
+  it('the newest text wins, also when it was written minutes after the one that was flagged', async () => {
+    const t = setup();
+    const answered = { decision: 'flag', review_status: 'agreed', top_category: 'spam', handled_action: 'agree', handled_by_id: 'u9', handled_at: at('02:03') };
+    await t.signal('old1', { ...answered, text_at: at('02:00'), created_at: at('02:01') });
+    await t.signal('old2', { text_at: at('02:00'), created_at: at('02:02') });
+    assert.deepEqual([(await checks(t)).text.state, (await checks(t)).text.signalId], ['flagged', 'old1'], 'one text, two parts');
+    await t.signal('fixed', { text_at: at('02:05'), created_at: at('02:06') });
+    assert.deepEqual([(await checks(t)).text.state, (await checks(t)).text.handled, (await checks(t)).text.signalId], ['passed', null, 'fixed']);
+    // A part of the old text that was checked again after a failure is still the old text
+    await t.signal('old3', { ...answered, text_at: at('02:00'), created_at: at('02:08') });
+    assert.equal((await checks(t)).text.state, 'passed');
+    // Flagged and not looked at yet: it waits in the queue, whatever was checked since
+    await t.db.prepare("UPDATE moderation_signals SET review_status = 'pending', handled_action = NULL, handled_at = NULL WHERE id = 'old1'").run();
+    assert.deepEqual([(await checks(t)).text.state, (await checks(t)).text.waiting], ['flagged', true]);
+  });
+
+  it('a title the AI let through and a person marked: with the reason and the person, not as passed', async () => {
+    const t = setup();
+    await t.signal('part1', { text_at: at('02:00'), created_at: at('02:02') });
+    const missed = { missed_category: 'spam', handled_action: 'missed', handled_by_id: 'u9', handled_at: at('03:00') };
+    await t.signal('part2', { ...missed, text_at: at('02:00'), created_at: at('02:01') });
+    const { text } = await checks(t);
+    assert.deepEqual([text.state, text.category, text.waiting, text.handled, text.by_name, text.signalId], ['flagged', 'spam', false, 'missed', 'Maryam Moderator', 'part2']);
+    await t.signal('later', { text_at: at('04:00'), created_at: at('04:01') });
+    assert.equal((await checks(t)).text.state, 'passed');
+  });
+
   it('a check that could not run says why', async () => {
     const t = setup();
     await t.signal('s1', { decision: 'skipped', skip_reason: 'budget' });

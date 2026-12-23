@@ -11,7 +11,7 @@ import type {
   ModerationCategoryPolicy,
   D1Database,
 } from '@al-ummah/shared-types';
-import { AI_HIDEABLE_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_POLICIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
+import { policyInForce, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_POLICIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
 
 export const PROMPT_VERSION = 'mod-v1';
 /** Until an admin saves a cap (#1427: one source, no deploy-time copy). */
@@ -34,21 +34,6 @@ function parseJson<T>(value: string | undefined): T | undefined {
   }
 }
 
-/** Clamp a stored policy to what the engine allows (hide only for spam/scam). */
-/** Someone who set a category to enforce without naming an action chose it when every category flagged. */
-const storedActionDefault = (policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy) =>
-  policy.mode === 'enforce' && base.action === 'none' ? 'flag' : base.action;
-
-export function sanitizePolicy(category: string, policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy): ModerationCategoryPolicy {
-  const threshold = typeof policy.threshold === 'number' && policy.threshold >= 0 && policy.threshold <= 1 ? policy.threshold : base.threshold;
-  const mode = policy.mode === 'enforce' || policy.mode === 'shadow' ? policy.mode : base.mode;
-  let action = policy.action === 'none' || policy.action === 'flag' || policy.action === 'hide' ? policy.action : storedActionDefault(policy, base);
-  if (action === 'hide' && !AI_HIDEABLE_CATEGORIES.includes(category as ModerationCategory)) action = 'flag';
-  if (category === 'religious_authenticity' && action !== 'none') action = 'flag';
-  const enabled = typeof policy.enabled === 'boolean' ? policy.enabled : base.enabled;
-  return { mode, threshold, action, enabled };
-}
-
 export async function loadConfig(env: ModerationEnv): Promise<AiModerationConfig> {
   const rows = await env.REPORTS_DB.prepare('SELECT key, value FROM moderation_config').all<{ key: string; value: string }>();
   const map = new Map((rows.results ?? []).map((r) => [r.key, r.value]));
@@ -61,9 +46,8 @@ export async function loadConfig(env: ModerationEnv): Promise<AiModerationConfig
   const overrides = parseJson<Record<string, Partial<ModerationCategoryPolicy>>>(map.get('policies')) ?? {};
   const policies = { ...DEFAULT_POLICIES };
   for (const [category, policy] of Object.entries(overrides)) {
-    const base = DEFAULT_POLICIES[category as ModerationCategory];
-    if (!base || !policy || typeof policy !== 'object') continue;
-    policies[category as ModerationCategory] = sanitizePolicy(category, policy, base);
+    if (!(category in DEFAULT_POLICIES) || !policy) continue;
+    policies[category as ModerationCategory] = policyInForce(category as ModerationCategory, overrides);
   }
 
   const remoteShare = parseJson<number>(map.get('live_chat_share'));

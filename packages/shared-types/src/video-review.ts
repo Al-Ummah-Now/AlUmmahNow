@@ -807,10 +807,10 @@ export interface VideoTextCheck extends CheckedBy {
   state: 'not_checked' | 'passed' | 'flagged';
   why: NotCheckedWhy | null;
   at: string | null;
-  /** Flagged: a reason, whether a person still has to look at it, and what they said */
+  /** Flagged: a reason, whether a person still has to look at it, and what they said. `missed`: the AI let it through, a person did not */
   category: string | null;
   waiting: boolean;
-  handled: 'agree' | 'disagree' | 'hide' | 'restore' | null;
+  handled: 'agree' | 'disagree' | 'hide' | 'restore' | 'missed' | null;
   signalId: string | null;
 }
 

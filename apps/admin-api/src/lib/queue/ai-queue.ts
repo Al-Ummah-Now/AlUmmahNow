@@ -11,6 +11,7 @@
  */
 import {
   AI_ITEM_STATES,
+  AI_QUEUE_COUNT_LIMIT,
   AI_REASON_ORDER,
   AI_SUMMARY_DAYS,
   AI_WHERE_ORDER,
@@ -304,7 +305,7 @@ async function toItems(search: D1Database | undefined, rows: Row[], postComment?
 
 export async function listAiQueue(db: D1Database, search: D1Database | undefined, f: AiQueueFilters, postComment?: PostCommentText): Promise<AiQueuePage> {
   const matches = f.q && f.q.trim() ? { ids: await matchIds(search, f.q), categories: categoriesMatching(f.q) } : undefined;
-  const { rows, counts } = await pageAndCounts<Row, AiQueueTab>(db, {
+  const { rows, counts, more } = await pageAndCounts<Row, AiQueueTab>(db, {
     select: ROW_SQL,
     from: 'moderation_signals s',
     order: aiQueueOrder(f),
@@ -312,8 +313,9 @@ export async function listAiQueue(db: D1Database, search: D1Database | undefined
     tabs: aiQueueWhere(f, matches),
     limit: f.limit,
     offset: f.offset,
+    countUpTo: AI_QUEUE_COUNT_LIMIT,
   });
-  return { tab: f.tab, items: await toItems(search, rows, postComment), total: counts[f.tab], counts, limit: f.limit, offset: f.offset };
+  return { tab: f.tab, items: await toItems(search, rows, postComment), total: more.includes(f.tab) ? null : counts[f.tab], counts, more, limit: f.limit, offset: f.offset };
 }
 
 /** One check as its row in the queue. The caller has made sure that the reader may see it (maySeeSignal). */

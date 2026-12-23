@@ -33,9 +33,10 @@ export function VideoChecksView({ checks, t, locale }: { checks: VideoChecks | n
   const textLine = (c: VideoTextCheck) =>
     line('text', t('videoChecks.text'), TEXT_TONE[c.state], t(`videoChecks.textState.${c.state}`), [
       c.why && t(`videoChecks.why.${c.why}`),
-      c.category && translateDynamic(t, 'aiReason', c.category),
+      // The AI said nothing about what it missed; the line about the person names the reason
+      c.category && c.handled !== 'missed' && translateDynamic(t, 'aiReason', c.category),
       c.waiting && t('videoChecks.waiting'),
-      c.handled && t(`ai.handled.${c.handled}`, { name: isolateText(nameOf(c) ?? t('videoChecks.aReviewer')) }),
+      c.handled && t(`ai.handled.${c.handled}`, { name: isolateText(nameOf(c) ?? t('videoChecks.aReviewer')), reason: translateDynamic(t, 'aiCategory', c.category ?? '') }),
       c.at && when('videoChecks.byCheck', c.at),
     ], c.signalId ? { href: `/moderation/ai/${encodeURIComponent(c.signalId)}`, label: t('videoChecks.openText') } : null);
 

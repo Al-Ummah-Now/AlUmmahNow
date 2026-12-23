@@ -41,8 +41,8 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
       .prepare(
         `INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, author_id, channel_id, language,
            categories_json, top_category, top_score, models, prompt_version, decision, skip_reason, priority,
-           review_status, translation, translation_expires_at, text_hash, answered_by_signal, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           review_status, translation, translation_expires_at, text_hash, answered_by_signal, text_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         id,
@@ -66,6 +66,7 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
         translation ? new Date(now + TRANSLATION_TTL_MS).toISOString() : null,
         input.textHash,
         input.answeredBy ?? null,
+        payload.timestamp || null,
         createdAt
       ),
   ];

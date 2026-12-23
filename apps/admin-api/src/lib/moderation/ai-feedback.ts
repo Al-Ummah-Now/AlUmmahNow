@@ -8,9 +8,9 @@
 import {
   AI_FEEDBACK_LANGUAGES,
   AI_SUGGESTION_MIN_ANSWERS,
-  DEFAULT_MODERATION_POLICIES,
   isChildSafetyCategory,
   LLAMA_GUARD_CATEGORIES,
+  policyInForce,
   type AiFeedbackCategory,
   type AiFeedbackCounts,
   type AiFeedbackLanguage,
@@ -34,7 +34,7 @@ export interface AnsweredFlag {
 }
 
 type Policies = AiModerationConfig['policies'];
-const policyOf = (category: string, policies: Policies): ModerationCategoryPolicy => ({ ...DEFAULT_MODERATION_POLICIES[category as ModerationCategory], ...policies[category as ModerationCategory] });
+const policyOf = (category: string, policies: Policies): ModerationCategoryPolicy => policyInForce(category as ModerationCategory, policies);
 const flags = (policy: ModerationCategoryPolicy) => policy.enabled && policy.action !== 'none';
 
 /**

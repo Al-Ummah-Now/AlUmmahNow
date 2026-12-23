@@ -25,7 +25,7 @@ import { hiddenFrom, isHiddenItem } from '../moderation/takedown';
 import { personName } from './names';
 import { type Reviewer, type ReviewEnv, type ReviewRow } from './queue';
 
-/** A long text is checked in parts, one row each: rows this close to the newest one are the same check. */
+/** For checks from before text_at was kept: rows this close to the newest one are taken for the same check. */
 const ONE_CHECK_MS = 10 * 60_000;
 /** Checks of the title, the description or the thumbnail alone: they say nothing about the picture and sound. */
 const PARTIAL_TRIGGERS = ['metadata_edit', 'thumbnail'];
@@ -44,20 +44,32 @@ interface SignalRow {
   skip_reason: ModerationSkipReason | null;
   top_category: string | null;
   review_status: ModerationReviewStatus;
-  /** Never 'missed': only a check that passed has that */
-  handled_action: Exclude<AiQueueOutcome, 'missed'> | null;
+  /** What a person says the AI missed, on a check that passed */
+  missed_category: string | null;
+  handled_action: AiQueueOutcome | null;
   handled_by_id: string | null;
   handled_by_email: string | null;
   handled_at: string | null;
+  text_at: string | null;
   created_at: string;
 }
 
 const SKIPPED: Record<ModerationSkipReason, NotCheckedWhy> = { disabled: 'off', budget: 'budget', error: 'error', empty: 'empty' };
 
+/**
+ * The rows of the newest check. All text of a video is checked as one, a long text in parts, and the parts carry when that
+ * text was written: whatever an older text said is over once a newer one was checked.
+ */
+function newestCheck(rows: SignalRow[]): SignalRow[] {
+  const newest = rows[0]!;
+  if (newest.text_at) return rows.filter((r) => r.text_at === newest.text_at);
+  return rows.filter((r) => !r.text_at && Date.parse(newest.created_at) - Date.parse(r.created_at) <= ONE_CHECK_MS);
+}
+
 async function textCheck(env: ReviewEnv, videoId: string, config: Pick<AiModerationConfig, 'enabled' | 'extensionsEnabled' | 'policies'>): Promise<VideoTextCheck> {
   const { results } = await env.REPORTS_DB.prepare(
-    `SELECT id, decision, skip_reason, top_category, review_status, handled_action, handled_by_id, handled_by_email, handled_at, created_at
-     FROM moderation_signals WHERE subject_type = 'video' AND subject_id = ? ORDER BY created_at DESC, id LIMIT 20`,
+    `SELECT id, decision, skip_reason, top_category, review_status, handled_action, handled_by_id, handled_by_email, handled_at, missed_category, text_at, created_at
+     FROM moderation_signals WHERE subject_type = 'video' AND subject_id = ? ORDER BY COALESCE(text_at, created_at) DESC, created_at DESC, id LIMIT 20`,
   )
     .bind(videoId)
     .all<SignalRow>();
@@ -65,11 +77,13 @@ async function textCheck(env: ReviewEnv, videoId: string, config: Pick<AiModerat
   const none = { why: null, at: null, category: null, waiting: false, handled: null, signalId: null, ...nobody };
   const newest = rows[0];
   if (!newest) return { ...none, state: 'not_checked', why: aiModerationState(config) === 'off' ? 'off' : 'before' };
-  const latest = rows.filter((r) => Date.parse(newest.created_at) - Date.parse(r.created_at) <= ONE_CHECK_MS);
+  const latest = newestCheck(rows);
   const flagged = (r: SignalRow) => r.decision !== 'none' && r.decision !== 'skipped';
-  // What still waits for a person comes first, whichever check it is from; then the newest check's strictest part
-  const row = rows.find((r) => flagged(r) && r.review_status === 'pending' && !r.handled_at) ?? latest.find(flagged) ?? latest.find((r) => r.decision === 'skipped') ?? newest;
+  // What still waits for a person comes first, whichever check it is from: it is in their queue. Then the newest check's strictest part
+  const row = rows.find((r) => flagged(r) && r.review_status === 'pending' && !r.handled_at) ?? latest.find((r) => r.missed_category) ?? latest.find(flagged) ?? latest.find((r) => r.decision === 'skipped') ?? newest;
   const about = { ...none, at: row.created_at, signalId: row.id };
+  const by = () => person(env, row.handled_by_id, row.handled_by_email);
+  if (row.missed_category) return { ...about, state: 'flagged', category: row.missed_category, handled: 'missed', ...(await by()) };
   if (row.decision === 'none') return { ...about, state: 'passed' };
   if (row.decision === 'skipped') return { ...about, state: 'not_checked', why: SKIPPED[row.skip_reason ?? 'error'] };
   return {
@@ -78,7 +92,7 @@ async function textCheck(env: ReviewEnv, videoId: string, config: Pick<AiModerat
     category: row.top_category,
     waiting: row.review_status === 'pending' && !row.handled_at,
     handled: row.handled_action,
-    ...(row.handled_at ? await person(env, row.handled_by_id, row.handled_by_email) : {}),
+    ...(row.handled_at ? await by() : {}),
   };
 }
 

@@ -253,6 +253,8 @@ export interface ModerationSignal {
   answered_by_signal?: string | null;
   /** What a person says the AI missed (only on a check that passed) */
   missed_category?: string | null;
+  /** When the text was written: the parts of one text share it */
+  text_at?: string | null;
 }
 
 /** Answers a category needs before a limit is suggested for it. */
@@ -316,6 +318,30 @@ export interface AiUsageDay {
   usd: number;
 }
 
+/** What an admin saved for the categories; a category or a field that was never saved has its default. */
+export type StoredPolicies = Readonly<Partial<Record<string, Partial<ModerationCategoryPolicy>>>>;
+
+/** A category that only records by default, put in enforce mode without naming an action, flags: that is what was meant. */
+const storedActionDefault = (policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy) =>
+  policy.mode === 'enforce' && base.action === 'none' ? 'flag' : base.action;
+
+/** A saved policy as it may work: valid values over the default, and hiding only where the AI may hide. */
+export function sanitizePolicy(category: string, policy: Partial<ModerationCategoryPolicy>, base: ModerationCategoryPolicy): ModerationCategoryPolicy {
+  const threshold = typeof policy.threshold === 'number' && policy.threshold >= 0 && policy.threshold <= 1 ? policy.threshold : base.threshold;
+  const mode = policy.mode === 'enforce' || policy.mode === 'shadow' ? policy.mode : base.mode;
+  let action = policy.action === 'none' || policy.action === 'flag' || policy.action === 'hide' ? policy.action : storedActionDefault(policy, base);
+  if (action === 'hide' && !(AI_HIDEABLE_CATEGORIES as readonly string[]).includes(category)) action = 'flag';
+  const enabled = typeof policy.enabled === 'boolean' ? policy.enabled : base.enabled;
+  return { mode, threshold, action, enabled };
+}
+
+/** The policy a category works by. The checks, the settings page and the suggested limits all read it here. */
+export function policyInForce(category: ModerationCategory, stored: StoredPolicies): ModerationCategoryPolicy {
+  const base = DEFAULT_MODERATION_POLICIES[category];
+  const policy = stored[category];
+  return policy && typeof policy === 'object' ? sanitizePolicy(category, policy, base) : { ...base };
+}
+
 /**
  * Whether the text checks are off, only record what they find, or also act on it (at least one category that
  * is on flags to a person or hides in enforce mode). A category without a saved policy uses the seed policy; the
@@ -327,7 +353,7 @@ export function aiModerationState(config: Pick<AiModerationConfig, 'enabled' | '
   if (!config.enabled) return 'off';
   const acts = (Object.keys(DEFAULT_MODERATION_POLICIES) as ModerationCategory[]).some((category) => {
     if (!config.extensionsEnabled && (MODERATION_EXTENSION_CATEGORIES as readonly string[]).includes(category)) return false;
-    const policy = { ...DEFAULT_MODERATION_POLICIES[category], ...config.policies[category] };
+    const policy = policyInForce(category, config.policies);
     return policy.enabled && policy.mode === 'enforce' && policy.action !== 'none';
   });
   return acts ? 'acting' : 'recording';

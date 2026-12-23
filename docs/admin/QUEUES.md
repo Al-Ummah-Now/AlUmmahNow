@@ -76,7 +76,7 @@ The migration fills in these columns for items handled before it ran, using the 
 
 ## AI moderation: everything checked
 
-`tab=all` lists every stored check, also the ones that found nothing and the ones that did not run, by the date of the check. `counts` has a third number, `all`. Live chat messages that passed are not stored at all, so they are in no list and no count, and the page says so.
+`tab=all` lists every stored check, also the ones that found nothing and the ones that did not run, by the date of the check. `counts` has a third number, `all`. Each tab of the AI queue is counted up to 10,000 (`AI_QUEUE_COUNT_LIMIT`); `more` names the tabs that have more, the page shows "10,000+" for them, and `total` is null when the open tab is one of them (Next still works). Live chat messages that passed are not stored at all, so they are in no list and no count, and the page says so.
 
 Besides the names, every AI row carries:
 
