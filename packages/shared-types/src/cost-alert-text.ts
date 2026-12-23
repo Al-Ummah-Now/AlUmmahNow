@@ -91,7 +91,8 @@ export function parseAllowanceAlertTitle(title: string): { basis: AllowanceAlert
 
 /** A stored reason read back; null when it is not an allowance alert's. */
 export function parseAllowanceAlertMessage(message: string): Pick<AllowanceAlertFacts, 'meter' | 'used' | 'included' | 'period' | 'projectedCost'> | null {
-  const m = message.match(/^(.+?): ([\d,.]+)\D* of the included ([\d,.]+)\D* used since (\d{4}-\d{2}-\d{2}) \([^)]*\)\. (?:Projected to bill \$([\d,.]+) by|Too early )/);
+  // No two neighbouring parts can match the same character, so a long odd text is refused in one pass
+  const m = message.match(/^([^:]+): (\d[\d,.]*)(?: [A-Za-z-]+)? of the included (\d[\d,.]*)(?: [A-Za-z-]+)? used since (\d{4}-\d{2}-\d{2}) \([^)]*\)\. (?:Projected to bill \$(\d[\d,.]*) by|Too early )/);
   const meter = m && meterOf(m[1]!);
   if (!m || !meter) return null;
   return { meter, used: numberIn(m[2]!), included: numberIn(m[3]!), period: m[4]!, projectedCost: m[5] === undefined ? null : numberIn(m[5]) };
