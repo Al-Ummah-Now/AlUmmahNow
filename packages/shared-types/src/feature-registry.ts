@@ -403,8 +403,8 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     group: 'captions',
     name: { en: 'Transcription', ar: 'التفريغ النصي' },
     help: {
-      en: 'Creators can’t make captions from a video’s speech. Queued transcriptions wait and run when it’s back on. Captions already made stay.',
-      ar: 'لا يستطيع صنّاع المحتوى إنشاء ترجمة نصية من كلام المرئي. تنتظر عمليات التفريغ في الطابور وتعمل عند إعادة التشغيل. تبقى الترجمات الموجودة.',
+      en: 'Creators can’t make captions from a video’s speech. Queued transcriptions wait and run when it’s back on. Captions already made stay. The kids check gets no new transcripts, so a person decides on those videos.',
+      ar: 'لا يستطيع صنّاع المحتوى إنشاء ترجمة نصية من كلام المرئي. تنتظر عمليات التفريغ في الطابور وتعمل عند إعادة التشغيل. تبقى الترجمات الموجودة. ولا يحصل فحص محتوى الأطفال على تفريغ جديد، فيقرّر شخص بشأن تلك المرئيات.',
     },
     default: true,
     toggle: 'admin',

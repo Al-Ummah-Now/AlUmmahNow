@@ -150,7 +150,8 @@ export function createCaptionJobsInternalRouter() {
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_outcome' }, 400);
 		const job = await finishJob(c.env, jobId, parsed.data, ctxOf(c as never));
 		// A machine transcript is ready: the admin's automatic languages are translated (auto.ts; never fails the report)
-		if (job.kind === 'transcribe' && job.status === 'ready' && parsed.data.outcome === 'ready') {
+		// The kids check's transcript is for the check alone
+		if (job.kind === 'transcribe' && job.origin !== 'kids_check' && job.status === 'ready' && parsed.data.outcome === 'ready') {
 			const v = await video(c.env, job.videoId);
 			if (v) await autoTranslate(c.env, v, job.language, ctxOf(c as never));
 		}

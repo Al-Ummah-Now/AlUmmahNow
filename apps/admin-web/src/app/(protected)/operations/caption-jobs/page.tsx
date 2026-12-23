@@ -1,6 +1,6 @@
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { CompactCount } from '@/components/ExactNumber';
-import { ADMIN_CAPTION_JOB_FILTERS, AUTO_CAPTIONS_REQUESTER, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
+import { ADMIN_CAPTION_JOB_FILTERS, AUTO_CAPTIONS_REQUESTER, KIDS_CHECK_REQUESTER, type AdminCaptionJobFilter } from '@al-ummah/shared-types';
 import { getContentPermissions } from '@/lib/api/content';
 import { listCaptionJobs, type CaptionJobsView } from '@/lib/api/caption-jobs';
 import type { AdminContentPermission } from '@/lib/api/content-types';
@@ -50,7 +50,7 @@ export default async function CaptionJobsPage({ searchParams }: { searchParams: 
   }
   const canManage = permissions.includes('creators:manage');
   // Who started each job: a person's or the importing admin's name (the automatic captions have none)
-  const starters = view ? [...new Set(view.jobs.map((j) => j.requestedBy).filter((id) => id && id !== AUTO_CAPTIONS_REQUESTER))] : [];
+  const starters = view ? [...new Set(view.jobs.map((j) => j.requestedBy).filter((id) => id && id !== AUTO_CAPTIONS_REQUESTER && id !== KIDS_CHECK_REQUESTER))] : [];
   const names = await getNames({ users: starters, items: [] });
 
   return (

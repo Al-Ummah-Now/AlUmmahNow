@@ -120,10 +120,10 @@ async function hasCaptions(env: BulkTranscribeEnv, video: VideoObject): Promise<
 const readySeconds = (video: VideoObject): number | null =>
 	video.isLive || (video.uploadStatus && video.uploadStatus !== 'ready') ? null : videoDurationSeconds(video);
 
-/** The caption job at work on each video, of those that have one (a translation counts: it has captions on the way). */
+/** The caption job at work on each video, of those that have one (a translation counts: it has captions on the way; the kids check's own does not). */
 async function activeJobs(env: BulkTranscribeEnv, videoIds: string[]): Promise<Map<string, string>> {
 	const { results } = await d1(env)
-		.prepare("SELECT id, video_id FROM caption_jobs WHERE video_id IN (SELECT value FROM json_each(?)) AND status NOT IN ('ready', 'failed', 'cancelled')")
+		.prepare("SELECT id, video_id FROM caption_jobs WHERE video_id IN (SELECT value FROM json_each(?)) AND kids_media IS NULL AND status NOT IN ('ready', 'failed', 'cancelled')")
 		.bind(JSON.stringify(videoIds))
 		.all<{ id: string; video_id: string }>();
 	return new Map((results ?? []).map((r) => [r.video_id, r.id]));

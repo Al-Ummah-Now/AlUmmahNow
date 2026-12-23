@@ -371,14 +371,26 @@ describe('needs-action sweep', () => {
     db = sqliteD1();
     search = sqliteD1([]);
     for (const sql of [
-      'CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)',
+      'CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, language TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, kids_media TEXT)',
       'CREATE TABLE admin_jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL)',
       'CREATE TABLE media_jobs (video_id TEXT PRIMARY KEY, status TEXT NOT NULL, ready_at TEXT)',
     ]) await search.prepare(sql).run();
   });
-  const job = (id: string, video: string, language: string, status: string, minutes: number) =>
-    search.prepare('INSERT INTO caption_jobs VALUES (?, ?, ?, ?, ?)').bind(id, video, language, status, new Date(NOW.getTime() + minutes * 60_000).toISOString()).run();
+  const job = (id: string, video: string, language: string, status: string, minutes: number, kidsMedia: string | null = null) =>
+    search.prepare('INSERT INTO caption_jobs VALUES (?, ?, ?, ?, ?, ?)').bind(id, video, language, status, new Date(NOW.getTime() + minutes * 60_000).toISOString(), kidsMedia).run();
   const statusOf = async (key: string) => (await db.prepare('SELECT status, last_attempt_result FROM error_actions WHERE item_key = ?').bind(key).first<{ status: string; last_attempt_result: string | null }>())!;
+
+  it('a transcript for the kids check and a creator’s captions never close each other’s items; a newer transcript does, in any language', async () => {
+    await ingestErrorEvents(db, [captionFailure('K', 'rate limited', 'v1'), captionFailure('P', 'rate limited', 'v2'), captionFailure('K1', 'rate limited', 'v3')], ctx());
+    await job('K', 'v1', 'ar', 'failed', -10, '');
+    await job('P2', 'v1', 'ar', 'ready', 5);
+    await job('P', 'v2', 'ar', 'failed', -10);
+    await job('K2', 'v2', 'ar', 'ready', 5, '');
+    await job('K1', 'v3', 'ar', 'failed', -10, '');
+    await job('K3', 'v3', 'en', 'ready', 5, '');
+    assert.equal((await sweepNeedsAction({ REPORTS_DB: db, SEARCH_DB: search }, NOW)).captions, 1);
+    assert.deepEqual([(await statusOf('caption-job:K')).status, (await statusOf('caption-job:P')).status, (await statusOf('caption-job:K1')).status], ['open', 'open', 'resolved']);
+  });
 
   it('closes caption items whose job is ready, cancelled or superseded; a still-failing one stays open', async () => {
     await ingestErrorEvents(db, [captionFailure('A', 'rate limited', 'v1'), captionFailure('B', 'rate limited', 'v2'), captionFailure('C', 'rate limited', 'v3'), captionFailure('D', 'rate limited', 'v4')], ctx());

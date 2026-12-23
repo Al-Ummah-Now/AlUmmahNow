@@ -76,7 +76,7 @@ export async function processKidsCheckMessages(messages: KidsCheckQueueMessage[]
           retryLabel: 'Check again',
           extra: { attempts },
         });
-      } else if (outcome.result !== 'budget' && outcome.result !== 'off' && outcome.result !== 'unconfigured') {
+      } else if (outcome.result !== 'transcript' && outcome.result !== 'budget' && outcome.result !== 'off' && outcome.result !== 'unconfigured') {
         resolveNeedsAction(env, ctx, [kidsCheckNeedsActionKey(videoId)]);
       }
       message.ack();

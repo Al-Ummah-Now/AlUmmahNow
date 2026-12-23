@@ -33,5 +33,5 @@ export function captionAudioStep(
 
 /** The message that sends a job on from `fromChunk` (a new message: its own retries). */
 export function captionAudioContinuation(job: CaptionAudioJobMessage, fromChunk: number, durationSeconds: number | undefined, now = new Date()): CaptionAudioJobMessage {
-	return { kind: 'caption_audio', jobId: job.jobId, videoId: job.videoId, out: job.out, queuedAt: now.toISOString(), fromChunk, ...(durationSeconds ? { durationSeconds } : {}) };
+	return { kind: 'caption_audio', jobId: job.jobId, videoId: job.videoId, out: job.out, queuedAt: now.toISOString(), fromChunk, ...(durationSeconds ? { durationSeconds } : {}), ...(job.studioSource ? { studioSource: job.studioSource } : {}) };
 }

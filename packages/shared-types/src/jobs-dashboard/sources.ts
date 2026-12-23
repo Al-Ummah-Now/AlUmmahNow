@@ -138,7 +138,7 @@ export const JOB_SOURCES = {
       const state = to({ queued: 'queued', waiting_budget: 'waiting', extracting: 'running', transcribing: 'running', translating: 'running', postprocessing: 'running', ready: 'succeeded', failed: 'failed', cancelled: 'cancelled' }, r.status);
       return {
         pipeline: 'captions',
-        kind: r.kind === 'translate' ? 'translate' : 'transcribe',
+        kind: r.kind === 'translate' || r.kind === 'transcribe-kids' ? r.kind : 'transcribe',
         item: { kind: 'video', id: String(r.video_id) },
         channelId: s(r.channel_id),
         state,

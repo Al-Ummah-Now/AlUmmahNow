@@ -19,7 +19,7 @@
  * 409 `age_restricted`: an age-restricted video is never suitable for kids; the restriction comes off first.
  */
 import { Hono, type Context } from 'hono';
-import { CATEGORY_SLUG_PATTERN, categoryAssignability, getKidsCheck, getVideoCategories, kidsCheckNeedsActionKey, loadVideoCategories, resolveNeedsAction, type SearchDb } from '@al-ummah/shared-types';
+import { CATEGORY_SLUG_PATTERN, categoryAssignability, getKidsCheck, getVideoCategories, captionJobNeedsActionKey, kidsCheckNeedsActionKey, loadVideoCategories, resolveNeedsAction, type SearchDb } from '@al-ummah/shared-types';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { apiError } from '../lib/api-error';
 import type { D1Like, Producer } from '../lib/categorySuggestions';
@@ -183,8 +183,9 @@ async function act(c: C, action: string, run: (env: KidsCheckEnv, id: string) =>
     const status = STATUS[result.error];
     return apiError(c, status, status === 404 ? 'not_found' : `kids_${result.error}`);
   }
-  // A person dealt with it: a failed check is no longer waiting on the Errors page
-  if (action !== 'recheck') resolveNeedsAction(c.env as never, c.executionCtx, [kidsCheckNeedsActionKey(id)]);
+  // A person dealt with it: a failed check, or the transcript it failed to get, is no longer waiting on the Errors page.
+  // "Check again" tries a new transcript, which closes the old one's item when it is there
+  if (action !== 'recheck') resolveNeedsAction(c.env as never, c.executionCtx, [kidsCheckNeedsActionKey(id), ...(before.transcriptJob && before.state !== 'waiting' ? [captionJobNeedsActionKey(before.transcriptJob)] : [])]);
   c.executionCtx.waitUntil(dropCachedLists(c, id));
   logger.info('[KidsCheck] Action', { actorId: actorOf(c), videoId: id, action });
   return c.json({ success: true, result: await detail(c, id) });

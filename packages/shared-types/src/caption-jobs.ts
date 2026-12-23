@@ -17,7 +17,9 @@
  * retry of a platform failure is free.
  */
 
+import type { CaptionCue } from './captions';
 import type { CaptionBudgetSpec } from './caption-settings';
+import type { StudioMediaState, StudioSourceChoice } from './studio-export';
 
 export const CAPTION_JOB_STATUSES = ['queued', 'waiting_budget', 'extracting', 'transcribing', 'translating', 'postprocessing', 'ready', 'failed', 'cancelled'] as const;
 export type CaptionJobStatus = (typeof CAPTION_JOB_STATUSES)[number];
@@ -42,6 +44,9 @@ export type CaptionJobKind = (typeof CAPTION_JOB_KINDS)[number];
 /** Who requests an automatic transcription or translation (no person; the platform pays). */
 export const AUTO_CAPTIONS_REQUESTER = 'system:auto-captions';
 
+/** Who requests a transcript for the kids check (kids-check.ts): no person; the platform pays. */
+export const KIDS_CHECK_REQUESTER = 'system:kids-check';
+
 /** The share of the caption budget only people's jobs may use (processor budget-order.ts, admin copy). */
 export const CAPTION_PERSON_RESERVE_SHARE = 0.2;
 
@@ -50,12 +55,14 @@ export const CAPTION_PERSON_RESERVE_SHARE = 0.2;
  * - `person`: someone asked for this one job in Studio (or an admin's Retry of such a job);
  * - `bulk`: one of a run a person started over several videos or a whole channel (bulk-transcribe.ts);
  * - `auto`: the admin's automatic captions (AUTO_CAPTIONS_REQUESTER);
- * - `import`: the admin importer's translations (wiki TOOLS-ADMIN TA-7), sent in bulk.
+ * - `import`: the admin importer's translations (wiki TOOLS-ADMIN TA-7), sent in bulk;
+ * - `kids_check`: what is said in a video for kids, for the kids check alone (KidsTranscriptFile). It is never a
+ *   draft or a track, nobody is told, and it starts no translation and no Short suggestions.
  * They spend the caption budget in three levels (captionJobRankSql): `person`, then `bulk` (creators
- * take turns), then `auto` and `import`. The last level alone stops below the share kept for people
+ * take turns), then `auto`, `import` and `kids_check`. The last level alone stops below the share kept for people
  * (CAPTION_PERSON_RESERVE_SHARE), so no backlog ever starves a job someone asked for.
  */
-export const CAPTION_JOB_ORIGINS = ['person', 'bulk', 'auto', 'import'] as const;
+export const CAPTION_JOB_ORIGINS = ['person', 'bulk', 'auto', 'import', 'kids_check'] as const;
 export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
 
 /**
@@ -63,20 +70,27 @@ export type CaptionJobOrigin = (typeof CAPTION_JOB_ORIGINS)[number];
  * (search migration 0175) have none: they are classified from what they recorded. The automatic
  * requester is `auto`; a waived translation is the importer's (an admin's Retry of a person's
  * translation is waived too and counts as imported, the rare exception). A bulk run's jobs are stored
- * as a person's with `bulk_run` set (search migration 0177).
+ * as a person's with `bulk_run` set (search migration 0177), and the kids check's as automatic ones with
+ * `kids_media` set (0182).
  */
 export const captionJobOriginSql = (t: string): string =>
-  `CASE WHEN ${t}.bulk_run = 1 THEN 'bulk' ELSE COALESCE(${t}.origin, CASE WHEN ${t}.requested_by = '${AUTO_CAPTIONS_REQUESTER}' THEN 'auto' WHEN ${t}.kind = 'translate' AND ${t}.waived = 1 THEN 'import' ELSE 'person' END) END`;
+  `CASE WHEN ${t}.kids_media IS NOT NULL THEN 'kids_check' WHEN ${t}.bulk_run = 1 THEN 'bulk' ELSE COALESCE(${t}.origin, CASE WHEN ${t}.requested_by = '${AUTO_CAPTIONS_REQUESTER}' THEN 'auto' WHEN ${t}.kind = 'translate' AND ${t}.waived = 1 THEN 'import' ELSE 'person' END) END`;
 
 /** The same classification as captionJobOriginSql, for a row already read. */
-export function captionJobOriginOf(row: { origin?: string | null; bulkRun?: boolean | number | null; requestedBy: string; kind: CaptionJobKind | string; waived: boolean | number }): CaptionJobOrigin {
+export function captionJobOriginOf(row: { origin?: string | null; bulkRun?: boolean | number | null; kidsMedia?: string | null; requestedBy: string; kind: CaptionJobKind | string; waived: boolean | number }): CaptionJobOrigin {
+  if (typeof row.kidsMedia === 'string') return 'kids_check';
   if (Number(row.bulkRun ?? 0) === 1) return 'bulk';
   if (row.origin && (CAPTION_JOB_ORIGINS as readonly string[]).includes(row.origin)) return row.origin as CaptionJobOrigin;
   if (row.requestedBy === AUTO_CAPTIONS_REQUESTER) return 'auto';
   return row.kind === 'translate' && Number(row.waived) === 1 ? 'import' : 'person';
 }
 
-/** SQL: the queue's first key. 0 for a job a person started by itself, 1 for a person's bulk run, 2 for automatic and imported ones. */
+/** The Errors page item of a caption job that gave up. */
+export const captionJobNeedsActionKey = (jobId: string): string => `caption-job:${jobId}`;
+/** Its title. */
+export const captionJobFailedTitle = (origin: CaptionJobOrigin | undefined): string => (origin === 'kids_check' ? 'Transcript for the kids check failed' : 'Caption job failed');
+
+/** SQL: the queue's first key. 0 for a job a person started by itself, 1 for a person's bulk run, 2 for automatic and imported ones and the kids check's. */
 export const captionJobRankSql = (t: string): string => `CASE ${captionJobOriginSql(t)} WHEN 'person' THEN 0 WHEN 'bulk' THEN 1 ELSE 2 END`;
 
 export interface CaptionJob {
@@ -215,6 +229,8 @@ export interface CaptionJobPayload {
   budgetTurnWait?: boolean;
   /** Who started the job (absent from older messages: the processor reads the row's) */
   origin?: CaptionJobOrigin;
+  /** A `kids_check` job: which of the video's media its audio is from (editedMediaOf), written into its transcript */
+  kidsMedia?: string;
   /** Set on the delayed message of a job sleeping until the budget's reset (processor budget-resume.ts): it runs only if still the job's sleeper */
   sleep?: string;
   requestedAt: string;
@@ -229,6 +245,34 @@ export const captionWorkTranscriptKey = (jobId: string) => `${captionWorkPrefix(
 export const captionPublishedSourceKey = (jobId: string) => `${captionWorkPrefix(jobId)}published.vtt`;
 /** That copy as source cues (Quran found), written once by the processor so every batch reads the same cues. */
 export const captionSourceWorkKey = (jobId: string) => `${captionWorkPrefix(jobId)}source.json`;
+
+/**
+ * The Studio edit a video plays instead of its original: the edit's id, or '' for the video as it was uploaded (also
+ * after going back to the original). The video keeps its id when its media is replaced, so whatever was heard in it is
+ * only about the media it was heard in.
+ */
+export const editedMediaOf = (video: { studioMedia?: Pick<StudioMediaState, 'active'> | null } | null | undefined): string => {
+  const active = video?.studioMedia?.active;
+  return active && active !== 'original' ? active : '';
+};
+
+/**
+ * What our speech-to-text heard in a video for kids, for the kids check alone (`kids_check` jobs). It is not a caption
+ * draft: Studio, viewers, search and translations never read it, and it goes with the video's other caption files.
+ * No cues: the whole video was listened to and nothing was said.
+ */
+export interface KidsTranscriptFile {
+  v: 1;
+  videoId: string;
+  jobId: string;
+  /** editedMediaOf the video when its audio was taken */
+  media: string;
+  language: string;
+  cues: CaptionCue[];
+  createdAt: string;
+}
+/** In the subtitles bucket, one per video: a newer job replaces it. */
+export const kidsTranscriptKey = (videoId: string) => `${videoId}/kids-check/transcript.json`;
 
 /**
  * api-videos → media (TRANSCODE_QUEUE): extract a video's audio only, as 16 kHz
@@ -252,6 +296,8 @@ export interface CaptionAudioJobMessage {
   fromChunk?: number;
   /** The source's length as the first delivery probed it (absent: probe it) */
   durationSeconds?: number;
+  /** The Studio edit to listen to instead of the original upload (the kids check judges what plays) */
+  studioSource?: StudioSourceChoice;
 }
 
 /** Chunks one extraction pass writes: an hour of audio, read with a seek into the source. */
@@ -271,6 +317,7 @@ export type CaptionAudioReport = { ok: true; manifestKey: string } | { ok: false
 
 const SAFE_JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
 const SAFE_VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const STUDIO_EXPORT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function isCaptionAudioJobMessage(value: unknown): value is CaptionAudioJobMessage {
   const m = value as Partial<CaptionAudioJobMessage> | null;
@@ -284,7 +331,8 @@ export function isCaptionAudioJobMessage(value: unknown): value is CaptionAudioJ
     m.out === captionWorkPrefix(m.jobId) &&
     typeof m.queuedAt === 'string' &&
     (m.fromChunk === undefined || (Number.isSafeInteger(m.fromChunk) && m.fromChunk >= 0)) &&
-    (m.durationSeconds === undefined || (typeof m.durationSeconds === 'number' && Number.isFinite(m.durationSeconds) && m.durationSeconds > 0))
+    (m.durationSeconds === undefined || (typeof m.durationSeconds === 'number' && Number.isFinite(m.durationSeconds) && m.durationSeconds > 0)) &&
+    (m.studioSource === undefined || (typeof m.studioSource === 'string' && (m.studioSource === 'original' || STUDIO_EXPORT_ID.test(m.studioSource))))
   );
 }
 

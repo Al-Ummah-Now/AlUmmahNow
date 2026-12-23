@@ -1,19 +1,28 @@
 'use client';
 
 /** What the list and the item of the kids check both show: the state as a chip, why it waits, and one reason with its evidence. */
-import { formatClock, kidsReasonText, type KidsCheckState, type KidsReason } from '@al-ummah/shared-types';
+import { formatClock, kidsReasonText, type KidsCheckState, type KidsReason, type KidsWaitReason } from '@al-ummah/shared-types';
+import Link from '@/components/AppLink';
 import { Chip, type ChipTone } from '@/components/content/parts';
+import { linkClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 
 const TONE: Record<KidsCheckState, ChipTone> = { waiting: 'info', suitable: 'good', not_suitable: 'bad', needs_person: 'warn', failed: 'bad' };
 
-export function KidsStateChip({ state, large = false }: { state: KidsCheckState; large?: boolean }) {
+/** Waiting for a transcript is a state of its own: another job is at work for it. */
+export function KidsStateChip({ state, waitReason, large = false }: { state: KidsCheckState; waitReason: KidsWaitReason | null; large?: boolean }) {
   const { t } = useLanguage();
   return (
     <Chip tone={TONE[state]} help="moderation.kids-state" large={large} testId="kids-state">
-      {t(`kidsCheck.state.${state}`)}
+      {state === 'waiting' && waitReason === 'transcript' ? t('kidsCheck.stateTranscript') : t(`kidsCheck.state.${state}`)}
     </Chip>
   );
+}
+
+/** The caption job that writes down what is said. No link for an admin who may not open it. */
+export function KidsTranscriptJob({ href, className = '' }: { href: string | null; className?: string }) {
+  const { t } = useLanguage();
+  return href && <Link href={href} className={`${linkClass} ${className}`} data-testid="kids-transcript-job">{t('kidsCheck.transcriptJob')}</Link>;
 }
 
 /** The words that show it, where they are, and when they are said. `onSeek`: the time is a button that moves the player. */

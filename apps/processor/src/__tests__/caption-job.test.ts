@@ -7,7 +7,7 @@
 jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
-import { MessageType, QuranIndex, captionDraftKey, type CaptionDraft, type CaptionJobPayload } from '@al-ummah/shared-types';
+import { MessageType, QuranIndex, captionDraftKey, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
 import { reserveBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import {
@@ -193,6 +193,69 @@ describe('caption job consumer', () => {
     // An older message without an origin: the automatic requester is bulk, anyone else a person
     expect(await capOf({ requestedBy: 'system:auto-captions' })).toBeCloseTo(person * 0.8, 6);
     expect(await capOf({})).toBe(person);
+  });
+
+  describe('a transcript for the kids check', () => {
+    const forKids = (over: Partial<CaptionJobPayload> = {}) => payload({ origin: 'kids_check', requestedBy: 'system:kids-check', kidsMedia: 'edit-1', prompt: undefined, ...over });
+    /** Every delivery of the job, one after the other. */
+    const run = async (t: ReturnType<typeof setup>, asr: CaptionAsr, p = forKids()) => {
+      let next: CaptionJobPayload | undefined = p;
+      for (let i = 0; next && i < 5; i++) {
+        const m = message(next);
+        const before = t.sent.length;
+        await processCaptionJobMessages([m], t.env, undefined, logger, deps(asr));
+        expect(m.ack).toHaveBeenCalled();
+        next = t.sent[before]?.message.payload;
+      }
+    };
+
+    it('goes to its own file, with Quran as references; the creator’s draft is neither read nor written', async () => {
+      const t = setup(1);
+      t.subtitles.set(captionDraftKey('v1', 'ar'), '{"mine":true}');
+      await run(t, speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }, { offset: 4000, text: RECITED }]));
+      const file = t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1'))!;
+      expect(file).toMatchObject({ v: 1, videoId: 'v1', jobId: JOB, media: 'edit-1', language: 'ar' });
+      expect(file.cues.flatMap((c) => c.segments.map((s) => s.type))).toEqual(expect.arrayContaining(['speech', 'quran']));
+      expect([...t.subtitles.store.keys()].sort()).toEqual([captionDraftKey('v1', 'ar'), kidsTranscriptKey('v1')].sort());
+      expect(t.subtitles.store.get(captionDraftKey('v1', 'ar'))!.value).toBe('{"mine":true}');
+      expect(t.calls.at(-1)).toEqual({ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready', minutesUsed: 10 } });
+    });
+
+    it('nothing said, or only what Whisper invents over music: ready, with no words', async () => {
+      for (const lines of [[], [{ offset: 0, text: 'Thanks for watching' }]]) {
+        const t = setup(1);
+        await run(t, speech(() => lines));
+        expect(t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1'))!.cues).toEqual([]);
+        expect(t.calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 10 });
+      }
+      // The same for a creator's job is still "no speech"
+      const theirs = setup(1);
+      await run(theirs, speech(() => []), payload());
+      expect(theirs.calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'no_speech' });
+    });
+
+    it('is held to the automatic jobs’ share of the budget', async () => {
+      const capOf = async (p: CaptionJobPayload) => {
+        (reserveBudget as jest.Mock).mockClear();
+        await processCaptionJobMessages([message(p)], setup(1).env, undefined, logger, deps(speech(() => [])));
+        return (reserveBudget as jest.Mock).mock.calls[0]![1] as number;
+      };
+      expect(await capOf(forKids())).toBeCloseTo((await capOf(payload({ origin: 'person' }))) * 0.8, 6);
+    });
+
+    it('that gives up, or whose audio is gone, is on the Errors page by its own name', async () => {
+      const posted: any[] = [];
+      globalThis.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => (posted.push(JSON.parse(String(init?.body))), new Response('{}'))) as never;
+      const broken: CaptionAsr = { provider: 'fake', transcribe: async () => { throw new Error('model down'); } };
+      await processCaptionJobMessages([message(forKids(), CAPTION_JOB_LAST_ATTEMPT)], setup(1).env, undefined, logger, deps(broken));
+      const gone = setup(1);
+      gone.REVIEW_MEDIA.store.clear();
+      await processCaptionJobMessages([message(forKids())], gone.env, undefined, logger, deps(broken));
+      await new Promise((r) => setTimeout(r, 0));
+      const actions = posted.flatMap((b) => b.events ?? []).map((e: any) => e.action).filter(Boolean);
+      expect(actions.map((a: any) => [a.key, a.title])).toEqual(Array(2).fill([`caption-job:${JOB}`, 'Transcript for the kids check failed']));
+      expect(gone.calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'audio_unavailable' });
+    });
   });
 
   it('a duplicate delivery never forks the job', async () => {

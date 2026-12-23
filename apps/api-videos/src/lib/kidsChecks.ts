@@ -19,6 +19,8 @@ import {
 	type KidsCheckRow,
 	type SearchDb,
 } from '@al-ummah/shared-types';
+import type { CaptionJobsEnv } from './captions/jobs';
+import { sweepKidsTranscripts } from './kidsTranscripts';
 import { logger } from './logger';
 
 type Producer = { send(message: unknown): Promise<unknown>; sendBatch?(messages: Array<{ body: unknown }>): Promise<unknown> };
@@ -52,11 +54,12 @@ export async function openMissedKidsChecks(env: { SEARCH_DB?: SearchDb; videos?:
 	return ids.length;
 }
 
-/** Sends every check that is due, in pages. One indexed read when there is none. */
-export async function sendKidsChecks(env: { SEARCH_DB?: SearchDb; MODERATION_QUEUE?: Producer; videos?: Pick<R2Bucket, 'get'> }): Promise<number> {
+/** Sends every check that is due, in pages, with those whose transcript is ready. A few indexed reads when there is none. */
+export async function sendKidsChecks(env: Omit<CaptionJobsEnv, 'SEARCH_DB'> & { SEARCH_DB?: SearchDb; MODERATION_QUEUE?: Producer; videos?: Pick<R2Bucket, 'get'> }): Promise<number> {
 	if (!env.SEARCH_DB || !env.MODERATION_QUEUE) return 0;
 	// First, so they are sent in the same run; a failure here must not stop the checks that are already due
-	const missed = await openMissedKidsChecks(env).then(() => null, (error: unknown) => ({ error }));
+	const failed = (error: unknown) => ({ error });
+	const before = [await openMissedKidsChecks(env).then(() => null, failed), await sweepKidsTranscripts(env as CaptionJobsEnv).then(() => null, failed)];
 	let sent = 0;
 	for (let page = 0; page < MAX_PAGES; page++) {
 		const count = await sendDueKidsChecks(env.SEARCH_DB, env.MODERATION_QUEUE, { limit: PAGE });
@@ -64,7 +67,8 @@ export async function sendKidsChecks(env: { SEARCH_DB?: SearchDb; MODERATION_QUE
 		if (count < PAGE) break;
 	}
 	if (sent) logger.info('[KidsCheck] Checks sent', { sent });
-	if (missed) throw missed.error;
+	const problem = before.find((p) => p);
+	if (problem) throw problem.error;
 	return sent;
 }
 

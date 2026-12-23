@@ -10,7 +10,8 @@ import { useRouter } from 'next/navigation';
 import Link from '@/components/AppLink';
 import { UserName } from '@/components/audit/UserName';
 import { HelpCard } from '@/components/help/HelpCard';
-import { KidsReasonLine, KidsStateChip } from '@/components/kids-check/parts';
+import { KidsReasonLine, KidsStateChip, KidsTranscriptJob } from '@/components/kids-check/parts';
+import { kidsWaitKey } from '@/components/kids-check/wait-key';
 import { CellValue } from '@/components/list/Cell';
 import { LocalTime } from '@/components/LocalTime';
 import { Select } from '@/components/select/Select';
@@ -42,9 +43,11 @@ interface Props {
   media: { playUrl: string | null; videoUrl: string | null };
   /** Whether this admin can open the video's own admin page */
   videoPage: boolean;
+  /** The caption job that writes down what is said, for an admin who may open it */
+  transcriptHref: string | null;
 }
 
-export function KidsCheckItem({ detail, media, videoPage }: Props) {
+export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Props) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const player = useRef<HTMLDivElement>(null);
@@ -94,7 +97,7 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
   const decide = (suitable: boolean) => run(suitable ? 'suitable' : 'not_suitable', suitable ? 'kidsCheck.done.suitable' : 'kidsCheck.done.not_suitable', () => decideKidsCheck(detail.videoId, suitable, detail.contentKey));
 
   const stateText = () => {
-    if (detail.state === 'waiting') return t(`kidsCheck.waitText.${detail.waitReason ?? 'queued'}`);
+    if (detail.state === 'waiting') return t(`kidsCheck.waitText.${kidsWaitKey(detail.waitReason, detail.transcriptJob)}`);
     if (detail.decidedBy === 'person') return t(detail.state === 'suitable' ? 'kidsCheck.stateText.suitablePerson' : 'kidsCheck.stateText.notSuitablePerson');
     if (detail.held && detail.state === 'needs_person') return t('kidsCheck.stateText.held');
     return t(`kidsCheck.stateText.${detail.state}`);
@@ -166,8 +169,9 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
         <HelpCard help="moderation.kids-decision" className={`${cardClass} space-y-4`} data-testid="kids-decision">
           <h2 className="font-semibold text-fg">{t('kidsCheck.decisionTitle')}</h2>
           <div className="space-y-2" data-testid="kids-current" data-state={detail.state}>
-            <KidsStateChip state={detail.state} large />
+            <KidsStateChip state={detail.state} waitReason={detail.waitReason} large />
             <p className="text-sm text-fg">{stateText()}</p>
+            <KidsTranscriptJob href={transcriptHref} className="block text-sm" />
             {detail.decidedAt !== null && (
               <p className="text-sm text-fg-muted">
                 {detail.decidedBy === 'person' ? <bdi>{detail.decidedName ?? t('kidsCheck.aPerson')}</bdi> : t('kidsCheck.byCheck')}<Sep /><LocalTime value={detail.decidedAt} withTime />
@@ -221,6 +225,8 @@ export function KidsCheckItem({ detail, media, videoPage }: Props) {
                     {line.event === 'decided' && line.detail && <>{locale === 'ar' ? '، ' : ', '}{translateDynamic(t, 'kidsCheck.state', line.detail)}</>}
                   </p>
                   <p className="text-xs text-fg-muted"><LocalTime value={line.at} withTime clock /></p>
+                  {line.event === 'transcript_off' && line.detail && <p className="text-xs text-fg-muted">{translateDynamic(t, 'kidsCheck.transcriptOff', line.detail)}</p>}
+                  {(line.event === 'transcript_wait' || line.event === 'transcript_failed') && <KidsTranscriptJob href={transcriptHref} className="text-xs" />}
                   {line.event === 'failed' && line.detail && <CellValue value={line.detail} kind="error" mono className="text-xs text-fg-muted" />}
                 </li>
               ))}

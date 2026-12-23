@@ -181,12 +181,12 @@ const moderation = {
     'kids-list': {
       label: 'Kids check',
       tip: 'The videos for kids, with what the check or a person found, why, and when.',
-      body: 'A video is for kids when its category is for kids, or when it is marked made for kids. Each one is checked when it is published and when its title, description, tags, thumbnail, captions, audio tracks or age restriction change. The kids categories show it only while it is suitable. Needs a decision holds what the check found not suitable, could not be sure about, or could not check.',
+      body: 'A video is for kids when its category is for kids, or when it is marked made for kids. Each one is checked when it is published and when its title, description, tags, thumbnail, captions, audio tracks, age restriction or the video itself (an edit in Studio) change. The kids categories show it only while it is suitable. Needs a decision holds what the check found not suitable, could not be sure about, or could not check.',
     },
     'kids-state': {
       label: 'State',
       tip: 'Green: suitable. Red: not suitable, or the check failed. Amber: a person must decide. Blue: waiting.',
-      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because there are no captions. Check failed (red): it could not be checked after several tries. Waiting (blue): in the queue, being checked, or waiting for the next day’s AI budget.',
+      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because nothing is said in it. Check failed (red): it could not be checked after several tries. Waiting (blue): in the queue, being checked, or waiting for the next day’s AI budget. Waiting for its transcript (blue): what is said is being written down first; the caption job is linked on the video’s page. It goes on by itself, also when the caption budget made it wait.',
     },
     'kids-restricted': {
       label: 'Child safety',
@@ -201,7 +201,7 @@ const moderation = {
     'kids-reasons': {
       label: 'What the check found',
       tip: 'Each reason, with the words or the time it is about, and what the check was able to read.',
-      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. A video without captions always comes to a person, because what is said in it was not read. So does one whose only captions come from its channel, because they may not match what is said, and one whose captions cover only part of it, whose added audio track was not read in full, whose length is not known, or that has too few readable pictures from inside it. An age-restricted video is never suitable for kids.',
+      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. When we have no transcript of our own, the check has one made first, for itself only: it is never published, the creator does not see it, and their caption minutes are not used. The channel’s own captions are read too, but they are not enough, because they may not match what is said. A person must still decide when nothing is said or there is only music, when speech was heard in only part of the video, when the transcript could not be made or transcription is off, when an added audio track was not read in full, when the length is not known, or when there are too few readable pictures from inside the video. An age-restricted video is never suitable for kids.',
     },
     'kids-decision': {
       label: 'Decision',
@@ -211,7 +211,7 @@ const moderation = {
     'kids-log': {
       label: 'This attempt',
       tip: 'What happened in the current attempt only, step by step.',
-      body: 'A new check clears the steps of the one before. A failed step shows the error, which you can copy.',
+      body: 'A new check clears the steps of the one before. A failed step shows the error, which you can copy. While the check waits for a transcript, the step links to the caption job that makes it.',
     },
     'kids-history': {
       label: 'Who did what',
@@ -221,7 +221,7 @@ const moderation = {
     'kids-settings': {
       label: 'Kids check settings',
       tip: 'Whether videos for kids are checked, and how much AI the check may use in a day.',
-      body: 'With the check off, or the day’s budget used, videos wait and stay out of the kids categories; they are never passed. Turning it on or raising the budget sends the waiting ones again.',
+      body: 'With the check off, or the day’s budget used, videos wait and stay out of the kids categories; they are never passed. Turning it on or raising the budget sends the waiting ones again. Transcripts for the check are made a few at a time, after the caption jobs people started, and are paid from the caption budget. When that is used they wait, and go on by themselves.',
     },
     'csam-intake': {
       label: 'Paste a Cloudflare CSAM alert',

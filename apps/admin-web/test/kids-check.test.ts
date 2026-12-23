@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import Module from 'node:module';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
-import { KIDS_CHECK_STATES } from '@al-ummah/shared-types';
+import { KIDS_CHECK_STATES, kidsReasonText } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { visibleSubPages, type NavAccess } from '../src/components/shell/nav-model';
@@ -29,6 +29,7 @@ stubModule(require.resolve('../src/lib/api/categories'), { createVideoCategory: 
 const { KidsCheckItem } = require('../src/app/(protected)/moderation/review/kids/[id]/KidsCheckItem') as typeof import('../src/app/(protected)/moderation/review/kids/[id]/KidsCheckItem');
 const { CategoriesAdmin } = require('../src/app/(protected)/categories/CategoriesAdmin') as typeof import('../src/app/(protected)/categories/CategoriesAdmin');
 
+const KIDS_NO_SPEECH = kidsReasonText('no_speech');
 const CATEGORIES = [
   { value: 'islamic_kids', label: { en: 'Kids', ar: 'الأطفال' }, retired: false, kids: true },
   { value: 'fiqh', label: { en: 'Fiqh', ar: 'الفقه' }, retired: false, kids: false },
@@ -48,7 +49,7 @@ const DETAIL = {
   channelName: 'My channel', decidedName: null, restricted: false, held: false, categories: CATEGORIES,
   history: [{ action: 'kids_recheck', actorId: 'u1', actorName: 'Amina', at: '2026-12-23T12:00:00.000Z', details: null }],
 };
-const item = (extra: object = {}) => React.createElement(KidsCheckItem, { detail: { ...DETAIL, ...extra } as never, media: { playUrl: 'https://x/p.m3u8', videoUrl: null }, videoPage: true });
+const item = (extra: object = {}, transcriptHref: string | null = null) => React.createElement(KidsCheckItem, { detail: { ...DETAIL, ...extra } as never, media: { playUrl: 'https://x/p.m3u8', videoUrl: null }, videoPage: true, transcriptHref });
 const plain = (html: string) => dropBubbles(html).split(/<[^>]*>/).join(' ').replace(/\s+/g, ' ');
 const button = (html: string, id: string) => new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html)?.[0] ?? null;
 
@@ -104,6 +105,50 @@ describe('one video', () => {
       assert.match(plain(renderStatic(item({ reasons }), 'ar')), arabic!);
     }
     assert.match(plain(renderStatic(item({ checked: { ...DETAIL.checked, frames: 0 } }), 'en')), /No pictures from inside the video/);
+  });
+
+  describe('its transcript', () => {
+    const at = 1_766_000_000_000;
+    const JOB = '/operations/caption-jobs?filter=all';
+    const links = (html: string) => (html.match(/<a[^>]*data-testid="kids-transcript-job"[^>]*>/g) ?? []).map((a) => /href="([^"]*)"/.exec(a)![1]!.replaceAll('&amp;', '&'));
+    const waiting = { state: 'waiting', waitReason: 'transcript', transcriptJob: 'job1', reasons: [], checked: null, needsDecision: false, decidedAt: null, log: [{ at, event: 'started' }, { at, event: 'transcript_wait', detail: 'job1' }] };
+
+    it('waiting for it is its own state, says what happens next, and links to the caption job from the state and the step', () => {
+      const html = renderStatic(item(waiting, JOB), 'en');
+      assert.match(html, /Waiting for its transcript/);
+      assert.match(plain(html), /not published, and its creator does not see it\. The check goes on by itself/);
+      assert.deepEqual(links(html), [JOB, JOB]);
+      assert.ok(button(html, 'kids-suitable'), 'a person may decide meanwhile');
+      const arabic = renderStatic(item(waiting, JOB), 'ar');
+      assert.match(arabic, /بانتظار تفريغ الكلام/);
+      assert.match(plain(arabic), /فلا يُنشر ولا يراه صاحب القناة/);
+      assert.deepEqual(links(renderStatic(item(waiting), 'en')), [], 'no link for someone who cannot open it');
+    });
+
+    it('in line for one: says so, and there is no job to link to yet', () => {
+      const html = renderStatic(item({ ...waiting, transcriptJob: null, log: [{ at, event: 'transcript_line' }] }), 'en');
+      assert.match(plain(html), /in line to have what is said written down, a few videos at a time/);
+      assert.match(plain(html), /Waiting in line for a transcript/);
+      assert.deepEqual(links(html), []);
+    });
+
+    it('waiting for anything else is not called that', () => {
+      assert.doesNotMatch(renderStatic(item({ ...waiting, waitReason: 'budget', log: [] }), 'en'), /Waiting for its transcript/);
+    });
+
+    it('failed, off, or nothing said: a person sees which, in both languages', () => {
+      const cases: Array<[object, RegExp, RegExp]> = [
+        [{ reasons: [{ code: 'transcript_failed', level: 'possible' }], log: [{ at, event: 'transcript_failed', detail: 'job1' }] }, /Its transcript could not be made/, /تعذّر تفريغ الكلام/],
+        [{ reasons: [{ code: 'no_transcript', level: 'possible' }], log: [{ at, event: 'transcript_off', detail: 'switched_off' }] }, /Transcription is off on the Features page/, /التفريغ النصي متوقف في صفحة الميزات/],
+        [{ reasons: [{ code: 'no_transcript', level: 'possible' }], log: [{ at, event: 'transcript_off', detail: 'too_long' }] }, /longer than the limit in the caption settings/, /أطول من الحد في إعدادات الترجمة النصية/],
+        [{ reasons: [{ code: 'no_speech', level: 'possible' }], log: [] }, new RegExp(KIDS_NO_SPEECH.en), new RegExp(KIDS_NO_SPEECH.ar)],
+      ];
+      for (const [extra, english, arabic] of cases) {
+        assert.match(plain(renderStatic(item({ state: 'needs_person', ...extra }), 'en')), english);
+        assert.match(plain(renderStatic(item({ state: 'needs_person', ...extra }), 'ar')), arabic);
+      }
+      assert.ok(links(renderStatic(item({ state: 'needs_person', ...cases[0]![0] }, JOB), 'en')).length > 0);
+    });
   });
 
   it('an age-restricted video cannot be called suitable, and the page says why; nothing was read, so no list of that', () => {

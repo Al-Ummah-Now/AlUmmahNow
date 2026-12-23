@@ -16,6 +16,8 @@
  * 3. The last delivery (nextChunk = chunks) drops Whisper's phantom phrases and loops, runs the
  *    Quran matcher (recitation becomes references to the official text, never ASR text) and writes
  *    the draft (origin `transcription`). Without a fresh copy of the Quran text it waits and retries.
+ *    A job of the kids check (origin `kids_check`) writes its own file instead (KidsTranscriptFile), also when
+ *    nothing was said: "listened to, no speech" is an answer there, not a failure.
  *
  * A 409/404 from api-videos means the job was cancelled or erased: the work stops. The last attempt
  * fails the job (api-videos refunds its minutes) and flags the admin with a Retry.
@@ -23,6 +25,8 @@
 import type { Logger } from '@al-ummah/logger';
 import {
   CAPTION_PHANTOM_PHRASES,
+  captionJobFailedTitle,
+  captionJobNeedsActionKey,
   MessageType,
   captionWorkPrefix,
   captionWorkTranscriptKey,
@@ -45,7 +49,7 @@ import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { loadQuranIndex } from '../quran/review-matcher';
 import { ProviderError, assertRealAiAllowed, type AiRunner, type TranscriptSegment, type Usage } from '../review/provider';
-import { writeTranscriptDraft, type DraftBucket } from './draft';
+import { writeKidsTranscript, writeTranscriptDraft, type DraftBucket } from './draft';
 
 export const CAPTIONS_FEATURE = 'captions';
 /** The videos queue retries 3 times: the 4th attempt is the last. */
@@ -68,7 +72,7 @@ export function budgetWaitSeconds(now: number, random: () => number = Math.rando
   return Math.min(MAX_QUEUE_DELAY_SECONDS, untilReset + 60 + Math.floor(random() * BUDGET_RESET_SPREAD_SECONDS));
 }
 export const jobRetryDelaySeconds = (attempts: number) => Math.min(1800, 60 * 2 ** Math.max(0, attempts - 1));
-export const captionJobNeedsActionKey = (jobId: string) => `caption-job:${jobId}`;
+export { captionJobNeedsActionKey };
 
 interface MediaObject {
   text(): Promise<string>;
@@ -282,6 +286,7 @@ export function isCaptionJobPayload(p: unknown): p is CaptionJobPayload {
     typeof x.dailyBudgetUsd === 'number' &&
     x.dailyBudgetUsd >= 0 &&
     (x.prompt === undefined || typeof x.prompt === 'string') &&
+    (x.kidsMedia === undefined || typeof x.kidsMedia === 'string') &&
     (x.detectLanguage === undefined || typeof x.detectLanguage === 'boolean')
   );
 }
@@ -371,7 +376,14 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   const manifest = (await readJson<AudioManifest>(media, p.audioManifestKey))?.value;
   if (!manifest) return { status: 'failed', error: 'audio_unavailable' };
   const chunks = (manifest.audio ?? []).filter((c) => typeof c.key === 'string' && c.key.startsWith(p.audioManifestKey.replace(/manifest\.json$/, '')));
-  if (!chunks.length) return { status: 'failed', error: 'no_speech' };
+  const audioMs = manifest.durationMs && manifest.durationMs > 0 ? manifest.durationMs : (chunks[chunks.length - 1]?.endMs ?? 0);
+  const minutes = Math.max(1, Math.ceil(audioMs / 60_000));
+  const forKids = p.origin === 'kids_check';
+  const kidsTranscript = async (language: string, said: TranscriptSegment[], index: QuranIndex | null): Promise<StepOutcome> => {
+    const file = { videoId: p.videoId, jobId: p.jobId, media: p.kidsMedia ?? '', language, segments: said as ReviewTranscriptFile['segments'] };
+    return { status: 'ready', ...(await writeKidsTranscript(subtitles, index, file, new Date(now))), minutes };
+  };
+  if (!chunks.length) return forKids ? kidsTranscript(p.language, [], null) : { status: 'failed', error: 'no_speech' };
 
   const partialKey = captionWorkTranscriptKey(p.jobId);
   const partial = await readJson<PartialTranscript>(media, partialKey);
@@ -448,10 +460,11 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   // Every chunk is heard: the draft
   await progress(env, p.jobId, 'postprocessing', chunks.length, chunks.length);
   const cleaned = filterTranscript(segments);
-  if (!cleaned.length) return { status: 'failed', error: 'no_speech' };
+  if (!cleaned.length) return forKids ? kidsTranscript(language, [], null) : { status: 'failed', error: 'no_speech' };
   // No fresh copy, no draft: recitation must never reach a draft as ASR text
   const index = await (deps.quranIndex ?? ((e, n) => loadQuranIndex(e.REVIEW_MEDIA, n)))(env, now);
   if (!index) throw new JobRetryableError('no fresh copy of the Quran text');
+  if (forKids) return kidsTranscript(language, cleaned, index);
   const written = await writeTranscriptDraft(
     subtitles,
     index,
@@ -467,8 +480,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     new Date(now),
   );
   if (written.status === 'draft_exists') return { status: 'failed', error: 'draft_exists' };
-  const audioMs = manifest.durationMs && manifest.durationMs > 0 ? manifest.durationMs : chunks[chunks.length - 1]!.endMs;
-  return { status: 'ready', cues: written.cues, quran: written.quran, minutes: Math.max(1, Math.ceil(audioMs / 60_000)) };
+  return { status: 'ready', cues: written.cues, quran: written.quran, minutes };
 }
 
 /** A stopped job's audio and partial transcript (api-videos cannot see an erased job's work). */
@@ -487,7 +499,7 @@ function flagFailed(env: CaptionJobEnv, ctx: ExecutionContextLike | undefined, p
   reportNeedsAction('processor', env, ctx, {
     key: captionJobNeedsActionKey(p.jobId),
     source: 'queue',
-    title: 'Caption job failed',
+    title: captionJobFailedTitle(p.origin),
     message: reason.slice(0, 500),
     itemType: 'video',
     itemId: p.videoId,
@@ -534,6 +546,8 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
       } else if (outcome.status === 'failed') {
         // The video's situation (no speech, a draft written meanwhile): Studio says what happened
         await videos(env, p.jobId, 'finish', { outcome: 'failed', error: outcome.error });
+        // Nobody sees the kids check's job in Studio: an admin does, and its Retry takes the audio again
+        if (p.origin === 'kids_check') flagFailed(env, ctx, p, 'The audio to listen to is gone', attempts);
         logger.job({ job: 'caption-transcribe', outcome: 'refused', jobId: p.jobId, videoId: p.videoId, reason: outcome.error, durationMs: Date.now() - startedAt });
       }
       message.ack();

@@ -9,10 +9,12 @@ import { TablePager } from '@/components/list/TablePager';
 import { stackTable } from '@/components/stack-table';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
-import { KidsStateChip } from '@/components/kids-check/parts';
+import { KidsStateChip, KidsTranscriptJob } from '@/components/kids-check/parts';
+import { kidsWaitKey } from '@/components/kids-check/wait-key';
 import { ErrorAlert, cardClass, linkClass } from '@/components/ui';
 import { getI18n } from '@/i18n/server';
 import { formatNumber } from '@/i18n/translate';
+import { captionJobHref } from '@/lib/jobs/caption-job-href';
 import { listKidsChecks } from '@/lib/api/kids-check';
 import type { KidsCheckListResult, KidsCheckListView, KidsCheckRowView } from '@/lib/api/kids-check-types';
 import { requireTab } from '@/lib/area-access';
@@ -40,7 +42,8 @@ interface PageProps {
  * is left out of the kids categories until it is found suitable, by the check or by a person here.
  */
 export default async function KidsCheckPage({ searchParams }: PageProps) {
-  if (!(await requireTab('/moderation/review', 'kids'))) return null;
+  const access = await requireTab('/moderation/review', 'kids');
+  if (!access) return null;
   const raw = await searchParams;
   const { t, locale } = await getI18n();
   const view: KidsCheckListView = VIEWS.includes(raw.view as KidsCheckListView) ? (raw.view as KidsCheckListView) : 'decide';
@@ -56,9 +59,11 @@ export default async function KidsCheckPage({ searchParams }: PageProps) {
     logger.error('[kids-check] Failed to load the list', { view, error: e instanceof Error ? e.message : String(e) });
   }
   const categories = list?.categories ?? [];
+  const jobHref = list?.items.some((row) => row.transcriptJob) ? await captionJobHref(access) : null;
 
   const why = (row: KidsCheckRowView) => {
-    if (row.state === 'waiting') return <CellValue value={t(`kidsCheck.wait.${row.waitReason ?? 'queued'}`)} />;
+    const job = row.transcriptJob && jobHref && <KidsTranscriptJob href={jobHref(row.transcriptJob)} className="text-xs" />;
+    if (row.state === 'waiting') return <><CellValue value={t(`kidsCheck.wait.${kidsWaitKey(row.waitReason, row.transcriptJob)}`)} />{job}</>;
     if (!row.reasons.length) return <CellValue value={row.state === 'failed' ? t('kidsCheck.failedShort') : null} />;
     const first = row.reasons.find((r) => r.quote);
     return (
@@ -68,6 +73,7 @@ export default async function KidsCheckPage({ searchParams }: PageProps) {
         </ul>
         {row.reasons.length > SHOWN_REASONS && <p className="text-xs text-fg-muted">{t('kidsCheck.moreReasons', { count: row.reasons.length - SHOWN_REASONS })}</p>}
         {first?.quote && <p className="line-clamp-2 break-words text-xs text-fg-muted" data-testid="kids-row-quote"><bdi>{first.quote}</bdi></p>}
+        {job}
       </div>
     );
   };
@@ -154,7 +160,7 @@ export default async function KidsCheckPage({ searchParams }: PageProps) {
                         </td>
                         <td {...stackTable.cell(t('kidsCheck.columns.state'))} className="px-4 py-3">
                           <div className="flex flex-col items-start gap-1">
-                            <KidsStateChip state={row.state} />
+                            <KidsStateChip state={row.state} waitReason={row.waitReason} />
                             {row.held && <Tip help="moderation.kids-restricted" className="rounded bg-danger-bg px-1 text-xs text-danger-fg" data-testid="kids-restricted">{t('kidsCheck.restricted')}</Tip>}
                             {row.askedAt !== null && row.needsDecision && <span className="text-xs text-fg-muted" data-testid="kids-row-asked">{t('kidsCheck.asked')}</span>}
                             {row.decidedBy === 'person' && <CellValue className="text-xs text-fg-muted" value={row.decidedName ? t('kidsCheck.decidedBy', { name: row.decidedName }) : t('kidsCheck.decidedByPerson')} />}

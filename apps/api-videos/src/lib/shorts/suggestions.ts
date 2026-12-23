@@ -404,10 +404,10 @@ export type SuggestOutcome =
 	| { state: 'cached' | 'existing' | 'started'; run: ShortSuggestionRunView; suggestions: ShortSuggestionView[] }
 	| { state: 'needs_captions'; run: null; suggestions: [] };
 
-/** A running transcription of the video (any requester), which a run can wait on. */
+/** A running transcription of the video (any requester, never the kids check: it leaves no captions), which a run can wait on. */
 async function activeCaptionJob(env: ShortSuggestionsEnv, videoId: string): Promise<string | null> {
 	const row = await db(env)
-		.prepare("SELECT id FROM caption_jobs WHERE video_id = ? AND kind = 'transcribe' AND status NOT IN ('ready', 'failed', 'cancelled') ORDER BY created_at DESC LIMIT 1")
+		.prepare("SELECT id FROM caption_jobs WHERE video_id = ? AND kind = 'transcribe' AND kids_media IS NULL AND status NOT IN ('ready', 'failed', 'cancelled') ORDER BY created_at DESC LIMIT 1")
 		.bind(videoId)
 		.first<{ id: string }>();
 	return row?.id ?? null;

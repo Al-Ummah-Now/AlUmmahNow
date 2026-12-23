@@ -727,7 +727,8 @@ export class Transcoder extends Container<Env> {
 	}
 
 	/**
-	 * Captions (AUN-CAPTIONS §5.2): a video's audio only, from the kept original or Bunny's source,
+	 * Captions (AUN-CAPTIONS §5.2): a video's audio only, from the kept original or Bunny's source (or the
+	 * Studio edit the message names: the kids check listens to what plays),
 	 * as 16 kHz chunks under captions-work/<jobId>/ (no transcode). The DO is named
 	 * `captions:<videoId>`, so it never holds a video's transcode state. api-videos then queues the
 	 * transcription.
@@ -744,7 +745,7 @@ export class Transcoder extends Container<Env> {
 		let durationSeconds = msg.durationSeconds;
 		try {
 			await this.setOutboundByHosts({
-				'source.internal': { method: 'source', params: { videoId: msg.videoId } },
+				'source.internal': { method: 'source', params: { videoId: msg.videoId, ...(msg.studioSource ? { edit: msg.studioSource } : {}) } },
 				'review.internal': { method: 'review', params: { prefix: msg.out } },
 			});
 			await this.startContainer('caption_audio');

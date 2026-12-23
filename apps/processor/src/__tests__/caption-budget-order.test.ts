@@ -34,7 +34,7 @@ const CAP = 1_000;
 function searchDb() {
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   db.raw.exec(
-    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'usr_creator', kind TEXT NOT NULL DEFAULT 'transcribe', waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT 'usr_creator', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE caption_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, requested_by TEXT NOT NULL DEFAULT 'usr_creator', kind TEXT NOT NULL DEFAULT 'transcribe', waived INTEGER NOT NULL DEFAULT 0, origin TEXT, subject_id TEXT NOT NULL DEFAULT 'usr_creator', finished_at TEXT, bulk_run INTEGER NOT NULL DEFAULT 0, kids_media TEXT)",
   );
   return db;
 }
@@ -170,6 +170,18 @@ describe('caption budget order', () => {
     // Only the last level is held to the limit; the row wins over an older message's origin
     expect(await turnOf(env, 'run0')).toEqual({ turn: false, origin: 'bulk', limited: false });
     expect([(await turnOf(env, 'imp')).limited, (await turnOf(env, 'auto')).limited]).toEqual([true, true]);
+  });
+
+  it('a transcript for the kids check goes after every job people started, and is told apart from automatic captions', async () => {
+    const { SEARCH_DB, env } = setup();
+    job(SEARCH_DB, 'kids', 'v-kids', 'waiting_budget', 0, { origin: 'auto', requestedBy: 'system:kids-check', waived: 1 });
+    SEARCH_DB.raw.prepare("UPDATE caption_jobs SET kids_media = '' WHERE id = 'kids'").run();
+    for (let i = 0; i < 2; i++) bulkJob(SEARCH_DB, `run${i}`, 'usr_a', 10 + i);
+    job(SEARCH_DB, 'one', 'v1', 'waiting_budget', 50, { origin: 'person' });
+    job(SEARCH_DB, 'two', 'v2', 'waiting_budget', 60, { origin: 'person' });
+    expect(await turnOf(env, 'kids')).toEqual({ turn: false, origin: 'kids_check', limited: true });
+    SEARCH_DB.raw.prepare("UPDATE caption_jobs SET status = 'ready' WHERE id = 'two'").run();
+    expect((await turnOf(env, 'kids')).turn).toBe(true);
   });
 
   it('one creator’s bulk run never holds up another’s: creators take turns, whoever pressed Start', async () => {
