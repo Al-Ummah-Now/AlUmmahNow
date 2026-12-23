@@ -166,15 +166,17 @@ function ReferenceBox({ reference, label, hint, copyLabel, copiedLabel }: { refe
 /**
  * A boundary's screen: works out the reference and kind, runs the skew
  * recovery and reports once mounted. Renders nothing while a version-skew
- * reload takes over.
+ * reload takes over; when a reload did not help, the "update" screen with its Reload button.
  */
 export function BoundaryError({ error, reset, locale, inline }: { error: Error & { digest?: string }; reset?: () => void; locale: string; inline?: boolean }) {
   const outcome = useMemo(() => boundaryOutcome(error, { online: typeof navigator === 'undefined' ? undefined : navigator.onLine }), [error]);
 
+  const [notRecovering, setNotRecovering] = useState(false);
+
   useEffect(() => {
-    handleBoundaryError(error, outcome, { recover: recoverFromVersionSkew, report: reportError });
+    setNotRecovering(!handleBoundaryError(error, outcome, { recover: recoverFromVersionSkew, report: reportError }));
   }, [error, outcome]);
 
-  if (outcome.skew) return null;
+  if (outcome.skew && !notRecovering) return null;
   return <FriendlyError locale={locale} kind={outcome.kind} reference={outcome.ref} onRetry={reset} inline={inline} />;
 }
