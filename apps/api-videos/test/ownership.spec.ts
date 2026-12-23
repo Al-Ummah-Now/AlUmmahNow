@@ -595,7 +595,7 @@ describe('endpoints served from the ownership index', () => {
 		}
 		assert.ok(scan.videos.calls > 300, `scan read ${scan.videos.calls} video objects`);
 		assert.equal(indexed.videos.calls, 3 * 7, 'one GET per owned video per request; no list');
-		assert.equal(indexed.channels.calls, 3 * 2, 'one GET per owned channel per request; no list');
+		assert.equal(indexed.channels.calls, 2 + 1 + 1, 'the overview reads each owned channel, one channel\'s requests only that one; no list');
 	});
 });
 

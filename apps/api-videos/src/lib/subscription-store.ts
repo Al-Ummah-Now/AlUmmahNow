@@ -21,8 +21,8 @@ import { DEFAULT_CHANNEL_BELL } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { localDayKey } from './local-day';
 
-/** Subscription times are grouped in 15-minute slots before they are put on a local day */
-const SLOT_MS = 15 * 60 * 1000;
+/** Subscription times (and a video's reactions, videoTallies.ts) are grouped in 15-minute slots before they are put on a local day */
+export const SLOT_MS = 15 * 60 * 1000;
 
 export interface LegacySubscription {
 	id?: string;
