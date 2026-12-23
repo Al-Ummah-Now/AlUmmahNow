@@ -46,7 +46,7 @@ const costsSql = () => {
 
 const VIDEOS: Record<string, unknown> = {
   '/widgets/live': { now: [{ title: 'Friday sermon', startedAt: NOW - 3_600_000, viewers: 12, peak: 20 }], live: 1, next: [], last: [] },
-  '/widgets/videos': { views: 90, previous: 60, daily: [], videos: [{ id: 'v1', title: 'Public one', isShort: false, views: 50, previous: 20 }] },
+  '/widgets/videos': { views: 90, compared: { count: 80, previous: 60 }, daily: [], videos: [{ id: 'v1', title: 'Public one', isShort: false, views: 50, compared: { count: 40, previous: 20 } }] },
 };
 
 function setup(videos: (path: string, query: URLSearchParams) => Response | undefined = () => undefined) {
@@ -196,7 +196,7 @@ describe('needs attention', () => {
 });
 
 describe('users, visits and playback', () => {
-  it('users: the days asked for, the ones before, the week, the month and the creators', async () => {
+  it('users: the days asked for, full days against full days, and the creators', async () => {
     const s = setup();
     own(s, 'profile', 'a');
     own(s, 'profile', 'b', { created_at: TODAY - 8 * DAY });
@@ -205,9 +205,9 @@ describe('users, visits and playback', () => {
     s.search.raw.exec("INSERT OR REPLACE INTO index_counters (name, value) VALUES ('creators:all', 4), ('creators:needs_tier', 1)");
     const { users } = await board(s, { users: 7 });
     assert.equal(users.total, 3);
-    assert.deepEqual([users.daily.length, users.daily.at(-1), users.previous], [7, { day: '2026-12-23', count: 1 }, 1]);
-    assert.deepEqual(users.week, { count: 1, previous: 1 });
-    assert.deepEqual(users.month, { count: 2, previous: 1 });
+    assert.deepEqual([users.daily.length, users.daily.at(-1), users.compared], [7, { day: '2026-12-23', count: 1 }, { count: 0, previous: 1 }], 'today is not over, so it is in neither side');
+    assert.deepEqual(users.week, { count: 0, previous: 1 });
+    assert.deepEqual(users.month, { count: 1, previous: 1 });
     assert.deepEqual(users.creators, { total: 4, needsTier: 1 });
     assert.equal(users.keepS, FRESH_S);
   });
@@ -229,8 +229,8 @@ describe('users, visits and playback', () => {
     const s = setup();
     const cache = memoryCache();
     const { visits } = await board(s, { visits: 7 }, { cache });
-    assert.deepEqual(s.asked.map((a) => a.split('?')[1]).sort(), ['from=2026-12-10&to=2026-12-22&split=2026-12-17', 'from=2026-12-23&to=2026-12-23&split=2026-12-17']);
-    assert.deepEqual([visits.total, visits.previous, visits.sources, visits.devices], [10, 0, [{ key: 'direct', count: 10 }], [{ key: 'phone', count: 10 }]]);
+    assert.deepEqual(s.asked.map((a) => a.split('?')[1]).sort(), ['from=2026-12-09&to=2026-12-22&split=2026-12-17', 'from=2026-12-23&to=2026-12-23&split=2026-12-17']);
+    assert.deepEqual([visits.total, visits.compared, visits.sources, visits.devices], [10, { count: 5, previous: 0 }, [{ key: 'direct', count: 10 }], [{ key: 'phone', count: 10 }]]);
     cache.forget('board:');
     await board(s, { visits: 7 }, { cache });
     assert.equal(s.asked.length, 3);
@@ -244,13 +244,15 @@ describe('users, visits and playback', () => {
     const qoe = (day: string, device: string, started: number, over: Record<string, number> = {}) => insert(s.search.raw, 'playback_qoe_daily', { day, provider: 'bunny', device, country: 'EG', sessions: started + 1, started, startup_ms_sum: started * 800, watch_ms: started * 60_000, rebuffer_ms: started * 600, errors: 1, ...over });
     qoe('2026-12-23', 'phone', 10);
     qoe('2026-12-23', 'desktop', 10, { startup_ms_sum: 24_000 });
-    qoe('2026-12-10', 'phone', 5);
+    qoe('2026-12-16', 'phone', 7);
+    qoe('2026-12-09', 'phone', 5);
+    qoe('2026-12-08', 'phone', 90);
     const fail = (client: string, n: number) => insert(s.search.raw, 'playback_failure_daily', { video_id: 'v', day: '2026-12-23', client, status: 404, n, last_at: 1 });
     fail('viewer', 2);
     fail('bot', 50);
     const { playback } = await board(s, { playback: 7 });
     assert.deepEqual(playback.now, { plays: 20, watchMs: 1_200_000, startMs: 1600, buffering: 0.01, errors: 2, failures: 2 });
-    assert.equal(playback.previous.plays, 5);
+    assert.deepEqual([playback.full.plays, playback.previous.plays], [7, 5]);
     assert.deepEqual(playback.daily.at(-1), { day: '2026-12-23', plays: 20, watchMs: 1_200_000, startMs: 1600, errors: 2, failures: 2 });
     assert.deepEqual(playback.daily[0], { day: '2026-12-17', plays: 0, watchMs: 0, startMs: null, errors: 0, failures: 0 });
   });
@@ -263,11 +265,12 @@ describe('content, health, jobs and the newsletter', () => {
     own(s, 'video', 's1', { is_short: 1 });
     own(s, 'video', 'hidden', { is_hidden: 1, created_at: TODAY - 7 * DAY });
     own(s, 'video', 'scheduled', { schedule_status: 'scheduled' });
+    own(s, 'video', 'private', { is_public: 0, created_at: TODAY - 8 * DAY });
     own(s, 'video', 'stream', { is_live: 1 });
     own(s, 'channel', 'c1');
     for (const [day, bytes] of [['2026-12-22', 100], ['2026-12-23', 0]] as const) for (const r of ['a', 'b']) insert(s.costs.raw, 'ops_daily', { day, resource_id: `r2:${r}`, kind: 'r2', env: 'production', name: r, stored_bytes: bytes, objects: 2, updated_at: 'x' });
     const { content } = await board(s, { content: 7 }, { roles: ['Admin'] });
-    assert.deepEqual([content.videos, content.shorts, content.channels, content.previous], [1, 1, 1, 1]);
+    assert.deepEqual([content.videos, content.shorts, content.channels, content.compared], [1, 1, 1, { count: 1, previous: 1 }]);
     assert.deepEqual(content.daily.at(-1), { day: '2026-12-23', videos: 2, shorts: 1 });
     assert.deepEqual(content.storage, { bytes: 200, objects: 4, day: '2026-12-22', daily: [{ day: '2026-12-22', bytes: 200 }] });
   });
@@ -318,7 +321,7 @@ describe('content, health, jobs and the newsletter', () => {
     add('d', 'ar', 'pending', { confirmed_at: null });
     add('e', 'en', 'unsubscribed', { unsubscribed_at: '2026-12-20T00:00:00Z' });
     const { newsletter } = await board(s, { newsletter: 7 });
-    assert.deepEqual([newsletter.total, newsletter.languages, newsletter.previous, newsletter.left], [3, { en: 1, ar: 2 }, 1, 1]);
+    assert.deepEqual([newsletter.total, newsletter.languages, newsletter.compared, newsletter.left], [3, { en: 1, ar: 2 }, { count: 0, previous: 1 }, 1]);
     assert.deepEqual(newsletter.daily.at(-1), { day: '2026-12-23', count: 1 });
     assert.doesNotMatch(JSON.stringify(newsletter), /@/);
   });
