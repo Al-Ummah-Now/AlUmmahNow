@@ -748,3 +748,87 @@ export function liveRecordingWithheld(stream: object): boolean {
 	if (!isLiveVodWithheld(s.review)) return false;
 	return !s.sessionId || s.liveAgainSessionId !== s.sessionId;
 }
+
+// ---------------------------------------------------------------------------
+// The admin's queue and what a video's page says about its checks (admin-api /api/review)
+// ---------------------------------------------------------------------------
+
+/** `passed`: what the automated check let through by itself, that no person decided on. */
+export const REVIEW_QUEUE_TABS = ['action_needed', 'checking', 'passed', 'history', 'shadow'] as const;
+export type ReviewQueueTab = (typeof REVIEW_QUEUE_TABS)[number];
+
+/**
+ * `urgent`: escalations first, then the longest wait. `oldest`/`newest`: the tab's date (came in, checked or
+ * decided). Reasons go from the most serious down, statuses in the order of REVIEW_STATUS_ORDER.
+ */
+export const REVIEW_QUEUE_SORTS = ['urgent', 'oldest', 'newest', 'longest_wait', 'shortest_wait', 'status_asc', 'status_desc', 'reason_asc', 'reason_desc'] as const;
+export type ReviewQueueSort = (typeof REVIEW_QUEUE_SORTS)[number];
+
+export const REVIEW_HOLD_ORDER = ['escalation', 'nsfw', 'risk', 'appeal', 'check_failed', 'budget'] as const satisfies readonly VideoReviewHoldCause[];
+export const REVIEW_STATUS_ORDER = ['appealed', 'in_review', 'checking', 'rejected', 'approved', 'post_review', 'shadow'] as const;
+
+/** The order a tab opens in: what needs a person by urgency, everything else newest first. */
+export const defaultReviewSort = (tab: ReviewQueueTab): ReviewQueueSort => (tab === 'action_needed' ? 'urgent' : 'newest');
+
+/** The sorts a tab has: only what waits (or waited) for a person has a waiting time, and only a queue of urgent items an urgency. */
+export function reviewSortsOf(tab: ReviewQueueTab): readonly ReviewQueueSort[] {
+  const waits = tab === 'action_needed' || tab === 'history';
+  return REVIEW_QUEUE_SORTS.filter((s) => (s === 'urgent' ? tab === 'action_needed' : s === 'longest_wait' || s === 'shortest_wait' ? waits : true));
+}
+
+/** Today's automatic checks (the UTC day the AI budget counts), in GET /api/review/stats. */
+export interface ReviewChecksToday {
+  /** When the day started and when the count starts again */
+  day: string;
+  resetsAt: string;
+  /** Checks that ended today: passed + held + failed */
+  checked: number;
+  /** How many of them were videos or recordings (the rest: pictures and audio tracks) */
+  videos: number;
+  passed: number;
+  held: number;
+  /** Could not finish: an error, or the day's budget was used up */
+  failed: number;
+  /** When a check last ended, on any day */
+  lastCheckedAt: string | null;
+}
+
+/** Why something was not checked: the checks are off, it was there before them, an error, the day's budget, or no text. */
+export type NotCheckedWhy = 'off' | 'before' | 'error' | 'budget' | 'empty';
+
+interface CheckedBy {
+  by_name: string | null;
+  by_name_en: string | null;
+  by_name_ar: string | null;
+}
+
+/** The check of a video's title and description (AI moderation). */
+export interface VideoTextCheck extends CheckedBy {
+  state: 'not_checked' | 'passed' | 'flagged';
+  why: NotCheckedWhy | null;
+  at: string | null;
+  /** Flagged: a reason, whether a person still has to look at it, and what they said */
+  category: string | null;
+  waiting: boolean;
+  handled: 'agree' | 'disagree' | 'hide' | 'restore' | null;
+  signalId: string | null;
+}
+
+/** The check of a video's picture and sound (Videos in review). */
+export interface VideoMediaCheck extends CheckedBy {
+  /** `senior`: a senior reviewer has it, and the reader is not one. `recorded`: found something, but the checks only record */
+  state: 'not_checked' | 'checking' | 'passed' | 'held' | 'recorded' | 'failed' | 'approved' | 'rejected' | 'senior';
+  why: NotCheckedWhy | null;
+  at: string | null;
+  /** Hold causes, then what was found (category codes), then the reason a person rejected it for */
+  holdCause: string | null;
+  categories: string[];
+  reasonCode: string | null;
+  reviewId: string | null;
+}
+
+/** GET /api/review/video/:videoId */
+export interface VideoChecks {
+  text: VideoTextCheck;
+  media: VideoMediaCheck;
+}

@@ -88,8 +88,7 @@ export async function listErrorQueue(db: D1Database, search: D1Database | undefi
     from: 'error_groups g',
     order: errorQueueOrder(f),
     tab: f.tab,
-    action,
-    history,
+    tabs: { action, history },
     limit: f.limit,
     offset: f.offset,
   });

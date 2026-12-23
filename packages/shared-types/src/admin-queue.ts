@@ -7,7 +7,7 @@
  * answer the same page shape, with the count of each tab for its badge.
  */
 import type { AdminSuggestKind } from './admin-content';
-import type { ModerationDecision, ModerationSubjectType, ModerationSurface } from './ai-moderation';
+import type { ModerationCategory, ModerationDecision, ModerationReviewStatus, ModerationSkipReason, ModerationSubjectType, ModerationSurface } from './ai-moderation';
 
 export const ADMIN_QUEUE_TABS = ['action', 'history'] as const;
 export type AdminQueueTab = (typeof ADMIN_QUEUE_TABS)[number];
@@ -100,10 +100,56 @@ export interface AdminQueuePage<Item> {
 // AI moderation flags (GET /api/moderation/ai/queue)
 // ---------------------------------------------------------------------------
 
+/**
+ * The AI queue has a third tab, `all`: every check that was stored, also the ones that found nothing and
+ * the ones that did not run (dated by the check). Live chat messages that passed are not stored at all.
+ */
+export const AI_QUEUE_TABS = [...ADMIN_QUEUE_TABS, 'all'] as const;
+export type AiQueueTab = (typeof AI_QUEUE_TABS)[number];
+export type AiQueueCounts = Record<AiQueueTab, number>;
+
 export const AI_QUEUE_OUTCOMES = ['agree', 'disagree', 'hide', 'restore'] as const;
 export type AiQueueOutcome = (typeof AI_QUEUE_OUTCOMES)[number];
-export const AI_QUEUE_SORTS = [...ADMIN_QUEUE_BASE_SORTS, 'priority'] as const;
+/**
+ * `priority`: the most urgent first, then the oldest. The column sorts name the column and the direction:
+ * confidence by the score, reason by AI_REASON_ORDER, where by AI_WHERE_ORDER, state by AI_ITEM_STATES
+ * (`_asc` is the order of the list). Equal rows are newest first, then by id. Rows without a score or a
+ * reason come last in both directions.
+ */
+export const AI_QUEUE_SORTS = [
+  ...ADMIN_QUEUE_BASE_SORTS, 'priority', 'confidence_desc', 'confidence_asc', 'reason_asc', 'reason_desc', 'where_asc', 'where_desc', 'state_asc', 'state_desc',
+] as const;
 export type AiQueueSort = (typeof AI_QUEUE_SORTS)[number];
+
+/** What the check itself said, as a filter: nothing wrong, for a person, hidden, only recorded, or it did not run. */
+export const AI_CHECK_RESULTS = ['passed', 'flagged', 'hidden', 'recorded', 'not_checked'] as const;
+export type AiCheckResult = (typeof AI_CHECK_RESULTS)[number];
+
+/**
+ * How an item stands now, the ones that need the most attention first: left up and waiting for a person,
+ * not checked, left up because the checks only record, left up after a person looked, hidden (by the AI or
+ * a person), shown again, or nothing wrong found.
+ */
+export const AI_ITEM_STATES = ['waiting', 'not_checked', 'recorded', 'left_up', 'hidden', 'restored', 'passed'] as const;
+export type AiItemState = (typeof AI_ITEM_STATES)[number];
+
+/** Reasons from the most serious down: the order of the reason sort. */
+export const AI_REASON_ORDER: readonly ModerationCategory[] = [
+  'S4', 'S3', 'violent_extremism', 'S1', 'S9', 'S11', 'S10', 'sectarian_hate', 'harassment', 'S12', 'sexual', 'S2', 'charity_scam',
+  'impersonation', 'S7', 'S5', 'misinfo_health', 'religious_authenticity', 'S6', 'spam', 'S8', 'S13', 'S14',
+];
+
+/** Places, the order of the where sort. */
+export const AI_WHERE_ORDER: readonly ModerationSurface[] = ['video_comment', 'live_chat', 'community_post', 'post_comment', 'video_metadata'];
+
+/** What an item is on: the video of a comment, the post of a post comment, the channel of a post or a chat message. */
+export interface AiQueuePlace {
+  kind: 'video' | 'post' | 'channel';
+  id: string;
+  /** The title, the start of the post or the channel's name; null when it is gone or not indexed */
+  name: string | null;
+  link: AdminQueueLink;
+}
 
 export interface AiQueueItem {
   /** Signal id (GET /api/moderation/ai/signals/:id has the detail) */
@@ -111,19 +157,50 @@ export interface AiQueueItem {
   surface: ModerationSurface;
   subjectType: ModerationSubjectType;
   subjectId: string;
-  /** The flagged item's title or text (clipped); null when it is gone or not indexed */
+  /** The checked item's title or text (clipped); null when it is gone or not indexed */
   subjectLabel: string | null;
   link: AdminQueueLink | null;
+  /** Where it was written; for a video's title and description, the video itself */
+  place: AiQueuePlace | null;
   author: AdminQueuePerson | null;
   channel: { id: string; name: string | null } | null;
   /** Top category (S1–S14 or an extension category) and its score */
   category: string | null;
   score: number | null;
   decision: ModerationDecision;
+  /** Why the check did not run (decision `skipped`) */
+  skipReason: ModerationSkipReason | null;
+  reviewStatus: ModerationReviewStatus;
+  state: AiItemState;
+  /** Who hid it (state `hidden`) */
+  hiddenBy: 'ai' | 'person' | null;
+  /** Hide and restore work on it (video comments and live chat messages) */
+  canHide: boolean;
   priority: number;
   language: string | null;
   createdAt: string;
   handled: AdminQueueHandled<AiQueueOutcome> | null;
+}
+
+export interface AiQueuePage extends Omit<AdminQueuePage<AiQueueItem>, 'tab' | 'counts'> {
+  tab: AiQueueTab;
+  counts: AiQueueCounts;
+}
+
+/** Days the summary of the checks looks back. */
+export const AI_SUMMARY_DAYS = 7;
+
+/** GET /api/moderation/ai/summary: how much was checked lately, for the page's state line and its empty states. */
+export interface AiQueueSummary {
+  days: number;
+  /** Checks that ran, and how many of them found nothing or something */
+  checked: number;
+  passed: number;
+  found: number;
+  /** Checks that could not run */
+  notChecked: number;
+  /** When a check last ran, ever */
+  lastCheckedAt: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -186,10 +263,11 @@ export interface ErrorQueueItem {
 // Labels (en + ar) for the tabs and outcomes
 // ---------------------------------------------------------------------------
 
-export const ADMIN_QUEUE_LABELS: Record<'en' | 'ar', Record<AdminQueueTab | AiQueueOutcome | ContactQueueOutcome | ErrorQueueOutcome | 'unknownPerson', string>> = {
+export const ADMIN_QUEUE_LABELS: Record<'en' | 'ar', Record<AiQueueTab | AiQueueOutcome | ContactQueueOutcome | ErrorQueueOutcome | 'unknownPerson', string>> = {
   en: {
     action: 'Action needed',
     history: 'History',
+    all: 'Everything checked',
     agree: 'Agreed with AI',
     disagree: 'Disagreed with AI',
     hide: 'Hidden',
@@ -204,6 +282,7 @@ export const ADMIN_QUEUE_LABELS: Record<'en' | 'ar', Record<AdminQueueTab | AiQu
   ar: {
     action: 'بحاجة إلى إجراء',
     history: 'السجل',
+    all: 'كل ما فُحص',
     agree: 'موافقة على الذكاء الاصطناعي',
     disagree: 'عدم موافقة على الذكاء الاصطناعي',
     hide: 'مخفي',

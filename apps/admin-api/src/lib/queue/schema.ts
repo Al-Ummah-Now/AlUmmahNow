@@ -27,10 +27,10 @@ export function queueQuery<S extends readonly [string, ...string[]], O extends r
 export const assigneeParam = z.union([z.literal('unassigned'), PERSON]).optional();
 
 /** Validated query → the filters the queue libraries read ('me' resolved to the viewer). */
-export function toFilters(
-  query: { q?: string | undefined; tab: 'action' | 'history'; from?: string | undefined; to?: string | undefined; actor?: string | undefined; outcome?: string | undefined; sort?: string | undefined; limit: number; offset: number; type?: string | undefined; category?: string | undefined; assignee?: string | undefined },
+export function toFilters<Tab extends string>(
+  query: { q?: string | undefined; tab: Tab; from?: string | undefined; to?: string | undefined; actor?: string | undefined; outcome?: string | undefined; sort?: string | undefined; limit: number; offset: number; type?: string | undefined; category?: string | undefined; assignee?: string | undefined },
   viewerId: string,
-): QueueFilters {
+): Omit<QueueFilters, 'tab'> & { tab: Tab } {
   return {
     tab: query.tab,
     q: query.q || undefined,

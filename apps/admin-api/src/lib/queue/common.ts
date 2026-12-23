@@ -2,14 +2,13 @@
  * Shared pieces of the admin queues (docs/admin/QUEUES.md): the filters every
  * queue reads, SQL fragment helpers and the page/count query.
  *
- * Each queue builds two WHERE clauses from the same filters, one per tab, and
- * runs the page query and both tab counts in one D1 batch, so the tab badges
+ * Each queue builds one WHERE clause per tab from the same filters, and runs
+ * the page query and every tab's count in one D1 batch, so the tab badges
  * always agree with the list under the same filters.
  */
 import {
   ADMIN_QUEUE_DEFAULT_LIMIT,
   ADMIN_QUEUE_MAX_LIMIT,
-  type AdminQueueCounts,
   type AdminQueuePerson,
   type AdminQueueTab,
 } from '@al-ummah/shared-types';
@@ -72,21 +71,24 @@ export function clampPage(limit?: number, offset?: number): { limit: number; off
 }
 
 /**
- * One D1 batch: the page of the requested tab and the count of both tabs.
- * `select` is the SELECT … FROM … part; `order` the ORDER BY expression.
+ * One D1 batch: the page of the requested tab and the count of every tab.
+ * `select` is the SELECT … part; `order` the ORDER BY expression.
  */
-export async function pageAndCounts<Row>(
+export async function pageAndCounts<Row, Tab extends string = AdminQueueTab>(
   db: D1Database,
-  q: { select: string; from: string; order: string; tab: AdminQueueTab; action: Where; history: Where; limit: number; offset: number },
-): Promise<{ rows: Row[]; counts: AdminQueueCounts }> {
-  const current = q.tab === 'action' ? q.action : q.history;
-  const [rows, action, history] = await db.batch([
+  q: { select: string; from: string; order: string; tab: Tab; tabs: Record<Tab, Where>; limit: number; offset: number },
+): Promise<{ rows: Row[]; counts: Record<Tab, number> }> {
+  const current = q.tabs[q.tab];
+  const names = Object.keys(q.tabs) as Tab[];
+  const [rows, ...totals] = await db.batch([
     db.prepare(`${q.select} FROM ${q.from} ${clauseOf(current)} ORDER BY ${q.order} LIMIT ? OFFSET ?`).bind(...current.args, q.limit, q.offset),
-    db.prepare(`SELECT COUNT(*) AS n FROM ${q.from} ${clauseOf(q.action)}`).bind(...q.action.args),
-    db.prepare(`SELECT COUNT(*) AS n FROM ${q.from} ${clauseOf(q.history)}`).bind(...q.history.args),
+    ...names.map((tab) => db.prepare(`SELECT COUNT(*) AS n FROM ${q.from} ${clauseOf(q.tabs[tab])}`).bind(...q.tabs[tab].args)),
   ]);
   const n = (r: unknown) => Number(((r as { results?: { n?: number }[] }).results?.[0]?.n) ?? 0);
-  return { rows: ((rows as { results?: Row[] }).results ?? []) as Row[], counts: { action: n(action), history: n(history) } };
+  return {
+    rows: ((rows as { results?: Row[] }).results ?? []) as Row[],
+    counts: Object.fromEntries(names.map((tab, i) => [tab, n(totals[i])])) as Record<Tab, number>,
+  };
 }
 
 /** A person from an id and what is known of them: the profile name first, then the email. */

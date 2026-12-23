@@ -8,7 +8,7 @@ import { DEFAULT_VIDEO_REVIEW_SETTINGS, MessageType, normaliseVideoReviewSetting
 import { brandOf } from '@al-ummah/tenancy';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, type ReviewConsumerEnv } from '../review/consumer';
 import { fetchReviewImage } from '../review/pipeline';
-import { parseTextPolicyVerdict, reviewPolicyInput, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
+import { FixtureModerationProvider, ProviderError, parseTextPolicyVerdict, reviewPolicyInput, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -322,5 +322,64 @@ describe('review image fetch', () => {
     const fetcher = jest.fn();
     await expect(fetchReviewImage(fetcher, 'https://other.example.test/image.jpg', brandOf())).resolves.toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the checks cost today (Videos in review reads ai_usage_daily)', () => {
+  const models = DEFAULT_VIDEO_REVIEW_SETTINGS.models;
+  /** The fixture's answers, reported as the real models' usage (fixture usage is not counted) */
+  function asRealModels() {
+    const real: Record<string, string> = { 'fixture/frames': models.frames, 'fixture/image': models.imageReview, 'fixture/transcribe': models.transcribe, 'fixture/guard': models.textGuard, 'fixture/policy': models.textPolicy };
+    for (const method of ['screenImages', 'reviewImage', 'transcribe', 'guardText', 'policyText'] as const) {
+      const original = FixtureModerationProvider.prototype[method] as (...args: any[]) => Promise<unknown>;
+      jest.spyOn(FixtureModerationProvider.prototype, method as any).mockImplementation(async function (this: unknown, ...args: any[]) {
+        const usage = args[args.length - 1];
+        const own: any[] = [];
+        try {
+          return await original.apply(this, [...args.slice(0, -1), own]);
+        } finally {
+          usage.push(...own.map((u) => ({ ...u, model: real[u.model] ?? u.model })));
+        }
+      });
+    }
+  }
+  /** The same sum as reviewStats in admin-api */
+  const today = (t: ReturnType<typeof setup>) => (t.db.raw.prepare("SELECT COALESCE(SUM(usd), 0) AS usd FROM ai_usage_daily WHERE day = '2026-11-13' AND feature = 'video_review'").get() as { usd: number }).usd;
+  beforeEach(asRealModels);
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a finished check adds what it used, the same as its own row says', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW });
+    expect(today(t)).toBeGreaterThan(0);
+    expect(today(t)).toBeCloseTo(t.row().cost_usd, 10);
+  });
+
+  it('a partial check still counts', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]', { manifestKey: undefined }), t.env, logger, { lastAttempt: false, now: NOW });
+    expect(t.row().partial).toBe(1);
+    expect(today(t)).toBeGreaterThan(0);
+    expect(today(t)).toBeCloseTo(t.row().cost_usd, 10);
+  });
+
+  it('a check that failed after it used the AI counts, on every attempt', async () => {
+    const t = setup();
+    // The last thing a check asks: everything before it was used
+    const down = jest.spyOn(FixtureModerationProvider.prototype, 'transcribe').mockRejectedValue(new ProviderError('down', true));
+    expect((await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW })).status).toBe('retry');
+    const first = today(t);
+    expect(first).toBeGreaterThan(0);
+    await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: true, now: NOW });
+    expect(down).toHaveBeenCalledTimes(2);
+    expect(t.row().hold_cause).toBe('check_failed');
+    expect(t.row().cost_usd).toBeGreaterThan(0);
+    expect(today(t)).toBeCloseTo(first + t.row().cost_usd, 10);
+  });
+
+  it('a call that reports no usage counts as expected, not as free', () => {
+    expect(usedTokens({ answers: {} }, { in: 4000, out: 0 })).toEqual({ in: 4000, out: 0 });
+    expect(usedTokens({ usage: { prompt_tokens: 900, completion_tokens: 30 } }, { in: 1500, out: 120 })).toEqual({ in: 900, out: 30 });
+    expect(usedTokens(null, { in: 1500, out: 120 })).toEqual({ in: 1500, out: 120 });
   });
 });

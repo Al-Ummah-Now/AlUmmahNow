@@ -75,8 +75,7 @@ export async function listContactQueue(db: D1Database, search: D1Database | unde
     from: 'contact_messages m',
     order: contactQueueOrder(f),
     tab: f.tab,
-    action,
-    history,
+    tabs: { action, history },
     limit: f.limit,
     offset: f.offset,
   });
