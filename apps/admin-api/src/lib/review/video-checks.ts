@@ -3,8 +3,8 @@
  * that know nothing of each other: AI moderation reads the title and description (moderation_signals), and the
  * review of uploads looks at the picture and sound (content_reviews). A pass of one says nothing about the other.
  *
- * Same access as the two queues: a video under a takedown does not exist for anyone but super admins, and a review
- * with the senior reviewers says only that to everyone else.
+ * Same access as the two queues: a video under a takedown reads like one that was never here for anyone but super
+ * admins, and a review with the senior reviewers (or an appeal of one) says only that to everyone else.
  */
 import {
   aiModerationState,
@@ -23,7 +23,7 @@ import {
 import type { D1Database } from '../types';
 import { hiddenFrom, isHiddenItem } from '../moderation/takedown';
 import { personName } from './names';
-import { ReviewError, type Reviewer, type ReviewEnv, type ReviewRow } from './queue';
+import { type Reviewer, type ReviewEnv, type ReviewRow } from './queue';
 
 /** A long text is checked in parts, one row each: rows this close to the newest one are the same check. */
 const ONE_CHECK_MS = 10 * 60_000;
@@ -94,7 +94,11 @@ async function mediaCheck(env: ReviewEnv, reviewer: Reviewer, videoId: string, m
   const row = (results ?? []).find((r) => !PARTIAL_TRIGGERS.includes(r.trigger ?? '') || r.decided_at || ['in_review', 'appealed', 'rejected'].includes(r.status));
   const none = { why: null, at: null, holdCause: null, categories: [], reasonCode: null, reviewId: null, ...nobody };
   if (!row) return { ...none, state: 'not_checked', why: mode === 'off' ? 'off' : 'before' };
-  if (row.escalate && !isSeniorReviewer(reviewer.roles)) return { ...none, state: 'senior' };
+  if (!isSeniorReviewer(reviewer.roles)) {
+    // An appeal row does not carry the escalation of the review it is about
+    const original = row.appeal_of ? await env.REPORTS_DB.prepare('SELECT escalate FROM content_reviews WHERE id = ?').bind(row.appeal_of).first<{ escalate: number }>() : null;
+    if (row.escalate || original?.escalate) return { ...none, state: 'senior' };
+  }
   const about = { ...none, reviewId: row.id };
   if (row.decided_at && (row.status === 'approved' || row.status === 'rejected')) {
     return { ...about, state: row.status, at: row.decided_at, reasonCode: row.status === 'rejected' ? row.reason_code : null, ...(await person(env, row.decided_by)) };
@@ -112,7 +116,8 @@ async function mediaCheck(env: ReviewEnv, reviewer: Reviewer, videoId: string, m
 
 export async function videoChecks(env: ReviewEnv, reviewer: Reviewer, videoId: string, on: { mode: VideoReviewMode; text: Pick<AiModerationConfig, 'enabled' | 'extensionsEnabled' | 'policies'> }): Promise<VideoChecks> {
   const hidden = await hiddenFrom(env.REPORTS_DB as unknown as D1Database, reviewer.roles, [{ type: 'video', id: videoId }]);
-  if (isHiddenItem(hidden, 'video', videoId)) throw new ReviewError(404, 'not_found', 'Video not found');
-  const [text, media] = await Promise.all([textCheck(env, videoId, on.text), mediaCheck(env, reviewer, videoId, on.mode)]);
+  // The answer for a video nobody knows, so the answer itself never says there is a takedown
+  const id = isHiddenItem(hidden, 'video', videoId) ? '' : videoId;
+  const [text, media] = await Promise.all([textCheck(env, id, on.text), mediaCheck(env, reviewer, id, on.mode)]);
   return { text, media };
 }

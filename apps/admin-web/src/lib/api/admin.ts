@@ -1,6 +1,6 @@
 'use server';
 
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -12,7 +12,7 @@ import type {
   TakeActionParams,
   ActionResponse,
   IndexStats,
-  AiSignalList,
+  AiQueueQuery,
   AiSignalDetail,
   AiConfigView,
   AiConfigPatch,
@@ -108,23 +108,17 @@ export async function getIndexStatus(): Promise<IndexStats> {
 
 // ---------- AI moderation (Epic 28) ----------
 
-export interface AiSignalFilters {
-  review_status?: string | undefined;
-  decision?: string | undefined;
-  surface?: string | undefined;
-  language?: string | undefined;
-  category?: string | undefined;
-  limit?: number | undefined;
-  offset?: number | undefined;
-}
-
-export async function listAiSignals(filters: AiSignalFilters = {}): Promise<AiSignalList> {
+/** One tab of what the AI checked (docs/admin/QUEUES.md). */
+export async function listAiQueue(query: AiQueueQuery): Promise<AiQueuePage> {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
+  for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== '') params.set(key, String(value));
   }
-  const query = params.toString();
-  return fetchAdmin<AiSignalList>(`/api/moderation/ai/signals${query ? `?${query}` : ''}`);
+  return fetchAdmin<AiQueuePage>(`/api/moderation/ai/queue?${params}`);
+}
+
+export async function getAiSummary(): Promise<AiQueueSummary> {
+  return fetchAdmin<AiQueueSummary>('/api/moderation/ai/summary');
 }
 
 export async function getAiSignal(id: string): Promise<AiSignalDetail> {

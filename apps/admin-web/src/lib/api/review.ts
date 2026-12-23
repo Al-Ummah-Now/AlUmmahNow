@@ -4,12 +4,10 @@
  * The video review queue (admin-api /api/review/*; docs/specs/VIDEO-REVIEW.md §6-7). The native
  * admin app calls the same API directly.
  */
-import type { VideoReviewSettings } from '@al-ummah/shared-types';
+import type { AiModerationState, ReviewChecksToday, ReviewQueueSort, ReviewQueueTab, VideoChecks, VideoReviewSettings } from '@al-ummah/shared-types';
 import { reviewConflictOf, type ReviewConflict } from '@/lib/review-names';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
-
-export type ReviewTab = 'action_needed' | 'checking' | 'history' | 'shadow';
 
 export interface ReviewRowView {
   id: string;
@@ -90,6 +88,14 @@ export interface ReviewStatsView {
   queueMinutes: number | null;
   todayCostUsd: number;
   shadow14d: { checked: number; wouldHold: number; nsfw: number };
+  // Absent from an older admin-api (both versions are up during a release)
+  /** What the automatic checks did today */
+  today?: ReviewChecksToday;
+  /** What the check does now; always off where `allowedHere` is false */
+  mode?: VideoReviewSettings['mode'];
+  allowedHere?: boolean;
+  /** AI moderation, which checks titles and descriptions on its own */
+  textChecks?: AiModerationState;
 }
 
 export interface ReviewSettingsView {
@@ -98,9 +104,14 @@ export interface ReviewSettingsView {
   allowedHere: boolean;
 }
 
-export async function listReviewQueue(tab: ReviewTab, cursor?: string, limit?: number): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
-  const q = new URLSearchParams({ tab, ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}) });
+export async function listReviewQueue(tab: ReviewQueueTab, sort?: ReviewQueueSort, cursor?: string, limit?: number): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
+  const q = new URLSearchParams({ tab, ...(sort ? { sort } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}) });
   return fetchAdmin(`/api/review/queue?${q}`);
+}
+
+/** What the checks said about one video: its title and description, and its picture and sound. */
+export async function getVideoChecks(videoId: string): Promise<VideoChecks> {
+  return fetchAdmin(`/api/review/video/${encodeURIComponent(videoId)}`);
 }
 
 export async function getReviewDetail(id: string): Promise<ReviewDetailView> {

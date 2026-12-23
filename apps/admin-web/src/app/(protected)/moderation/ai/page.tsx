@@ -1,207 +1,123 @@
 import Link from '@/components/AppLink';
-import { getAiConfig, getAiUsage, listAiSignals } from '@/lib/api/admin';
-import type { AiConfigView, AiSignalList, AiUsageView } from '@/lib/api/types';
+import { fillNodes } from '@/components/audit/fill';
+import { FilterForm } from '@/components/content/FilterForm';
+import { hrefWith, type SearchParams } from '@/components/content/query';
+import { SortMenu } from '@/components/list/SortMenu';
+import { TablePager } from '@/components/list/TablePager';
+import { PriorityTabs } from '@/components/PriorityTabs';
+import { ErrorAlert, linkClass } from '@/components/ui';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
-import { logger } from '@/lib/logger';
-import { MODERATION_SURFACES, formatFixed, formatMoney, formatPercent } from '@al-ummah/shared-types';
-import { Select } from '@/components/select/Select';
-
-import { CellRich, CellTime, CellValue } from '@/components/list/Cell';
-import { col } from '@/components/list/columns';
-import { TablePager } from '@/components/list/TablePager';
+import { getAiConfig, getAiSummary, getAiUsage, listAiQueue } from '@/lib/api/admin';
+import { getReviewSettings } from '@/lib/api/review';
+import { sortHref } from '@/lib/list/sort';
 import { tablePageSize } from '@/lib/list/page-size-server';
-import { HelpCard } from '@/components/help/HelpCard';
-import { Tip } from '@/components/help/Tip';
-import { RestoreAction } from './RestoreAction';
-import { SignalCards } from './SignalCards';
+import { logger } from '@/lib/logger';
+import { AI_CATEGORIES, AI_LANGUAGES, aiListQuery, aiSortsOf, defaultAiSort } from '@/lib/moderation/results';
+import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { ChecksState } from './ChecksState';
+import { ResultsTable } from './ResultsTable';
+import { RowActionsApi } from './RowActionsApi';
+
 export const dynamic = 'force-dynamic';
 
-const REVIEW = ['pending', 'agreed', 'disagreed', 'n/a'] as const;
-const DECISIONS = ['would_flag', 'would_hide', 'flag', 'hide', 'skipped', 'none'] as const;
-const LANGUAGES = ['ar', 'en', 'other'] as const;
-const SURFACES = MODERATION_SURFACES;
+const PATH = '/moderation/ai';
 
-const thClass = 'text-start px-4 py-3 text-fg-muted font-medium whitespace-nowrap';
-
-interface PageProps {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}
-
-function pick<T extends readonly string[]>(value: unknown, allowed: T): T[number] | undefined {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T[number]) : undefined;
-}
-
-export default async function AiModerationPage({ searchParams }: PageProps) {
+/** What the AI said about comments, chat, posts and titles: what needs a person, what was reviewed, and every check. */
+export default async function AiModerationPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const raw = await searchParams;
   const pageSize = await tablePageSize('moderation.ai', raw);
   const { t, locale } = await getI18n();
-  // Default view: what reviewers need to look at
-  const review_status = raw.review_status === 'any' ? undefined : pick(raw.review_status, REVIEW) ?? 'pending';
-  const decision = pick(raw.decision, DECISIONS);
-  const language = pick(raw.language, LANGUAGES);
-  const surface = pick(raw.surface, SURFACES);
-  const page = Math.max(1, Number(raw.page) || 1);
+  const { tab, sort, page, filters } = aiListQuery(raw);
+  const standard = defaultAiSort(tab);
 
-  let data: AiSignalList | null = null;
-  let usage: AiUsageView | null = null;
-  let config: AiConfigView | null = null;
-  let failed = false;
-  try {
-    [data, usage, config] = await Promise.all([
-      listAiSignals({ review_status, decision, language, surface, limit: pageSize, offset: (page - 1) * pageSize }),
-      getAiUsage(1),
-      getAiConfig(),
-    ]);
-  } catch (e) {
-    failed = true;
-    logger.error('[ai-moderation] Failed to load signals', { error: e instanceof Error ? e.message : String(e) });
-  }
+  // The list is the page; anything else that fails leaves its own line out
+  const read = <T,>(what: string, value: Promise<T>): Promise<T | null> =>
+    value.catch((e: unknown) => {
+      logger.error('[ai-moderation] Failed to load', { what, error: e instanceof Error ? e.message : String(e) });
+      return null;
+    });
+  const [data, config, usage, summary, review] = await Promise.all([
+    read('queue', listAiQueue({ tab, sort, limit: pageSize, offset: (page - 1) * pageSize, ...filters })),
+    read('config', getAiConfig()),
+    read('usage', getAiUsage(1)),
+    read('summary', getAiSummary()),
+    read('review settings', getReviewSettings()),
+  ]);
 
-
-  const select = (name: string, label: string, value: string | undefined, options: readonly string[], prefix: string, anyValue = '') => (
-    <label className="flex flex-col gap-1 text-sm text-fg-muted">
-      {label}
-      <Select name={name} defaultValue={value ?? anyValue} className={fieldClass}>
-        <option value={anyValue}>{t('ai.any')}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {translateDynamic(t, prefix, o)}
-          </option>
-        ))}
-      </Select>
-    </label>
-  );
+  // The address as it is now: the tab, the filters, the order and the page size
+  const query = { tab: tab === 'action' ? undefined : tab, ...filters, sort: sort === standard ? undefined : sort, pageSize: typeof raw.pageSize === 'string' ? String(pageSize) : undefined };
+  const here = hrefWith('', query).slice(1);
+  const filtered = Object.keys(filters).length > 0;
+  const options = (values: readonly string[], prefix: string) => values.map((value) => ({ value, label: translateDynamic(t, prefix, value) }));
 
   return (
     <div>
-      <div className="flex flex-wrap justify-between items-end gap-4 mb-6">
-        <div>
-          <h1 className="text-3xl font-bold text-fg">{t('ai.title')}</h1>
-          <p className="text-fg-muted mt-1">{t('ai.subtitle')}</p>
-          {data && (
-            <p className="text-fg-muted mt-1" data-testid="ai-total" data-total={data.total}>
-              {t('ai.totalCount', { count: data.total })}
-            </p>
-          )}
-        </div>
-        <Link href="/moderation/ai/settings" className={secondaryButtonClass} data-testid="ai-settings-link">
-          {t('ai.settingsLink')}
-        </Link>
+      <div className="mb-4">
+        <h1 className="text-3xl font-bold text-fg">{t('ai.title')}</h1>
+        <p className="mt-1 max-w-prose text-fg-muted">{t('ai.subtitle')}</p>
       </div>
 
-      {failed && <ErrorAlert testId="ai-error">{t('errors.loadReports')}</ErrorAlert>}
+      <ChecksState config={config} usage={usage} summary={summary} media={review?.effectiveMode ?? null} t={t} locale={locale} />
 
-      {usage && config && (
-        <HelpCard help="moderation.ai-usage" className={`${cardClass} mb-6`} aria-label={t('ai.usageTitle')} data-testid="ai-usage">
-          <div className="flex flex-wrap justify-between gap-2">
-            <h2 className="font-semibold text-fg">{t('ai.usageTitle')}</h2>
-            <span className={config.enabled ? 'text-fg' : 'text-fg-muted'} data-testid="ai-enabled" data-enabled={String(config.enabled)}>
-              {config.enabled ? t('ai.usageOn') : t('ai.usageOff')}
-            </span>
-          </div>
-          <p className="text-fg-muted mt-2" dir="auto">
-            {t('ai.usageToday', {
-              neurons: formatNumber(Math.round(usage.today.neurons), locale),
-              cap: formatNumber(usage.dailyNeuronCap ?? 0, locale),
-              usd: formatMoney(locale, usage.today.usd, 'USD', { maximumFractionDigits: 4 }),
-            })}
-          </p>
-          {usage.dailyNeuronCap ? (
-            <Tip
-              as="div"
-              help="moderation.ai-neurons"
-              className="mt-2 h-2 bg-surface-2 rounded"
-              role="meter"
-              aria-valuemin={0}
-              aria-valuemax={usage.dailyNeuronCap}
-              aria-valuenow={Math.min(usage.dailyNeuronCap, Math.round(usage.today.neurons))}
-              detail={formatPercent(locale, Math.min(1, usage.today.neurons / usage.dailyNeuronCap))}
-              data-testid="ai-neurons-meter"
-            >
-              <div className="h-2 bg-accent rounded" style={{ width: `${Math.min(100, (usage.today.neurons / usage.dailyNeuronCap) * 100)}%` }} />
-            </Tip>
-          ) : null}
-        </HelpCard>
-      )}
+      <PriorityTabs
+        label={t('ai.title')}
+        testId="ai-tabs"
+        className="mb-4 border-b border-border"
+        rowClassName="gap-1"
+        tabClassName="inline-flex items-center gap-2 whitespace-nowrap px-3 py-2 -mb-px border-b-2 font-medium rounded-t focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        currentClassName="border-accent text-fg"
+        idleClassName="border-transparent text-fg-muted hover:text-fg hover:border-border"
+        tabTestIdPrefix="ai-tab-"
+        tabs={AI_QUEUE_TABS.map((id) => ({
+          id,
+          label: t(`ai.tabs.${id}`),
+          // Another tab, the same filters, in its own order
+          href: hrefWith(PATH, query, { tab: id === 'action' ? undefined : id, sort: undefined }),
+          current: id === tab,
+          extra: data ? <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs" data-pill="plain" data-help-exempt="the tab's count, named by the tab" data-testid={`ai-tab-count-${id}`}>{formatNumber(data.counts[id], locale)}</span> : undefined,
+          extraKey: data ? String(data.counts[id]) : undefined,
+        }))}
+      />
 
-      <form method="GET" action="/moderation/ai" aria-label={t('ai.filtersLabel')} className="flex flex-wrap items-end gap-3 mb-6">
-        {select('review_status', t('ai.filterReview'), review_status, REVIEW, 'aiReview', 'any')}
-        {select('decision', t('ai.filterDecision'), decision, DECISIONS, 'aiDecision')}
-        {select('language', t('ai.filterLanguage'), language, LANGUAGES, 'aiLanguage')}
-        {select('surface', t('ai.filterSurface'), surface, SURFACES, 'aiSurface')}
-        <button type="submit" className={primaryButtonClass}>{t('ai.applyFilters')}</button>
-        <Link href="/moderation/ai" className={linkClass}>{t('ai.clearFilters')}</Link>
-        <Link href="/moderation/ai?review_status=any&decision=hide" className={linkClass} data-testid="ai-filter-auto-hidden">{t('ai.autoHiddenFilter')}</Link>
-      </form>
+      <FilterForm
+        action={PATH}
+        label={t('ai.title')}
+        testId="ai-filters"
+        className="mb-4"
+        values={{ ...filters }}
+        hidden={Object.fromEntries(Object.entries({ tab: query.tab, sort: query.sort, pageSize: query.pageSize }).filter((e): e is [string, string] => !!e[1]))}
+        fields={[
+          { kind: 'text', name: 'q', label: t('ai.search') },
+          { kind: 'select', name: 'type', label: t('ai.columns.where'), options: options(MODERATION_SURFACES, 'aiSurface') },
+          { kind: 'select', name: 'category', label: t('ai.filterReason'), options: options(AI_CATEGORIES, 'aiCategory') },
+          { kind: 'select', name: 'result', label: t('ai.filterResult'), options: options(AI_CHECK_RESULTS, 'ai.result') },
+          { kind: 'select', name: 'language', label: t('ai.filterLanguage'), options: options(AI_LANGUAGES, 'aiLanguage') },
+        ]}
+      />
 
-      <p className="text-sm text-fg-subtle mb-3">{t('ai.shadowHint')}</p>
+      {tab === 'all' && <p className="mb-3 text-sm text-fg-muted" data-testid="ai-chat-note">{t('ai.chatNote')}</p>}
 
-      {data && data.signals.length === 0 && (
-        <div data-help-exempt="an empty state: its text says there is nothing to show" className="bg-surface border border-border rounded-lg p-8 text-center text-fg-muted" data-testid="ai-empty">
-          {t('ai.noSignals')}
+      {!data && <ErrorAlert testId="ai-error">{t('errors.loadReports')}</ErrorAlert>}
+
+      {data && data.items.length === 0 && (
+        <div data-help-exempt="an empty state: its text says there is nothing to show" className="space-y-2 rounded-lg border border-border bg-surface p-8 text-center text-balance text-fg-muted" data-testid="ai-empty">
+          <p className="text-base text-fg">{t(filtered ? 'ai.empty.filtered' : `ai.empty.${tab}`)}</p>
+          {!filtered && summary && summary.checked > 0 && <p>{t('ai.empty.checked', { count: summary.checked, days: summary.days })}</p>}
+          {!filtered && config && !config.enabled && (
+            <p data-testid="ai-empty-off">{fillNodes(t('ai.empty.off'), { settings: <Link href="/moderation/ai/settings" className={`${linkClass} underline`}>{t('ai.settingsLink')}</Link> })}</p>
+          )}
         </div>
       )}
 
-      {data && data.signals.length > 0 && <SignalCards signals={data.signals} t={t} locale={locale} restore={(id) => <RestoreAction signalId={id} fullWidth />} />}
-
-      {data && data.signals.length > 0 && (
-        <div className="relative hidden sm:block bg-surface border border-border rounded-lg overflow-x-auto">
-          <table className="aun-fit w-full" data-testid="ai-table">
-            <caption className="sr-only">{t('ai.tableCaption')}</caption>
-            <thead className="bg-surface-2">
-              <tr>
-                <th scope="col" className={thClass}>{t('ai.colCategory')}</th>
-                <th scope="col" className={`${thClass} md:w-20`}>{t('ai.colScore')}</th>
-                <th scope="col" className={thClass}>{t('ai.colDecision')}</th>
-                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colLanguage')}</th>
-                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colSurface')}</th>
-                <th scope="col" className={`${thClass} md:w-28`}>{t('ai.colReview')}</th>
-                <th scope="col" className={`${thClass} ${col.date}`}>{t('ai.colDate')}</th>
-                <th scope="col" className={`${thClass} md:w-40`}>{t('ai.colActions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data.signals.map((s) => (
-                <tr key={s.id} className="hover:bg-surface-hover" data-testid="ai-row" data-signal-id={s.id} data-decision={s.decision}>
-                  <td className="px-4 py-3 text-fg"><CellValue value={s.top_category ? translateDynamic(t, 'aiCategory', s.top_category) : null} /></td>
-                  <td className="px-4 py-3 text-fg-muted"><CellValue value={s.top_score === null ? null : formatFixed(locale, s.top_score, 2)} /></td>
-                  <td className="px-4 py-3 text-fg-muted">
-                    <CellRich value={s.decision === 'hide' ? t('ai.autoHidden') : translateDynamic(t, 'aiDecision', s.decision)}>
-                    {s.decision === 'hide' ? (
-                      <Tip help="moderation.ai-auto-hidden" className="font-medium text-fg" data-testid="ai-row-auto-hidden">
-                        {t('ai.autoHidden')}
-                      </Tip>
-                    ) : (
-                      translateDynamic(t, 'aiDecision', s.decision)
-                    )}
-                    </CellRich>
-                    {s.skip_reason && <span className="block text-xs text-fg-subtle">{translateDynamic(t, 'aiSkip', s.skip_reason)}</span>}
-                  </td>
-                  <td className="px-4 py-3 text-fg-muted"><CellValue value={s.language ? translateDynamic(t, 'aiLanguage', s.language) : null} /></td>
-                  <td className="px-4 py-3 text-fg-muted"><CellValue value={translateDynamic(t, 'aiSurface', s.surface)} /></td>
-                  <td className="px-4 py-3 text-fg-muted"><CellValue value={translateDynamic(t, 'aiReview', s.review_status)} /></td>
-                  <td className="px-4 py-3 text-fg-muted text-sm">
-                    <CellTime value={s.created_at} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="flex flex-wrap items-center gap-3">
-                      <Link href={`/moderation/ai/${encodeURIComponent(s.id)}`} className={linkClass} aria-label={t('ai.viewSignal', { id: s.id.slice(0, 8) })}>
-                        {t('ai.view')}
-                      </Link>
-                      {/* What the AI hid by itself: one click shows it again (spec M2, reversible) */}
-                      {s.decision === 'hide' && s.handled_action !== 'restore' && <RestoreAction signalId={s.id} />}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {data && data.items.length > 0 && (
+        <>
+          <SortMenu value={sort} standard={standard} options={options(aiSortsOf(tab), 'ai.sorts')} />
+          <ResultsTable items={data.items} tab={tab} sort={sort} sortHref={(s) => sortHref(PATH, here, s, standard)} t={t} locale={locale} actions={(item) => <RowActionsApi item={item} />} />
+        </>
       )}
 
-      {data && <TablePager table="moderation.ai" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.signals.length} />}
+      {data && <TablePager table="moderation.ai" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.items.length} />}
     </div>
   );
 }

@@ -10,11 +10,15 @@ import { logger } from '@/lib/logger-client';
 import { HelpCard } from '@/components/help/HelpCard';
 interface SignalActionsProps {
   signalId: string;
+  /** What a person can say about it: the AI was right or not, that they looked at what was not checked, or nothing (it passed) */
+  verdict: 'agree' | 'seen' | 'none';
+  /** It still waits for a person */
+  waits: boolean;
   canHide: boolean;
   hidden: boolean;
 }
 
-export function SignalActions({ signalId, canHide, hidden }: SignalActionsProps) {
+export function SignalActions({ signalId, verdict, waits, canHide, hidden }: SignalActionsProps) {
   const router = useRouter();
   const { t } = useLanguage();
   const noteId = useId();
@@ -49,19 +53,27 @@ export function SignalActions({ signalId, canHide, hidden }: SignalActionsProps)
       <h2 id={headingId} className="text-lg font-semibold text-fg">{t('ai.reviewTitle')}</h2>
       {error && <ErrorAlert testId="ai-action-error">{error}</ErrorAlert>}
 
-      <div>
-        <label htmlFor={noteId} className="block text-fg-muted text-sm mb-2">{t('ai.noteLabel')}</label>
-        <textarea id={noteId} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" rows={2} maxLength={500} className={`${fieldClass} w-full`} />
-      </div>
+      {waits ? <p className="text-fg-muted" data-testid="ai-waiting-hint">{t('ai.detail.waitingHint')}</p> : <p className="text-fg-muted" data-testid="ai-nothing-to-do">{t('ai.detail.nothingToDo')}</p>}
 
-      <div className="flex flex-col gap-2">
-        <button type="button" data-testid="ai-agree" disabled={busy} aria-busy={busy} className={primaryButtonClass} onClick={() => run('agree', () => reviewAiSignal(signalId, 'agree', trimmed))}>
-          {busy ? t('ai.working') : t('ai.agree')}
-        </button>
-        <button type="button" data-testid="ai-disagree" disabled={busy} className={secondaryButtonClass} onClick={() => run('disagree', () => reviewAiSignal(signalId, 'disagree', trimmed))}>
-          {t('ai.disagree')}
-        </button>
-      </div>
+      {(verdict !== 'none' || canHide) && (
+        <div>
+          <label htmlFor={noteId} className="block text-fg-muted text-sm mb-2">{t('ai.noteLabel')}</label>
+          <textarea id={noteId} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" rows={2} maxLength={500} className={`${fieldClass} w-full`} />
+        </div>
+      )}
+
+      {verdict !== 'none' && (
+        <div className="flex flex-col gap-2">
+          <button type="button" data-testid="ai-agree" disabled={busy} aria-busy={busy} className={primaryButtonClass} onClick={() => run('agree', () => reviewAiSignal(signalId, 'agree', trimmed))}>
+            {busy ? t('ai.working') : t(verdict === 'seen' ? 'ai.detail.seen' : 'ai.agree')}
+          </button>
+          {verdict === 'agree' && (
+            <button type="button" data-testid="ai-disagree" disabled={busy} className={secondaryButtonClass} onClick={() => run('disagree', () => reviewAiSignal(signalId, 'disagree', trimmed))}>
+              {t('ai.disagree')}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="border-t border-border pt-4">
         {canHide ? (
