@@ -247,7 +247,9 @@ const LEVELS: readonly KidsLevel[] = ['none', 'possible', 'clear'];
 
 /** The one JSON object in a model's reply. Text around it, or a second object, is refused. */
 function onlyObject(text: string): unknown {
-  const body = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  let body = text.trim();
+  if (body.startsWith('```')) body = body.slice(3).replace(/^json/i, '').trimStart();
+  if (body.endsWith('```')) body = body.slice(0, -3).trimEnd();
   if (!body.startsWith('{')) throw new Error('Kids check: the model returned no JSON');
   try {
     return JSON.parse(body);

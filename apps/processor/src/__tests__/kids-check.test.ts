@@ -10,6 +10,7 @@ import {
   MessageType,
   decideKidsCheck,
   getKidsCheck,
+  parseKidsAnswer,
   resetVideoCategories,
   syncSearchDocument,
   type SearchDb,
@@ -374,6 +375,19 @@ describe('races', () => {
     gone.videos.files.clear();
     expect(await gone.check()).toEqual({ status: 'done', result: 'gone' });
     expect(await getKidsCheck(gone.db, 'k1')).toBeNull();
+  });
+});
+
+describe('the model’s reply', () => {
+  const plain = reply().response;
+  it('is read inside a code fence too, and never with anything around it', () => {
+    for (const text of [plain, `\`\`\`json\n${plain}\n\`\`\``, `\`\`\`\n${plain}\`\`\`  `]) expect(parseKidsAnswer(text)).toEqual(parseKidsAnswer(plain));
+    for (const text of [`Sure! ${plain}`, `${plain} ${plain}`, '```json\n```', '']) expect(() => parseKidsAnswer(text)).toThrow('Kids check');
+  });
+  it('a reply full of white space takes no longer to refuse', () => {
+    const started = performance.now();
+    expect(() => parseKidsAnswer(`{${'\t'.repeat(200_000)}x`)).toThrow('Kids check');
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 
