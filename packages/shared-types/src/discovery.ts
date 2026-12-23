@@ -92,10 +92,10 @@ export interface DiscoveryRailSummary {
 /**
  * Why a ranking run could not put a pin in a rail (api-videos lib/ranking/rank.ts pinFit): the video
  * is not published, an admin excluded it, the rail leaves Shorts out, it is outside the rail's
- * category or Explore's content-language filter, a channel pin's channel has no video the rail can
+ * category (or not found suitable for a kids category) or Explore's content-language filter, a channel pin's channel has no video the rail can
  * show, or another pin of the rail already holds the video.
  */
-export const DISCOVERY_PIN_SKIP_REASONS = ['not_published', 'excluded', 'short', 'category', 'language', 'no_video', 'duplicate'] as const;
+export const DISCOVERY_PIN_SKIP_REASONS = ['not_published', 'excluded', 'short', 'category', 'kids_check', 'language', 'no_video', 'duplicate'] as const;
 export type DiscoveryPinSkipReason = (typeof DISCOVERY_PIN_SKIP_REASONS)[number];
 
 /** One pin a run could not place, with the rails it missed (`<rail>` or `<rail>@<scope>`). */

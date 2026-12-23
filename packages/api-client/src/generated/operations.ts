@@ -144,6 +144,7 @@ export const OPERATIONS = {
 	get_IntentionalPreferencesGet: { method: "GET", path: "/api/v1/profile/intentional" },
 	get_IslamicPreferencesGet: { method: "GET", path: "/api/v1/profile/islamic" },
 	get_IslamicSeasonGet: { method: "GET", path: "/api/v1/islamic/season" },
+	get_KidsCheckGet: { method: "GET", path: "/api/v1/videos/{id}/kids-check" },
 	get_LikedVideosList: { method: "GET", path: "/api/v1/library/liked" },
 	get_ListCommunityPosts: { method: "GET", path: "/api/v1/community/channels/{channelId}/posts" },
 	get_ListPostCommentReplies: { method: "GET", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/replies" },
@@ -314,6 +315,7 @@ export const OPERATIONS = {
 	post_DuplicateScanStart: { method: "POST", path: "/api/v1/duplicates/scans" },
 	post_DuplicateTrashRestore: { method: "POST", path: "/api/v1/duplicates/trash/{videoId}/restore" },
 	post_HeartPostComment: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/heart" },
+	post_KidsCheckAsk: { method: "POST", path: "/api/v1/videos/{id}/kids-check/ask" },
 	post_LikeCommunityPost: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/like" },
 	post_LikeCreate: { method: "POST", path: "/api/v1/videos/{id}/likes" },
 	post_LikePostComment: { method: "POST", path: "/api/v1/community/channels/{channelId}/posts/{postId}/comments/{commentId}/like" },
@@ -4227,6 +4229,33 @@ export interface Operations {
 		headers: never;
 		body: never;
 		response: undefined;
+	};
+	/** GET /api/v1/videos/{id}/kids-check — Whether your video is shown as for kids */
+	get_KidsCheckGet: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				state: "none" | "checking" | "shown" | "not_shown";
+				kidsCategory: boolean;
+				reasons: ({
+					code: string;
+					text: {
+						en: string;
+						ar: string;
+					};
+					quote?: string;
+					at?: number;
+				})[];
+				canAskAgain: boolean;
+				asked: boolean;
+			};
+		};
 	};
 	/** GET /api/v1/library/liked — List liked videos (per-user index) */
 	get_LikedVideosList: {
@@ -9716,6 +9745,33 @@ export interface Operations {
 			success: boolean;
 			hearted: boolean;
 			commentId: string;
+		};
+	};
+	/** POST /api/v1/videos/{id}/kids-check/ask — Ask for another look at a video kept out of the kids category */
+	post_KidsCheckAsk: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			result: {
+				state: "none" | "checking" | "shown" | "not_shown";
+				kidsCategory: boolean;
+				reasons: ({
+					code: string;
+					text: {
+						en: string;
+						ar: string;
+					};
+					quote?: string;
+					at?: number;
+				})[];
+				canAskAgain: boolean;
+				asked: boolean;
+			};
 		};
 	};
 	/** POST /api/v1/community/channels/{channelId}/posts/{postId}/like — Like a community post */

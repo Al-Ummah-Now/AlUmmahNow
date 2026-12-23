@@ -131,6 +131,7 @@
 --   apps/api-videos/migrations/search/0179_import_sources_mode.sql
 --   apps/api-videos/migrations/search/0180_search_videos_live.sql
 --   apps/api-videos/migrations/search/0181_viewer_not_interested.sql
+--   apps/api-videos/migrations/search/0182_kids_checks.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -222,6 +223,7 @@ CREATE TABLE inline_translation_usage (user_id TEXT NOT NULL, day TEXT NOT NULL,
 CREATE TABLE islamic_season_items (season_id TEXT NOT NULL, position INTEGER NOT NULL, item_type TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY (season_id, position)) WITHOUT ROWID;
 CREATE TABLE islamic_seasons (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL, description_en TEXT NOT NULL DEFAULT '', description_ar TEXT NOT NULL DEFAULT '', source_en TEXT NOT NULL, source_ar TEXT NOT NULL, starts_on TEXT NOT NULL, ends_on TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft', version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT, purge_after TEXT) WITHOUT ROWID;
 CREATE TABLE job_outbox (seq INTEGER PRIMARY KEY, src TEXT NOT NULL, id TEXT NOT NULL, op TEXT NOT NULL CHECK (op IN ('u', 'd')), snap TEXT, at INTEGER NOT NULL);
+CREATE TABLE kids_checks (video_id TEXT PRIMARY KEY, channel_id TEXT, category TEXT, active INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'waiting', wait_reason TEXT, needs_decision INTEGER NOT NULL DEFAULT 0, safety_hold INTEGER NOT NULL DEFAULT 0, person_refused INTEGER NOT NULL DEFAULT 0, content_key TEXT NOT NULL DEFAULT '', source_version INTEGER NOT NULL DEFAULT 0, run_id TEXT, reasons_json TEXT, checked_json TEXT, model TEXT, decided_by TEXT, decided_user TEXT, decided_at INTEGER, asked_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, log_json TEXT, last_error TEXT, next_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE live_channel_overrides (channel_id TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK (provider IN ('bunny', 'selfhosted')), note TEXT, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE live_chat_messages (id TEXT PRIMARY KEY, stream_id TEXT NOT NULL, user_id TEXT NOT NULL, author_channel_id TEXT, author_name TEXT NOT NULL, author_handle TEXT, author_avatar TEXT, author_role TEXT CHECK (author_role IS NULL OR author_role IN ('owner', 'moderator')), text TEXT NOT NULL, offset_ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('channel_block', 'moderation')), removed_by TEXT CHECK (removed_by IS NULL OR removed_by IN ('author', 'moderator', 'admin')), is_pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, author_name_localized TEXT) WITHOUT ROWID;
 CREATE TABLE live_counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
@@ -289,7 +291,7 @@ CREATE TABLE 'search_transcripts_fts_content'(id INTEGER PRIMARY KEY, c0);
 CREATE TABLE 'search_transcripts_fts_data'(id INTEGER PRIMARY KEY, block BLOB);
 CREATE TABLE 'search_transcripts_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB);
 CREATE TABLE 'search_transcripts_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID;
-CREATE TABLE search_videos (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE search_videos (rowid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel_id TEXT, visible INTEGER NOT NULL DEFAULT 1, language TEXT, category TEXT, duration INTEGER, is_verified INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0, created_at INTEGER, popularity REAL NOT NULL DEFAULT 0, payload TEXT NOT NULL, content_hash TEXT, indexed_at INTEGER NOT NULL DEFAULT 0, source_version INTEGER NOT NULL DEFAULT 0, is_short INTEGER NOT NULL DEFAULT 0, kids INTEGER NOT NULL DEFAULT 0);
 CREATE VIRTUAL TABLE search_videos_fts USING fts5 (title, body, tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3');
 CREATE TABLE 'search_videos_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID;
 CREATE TABLE 'search_videos_fts_content'(id INTEGER PRIMARY KEY, c0, c1);
@@ -345,7 +347,7 @@ CREATE TABLE translation_audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, user_id T
 CREATE TABLE upload_limit_hits (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, period TEXT NOT NULL, tier_id TEXT, hit_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE upload_rate_leases (user_id TEXT NOT NULL, operation TEXT NOT NULL, lease_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (user_id, operation, lease_id)) WITHOUT ROWID;
 CREATE TABLE upload_rate_windows (user_id TEXT NOT NULL, operation TEXT NOT NULL, period TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user_id, operation, period)) WITHOUT ROWID;
-CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE video_categories (value TEXT PRIMARY KEY, label_en TEXT NOT NULL, label_ar TEXT NOT NULL, hint TEXT, position INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, kids INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE video_notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER, body TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
 CREATE TABLE video_pull_jobs (video_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, channel_id TEXT NOT NULL, client_id TEXT, source_url TEXT, source_host TEXT NOT NULL, upload_key TEXT NOT NULL, bytes INTEGER NOT NULL, stored INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('queued', 'pulling', 'done', 'failed')), attempts INTEGER NOT NULL DEFAULT 0, error_code TEXT, error_detail TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE videos_bans (user_id TEXT PRIMARY KEY, reason TEXT, banned_by TEXT NOT NULL, banned_at TEXT NOT NULL) WITHOUT ROWID;
@@ -518,6 +520,10 @@ CREATE INDEX idx_index_repairs_due ON index_repairs (status, next_attempt_at);
 CREATE INDEX idx_indexnow_pending_queued ON indexnow_pending (queued_at);
 CREATE INDEX idx_islamic_seasons_purge ON islamic_seasons (purge_after) WHERE purge_after IS NOT NULL;
 CREATE INDEX idx_islamic_seasons_state_start ON islamic_seasons (state, starts_on, id);
+CREATE INDEX idx_kids_checks_active ON kids_checks (updated_at) WHERE active = 1;
+CREATE INDEX idx_kids_checks_decide ON kids_checks (updated_at) WHERE active = 1 AND needs_decision = 1;
+CREATE INDEX idx_kids_checks_due ON kids_checks (next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX idx_kids_checks_state ON kids_checks (state, updated_at) WHERE active = 1;
 CREATE INDEX idx_live_chat_pinned ON live_chat_messages (stream_id) WHERE is_pinned = 1;
 CREATE INDEX idx_live_chat_purge ON live_chat_messages (status, updated_at) WHERE status IN ('held', 'removed');
 CREATE INDEX idx_live_chat_stream_created ON live_chat_messages (stream_id, status, created_at, id);
@@ -580,6 +586,7 @@ CREATE INDEX idx_search_videos_channel ON search_videos (channel_id);
 CREATE INDEX idx_search_videos_channel_created ON search_videos (channel_id, created_at);
 CREATE INDEX idx_search_videos_created ON search_videos (created_at);
 CREATE INDEX idx_search_videos_indexed ON search_videos (indexed_at);
+CREATE INDEX idx_search_videos_kids ON search_videos (category, created_at) WHERE kids = 2;
 CREATE INDEX idx_search_videos_language ON search_videos (language, created_at);
 CREATE INDEX idx_search_videos_live ON search_videos (channel_id) WHERE is_live = 1;
 CREATE INDEX idx_search_videos_short ON search_videos (is_short, created_at);

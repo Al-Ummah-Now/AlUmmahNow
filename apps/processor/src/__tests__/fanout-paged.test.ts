@@ -148,7 +148,8 @@ describe('paged fan-out', () => {
   describe('a video made for kids (wiki E20 §5.5)', () => {
     const kids = (): AlUmmahMessage => { const m = fanout(); return { ...m, payload: { ...(m.payload as object), madeForKids: true } } as AlUmmahMessage; };
     const switches = (answer: () => unknown[]) => ({
-      prepare: () => { const s: any = { bind: () => s, first: async () => null, all: async () => ({ results: answer() }) }; return s; },
+      // No category rows: the built-in list
+      prepare: (sql: string) => { const s: any = { bind: () => s, first: async () => null, all: async () => ({ results: sql.includes('video_categories') ? [] : answer() }) }; return s; },
     });
     const run = async (answer?: () => unknown[], message = kids()) => {
       forgetFeatureSwitches();
@@ -168,6 +169,14 @@ describe('paged fan-out', () => {
       const live = kids();
       const r = await run(() => row(1), { ...live, payload: { ...(live.payload as object), kind: 'live_started' } } as AlUmmahMessage);
       expect([r.result, r.stored, r.t.social.length, r.t.queued.length]).toEqual(['ok', 0, 1, 0]);
+    });
+
+    it('a scheduled video in a category for kids counts too: the scheduler sends only its category', async () => {
+      const payload = { ...(fanout().payload as object) };
+      const inKids = await run(() => row(1), { ...kids(), payload: { ...payload, category: 'islamic_kids' } } as AlUmmahMessage);
+      expect([inKids.result, inKids.stored, inKids.t.social.length]).toEqual(['ok', 0, 1]);
+      const other = await run(() => row(1), { ...kids(), payload: { ...payload, category: 'fiqh' } } as AlUmmahMessage);
+      expect(other.stored).toBeGreaterThan(0);
     });
 
     it('age rules off: subscribers are notified as before', async () => {

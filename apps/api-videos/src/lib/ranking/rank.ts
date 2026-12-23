@@ -49,6 +49,8 @@ export interface RankVideo {
 	hasDescription: boolean;
 	hasCaptions: boolean;
 	channelVerified: boolean;
+	/** Its category is for kids and it has not been found suitable: kept off that category's rails only */
+	kidsHeld?: boolean;
 	/** Uploaded by an E2E / throwaway test account, or excluded by an admin */
 	excluded: boolean;
 	/** Uploaded by an E2E / throwaway test account (kept apart so a run can re-read the admin's exclusions) */
@@ -168,6 +170,7 @@ export interface Pin {
  * - excluded: an admin keeps it off every rail (Discovery › Excluded), or a test account uploaded it;
  * - short: the rail leaves Shorts out (home rails; Shorts have their own shelf);
  * - category: a category's rail holds that category's videos only;
+ * - kids_check: the category is for kids and the video has not been found suitable for young children;
  * - language: Explore's content-language filter (scope only:<lang>) holds that language only;
  * - no_video: a channel pin whose channel has no video the rail can show;
  * - duplicate: another pin of the same rail already put that video in an earlier slot.
@@ -335,6 +338,7 @@ export function pinFit(v: RankVideo | undefined, rules: RailRules): PinSkipReaso
 	if (v.excluded) return 'excluded';
 	if (rules.excludeShorts && v.isShort) return 'short';
 	if (rules.category && v.category !== rules.category) return 'category';
+	if (rules.category && v.kidsHeld) return 'kids_check';
 	if (rules.onlyLanguage && v.language !== rules.onlyLanguage) return 'language';
 	return null;
 }
@@ -439,7 +443,7 @@ function candidates(inputs: RankInputs, options: BuildOptions): RankVideo[] {
 		(v) =>
 			isRailEligible(v) &&
 			(!options.excludeShorts || !v.isShort) &&
-			(!options.category || v.category === options.category) &&
+			(!options.category || (v.category === options.category && !v.kidsHeld)) &&
 			(!options.onlyLanguage || v.language === options.onlyLanguage),
 	);
 }

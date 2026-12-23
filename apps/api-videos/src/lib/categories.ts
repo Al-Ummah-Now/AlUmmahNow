@@ -53,6 +53,7 @@ export async function handleListCategories(c: Context) {
 		label: cat.label,
 		position: cat.position,
 		retired: cat.retired,
+		kids: cat.kids,
 	}));
 	const res = new Response(JSON.stringify({ success: true, result: { categories } }), {
 		headers: {

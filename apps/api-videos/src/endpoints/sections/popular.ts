@@ -1,4 +1,4 @@
-import { CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { CATEGORY_SLUG_PATTERN, mayBeKidsCategory } from "@al-ummah/shared-types";
 import { PublicRoute, AppContext } from "../../base";
 import { isVideoPubliclyVisible } from "../../lib/visibility";
 import { Num, Str } from "../../lib/chanfana-params";
@@ -125,6 +125,9 @@ export class PopularVideosSection extends PublicRoute {
           metadata: { totalCount: page.total, lastUpdated: new Date().toISOString(), period, fromIndex: true },
         });
       }
+
+      // The fallbacks below read records, which do not say what is suitable for kids: a kids category stays empty
+      if (mayBeKidsCategory(category)) return c.json({ success: true, data: [], cursor: undefined, metadata: { totalCount: 0, lastUpdated: new Date().toISOString(), period, fromIndex: false } });
 
       // Without it: the stored R2 index even when stale, else one page of the bucket;
       // never a rebuild on the request path

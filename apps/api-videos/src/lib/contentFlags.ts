@@ -1,7 +1,7 @@
 /**
  * Content flags in api-videos (wiki E20 §5.4, §5.5). They act only while the `ageRules` switch is on.
  */
-import { applyContentFlags, featureGate, hasContentFlagInput, isMadeForKids, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem } from '@al-ummah/shared-types';
+import { applyContentFlags, featureGate, hasContentFlagInput, isMadeForKids, loadVideoCategories, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem, type SearchDb } from '@al-ummah/shared-types';
 import type { Context } from 'hono';
 import { apiError } from './api-error';
 import { getCommentSettings, type CommentSettings } from './comments';
@@ -15,6 +15,9 @@ import R2Repository from './r2Repo';
  */
 export const AGE_RESTRICTION_ENFORCED: boolean = false;
 
+/** Which categories are for kids is in the list there; a request has loaded it already, a cron has not. */
+const searchDb = (env: unknown) => (env as { SEARCH_DB?: SearchDb } | null)?.SEARCH_DB;
+
 /** Whether the age rules are on. Throws when the switches can't be read. */
 export async function ageRulesOn(env: unknown): Promise<boolean> {
 	return (await featureGate(env as never, 'ageRules')).on;
@@ -25,6 +28,7 @@ export async function ageRulesOn(env: unknown): Promise<boolean> {
  * switch means yes: the rules only take things away (comments, history, notifications).
  */
 export async function kidsRulesApply(env: unknown, video: ContentFlagFields | null | undefined): Promise<boolean> {
+	await loadVideoCategories(searchDb(env));
 	if (!isMadeForKids(video)) return false;
 	try {
 		return await ageRulesOn(env);
@@ -37,6 +41,7 @@ export async function kidsRulesApply(env: unknown, video: ContentFlagFields | nu
 /** The same by id, for a write that doesn't read the video otherwise: it is read only while the rules are on. */
 export async function kidsVideo(env: { videos: R2Bucket } & object, videoId: string): Promise<boolean> {
 	if (!(await ageRulesOn(env).catch(() => true))) return false;
+	await loadVideoCategories(searchDb(env));
 	return isMadeForKids(await new R2Repository<ContentFlagFields>(env.videos).getObject(videoId));
 }
 

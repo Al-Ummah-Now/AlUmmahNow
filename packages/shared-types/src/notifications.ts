@@ -240,6 +240,8 @@ export function isNotificationFanoutKind(value: unknown): value is NotificationF
 export interface NotificationFanoutPayload {
   /** Made for kids: nobody is notified while the ageRules switch is on (the processor decides) */
   madeForKids?: boolean;
+  /** A new video's category: the processor knows which are for kids, a producer without the search D1 (the scheduler) may not */
+  category?: string;
   kind: NotificationFanoutKind;
   channelId: string;
   entityId: string;
@@ -424,7 +426,7 @@ export interface NotificationSettingsUpdateRequest {
 }
 
 /** The fields of a stored video the "new video" fan-out reads. */
-export interface NewVideoFanoutVideo extends VideoFormatInput, Pick<ContentFlagFields, 'madeForKids' | 'importedFrom'> {
+export interface NewVideoFanoutVideo extends VideoFormatInput, Pick<ContentFlagFields, 'madeForKids' | 'importedFrom' | 'category'> {
   id: string;
   channelId?: string;
   userId?: string;
@@ -448,6 +450,7 @@ export function newVideoFanout(video: NewVideoFanoutVideo & { channelId: string 
     actionUrl: `/video/${video.id}`,
     actorUserId: video.userId,
     ...(isMadeForKids(video) ? { madeForKids: true } : {}),
+    ...(typeof video.category === 'string' && video.category ? { category: video.category } : {}),
   };
 }
 

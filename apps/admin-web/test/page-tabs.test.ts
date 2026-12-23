@@ -30,7 +30,7 @@ const read = (path: string) => readFileSync(app(path), 'utf8');
 
 describe('the tab registry', () => {
   it('splits every area with more than one page, or more than one Save, into tabs; each area keeps one sidebar entry', () => {
-    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/captions-settings', '/costs', '/discovery', '/live-streaming', '/media', '/newsletter', '/operations', '/platform-settings', '/social', '/status', '/users']);
+    assert.deepEqual(Object.keys(SUB_PAGES).sort(), ['/analytics', '/captions-settings', '/costs', '/discovery', '/live-streaming', '/media', '/moderation/review', '/newsletter', '/operations', '/platform-settings', '/social', '/status', '/users']);
     for (const [area, pages] of Object.entries(SUB_PAGES)) {
       assert.equal(NAV_ITEMS.filter((i) => i.href === area).length, 1, `${area} is one sidebar entry`);
       assert.equal(pages[0].href, area, `${area}: the first tab is the area's own page`);
@@ -59,7 +59,7 @@ describe('the tab registry', () => {
         assert.doesNotMatch(ta(p.label), /فيديو/);
       }
     }
-    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter', 'users', 'platform', 'discovery', 'live', 'social', 'status'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
+    for (const area of ['media', 'analytics', 'operations', 'costs', 'newsletter', 'users', 'review', 'platform', 'discovery', 'live', 'social', 'status'] as const) assert.ok(en.subPages[area].label && ar.subPages[area].label);
     assert.doesNotMatch(JSON.stringify(ar.subPages), /فيديو/);
   });
 

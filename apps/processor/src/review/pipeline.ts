@@ -51,7 +51,8 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function readImage(media: ReviewMediaBucket | undefined, key: string): Promise<ReviewImage | null> {
+/** A frame of the review media (also read by the kids check). */
+export async function readReviewImage(media: ReviewMediaBucket | undefined, key: string): Promise<ReviewImage | null> {
   const object = await media?.get(key);
   if (!object) return null;
   return { contentType: object.httpMetadata?.contentType || 'image/jpeg', base64: toBase64(await object.arrayBuffer()) };
@@ -199,7 +200,7 @@ export async function runReviewPipeline(
 
   // 2. Thumbnail (stage 2 directly: it is what everyone sees first)
   if (payload.thumbnail) {
-    const image = payload.thumbnail.key ? await readImage(deps.media, payload.thumbnail.key) : payload.thumbnail.url ? await fetchReviewImage(fetchImpl, payload.thumbnail.url, deps.brand).catch(() => null) : null;
+    const image = payload.thumbnail.key ? await readReviewImage(deps.media, payload.thumbnail.key) : payload.thumbnail.url ? await fetchReviewImage(fetchImpl, payload.thumbnail.url, deps.brand).catch(() => null) : null;
     if (image) {
       const verdict = await provider.reviewImage(image, usage);
       if (verdict.category !== 'none' && verdict.score >= KEEP_SCORE) findings.push({ source: 'thumbnail', category: verdict.category, score: verdict.score, model: models.imageReview, rationale: verdict.rationale, mediaKey: payload.thumbnail.key });
@@ -225,7 +226,7 @@ export async function runReviewPipeline(
     const images: ReviewImage[] = [];
     const kept: typeof batch = [];
     for (const frame of batch) {
-      const image = await readImage(deps.media, frame.key);
+      const image = await readReviewImage(deps.media, frame.key);
       if (image) {
         images.push(image);
         kept.push(frame);
@@ -248,7 +249,7 @@ export async function runReviewPipeline(
   const toStage2 = new Set(screened.slice(0, deps.maxStage2 ?? 20).map((f) => f.key));
   for (const frame of stage1) {
     if (toStage2.has(frame.key)) {
-      const image = await readImage(deps.media, frame.key);
+      const image = await readReviewImage(deps.media, frame.key);
       if (!image) continue;
       if (provider instanceof FixtureModerationProvider) provider.frameTimes = [frame.atMs];
       const verdict = await provider.reviewImage(image, usage);

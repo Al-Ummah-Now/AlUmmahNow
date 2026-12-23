@@ -142,6 +142,18 @@ describe('PATCH /api/videos/bulk', () => {
 		assert.equal(w.videos.read('a').language, 'ar');
 	});
 
+	it('an age-restricted video does not go into a kids category, in bulk or by undo', async () => {
+		const w = world({ a: videoFixture({ id: 'a', category: 'fiqh', ageRestricted: true }), b: videoFixture({ id: 'b', category: 'fiqh' }), c: videoFixture({ id: 'c', category: 'islamic_kids' }) });
+		const r = byId(await (await patch(w, 'owner', { ids: ['a', 'b'], changes: { category: 'islamic_kids' } })).json());
+		assert.deepEqual([r.a.success, r.a.code, r.b.success], [false, 'content_flags_conflict', true]);
+		assert.equal(w.videos.read('a').category, 'fiqh');
+		await patch(w, 'owner', { ids: ['c'], operationId: 'op-kids-01', changes: { category: 'fiqh' } });
+		await w.videos.put('c', JSON.stringify({ ...w.videos.read('c'), ageRestricted: true }));
+		const back = byId(await (await undo(w, 'owner', { operationId: 'op-kids-01', ids: ['c'] })).json());
+		assert.equal(back.c.code, 'content_flags_conflict');
+		assert.equal(w.videos.read('c').category, 'fiqh');
+	});
+
 	it('validates the request', async () => {
 		const w = world({ a: videoFixture({ id: 'a' }) });
 		assert.equal((await patch(w, 'owner', { ids: ['a'], changes: {} })).status, 400, 'nothing to change');

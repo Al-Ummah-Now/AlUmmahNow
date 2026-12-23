@@ -1,4 +1,4 @@
-import { can, isShort, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
+import { can, mayBeKidsCategory, isShort, CATEGORY_SLUG_PATTERN } from "@al-ummah/shared-types";
 import { Num, Str } from "../../lib/chanfana-params";
 import { publicVideoFields, uploaderProcessingIssue } from '../../lib/transformations';
 import { string, z } from "zod";
@@ -297,6 +297,9 @@ export class VideosList extends OptionalAuthRoute {
 			source = "index";
 			filteredVideos.push(...indexed.videos);
 			nextCursor = indexed.cursor;
+		} else if (mayBeKidsCategory(category) && !seesAllOfChannel) {
+			// Records do not say what is suitable for kids: without the index a kids category lists nothing
+			nextCursor = "";
 		} else {
 			// Bucket scan: keep reading until `limit` visible videos are found or the
 			// bucket is exhausted (lib/listFill.ts). Filtering after cutting an R2

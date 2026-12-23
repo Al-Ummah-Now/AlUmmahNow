@@ -6,7 +6,7 @@ import { queueDueSources } from './lib/importSources/job';
 import { queueDuplicateReconciliation } from './lib/duplicates/scan-job';
 import { edgeRateLimit, humanCheckStatus, requireHuman, scriptedClientBlock } from './middleware/bot-protection';
 import attestationRouter from './routers/attestation.router';
-import { withJobPokes, type JobSourceDb, recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
+import { loadVideoCategories, withJobPokes, type JobSourceDb, type SearchDb, recordDiscoveryWriter, reconcileDiscoveryVisibility, withDiscoveryVisibilityWrites, batchJob, constantTimeEqual, envelopeResponse, loadRetention, reportServerError, withErrorReporting, type ErrorReporterEnv, type RetentionBucket } from '@al-ummah/shared-types';
 // Request/job trail for error context (ids, failed upstream calls, breadcrumbs); registers itself with the reporter
 import { runWithErrorTrail } from '@al-ummah/shared-types/error-trail';
 import { withReleaseCheck } from '@al-ummah/shared-types/release-check';
@@ -136,6 +136,7 @@ import { sitesInternalRouter, sitesRouter } from "./routers/sites.router";
 import { handleUserFeatures } from "./endpoints/creator/features";
 import { socialInternalRouter, socialRouter } from "./routers/social.router";
 import { publishDuePosts } from "./lib/scheduled-posts";
+import { sendKidsChecks } from "./lib/kidsChecks";
 import { sweepStaging } from "./lib/media/prebuilt";
 import { runHealthCheck } from "./lib/media/health";
 import { createUploadsInternalRouter } from "./endpoints/video/uploadsInternal";
@@ -779,6 +780,8 @@ app.get("/", async (c) => {
  */
 async function scheduled(controller: ScheduledController, rawEnv: AppBindings, ctx: ExecutionContext): Promise<void> {
 	rawEnv = withDiscoveryVisibilityWrites(rawEnv);
+	// Which categories are for kids, for the jobs below (no request loaded it here)
+	await loadVideoCategories((rawEnv as { SEARCH_DB?: SearchDb }).SEARCH_DB);
 	// Fresh: every cleanup uses the window saved now, not one this isolate read earlier
 	await loadRetention((rawEnv as { global_settings?: RetentionBucket }).global_settings, Date.now(), true);
 	if (LIVE_SWEEP_CRONS.has(controller?.cron ?? '')) {
@@ -787,6 +790,14 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			publishDuePosts(rawEnv as never)
 				.then((r) => (r.published || r.dropped ? logger.info('[ScheduledPosts] Run', r) : undefined))
 				.catch((error) => logger.error('[ScheduledPosts] Run failed', { error: error instanceof Error ? error.message : String(error) })),
+		);
+		// Every minute: kids checks that are due are sent to the queue (lib/kidsChecks.ts): videos in a category just marked
+		// for kids, checks waiting for the next day, and any whose own send failed
+		ctx.waitUntil(
+			sendKidsChecks(rawEnv as never).catch((error) => {
+				logger.error('[KidsCheck] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'kids-checks', error);
+			}),
 		);
 		// Every minute: end self-hosted sessions whose encoder went quiet, poll live Bunny sessions (lib/live/service.ts)
 		ctx.waitUntil(

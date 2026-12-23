@@ -37,6 +37,7 @@ import SubtitleUploadSection from './SubtitleUploadSection';
 import ChapterEditor, { type ChapterEditorHandle } from './ChapterEditor';
 import ChapterUpload from './ChapterUpload';
 import { HeldForPremiere } from './HeldForPremiere';
+import { KidsCheckNotice } from './KidsCheckNotice';
 import ScheduleSection from './ScheduleSection';
 import { VideoFormatChoice, formatChoiceOf, type VideoFormatChoiceValue } from '@/components/videoFormat/VideoFormatChoice';
 import { apiErrorMessage } from '@/lib/brand';
@@ -115,6 +116,8 @@ export default function VideoEdit({
   const [error, setError] = useState<string | null>(null);
   const terms = useCreatorTermsPrompt(() => handleSave());
   const [success, setSuccess] = useState<string | null>(null);
+  // Saves so far: each may change the kids check
+  const [savedCount, setSavedCount] = useState(0);
   const [tagInput, setTagInput] = useState('');
   const [chapterMode, setChapterMode] = useState<'none' | 'manual' | 'upload'>('none');
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -380,6 +383,7 @@ export default function VideoEdit({
         setSuccess(t.video.updateSuccess ?? null);
         setAllowDownloadsDirty(false);
         setDetailsChanged(false);
+        setSavedCount((n) => n + 1);
         onSave?.(result.result.video);
       } else if (result?.code === 'terms_required') {
         setError(t.creator.termsRequired);
@@ -638,6 +642,7 @@ export default function VideoEdit({
           suggesting={categorySuggesting}
           onConfirm={() => setCategoryState((prev) => pickCategory(prev.category))}
         />
+        <KidsCheckNotice videoId={video.id} channelId={video.channelId || channelId} savedCount={savedCount} />
 
         {studio && (
           <section aria-labelledby="video-edit-playlists" className="space-y-2">

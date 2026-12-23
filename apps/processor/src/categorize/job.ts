@@ -29,6 +29,7 @@ import {
   getCategorySuggestion,
   markCategorySuggestionPending,
   parseCategoryResponse,
+  kidsCategoryConflict,
   parseOptions,
   recordCategorySuggestionResult,
   resolveCategorizeConfig,
@@ -37,6 +38,7 @@ import {
   testHookScores,
   vttToText,
   type CategoryScore,
+  type ContentFlagFields,
   type CategorySuggestPayload,
   type CategorySuggestionRow,
   type D1Database,
@@ -178,6 +180,7 @@ async function applyToVideo(
       const applied = video.categorySource === 'ai' && !!video.category && video.category === scores[0]?.category;
       return { applied, previousCategory, previousSource };
     }
+    if (kidsCategoryConflict(video as ContentFlagFields, patch.category)) return { applied: false, previousCategory, previousSource };
     const next: StoredVideo = { ...video };
     if (patch.category) {
       next.category = patch.category;

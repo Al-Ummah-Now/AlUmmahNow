@@ -33,6 +33,7 @@ import { auditRouter, namesRouter } from './routers/audit.router';
 import reportQueueRouter from './routers/reportQueue.router';
 import meRouter from './routers/me.router';
 import reviewRouter from './routers/review.router';
+import kidsChecksRouter from './routers/kidsChecks.router';
 import { purgeReviewMedia, reviewStats } from './lib/review/queue';
 import { TransientStorageError, writeReviewQueueMinutes } from '@al-ummah/shared-types';
 import { scheduledReportMetaSync } from './lib/moderation/reportMeta';
@@ -325,6 +326,9 @@ app.route('/api/content', contentRouter);
 
 // Reports queue: Action needed (grouped per item) and History, with search (shared-types report-queue.ts)
 app.route('/api/moderation/queue', reportQueueRouter as never);
+// Videos for kids: whether each suits young children, and what a person decides (review:decide, audited). Before
+// /api/review, whose /:id would take it
+app.route('/api/review/kids', kidsChecksRouter as never);
 // Pre-publication video review: the queue for people, web and native (docs/specs/VIDEO-REVIEW.md §6)
 app.route('/api/review', reviewRouter as never);
 // Who is signed in and what they may do, for the native Admin app: every staff role

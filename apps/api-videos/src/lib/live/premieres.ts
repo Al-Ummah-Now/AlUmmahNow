@@ -181,6 +181,11 @@ export async function markPremiereMadeForKids(env: PremiereEnv, streamId: string
 	});
 }
 
+/** The same after an edit: its video became for kids (moved to a kids category, or marked: `marked`). */
+export async function premiereFollowsKids(env: PremiereEnv, previous: ContentFlagFields | null, video: ContentFlagFields & { premiereHold?: { streamId: string } }, marked = false): Promise<void> {
+	if (video.premiereHold && isMadeForKids(video) && (marked || !isMadeForKids(previous))) await markPremiereMadeForKids(env, video.premiereHold.streamId);
+}
+
 /** Shows another video instead, before the start. */
 export async function swapPremiere(env: PremiereEnv, stream: PremiereStream, video: PremiereVideo, actorId: string, now = Date.now()): Promise<{ stream: PremiereStream } | { problem: PremiereProblem | 'forbidden' | 'not_found' | 'premiere_started' }> {
 	const previous = stream.premiereVideoId;

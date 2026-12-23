@@ -29,6 +29,8 @@ import { purgeExpiredAnalyticsDedupe } from './lib/analytics-counters';
 import { resumeStalledImports } from './lib/post-counters';
 import { isCategorizeMessage, processCategorizeMessages, sweepCategorySuggestions, type CategorizeQueueMessage } from './categorize/queue';
 import type { CategorizeEnv } from './categorize/job';
+import { KIDS_CHECK_RETRY_PATH, handleKidsCheckRetry, isKidsCheckMessage, processKidsCheckMessages, type KidsCheckQueueMessage } from './kids-check/queue';
+import type { KidsCheckEnv } from './kids-check/job';
 import { isShortsSuggestMessage, processShortsSuggestMessages, type ShortsSuggestQueueMessage } from './shorts/queue';
 import type { ShortsSuggestEnv } from './shorts/suggest';
 import { isQuranSyncMessage, processQuranSyncMessages, quranSyncMessage, runQuranDaily, type QuranQueueMessage, type QuranSyncEnv } from './quran/sync';
@@ -507,7 +509,7 @@ export function jobSourcesOf(batch: { queue?: string; messages: readonly { body:
   for (const { body } of batch.messages) {
     const name = MessageType[(body as { type?: number } | null)?.type as number] as keyof typeof MESSAGE_PIPELINES | undefined;
     const pipeline = name && MESSAGE_PIPELINES[name];
-    if (pipeline === 'captions' || pipeline === 'shorts' || pipeline === 'social' || name === 'CategorySuggest' || name === 'CategoryRelabel' || name === 'UserDataErased') dbs.add('search');
+    if (pipeline === 'captions' || pipeline === 'shorts' || pipeline === 'social' || name === 'CategorySuggest' || name === 'CategoryRelabel' || name === 'KidsCheck' || name === 'KidsCategorySync' || name === 'UserDataErased') dbs.add('search');
     else if (pipeline === 'review') dbs.add('reports');
   }
   return [...dbs];
@@ -533,6 +535,13 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   if (categorize.length) {
     await processCategorizeMessages(categorize as unknown as CategorizeQueueMessage[], env as unknown as CategorizeEnv, logger);
     batch = { ...batch, messages: batch.messages.filter((m) => !isCategorizeMessage(m)) };
+    if (batch.messages.length === 0) return;
+  }
+  // The kids check rides on both queues too
+  const kids = batch.messages.filter(isKidsCheckMessage);
+  if (kids.length) {
+    await processKidsCheckMessages(kids as unknown as KidsCheckQueueMessage[], env as unknown as KidsCheckEnv, ctx, logger);
+    batch = { ...batch, messages: batch.messages.filter((m) => !isKidsCheckMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // Suggested Shorts (AUN-SHORTS-SUGGEST) ride on the videos queue: the run row records the outcome
@@ -766,6 +775,13 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
 
   if (url.pathname === '/internal/search/transcript') {
     return handleTranscriptIndexRequest(request, env, logger);
+  }
+
+  // "Kids check failed" on the Errors page: check the video again
+  if (url.pathname === KIDS_CHECK_RETRY_PATH) {
+    if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    return handleKidsCheckRetry(request, env);
   }
 
   // Health check endpoint

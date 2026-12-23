@@ -19,6 +19,7 @@ import { VIDEO_CATEGORIES, type CategoryDefinition } from './upload-defaults';
 import type { SearchDb } from './search/store';
 import { buildIndexText } from './search/normalize';
 import { perTenant } from './per-tenant.ts';
+import { DEFAULT_KIDS_CATEGORIES, setKidsCategories, setKidsCategoriesUnread } from './kids-categories.ts';
 
 /** A category slug: lower-case letters, digits and underscores, starting with a letter. */
 export const CATEGORY_SLUG_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
@@ -31,6 +32,8 @@ export interface VideoCategoryEntry extends CategoryDefinition {
   position: number;
   /** Hidden from pickers, Explore, search filters and AI; existing videos keep it */
   retired: boolean;
+  /** For kids: its videos count as made for kids (content-flags.ts) and are checked before it shows them (kids-check.ts) */
+  kids: boolean;
   /** What belongs there, for the AI suggestion prompt */
   hint?: string;
 }
@@ -60,6 +63,7 @@ export const DEFAULT_VIDEO_CATEGORY_ENTRIES: VideoCategoryEntry[] = VIDEO_CATEGO
   label: { en: c.label.en, ar: c.label.ar },
   position: (i + 1) * 10,
   retired: false,
+  kids: DEFAULT_KIDS_CATEGORIES.includes(c.value),
   ...(DEFAULT_CATEGORY_HINTS[c.value] ? { hint: DEFAULT_CATEGORY_HINTS[c.value] } : {}),
 }));
 
@@ -70,6 +74,7 @@ export interface VideoCategoryRow {
   hint: string | null;
   position: number;
   retired: number;
+  kids?: number;
   created_at?: number;
   updated_at?: number;
 }
@@ -83,13 +88,17 @@ export function rowToEntry(row: VideoCategoryRow): VideoCategoryEntry {
     label: { en: row.label_en, ar: row.label_ar },
     position: Number(row.position) || 0,
     retired: Number(row.retired) === 1,
+    kids: Number(row.kids) === 1,
     ...(row.hint ? { hint: row.hint } : {}),
   };
 }
 
 const registry = perTenant<VideoCategoryEntry[]>(() => DEFAULT_VIDEO_CATEGORY_ENTRIES);
 const byValue = perTenant(() => new Map(registry.value.map((c) => [c.value, c])));
+const publishKids = () => setKidsCategories(registry.value.filter((c) => c.kids).map((c) => c.value));
 const loadedAt = perTenant(() => 0);
+/** The list was read at least once in this isolate, so the one it has is a real one. */
+const everRead = perTenant(() => false);
 /**
  * A refresh is running in this isolate. Only a flag: Workers refuse to settle a
  * promise in a request other than the one that created it
@@ -102,6 +111,9 @@ const refreshing = perTenant(() => false);
 export function setVideoCategories(list: VideoCategoryEntry[], now = Date.now()): void {
   registry.value = list.length ? sortEntries(list) : DEFAULT_VIDEO_CATEGORY_ENTRIES;
   byValue.value = new Map(registry.value.map((c) => [c.value, c]));
+  publishKids();
+  setKidsCategoriesUnread(false);
+  everRead.value = true;
   loadedAt.value = now;
 }
 
@@ -115,6 +127,9 @@ export function invalidateVideoCategories(): void {
 export function resetVideoCategories(): void {
   registry.value = DEFAULT_VIDEO_CATEGORY_ENTRIES;
   byValue.value = new Map(registry.value.map((c) => [c.value, c]));
+  publishKids();
+  setKidsCategoriesUnread(false);
+  everRead.value = false;
   invalidateVideoCategories();
 }
 
@@ -167,13 +182,14 @@ export async function loadVideoCategories(
   refreshing.value = true;
   try {
     const { results } = await db
-      .prepare('SELECT value, label_en, label_ar, hint, position, retired FROM video_categories ORDER BY position, value')
+      .prepare('SELECT value, label_en, label_ar, hint, position, retired, kids FROM video_categories ORDER BY position, value')
       .all<VideoCategoryRow>();
     const rows = results ?? [];
     setVideoCategories(rows.length ? rows.map(rowToEntry) : DEFAULT_VIDEO_CATEGORY_ENTRIES, now);
   } catch {
     // Keep the last good list; try again in 10 s rather than on every request
     loadedAt.value = now - VIDEO_CATEGORY_CACHE_TTL_MS + 10_000;
+    if (!everRead.value) setKidsCategoriesUnread(true);
   } finally {
     refreshing.value = false;
   }

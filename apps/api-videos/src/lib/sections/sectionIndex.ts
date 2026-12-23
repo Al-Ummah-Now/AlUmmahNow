@@ -14,7 +14,7 @@
  * Returns null when SEARCH_DB is not bound or the query fails; callers then
  * serve their stored R2 index, stale or not, or a single bounded page.
  */
-import type { VideoObject } from '@al-ummah/shared-types';
+import { kidsListedSql, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isVideoPubliclyVisible } from '../visibility';
 import { calculateTrendingScore, calculateViewVelocity, calculateEngagementVelocity } from '../trendingAlgorithm';
@@ -88,6 +88,9 @@ function filters(q: SectionQuery): { where: string; binds: unknown[] } {
 	if (q.category) {
 		clauses.push('category = ?');
 		binds.push(q.category);
+		// A kids category lists only the videos found suitable for young children (kids-check.ts)
+		const kids = kidsListedSql(q.category, 'kids');
+		if (kids) clauses.push(kids);
 	}
 	if (q.channelId) {
 		clauses.push('channel_id = ?');

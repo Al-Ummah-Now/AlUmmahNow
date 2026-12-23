@@ -44,6 +44,7 @@ jest.mock('@/components/videoFormat/VideoFormatChoice', () => ({
   formatChoiceOf: () => 'auto',
 }));
 jest.mock('@/lib/api/chapters', () => ({ getChapters: jest.fn(async () => ({ success: true })), updateChapters: jest.fn() }));
+jest.mock('@/lib/api/kids-check-client', () => ({ getKidsCheck: jest.fn(async () => null) }));
 jest.mock('@/lib/api/category-suggestion-client', () => ({ getCategorySuggestion: jest.fn(async () => null) }));
 
 const mockUpdateVideo = jest.fn();

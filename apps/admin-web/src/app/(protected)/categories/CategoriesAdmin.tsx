@@ -6,12 +6,12 @@
  * Undo toast (owner decision: undo, not confirm, for reversible changes), and
  * the latest changes. Read-only without videos:categories.
  */
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { slugFromLabel } from '@al-ummah/shared-types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber, type MessageKey } from '@/i18n/translate';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
+import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { createVideoCategory, reorderVideoCategories, updateVideoCategory } from '@/lib/api/categories';
 import type { VideoCategoryAdminList, VideoCategoryAdminView, VideoCategoryHistoryEntry } from '@/lib/api/category-types';
@@ -23,8 +23,10 @@ import { missingItems } from '@/lib/localized';
 
 import { LocalTime } from '@/components/LocalTime';
 import { Sep } from '@/components/Sep';
+import { Switch } from '@/components/Switch';
 import { EditorDialog, FormDialog, PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
+import { Tip } from '@/components/help/Tip';
 type Fields = Partial<Record<'value' | 'labelEn' | 'labelAr' | 'hint', string>>;
 type Result = { ok: true } | { ok: false; status: number; error: string; code?: string; fields?: Record<string, string> };
 
@@ -199,6 +201,7 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
                       <span lang="ar" dir="rtl">{c.label.ar}</span>
                       {' '}
                       <MissingLanguageBadge pairs={[c.label]} />
+                      {c.kids && <Tip help="categories.kids" className="ms-1 rounded bg-chip-reviewing-bg px-1.5 py-0.5 text-xs font-medium text-chip-reviewing-fg" data-testid="category-kids-chip">{t('videoCategories.kidsTag')}</Tip>}
                     </p>
                     <p className="text-xs text-fg-muted mt-0.5">
                       <code dir="ltr" className="font-mono">{c.value}</code>
@@ -240,6 +243,40 @@ export function CategoriesAdmin({ initial, history }: { initial: VideoCategoryAd
   );
 }
 
+/** The For kids switch of the add and edit forms; `note` says what a change of it does. */
+function KidsSwitch({ checked, onChange, note, disabled, testId }: { checked: boolean; onChange: (next: boolean) => void; note?: string; disabled: boolean; testId: string }) {
+  const { t } = useLanguage();
+  return (
+    <div className="md:col-span-2">
+      <Switch label={t('videoCategories.kids')} help={t('videoCategories.kidsHint')} checked={checked} disabled={disabled} onChange={onChange} testId={testId} />
+      {note && <p role="status" className="mt-1 ps-14 text-sm text-fg" data-testid={`${testId}-note`}>{note}</p>}
+    </div>
+  );
+}
+
+/** Asked once, when the name is plainly about children and the switch is off. Either answer saves; the switch is never set for them. */
+function KidsQuestion({ busy, onAnswer, testId }: { busy: boolean; onAnswer: (kids: boolean) => void; testId: string }) {
+  const { t } = useLanguage();
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    // On a phone the form is longer than the screen: show the answers too, not just the heading.
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+  return (
+    <div ref={box} role="group" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} className="scroll-mb-6 space-y-3 rounded border border-border bg-surface-2 p-4" data-help-exempt="a question inside the form's dialog" data-testid={testId}>
+      <h3 ref={heading} tabIndex={-1} id={`${id}-title`} className="font-semibold text-fg focus:outline-none">{t('videoCategories.kidsAskTitle')}</h3>
+      <p id={`${id}-body`} className="text-sm text-fg">{t('videoCategories.kidsAskBody')}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => onAnswer(true)} data-testid={`${testId}-yes`}>{t('videoCategories.kidsAskYes')}</button>
+        <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => onAnswer(false)} data-testid={`${testId}-no`}>{t('videoCategories.kidsAskNo')}</button>
+      </div>
+    </div>
+  );
+}
+
 function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdminList['limits']; existing: string[]; onAdded: (c: VideoCategoryAdminView) => void }) {
   const { t } = useLanguage();
   const router = useRouter();
@@ -249,14 +286,17 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
   const [value, setValue] = useState('');
   const [valueTouched, setValueTouched] = useState(false);
   const [hint, setHint] = useState('');
+  const [kids, setKids] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [fields, setFields] = useState<Fields>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const slug = valueTouched ? value : slugFromLabel(labelEn);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  /** `answer`: what the admin said when asked whether a category named for children is for kids */
+  async function submit(answer?: boolean) {
     setError('');
+    setAsking(false);
     const local: Fields = {};
     if (!labelEn.trim()) local.labelEn = 'required';
     if (!labelAr.trim()) local.labelAr = 'required';
@@ -266,8 +306,12 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
     if (Object.keys(local).length) return;
     setBusy(true);
     try {
-      const r = await createVideoCategory({ value: slug, labelEn, labelAr, ...(hint.trim() ? { hint } : {}) });
+      const r = await createVideoCategory({ value: slug, labelEn, labelAr, ...(hint.trim() ? { hint } : {}), kids: answer ?? kids, ...(answer === false ? { kidsAnswered: true } : {}) });
       if (!r.ok) {
+        if (r.code === 'kids_question') {
+          setAsking(true);
+          return;
+        }
         setFields((r.fields ?? {}) as Fields);
         setError(r.code === 'exists' ? t('videoCategories.errors.exists') : r.code === 'too_many' ? t('videoCategories.errors.tooMany') : t('videoCategories.errors.failed'));
         if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'create' } });
@@ -291,7 +335,7 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
   const described = (name: keyof Fields, help?: string) => [fields[name] ? `${id}-${name}-error` : '', help ?? ''].filter(Boolean).join(' ') || undefined;
 
   return (
-    <HelpCard as="form" help="categories.add" onSubmit={submit} noValidate className="grid gap-4 md:grid-cols-2" aria-label={t('videoCategories.addTitle')} data-testid="category-add-form">
+    <HelpCard as="form" help="categories.add" onSubmit={(e) => { e.preventDefault(); void submit(); }} noValidate className="grid gap-4 md:grid-cols-2" aria-label={t('videoCategories.addTitle')} data-testid="category-add-form">
         <div className="md:col-span-2">
           <LocalizedFieldPair
             id={`${id}-label`}
@@ -334,11 +378,14 @@ function AddCategory({ limits, existing, onAdded }: { limits: VideoCategoryAdmin
           <span id={`${id}-hint-help`} className="text-xs text-fg-muted">{t('videoCategories.hintHelp')}</span>
           {fieldError('hint')}
         </label>
+        <KidsSwitch checked={kids} onChange={(next) => { setKids(next); setAsking(false); }} disabled={busy} testId="category-add-kids" />
         <PageSave className="md:col-span-2">
           {error && <ErrorAlert testId="category-add-error">{error}</ErrorAlert>}
-          <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-add-submit">
-            {busy ? t('videoCategories.saving') : t('videoCategories.add')}
-          </button>
+          {asking ? <KidsQuestion busy={busy} testId="category-add-kids-question" onAnswer={(answer) => { setKids(answer); void submit(answer); }} /> : (
+            <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-add-submit">
+              {busy ? t('videoCategories.saving') : t('videoCategories.add')}
+            </button>
+          )}
         </PageSave>
     </HelpCard>
   );
@@ -351,12 +398,14 @@ function EditCategory({ category, limits, onDone }: { category: VideoCategoryAdm
   const [labelEn, setLabelEn] = useState(category.label.en);
   const [labelAr, setLabelAr] = useState(category.label.ar);
   const [hint, setHint] = useState(category.hint);
+  const [kids, setKids] = useState(category.kids);
+  const [asking, setAsking] = useState(false);
   const [fields, setFields] = useState<Fields>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(answer?: boolean) {
+    setAsking(false);
     const local: Fields = {};
     if (!labelEn.trim()) local.labelEn = 'required';
     if (!labelAr.trim()) local.labelAr = 'required';
@@ -365,14 +414,18 @@ function EditCategory({ category, limits, onDone }: { category: VideoCategoryAdm
     setBusy(true);
     setError('');
     try {
-      const r = await updateVideoCategory(category.value, { labelEn, labelAr, hint });
+      const r = await updateVideoCategory(category.value, { labelEn, labelAr, hint, kids: answer ?? kids, ...(answer === false ? { kidsAnswered: true } : {}) });
       if (!r.ok) {
+        if (r.code === 'kids_question') {
+          setAsking(true);
+          return;
+        }
         setFields((r.fields ?? {}) as Fields);
-        setError(r.code === 'relabel_not_queued' ? t('videoCategories.errors.tryAgain') : t('videoCategories.errors.failed'));
+        setError(t(r.code === 'relabel_not_queued' ? 'videoCategories.errors.tryAgain' : r.code === 'kids_not_queued' ? 'videoCategories.errors.kidsNotQueued' : 'videoCategories.errors.failed'));
         if (r.status >= 500) reportError(new Error(r.error), { shown: true, status: r.status, extra: { action: 'update' } });
         return;
       }
-      onDone({ value: category.value, label: r.data.category.label, hint: r.data.category.hint });
+      onDone({ value: category.value, label: r.data.category.label, hint: r.data.category.hint, kids: r.data.category.kids });
       router.refresh();
     } catch (e2) {
       reportError(e2, { shown: true, extra: { action: 'update' } });
@@ -383,7 +436,7 @@ function EditCategory({ category, limits, onDone }: { category: VideoCategoryAdm
   }
 
   return (
-    <form onSubmit={save} noValidate className="grid gap-3 md:grid-cols-2" data-testid={`category-edit-form-${category.value}`} aria-label={t('videoCategories.editNamed', { name: category.label.en })}>
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate className="grid gap-3 md:grid-cols-2" data-testid={`category-edit-form-${category.value}`} aria-label={t('videoCategories.editNamed', { name: category.label.en })}>
       <div className="md:col-span-2">
         <LocalizedFieldPair
           id={`${id}-edit-label`}
@@ -410,12 +463,15 @@ function EditCategory({ category, limits, onDone }: { category: VideoCategoryAdm
         {t('videoCategories.hint')}
         <textarea className={fieldClass} rows={2} value={hint} maxLength={limits.hint} onChange={(e) => setHint(e.target.value)} data-testid="category-edit-hint" />
       </label>
+      <KidsSwitch checked={kids} onChange={(next) => { setKids(next); setAsking(false); }} disabled={busy} note={kids === category.kids ? undefined : t(kids ? 'videoCategories.kidsOnNote' : 'videoCategories.kidsOffNote')} testId="category-edit-kids" />
       <p className="text-xs text-fg-muted md:col-span-2">
         {t('videoCategories.valueFixed')} <code dir="ltr" className="font-mono">{category.value}</code>
       </p>
       <PageSave className="md:col-span-2">
         {error && <ErrorAlert testId="category-edit-error">{error}</ErrorAlert>}
-        <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-edit-save">{busy ? t('videoCategories.saving') : t('videoCategories.save')}</button>
+        {asking ? <KidsQuestion busy={busy} testId="category-edit-kids-question" onAnswer={(answer) => { setKids(answer); void save(answer); }} /> : (
+          <button type="submit" className={primaryButtonClass} disabled={busy} data-testid="category-edit-save">{busy ? t('videoCategories.saving') : t('videoCategories.save')}</button>
+        )}
       </PageSave>
     </form>
   );
@@ -435,6 +491,9 @@ function History({ entries, categories }: { entries: VideoCategoryHistoryEntry[]
             <li key={e.id} className="flex flex-wrap gap-x-2 text-fg" data-testid="categories-history-row" data-action={e.change.action}>
               <span className="font-medium">{t(`videoCategories.actions.${e.change.action}` as MessageKey)}</span>
               {e.value !== '*order' && <span>{names.get(e.value) ?? e.value}</span>}
+              {typeof e.change.details?.kids === 'boolean' && (e.change.action !== 'create' || e.change.details.kids) && (
+                <span className="text-fg-muted" data-testid="categories-history-kids"><Sep />{t(e.change.action === 'create' ? 'videoCategories.kidsAdded' : e.change.details.kids ? 'videoCategories.kidsTurnedOn' : 'videoCategories.kidsTurnedOff')}</span>
+              )}
               <span className="text-fg-muted"><Sep />{e.actorName || <UserName id={e.actorId} showEmail={false} />}<Sep /><LocalTime value={e.createdAt} withTime /></span>
             </li>
           ))}

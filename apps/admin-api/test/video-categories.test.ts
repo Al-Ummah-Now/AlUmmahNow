@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
-import { MessageType, VIDEO_CATEGORIES, getActiveVideoCategories, resetVideoCategories, videoCategoryLabel } from '@al-ummah/shared-types';
+import { MessageType, VIDEO_CATEGORIES, getActiveVideoCategories, isMadeForKids, resetVideoCategories, videoCategoryLabel } from '@al-ummah/shared-types';
 import router from '../src/routers/videoCategories.router';
 import { sqliteD1 } from './d1-sqlite';
 
@@ -78,7 +78,7 @@ describe('/api/video-categories', () => {
 
   it('an admin adds a category: slug from the English name, last in order, audited, live at once, api-videos told', async () => {
     const { req, send, list, audit, invalidations } = setup(['admin']);
-    const res = await req('/api/video-categories', send('POST', { labelEn: '  Seerah for   kids ', labelAr: 'السيرة للأطفال', hint: 'stories of the Prophet for children' }));
+    const res = await req('/api/video-categories', send('POST', { labelEn: '  Seerah for   kids ', labelAr: 'السيرة للأطفال', hint: 'stories of the Prophet for children', kids: true }));
     assert.equal(res.status, 201);
     const created = ((await res.json()) as any).result.category;
     assert.equal(created.value, 'seerah_for_kids');
@@ -149,5 +149,39 @@ describe('/api/video-categories', () => {
     await req('/api/video-categories/khutbah', send('PATCH', { hint: 'Friday and Eid sermons' }));
     const history = ((await (await req('/api/video-categories/history')).json()) as any).result.entries;
     assert.deepEqual(history.map((e: any) => [e.value, e.change.action]), [['khutbah', 'update'], ['*order', 'reorder']]);
+  });
+
+  it('a name about children is asked about once, in either language; the answer stands and nothing is set for them', async () => {
+    const { req, send, list, messages } = setup(['admin']);
+    for (const labels of [{ labelEn: 'Stories for children', labelAr: 'قصص' }, { labelEn: 'Stories', labelAr: 'قصص للأطفال' }]) {
+      const asked = await req('/api/video-categories', send('POST', { ...labels, value: 'stories' }));
+      assert.equal(asked.status, 409);
+      assert.equal(((await asked.json()) as any).code, 'kids_question');
+    }
+    assert.ok(!(await list()).categories.some((c: any) => c.value === 'stories'), 'nothing was added');
+    assert.equal((await req('/api/video-categories', send('POST', { labelEn: 'Stories for children', labelAr: 'قصص', value: 'stories', kidsAnswered: true }))).status, 201);
+    assert.equal((await list()).categories.find((c: any) => c.value === 'stories').kids, false);
+    assert.equal((await req('/api/video-categories', send('POST', { labelEn: 'Cartoons for kids', labelAr: 'رسوم', value: 'cartoons', kids: true }))).status, 201);
+    assert.equal((await list()).categories.find((c: any) => c.value === 'cartoons').kids, true);
+    assert.equal((await req('/api/video-categories', send('POST', { labelEn: 'Kidney health', labelAr: 'صحة الكلى' }))).status, 201);
+    assert.equal(messages.length, 0, 'a new category has no videos to check');
+    // Renaming asks too, unless the old name was already about children
+    assert.equal((await req('/api/video-categories/ramadan', send('PATCH', { labelEn: 'Ramadan for kids' }))).status, 409);
+    assert.equal((await req('/api/video-categories/stories', send('PATCH', { labelEn: 'Tales for children' }))).status, 200);
+  });
+
+  it('the kids switch is audited, live at once, and queues the category’s videos; undone when it cannot', async () => {
+    const { req, send, list, audit, messages } = setup(['admin']);
+    assert.equal((await list()).categories.find((c: any) => c.value === 'islamic_kids').kids, true);
+    assert.equal((await req('/api/video-categories/fiqh', send('PATCH', { kids: 'yes' }))).status, 400);
+    assert.equal((await req('/api/video-categories/fiqh', send('PATCH', { kids: true }))).status, 200);
+    assert.equal(isMadeForKids({ category: 'fiqh' }), true);
+    assert.deepEqual(messages.map((m) => [m.type, m.payload]), [[MessageType.KidsCategorySync, { category: 'fiqh' }]]);
+    const [row] = await audit();
+    assert.deepEqual([row.new.action, row.new.details.kids, row.old], ['update', true, { kids: false }]);
+    const broken = setup(['admin'], { queueFails: true });
+    assert.equal((await broken.req('/api/video-categories/fiqh', send('PATCH', { kids: true }))).status, 503);
+    assert.equal((await broken.list()).categories.find((c: any) => c.value === 'fiqh').kids, false);
+    assert.deepEqual(await broken.audit(), []);
   });
 });

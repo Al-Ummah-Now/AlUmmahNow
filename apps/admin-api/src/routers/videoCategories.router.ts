@@ -2,8 +2,8 @@
  * /api/video-categories — admin-managed video categories (owner 2026-11-15: "can you add categories in admin?").
  *
  *   GET    /                 every category (retired included) with its video count; canManage
- *   POST   /                 { labelEn, labelAr, hint?, value? } add one (value = slug, suggested from labelEn)
- *   PATCH  /:value           { labelEn?, labelAr?, hint?, retired? } rename (en + ar), change the AI hint, retire or restore
+ *   POST   /                 { labelEn, labelAr, hint?, value?, kids? } add one (value = slug, suggested from labelEn)
+ *   PATCH  /:value           { labelEn?, labelAr?, hint?, retired?, kids? } rename (en + ar), change the AI hint, retire or restore, for kids or not
  *   PUT    /order            { values: string[] } the display order
  *   GET    /history          the latest changes (audit log, newest first)
  *
@@ -14,6 +14,10 @@
  * the row is dropped again when the change fails. After a change this isolate's list is reloaded and api-videos
  * is told to drop its cached copy (other isolates and colos follow within a minute). A rename queues
  * MessageType.CategoryRelabel so search finds videos by the new name (processor, retry + DLQ).
+ *
+ * `kids`: its videos count as made for kids and are checked before it shows them (shared-types kids-check.ts). A
+ * change queues MessageType.KidsCategorySync over its videos. A new name that is plainly about children with the
+ * switch off is asked about once (409 `kids_question`): send it again with `kids: true`, or `kidsAnswered: true`.
  */
 import { Hono, type Context } from 'hono';
 import {
@@ -21,10 +25,12 @@ import {
   MessageType,
   invalidateVideoCategories,
   loadVideoCategories,
+  namesChildren,
   rowToEntry,
   slugFromLabel,
   validateCategoryFields,
   type CategoryRelabelPayload,
+  type KidsCategorySyncPayload,
   type SearchDb,
   type VideoCategoryRow,
 } from '@al-ummah/shared-types';
@@ -48,6 +54,8 @@ class HttpError extends Error {
 const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const POSITION_STEP = 10;
+/** Other isolates keep the list for a minute: the videos are read again once they all know the switch. */
+const KIDS_SYNC_DELAY_SECONDS = 90;
 
 app.onError((error, c) => {
   if (error instanceof HttpError) {
@@ -72,14 +80,14 @@ function needManage(c: C) {
 
 async function readRows(d: SearchDb): Promise<VideoCategoryRow[]> {
   const { results } = await d
-    .prepare('SELECT value, label_en, label_ar, hint, position, retired, created_at, updated_at FROM video_categories ORDER BY position, value')
+    .prepare('SELECT value, label_en, label_ar, hint, position, retired, kids, created_at, updated_at FROM video_categories ORDER BY position, value')
     .all<VideoCategoryRow>();
   return results ?? [];
 }
 
 async function readRow(d: SearchDb, value: string): Promise<VideoCategoryRow | null> {
   return d
-    .prepare('SELECT value, label_en, label_ar, hint, position, retired, created_at, updated_at FROM video_categories WHERE value = ?')
+    .prepare('SELECT value, label_en, label_ar, hint, position, retired, kids, created_at, updated_at FROM video_categories WHERE value = ?')
     .bind(value)
     .first<VideoCategoryRow>();
 }
@@ -130,6 +138,19 @@ const fieldErrors = (errors: Record<string, string | undefined>) => {
   return Object.keys(fields).length ? fields : null;
 };
 
+/** The switch is never set for them: they are asked once, and their answer stands. */
+function askAboutKids(body: Record<string, unknown>, kids: boolean, labels: { labelEn: string; labelAr: string }) {
+  if (kids || body.kidsAnswered === true || !namesChildren(labels.labelEn, labels.labelAr)) return;
+  throw new HttpError(409, 'kids_question', 'Is this category for kids?');
+}
+
+/** Its videos count as made for kids from now on, or no longer do: one queued job pages through them (retry + DLQ). */
+async function queueKidsSync(c: C, category: string) {
+  const payload: KidsCategorySyncPayload = { category };
+  if (!c.env.queue) throw new Error('queue binding missing');
+  await c.env.queue.send({ id: crypto.randomUUID(), type: MessageType.KidsCategorySync, payload, timestamp: Date.now() }, { delaySeconds: KIDS_SYNC_DELAY_SECONDS });
+}
+
 const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
 
 app.get('/', async (c) => {
@@ -177,20 +198,23 @@ app.post('/', async (c) => {
   const value = typeof body.value === 'string' && body.value.trim() ? body.value.trim() : typeof labelEn === 'string' ? slugFromLabel(labelEn) : '';
   const errors = fieldErrors({ ...validateCategoryFields({ value, labelEn, labelAr, hint }, true) });
   if (errors) throw new HttpError(400, 'invalid', 'Check the highlighted fields', errors);
+  if (body.kids !== undefined && typeof body.kids !== 'boolean') throw new HttpError(400, 'invalid', 'kids is true or false', { kids: 'invalid' });
+  const kids = body.kids === true;
 
   const d = db(c);
   const rows = await readRows(d);
   if (rows.some((r) => r.value === value)) throw new HttpError(409, 'exists', 'A category with this value already exists', { value: 'exists' });
   if (rows.length >= CATEGORY_LIMITS.max) throw new HttpError(400, 'too_many', `At most ${CATEGORY_LIMITS.max} categories`);
+  askAboutKids(body, kids, { labelEn: labelEn as string, labelAr: labelAr as string });
   const position = (rows.reduce((max, r) => Math.max(max, Number(r.position) || 0), 0)) + POSITION_STEP;
   const now = Date.now();
-  const created = { value, labelEn: labelEn as string, labelAr: labelAr as string, hint: hint || null, position };
+  const created = { value, labelEn: labelEn as string, labelAr: labelAr as string, hint: hint || null, kids, position };
 
   const auditId = await writeAudit(c.env.REPORTS_DB, { kind: 'category', id: value, action: 'create', actorId: actorOf(c), details: created });
   try {
     await d
-      .prepare('INSERT INTO video_categories (value, label_en, label_ar, hint, position, retired, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
-      .bind(value, created.labelEn, created.labelAr, created.hint, position, now, now)
+      .prepare('INSERT INTO video_categories (value, label_en, label_ar, hint, position, retired, kids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)')
+      .bind(value, created.labelEn, created.labelAr, created.hint, position, kids ? 1 : 0, now, now)
       .run();
   } catch (error) {
     await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
@@ -238,6 +262,8 @@ app.patch('/:value', async (c) => {
   const hint = body.hint === undefined ? undefined : typeof body.hint === 'string' ? body.hint.trim() : body.hint;
   const retired = body.retired === undefined ? undefined : body.retired;
   if (retired !== undefined && typeof retired !== 'boolean') throw new HttpError(400, 'invalid', 'retired is true or false', { retired: 'invalid' });
+  const kids = body.kids as boolean | undefined;
+  if (kids !== undefined && typeof kids !== 'boolean') throw new HttpError(400, 'invalid', 'kids is true or false', { kids: 'invalid' });
   const errors = fieldErrors({ ...validateCategoryFields({ labelEn, labelAr, hint }, false) });
   if (errors) throw new HttpError(400, 'invalid', 'Check the highlighted fields', errors);
 
@@ -249,8 +275,9 @@ app.patch('/:value', async (c) => {
     labelAr: (labelAr as string | undefined) ?? current.label_ar,
     hint: hint === undefined ? current.hint : (hint as string) || null,
     retired: retired === undefined ? Number(current.retired) === 1 : retired,
+    kids: kids === undefined ? Number(current.kids) === 1 : kids,
   };
-  const previous = { labelEn: current.label_en, labelAr: current.label_ar, hint: current.hint, retired: Number(current.retired) === 1 };
+  const previous = { labelEn: current.label_en, labelAr: current.label_ar, hint: current.hint, retired: Number(current.retired) === 1, kids: Number(current.kids) === 1 };
   const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => previous[k as keyof typeof previous] !== v));
   if (!Object.keys(changed).length) return c.json({ success: true, result: { category: view(current, new Map()), changed: false } });
   if (next.retired && !previous.retired) {
@@ -259,6 +286,8 @@ app.patch('/:value', async (c) => {
   }
   const action = 'retired' in changed && Object.keys(changed).length === 1 ? (next.retired ? 'retire' : 'restore') : 'update';
   const renamed = 'labelEn' in changed || 'labelAr' in changed;
+  // A new name about children, on a category whose old name was not: the same question as when adding one
+  if (renamed && !namesChildren(previous.labelEn, previous.labelAr)) askAboutKids(body, next.kids, next);
   const now = Date.now();
   const auditId = await writeAudit(c.env.REPORTS_DB, {
     kind: 'category',
@@ -269,14 +298,25 @@ app.patch('/:value', async (c) => {
     previous: Object.fromEntries(Object.keys(changed).map((k) => [k, previous[k as keyof typeof previous]])),
   });
   const write = (v: typeof next) => d
-    .prepare('UPDATE video_categories SET label_en = ?, label_ar = ?, hint = ?, retired = ?, updated_at = ? WHERE value = ?')
-    .bind(v.labelEn, v.labelAr, v.hint, v.retired ? 1 : 0, now, value)
+    .prepare('UPDATE video_categories SET label_en = ?, label_ar = ?, hint = ?, retired = ?, kids = ?, updated_at = ? WHERE value = ?')
+    .bind(v.labelEn, v.labelAr, v.hint, v.retired ? 1 : 0, v.kids ? 1 : 0, now, value)
     .run();
   try {
     await write(next);
   } catch (error) {
     await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
     throw error;
+  }
+  if ('kids' in changed) {
+    try {
+      await queueKidsSync(c, value);
+    } catch (error) {
+      // Undo it all: the switch and its videos never disagree
+      await write(previous).catch(() => undefined);
+      await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
+      logger.error('[VideoCategories] Kids switch not applied: its videos could not be queued', { value, error: error instanceof Error ? error.message : String(error) });
+      throw new HttpError(503, 'kids_not_queued', 'The change could not be applied; try again');
+    }
   }
   if (renamed) {
     // Search finds the videos by their new name: one queued job pages the index (processor, retry + DLQ)
@@ -291,7 +331,7 @@ app.patch('/:value', async (c) => {
       await c.env.queue.send({ id: crypto.randomUUID(), type: MessageType.CategoryRelabel, payload, timestamp: Date.now() });
     } catch (error) {
       // Undo the rename: the labels and the index text never disagree
-      await write({ ...next, labelEn: previous.labelEn, labelAr: previous.labelAr }).catch(() => undefined);
+      await write({ ...next, labelEn: previous.labelEn, labelAr: previous.labelAr, kids: previous.kids }).catch(() => undefined);
       await dropAudit(c.env.REPORTS_DB, auditId).catch(() => undefined);
       logger.error('[VideoCategories] Rename not applied: the search relabel job could not be queued', { value, error: error instanceof Error ? error.message : String(error) });
       throw new HttpError(503, 'relabel_not_queued', 'The rename could not be applied; try again');

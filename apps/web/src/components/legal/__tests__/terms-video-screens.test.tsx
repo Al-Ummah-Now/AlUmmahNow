@@ -36,6 +36,7 @@ jest.mock('@/lib/api/audio-tracks', () => ({ ...jest.requireActual('@/lib/api/au
 jest.mock('@/lib/api/chapters', () => ({ getChapters: jest.fn().mockResolvedValue(null), updateChapters: jest.fn() }));
 jest.mock('@/lib/api/playlists', () => ({ getPlaylistById: jest.fn(), reorderPlaylistVideos: jest.fn() }));
 jest.mock('@/lib/api/category-suggestion-client', () => ({ getCategorySuggestion: jest.fn().mockResolvedValue(null) }));
+jest.mock('@/lib/api/kids-check-client', () => ({ getKidsCheck: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/lib/errors/reporter', () => ({ reportError: (...a: unknown[]) => mockApi.reportError(...a) }));
 jest.mock('@/lib/logger-client', () => ({ logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
 jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthToken: jest.fn() }));

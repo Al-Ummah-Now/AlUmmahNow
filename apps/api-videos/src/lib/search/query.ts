@@ -32,6 +32,8 @@ import {
   rankSuggestions,
   scoreSuggestionMatch,
   tokenizeSearchText,
+  getVideoCategories,
+  kidsListedSql,
 } from '@al-ummah/shared-types';
 import { channelNameFields, localizedChannelNames } from '../channelName';
 
@@ -120,6 +122,9 @@ export function buildTypeStatement(
   if (query.category) {
     where.push('d.category = ?');
     binds.push(query.category);
+    // A kids category lists only the videos found suitable for young children (kids-check.ts)
+    const kids = type === 'video' ? kidsListedSql(query.category, 'd.kids') : null;
+    if (kids) where.push(kids);
   }
   if (query.channelId) {
     where.push('d.channel_id = ?');
@@ -242,7 +247,12 @@ export async function searchTranscripts(db: SearchDb, query: SearchQuery, match:
   const where = ['search_transcripts_fts MATCH ?', 'd.visible = 1', '(c.id IS NULL OR c.visible = 1)'];
   const binds: unknown[] = [match];
   if (query.language) { where.push('d.language = ?'); binds.push(query.language); }
-  if (query.category) { where.push('d.category = ?'); binds.push(query.category); }
+  if (query.category) {
+    where.push('d.category = ?');
+    binds.push(query.category);
+    const kids = kidsListedSql(query.category, 'd.kids');
+    if (kids) where.push(kids);
+  }
   if (query.channelId) { where.push('d.channel_id = ?'); binds.push(query.channelId); }
   if (query.duration) {
     const bounds = SEARCH_DURATION_BOUNDS[query.duration];
@@ -579,6 +589,12 @@ export async function categoryCounts(db: SearchDb, language?: string): Promise<M
   if (language) {
     sql += ' AND d.language = ?';
     binds.push(language);
+  }
+  // What a kids category shows is what counts: a video still being checked is not on its page
+  const kids = getVideoCategories().filter(category => category.kids).map(category => category.value);
+  if (kids.length) {
+    sql += ' AND (d.kids = 2 OR d.category NOT IN (SELECT value FROM json_each(?)))';
+    binds.push(JSON.stringify(kids));
   }
   sql += ' GROUP BY d.category';
   const statement = db.prepare(sql);

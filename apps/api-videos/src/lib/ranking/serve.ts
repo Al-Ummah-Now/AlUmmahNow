@@ -13,7 +13,7 @@
  * previous index query.
  */
 import { mapVideoReads } from './videoReads';
-import type { VideoObject } from '@al-ummah/shared-types';
+import { isKidsCategory, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isVideoPubliclyVisible } from '../visibility';
 import { withChannelNames } from '../channelNames';
@@ -119,6 +119,17 @@ export function railScope(options: { category?: string | null; language?: string
 	return '';
 }
 
+/** Pure: the scope is a category that is for kids. */
+export const isKidsScope = (scope: string) => scope.startsWith('cat:') && isKidsCategory(scope.slice(4));
+
+/** A rail's items after a position; a kids category's only while the video is found suitable (search_videos.kids = 2). */
+export const railItemsSql = (kidsOnly: boolean) =>
+	kidsOnly
+		? `SELECT r.position, r.video_id, r.reason, r.score FROM discovery_rail_items r
+		   JOIN search_videos v ON v.id = r.video_id AND v.kids = 2
+		   WHERE r.rail = ? AND r.scope = ? AND r.position > ? ORDER BY r.position LIMIT ?`
+		: 'SELECT position, video_id, reason, score FROM discovery_rail_items WHERE rail = ? AND scope = ? AND position > ? ORDER BY position LIMIT ?';
+
 async function readMeta(db: Db, rail: RailId, scope: string): Promise<RailMeta | null> {
 	const row = await db
 		.prepare('SELECT rail, scope, mode, label, items, signal_items, computed_at FROM discovery_rails WHERE rail = ? AND scope = ?')
@@ -158,14 +169,16 @@ export async function railPage(
 			meta = await readMeta(db, options.rail, scope);
 		}
 		if (!meta) return null;
+		// A kids category shows only what is found suitable now: an edit after the last run takes a video off at once
+		const kidsOnly = isKidsScope(scope);
 		const { results = [] } = await db
 			.prepare(options.featuredSignals
 				? `SELECT r.position, r.video_id, r.reason, r.score, v.channel_id, CAST(q.value AS REAL) AS channel_quality
 				   FROM discovery_rail_items r
-				   LEFT JOIN search_videos v ON v.id = r.video_id
+				   ${kidsOnly ? 'JOIN search_videos v ON v.id = r.video_id AND v.kids = 2' : 'LEFT JOIN search_videos v ON v.id = r.video_id'}
 				   LEFT JOIN search_meta q ON q.key = 'discovery:channel-quality:' || v.channel_id
 				   WHERE r.rail = ? AND r.scope = ? AND r.position > ? ORDER BY r.position LIMIT ?`
-				: 'SELECT position, video_id, reason, score FROM discovery_rail_items WHERE rail = ? AND scope = ? AND position > ? ORDER BY position LIMIT ?')
+				: railItemsSql(kidsOnly))
 			.bind(options.rail, scope, after, limit + OVERFETCH)
 			.all<RailRow>();
 		rows = results;

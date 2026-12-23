@@ -57,6 +57,7 @@ import {
 } from '@/lib/live-streaming';
 import { UserName } from '@/components/audit/UserName';
 import { DateField } from '@/components/DateField';
+import { Switch } from '@/components/Switch';
 import { NumberField } from '@/components/forms/NumberField';
 import { Select } from '@/components/select/Select';
 
@@ -324,32 +325,6 @@ type ChangeFn = (key: string, patch: LiveRoutingPatch, message: string) => Promi
 type RunFn = (key: string, change: () => Promise<unknown>) => Promise<boolean>;
 type Undoable = ReturnType<typeof useUndoableAction>;
 type Confirm = ReturnType<typeof useConfirm>['confirm'];
-
-function Switch({ label, help, checked, disabled, onChange, testId }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string }) {
-  const id = useId();
-  return (
-    <div className="flex items-start gap-3">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={help ? `${id}-help` : undefined}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-primary ${checked ? 'bg-accent' : 'bg-surface-2'}`}
-        data-testid={testId}
-        data-checked={checked ? 'true' : 'false'}
-      >
-        <span aria-hidden="true" className={`absolute top-0.5 size-[1.125rem] rounded-full bg-surface shadow transition-all ${checked ? 'start-[1.375rem]' : 'start-0.5'}`} />
-      </button>
-      <div>
-        <span id={`${id}-label`} className="text-sm font-medium text-fg">{label}</span>
-        {help && <p id={`${id}-help`} className="text-xs text-fg-muted">{help}</p>}
-      </div>
-    </div>
-  );
-}
 
 function ModeSection({ settings, canManage, busy, onChange }: { settings: LiveRoutingSettings; canManage: boolean; busy: string | null; onChange: ChangeFn }) {
   const { t } = useLanguage();
