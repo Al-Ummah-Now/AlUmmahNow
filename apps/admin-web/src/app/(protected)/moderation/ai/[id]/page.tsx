@@ -42,6 +42,7 @@ export default async function AiSignalPage({ params }: PageProps) {
             verdict={detail.signal.decision === 'none' ? 'none' : detail.signal.decision === 'skipped' ? 'seen' : 'agree'}
             waits={detail.signal.review_status === 'pending' && !detail.signal.handled_action}
             canHide={!!detail.content?.canHide && !!detail.content.available}
+            cannotHideType={!!detail.content && !detail.content.canHide}
             hidden={!!detail.content?.hidden}
           />
         </SignalView>

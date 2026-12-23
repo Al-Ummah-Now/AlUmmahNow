@@ -37,18 +37,19 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }:
         <thead {...stackTable.rowgroup} className="bg-surface-2">
           <tr {...stackTable.row}>
             <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted">{t('ai.columns.text')}</th>
-            <SortHeader {...head} label={t('ai.columns.where')} column={{ asc: 'where_asc', desc: 'where_desc', first: 'asc' }} className="md:w-[17%]" testId="ai-sort-where" />
-            <SortHeader {...head} label={t('ai.columns.reason')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} className="md:w-[13%]" testId="ai-sort-reason" />
+            <SortHeader {...head} label={t('ai.columns.where')} column={{ asc: 'where_asc', desc: 'where_desc', first: 'asc' }} className="md:w-[16%]" testId="ai-sort-where" />
+            <SortHeader {...head} label={t('ai.columns.reason')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} className="md:w-[12%]" testId="ai-sort-reason" />
             <SortHeader {...head} label={t('ai.columns.sure')} column={{ asc: 'confidence_asc', desc: 'confidence_desc', first: 'desc' }} className="md:w-[10%]" testId="ai-sort-sure" />
             <SortHeader {...head} label={t('ai.columns.outcome')} column={{ asc: 'state_asc', desc: 'state_desc', first: 'asc' }} className="md:w-[14%]" testId="ai-sort-outcome" />
-            <SortHeader {...head} label={dateLabel} column={{ asc: 'oldest', desc: 'newest', first: 'desc' }} className="md:w-[9%]" testId="ai-sort-date" />
-            <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted md:w-[14%]">{t('ai.columns.actions')}</th>
+            <SortHeader {...head} label={dateLabel} column={{ asc: 'oldest', desc: 'newest', first: 'desc' }} className="md:w-[8%]" testId="ai-sort-date" />
+            <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted md:w-[18%]">{t('ai.columns.actions')}</th>
           </tr>
         </thead>
         <tbody {...stackTable.rowgroup} className="divide-y divide-border">
           {items.map((item) => {
             const waits = needsPerson(item);
             const reason = reasonText(t, item);
+            const scored = item.score !== null && item.state !== 'passed' && item.state !== 'not_checked';
             const handled = handledText(t, item);
             const author = item.author?.name ?? t('ai.unknownPerson');
             const buttons = actions(item);
@@ -66,9 +67,9 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }:
                   <span className="md:block">{whereText(t, item)}</span>{' '}
                   {item.place && <CellValue value={item.place.name ?? t('ai.unknownPlace')} href={item.place.name ? linkOf(item.place.link) : undefined} className="md:mt-1" linkTestId="ai-row-place" />}
                 </td>
-                <td {...stackTable.cell(t('ai.columns.reason'))} className={`${td} text-fg`} data-testid="ai-row-reason">{reason ?? '—'}</td>
-                <td {...stackTable.cell(t('ai.columns.sure'))} className={`${td} text-fg-muted`} data-testid="ai-row-sure">
-                  {item.score === null || item.state === 'passed' || item.state === 'not_checked' ? '—' : (
+                <td {...stackTable.cell(t('ai.columns.reason'))} className={`${td} text-fg ${reason ? '' : 'max-md:hidden'}`} data-testid="ai-row-reason">{reason ?? '—'}</td>
+                <td {...stackTable.cell(t('ai.columns.sure'))} className={`${td} text-fg-muted ${scored ? '' : 'max-md:hidden'}`} data-testid="ai-row-sure">
+                  {!scored || item.score === null ? '—' : (
                     <>
                       <span className="md:block">{t(sureness(item.score))}</span> <span>{formatPercent(locale, item.score)}</span>
                     </>
@@ -80,7 +81,7 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }:
                   ) : (
                     <span className={waits ? 'font-semibold text-fg' : 'text-fg'}>{outcomeText(t, item)}</span>
                   )}
-                  {handled && <span className="mt-1 block text-fg-muted" data-testid="ai-row-handled"><bdi>{handled}</bdi></span>}
+                  {handled && <span className="mt-1 block text-fg-muted" data-testid="ai-row-handled">{handled}</span>}
                 </td>
                 <td {...stackTable.cell(dateLabel)} className={`${td} text-fg-muted`}><CellTime value={tab === 'history' ? (item.handled?.at ?? item.createdAt) : item.createdAt} /></td>
                 <td role="cell" className={`${td} max-md:pt-2`}>

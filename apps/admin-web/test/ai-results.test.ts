@@ -382,6 +382,11 @@ describe('the state of Videos in review', () => {
       assert.equal(words(at(state(stats({ mode: 'off', allowedHere: false }), locale), 'review-state-line')), m.review.state.offHere);
     });
 
+    it(`the usual wait is in hours and minutes (${locale})`, () => {
+      const text = words(at(state(stats({ queueMinutes: 567 }), locale), 'review-stats')).replace(/\u00a0/g, ' ');
+      assert.ok(text.includes(locale === 'en' ? 'Usual wait: 9 hours 27 minutes' : 'الانتظار المعتاد: ٩ ساعات و٢٧ دقيقة'), text);
+    });
+
     it(`nothing checked today says so, and shows no cost (${locale})`, () => {
       const doc = state(stats(), locale);
       assert.equal(words(at(doc, 'review-today')), m.review.todayNone);

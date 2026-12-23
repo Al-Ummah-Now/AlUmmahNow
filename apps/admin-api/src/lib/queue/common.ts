@@ -11,6 +11,7 @@ import {
   ADMIN_QUEUE_MAX_LIMIT,
   type AdminQueuePerson,
   type AdminQueueTab,
+  containsPattern,
 } from '@al-ummah/shared-types';
 import type { D1Database } from '../types';
 
@@ -55,9 +56,9 @@ export function addDateRange(w: Where, column: string, from?: string, to?: strin
   return w;
 }
 
-/** `%term%` with the LIKE wildcards in the term escaped (use with ESCAPE '\'). */
+/** `%term%` for `LIKE ? ESCAPE '\'`, cut to what D1 takes: a pasted sentence finds what starts like it. */
 export function likePattern(q: string): string {
-  return `%${q.trim().toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  return containsPattern(q.trim().toLowerCase());
 }
 
 /** 'me' → the viewer; anything else as given. */

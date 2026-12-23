@@ -16,7 +16,6 @@ const KEYS = [
   'moderation.totalCount',
   'categorySuggestions.attempts',
   'categorySuggestions.usageLine',
-  'review.statsQueue',
   'ai.totalCount',
   'ai.usageToday',
   'translations.showing',
@@ -76,7 +75,7 @@ const KEYS = [
   'emailTemplates.testLimited',
 ];
 /** English keeps a unit abbreviation here ("{n} h", "{minutes} min"), so it has no plural form. */
-const EN_UNIT_ONLY = new Set(['review.statsQueue', 'transcodeTroubleshoot.logsHoursOption', 'mediaDelivery.scaleVolume', 'mediaBackfill.settingsInvalid']);
+const EN_UNIT_ONLY = new Set(['transcodeTroubleshoot.logsHoursOption', 'mediaDelivery.scaleVolume', 'mediaBackfill.settingsInvalid']);
 const EXACT = [1, 2, 3, 10, 11, 100];
 
 const sp = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ').replace(/[\u200e\u200f\u061c]/g, '');

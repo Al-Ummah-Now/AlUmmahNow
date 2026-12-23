@@ -45,7 +45,7 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
           ) : (
             <p className="text-fg-muted">{t('ai.contentUnavailable')}</p>
           )}
-          {content?.canHide && (
+          {content?.canHide && content.available && (
             <p className="mt-2 text-sm text-fg-muted" data-testid="ai-visibility" data-hidden={String(content.hidden)}>{t(content.hidden ? 'ai.hiddenNow' : 'ai.visibleNow')}</p>
           )}
           {s.translation && (
@@ -65,7 +65,7 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
               </>
             ), 'ai-signal-where')}
             {!passed && !skipped && s.top_score !== null && row(t('ai.columns.sure'), `${t(sureness(s.top_score))} (${formatPercent(locale, s.top_score)})`, 'ai-signal-sure')}
-            {row(t('ai.detail.happened'), <>{outcome}{handled && <span className="block text-fg-muted"><bdi>{handled}</bdi>{item?.handled && <>{t('common.sep')}<LocalTime value={item.handled.at} withTime /></>}</span>}</>, 'ai-signal-happened')}
+            {row(t('ai.detail.happened'), <>{outcome}{handled && <span className="block text-fg-muted">{handled}{item?.handled && <>{t('common.sep')}<LocalTime value={item.handled.at} withTime /></>}</span>}</>, 'ai-signal-happened')}
             {row(t('ai.detail.when'), <LocalTime value={s.created_at} withTime />, 'ai-signal-when')}
           </dl>
           {s.surface === 'video_metadata' && (
@@ -83,8 +83,8 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
             <ol className="space-y-3">
               {detail.actions.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="ai-audit-row">
-                  <span className="font-medium text-fg">{translateDynamic(t, 'aiAction', a.action)}</span>
-                  <span className="text-fg">{a.actor_type === 'ai' ? t('ai.actorAi') : a.actor_id ? <UserName id={a.actor_id} showEmail={false} /> : t('ai.unknownPerson')}</span>
+                  <span className="font-medium text-fg">{translateDynamic(t, 'ai.did', a.action)}</span>
+                  <span className="text-fg">{fillNodes(t('ai.didBy'), { who: a.actor_type === 'ai' ? t('ai.actorAi') : a.actor_id ? <UserName id={a.actor_id} showEmail={false} /> : t('ai.unknownPerson') })}</span>
                   <LocalTime value={a.created_at} withTime className="text-sm text-fg-muted" />
                   {a.reason && <span className="basis-full text-fg-muted" dir="auto">{a.reason}</span>}
                 </li>

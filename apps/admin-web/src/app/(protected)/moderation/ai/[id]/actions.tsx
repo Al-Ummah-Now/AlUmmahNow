@@ -15,10 +15,12 @@ interface SignalActionsProps {
   /** It still waits for a person */
   waits: boolean;
   canHide: boolean;
+  /** Hiding does not work for this kind of item at all (a title, a post) */
+  cannotHideType: boolean;
   hidden: boolean;
 }
 
-export function SignalActions({ signalId, verdict, waits, canHide, hidden }: SignalActionsProps) {
+export function SignalActions({ signalId, verdict, waits, canHide, cannotHideType, hidden }: SignalActionsProps) {
   const router = useRouter();
   const { t } = useLanguage();
   const noteId = useId();
@@ -75,24 +77,26 @@ export function SignalActions({ signalId, verdict, waits, canHide, hidden }: Sig
         </div>
       )}
 
-      <div className="border-t border-border pt-4">
-        {canHide ? (
-          <>
-            <button
-              type="button"
-              data-testid={hidden ? 'ai-restore' : 'ai-hide'}
-              disabled={busy}
-              className={`${secondaryButtonClass} w-full`}
-              onClick={() => run(hidden ? 'restore' : 'hide', () => setAiSignalVisibility(signalId, !hidden, trimmed))}
-            >
-              {hidden ? t('ai.restore') : t('ai.hide')}
-            </button>
-            <p className="text-xs text-fg-subtle mt-2">{t('ai.hideHint')}</p>
-          </>
-        ) : (
-          <p className="text-sm text-fg-muted">{t('ai.hideUnsupported')}</p>
-        )}
-      </div>
+      {(canHide || cannotHideType) && (
+        <div className="border-t border-border pt-4">
+          {canHide ? (
+            <>
+              <button
+                type="button"
+                data-testid={hidden ? 'ai-restore' : 'ai-hide'}
+                disabled={busy}
+                className={`${secondaryButtonClass} w-full`}
+                onClick={() => run(hidden ? 'restore' : 'hide', () => setAiSignalVisibility(signalId, !hidden, trimmed))}
+              >
+                {hidden ? t('ai.restore') : t('ai.hide')}
+              </button>
+              <p className="text-xs text-fg-subtle mt-2">{t('ai.hideHint')}</p>
+            </>
+          ) : (
+            <p className="text-sm text-fg-muted">{t('ai.hideUnsupported')}</p>
+          )}
+        </div>
+      )}
     </HelpCard>
   );
 }
