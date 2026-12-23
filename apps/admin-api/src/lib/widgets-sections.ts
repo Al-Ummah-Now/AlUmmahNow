@@ -59,6 +59,25 @@ const need = (db: D1Database | undefined, name: string): D1Database => {
   return db;
 };
 const lastDays = (now: number, days: number) => Array.from({ length: days }, (_, i) => isoDay(now - (days - 1 - i) * DAY_MS));
+/**
+ * What a period is compared by: its last full days against as many before them. Today is in neither: it is not over, and
+ * counting it would make every morning look like a fall.
+ */
+export interface Compared {
+  count: number;
+  previous: number;
+}
+/** The first of the full days, and the first of the ones before them; today ends them */
+const fullDays = (now: number, days: number) => ({ today: isoDay(now), since: isoDay(now - days * DAY_MS), before: isoDay(now - 2 * days * DAY_MS) });
+const comparedOf = (days: Iterable<[string, number]>, now: number, period: number): Compared => {
+  const { today, since, before } = fullDays(now, period);
+  const out = { count: 0, previous: 0 };
+  for (const [day, n] of days) {
+    if (day >= since && day < today) out.count += n;
+    else if (day >= before && day < since) out.previous += n;
+  }
+  return out;
+};
 const sum = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
 /** Kept by the day too, so that the days that are over are read again when one more is */
 const history = <T>(c: SectionContext, name: string, read: () => Promise<T>) => c.keep(`${name}|${isoDay(c.now)}`, HOUR_S, read);
@@ -71,11 +90,9 @@ export interface UsersDetail {
   /** Accounts on the Users page (deleted ones left out) */
   total: number;
   daily: DayCount[];
-  /** New accounts in the same number of days before */
-  previous: number;
-  /** The last 7 and 30 days, and the 7 and 30 before them */
-  week: { count: number; previous: number };
-  month: { count: number; previous: number };
+  compared: Compared;
+  week: Compared;
+  month: Compared;
   /** Accounts with a channel, and the ones still without a tier; null while the counters are being made */
   creators: { total: number; needsTier: number } | null;
 }
@@ -91,7 +108,7 @@ export async function usersDetail(c: SectionContext): Promise<UsersDetail> {
   const [past, latest, counters] = await Promise.all([
     // Counting every account reads them all: every ten minutes, and what is new since is added to it
     c.keep(`users-base|${span}|${isoDay(c.now)}`, 10 * MINUTE_S, async () => {
-      const [total, days] = await Promise.all([db.prepare(`SELECT COUNT(*) AS n ${ACCOUNTS}`).first<{ n: number }>(), newSince(today - span + 1)]);
+      const [total, days] = await Promise.all([db.prepare(`SELECT COUNT(*) AS n ${ACCOUNTS}`).first<{ n: number }>(), newSince(today - span)]);
       return { total: num(total?.n), days };
     }),
     newSince(today),
@@ -102,12 +119,12 @@ export async function usersDetail(c: SectionContext): Promise<UsersDetail> {
   const now = latest.find(([day]) => day === today)?.[1] ?? 0;
   counts.set(today, now);
   const between = (from: number, to: number) => sum(Array.from({ length: to - from }, (_, i) => counts.get(from + i) ?? 0));
-  const against = (days: number) => ({ count: between(today - days + 1, today + 1), previous: between(today - 2 * days + 1, today - days + 1) });
+  const against = (days: number) => ({ count: between(today - days, today), previous: between(today - 2 * days, today - days) });
   const counter = new Map((counters.results ?? []).filter((r) => num(r.upto) >= Number.MAX_SAFE_INTEGER).map((r) => [r.name, Math.max(0, num(r.value))]));
   return {
     total: Math.max(0, past.total + now - before),
     daily: lastDays(c.now, c.days).map((day, i) => ({ day, count: counts.get(today - c.days + 1 + i) ?? 0 })),
-    previous: against(c.days).previous,
+    compared: against(c.days),
     week: against(7),
     month: against(30),
     creators: counter.has('creators:all') ? { total: counter.get('creators:all')!, needsTier: counter.get('creators:needs_tier') ?? 0 } : null,
@@ -127,7 +144,7 @@ interface VisitsRange {
 
 export interface VisitsDetail {
   total: number;
-  previous: number;
+  compared: Compared;
   daily: DayCount[];
   sources: Part[];
   landing: Part[];
@@ -139,7 +156,7 @@ export async function visitsDetail(c: SectionContext): Promise<VisitsDetail> {
   const split = isoDay(c.now - (c.days - 1) * DAY_MS);
   const range = (from: string, to: string) => callVideos<VisitsRange>(c.env, '/widgets/visits', { actorId: c.actorId, query: { from, to, split } });
   const [past, now] = await Promise.all([
-    history(c, `visits|${c.days}`, () => range(isoDay(c.now - (2 * c.days - 1) * DAY_MS), isoDay(c.now - DAY_MS))),
+    history(c, `visits|${c.days}`, () => range(isoDay(c.now - 2 * c.days * DAY_MS), isoDay(c.now - DAY_MS))),
     range(today, today),
   ]);
   const days = new Map([...past.daily, ...now.daily].map((d) => [d.day, num(d.count)]));
@@ -151,7 +168,7 @@ export async function visitsDetail(c: SectionContext): Promise<VisitsDetail> {
   const daily = lastDays(c.now, c.days).map((day) => ({ day, count: days.get(day) ?? 0 }));
   return {
     total: sum(daily.map((d) => d.count)),
-    previous: sum([...days].filter(([day]) => day < split).map(([, n]) => n)),
+    compared: comparedOf(days, c.now, c.days),
     daily,
     sources: both(past.sources, now.sources),
     landing: both(past.landing, now.landing),
@@ -181,7 +198,9 @@ export interface PlaybackTotals {
   failures: number;
 }
 export interface PlaybackDetail {
+  /** The period up to now; its last full days; and as many before them */
   now: PlaybackTotals;
+  full: PlaybackTotals;
   previous: PlaybackTotals;
   daily: { day: string; plays: number; watchMs: number; startMs: number | null; errors: number; failures: number }[];
 }
@@ -200,10 +219,10 @@ export async function playbackDetail(c: SectionContext): Promise<PlaybackDetail>
     for (const r of failures.results ?? []) at(r.day).failures = num(r.n);
     return [...days.values()];
   };
-  const today = isoDay(c.now);
+  const { today, since, before } = fullDays(c.now, c.days);
   const split = isoDay(c.now - (c.days - 1) * DAY_MS);
   const [past, now] = await Promise.all([
-    history(c, `playback|${c.days}`, () => read(isoDay(c.now - (2 * c.days - 1) * DAY_MS), isoDay(c.now - DAY_MS))),
+    history(c, `playback|${c.days}`, () => read(before, isoDay(c.now - DAY_MS))),
     read(today, today),
   ]);
   const all = [...past, ...now];
@@ -222,7 +241,8 @@ export async function playbackDetail(c: SectionContext): Promise<PlaybackDetail>
   const byDay = new Map(all.map((d) => [d.day, d]));
   return {
     now: totals(all.filter((d) => d.day >= split)),
-    previous: totals(all.filter((d) => d.day < split)),
+    full: totals(all.filter((d) => d.day >= since && d.day < today)),
+    previous: totals(all.filter((d) => d.day < since)),
     daily: lastDays(c.now, c.days).map((day) => {
       const d = byDay.get(day);
       return { day, plays: d?.plays ?? 0, watchMs: d?.watchMs ?? 0, startMs: d?.plays ? Math.round(d.startMsSum / d.plays) : null, errors: d?.errors ?? 0, failures: d?.failures ?? 0 };
@@ -237,7 +257,7 @@ export interface ContentDetail {
   channels: number;
   /** Uploads per UTC day, whatever became public of them since */
   daily: { day: string; videos: number; shorts: number }[];
-  previous: number;
+  compared: Compared;
   /** null: the admin may not open it, or it is not collected here */
   storage: { bytes: number; objects: number; day: string; daily: { day: string; bytes: number }[] } | null;
 }
@@ -253,7 +273,7 @@ export async function contentDetail(c: SectionContext): Promise<ContentDetail> {
        AND (upload_status IS NULL OR upload_status = 'ready') AND (schedule_status IS NULL OR schedule_status = 'published') GROUP BY is_short`).all<{ short: number; n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM content_ownership WHERE kind = 'channel' AND is_deleted = 0").first<{ n: number }>(),
     db.prepare(`SELECT CAST(created_at / ${DAY_MS} AS INTEGER) AS day, SUM(is_short = 1) AS shorts, COUNT(*) AS n FROM content_ownership
-      WHERE kind = 'video' AND is_deleted = 0 AND is_live = 0 AND created_at >= ? GROUP BY 1`).bind((first - c.days) * DAY_MS).all<{ day: number; shorts: number; n: number }>(),
+      WHERE kind = 'video' AND is_deleted = 0 AND is_live = 0 AND created_at >= ? GROUP BY 1`).bind((today - 2 * c.days) * DAY_MS).all<{ day: number; shorts: number; n: number }>(),
     c.access.storage && costs
       ? costs.prepare(`SELECT day, SUM(stored_bytes) AS bytes, SUM(objects) AS objects FROM ops_daily WHERE env = ? AND kind = 'r2' AND day >= ? GROUP BY day HAVING SUM(stored_bytes) > 0 ORDER BY day`)
           .bind(c.env.ENVIRONMENT ?? 'production', isoDay(first * DAY_MS)).all<{ day: string; bytes: number; objects: number }>()
@@ -271,7 +291,7 @@ export async function contentDetail(c: SectionContext): Promise<ContentDetail> {
       const d = days.get(first + i);
       return { day, videos: (d?.all ?? 0) - (d?.shorts ?? 0), shorts: d?.shorts ?? 0 };
     }),
-    previous: sum([...days].filter(([day]) => day < first).map(([, d]) => d.all)),
+    compared: comparedOf([...days].map(([day, d]): [string, number] => [isoDay(day * DAY_MS), d.all]), c.now, c.days),
     storage: latest ? { bytes: num(latest.bytes), objects: num(latest.objects), day: latest.day, daily: bytes.map((b) => ({ day: b.day, bytes: num(b.bytes) })) } : null,
   };
 }
@@ -286,9 +306,9 @@ export const liveDetail = (c: SectionContext) => callVideos<LiveDetail>(c.env, '
 
 export type VideosDetail = {
   views: number;
-  previous: number;
+  compared: Compared;
   daily: DayCount[];
-  videos: { id: string; title: string; isShort: boolean; views: number; previous: number }[];
+  videos: { id: string; title: string; isShort: boolean; views: number; compared: Compared }[];
 };
 export const videosDetail = (c: SectionContext) => callVideos<VideosDetail>(c.env, '/widgets/videos', { actorId: c.actorId, query: { days: c.days } });
 
@@ -500,7 +520,7 @@ export interface NewsletterDetail {
   languages: { en: number; ar: number };
   /** Confirmed per UTC day, of the ones still subscribed */
   daily: DayCount[];
-  previous: number;
+  compared: Compared;
   left: number;
   /** When the last issue went out */
   lastSentAt: string | null;
@@ -509,7 +529,7 @@ export interface NewsletterDetail {
 export async function newsletterDetail(c: SectionContext): Promise<NewsletterDetail> {
   const db = need(c.env.REPORTS_DB, 'REPORTS_DB');
   const since = isoDay(c.now - (c.days - 1) * DAY_MS);
-  const before = isoDay(c.now - (2 * c.days - 1) * DAY_MS);
+  const { before } = fullDays(c.now, c.days);
   const [confirmed, left, issue] = await Promise.all([
     db.prepare(`SELECT locale, CASE WHEN confirmed_at >= ? THEN substr(confirmed_at, 1, 10) END AS day, COUNT(*) AS n FROM newsletter_subscribers WHERE status = 'confirmed' GROUP BY 1, 2`).bind(before).all<{ locale: string; day: string | null; n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM newsletter_subscribers WHERE status = 'unsubscribed' AND unsubscribed_at >= ?").bind(since).first<{ n: number }>(),
@@ -521,7 +541,7 @@ export async function newsletterDetail(c: SectionContext): Promise<NewsletterDet
     total: of(() => true),
     languages: { en: of((r) => r.locale === 'en'), ar: of((r) => r.locale === 'ar') },
     daily: lastDays(c.now, c.days).map((day) => ({ day, count: of((r) => r.day === day) })),
-    previous: of((r) => r.day !== null && r.day < since),
+    compared: comparedOf(rows.flatMap((r): [string, number][] => (r.day ? [[r.day, num(r.n)]] : [])), c.now, c.days),
     left: num(left?.n),
     lastSentAt: issue?.at ?? null,
   };

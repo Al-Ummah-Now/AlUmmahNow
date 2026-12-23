@@ -63,13 +63,14 @@ export async function liveWidget(env: { SEARCH_DB: D1Database; VIEW_COUNTER?: un
 }
 
 export interface TopVideosWidget {
-	/** Views of every video in the period, and in the same number of days before it */
+	/** Views of every video in the period, today with them */
 	views: number;
-	previous: number;
+	/** The last full days, and as many before them; today is in neither, as it is not over */
+	compared: { count: number; previous: number };
 	/** Per UTC day, oldest first, today last */
 	daily: { day: string; count: number }[];
 	/** Public videos only, most viewed first */
-	videos: { id: string; title: string; isShort: boolean; views: number; previous: number }[];
+	videos: { id: string; title: string; isShort: boolean; views: number; compared: { count: number; previous: number } }[];
 }
 
 const TOP_VIDEOS = 10;
@@ -77,15 +78,16 @@ const TOP_VIDEOS = 10;
 const TOP_CANDIDATES = 60;
 
 export async function topVideosWidget(env: { SEARCH_DB: D1Database; NOTIFICATIONS_DB: D1Database }, days: number, now = Date.now()): Promise<TopVideosWidget> {
-	const since = isoDay(now - (days - 1) * DAY_MS);
-	const before = isoDay(now - (2 * days - 1) * DAY_MS);
+	const today = isoDay(now);
+	const since = isoDay(now - days * DAY_MS);
+	const before = isoDay(now - 2 * days * DAY_MS);
 	// Named, the days one by one: left alone, SQLite takes the per-video index and reads every day there is
 	const RANGE = `FROM analytics_daily INDEXED BY idx_analytics_daily_day_totals
 		WHERE day IN (SELECT value FROM json_each(?)) AND entity_type = 'video' AND dim = '' AND metric IN ('views', 'watch_time', 'visits', 'clicks') AND metric = 'views'`;
 	const views = env.NOTIFICATIONS_DB;
 	const lastDays = (n: number) => Array.from({ length: n }, (_, i) => isoDay(now - (n - 1 - i) * DAY_MS));
 	const [perDay, top] = await Promise.all([
-		views.prepare(`SELECT day, SUM(value) AS n ${RANGE} GROUP BY day`).bind(JSON.stringify(lastDays(2 * days))).all<{ day: string; n: number }>(),
+		views.prepare(`SELECT day, SUM(value) AS n ${RANGE} GROUP BY day`).bind(JSON.stringify(lastDays(2 * days + 1))).all<{ day: string; n: number }>(),
 		views.prepare(`SELECT entity_id AS id, SUM(value) AS n ${RANGE} GROUP BY entity_id ORDER BY n DESC, id LIMIT ${TOP_CANDIDATES}`).bind(JSON.stringify(lastDays(days))).all<{ id: string; n: number }>(),
 	]);
 	const count = new Map((perDay.results ?? []).map((r) => [r.day, num(r.n)]));
@@ -100,16 +102,18 @@ export async function topVideosWidget(env: { SEARCH_DB: D1Database; NOTIFICATION
 		: [];
 	const shown = new Map(rows.filter((r) => r.title).map((r) => [r.id, r]));
 	const listed = candidates.filter((c) => shown.has(c.id)).slice(0, TOP_VIDEOS);
-	const earlier = listed.length
-		? (await views.prepare(`SELECT entity_id AS id, SUM(value) AS n FROM analytics_daily WHERE entity_type = 'video' AND dim = '' AND metric = 'views' AND entity_id IN (${listed.map(() => '?').join(', ')}) AND day >= ? AND day < ? GROUP BY entity_id`)
-			.bind(...listed.map((c) => c.id), before, since).all<{ id: string; n: number }>()).results ?? []
+	const full = listed.length
+		? (await views.prepare(`SELECT entity_id AS id, SUM(CASE WHEN day >= ? THEN value ELSE 0 END) AS n, SUM(CASE WHEN day < ? THEN value ELSE 0 END) AS was
+			FROM analytics_daily WHERE entity_type = 'video' AND dim = '' AND metric = 'views' AND entity_id IN (${listed.map(() => '?').join(', ')}) AND day >= ? AND day < ? GROUP BY entity_id`)
+			.bind(since, since, ...listed.map((c) => c.id), before, today).all<{ id: string; n: number; was: number }>()).results ?? []
 		: [];
-	const was = new Map(earlier.map((r) => [r.id, num(r.n)]));
+	const compared = new Map(full.map((r) => [r.id, { count: num(r.n), previous: num(r.was) }]));
+	const between = (from: string, to: string) => [...count].reduce((n, [day, c]) => (day >= from && day < to ? n + c : n), 0);
 	return {
 		views: daily.reduce((n, d) => n + d.count, 0),
-		previous: [...count].reduce((n, [day, c]) => (day < since ? n + c : n), 0),
+		compared: { count: between(since, today), previous: between(before, since) },
 		daily,
-		videos: listed.map((c) => ({ id: c.id, title: shown.get(c.id)!.title!, isShort: shown.get(c.id)!.is_short === 1, views: num(c.n), previous: was.get(c.id) ?? 0 })),
+		videos: listed.map((c) => ({ id: c.id, title: shown.get(c.id)!.title!, isShort: shown.get(c.id)!.is_short === 1, views: num(c.n), compared: compared.get(c.id) ?? { count: 0, previous: 0 } })),
 	};
 }
 

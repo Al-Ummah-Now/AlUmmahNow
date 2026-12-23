@@ -80,14 +80,15 @@ describe('top videos widget', () => {
 		count(views, 'video', 'a', '2026-12-17', 'views', 2);
 		count(views, 'video', 'a', '2026-12-16', 'views', 4);
 		count(views, 'video', 'a', '2026-12-09', 'views', 50);
+		count(views, 'video', 'a', '2026-12-08', 'views', 700);
 		count(views, 'video', 'b', '2026-12-20', 'views', 9);
 		count(views, 'video', 'b', '2026-12-20', 'watch_time', 900);
 		count(views, 'channel', 'c', '2026-12-20', 'views', 9);
 		const out = await topVideosWidget({ SEARCH_DB: search as never, NOTIFICATIONS_DB: views as never }, 7, NOW);
-		assert.deepEqual([out.views, out.previous, out.daily.length, out.daily.at(-1)], [416, 4, 7, { day: '2026-12-23', count: 405 }]);
+		assert.deepEqual([out.views, out.compared, out.daily.length, out.daily.at(-1)], [416, { count: 15, previous: 50 }, 7, { day: '2026-12-23', count: 405 }]);
 		assert.deepEqual(out.videos, [
-			{ id: 'b', title: 'Title b', isShort: true, views: 9, previous: 0 },
-			{ id: 'a', title: 'Title a', isShort: false, views: 7, previous: 4 },
+			{ id: 'b', title: 'Title b', isShort: true, views: 9, compared: { count: 9, previous: 0 } },
+			{ id: 'a', title: 'Title a', isShort: false, views: 7, compared: { count: 6, previous: 50 } },
 		]);
 	});
 
