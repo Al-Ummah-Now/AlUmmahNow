@@ -8,7 +8,7 @@
 
 import type { ProcessingRetryPlan, ProcessingRetryResult } from '@al-ummah/shared-types';
 export type { ProcessingRetryResult };
-import type { AdminJob, AiModerationConfig, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
+import type { AdminJob, AiCheckResult, AiModerationConfig, AiQueueItem, AiQueueSort, AiQueueTab, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
 
 import type {
   Report,
@@ -84,11 +84,17 @@ export interface ActionResponse {
 
 // ---------- AI moderation (Epic 28) ----------
 
-export interface AiSignalList {
-  signals: ModerationSignal[];
-  total: number;
+/** GET /api/moderation/ai/queue: one tab under its filters (docs/admin/QUEUES.md). */
+export interface AiQueueQuery {
+  tab: AiQueueTab;
+  sort: AiQueueSort;
   limit: number;
   offset: number;
+  q?: string;
+  type?: string;
+  category?: string;
+  language?: string;
+  result?: AiCheckResult | string;
 }
 
 export interface AiAuditRow {
@@ -115,6 +121,8 @@ export interface AiSignalDetail {
   signal: ModerationSignal;
   actions: AiAuditRow[];
   content: AiSubjectContent | null;
+  /** The signal as its row in the queue: names, place, how it stands (absent from an older admin-api during a release) */
+  item?: AiQueueItem | null;
 }
 
 export type AiConfigView = AiModerationConfig & { updatedAt: string | null; updatedBy: string | null; canEdit?: boolean };

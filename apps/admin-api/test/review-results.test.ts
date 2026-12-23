@@ -315,14 +315,21 @@ describe('the two checks of one video', () => {
     }
   });
 
-  it('is for reviewers; one with the seniors says only that to the others', async () => {
+  it('is for moderators and admins; one with the seniors, or an appeal of one, says only that to the others', async () => {
     const t = setup();
     await t.insert('r1', { subject_id: 'v1', route: 'hold', hold_cause: 'escalation', escalate: 1, top_category: 'violent_extremism', checked_at: at('02:00') });
-    assert.equal((await t.call('GET', '/api/review/video/v1', 'user')).status, 403);
+    for (const roles of ['user', 'content_reviewer', 'senior_reviewer']) assert.equal((await t.call('GET', '/api/review/video/v1', roles)).status, 403, roles);
     const moderator = await checks(t, 'admin');
     assert.equal(moderator.media.state, 'senior');
     assert.ok(!/r1|escalation|violent/.test(JSON.stringify(moderator)));
-    assert.equal((await checks(t, 'senior_reviewer')).media.holdCause, 'escalation');
+    assert.equal((await checks(t, 'moderator,senior_reviewer')).media.holdCause, 'escalation');
+    // The appeal's own row is not marked as escalated
+    await t.db.prepare("INSERT INTO content_review_findings (id, review_id, source, category, score, model, created_at) VALUES ('f1', 'r1', 'frame', 'minor_present', 0.9, 'm', 'x')").run();
+    await t.insert('r2', { subject_id: 'v1', status: 'appealed', trigger: 'appeal', hold_cause: 'appeal', appeal_of: 'r1', created_at: at('05:00') });
+    const appealed = await checks(t, 'admin');
+    assert.equal(appealed.media.state, 'senior');
+    assert.ok(!/r1|r2|minor/.test(JSON.stringify(appealed)));
+    assert.deepEqual((await checks(t, 'moderator,senior_reviewer')).media.categories, ['minor_present']);
   });
 });
 
@@ -341,9 +348,12 @@ describe('what is under a takedown', () => {
       for (const tab of REVIEW_QUEUE_TABS) for (const sort of reviewSortsOf(tab)) assert.deepEqual(await t.ids(`tab=${tab}&sort=${sort}`, roles), [], `${roles} ${tab} ${sort}`);
       const stats = (await t.call('GET', '/api/review/stats', roles)).body.result;
       assert.deepEqual([stats.open, stats.today.checked, stats.today.held, stats.today.lastCheckedAt, stats.shadow14d.checked], [{}, 0, 0, null, 0], roles);
-      const video = await t.call('GET', '/api/review/video/v1', roles);
-      assert.equal(video.status, 404, roles);
-      assert.ok(!/sexual|nsfw|s1|held/.test(JSON.stringify(video.body)));
+    }
+    // The same answer as for a video nobody knows: nothing says that there is a takedown
+    for (const roles of ['moderator', 'admin', 'moderator,senior_reviewer']) {
+      const [video, unknown] = [await t.call('GET', '/api/review/video/v1', roles), await t.call('GET', '/api/review/video/never-here', roles)];
+      assert.deepEqual(video, unknown, roles);
+      assert.deepEqual([video.status, video.body.result.text.state, video.body.result.media.state], [200, 'not_checked', 'not_checked']);
     }
     for (const [tab, id] of [['action_needed', 'held'], ['checking', 'running'], ['passed', 'through'], ['history', 'decided'], ['shadow', 'seen']]) assert.deepEqual(await t.ids(`tab=${tab}`, 'super_admin'), [id]);
     assert.equal((await t.call('GET', '/api/review/stats', 'super_admin')).body.result.today.checked, 4);

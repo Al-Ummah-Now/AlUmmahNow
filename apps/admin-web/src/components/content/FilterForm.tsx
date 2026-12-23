@@ -13,10 +13,12 @@ import { Select, type SelectChangeEvent } from '@/components/select/Select';
 /**
  * search: free text, with live suggestions of `suggest` items as the admin types.
  * pick: an id filter (channel, owner, video…) chosen by name; the URL keeps the id.
+ * text: free text without suggestions, for a list that no suggestion kind covers.
  */
 export type FilterField =
   | { kind: 'search'; name: string; label: string; suggest: AdminSuggestKind; wide?: boolean }
   | { kind: 'pick'; name: string; label: string; suggest: AdminSuggestKind }
+  | { kind: 'text'; name: string; label: string }
   | { kind: 'date'; name: string; label: string }
   | { kind: 'select'; name: string; label: string; options: { value: string; label: string }[]; allLabel?: string }
   | { kind: 'flag'; name: string; label: string; value: string };
@@ -74,6 +76,14 @@ export function FilterForm({ action, label, fields, values, testId, hidden, clas
               className={field.kind === 'search' && field.wide !== false ? 'sm:min-w-64 sm:flex-1' : 'sm:min-w-56'}
               testId={`${testId}-${field.name}`}
             />
+          );
+        }
+        if (field.kind === 'text') {
+          return (
+            <div key={field.name} className="flex flex-col gap-1 sm:min-w-64 sm:flex-1">
+              <label htmlFor={fieldId} className="text-sm text-fg-muted">{field.label}</label>
+              <input id={fieldId} type="search" name={field.name} defaultValue={values[field.name] ?? ''} maxLength={200} dir="auto" className={`${fieldClass} w-full`} data-testid={`${testId}-${field.name}`} />
+            </div>
           );
         }
         return (
