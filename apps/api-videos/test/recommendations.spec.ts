@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { syncSearchDocument } from '@al-ummah/shared-types';
+import { decideKidsCheck, getKidsCheck, syncSearchDocument } from '@al-ummah/shared-types';
 import { RecommendationsGet } from '../src/endpoints/discovery/discovery';
 import { VideosList } from '../src/endpoints/video/videoList';
 import { CANDIDATE_LIMITS, recommendationsCachePath } from '../src/lib/recommendations';
@@ -277,6 +277,75 @@ describe('GET /api/recommendations: numbered series continue in order (the owner
 		env.videos.calls = 0;
 		await get(env, 'videoId=l1&limit=5');
 		assert.ok(env.videos.calls <= 12, `made ${env.videos.calls} R2 calls`);
+	});
+});
+
+describe('GET /api/recommendations beside a video for kids', () => {
+	const KIDS = 'islamic_kids';
+	const kid = (id: string, extra: Record<string, unknown> = {}) => video(id, { category: KIDS, title: `Yusuf counts ${id}`, channelId: 'kids', ...extra });
+	const decide = async (env: Record<string, any>, id: string, suitable: boolean) => {
+		const row = (await getKidsCheck(env.SEARCH_DB, id))!;
+		assert.ok(await decideKidsCheck(env.SEARCH_DB, { videoId: id, contentKey: row.content_key, suitable, userId: 'admin' }));
+	};
+	/** Same category, same channel, the same words and only marked: each way a candidate is found */
+	const library = async () => {
+		const env = await setup([
+			kid('seed'), kid('good'), kid('waiting'), kid('refused'),
+			video('marked', { title: 'Yusuf counts again', madeForKids: true, channelId: 'other' }),
+			video('ordinary', { channelId: 'kids' }),
+			...Array.from({ length: 12 }, (_, i) => video(`plain${i}`)),
+		]);
+		await decide(env, 'seed', true);
+		await decide(env, 'good', true);
+		await decide(env, 'refused', false);
+		return env;
+	};
+
+	it('one that is for kids is there only once it was found suitable; ones that are not for kids as before', async () => {
+		const env = await library();
+		env.SEARCH_DB.trace = [];
+		const beside = ids((await (await get(env, 'videoId=seed&limit=15')).json()) as Body);
+		assert.equal(beside[0], 'good');
+		assert.ok(beside.includes('ordinary') && beside.includes('plain0'));
+		for (const id of ['waiting', 'refused', 'marked']) assert.ok(!beside.includes(id), id);
+		for (const q of env.SEARCH_DB.trace.filter((t: { sql: string }) => /FROM search_videos d/.test(t.sql))) {
+			for (const step of env.SEARCH_DB.plan(q)) assert.doesNotMatch(step, /^SCAN d\b(?! USING)/, `${q.sql}\n${step}`);
+		}
+	});
+
+	it('beside any other video nothing changed', async () => {
+		const env = await library();
+		const beside = ids((await (await get(env, 'videoId=ordinary&limit=17')).json()) as Body);
+		for (const id of ['good', 'waiting', 'refused', 'marked']) assert.ok(beside.includes(id), id);
+	});
+
+	it('without the index, none that is for kids', async () => {
+		const env = await library();
+		const beside = ids((await (await get({ ...env, SEARCH_DB: undefined }, 'videoId=seed&limit=15')).json()) as Body);
+		assert.ok(beside.length > 0);
+		for (const id of ['good', 'waiting', 'refused', 'marked']) assert.ok(!beside.includes(id), id);
+	});
+
+	it('the next part of a series is not named before it was found suitable', async () => {
+		const part = (n: number) => kid(`p${n}`, { title: `Part ${n}`, dateCreated: `2026-01-0${n}T00:00:00.000Z` });
+		const env = await setup([part(1), part(2), video('x')]);
+		await decide(env, 'p1', true);
+		type Series = { data: Array<{ id: string; seriesNext?: boolean }> };
+		assert.ok(!((await (await get(env, 'videoId=p1&limit=5')).json()) as Series).data.some((v) => v.id === 'p2'));
+		await decide(env, 'p2', true);
+		cache.entries.clear();
+		assert.deepEqual(((await (await get(env, 'videoId=p1&limit=5')).json()) as Series).data[0], { ...((await (await get(env, 'videoId=p1&limit=5')).json()) as Series).data[0], id: 'p2', seriesNext: true });
+	});
+
+	it('is kept for 30 seconds, not two minutes, at the edge and in browsers', async () => {
+		const env = await library();
+		for (const hit of ['MISS', 'HIT']) {
+			const res = await get(env, 'videoId=seed&limit=5');
+			assert.deepEqual([res.headers.get('X-Recommendations-Cache'), res.headers.get('Cache-Control')], [hit, 'public, max-age=30']);
+			assert.ok(!('nextToKids' in ((await res.json()) as object)));
+		}
+		assert.ok([...cache.ttls.values()].some((v) => /max-age=30\b/.test(v ?? '')));
+		assert.equal((await get(env, 'videoId=plain0&limit=5')).headers.get('Cache-Control'), 'public, max-age=120');
 	});
 });
 

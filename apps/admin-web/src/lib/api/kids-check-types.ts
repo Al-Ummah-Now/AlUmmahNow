@@ -41,6 +41,7 @@ export interface KidsCheckDetailView extends KidsCheckView {
     category: string | null;
     kidsCategory: boolean;
     marked: boolean;
+    ageRestricted: boolean;
   } | null;
   channelName: string | null;
   decidedName: string | null;

@@ -383,7 +383,7 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 			logger.error('[VideoBulkUpdate] VideoEdit event not sent', { videoId, error: err instanceof Error ? err.message : String(err) });
 		}
 		if (!previous) return;
-		inBackground(c, 'premiere-kids', () => premiereFollowsKids(c.env as never, previous, video));
+		inBackground(c, 'premiere-kids', () => premiereFollowsKids(c.env as never, video));
 		if (previous.isPublic === false && video.isPublic !== false) {
 			inBackground(c, 'video-published', () => announceNewVideo(c.env, { ...video, id: videoId }));
 		}
@@ -491,7 +491,7 @@ export class VideoBulkUndo extends AuthenticatedRoute {
 				records.set(videoId, record);
 				await writeUndo(kv, userId, body.operationId, videoId, { ...record, undoneAt: now });
 				if (restoredAny) {
-					inBackground(c, 'premiere-kids', () => premiereFollowsKids(env as never, previous, video));
+					inBackground(c, 'premiere-kids', () => premiereFollowsKids(env as never, video));
 					await new Queue(env.queue).send(MessageType.VideoEdit, { videoId, userId, channelId: video.channelId, timestamp: now });
 					if (previous && video.title !== (previous as VideoType).title) {
 						scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId: video.channelId, text: videoScanText(video) });

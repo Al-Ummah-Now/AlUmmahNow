@@ -20,14 +20,24 @@ import { apiFetch, type WebUser } from './web-session';
 
 const KIDS = 'islamic_kids';
 const THUMBNAIL = readFileSync(path.join(__dirname, '..', 'test-fixtures', 'e2e-thumbnail.jpg'));
-const CAPTIONS = 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nLet us count the stars.\n\n00:00:50.000 --> 00:00:58.000\nOne, two, three. Good night.\n';
+/** What is said, over all of the 90 second clip */
+const SAID = [[1, 28, 'Let us count the stars.'], [30, 58, 'One, two, three.'], [61, 88, 'Good night.']] as const;
+const clock = (s: number) => `00:0${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.000`;
+const CAPTIONS = `WEBVTT\n\n${SAID.map(([from, to, text]) => `${clock(from)} --> ${clock(to)}\n${text}\n`).join('\n')}`;
 // Queue batching, the job, then the lists' short edge cache
 const LANDS = { timeout: 120_000, intervals: [1_000, 2_000, 5_000] };
+
+const REVIEW_MEDIA = `${CONTROL}/__stack/r2/al-ummah-now-media-private`;
+/** The product deletes review files by their age, not with the video, so this spec deletes its own */
+const reviewFiles: string[] = [];
 
 test.use({ trace: 'off', video: 'off' });
 
 test.describe('Kids category check', () => {
   test.skip(!onLocalStack(), 'Uses the loopback stack: its answers come from the test hook');
+  test.afterEach(async () => {
+    for (const key of reviewFiles.splice(0)) await fetch(`${REVIEW_MEDIA}/${key}`, { method: 'DELETE' });
+  });
 
   test('hidden from the kids category until found suitable; Studio says why; a person decides', async ({ browser, ownData }) => {
     test.setTimeout(420_000);
@@ -38,8 +48,9 @@ test.describe('Kids category check', () => {
       const res = await apiFetch(creator.user, path, { method: 'POST', headers: { channelId: channel }, body: form });
       expect(res.status, `${path}: ${await res.text()}`).toBeLessThan(300);
     };
-    // `readable`: its own thumbnail (the check reads pictures from the platform's hosts only) and captions to the clip's end,
-    // recorded as speech-to-text's: the stack has none, and a channel's own captions always wait for a person
+    // `readable`: its own thumbnail (the check reads pictures from the platform's hosts only), stills, and captions over the whole clip,
+    // with the stored draft that says our speech-to-text heard them: the stack has none, and a channel's own captions
+    // always wait for a person
     const make = async (name: string, hook: string, readable: boolean) => {
       const video = await ownData.createVideo(creator.user, channel, { clip: 'landscape90', title: `${name} ${ns()} ${stamp} [e2e-kids:${hook}]` });
       if (readable) {
@@ -52,10 +63,22 @@ test.describe('Kids category check', () => {
         track.append('label', 'English');
         track.append('isDefault', 'true');
         await send(`/api/videos/${video.id}/subtitles`, track);
+        // Stills as the review stores them: the check fetches no picture from the stack's made-up video host
+        const review = `review/${video.id}/e2e`;
+        const frames = [10_000, 45_000, 80_000].map((atMs, i) => ({ key: `${review}/frames/${i}.jpg`, atMs, sceneCut: false }));
+        reviewFiles.push(...frames.map((frame) => frame.key), `${review}/manifest.json`);
+        for (const frame of frames) expect((await fetch(`${REVIEW_MEDIA}/${frame.key}`, { method: 'PUT', body: new Uint8Array(THUMBNAIL) })).ok).toBe(true);
+        const manifest = { videoId: video.id, rev: 'e2e', durationMs: 90_000, frames, audio: [], capped: false, createdAt: new Date().toISOString() };
+        expect((await fetch(`${REVIEW_MEDIA}/${review}/manifest.json`, { method: 'PUT', body: JSON.stringify(manifest) })).ok).toBe(true);
         const record = `${CONTROL}/__stack/r2/videos/${encodeURIComponent(video.id)}`;
         const stored = (await (await fetch(record)).json()) as { subtitles: object[] };
         expect(stored.subtitles).toHaveLength(1);
-        expect((await fetch(record, { method: 'PUT', body: JSON.stringify({ ...stored, subtitles: stored.subtitles.map((t) => ({ ...t, origin: 'machine' })) }) })).ok).toBe(true);
+        expect((await fetch(record, { method: 'PUT', body: JSON.stringify({ ...stored, review: { status: 'approved', reviewId: 'e2e', timing: 'pre', since: manifest.createdAt, manifestKey: `${review}/manifest.json` }, subtitles: stored.subtitles.map((t) => ({ ...t, origin: 'machine', version: 1 })) }) })).ok).toBe(true);
+        const draft = {
+          v: 1, videoId: video.id, language: 'en', version: 1, kind: 'source', origin: 'transcription', edited: false, createdAt: stamp, updatedAt: stamp, updatedBy: creator.user.userId,
+          cues: SAID.map(([from, to, text], i) => ({ id: `c${i}`, startMs: from * 1000, endMs: to * 1000, segments: [{ type: 'speech', text }] })),
+        };
+        expect((await fetch(`${CONTROL}/__stack/r2/subtitles/${encodeURIComponent(video.id)}/drafts/en/v1.json`, { method: 'PUT', body: JSON.stringify(draft) })).ok).toBe(true);
       }
       return video;
     };

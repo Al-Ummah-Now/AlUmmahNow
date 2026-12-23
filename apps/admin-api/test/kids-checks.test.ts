@@ -45,7 +45,10 @@ async function setup() {
   const reports = sqliteD1();
   const videos = new MemoryR2();
   const messages: any[] = [];
-  const env = { SEARCH_DB: search, REPORTS_DB: reports, videos, queue: { async send(m: unknown) { messages.push(m); } } };
+  /** Calls to api-videos */
+  const internal: Array<[string | undefined, string, string | undefined]> = [];
+  const VIDEOS = { fetch: async (url: string, init?: RequestInit) => (internal.push([init?.method, url, (init?.headers as Record<string, string>)['X-API-Key']]), Response.json({ success: true })) };
+  const env = { VIDEOS, INTERNAL_API_KEY: 'k', SEARCH_DB: search, REPORTS_DB: reports, videos, queue: { async send(m: unknown) { messages.push(m); } } };
   const add = async (id: string, extra: Record<string, unknown> = {}) => {
     videos.set(id, video(id, extra));
     await syncSearchDocument(search, 'video', id, video(id, extra), { version: 1 });
@@ -70,7 +73,7 @@ async function setup() {
   };
   const audit = () => (reports.prepare("SELECT action, subject_id, actor_id FROM moderation_actions ORDER BY created_at, rowid").all() as Promise<any>).then((r) => r.results.map((x: any) => [x.action, x.subject_id, x.actor_id]));
   const kids = (id: string) => (search.raw.prepare('SELECT kids FROM search_videos WHERE id = ?').get(id) as { kids: number }).kids;
-  return { search, reports, videos, messages, add, result, as, audit, kids };
+  return { internal, videosApi: VIDEOS as { fetch: (...args: any[]) => Promise<Response> }, search, reports, videos, messages, add, result, as, audit, kids };
 }
 
 afterEach(() => resetVideoCategories());
@@ -143,6 +146,50 @@ describe('/api/review/kids', () => {
     assert.equal((await staff.get('/a')).json.result.history.length, 2);
     assert.equal((await staff.post('/a/decision', { suitable: 'yes', contentKey: now.contentKey })).status, 400);
     assert.equal(t.videos.read('a').isPublic, true, 'still published');
+  });
+
+  it('an age-restricted video can be kept out, never called suitable', async () => {
+    const t = await setup();
+    await t.add('a', { ageRestricted: true });
+    await t.result('a', 'not_suitable', [{ code: 'age_restricted', level: 'clear' }]);
+    const staff = t.as(['super_admin']);
+    const opened = (await staff.get('/a')).json.result;
+    assert.equal(opened.video.ageRestricted, true);
+    const refused = await staff.post('/a/decision', { suitable: true, contentKey: opened.contentKey });
+    assert.deepEqual([refused.status, refused.json.code, t.kids('a')], [409, 'kids_age_restricted', 1]);
+    assert.deepEqual(await t.audit(), []);
+    assert.equal((await staff.post('/a/decision', { suitable: false, contentKey: opened.contentKey })).status, 200);
+  });
+
+  it('a damaged record: its page opens, it can be checked again or kept out, and not called suitable', async () => {
+    const t = await setup();
+    await t.add('a');
+    t.videos.set('a', video('a'));
+    const get = t.videos.get.bind(t.videos);
+    t.videos.get = (async (key: string) => ({ ...(await get(key)), text: async () => '{"id":"a","title":' })) as never;
+    const staff = t.as(['moderator']);
+    const opened = await staff.get('/a');
+    assert.deepEqual([opened.status, opened.json.result.video], [200, null]);
+    const key = opened.json.result.contentKey;
+    assert.equal((await staff.post('/a/decision', { suitable: true, contentKey: key })).status, 404);
+    assert.equal(t.kids('a'), 1);
+    assert.equal((await staff.post('/a/recheck')).status, 200);
+    assert.equal((await staff.post('/a/decision', { suitable: false, contentKey: key })).status, 200);
+  });
+
+  it('after an action api-videos drops the lists it cached; when it cannot, the action still stands', async () => {
+    const t = await setup();
+    await t.add('a');
+    await t.result('a', 'suitable');
+    const staff = t.as(['moderator']);
+    const key = (await staff.get('/a')).json.result.contentKey;
+    assert.deepEqual(t.internal, [], 'reading changes nothing');
+    assert.equal((await staff.post('/a/decision', { suitable: false, contentKey: 'old' })).status, 409);
+    assert.deepEqual(t.internal, [], 'nor does a refused action');
+    assert.equal((await staff.post('/a/decision', { suitable: false, contentKey: key })).status, 200);
+    assert.deepEqual(t.internal, [['POST', 'https://videos.internal/internal/kids-check/changed', 'k']]);
+    t.videosApi.fetch = async () => { throw new Error('down'); };
+    assert.deepEqual([(await staff.post('/a/decision', { suitable: true, contentKey: key })).status, t.kids('a')], [200, 2]);
   });
 
   it('moving to another category ends the check; another kids category is refused', async () => {

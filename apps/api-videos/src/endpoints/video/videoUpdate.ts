@@ -321,7 +321,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 		settleTitleReview(c.env, executionCtxOf(c), id, previous, updatedVideo);
 
 		// Held for a premiere: its stream follows a video that became made for kids (marked, or moved to a kids category)
-		await premiereFollowsKids(c.env as never, previous, updatedVideo as never, flags.madeForKids === true);
+		await premiereFollowsKids(c.env as never, updatedVideo as never);
 
 		// Made public after processing: tell subscribers (processor de-duplicates per video)
 		if (previous.isPublic === false && updatedVideo.isPublic !== false) {

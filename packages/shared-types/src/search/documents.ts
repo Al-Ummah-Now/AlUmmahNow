@@ -15,7 +15,7 @@ import { isVideoPubliclyVisible, type VideoVisibilityFields } from '../video-vis
 import { isPostHeldByReview } from '../video-review';
 import { findVideoCategory } from '../video-categories';
 import { isShort, type VideoFormatInput } from '../video-format';
-import { isAgeRestricted, isMadeForKids, type ContentFlagFields } from '../content-flags';
+import { isAgeRestricted, isMarkedForKids, type ContentFlagFields } from '../content-flags';
 import { buildIndexText, detectTextLanguage } from './normalize';
 import { publicMp4Path } from '../media-delivery';
 
@@ -297,7 +297,8 @@ export function projectVideo(raw: unknown): SearchRow<'video'> | null {
       isLive: obj.isLive === true,
       isShort: short,
       ...(isAgeRestricted(obj as ContentFlagFields) ? { ageRestricted: true as const } : {}),
-      ...(isMadeForKids(obj as ContentFlagFields) ? { madeForKids: true as const } : {}),
+      // The mark alone: the category is in the payload too, and its switch can change without a new index row
+      ...(isMarkedForKids(obj as ContentFlagFields) ? { madeForKids: true as const } : {}),
       channelId: str(obj.channelId) ?? '',
       channelName: str(obj.channelName) ?? str(obj.channel),
       channelAvatarUrl: str(obj.channelAvatarUrl),

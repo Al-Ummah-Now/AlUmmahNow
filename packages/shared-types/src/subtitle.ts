@@ -2,6 +2,7 @@
  * Subtitle/Caption-related types
  * These types are shared between frontend and backend
  */
+import type { CaptionDraftOrigin } from './captions';
 
 /**
  * Subtitle track metadata
@@ -24,6 +25,11 @@ export interface SubtitleTrack {
   storedAs?: SubtitleTrackSource;
   /** Machine tracks: the caption draft version that was published (captions.ts) */
   version?: number;
+  /**
+   * Machine tracks: where the published draft came from. `on_device` is words the channel sent us, not our own
+   * speech-to-text (kids-check.ts counts only the latter as heard). Absent on tracks published before 2026-12-23.
+   */
+  draftOrigin?: CaptionDraftOrigin;
   /** The published track has Quran text or translation markers. */
   hasQuranText?: boolean;
   /** AUN-CAPTIONS §3.2: a machine translation of another track (the player labels it so) */

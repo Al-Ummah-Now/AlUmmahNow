@@ -44,7 +44,7 @@ const DETAIL = {
   model: 'm', decidedBy: 'ai' as const, decidedUser: null, decidedAt: 1_766_000_000_000, askedAt: 1_766_000_100_000, attempts: 1,
   log: [{ at: 1_766_000_000_000, event: 'started', detail: 'attempt 1' }, { at: 1_766_000_000_500, event: 'decided', detail: 'not_suitable' }],
   lastError: null, nextAt: null, updatedAt: 1_766_000_000_000,
-  video: { title: 'A story', titleLocalized: { ar: 'قصة' }, description: 'D', descriptionLocalized: null, tags: ['one', 'two'], thumbnailUrl: null, duration: 120, category: 'islamic_kids', kidsCategory: true, marked: true },
+  video: { title: 'A story', titleLocalized: { ar: 'قصة' }, description: 'D', descriptionLocalized: null, tags: ['one', 'two'], thumbnailUrl: null, duration: 120, category: 'islamic_kids', kidsCategory: true, marked: true, ageRestricted: false },
   channelName: 'My channel', decidedName: null, restricted: false, held: false, categories: CATEGORIES,
   history: [{ action: 'kids_recheck', actorId: 'u1', actorName: 'Amina', at: '2026-12-23T12:00:00.000Z', details: null }],
 };
@@ -88,6 +88,39 @@ describe('one video', () => {
     const free = renderStatic(item({ video: { ...DETAIL.video, category: 'fiqh', kidsCategory: false } }), 'en');
     assert.doesNotMatch(button(free, 'kids-unmark')!, / disabled/);
     assert.equal(button(renderStatic(item({ video: { ...DETAIL.video, marked: false } }), 'en'), 'kids-unmark'), null);
+  });
+
+  it('every reason has its words in both languages, the new ones too', () => {
+    const cases = {
+      no_frames: [/Too few pictures from inside the video/, /الصور من داخل المرئي غير كافية/],
+      frames_unreadable: [/Some pictures from inside the video could not be read/, /تعذّرت قراءة بعض الصور من داخل المرئي/],
+      dub_unread: [/an added audio track could not be read in full/, /مسار صوتي مضاف/],
+      duration_unknown: [/length is not known/, /مدة المرئي غير معروفة/],
+      age_restricted: [/The video is age-restricted/, /المرئي مقيّد بالعمر/],
+    };
+    for (const [code, [english, arabic]] of Object.entries(cases)) {
+      const reasons = [{ code, level: 'possible' }];
+      assert.match(plain(renderStatic(item({ reasons }), 'en')), english!);
+      assert.match(plain(renderStatic(item({ reasons }), 'ar')), arabic!);
+    }
+    assert.match(plain(renderStatic(item({ checked: { ...DETAIL.checked, frames: 0 } }), 'en')), /No pictures from inside the video/);
+  });
+
+  it('an age-restricted video cannot be called suitable, and the page says why; nothing was read, so no list of that', () => {
+    const extra = { video: { ...DETAIL.video, ageRestricted: true }, reasons: [{ code: 'age_restricted', level: 'clear' }], checked: { text: false, picture: false, transcript: false, frames: 0 }, model: null };
+    const html = renderStatic(item(extra), 'en');
+    assert.match(button(html, 'kids-suitable')!, / disabled/);
+    assert.doesNotMatch(button(html, 'kids-not-suitable')!, / disabled/);
+    assert.match(plain(html), /age-restricted, so it cannot be suitable for kids/);
+    assert.doesNotMatch(html, /data-testid="kids-checked"/);
+    assert.doesNotMatch(button(renderStatic(item(), 'en'), 'kids-suitable')!, / disabled/);
+  });
+
+  it('a video whose record is damaged still has its page', () => {
+    const html = renderStatic(item({ video: null, state: 'failed', reasons: [], checked: null, lastError: 'damaged' }), 'en');
+    assert.match(button(html, 'kids-suitable')!, / disabled/);
+    assert.doesNotMatch(button(html, 'kids-recheck')!, / disabled/);
+    assert.match(plain(html), /stored details could not be read/);
   });
 
   it('a video sent to child safety shows no content and no actions to others', () => {

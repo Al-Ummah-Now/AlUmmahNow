@@ -14,7 +14,7 @@ import {
   rankTrending,
   toVideoResponse,
 } from "../../lib/discovery";
-import { isMadeForKids, parseSuggestionTypes, type SearchDb } from "@al-ummah/shared-types";
+import { isMadeForKids, mayBeKidsCategory, parseSuggestionTypes, type SearchDb } from "@al-ummah/shared-types";
 import { initialSuggestionsFromIndex, suggestFromIndex, type IndexSuggestion } from "../../lib/search/query";
 import { isWatchHistoryPaused } from "../../lib/watch-history";
 import { waitUntilOf } from "../../lib/search/ownership";
@@ -248,8 +248,9 @@ export class TrendingGet extends OptionalAuthRoute {
       const generation = await videoListGeneration(c.env);
       const cacheUrl = edgeCacheUrl(c.req.url, `trending/v2/${generation}/${encodeURIComponent(window)}/${encodeURIComponent(query.category || "")}/${encodeURIComponent(query.language || "")}/${limit}/${encodeURIComponent(query.cursor || "")}`);
       const cached = await readEdgeCache<TrendingBody>(cacheUrl);
+      const ttl = mayBeKidsCategory(query.category) ? KIDS_LIST_TTL : TRENDING_TTL;
       if (cached) {
-        c.header("Cache-Control", `public, max-age=${TRENDING_TTL}`);
+        c.header("Cache-Control", `public, max-age=${ttl}`);
         c.header("X-Trending-Cache", "HIT");
         return c.json(cached);
       }
@@ -264,8 +265,8 @@ export class TrendingGet extends OptionalAuthRoute {
         const data = (page?.videos ?? []).map((video, i) => ({ ...feedItem(video as never), trendingMetadata: { rank: i + 1, score: page?.trending?.get(video.id)?.score ?? 0, viewsVelocity: page?.trending?.get(video.id)?.viewsVelocity ?? 0 } }));
         body = { success: true, period, category: query.category, language: query.language, data, videos: data };
       }
-      writeEdgeCache(cacheUrl, body, TRENDING_TTL, waitUntilOf(c as never));
-      c.header("Cache-Control", `public, max-age=${TRENDING_TTL}`);
+      writeEdgeCache(cacheUrl, body, ttl, waitUntilOf(c as never));
+      c.header("Cache-Control", `public, max-age=${ttl}`);
       c.header("X-Trending-Cache", "MISS");
       return c.json(body);
     } catch (error) {
@@ -277,6 +278,8 @@ export class TrendingGet extends OptionalAuthRoute {
 
 /** Seconds a trending list is reused, at the edge and in browsers. */
 const TRENDING_TTL = 120;
+/** The same for a list only children's videos are in: one that is no longer found suitable leaves it soon everywhere. */
+const KIDS_LIST_TTL = 30;
 
 interface TrendingBody {
   success: true;
@@ -299,9 +302,9 @@ const PERSONAL_RECOMMENDATIONS_TTL = 60;
  */
 const SHORT_RECOMMENDATIONS_TTL = 10;
 
-function anonymousRecommendationsCacheControl(count: number, limit: number): string {
+function anonymousRecommendationsCacheControl(count: number, limit: number, nextToKids = false): string {
   if (count === 0) return "no-store";
-  return `public, max-age=${count >= limit ? ANONYMOUS_RECOMMENDATIONS_TTL : SHORT_RECOMMENDATIONS_TTL}`;
+  return `public, max-age=${count >= limit ? (nextToKids ? KIDS_LIST_TTL : ANONYMOUS_RECOMMENDATIONS_TTL) : SHORT_RECOMMENDATIONS_TTL}`;
 }
 
 interface RecommendationsBody {
@@ -365,11 +368,12 @@ export class RecommendationsGet extends OptionalAuthRoute {
       const cacheUrl = edgeCacheUrl(c.req.url, `${generation}/${await recommendationsCachePath({
         videoId: query.videoId, limit, userId, historyPaused, excludeWatched,
       })}`);
-      const cached = await readEdgeCache<RecommendationsBody>(cacheUrl);
+      const cached = await readEdgeCache<RecommendationsBody & { nextToKids?: boolean }>(cacheUrl);
       if (cached) {
+        const { nextToKids, ...kept } = cached;
         c.header("X-Recommendations-Cache", "HIT");
-        if (!userId) c.header("Cache-Control", anonymousRecommendationsCacheControl(cached.data.length, limit));
-        return c.json(cached);
+        if (!userId) c.header("Cache-Control", anonymousRecommendationsCacheControl(kept.data.length, limit, nextToKids));
+        return c.json(kept);
       }
 
       let history: RecentHistory = { watchedIds: [], seedIds: [] };
@@ -451,10 +455,10 @@ export class RecommendationsGet extends OptionalAuthRoute {
       }));
       const body: RecommendationsBody = { success: true, data, videos: data, basedOn };
       if (data.length > 0) {
-        const fullTtl = userId ? PERSONAL_RECOMMENDATIONS_TTL : ANONYMOUS_RECOMMENDATIONS_TTL;
-        writeEdgeCache(cacheUrl, body, data.length >= limit ? fullTtl : SHORT_RECOMMENDATIONS_TTL, waitUntilOf(c as never));
+        const fullTtl = pool.nextToKids ? KIDS_LIST_TTL : userId ? PERSONAL_RECOMMENDATIONS_TTL : ANONYMOUS_RECOMMENDATIONS_TTL;
+        writeEdgeCache(cacheUrl, pool.nextToKids ? { ...body, nextToKids: true } : body, data.length >= limit ? fullTtl : SHORT_RECOMMENDATIONS_TTL, waitUntilOf(c as never));
       }
-      if (!userId) c.header("Cache-Control", anonymousRecommendationsCacheControl(data.length, limit));
+      if (!userId) c.header("Cache-Control", anonymousRecommendationsCacheControl(data.length, limit, pool.nextToKids));
       logger.debug("[Recommendations] Served recommendations", { videoId: query.videoId, userId, count: data.length, basedOn, source: pool.source });
       c.header("X-Recommendations-Cache", "MISS");
       return c.json(body);

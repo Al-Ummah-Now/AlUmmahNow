@@ -316,6 +316,16 @@ describe('caption drafts', () => {
 		assert.ok(!vtt.includes('quran.foundation'), 'no Quran text shown, so no attribution');
 	});
 
+	it('the published track says where its words came from, so a transcript the channel sent is never taken for ours', async () => {
+		for (const origin of ['transcription', 'review_transcript', 'on_device'] as const) {
+			const e = env();
+			e.subtitles.store.set(captionDraftKey('v1', 'ar'), JSON.stringify(draft({ origin })));
+			assert.equal((await app().request('/api/videos/v1/captions/drafts/ar/publish', json('POST', { baseVersion: 1 }), e as never)).status, 200);
+			const [track] = (await e.videos.read('v1')).subtitles as Array<Record<string, unknown>>;
+			assert.deepEqual([track.origin, track.draftOrigin, track.version], ['machine', origin, 1]);
+		}
+	});
+
 	it('an uploaded track of the language stays beside the published one; a stale publish is refused', async () => {
 		const e = env({ track: 'upload' });
 		await e.subtitles.put('v1/ar.vtt', 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nملفي\n');

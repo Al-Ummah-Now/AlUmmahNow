@@ -567,6 +567,21 @@ describe('cancel, reschedule, swap', () => {
 		assert.equal(payload(later).madeForKids, true);
 	});
 
+	it('a category for kids does so only while the age rules are on', async () => {
+		for (const on of [false, true]) {
+			forgetFeatureSwitches();
+			const t = await setup();
+			if (on) await writeFeatureSwitch(t.env as never, { key: 'ageRules', enabled: true, expectedVersion: 0, actorId: 'usr_a', currentStored: false });
+			await t.putVideo({ category: 'islamic_kids' });
+			assert.equal((await t.made()).madeForKids === true, on, 'scheduled');
+			const moved = await setup();
+			if (on) await writeFeatureSwitch(moved.env as never, { key: 'ageRules', enabled: true, expectedVersion: 0, actorId: 'usr_a', currentStored: false });
+			const s = await moved.made();
+			assert.equal((await moved.call('owner', 'PUT', 'videos/v1', { category: 'islamic_kids' })).status, 200);
+			assert.equal((await moved.stream(s.id)).madeForKids === true, on, 'moved to it while it waited');
+		}
+	});
+
 	it('so does its owner’s own choice, which wins over what the source said', async () => {
 		const own = await setup();
 		await own.putVideo({ madeForKids: true });

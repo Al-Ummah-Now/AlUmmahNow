@@ -130,6 +130,7 @@ async function copyShortCaptions(
 			...(track.origin ? { origin: track.origin } : {}),
 			...(track.machineTranslation ? { machineTranslation: true, ...(track.sourceLanguage ? { sourceLanguage: track.sourceLanguage } : {}) } : {}),
 			...(track.version !== undefined ? { version: 1 } : {}),
+			...(track.draftOrigin ? { draftOrigin: track.draftOrigin } : {}),
 			hasQuranText: containsQuranText(sliced),
 			uploadedBy: userId,
 			uploadedAt: now,

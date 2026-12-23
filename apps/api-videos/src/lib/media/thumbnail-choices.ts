@@ -37,8 +37,11 @@ export function bunnyChoiceCount(video: ProviderVideo): number | null {
 	return typeof count === 'number' && Number.isInteger(count) && count >= 0 ? Math.min(THUMBNAIL_CHOICE_COUNT, count) : null;
 }
 
-/** Available after the video read's visibility check. Never issue folder tokens for stills. */
-export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSeconds?: number): Promise<string[]> {
+/**
+ * Available after the video read's visibility check. Never issue folder tokens for stills. `askCount` is for a job that
+ * can wait: it asks Bunny how many there are when neither the record nor R2 says.
+ */
+export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSeconds?: number, askCount?: () => Promise<number>): Promise<string[]> {
 	const r2Choices = () => r2ThumbnailChoices(env, video, nowSeconds);
 	const bunny = bunnyProvider.record(video);
 	if (bunny?.status === 'ready') {
@@ -48,7 +51,7 @@ export async function thumbnailChoicesFor(env: Env, video: ProviderVideo, nowSec
 			// Count unknown: R2's own choices are files we know exist; else the one frame Bunny always makes
 			const fromR2 = await r2Choices();
 			if (fromR2.length) return fromR2;
-			count = 1;
+			count = askCount ? Math.min(THUMBNAIL_CHOICE_COUNT, Math.max(1, await askCount())) : 1;
 		}
 		if (library.host && count > 0) {
 			const expires = tokenExpiry(nowSeconds);

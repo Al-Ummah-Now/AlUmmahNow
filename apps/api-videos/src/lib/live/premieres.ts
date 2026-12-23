@@ -9,10 +9,11 @@
  * Runs in api-videos only, and only on a bucket wrapped by withSearchSync (the write hooks move the
  * media and index the video and the stream). The scheduler Worker takes no part.
  */
-import { isMadeForKids, type ContentFlagFields } from '@al-ummah/shared-types';
+import type { ContentFlagFields } from '@al-ummah/shared-types';
 import { LIVE_METADATA_TABLE, isShort, isVideoOpenToAnyone, isVideoPubliclyVisible, isVideoReady, isVideoRemoved, isOpenByLink, featureGate, tierAllowsLiveCapability, type PremiereHold, type VideoObject } from '@al-ummah/shared-types';
 import { channelOwnerTier } from '../creatorTiers';
 import { hasSuspensionHolds } from '../admin/frozen';
+import { kidsProtectionsApply } from '../contentFlags';
 import { logger } from '../logger';
 import { announceLiveStarted } from '../notification-events';
 import { enqueueNotification } from '../notifications';
@@ -134,6 +135,7 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 	if ('problem' in held) return held;
 	const video = held.video;
 	const thumbnail = await copyVideoThumbnail(env, id, video);
+	const kids = await kidsProtectionsApply(env, video as ContentFlagFields);
 	const stream = {
 		title: video.title,
 		description: video.description,
@@ -146,7 +148,7 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 		premiereVideoId: video.id,
 		durationSeconds: Math.max(1, Math.round(Number(video.duration))),
 		// The creator's word for it on the source platform: no chat, no replay, no reminders
-		...(isMadeForKids(video as ContentFlagFields) ? { madeForKids: true } : {}),
+		...(kids ? { madeForKids: true } : {}),
 		userId: ownerId,
 		...(input.actorId !== ownerId ? { createdBy: input.actorId } : {}),
 		channelId: video.channelId,
@@ -181,9 +183,9 @@ export async function markPremiereMadeForKids(env: PremiereEnv, streamId: string
 	});
 }
 
-/** The same after an edit: its video became for kids (moved to a kids category, or marked: `marked`). */
-export async function premiereFollowsKids(env: PremiereEnv, previous: ContentFlagFields | null, video: ContentFlagFields & { premiereHold?: { streamId: string } }, marked = false): Promise<void> {
-	if (video.premiereHold && isMadeForKids(video) && (marked || !isMadeForKids(previous))) await markPremiereMadeForKids(env, video.premiereHold.streamId);
+/** The same after an edit that made its video for kids: a mark, or while the age rules are on a move to a kids category. */
+export async function premiereFollowsKids(env: PremiereEnv, video: ContentFlagFields & { premiereHold?: { streamId: string } }): Promise<void> {
+	if (video.premiereHold && (await kidsProtectionsApply(env, video))) await markPremiereMadeForKids(env, video.premiereHold.streamId);
 }
 
 /** Shows another video instead, before the start. */
@@ -196,13 +198,14 @@ export async function swapPremiere(env: PremiereEnv, stream: PremiereStream, vid
 	const thumbnail = stream.thumbnailType === 'custom' ? null : await copyVideoThumbnail(env, stream.id, held.video);
 	// What no record shows after this: the thumbnail before, or the new copy when it was not taken
 	let unused: StreamThumbnailFields | null = thumbnail;
+	const kids = await kidsProtectionsApply(env, held.video as ContentFlagFields);
 	let saved: { data: PremiereStream | null; rejected?: true };
 	try {
 		saved = await streams(env).updateObjectOrReject<true>(streamKey(stream.id), (fresh) => {
 			if (fresh.status !== 'scheduled' || fresh.premiereVideoId !== previous) return { reject: true };
 			fresh.premiereVideoId = video.id;
 			fresh.durationSeconds = Math.max(1, Math.round(Number(held.video.duration)));
-			if (isMadeForKids(held.video as ContentFlagFields)) fresh.madeForKids = true;
+			if (kids) fresh.madeForKids = true;
 			unused = thumbnail;
 			if (thumbnail && fresh.thumbnailType !== 'custom') {
 				const { thumbnailUrl, thumbnailSizes } = fresh as StreamThumbnailFields;
@@ -357,7 +360,7 @@ async function finishStart(env: PremiereEnv, stream: PremiereStream, now: number
 	if (video && isVideoPubliclyVisible(video)) await bumpVideoListGenerationNow(env);
 	// One notification per premiere: this one, and not "new video" too (the processor de-duplicates repeats)
 	const owner = await ownerNow(env, stream);
-	const announced = !stream.channelId || (!!owner && await announceLiveStarted(env as never, { id: stream.id, channelId: stream.channelId, userId: owner, title: stream.title, madeForKids: isMadeForKids(video as ContentFlagFields | null) || stream.madeForKids === true }).catch(() => false));
+	const announced = !stream.channelId || (!!owner && await announceLiveStarted(env as never, { id: stream.id, channelId: stream.channelId, userId: owner, title: stream.title, madeForKids: stream.madeForKids === true || (await kidsProtectionsApply(env, video as ContentFlagFields | null)) }).catch(() => false));
 	if (!announced) {
 		logger.warn('[Premiere] Not announced yet; the next minute tries again', { streamId: stream.id });
 		return;

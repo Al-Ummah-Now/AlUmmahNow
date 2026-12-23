@@ -181,7 +181,7 @@ const moderation = {
     'kids-list': {
       label: 'Kids check',
       tip: 'The videos for kids, with what the check or a person found, why, and when.',
-      body: 'A video is for kids when its category is for kids, or when it is marked made for kids. Each one is checked when it is published and when its title, description, tags, thumbnail or captions change. The kids categories show it only while it is suitable. Needs a decision holds what the check found not suitable, could not be sure about, or could not check.',
+      body: 'A video is for kids when its category is for kids, or when it is marked made for kids. Each one is checked when it is published and when its title, description, tags, thumbnail, captions, audio tracks or age restriction change. The kids categories show it only while it is suitable. Needs a decision holds what the check found not suitable, could not be sure about, or could not check.',
     },
     'kids-state': {
       label: 'State',
@@ -201,12 +201,12 @@ const moderation = {
     'kids-reasons': {
       label: 'What the check found',
       tip: 'Each reason, with the words or the time it is about, and what the check was able to read.',
-      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. A video without captions always comes to a person, because what is said in it was not read. So does one whose only captions come from its channel, because they may not match what is said.',
+      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. A video without captions always comes to a person, because what is said in it was not read. So does one whose only captions come from its channel, because they may not match what is said, and one whose captions cover only part of it, whose added audio track was not read in full, whose length is not known, or that has too few readable pictures from inside it. An age-restricted video is never suitable for kids.',
     },
     'kids-decision': {
       label: 'Decision',
       tip: 'Confirm it is suitable or not, move it to another category, remove the mark, or check it again.',
-      body: 'None of these removes or hides the video itself. A decision stands until the title, description, tags, thumbnail or captions change; then the video is checked again. After a person found it not suitable, only a person can find a new version suitable. Moving it to a category that is not for kids, or removing the mark, ends the check.',
+      body: 'None of these removes or hides the video itself. A decision stands until the title, description, tags, thumbnail, captions, audio tracks or age restriction change; then the video is checked again. After a person found it not suitable, only a person can find a new version suitable. Nobody can find an age-restricted video suitable until the restriction is taken off. Moving it to a category that is not for kids, or removing the mark, ends the check.',
     },
     'kids-log': {
       label: 'This attempt',

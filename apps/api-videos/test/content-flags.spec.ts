@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { forgetFeatureSwitches, newVideoFanout, projectVideo, syncSearchDocument, writeFeatureSwitch } from '@al-ummah/shared-types';
+import { forgetFeatureSwitches, setKidsRulesOn, newVideoFanout, projectVideo, syncSearchDocument, writeFeatureSwitch } from '@al-ummah/shared-types';
 import { CommentCreate } from '../src/endpoints/video/commentCreate';
 import { CommentList } from '../src/endpoints/video/commentList';
 import { CommentRepliesList } from '../src/endpoints/video/commentRepliesList';
@@ -16,6 +16,8 @@ import { RecommendationsGet } from '../src/endpoints/discovery/discovery';
 import { RecordWatchHistory } from '../src/endpoints/watch-history/record';
 import { UpdateWatchProgress } from '../src/endpoints/watch-history/update-progress';
 import { WatchStatePut } from '../src/endpoints/watch-state/watchState';
+import { loadKidsRules } from '../src/lib/contentFlags';
+import { publicVideoFields, transformVideoToView } from '../src/lib/transformations';
 import { personalOrder } from '../src/lib/ranking/personal';
 import { poolSeeds } from '../src/lib/recommendations';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
@@ -54,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
 	globalThis.fetch = realFetch;
 	forgetFeatureSwitches();
+	setKidsRulesOn(false);
 });
 
 const comment = { id: 'c1', userId: 'viewer', channelId: null, videoId: 'x', text: 'Salam', dateCreated: '2026-11-01T00:00:00.000Z', likes: [], replies: [] };
@@ -242,6 +245,19 @@ describe('made for kids', () => {
 		assert.equal((await t.call('viewer', 'POST', '/api/watch-history', { videoId: 'k1', progress: 10, duration: 100 })).status, 201);
 	});
 
+	it('a category for kids takes the comments off only while the switch is on; a mark always did', async () => {
+		const inCategory = { id: 'k2', category: 'islamic_kids', comments: [comment] };
+		for (const [state, protectedToo] of [['off', false], ['on', true], ['unreadable', true]] as const) {
+			forgetFeatureSwitches();
+			const t = await setup(state, [inCategory, kids]);
+			assert.equal(await loadKidsRules(t.env), protectedToo);
+			const view = (id: string) => transformVideoToView(stored(t.env, id)) as Json;
+			const fields = (id: string) => publicVideoFields(stored(t.env, id)) as Json;
+			assert.deepEqual([view('k2').comments.length, view('k2').madeForKids, fields('k2').comments.length], protectedToo ? [0, true, 0] : [1, undefined, 1], state);
+			assert.deepEqual([view('k1').comments.length, view('k1').madeForKids, fields('k1').comments.length], [0, true, 0], 'marked');
+		}
+	});
+
 	it('watching one is not kept: history, position', async () => {
 		for (const [state, kept] of [['on', false], ['unreadable', false], ['off', true]] as const) {
 			forgetFeatureSwitches();
@@ -346,6 +362,7 @@ describe('where else the flags travel', () => {
 		const payload = (o: object) => projectVideo({ ...video, ...o })!.payload as unknown as Record<string, unknown>;
 		assert.ok(!('madeForKids' in payload({})) && !('ageRestricted' in payload({})));
 		assert.equal(payload({ madeForKids: true }).madeForKids, true);
+		assert.ok(!('madeForKids' in payload({ category: 'islamic_kids' })), 'the category is in the payload; its switch can change');
 		assert.equal(payload({ ageRestricted: true }).ageRestricted, true);
 		assert.ok(!newVideoFanout(video as never, {}).madeForKids);
 		assert.equal(newVideoFanout({ ...video, importedFrom: { madeForKids: true } } as never, {}).madeForKids, true);

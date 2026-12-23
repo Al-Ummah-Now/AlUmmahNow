@@ -10,6 +10,8 @@
  */
 import type { SearchDb, SearchStatement } from './store';
 import { MessageType } from '../queue';
+import { isAudibleTrack, ORIGINAL_AUDIO_TRACK_ID, type AudioTrack } from '../audio-tracks';
+import { isAgeRestricted } from '../content-flags';
 import {
   KIDS_TEXT_LIMITS,
   parseKidsReasons,
@@ -74,7 +76,16 @@ function ordered(value: unknown): unknown {
 }
 
 /**
- * What a result is about: title, description, tags, thumbnail and captions. Views, likes and other edits leave
+ * The added audio tracks viewers can pick. By the track, not by the package that plays it: a rebuilt package has the
+ * same sound, and must not undo a person's decision.
+ */
+export function kidsDubs(video: unknown): AudioTrack[] {
+  const tracks = (video as { audioTracks?: unknown } | null)?.audioTracks;
+  return (Array.isArray(tracks) ? (tracks as AudioTrack[]) : []).filter((t) => t && t.id !== ORIGINAL_AUDIO_TRACK_ID && isAudibleTrack(t));
+}
+
+/**
+ * What a result is about: title, description, tags, thumbnail, captions, added audio tracks and an age restriction. Views, likes and other edits leave
  * it alone, so a person's decision stands until one of these changes.
  */
 export async function kidsContentKey(video: unknown): Promise<string> {
@@ -84,7 +95,10 @@ export async function kidsContentKey(video: unknown): Promise<string> {
     .filter((t) => t?.status !== 'error' && t?.status !== 'processing')
     .map((t) => [t.language, t.storedAs ?? '', t.id, t.version ?? 0, t.uploadedAt, t.fileSize].map((x) => String(x ?? '')).join('|'))
     .sort();
-  const text = JSON.stringify(ordered([v.title, v.titleLocalized, v.description, v.descriptionLocalized, Array.isArray(v.tags) ? v.tags : [], thumbnail, captions]));
+  const dubs = kidsDubs(v)
+    .map((t) => [t.id, t.language, t.jobId, t.review?.reviewId].map((x) => String(x ?? '')).join('|'))
+    .sort();
+  const text = JSON.stringify(ordered([v.title, v.titleLocalized, v.description, v.descriptionLocalized, Array.isArray(v.tags) ? v.tags : [], thumbnail, captions, dubs, isAgeRestricted(v as never)]));
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -190,6 +204,37 @@ export async function sendDueKidsChecks(db: SearchDb, queue: Producer, options: 
   return ids.length;
 }
 
+/**
+ * Public videos that are for kids but whose index row says otherwise (`kids = 0`): written by a Worker from before the
+ * kids check, during a deploy. Two partial indexes hold only such rows and the videos that are not for kids
+ * (idx_search_videos_kids_missed*), so with nothing missed this reads nothing.
+ */
+export async function missedKidsVideos(db: SearchDb, categories: readonly string[], limit: number): Promise<string[]> {
+  const marked = db.prepare(`SELECT id FROM search_videos WHERE kids = 0 AND visible = 1 AND json_extract(payload, '$.madeForKids') = 1 LIMIT ?`).bind(limit);
+  const byCategory = categories.length
+    ? [db.prepare(`SELECT id FROM search_videos WHERE kids = 0 AND visible = 1 AND category IN (${categories.map(() => '?').join(', ')}) LIMIT ?`).bind(...categories, limit)]
+    : [];
+  const found = (await db.batch([marked, ...byCategory])) as Array<{ results?: Array<{ id: string }> }>;
+  return [...new Set(found.flatMap((r) => (r.results ?? []).map((row) => row.id)))].slice(0, limit);
+}
+
+/**
+ * Such a video whose record could not be indexed again (unreadable): it waits for the job, which reads it itself and
+ * ends as failed when it can't. Whatever an earlier check found is not kept, since the content is not known.
+ */
+export async function openUnreadKidsCheck(db: SearchDb, videoId: string, now = Date.now()): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO ${KIDS_CHECKS_TABLE} (video_id, channel_id, category, active, state, wait_reason, next_at, created_at, updated_at)
+         SELECT id, channel_id, category, 1, 'waiting', 'queued', ?2, ?2, ?2 FROM search_videos WHERE id = ?1
+         ON CONFLICT(video_id) DO UPDATE SET ${FRESH}, active = 1, next_at = excluded.next_at, updated_at = excluded.updated_at`,
+      )
+      .bind(videoId, now),
+    kidsColumnStatement(db, videoId),
+  ]);
+}
+
 /** Budget raised or the check switched on: what waited for it is due now. */
 export async function wakeKidsChecks(db: SearchDb, now = Date.now()): Promise<number> {
   return changes(
@@ -228,7 +273,7 @@ const THIS_RUN = `video_id = ?1 AND run_id = ?2 AND content_key = ?3 AND state =
 export async function finishKidsRun(
   db: SearchDb,
   run: { videoId: string; runId: string; contentKey: string },
-  result: { state: KidsResult; reasons: KidsReason[]; checked: KidsChecked; model: string; log: KidsLogLine[]; hold?: boolean },
+  result: { state: KidsResult; reasons: KidsReason[]; checked: KidsChecked; /** null: decided by a fact about the video, without a model */ model: string | null; log: KidsLogLine[]; hold?: boolean },
   now = Date.now(),
 ): Promise<boolean> {
   const [written] = await db.batch([
