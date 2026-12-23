@@ -18,6 +18,7 @@ import { FailureWhy } from '@/components/content/failure';
 import { VideoActions } from './VideoActions';
 import { VideoPlayer } from './VideoPlayer';
 import { ProcessingCard } from './ProcessingCard';
+import { VideoChecksCard } from './VideoChecksCard';
 import { VideoProvidersPanel } from './VideoProvidersPanel';
 import { LIST_RETURN_PARAM, videosBackHref } from '../list-spec';
 import { formatBytes, intlLocale, localizeDigits } from '@al-ummah/shared-types';
@@ -237,6 +238,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
         </div>
 
         <div className="space-y-6">
+          <VideoChecksCard videoId={v.id} t={t} locale={locale} />
           <JobsPanel jobs={v.jobs} permissions={permissions} />
           <ReportsCard reports={v.reports} t={t} locale={locale} />
           <AuditCard entries={v.audit} t={t} locale={locale} />

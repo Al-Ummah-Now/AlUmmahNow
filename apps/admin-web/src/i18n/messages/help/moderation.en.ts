@@ -5,7 +5,7 @@
 const moderation = {
   area: {
     title: 'Moderation',
-    intro: 'Reports people send, the signals from AI moderation, the uploads held for a person to review and the child safety (CSAM) cases: what each card shows and what its tags mean.',
+    intro: 'Reports people send, what AI moderation found, the uploads held for a person to review and the child safety (CSAM) cases: what each card shows and what its tags mean.',
   },
   items: {
     'child-safety-banner': {
@@ -49,39 +49,39 @@ const moderation = {
       body: 'Shown instead of the actions once a report is closed. The details card says what was done, by whom and when.',
     },
     'ai-usage': {
-      label: 'Workers AI usage today',
-      tip: 'How much of today’s AI budget the checks have used, and whether AI moderation is on.',
-      body: 'AI moderation checks comments and other text with Workers AI. Its cost is counted in neurons. This card shows the neurons used today against the daily budget, their price, and whether AI moderation is on. At the budget, the rest of the day’s items are skipped and logged, never deleted.',
+      label: 'The text checks',
+      tip: 'Whether the AI checks what people write, whether it acts or only records, and how much it checked lately.',
+      body: 'AI moderation reads text only: comments, live chat, posts, and the titles and descriptions of videos. The first line says whether it is on, whether it only records what it finds, and what it may hide by itself. The picture and sound of a video are a separate check, Videos in review, with its own switch. The small line at the end says how much of the day’s limit for checks is used. At the limit, the rest of the day’s items are not checked and are listed as such; nothing is deleted.',
     },
     'ai-neurons': {
-      label: 'Neurons used today',
-      tip: 'The share of today’s neuron budget already used. When it is full, the remaining items today are skipped.',
-      body: 'The bar fills as the day’s checks use neurons, against the daily budget set under AI moderation settings. The budget resets every day.',
+      label: 'Today’s limit for checks',
+      tip: 'How much of today’s limit the checks have used. When it is full, the remaining items today are not checked.',
+      body: 'The limit is set in the AI moderation settings and starts again every day at midnight UTC. Items that were not checked because of it are under Everything checked.',
     },
     'ai-signal': {
-      label: 'AI signal',
-      tip: 'What the AI read and how it scored it. The AI flags, and may hide only spam and charity scams; a person decides.',
-      body: 'The original text, an English machine translation for reviewers (kept for a limited time), the score per category, the decision the AI would take, the models and prompt version, the author and the item. In shadow mode nothing was done: the decision was only recorded.',
+      label: 'What the check found',
+      tip: 'Why this was marked, what happened to it, what was written, by whom and where.',
+      body: 'The first line is the reason, and the second what happened: left up, hidden, shown again, passed or not checked. Below are the text as it is now, an English machine translation when there is one (kept for a limited time), the author, the place and how sure the AI was. “Only recording” means nothing was done to it. The scores, the models and the ids are under Technical details.',
     },
     'ai-audit': {
-      label: 'Audit trail',
-      tip: 'Everything done with this signal, by the AI and by people, oldest first.',
-      body: 'Each step: the AI’s check, reviews, hiding and restoring, with who did it and when.',
+      label: 'What was done',
+      tip: 'Everything done with this item, by the AI and by people, oldest first.',
+      body: 'Each step: the check, what people said, hiding and showing again, with who did it and when.',
     },
     'ai-review': {
-      label: 'Your review',
-      tip: 'Say whether the AI was right, and hide or restore the comment if needed. Hiding can always be undone.',
-      body: 'Agreeing or disagreeing records your judgement on the signal, with your note, in its audit trail. Hiding keeps the comment stored, so it can be restored, including what the AI hid by itself. Hide and restore work on video comments and live chat messages.',
+      label: 'What you can do',
+      tip: 'Say whether the AI was right, and hide the text or show it again if needed. Hiding can always be undone.',
+      body: 'Agreeing or disagreeing records what you think, with your note, and takes the item off Needs you. It does not hide anything. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
     },
     'ai-caps': {
       label: 'AI moderation switches and budget',
-      tip: 'Turn AI moderation on or off, add the platform categories, and set the daily neuron budget and live chat’s share of it.',
-      body: 'Off stops every Workers AI call at the next message; content stays as it is. The platform categories classifier adds categories such as spam and charity scams and uses more neurons. The daily budget caps neurons per day. Live chat’s share caps how much of it live chat checks may use; {#0} turns those checks off.',
+      tip: 'Turn the checks on or off, add the platform categories, and set the daily limit and live chat’s share of it.',
+      body: 'Off stops the checks from the next message on; content stays as it is. The platform categories classifier adds categories such as spam and charity scams and uses more neurons. The daily budget caps neurons per day. Live chat’s share caps how much of it live chat checks may use; {#0} turns those checks off.',
     },
     'ai-policies': {
       label: 'Categories',
       tip: 'For each category: whether it is on, the score that counts as a hit, and what happens on a hit.',
-      body: 'The categories are in three groups: Safety (the Llama Guard categories S1 to S14), Community (hate, extremism, harassment, health misinformation and other platform categories) and Spam and scams. Each group’s header sums it up: how many categories are on, their mode and their action; open a group to change its categories one by one, or set the mode, action or on/off for the whole group at once. Each category has a mode, a threshold from {#0} to {#1} and an action. Shadow only records what would have happened; Enforce acts. Only spam and charity scams can be hidden automatically: the AI never deletes, and every other category goes to a person for review, or is only recorded when its action is None. Spam in a very short text without a link, a phone number or an @handle is flagged, not hidden. A charity scam is hidden only when its author is not a member of the channel and is new or has no approved comments yet. Hidden items stay stored and can be restored from the signals list. Check a category in shadow mode before you enforce it.',
+      body: 'The categories are in three groups: Safety (the Llama Guard categories S1 to S14), Community (hate, extremism, harassment, health misinformation and other platform categories) and Spam and scams. Each group’s header sums it up: how many categories are on, their mode and their action; open a group to change its categories one by one, or set the mode, action or on/off for the whole group at once. Each category has a mode, a threshold from {#0} to {#1} and an action. Only record notes what would have happened; Act does it. Only spam and charity scams can be hidden automatically: the AI never deletes, and every other category goes to a person for review, or is only recorded when its action is None. Spam in a very short text without a link, a phone number or an @handle is flagged, not hidden. A charity scam is hidden only when its author is not a member of the channel and is new or has no approved comments yet. Hidden items stay stored and can be shown again from the AI moderation page. Let a category only record before you let it act.',
     },
     'ai-policy-changed': {
       label: 'Changed',
@@ -90,18 +90,28 @@ const moderation = {
     },
     'ai-category-code': {
       label: 'Safety category code',
-      tip: 'The code of this category in the safety model (Llama Guard), as it appears in signals and logs.',
-      body: 'S1 to S14 are the general safety categories of the Llama Guard model. The code is the same in English and Arabic, so a signal, a log line and this page can be matched.',
+      tip: 'The code of this category in the safety model (Llama Guard), as it appears in settings and logs.',
+      body: 'S1 to S14 are the general safety categories of the Llama Guard model. The code is the same in English and Arabic, so a log line and this page can be matched.',
     },
     'ai-auto-hidden': {
-      label: 'Hidden by AI',
-      tip: 'The AI hid this item automatically as spam or a charity scam. Restore shows it again.',
-      body: 'In Enforce mode, spam and charity scams above their threshold are hidden on video comments and live chat messages, the same way a reviewer hides them. The item stays stored and the signal waits for review; Restore shows it again and records who restored it.',
+      label: 'Hidden by the AI',
+      tip: 'The AI hid this by itself as spam or a charity scam. It can be shown again.',
+      body: 'When a category is set to act, spam and charity scams above their threshold are hidden on video comments and live chat messages, the same way a reviewer hides them. The item stays stored and waits for a person; showing it again records who did it.',
     },
     'review-queue': {
-      label: 'Review queue',
-      tip: 'Uploads the automated check held for a person, with why they were held and how long they have waited.',
-      body: 'Each row is a held upload: why it was held, its status and when it came in or was decided. The tabs split what needs action, what is still being checked, what was decided and what shadow mode would have held. The tags on a row say more about it.',
+      label: 'Videos in review',
+      tip: 'What the check of picture and sound held for a person, what passed by itself, and what was decided.',
+      body: 'The tabs split the list: what needs you, what is being checked now, what passed automatically, what a person decided, and what was only recorded while the check holds nothing. Each row says why, how it stands and when. A column’s name sorts the whole list by it; on a phone, use Sort by.',
+    },
+    'review-state': {
+      label: 'The check of picture and sound',
+      tip: 'Whether new videos are checked, what the check did today and what that cost.',
+      body: 'This check looks at the picture, listens to the speech and reads the text of each new video. Titles and descriptions are also checked by AI moderation, a separate check with its own switch. “Today” is the day in UTC that the checks’ limit goes by; the line says when it starts again in your own time. The cost is what the automatic checks used today, failed ones included.',
+    },
+    'review-automatic': {
+      label: 'Automatic',
+      tip: 'The check let this through by itself. No person looked at it.',
+      body: 'The video was published without waiting for a person. It can still be opened and rejected here.',
     },
     'review-escalated': {
       label: 'Escalated',
@@ -121,7 +131,7 @@ const moderation = {
     'review-partial': {
       label: 'Partial check',
       tip: 'The automated check could not run on all of the upload, so a person was asked to look.',
-      body: 'Part of the check failed or was skipped, for example when the day’s AI budget ran out. The findings shown are only from the parts that were checked.',
+      body: 'Part of the check failed or did not run, for example when the day’s limit for checks was reached. The findings shown are only from the parts that were checked.',
     },
     'review-not-here': {
       label: 'Review is off here',
@@ -131,7 +141,7 @@ const moderation = {
     'review-settings': {
       label: 'Review settings',
       tip: 'How uploads are checked and held: the mode, the creators’ wait, the daily AI budget, how long media is kept and the thresholds.',
-      body: 'Mode: off, shadow (check and log only), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
+      body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
     },
     'review-alerts': {
       label: 'Review alerts',

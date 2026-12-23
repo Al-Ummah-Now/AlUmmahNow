@@ -6,7 +6,7 @@
  *                                                   belongs to its tab and sort, with another one the list starts again
  *   GET  /stats                                     queue size, live queue time, what the check did today and what the
  *                                                   checks cost, whether the checks are on, shadow report
- *   GET  /video/:videoId                             what the checks of its text and of its picture and sound said
+ *   GET  /video/:videoId                             what the checks of its text and of its picture and sound said (moderators, admins)
  *   GET  /alerts            POST /alerts {on}        my instant alerts (in-app + push, VR6)
  *   GET  /settings          PUT  /settings          review settings (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
@@ -26,7 +26,7 @@
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
-import { aiModerationState, isAdmin, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
+import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
@@ -86,6 +86,8 @@ app.get('/stats', async (c) => {
 
 app.get('/video/:videoId', async (c) => {
   const reviewer = reviewerOf(c);
+  // For the video's own admin page: review-only roles open neither it nor AI moderation
+  if (!isModerator(reviewer.roles)) throw new ReviewError(403, 'admin_only', 'An admin role is required');
   const [{ mode }, text] = await Promise.all([modeHere(c), textConfig(c)]);
   return c.json({ success: true, result: await videoChecks(c.env, reviewer, c.req.param('videoId'), { mode, text }) });
 });

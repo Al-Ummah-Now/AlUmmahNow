@@ -20,6 +20,11 @@ const videos = {
       tip: 'Where the upload is: Initiated, Uploading, Processing, Ready or Failed.',
       body: 'Initiated: the creator started an upload but no file arrived yet. Uploading: the file is on its way. Processing: the file arrived and is being encoded. Ready: it can be watched. Failed: processing stopped; the Processing card says why and what you can do.',
     },
+    checks: {
+      label: 'Moderation check',
+      tip: 'What the automatic checks said about this video: its text, and its picture and sound.',
+      body: 'Two checks that know nothing of each other. AI moderation reads the title and description. Videos in review looks at the picture and listens to the sound. Each line says whether that check passed, found something or did not run, and why. If one passed, that says nothing about the other. The link opens the check itself.',
+    },
     visibility: {
       label: 'Visibility',
       tip: 'Public: anyone can find and watch it. Private: it is not shown to the public.',
