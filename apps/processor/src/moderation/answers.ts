@@ -26,8 +26,9 @@ const CHILD_SAFETY_SCORED = CHILD_SAFETY_CATEGORIES.map((c) => `COALESCE(json_ex
 
 /** What people did to the item itself, in the action log of the AI's page and in the site's audit log (Reports, Content). */
 const REMOVED = ['hide', 'delete', 'unpublish'];
-const SHOWN = ['restore', 'republish'];
-const VISIBILITY = [...REMOVED, ...SHOWN].map((a) => `'${a}'`).join(', ');
+/** Two holds that end apart: restoring a deleted video leaves it unpublished. */
+const HELD = "'hide', 'delete', 'restore'";
+const PUBLISHED = "'unpublish', 'republish'";
 /** The audit log's key of an item; it calls a comment on a post a comment too. */
 const auditKey = (type: string, id: string) => `content:${type === 'post_comment' ? 'comment' : type}:${id}`;
 
@@ -44,22 +45,24 @@ async function alwaysAsked(db: D1Database, payload: ModerationScanPayload, hash:
   const id = payload.subjectId;
   const row = await db
     .prepare(
-      `SELECT EXISTS (SELECT 1 FROM moderation_signals s WHERE s.subject_type = ? AND s.subject_id = ? AND s.text_hash = ? AND (${CHILD_SAFETY_SCORED})) AS child,
-              (SELECT v.action FROM (
-                SELECT a.action AS action, a.created_at AS at, a.rowid AS n FROM moderation_actions a
-                  WHERE a.subject_type = ? AND a.subject_id = ? AND a.actor_type = 'user' AND a.action IN (${VISIBILITY})
-                UNION ALL
-                SELECT json_extract(l.new_value, '$.action'), l.created_at, l.rowid FROM site_settings_log l
-                  WHERE l.key = ? AND json_extract(l.new_value, '$.action') IN (${VISIBILITY})
-              ) v ORDER BY v.at DESC, v.n DESC LIMIT 1) AS visibility,
+      `WITH v AS (
+         SELECT a.action AS action, a.created_at AS at, a.rowid AS n FROM moderation_actions a
+           WHERE a.subject_type = ? AND a.subject_id = ? AND a.actor_type = 'user' AND a.action IN (${HELD}, ${PUBLISHED})
+         UNION ALL
+         SELECT json_extract(l.new_value, '$.action'), l.created_at, l.rowid FROM site_settings_log l
+           WHERE l.key = ? AND json_extract(l.new_value, '$.action') IN (${HELD}, ${PUBLISHED})
+       )
+       SELECT EXISTS (SELECT 1 FROM moderation_signals s WHERE s.subject_type = ? AND s.subject_id = ? AND s.text_hash = ? AND (${CHILD_SAFETY_SCORED})) AS child,
+              (SELECT v.action FROM v WHERE v.action IN (${HELD}) ORDER BY v.at DESC, v.n DESC LIMIT 1) AS held,
+              (SELECT v.action FROM v WHERE v.action IN (${PUBLISHED}) ORDER BY v.at DESC, v.n DESC LIMIT 1) AS published,
               (SELECT c.status FROM content_reviews c WHERE c.subject_type = ? AND c.subject_id IN (?, ?) AND c.decided_at IS NOT NULL
                 ORDER BY c.decided_at DESC LIMIT 1) AS review,
               EXISTS (SELECT 1 FROM reports r WHERE r.entity_id = ? AND (r.status <> 'dismissed' OR r.reason = 'child_safety')) AS reported`
     )
     // A review names a post as <channel>/<post>
-    .bind(type, id, hash, type, id, auditKey(type, id), type, id, `${payload.channelId ?? ''}/${id}`, id)
-    .first<{ child: number; visibility: string | null; review: string | null; reported: number }>();
-  return !row || !!row.child || REMOVED.includes(row.visibility ?? '') || row.review === 'rejected' || !!row.reported;
+    .bind(type, id, auditKey(type, id), type, id, hash, type, id, `${payload.channelId ?? ''}/${id}`, id)
+    .first<{ child: number; held: string | null; published: string | null; review: string | null; reported: number }>();
+  return !row || !!row.child || [row.held, row.published].some((action) => REMOVED.includes(action ?? '')) || row.review === 'rejected' || !!row.reported;
 }
 
 /**

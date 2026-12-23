@@ -312,6 +312,16 @@ describe('child safety, reports and items under a case', () => {
     expect((await scan(TEXT, item)).decision).toBe('none');
   });
 
+  it('a video that was unpublished and deleted: restoring it does not publish it', async () => {
+    const { db, scan } = setup({ harassment: 0.9 });
+    const item = { surface: 'video_metadata', subjectId: 'v-1' } as const;
+    answer(db, (await scan(TEXT, item)).signalId!, 'disagree');
+    for (const action of ['unpublish', 'delete', 'restore']) audit(db, 'video:v-1', action);
+    expect((await scan(TEXT, item)).decision).toBe('would_flag');
+    audit(db, 'video:v-1', 'republish');
+    expect((await scan(TEXT, item)).decision).toBe('none');
+  });
+
   it('the last of both logs counts', async () => {
     const { db, scan } = setup({ harassment: 0.9 });
     const { signalId } = await scan();
