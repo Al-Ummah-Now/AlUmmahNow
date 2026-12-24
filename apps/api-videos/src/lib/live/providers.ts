@@ -233,6 +233,10 @@ interface BunnyLiveStream {
 	ingestRegion?: string;
 }
 
+const NO_SERVER = 'Bunny named no server address and BUNNY_LIVE_INGEST_URL is not set';
+/** Where the encoder sends the stream */
+const bunnyServer = (env: LiveEnv, live: BunnyLiveStream): string => live.rtmpUrl || live.ingestUrl || env.BUNNY_LIVE_INGEST_URL || '';
+
 /** Bunny live status codes observed as "publishing" (the API documents 0–7 without names). */
 const BUNNY_PUBLISHING = new Set([2, 3]);
 
@@ -284,12 +288,21 @@ export const bunnyAdapter: LiveProviderAdapter = {
 			...(collectionId ? { collectionId } : {}),
 		});
 		if (!created?.guid) throw new LiveProviderError('bunny', 'bad_response', 'Bunny live create returned no guid');
+		// Bunny can take a stream and name no server to send it to: refused here, while the stream can still
+		// go to the other provider, and not offered again until the next availability check
+		if (!bunnyServer(env, created) && !bunnyServer(env, await bunnyCall<BunnyLiveStream>(env, 'GET', `/live/${created.guid}`))) {
+			await deleteBunnyRecording(env, created.guid).catch((error) =>
+				logger.warn('[Live] A Bunny stream without a server address was left behind', { streamId: input.streamId, error: error instanceof Error ? error.message : String(error) }),
+			);
+			bunnyAvailability.value = { at: Date.now(), ok: false, lib: (await bunnyCreds(env)).lib };
+			throw new LiveProviderError('bunny', 'not_configured', NO_SERVER);
+		}
 		return { providerRef: created.guid, playbackUrl: created.playbackUrlHls || bunnyHls(env, created.guid) };
 	},
 	async ingest(env, session) {
 		const live = await bunnyCall<BunnyLiveStream>(env, 'GET', `/live/${session.provider_ref}`);
-		const server = live.rtmpUrl || live.ingestUrl || env.BUNNY_LIVE_INGEST_URL || '';
-		if (!server) throw new LiveProviderError('bunny', 'not_configured', 'BUNNY_LIVE_INGEST_URL is not set');
+		const server = bunnyServer(env, live);
+		if (!server) throw new LiveProviderError('bunny', 'not_configured', NO_SERVER);
 		const key = live.streamKey ?? '';
 		return {
 			protocol: 'rtmp',
