@@ -11,6 +11,7 @@ import { Channel } from "@al-ummah/shared-types";
 import { logger } from "../../lib/logger";
 import { isVideoRemoved } from "../../lib/visibility";
 import { channelsVideoIds, ownVideoIds, scheduleOwnershipHeal, waitUntilOf } from "../../lib/search/ownership";
+import { loadSearchCandidates, type SearchCandidate } from "../../lib/search/videoSearchCopies";
 import { publicSearchCandidateIds } from "../../lib/feedIndex";
 import { FALLBACK_SCAN_OBJECTS } from "../../lib/scanBudget";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
@@ -18,7 +19,7 @@ import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
 import { ownsRecord, requestChannels } from '../../lib/channelAccess';
 
-/** Videos loaded for a channel or owner search (one R2 get each, below the subrequest limit). */
+/** Videos a channel or owner search ranks (one R2 get each at worst, below the subrequest limit). */
 const INDEXED_CANDIDATES = 500;
 
 export class VideoSearch extends OptionalAuthRoute {
@@ -160,15 +161,13 @@ export class VideoSearch extends OptionalAuthRoute {
 		type VideoType = z.infer<typeof BusinessVideo>;
 		const repository = new R2Repository<VideoType>(bucket);
 
-		// With channelIds, the ownership index lists the channels' videos
-		// (O(their videos)); the objects are then loaded and go through the same
-		// filtering, scoring and sorting as before. The
-		// response `cursor` is an offset into the filtered, sorted results (see
+		// The response `cursor` is an offset into the filtered, sorted results (see
 		// pagination below), not an R2 continuation token.
 		// SCALABILITY-AUDIT AV-16: candidates come from D1 (the channels' videos,
 		// the owner's videos, or the best public matches); a bounded scan only
-		// while those indexes are unavailable. Each candidate is one R2 get, so
-		// channel and owner searches cover the newest INDEXED_CANDIDATES videos.
+		// while those indexes are unavailable. A candidate without a current copy
+		// is one R2 get, so channel and owner searches cover the newest
+		// INDEXED_CANDIDATES videos.
 		const channelRows = channelIdList.length > 0 ? await channelsVideoIds(c.env as never, channelIdList, INDEXED_CANDIDATES) : null;
 		if (channelRows?.incomplete) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'video');
 		const indexedIds = channelIdList.length > 0
@@ -176,18 +175,17 @@ export class VideoSearch extends OptionalAuthRoute {
 			: isOwner && userId
 				? await ownVideoIds(c.env as never, userId, { newest: INDEXED_CANDIDATES })
 				: await publicSearchCandidateIds(c.env, query);
-		let videos: { cursor: string; items: VideoType[] };
+		let candidates: SearchCandidate[];
 		if (indexedIds) {
-			const loaded = await Promise.all(indexedIds.map(id => repository.getObject(id)));
-			videos = { cursor: "", items: loaded.filter((video): video is VideoType => video !== null) };
+			candidates = await loadSearchCandidates({ bucket, db: c.env.SEARCH_DB as never, ids: indexedIds, waitUntil: waitUntilOf(c as never) });
 		} else {
 			if (channelIdList.length > 0 || isOwner) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'video');
 			if (channelIdList.length === 0 && isOwner) scheduleOwnershipHeal(c.env as never, waitUntilOf(c as never), 'channel');
 			const PAGE = 100;
 			const MAX_PAGES = FALLBACK_SCAN_OBJECTS / PAGE;
-			videos = await repository.listObjects(PAGE);
-			const collected = [...(videos.items || [])];
-			let next = videos.cursor;
+			const first = await repository.listObjects(PAGE);
+			const collected = [...(first.items || [])];
+			let next = first.cursor;
 			let pages = 1;
 			while (next && pages < MAX_PAGES) {
 				const page = await repository.listObjects(PAGE, next);
@@ -195,9 +193,9 @@ export class VideoSearch extends OptionalAuthRoute {
 				next = page.cursor;
 				pages++;
 			}
-			videos = { ...videos, items: collected, cursor: "" };
+			candidates = collected.map(record => ({ key: record.id, video: record, record }));
 		}
-		logger.debug('[VideoSearch] Candidates loaded', { source: indexedIds ? 'index' : 'scan', candidates: videos.items.length });
+		logger.debug('[VideoSearch] Candidates loaded', { source: indexedIds ? 'index' : 'scan', candidates: candidates.length, records: candidates.filter(candidate => candidate.record).length });
 
 		// Prepare for search scoring
 		const searchTerms = query ? query.toLowerCase().trim().split(/\s+/) : [];
@@ -205,14 +203,18 @@ export class VideoSearch extends OptionalAuthRoute {
 
 		// Whose private videos (and, with isOwner, whose videos at all) these are: the owner of the channel now
 		const channelsNow = requestChannels(c);
-		const theirs = new Set<string>();
-		await Promise.all((videos.items || []).map(async (video) => {
-			if ((isOwner || video.isPublic === false) && !isVideoRemoved(video) && await ownsRecord(channelsNow, video, userId)) theirs.add(video.id);
+		const theirs = new Set<SearchCandidate>();
+		const findTheirs = (some: SearchCandidate[]) => Promise.all(some.map(async (candidate) => {
+			const { video } = candidate;
+			if ((isOwner || video.isPublic === false) && !isVideoRemoved(video) && await ownsRecord(channelsNow, video, userId)) theirs.add(candidate);
+			else theirs.delete(candidate);
 		}));
+		await findTheirs(candidates);
 
 		// Filter and score videos
-		const scoredVideos = (videos.items || [])
-			.filter(video => {
+		const rank = () => candidates
+			.filter(candidate => {
+				const { video } = candidate;
 				// Soft-deleted and moderation-hidden videos never appear in search
 				if (isVideoRemoved(video)) {
 					return false;
@@ -260,12 +262,13 @@ export class VideoSearch extends OptionalAuthRoute {
 
 				// Private videos, and every video of an owner's own search, only to whom they belong
 				if (isOwner || video.isPublic === false) {
-					return theirs.has(video.id);
+					return theirs.has(candidate);
 				}
 
 				return true;
 			})
-			.map(video => {
+			.map(candidate => {
+				const { video } = candidate;
 				// Calculate relevance score
 				let score = 0;
 
@@ -294,38 +297,53 @@ export class VideoSearch extends OptionalAuthRoute {
 					if (score > 0) score += Math.min(video.views || 0, 100) * 0.1;
 				}
 
-				return { video, score };
+				return { candidate, video, score };
 			})
-			.filter(item => !query || item.score > 0); // Only filter by score if query is provided
-
-		// Sort based on sort parameter
-		scoredVideos.sort((a, b) => {
-			switch (sort) {
-				case "relevance":
-					// If no query, fall back to date sorting
-					if (!query) {
+			.filter(item => !query || item.score > 0) // Only filter by score if query is provided
+			// Sort based on sort parameter
+			.sort((a, b) => {
+				switch (sort) {
+					case "relevance":
+						// If no query, fall back to date sorting
+						if (!query) {
+							return new Date(b.video.dateCreated || 0).getTime() - new Date(a.video.dateCreated || 0).getTime();
+						}
+						return b.score - a.score;
+					case "date":
 						return new Date(b.video.dateCreated || 0).getTime() - new Date(a.video.dateCreated || 0).getTime();
-					}
-					return b.score - a.score;
-				case "date":
-					return new Date(b.video.dateCreated || 0).getTime() - new Date(a.video.dateCreated || 0).getTime();
-				case "views":
-					return (b.video.views || 0) - (a.video.views || 0);
-				case "title":
-					return (a.video.title || "").localeCompare(b.video.title || "");
-				default:
-					if (!query) {
-						return new Date(b.video.dateCreated || 0).getTime() - new Date(a.video.dateCreated || 0).getTime();
-					}
-					return b.score - a.score;
-			}
-		});
+					case "views":
+						return (b.video.views || 0) - (a.video.views || 0);
+					case "title":
+						return (a.video.title || "").localeCompare(b.video.title || "");
+					default:
+						if (!query) {
+							return new Date(b.video.dateCreated || 0).getTime() - new Date(a.video.dateCreated || 0).getTime();
+						}
+						return b.score - a.score;
+				}
+			});
 
-		// Apply pagination
-		const totalResults = scoredVideos.length;
+		// Apply pagination. What is shown comes from the record: the page's videos ranked by a kept copy are read,
+		// and ranked again by what the record says now, until every video of the page was read.
 		const startIndex = cursor ? parseInt(cursor) || 0 : 0;
+		const pageOf = (ranked: ReturnType<typeof rank>) => ranked.slice(startIndex, Math.min(startIndex + limit, ranked.length));
+		let scoredVideos = rank();
+		for (;;) {
+			const unread = pageOf(scoredVideos).map(item => item.candidate).filter(candidate => !candidate.record);
+			if (unread.length === 0) break;
+			const gone = new Set<SearchCandidate>();
+			await Promise.all(unread.map(async (candidate) => {
+				const record = await repository.getObject(candidate.key);
+				if (record) candidate.video = candidate.record = record;
+				else gone.add(candidate);
+			}));
+			candidates = candidates.filter(candidate => !gone.has(candidate));
+			await findTheirs(unread.filter(candidate => !gone.has(candidate)));
+			scoredVideos = rank();
+		}
+		const totalResults = scoredVideos.length;
 		const endIndex = Math.min(startIndex + limit, totalResults);
-		const paginatedVideos = scoredVideos.slice(startIndex, endIndex);
+		const paginatedVideos = pageOf(scoredVideos);
 
 		// Fetch channel data for paginated videos
 		const uniqueChannelIds = [...new Set(paginatedVideos.map(v => v.video.channelId).filter(Boolean))];
@@ -376,7 +394,7 @@ export class VideoSearch extends OptionalAuthRoute {
 			searchTime,
 			cursor: nextCursor,
 			limit,
-			data: paginatedVideos.map(item => transformToView(item.video)),
+			data: paginatedVideos.map(item => transformToView(item.candidate.record!)),
 		};
 	}
 }
