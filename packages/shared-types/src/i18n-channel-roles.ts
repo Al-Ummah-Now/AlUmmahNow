@@ -102,6 +102,8 @@ export interface ChannelRolesTranslations {
     inviteNotFound: string;
     invalidEmail: string;
     loadFailed: string;
+    activityLoadFailed: string;
+    invitationsLoadFailed: string;
     generic: string;
   };
 }
@@ -200,6 +202,8 @@ export const CHANNEL_ROLES_EN: ChannelRolesTranslations = {
     inviteNotFound: 'This invitation is no longer open.',
     invalidEmail: 'Enter a valid email address or an @handle.',
     loadFailed: 'We couldn’t load the team. Please try again.',
+    activityLoadFailed: 'We couldn’t load the activity. Please try again.',
+    invitationsLoadFailed: 'We couldn’t load your invitations. Please try again.',
     generic: 'Something went wrong. Please try again.',
   },
 };
@@ -299,6 +303,8 @@ export const CHANNEL_ROLES_AR: ChannelRolesTranslations = {
     inviteNotFound: 'هذه الدعوة لم تعد متاحة.',
     invalidEmail: 'أدخل بريدًا إلكترونيًا صحيحًا أو معرّفًا @.',
     loadFailed: 'تعذّر تحميل الفريق. حاول مرة أخرى.',
+    activityLoadFailed: 'تعذّر تحميل النشاط. حاول مرة أخرى.',
+    invitationsLoadFailed: 'تعذّر تحميل دعواتك. حاول مرة أخرى.',
     generic: 'حدث خطأ ما. حاول مرة أخرى.',
   },
 };
