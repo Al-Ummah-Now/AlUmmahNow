@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, adminWebRefsLine, errorRefLookupLine, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
+import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, adminWebRefsLine, endedLines, errorRefLookupLine, originLine, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
 import { pathOf } from '../restricted.ts';
 
 test('every statement is a bounded SELECT on indexed columns, no LIKE', () => {
@@ -87,4 +87,11 @@ test('the sealed report reads the upstream hop from the stored import error samp
 	} finally {
 		db.close();
 	}
+});
+
+test('runs the runtime ended are listed with their time; normal ends and closed connections are not', () => {
+	const row = (status: string, requests: number) => ({ dimensions: { scriptName: 'w', status, datetimeHour: '2026-12-24T21:00:00Z' }, sum: { requests }, quantiles: { cpuTimeP99: 30_000_400, wallTimeP99: 61_000_000 } });
+	assert.deepEqual(endedLines([row('success', 900), row('clientDisconnected', 5), row('exceededResources', 4)]), [
+		'- 2026-12-24T21:00:00Z w exceededResources ×4 (cpu p99 30000 ms, wall p99 61000 ms)',
+	]);
 });

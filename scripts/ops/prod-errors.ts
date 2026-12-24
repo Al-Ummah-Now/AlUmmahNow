@@ -452,6 +452,30 @@ export function logLines(all: any[]): { lines: string[]; leftOut: number; warn: 
 	return { lines, leftOut: wanted.length - events.length, warn, error: events.length - warn - dropped, dropped };
 }
 
+/** Runs the runtime ended itself (CPU, memory or time limit, an uncaught exception): most write no log line. Pure. */
+export function endedLines(rows: any[]): string[] {
+	const normal = new Set(['success', 'clientDisconnected']);
+	return rows
+		.filter((r) => !normal.has(r.dimensions?.status))
+		.sort((x, y) => (x.dimensions.scriptName + x.dimensions.datetimeHour).localeCompare(y.dimensions.scriptName + y.dimensions.datetimeHour))
+		.map((r) => {
+			const ms = (us: unknown) => Math.round(Number(us ?? 0) / 1000);
+			return `- ${r.dimensions.datetimeHour} ${r.dimensions.scriptName} ${r.dimensions.status} ×${r.sum?.requests ?? 0} (cpu p99 ${ms(r.quantiles?.cpuTimeP99)} ms, wall p99 ${ms(r.quantiles?.wallTimeP99)} ms)`;
+		});
+}
+
+async function endedRuns(scripts: string[], since: Date, until: Date): Promise<void> {
+	p('## Runs that did not end normally');
+	const r = await post('/graphql', {
+		query: 'query($a:String!,$s:Time!,$e:Time!,$w:[String!]){viewer{accounts(filter:{accountTag:$a}){runs:workersInvocationsAdaptive(limit:5000,filter:{datetime_geq:$s,datetime_lt:$e,scriptName_in:$w}){dimensions{scriptName status datetimeHour} sum{requests} quantiles{cpuTimeP99 wallTimeP99}}}}}',
+		variables: { a: account, s: since.toISOString(), e: until.toISOString(), w: scripts },
+	});
+	const rows = r.body?.data?.viewer?.accounts?.[0]?.runs;
+	if (!r.ok || !Array.isArray(rows)) p(`unavailable: ${errs(r)}`);
+	else for (const line of endedLines(rows)) p(line);
+	p();
+}
+
 async function main(): Promise<void> {
 	if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required');
 	const env = arg('env', 'production') as EnvName;
@@ -469,6 +493,7 @@ async function main(): Promise<void> {
 	// Observability keeps 7 days at most; the query window is capped at 72 h to bound the read
 	const logSince = new Date(Math.max(since.getTime(), until.getTime() - 72 * 3600_000));
 	for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await logs(app, s, logSince, until);
+	await endedRuns(Object.values(scriptsFor(env)).flat(), logSince, until);
 	const needles = arg('paths', '').split(',').map((n) => n.trim()).filter((n) => n.startsWith('/') && !restrictedPath(n)).slice(0, 10);
 	if (needles.length) for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await pathTrace(app, s, needles, logSince, until);
 	p(leftOutLine(left));
