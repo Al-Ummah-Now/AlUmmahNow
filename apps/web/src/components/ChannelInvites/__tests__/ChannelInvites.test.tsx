@@ -42,14 +42,15 @@ describe('ChannelInvites', () => {
     expect(first).toHaveTextContent('Amina invited you as Editor');
     expect(first).toHaveTextContent(EN.channelRoles.roleHelp.editor);
     expect(first).toHaveTextContent('Expires in 3 days');
-    expect(second).toHaveTextContent('someone invited you as Channel moderator');
+    expect(second).toHaveTextContent('Someone invited you as Channel moderator');
     expect(second).toHaveTextContent('Expires today');
   });
 
   it('says the days left with the Arabic plural forms (never «3 من الأيام»)', async () => {
     lang = 'ar';
     render(<ChannelInvites />);
-    const [first] = await screen.findAllByTestId('channel-invite');
+    const [first, second] = await screen.findAllByTestId('channel-invite');
+    expect(second).toHaveTextContent('دعاك شخص بدور مراقب القناة');
     expect(first.textContent).toMatch(/تنتهي بعد (3|٣) أيام/);
     expect(first.textContent).not.toMatch(/من الأيام/);
   });
