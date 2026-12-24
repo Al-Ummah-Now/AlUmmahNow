@@ -78,7 +78,7 @@
 	"queues": {
 		// Epic 9.4: the processor enqueues PushDispatch messages to its own queue
 		// JOBS_QUEUE: the jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
-		"producers": [{ "queue": "al-ummah-now-jobs", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts", "binding": "REVIEW_ALERTS_QUEUE" }],
+		"producers": [{ "queue": "al-ummah-now-jobs", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts", "binding": "REVIEW_ALERTS_QUEUE" }, { "queue": "al-ummah-now-moderation", "binding": "MODERATION_QUEUE" }],
 		"consumers": [
 			{
 				"queue": "al-ummah-now-videos",
@@ -240,7 +240,7 @@
 			"services": [{ "binding": "VIDEOS", "service": "videos-stage" }],
 			"queues": {
 				// JOBS_QUEUE: the jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
-				"producers": [{ "queue": "al-ummah-now-jobs-stage", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos-stage", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-stage", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts-stage", "binding": "REVIEW_ALERTS_QUEUE" }],
+				"producers": [{ "queue": "al-ummah-now-jobs-stage", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos-stage", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-stage", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts-stage", "binding": "REVIEW_ALERTS_QUEUE" }, { "queue": "al-ummah-now-moderation-stage", "binding": "MODERATION_QUEUE" }],
 				"consumers": [
 					{
 						"queue": "al-ummah-now-videos-stage",

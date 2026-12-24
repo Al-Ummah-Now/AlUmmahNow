@@ -8,7 +8,7 @@ import type { createLogger } from '@al-ummah/logger';
 import { savedSettingsFromSearchDb, withTenancy } from '@al-ummah/tenancy/worker';
 import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
-import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
+import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, holdDeadReview, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
 import { handleModerationScan, isScanPayload } from './moderation/consumer';
 import { purgeExpiredModerationData } from './moderation/store';
 import { purgeExpiredAdminHistory } from './erasure/admin-history';
@@ -87,11 +87,12 @@ export async function processModerationBatch(
   env: QueueEnvironment,
   logger: ReturnType<typeof createLogger>
 ): Promise<void> {
+  const runStartedAt = Date.now();
   for (const message of batch.messages) {
     const payload = message.body?.payload;
     // Pre-publication review (docs/specs/VIDEO-REVIEW.md §4) shares the moderation queue
     if (message.body?.type === MessageType.VideoReviewScan || message.body?.type === MessageType.VideoReviewAppeal || message.body?.type === MessageType.ImageReviewScan) {
-      await processReviewMessage(message, env as unknown as ReviewConsumerEnv, logger);
+      await processReviewMessage(message, env as unknown as ReviewConsumerEnv, logger, runStartedAt);
       continue;
     }
     if (!isScanPayload(payload)) {
@@ -113,7 +114,7 @@ export async function processModerationBatch(
 }
 
 /** One review message: a scan (models) or an appeal (a D1 row). Retries like a moderation scan. */
-async function processReviewMessage(message: QueueMessage<AlUmmahMessage>, env: ReviewConsumerEnv, logger: ReturnType<typeof createLogger>): Promise<void> {
+async function processReviewMessage(message: QueueMessage<AlUmmahMessage>, env: ReviewConsumerEnv, logger: ReturnType<typeof createLogger>, runStartedAt: number): Promise<void> {
   const payload = message.body?.payload;
   try {
     if (message.body?.type === MessageType.VideoReviewAppeal) {
@@ -144,8 +145,8 @@ async function processReviewMessage(message: QueueMessage<AlUmmahMessage>, env: 
       return;
     }
     const lastAttempt = (message.attempts ?? 1) > MODERATION_MAX_RETRIES;
-    const outcome = await handleVideoReviewScan(payload, env, logger, { lastAttempt });
-    if (outcome.status === 'retry') message.retry();
+    const outcome = await handleVideoReviewScan(payload, env, logger, { lastAttempt, runStartedAt });
+    if (outcome.status === 'retry') message.retry(outcome.delaySeconds ? { delaySeconds: outcome.delaySeconds } : undefined);
     else message.ack();
   } catch (error) {
     // D1 failure: the queue retries, then the DLQ alerts. The video stays held (fail safe).
@@ -521,7 +522,9 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   // Dead-letter queues: alert + store for replay (see src/dlq). Checked first:
   // a DLQ batch must never be processed (and fail) again as a normal message.
   if (isDeadLetterQueue(batch.queue)) {
-    await processDeadLetterBatch(batch, env, logger, Date.now(), ctx);
+    const messages: typeof batch.messages = [];
+    for (const message of batch.messages) if (!(await holdDeadReview(message, env as unknown as ReviewConsumerEnv, logger))) messages.push(message);
+    await processDeadLetterBatch({ ...batch, messages }, env, logger, Date.now(), ctx);
     return;
   }
   // Review alerts for the Admin app (#1265): their own queue, one message per batch. Routed by

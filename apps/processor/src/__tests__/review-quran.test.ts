@@ -12,7 +12,9 @@ import {
   routeReview,
   type VideoReviewScanPayload,
 } from '@al-ummah/shared-types';
-import { runReviewPipeline, splitByQuran, type ReviewMediaBucket } from '../review/pipeline';
+import { brandOf } from '@al-ummah/tenancy';
+import { readManifest, runReviewPipeline, splitByQuran, type QuranMatcher, type ReviewMediaBucket } from '../review/pipeline';
+import { ReviewRun } from '../review/progress';
 import type { ModerationProvider, TranscriptSegment } from '../review/provider';
 import { clearQuranIndexCache, createReviewQuranMatcher, segmentWords } from '../quran/review-matcher';
 import { miniQuranRows } from './fixtures/quran-mini';
@@ -67,6 +69,12 @@ const payload: VideoReviewScanPayload = {
 
 beforeEach(() => clearQuranIndexCache());
 
+/** The pipeline in one run that is never stopped */
+async function check(provider: ModerationProvider, media: ReviewMediaBucket, matcher: QuranMatcher) {
+  const run = await ReviewRun.open(payload, { db: null as never, media, logger: null as never, now: Date.now(), shouldStop: () => false }, false);
+  return runReviewPipeline(payload, { brand: brandOf('default'), provider, media, run, manifest: await readManifest(media, payload) }, matcher);
+}
+
 describe('Quran in the video review (#1271)', () => {
   it('segment time is spread over its words', () => {
     expect(segmentWords([{ startMs: 1000, endMs: 2000, text: 'a  b c d' }]).map((w) => [w.startMs, w.endMs])).toEqual([
@@ -99,7 +107,7 @@ describe('Quran in the video review (#1271)', () => {
 
   it('the recited battle verse is tagged 2:191 and does not count; violent commentary still does', async () => {
     const bucket = media();
-    const result = await runReviewPipeline(payload, { provider: provider(), media: bucket }, createReviewQuranMatcher(bucket));
+    const result = await check(provider(), bucket, createReviewQuranMatcher(bucket));
     const violent = result.findings.filter((f) => f.category === 'violent_extremism');
     const recited = violent.filter((f) => f.quranRef);
     expect(recited.length).toBeGreaterThan(0);
@@ -124,7 +132,7 @@ describe('Quran in the video review (#1271)', () => {
       expect(spans.length).toBeGreaterThan(0);
       const p = provider();
       p.transcribe = async () => [{ startMs: 0, endMs: 24_000, text }];
-      const result = await runReviewPipeline(payload, { provider: p, media: bucket }, createReviewQuranMatcher(bucket));
+      const result = await check(p, bucket, createReviewQuranMatcher(bucket));
       const untagged = result.findings.filter((f) => f.category === 'violent_extremism' && !f.quranRef);
       expect(untagged.length).toBeGreaterThan(0);
       expect(routeReview(result.findings, settings, { mode: 'enforce' }).route).not.toBe('approve');
@@ -134,7 +142,7 @@ describe('Quran in the video review (#1271)', () => {
   it('no copy, or a copy over 7 days old: no spans, so the flagged recitation goes to a person (fail safe)', async () => {
     for (const bucket of [media({ withCopy: false }), media({ syncedAt: new Date(Date.now() - 8 * 86_400_000).toISOString() })]) {
       clearQuranIndexCache();
-      const result = await runReviewPipeline(payload, { provider: provider(), media: bucket }, createReviewQuranMatcher(bucket));
+      const result = await check(provider(), bucket, createReviewQuranMatcher(bucket));
       expect(result.findings.some((f) => f.quranRef)).toBe(false);
       const early = result.findings.filter((f) => (f.atMs ?? 0) < 300_000);
       expect(routeReview(early, settings, { mode: 'enforce' }).route).not.toBe('approve');

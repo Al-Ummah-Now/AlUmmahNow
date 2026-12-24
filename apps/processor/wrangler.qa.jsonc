@@ -69,7 +69,7 @@
   "queues": {
     // Epic 9.4: the processor enqueues PushDispatch messages to its own queue
     // JOBS_QUEUE: the jobs dashboard (docs/admin/JOBS-DASHBOARD.md), consumed by admin-api
-    "producers": [{ "queue": "al-ummah-now-jobs-qa", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos-qa", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-qa", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts-qa", "binding": "REVIEW_ALERTS_QUEUE" }],
+    "producers": [{ "queue": "al-ummah-now-jobs-qa", "binding": "JOBS_QUEUE" }, { "queue": "al-ummah-now-videos-qa", "binding": "MESSAGE_QUEUE" }, { "queue": "al-ummah-now-dlq-qa", "binding": "DLQ" }, { "queue": "al-ummah-now-review-alerts-qa", "binding": "REVIEW_ALERTS_QUEUE" }, { "queue": "al-ummah-now-moderation-qa", "binding": "MODERATION_QUEUE" }],
     "consumers": [
       {
         "queue": "al-ummah-now-videos-qa",

@@ -3,8 +3,10 @@
  * docs/specs/VIDEO-REVIEW.md §4).
  *
  * Idempotent: a redelivered scan whose row already has a result re-sends the outcome instead of
- * calling the models again. Fail safe: a provider error is retried by the queue; on the last
- * attempt the review routes as `check_failed` (held for a person), never approved.
+ * calling the models again. A long check goes on in further runs (progress.ts), each a message of
+ * its own. Fail safe: a provider error is retried by the queue; on the last attempt, after too many
+ * runs, or from the dead-letter queue, the review routes as `check_failed` (held for a person),
+ * never approved.
  */
 import type { Logger } from '@al-ummah/logger';
 import { createReviewQuranMatcher } from '../quran/review-matcher';
@@ -28,20 +30,27 @@ import { recordUsage } from '../moderation/usage';
 import { FixtureModerationProvider, IMAGE_TOKENS, ProviderError, WorkersAiModerationProvider, fixtureFrom, type AiRunner, type ModerationProvider, type Usage } from './provider';
 import { queueReviewAlert } from '../review-alerts/internal';
 import type { QueueEnvironment } from '../types';
-import { fetchReviewImage, runReviewPipeline, type ReviewMediaBucket } from './pipeline';
+import { fetchReviewImage, readManifest, runReviewPipeline, workLeft } from './pipeline';
+import { REVIEW_FEATURE, REVIEW_RUN_MS, ReviewRun, RunStopped, within, type ProgressBucket } from './progress';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, startReviewRow } from './store';
 
-export const REVIEW_FEATURE = 'video_review';
+export { REVIEW_FEATURE };
+/** Runs a review may take after its first; then a person decides */
+export const MAX_CONTINUATIONS = 20;
+/** Wait before going on after a failed call: the models' limits are per minute */
+const AFTER_FAILURE_SECONDS = 60;
 
 export interface ReviewConsumerEnv {
   REPORTS_DB: D1Database;
   AI?: AiRunner;
   /** MEDIA_PRIVATE: frames, audio and manifests under review/ */
-  REVIEW_MEDIA?: ReviewMediaBucket & { put?(key: string, value: string, options?: unknown): Promise<unknown> };
+  REVIEW_MEDIA?: ProgressBucket;
   /** api-videos (service binding): /internal/review/:videoId/outcome (livestream/:id/outcome for recordings) */
   VIDEOS?: { fetch(input: RequestInfo, init?: RequestInit): Promise<Response> };
   INTERNAL_API_KEY?: string | { get(): Promise<string> };
   MESSAGE_QUEUE?: { send(message: unknown): Promise<unknown> };
+  /** The queue scans come from: a long check sends itself the next run's message */
+  MODERATION_QUEUE?: { send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown> };
   /** Admin app alerts (src/review-alerts) */
   REVIEW_ALERTS_QUEUE?: QueueEnvironment['REVIEW_ALERTS_QUEUE'];
   WEBSOCKET_URL?: string;
@@ -54,7 +63,8 @@ export interface ReviewConsumerEnv {
   E2E_ENV?: string;
 }
 
-export type ReviewScanOutcome = { status: 'done'; route?: string } | { status: 'retry'; error: string };
+/** `continued`: the next run's message is queued. Only `retry` goes back to the queue. */
+export type ReviewScanOutcome = { status: 'done'; route?: string } | { status: 'continued' } | { status: 'retry'; error: string; delaySeconds?: number };
 
 export function isReviewScanPayload(value: unknown): value is VideoReviewScanPayload {
   const p = value as VideoReviewScanPayload | null;
@@ -144,15 +154,15 @@ async function alertReviewers(env: ReviewConsumerEnv, p: VideoReviewScanPayload,
   }
 }
 
-/** Worst case for one scan, reserved before any call (Epic 28 budget pattern). */
-export function estimateReviewNeurons(p: VideoReviewScanPayload, frames: number, audioSeconds: number): number {
+/** Worst case for one run of a scan, reserved before any call (Epic 28 budget pattern). */
+export function estimateReviewNeurons(p: VideoReviewScanPayload, frames: number, audioSeconds: number, speechSeconds = audioSeconds): number {
   const m = p.settings.models;
   return (
     neuronsFor(m.frames, frames * IMAGE_TOKENS.screened, 0) +
     neuronsFor(m.imageReview, 21 * IMAGE_TOKENS.reviewed, 21 * IMAGE_TOKENS.verdict) +
     neuronsFor(m.transcribe, audioSeconds, 0) +
-    neuronsFor(m.textPolicy, (p.metadataText.length + audioSeconds * 20) / 2, 2000) +
-    neuronsFor(m.textGuard, (p.metadataText.length + audioSeconds * 20) / 3, 100)
+    neuronsFor(m.textPolicy, (p.metadataText.length + speechSeconds * 20) / 2, 2000) +
+    neuronsFor(m.textGuard, (p.metadataText.length + speechSeconds * 20) / 3, 100)
   );
 }
 
@@ -167,97 +177,180 @@ async function settle(db: D1Database, logger: Logger, usage: Usage[], now: numbe
   return { neurons, models: [...models] };
 }
 
+export interface ReviewScanOptions {
+  lastAttempt: boolean;
+  now?: number;
+  fetchImpl?: typeof fetch;
+  /** When the queue run began (a batch shares one run's 15 minutes) */
+  runStartedAt?: number;
+  /** Test hook: when a run's time is used up */
+  shouldStop?: () => boolean;
+  /** From the dead-letter queue: no more checking, a person decides */
+  giveUp?: boolean;
+}
+
 export async function handleVideoReviewScan(
   p: VideoReviewScanPayload,
   env: ReviewConsumerEnv,
   logger: Logger,
-  opts: { lastAttempt: boolean; now?: number; fetchImpl?: typeof fetch } = { lastAttempt: true },
+  opts: ReviewScanOptions = { lastAttempt: true },
 ): Promise<ReviewScanOutcome> {
   const db = env.REPORTS_DB;
   const now = opts.now ?? Date.now();
+  const ids = { videoId: p.videoId, reviewId: p.reviewId };
   if (env.VIDEO_REVIEW_ALLOWED !== 'true' && env.REVIEW_PROVIDER !== 'fixture') {
     // QA, stage: never (api-videos does not queue scans there either)
     logger.warn('[Review] Scan received where review is not allowed; dropped', { videoId: p.videoId });
     return { status: 'done' };
   }
+  const runEndsAt = (opts.runStartedAt ?? Date.now()) + REVIEW_RUN_MS;
+  const shouldStop = opts.shouldStop ?? (() => Date.now() >= runEndsAt);
   await startReviewRow(db, p, new Date(now).toISOString(), p.subject === 'livestream' || p.subject === 'audio_track' ? p.subject : 'video');
+  const run = await ReviewRun.open(p, { db, media: env.REVIEW_MEDIA, logger, now, shouldStop }, opts.lastAttempt);
+  /** Books what was spent and gives the rest of the reservation back; false when that did not work. */
+  const release = () =>
+    run.release().then(
+      () => true,
+      (error: unknown) => {
+        logger.warn('[Review] Run not booked', { ...ids, error: error instanceof Error ? error.message : String(error) });
+        return false;
+      },
+    );
 
-  // Redelivery after the result was stored: only the outcome is sent again
   const existing = await getReviewRow(db, p.reviewId);
-  if (existing?.checked_at && existing.route) {
+  if (existing?.decided_at) return decidedMeanwhile();
+  // Redelivery after the result was stored: only the outcome is sent again. (With steps kept, it is a
+  // title edit's result on a row whose own check is still going: that check goes on.)
+  if (existing?.checked_at && existing.route && !run.resumed) {
     if (p.mode !== 'shadow') {
       try {
         await sendOutcome(env, logger, p, { route: existing.route as 'approve' | 'hold', risk: existing.risk ?? 0, nsfw: !!existing.nsfw, escalate: !!existing.escalate, holdCause: (existing.hold_cause ?? undefined) as ReviewRouting['holdCause'] }, 0);
       } catch (error) {
-        return retryOutcome(error, { videoId: p.videoId, reviewId: p.reviewId }, logger);
+        return retryOutcome(error, ids, logger);
       }
     }
     return { status: 'done', route: existing.route };
   }
 
-  // Budget (VR14): reserve the worst case; at the stop the video goes to a person
-  const manifestFrames = p.settings.maxFrames;
-  const audioSeconds = 2 * 60 * 60;
-  const estimate = estimateReviewNeurons(p, manifestFrames, audioSeconds);
-  const capNeurons = p.settings.dailyBudgetUsd / USD_PER_NEURON;
-  const reserved = await reserveBudget(db, capNeurons, estimate, now, REVIEW_FEATURE);
-
-  let routing: ReviewRouting;
+  const mode = p.mode === 'shadow' ? 'enforce' : p.mode;
+  let routing: ReviewRouting | null = null;
   let partial = false;
-  let models: string[] = [];
-  let costUsd = 0;
   let findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];
-  if (!reserved) {
-    routing = routeReview([], p.settings, { mode: p.mode === 'shadow' ? 'enforce' : p.mode, budgetStopped: true });
-    logger.warn('[Review] Daily review budget reached; held for a person', { videoId: p.videoId, budgetUsd: p.settings.dailyBudgetUsd });
+  if (opts.giveUp) {
+    await release();
+    routing = routeReview([], p.settings, { mode, checkFailed: true });
+    logger.error('[Review] Check never finished; held for a person', { ...ids, continuation: p.continuation ?? 0 });
   } else {
-    const usage: Usage[] = [];
     try {
-      const provider = providerFor(env, p);
-      // Quran recitation is left out of violence and hate scoring (AUN-CAPTIONS matcher, #1271)
-      const quranMatcher = createReviewQuranMatcher(env.REVIEW_MEDIA, (error) => logger.warn('[Review] Quran index unavailable; no spans excluded', { videoId: p.videoId, error: error instanceof Error ? error.message : String(error) }));
-      const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, usage }, quranMatcher);
-      findings = result.findings;
-      partial = result.partial;
-      // A partial upload check never approves: frames and speech were not seen (fail safe)
-      const checkFailed = partial && p.trigger !== 'metadata_edit';
-      routing = routeReview(findings, p.settings, { mode: p.mode === 'shadow' ? 'enforce' : p.mode, checkFailed });
-      if (result.transcript.length && p.manifestKey && env.REVIEW_MEDIA?.put) {
-        // VR11: the creator may claim it as a caption draft; purged with the review media
-        await env.REVIEW_MEDIA.put(p.manifestKey.replace(/manifest\.json$/, 'transcript.json'), JSON.stringify({ videoId: p.videoId, reviewId: p.reviewId, segments: result.transcript }), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
+      // What a run the runtime ended had reserved
+      await run.release();
+      const manifest = await readManifest(env.REVIEW_MEDIA, p);
+      // Budget (VR14): reserve the worst case of what is left; at the stop the video goes to a person.
+      // The stop is for new checks: one that has begun is finished, or what it cost is wasted
+      const left = workLeft(manifest, run);
+      const cap = run.resumed ? null : p.settings.dailyBudgetUsd / USD_PER_NEURON;
+      if (!(await run.reserve(cap, estimateReviewNeurons(p, left.frames, left.audioSeconds, left.speechSeconds)))) {
+        routing = routeReview([], p.settings, { mode, budgetStopped: true });
+        logger.warn('[Review] Daily review budget reached; held for a person', { videoId: p.videoId, budgetUsd: p.settings.dailyBudgetUsd });
+      } else {
+        const provider = providerFor(env, p);
+        // Quran recitation is left out of violence and hate scoring (AUN-CAPTIONS matcher, #1271)
+        const quranMatcher = createReviewQuranMatcher(env.REVIEW_MEDIA, (error) => logger.warn('[Review] Quran index unavailable; no spans excluded', { videoId: p.videoId, error: error instanceof Error ? error.message : String(error) }));
+        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest }, quranMatcher);
+        findings = result.findings;
+        partial = result.partial;
+        // A partial upload check never approves: frames and speech were not seen (fail safe)
+        routing = routeReview(findings, p.settings, { mode, checkFailed: partial && p.trigger !== 'metadata_edit' });
+        if (result.transcript.length && p.manifestKey && env.REVIEW_MEDIA?.put) {
+          // VR11: the creator may claim it as a caption draft; purged with the review media
+          await env.REVIEW_MEDIA.put(p.manifestKey.replace(/manifest\.json$/, 'transcript.json'), JSON.stringify({ videoId: p.videoId, reviewId: p.reviewId, segments: result.transcript }), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
+        }
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const stopped = error instanceof RunStopped;
+      const message = stopped ? 'the run used up its time' : error instanceof Error ? error.message : String(error);
       const retryable = !(error instanceof ProviderError) || error.retryable;
-      if (retryable && !opts.lastAttempt) {
-        const settled = await settle(db, logger, usage, now);
-        await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
-        logger.warn('[Review] Check failed, will retry', { videoId: p.videoId, error: message });
-        return { status: 'retry', error: message };
+      const booked = await release();
+      // A run that got further goes on as a new message, which has retries of its own
+      if (retryable && booked && run.resumable && (stopped || run.progressed)) {
+        const continuation = (p.continuation ?? 0) + 1;
+        if (continuation <= MAX_CONTINUATIONS && (await queueNextRun(continuation, stopped ? 0 : AFTER_FAILURE_SECONDS))) {
+          if (!stopped) logger.warn('[Review] Check interrupted, will go on', { ...ids, continuation, error: message });
+          return { status: 'continued' };
+        }
       }
-      logger.error('[Review] Check failed for good; held for a person', { videoId: p.videoId, error: message });
+      const outOfRuns = stopped && (p.continuation ?? 0) >= MAX_CONTINUATIONS;
+      if (retryable && !opts.lastAttempt && !outOfRuns) {
+        logger.warn('[Review] Check failed, will retry', { videoId: p.videoId, error: message });
+        return { status: 'retry', error: message, delaySeconds: AFTER_FAILURE_SECONDS };
+      }
+      logger.error('[Review] Check failed for good; held for a person', { videoId: p.videoId, continuation: p.continuation ?? 0, error: message });
       findings = [];
-      routing = routeReview([], p.settings, { mode: p.mode === 'shadow' ? 'enforce' : p.mode, checkFailed: true });
+      routing = routeReview([], p.settings, { mode, checkFailed: true });
     }
-    const settled = await settle(db, logger, usage, now);
-    await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
-    models = settled.models;
-    costUsd = usdFor(settled.neurons);
+    await release();
   }
 
+  // A long check gives a person time to decide first: theirs stands
+  if ((await getReviewRow(db, p.reviewId))?.decided_at) return decidedMeanwhile();
+  const costUsd = usdFor(run.neurons);
   // Shadow mode records what would have happened, as enforce would have routed it
-  await finishReviewRow(db, p, { routing, findings, partial, models, costUsd, mediaRetentionDays: p.settings.mediaRetentionDays }, new Date(now));
-  logger.info('[Review] Checked', { videoId: p.videoId, reviewId: p.reviewId, mode: p.mode, route: routing.route, nsfw: routing.nsfw, escalate: routing.escalate, partial, costUsd: Math.round(costUsd * 1e5) / 1e5 });
+  await finishReviewRow(db, p, { routing, findings, partial, models: run.models, costUsd, mediaRetentionDays: p.settings.mediaRetentionDays }, new Date(now));
+  await run.remove();
+  logger.info('[Review] Checked', { ...ids, mode: p.mode, route: routing.route, nsfw: routing.nsfw, escalate: routing.escalate, partial, runs: (p.continuation ?? 0) + 1, costUsd: Math.round(costUsd * 1e5) / 1e5 });
   if (p.mode === 'shadow') return { status: 'done', route: routing.route };
 
   let applied: boolean;
   try {
     applied = await sendOutcome(env, logger, p, routing, findings.length);
   } catch (error) {
-    return retryOutcome(error, { videoId: p.videoId, reviewId: p.reviewId }, logger);
+    return retryOutcome(error, ids, logger);
   }
   if (applied && routing.route === 'hold') await alertReviewers(env, p, routing, (p.metadataText.split('\n')[0] ?? '').slice(0, 120), logger);
   return { status: 'done', route: routing.route };
+
+  async function decidedMeanwhile(): Promise<ReviewScanOutcome> {
+    await release();
+    await run.remove();
+    logger.info('[Review] A person has decided; the check ends', ids);
+    return { status: 'done' };
+  }
+
+  async function queueNextRun(continuation: number, delaySeconds: number): Promise<boolean> {
+    try {
+      if (!env.MODERATION_QUEUE) throw new Error('MODERATION_QUEUE binding missing');
+      await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.VideoReviewScan, payload: { ...p, continuation }, timestamp: Date.now() }, { delaySeconds });
+      return true;
+    } catch (error) {
+      logger.warn('[Review] Next run not queued', { ...ids, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  }
+}
+
+/** A dead letter is tried this often before it is only stored (the dead-letter queue delivers 11 times, then drops). */
+const DEAD_REVIEW_ATTEMPTS = 6;
+
+/**
+ * Scans that ended in the dead-letter queue: the runtime ended the last attempt, or its result could not
+ * be delivered. A person gets them, so no video stays on "checking". True: the message is waiting to be tried again.
+ */
+export async function holdDeadReview(message: { body: unknown; attempts?: number; retry(options?: { delaySeconds?: number }): void }, env: ReviewConsumerEnv, logger: Logger): Promise<boolean> {
+  const body = message.body as { type?: unknown; payload?: unknown } | null;
+  if (body?.type !== MessageType.VideoReviewScan || !isReviewScanPayload(body.payload)) return false;
+  const { videoId, reviewId } = body.payload;
+  let error: string;
+  try {
+    const outcome = await handleVideoReviewScan(body.payload, env, logger, { lastAttempt: true, giveUp: true });
+    if (outcome.status !== 'retry') return false;
+    error = outcome.error;
+  } catch (thrown) {
+    error = thrown instanceof Error ? thrown.message : String(thrown);
+  }
+  const again = (message.attempts ?? 1) < DEAD_REVIEW_ATTEMPTS;
+  logger.error('[Review] Dead-lettered check could not be held for a person', { videoId, reviewId, again, error });
+  if (again) message.retry({ delaySeconds: 300 });
+  return again;
 }
 
 export async function handleVideoReviewAppeal(a: VideoReviewAppealPayload, env: ReviewConsumerEnv, logger: Logger): Promise<void> {
@@ -276,6 +369,9 @@ export function isImageReviewPayload(value: unknown): value is ImageReviewScanPa
   const p = value as ImageReviewScanPayload | null;
   return !!p && typeof p.subjectId === 'string' && typeof p.reviewId === 'string' && Array.isArray(p.images) && !!p.settings && typeof p.subject === 'string';
 }
+
+/** At most ten images and one text, one after the other: with this limit a run always ends by itself */
+const IMAGE_SCAN_CALL_MS = 60_000;
 
 /** Same rules as a video: fixtures in tests, fail safe, budget, alerts. Routes on NSFW only (VR16). */
 export async function handleImageReviewScan(
@@ -324,12 +420,12 @@ export async function handleImageReviewScan(
       for (const url of p.images.slice(0, 10)) {
         const image = provider.kind === 'fixture' ? { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' } : await fetchReviewImage(opts.fetchImpl ?? fetch, url, brandOfEnv(env));
         if (!image) throw new ProviderError('Image could not be read from the delivery service', false);
-        const verdict = await provider.reviewImage(image, usage);
+        const verdict = await within(provider.reviewImage(image, usage), IMAGE_SCAN_CALL_MS, 'image');
         if (verdict.category !== 'none') findings.push({ source: 'image', category: verdict.category, score: verdict.score, mediaKey: url, model: m.imageReview, rationale: verdict.rationale });
         if (verdict.minorPresent > p.settings.thresholds.escalate) findings.push({ source: 'image', category: 'minor_present', score: verdict.minorPresent, mediaKey: url, model: m.imageReview });
       }
       if (p.text?.trim()) {
-        const policy = await provider.policyText(p.text, usage);
+        const policy = await within(provider.policyText(p.text, usage), IMAGE_SCAN_CALL_MS, 'text');
         for (const [category, score] of Object.entries(policy.scores)) if (score >= 0.05) findings.push({ source: 'metadata', category, score, text: p.text.slice(0, 500), model: m.textPolicy, rationale: policy.rationale });
       }
       routing = routeImageReview(findings, p.settings, {});
