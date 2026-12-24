@@ -47,6 +47,7 @@ import {
 } from '@al-ummah/shared-types';
 import { purgeStreamSessions, streamAccess } from '../live/access';
 import { createJob, listJobs, type JobEnv, type JobOutcome } from '../admin/jobs';
+import { closeKidsCheckItem } from '../kidsCheckItem';
 import { logger } from '../logger';
 
 export const INDEX_REPAIR_JOB = 'search.repair-objects' as const;
@@ -183,9 +184,10 @@ async function repairAdminPost(db: SearchDb, id: string, value: Record<string, u
 	await syncAdminPost(db, id, value, tomb + 1, channelIdFromKey);
 }
 
-async function repairSearch(db: SearchDb, entity: SearchEntityType, id: string, value: Record<string, unknown> | null, version: number, now: number, key?: string): Promise<void> {
+async function repairSearch(env: RepairJobEnv, db: SearchDb, entity: SearchEntityType, id: string, value: Record<string, unknown> | null, version: number, now: number, key?: string): Promise<void> {
+	const onFailedKidsCheckClosed = () => closeKidsCheckItem(env, id);
 	const channelIdFromKey = entity === 'post' ? postChannelIdFromKey(key) : undefined;
-	const result = await syncSearchDocument(db, entity, id, value, { version, force: true, now, channelIdFromKey });
+	const result = await syncSearchDocument(db, entity, id, value, { version, force: true, now, channelIdFromKey, onFailedKidsCheckClosed });
 	// The admin posts row (drafts and scheduled posts too) has its own tombstone: one newer than the
 	// object (clock skew after a delete and restore) is stepped over the same way
 	if (entity === 'post' && value && projectAdminPost(id, value, channelIdFromKey)) await repairAdminPost(db, id, value, channelIdFromKey);
@@ -195,7 +197,7 @@ async function repairSearch(db: SearchDb, entity: SearchEntityType, id: string, 
 	if (row) return;
 	const tomb = await tombstoneVersion(db, entity, id);
 	if (tomb === null) throw new Error(`search row of ${entity} ${id} was not written`);
-	await syncSearchDocument(db, entity, id, value, { version: tomb + 1, force: true, now, channelIdFromKey });
+	await syncSearchDocument(db, entity, id, value, { version: tomb + 1, force: true, now, channelIdFromKey, onFailedKidsCheckClosed });
 }
 
 /** Re-read one object and rewrite both of its index rows. Throws when that fails. */
@@ -213,7 +215,7 @@ export async function repairObject(env: RepairJobEnv, repair: { entity: IndexRep
 	if (kind) await repairOwnership(db, kind, repair.id, value, version, now);
 	// The write that failed may have closed the stream, or its purge was refused (lib/live/access.ts). Throws: tried again
 	if (kind === 'stream' && streamAccess(value) !== 'public') await purgeStreamSessions(env as never, repair.id);
-	if (repair.entity !== 'profile' && repair.entity !== 'stream') await repairSearch(db, repair.entity, repair.id, value, version, now, repair.key);
+	if (repair.entity !== 'profile' && repair.entity !== 'stream') await repairSearch(env, db, repair.entity, repair.id, value, version, now, repair.key);
 }
 
 /** One step of the job (admin-jobs queue consumer). */

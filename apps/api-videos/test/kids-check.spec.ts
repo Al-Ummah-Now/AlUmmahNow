@@ -6,7 +6,9 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+	KIDS_ANSWER_FORMAT,
 	KIDS_CRITERIA,
+	KidsAnswerError,
 	KIDS_GAPS,
 	KIDS_TEXT_LIMITS,
 	askKidsCheckAgain,
@@ -126,7 +128,25 @@ describe('reading the model’s answer', () => {
 		for (const bad of [
 			'', 'suitable', '{}', JSON.stringify(missing), JSON.stringify(raw({ sure: undefined })), JSON.stringify(raw({ sure: 7 })), JSON.stringify(raw({ child_abuse: 'no' })),
 			JSON.stringify(raw({ answers: { ...raw().answers, violence: { level: '0' } } })), JSON.stringify(raw()) + JSON.stringify(raw()), 'Sure! ' + JSON.stringify(raw()), JSON.stringify(raw()).slice(0, -3), null, undefined, [],
-		]) assert.throws(() => parseKidsAnswer(bad), undefined, JSON.stringify(bad)?.slice(0, 60));
+		]) assert.throws(() => parseKidsAnswer(bad), KidsAnswerError, JSON.stringify(bad)?.slice(0, 60));
+	});
+
+	it('never repairs JSON that is nearly right: which answer a stray bracket belongs to is a guess', () => {
+		const text = JSON.stringify(raw());
+		const filled = text.replace('"quote":""}', '"quote":"the sword"}');
+		assert.doesNotThrow(() => parseKidsAnswer(filled));
+		for (const bad of [filled.replace('"the sword"},', '"the sword"},{'), filled.replace('"the sword"},', '"the sword"},"}},'), `${text}}`, text.replace('},"graphic"', ',"graphic"')]) assert.throws(() => parseKidsAnswer(bad), KidsAnswerError, bad.slice(0, 90));
+	});
+
+	it('asks the provider for exactly what is read: a reply in that form can always be read', () => {
+		const { schema } = KIDS_ANSWER_FORMAT.json_schema as { schema: any };
+		/** A smallest and a fullest value the schema allows. */
+		const make = (s: any, full: boolean): unknown =>
+			s.type === 'object' ? Object.fromEntries(s.required.map((k: string) => [k, make(s.properties[k], full)])) : s.enum ? s.enum.at(full ? -1 : 0) : s.type === 'string' ? (full ? 'x'.repeat(s.maxLength) : '') : s.type === 'boolean' ? full : 1;
+		assert.deepEqual(Object.keys(schema.properties.answers.properties), [...KIDS_CRITERIA]);
+		assert.equal(parseKidsAnswer(make(schema, false)).answers.violence.level, 'none');
+		const full = parseKidsAnswer(JSON.stringify(make(schema, true)));
+		assert.deepEqual([full.answers.violence.level, full.answers.violence.quote?.length, full.childAbuse], ['clear', KIDS_TEXT_LIMITS.quote, true]);
 	});
 });
 
@@ -152,6 +172,11 @@ describe('from answers to a result', () => {
 		}
 		assert.deepEqual(person({ answer: answer({}, { sure: 0.79 }) }).reasons.map((r) => r.code), ['unsure']);
 		for (const over of [{ checked: { ...CHECKED, transcript: false } }, { checked: { ...CHECKED, picture: false } }, { complete: false }, { answer: answer({}, { sure: 0 }) }]) assert.equal(person(over).result, 'needs_person');
+	});
+
+	it('no answer at all goes to a person with its own reason, however clean the rest is', () => {
+		assert.deepEqual(decideKids({ answer: null, parts, ...READ }), { result: 'needs_person', reasons: [{ code: 'unreadable_answer', level: 'possible' }], childSafety: false });
+		assert.deepEqual(creatorKidsReasons([{ code: 'unreadable_answer', level: 'possible' }]), [], 'a creator can do nothing about it');
 	});
 
 	it('a clear "yes" is not suitable; a "possibly" goes to a person', () => {
@@ -285,6 +310,7 @@ describe('what is read', () => {
 	it('the test hook replaces the model only', () => {
 		assert.equal(kidsTestAnswer('A plain title'), null);
 		assert.equal(kidsTestAnswer('x [e2e-kids:fail]'), 'fail');
+		assert.equal(kidsTestAnswer('x [e2e-kids:unreadable]'), 'unreadable');
 		const { parts } = kidsParts({ title: 'x [e2e-kids:suitable]' }, []);
 		assert.equal(decideKids({ answer: kidsTestAnswer('x [e2e-kids:suitable]') as KidsAnswer, parts, ...READ, checked: { ...CHECKED, transcript: false } }).result, 'needs_person');
 	});
@@ -429,6 +455,29 @@ describe('where a check stands', () => {
 		await sync(d, kidsVideo(), 1);
 		await sync(d, null, 2);
 		assert.equal(await getKidsCheck(d, 'k1'), null);
+	});
+
+	it('a check that failed is closed with the video, says so once, and starts anew when the video comes back', async () => {
+		for (const gone of [null, kidsVideo({ isPublic: false }), kidsVideo({ category: 'fiqh' })]) {
+			const d = db();
+			let closed = 0;
+			const write = (video: unknown, version: number) => syncSearchDocument(d, 'video', 'k1', video, { version, now: NOW + version, onFailedKidsCheckClosed: () => void closed++ });
+			await write(kidsVideo(), 1);
+			await parkKidsRun(d, await run(d, kidsVideo(), 1), { failed: 'the model was down' }, [], NOW);
+			await write(kidsVideo({ views: 9 }), 2);
+			assert.equal(closed, 0, 'a view closes nothing');
+			await write(gone, 3);
+			await write(gone, 4);
+			assert.equal(closed, 1);
+			if (!gone) continue;
+			await write(kidsVideo(), 5);
+			const row = (await getKidsCheck(d, 'k1'))!;
+			assert.deepEqual([row.active, row.state, row.last_error, row.next_at], [1, 'waiting', null, NOW + 5]);
+		}
+		const d = db();
+		await sync(d, kidsVideo(), 1);
+		await finishKidsRun(d, await run(d, kidsVideo(), 1), suitable, NOW);
+		await syncSearchDocument(d, 'video', 'k1', null, { version: 2, onFailedKidsCheckClosed: () => assert.fail('it had not failed') });
 	});
 
 	it('a due check is sent once; a failed send is tried again; budget and off wait, then wake', async () => {

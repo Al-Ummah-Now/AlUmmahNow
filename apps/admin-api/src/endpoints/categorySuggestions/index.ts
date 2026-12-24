@@ -8,7 +8,7 @@
 import { Num, Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
-import { AI_DAILY_NEURON_CAP_RANGE, CATEGORY_SLUG_PATTERN, categoryAssignability, loadVideoCategories, type SearchDb } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, CATEGORY_SLUG_PATTERN, categoryAssignability, kidsCheckNeedsActionKey, loadVideoCategories, resolveNeedsAction, type SearchDb } from '@al-ummah/shared-types';
 import { AdminRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
@@ -36,6 +36,7 @@ const searchDb = (c: AppContext): SearchDb => {
 };
 const reports = (c: AppContext) => c.env.REPORTS_DB as unknown as D1Like;
 const videos = (c: AppContext) => c.env.videos as unknown as ListableBucket;
+const kidsCheckClosed = (c: AppContext) => (videoId: string) => resolveNeedsAction(c.env as never, c.executionCtx, [kidsCheckNeedsActionKey(videoId)]);
 const ids = z.array(Str()).min(1).max(MAX_BULK);
 
 abstract class EditRoute extends AdminRoute {
@@ -94,7 +95,7 @@ export class CategorySuggestionsAccept extends EditRoute {
     this.requireAdmin(c);
     const { body } = await this.getValidatedData<typeof this.schema>();
     await loadVideoCategories(searchDb(c));
-    const results = await applyAdminCategory({ db: searchDb(c), reports: reports(c), videos: videos(c) }, body.videoIds, { kind: 'accept' }, this.getUserId(c));
+    const results = await applyAdminCategory({ db: searchDb(c), reports: reports(c), videos: videos(c), kidsCheckClosed: kidsCheckClosed(c) }, body.videoIds, { kind: 'accept' }, this.getUserId(c));
     logger.info('[CategorySuggestions] Accepted', { actorId: this.getUserId(c), total: results.length, ok: results.filter((r) => r.ok).length });
     return { success: true, result: { results } };
   }
@@ -115,7 +116,7 @@ export class CategorySuggestionsSet extends EditRoute {
     await loadVideoCategories(searchDb(c));
     const verdict = categoryAssignability(body.category);
     if (verdict !== 'ok') return c.json({ success: false, code: `${verdict}_category`, error: 'Pick an available category' }, 400);
-    const results = await applyAdminCategory({ db: searchDb(c), reports: reports(c), videos: videos(c) }, body.videoIds, { kind: 'set', category: body.category }, this.getUserId(c));
+    const results = await applyAdminCategory({ db: searchDb(c), reports: reports(c), videos: videos(c), kidsCheckClosed: kidsCheckClosed(c) }, body.videoIds, { kind: 'set', category: body.category }, this.getUserId(c));
     logger.info('[CategorySuggestions] Category set', { actorId: this.getUserId(c), category: body.category, total: results.length, ok: results.filter((r) => r.ok).length });
     return { success: true, result: { results } };
   }

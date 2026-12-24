@@ -124,6 +124,8 @@ test.describe('Kids category check', () => {
       }
       await expect.poll(() => check(clear.id), LANDS).toBe('shown');
       await expect.poll(() => check(refused.id), LANDS).toBe('not_shown');
+      // The check has ended: a person decides, so its creator is not told it is still being checked
+      await expect.poll(() => check(unsure.id), LANDS).toBe('with_person');
       const card = (p: Page, id: string) => p.locator(`a[href*="/video/${id}"]`).first();
       const kidsPages = ['/en/search?type=video&category=', '/ar/search?type=video&category=', '/en?category='].map((path) => `${target().web}${path}${KIDS}`);
 
@@ -152,8 +154,8 @@ test.describe('Kids category check', () => {
       await expect(notice.getByTestId('video-edit-kids-asked')).toBeVisible();
       await expect(notice.getByTestId('video-edit-kids-ask')).toHaveCount(0);
       await editor.goto(`${target().web}/ar/studio/${channel}/content/videos/${unsure.id}/edit`);
-      await expect(notice).toHaveAttribute('data-state', 'checking');
-      await expect(notice).toContainText('يُفحص الآن لتصنيف الأطفال');
+      await expect(notice).toHaveAttribute('data-state', 'with_person');
+      await expect(notice).toContainText('بانتظار أن يشاهده أحد المراجعين');
 
       // A creator is no reviewer
       const own = await fetch(`${target().adminApi}/api/review/kids/${unsure.id}/decision`, {
@@ -177,7 +179,7 @@ test.describe('Kids category check', () => {
 
       // An edit is new content: out at once, and a person decides again (still nothing said in it)
       await edit(creator.user, unsure.id, { title: `Changed ${ns()} ${stamp} [e2e-kids:clear]` });
-      await expect.poll(() => check(unsure.id), LANDS).toBe('checking');
+      await expect.poll(() => check(unsure.id), LANDS).toBe('with_person');
       await expect(async () => {
         await page.goto(kidsPages[0]!);
         await expect(card(page, clear.id)).toBeVisible({ timeout: 5_000 });

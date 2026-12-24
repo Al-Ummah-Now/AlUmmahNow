@@ -46,6 +46,18 @@ describe('KidsCheckNotice', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it.each([
+    ['en', 'Waiting for a person to watch it', 'Being checked for the kids category'],
+    ['ar', 'بانتظار أن يشاهده أحد المراجعين', 'يُفحص الآن لتصنيف الأطفال'],
+  ])('once the check has ended without an answer it says a person will watch it, not that it is being checked (%s)', async (lang, title, checking) => {
+    mockLang = lang;
+    await show({ ...base, state: 'with_person' });
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.queryByText(checking)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('video-edit-kids-check')).toHaveAttribute('data-state', 'with_person');
+  });
+
   it('lists the reasons with their time and words, as text', async () => {
     await show(refused);
     expect(screen.getByText('Not shown in the kids category')).toBeInTheDocument();

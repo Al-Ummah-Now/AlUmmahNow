@@ -672,6 +672,8 @@ export const STUDIO_EN = {
     kidsCheck: {
       checking: 'Being checked for the kids category',
       checkingBody: 'It is on your channel and everywhere else meanwhile.',
+      withPerson: 'Waiting for a person to watch it',
+      withPersonBody: 'A person will watch it before the kids category shows it. It is on your channel and everywhere else meanwhile.',
       notShown: 'Not shown in the kids category',
       notShownBody: 'It is still on your channel and everywhere else. You can choose another category above, or change what is listed here and save.',
       reasons: 'Why',
@@ -1667,6 +1669,8 @@ export const STUDIO_AR: StudioTranslations = {
     kidsCheck: {
       checking: 'يُفحص الآن لتصنيف الأطفال',
       checkingBody: 'وهو ظاهر في قناتك وفي بقية الموقع أثناء ذلك.',
+      withPerson: 'بانتظار أن يشاهده أحد المراجعين',
+      withPersonBody: 'سيشاهده أحد المراجعين قبل أن يُعرض في تصنيف الأطفال. وهو ظاهر في قناتك وفي بقية الموقع أثناء ذلك.',
       notShown: 'غير معروض في تصنيف الأطفال',
       notShownBody: 'ما زال ظاهرًا في قناتك وفي بقية الموقع. يمكنك اختيار تصنيف آخر أعلاه، أو تغيير ما هو مذكور هنا ثم الحفظ.',
       reasons: 'السبب',

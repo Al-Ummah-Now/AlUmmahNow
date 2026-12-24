@@ -4241,7 +4241,7 @@ export interface Operations {
 		response: {
 			success: boolean;
 			result: {
-				state: "none" | "checking" | "shown" | "not_shown";
+				state: "none" | "checking" | "with_person" | "shown" | "not_shown";
 				kidsCategory: boolean;
 				reasons: ({
 					code: string;
@@ -9758,7 +9758,7 @@ export interface Operations {
 		response: {
 			success: boolean;
 			result: {
-				state: "none" | "checking" | "shown" | "not_shown";
+				state: "none" | "checking" | "with_person" | "shown" | "not_shown";
 				kidsCategory: boolean;
 				reasons: ({
 					code: string;

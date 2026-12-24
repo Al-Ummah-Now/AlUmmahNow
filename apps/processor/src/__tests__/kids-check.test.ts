@@ -17,6 +17,8 @@ import {
 } from '@al-ummah/shared-types';
 import { handleKidsCheck, nextBudgetDay, type KidsCheckEnv } from '../kids-check/job';
 import { KIDS_CATEGORY_PAGE, handleKidsCategorySync, handleKidsCheckRetry, kidsRetryDelaySeconds, processKidsCheckMessages } from '../kids-check/queue';
+import { kidsReplyShape } from '../kids-check/reply';
+import { applyModerationToSearchIndex, handleSearchIndexSync } from '../handlers/search-index';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const SEARCH_MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'api-videos', 'migrations', 'search');
@@ -99,6 +101,27 @@ async function setup(video: Record<string, unknown> = base(), env: Partial<KidsC
   const check = (over: object = {}) => handleKidsCheck({ videoId: 'k1' }, e, logger, { lastAttempt: false, now: NOW, fetchImpl: image, ...over });
   const kids = () => Number((search.raw.prepare("SELECT kids FROM search_videos WHERE id = 'k1'").get() as { kids: number } | undefined)?.kids);
   return { e, db, search, reports, videos, subtitles, run, edit, check, kids, row: async () => (await getKidsCheck(db, 'k1'))! };
+}
+
+/** What `run` sends to the Errors page: items it opens and keys it closes. */
+async function onErrorsPage(env: object, run: () => Promise<unknown>): Promise<{ flagged: string[]; resolved: string[] }> {
+  Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' });
+  const seen = { flagged: [] as string[], resolved: [] as string[] };
+  const realFetch = global.fetch;
+  global.fetch = (async (url: any, init?: any) => {
+    if (!String(url?.url ?? url).startsWith('https://errors.test/')) return (image as any)(url, init);
+    const body = JSON.parse(String(init?.body)) as { resolved?: Array<{ key: string }> };
+    if (body.resolved) seen.resolved.push(...body.resolved.map((r) => r.key));
+    else seen.flagged.push(JSON.stringify(body));
+    return new Response('{}');
+  }) as never;
+  try {
+    await run();
+    await new Promise((done) => setTimeout(done, 5));
+  } finally {
+    global.fetch = realFetch;
+  }
+  return seen;
 }
 
 afterEach(() => resetVideoCategories());
@@ -571,11 +594,142 @@ describe('the model’s reply', () => {
   });
 });
 
+describe('a reply that is no answer', () => {
+  const whole = reply().response;
+  const chat = (content: unknown, finish = 'stop') => ({ choices: [{ message: { content }, finish_reason: finish }], usage: { prompt_tokens: 3000, completion_tokens: 210 } });
+  /** What the real model wrote when it was asked for JSON in words only: a stray bracket after a quote it had filled in (2026-12-23). */
+  const stray = whole.replace('"quote":""},"graphic"', '"quote":"the secret sword"},{"graphic"');
+  const REPLIES: Array<[string, unknown]> = [
+    ['broken JSON', chat(stray)],
+    ['words', chat('It is suitable.')],
+    ['JSON without the answers', chat('{}')],
+    ['nothing', chat(null)],
+    ['a refusal', { choices: [{ message: { content: null, refusal: 'I cannot look at the secret sword' }, finish_reason: 'stop' }] }],
+    ['an answer the model was cut off in, though it reads as whole', chat(whole, 'length')],
+    ['an answer the provider filtered', chat(whole, 'content_filter')],
+    ['the provider saying the schema could not be met', new Error("5024: JSON Mode couldn't be met")],
+  ];
+  const message = (attempts: number) => ({ body: { type: MessageType.KidsCheck, payload: { videoId: 'k1' } }, attempts, ack: jest.fn(), retry: jest.fn() });
+
+  it.each(REPLIES)('%s: tried again, then a person decides; never suitable, never waiting for ever', async (_name, answer) => {
+    const t = await setup(base(), {}, answer);
+    const errors = await onErrorsPage(t.e, async () => {
+      for (const attempts of [1, 2, 3]) {
+        const m = message(attempts);
+        await processKidsCheckMessages([m], t.e as never, undefined, logger);
+        expect(m.retry).toHaveBeenCalledTimes(1);
+        expect(await t.row()).toMatchObject({ state: 'waiting', wait_reason: 'retry' });
+        expect(t.kids()).toBe(1);
+      }
+      const last = message(4);
+      await processKidsCheckMessages([last], t.e as never, undefined, logger);
+      expect([last.ack.mock.calls.length, last.retry.mock.calls.length]).toEqual([1, 0]);
+    });
+    const row = await t.row();
+    expect(row).toMatchObject({ state: 'needs_person', needs_decision: 1, next_at: null, last_error: null, decided_by: 'ai', model: KIDS_CHECK_MODEL });
+    expect(codes(row)).toEqual(['unreadable_answer']);
+    expect(JSON.parse(row.log_json!).map((l: { event: string }) => l.event)).toEqual(['started', 'read', 'unreadable', 'decided']);
+    expect(t.kids()).toBe(1);
+    // Not an outage: nothing to retry there, and what an earlier outage left there is closed
+    expect(errors).toEqual({ flagged: [], resolved: ['kids-check:k1'] });
+  });
+
+  it('what is known without the model is said too', async () => {
+    const t = await setup(base({ title: 'Win at www.example.com', duration: 600 }), {}, chat(stray));
+    expect(await t.check({ lastAttempt: true, attempt: 4 })).toEqual({ status: 'done', result: 'needs_person' });
+    expect(codes(await t.row())).toEqual(['unreadable_answer', 'contact', 'transcript_partial']);
+  });
+
+  it('an outage on the last try is a failure with Retry, whatever the tries before it were', async () => {
+    const t = await setup(base(), {}, chat(stray));
+    await t.check();
+    t.run.mockRejectedValue(new Error('3043: overloaded'));
+    expect(await t.check({ lastAttempt: true, attempt: 4 })).toMatchObject({ status: 'failed' });
+    expect((await t.row()).state).toBe('failed');
+  });
+
+  it('the answer is asked for as a schema the provider enforces, and no try is the same as one before it', async () => {
+    const t = await setup(base(), {}, chat(stray));
+    for (const attempt of [1, 2, 3, 4]) await t.check({ attempt, lastAttempt: attempt === 4 });
+    const inputs = t.run.mock.calls.map(([, input]) => input as any);
+    expect(inputs).toHaveLength(4);
+    for (const input of inputs) {
+      expect(input.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true } });
+      const { schema } = input.response_format.json_schema;
+      expect(schema.required).toEqual(['answers', 'child_abuse', 'speaks_to_checker', 'sure']);
+      expect(schema.properties.answers.required).toEqual([...KIDS_CRITERIA]);
+      for (const c of KIDS_CRITERIA) expect(schema.properties.answers.properties[c].properties.level.enum).toEqual([0, 1, 2]);
+    }
+    expect(inputs[0].temperature).toBe(0);
+    expect(new Set(inputs.map((i) => JSON.stringify([i.temperature, i.seed]))).size).toBe(4);
+    for (const input of inputs.slice(1)) expect(input.temperature).toBeGreaterThan(0);
+  });
+
+  it('the log says what the reply looked like, and not one word of it', async () => {
+    const t = await setup(base(), {}, chat(stray));
+    const warn = jest.spyOn(logger, 'warn');
+    await t.check();
+    const call = warn.mock.calls.find(([text]) => String(text).includes('no answer that could be read'))!;
+    expect(call[1]).toMatchObject({ videoId: 'k1', attempt: 1, reply: { finish: 'stop', kind: 'text', length: stray.length, tokens: 210, starts: 'brace', ends: 'brace' } });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('sword');
+    warn.mockRestore();
+    expect(kidsReplyShape({ choices: [{ message: { content: 'اللعبة' }, finish_reason: 'The secret sword!' }] })).toEqual({ finish: 'other', kind: 'text', length: 6, tokens: null, starts: 'letter', ends: 'letter' });
+    expect(kidsReplyShape(null)).toEqual({ finish: 'none', kind: 'none', length: 0, tokens: null, starts: 'nothing', ends: 'nothing' });
+  });
+
+  it('the test hook can ask for one', async () => {
+    const t = await setup(base({ title: 'x [e2e-kids:unreadable]' }), { CATEGORY_AI_TEST_HOOK: 'true' });
+    expect(await t.check()).toMatchObject({ status: 'retry' });
+    expect(await t.check({ lastAttempt: true, attempt: 4 })).toEqual({ status: 'done', result: 'needs_person' });
+    expect(codes(await t.row())).toEqual(['unreadable_answer']);
+    expect(t.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Errors page item of a check that failed', () => {
+  const failed = async () => {
+    const t = await setup(base(), {}, new Error('3043: overloaded'));
+    expect((await t.check({ lastAttempt: true, attempt: 4 })).status).toBe('failed');
+    return t;
+  };
+  const queue = (e: KidsCheckEnv) => e as never;
+  const quiet = { MESSAGE_QUEUE: { send: async () => undefined } };
+
+  it('closes when the video is deleted, by its owner’s side or by a moderator', async () => {
+    const message = { type: MessageType.SearchIndexSync, payload: { entity: 'video', id: 'k1', version: 2 } } as never;
+    for (const remove of [(e: KidsCheckEnv) => handleSearchIndexSync(message, queue(e), logger), (e: KidsCheckEnv) => applyModerationToSearchIndex({ entityType: 'video', entityId: 'k1', action: 'removed' }, queue(e), logger)]) {
+      const t = await failed();
+      const errors = await onErrorsPage(t.e, () => remove(t.e));
+      expect(await getKidsCheck(t.db, 'k1')).toBeNull();
+      expect(errors.resolved).toEqual(['kids-check:k1']);
+    }
+  });
+
+  it('closes when the video is hidden, and when its category is no longer for kids', async () => {
+    const hidden = await failed();
+    const message = { type: MessageType.SearchIndexSync, payload: { entity: 'video', id: 'k1', version: 2, object: base({ isPublic: false }) } } as never;
+    expect((await onErrorsPage(hidden.e, () => handleSearchIndexSync(message, queue(hidden.e), logger))).resolved).toEqual(['kids-check:k1']);
+    const other = await failed();
+    other.search.raw.exec("UPDATE video_categories SET kids = 0 WHERE value = 'islamic_kids'");
+    other.videos.put('k1', base(), 2);
+    Object.assign(other.e, quiet);
+    const sync = { type: MessageType.KidsCategorySync, payload: { category: 'islamic_kids' } } as never;
+    expect((await onErrorsPage(other.e, () => handleKidsCategorySync(sync, queue(other.e), logger))).resolved).toEqual(['kids-check:k1']);
+  });
+
+  it('is left alone by a video whose check did not fail', async () => {
+    const t = await setup();
+    await t.check();
+    const message = { type: MessageType.SearchIndexSync, payload: { entity: 'video', id: 'k1', version: 2 } } as never;
+    expect((await onErrorsPage(t.e, () => handleSearchIndexSync(message, queue(t.e), logger))).resolved).toEqual([]);
+  });
+});
+
 describe('failures, retries and budget', () => {
   const message = (attempts: number) => ({ body: { type: MessageType.KidsCheck, payload: { videoId: 'k1' } }, attempts, ack: jest.fn(), retry: jest.fn() });
 
-  it('a broken answer or a failed call retries with backoff, keeps only the current attempt’s log, then fails', async () => {
-    for (const answer of [new Error('3043: overloaded'), { response: 'It is suitable.' }, { response: '{}' }]) {
+  it('an outage retries with backoff, keeps only the current attempt’s log, then fails', async () => {
+    for (const answer of [new Error('3043: overloaded'), new Error('The operation was aborted due to timeout')]) {
       const t = await setup(base(), {}, answer);
       const flagged: any[] = [];
       const env = Object.assign(t.e, { ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' });

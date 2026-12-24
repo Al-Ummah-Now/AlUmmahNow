@@ -131,12 +131,13 @@ export async function openKidsCheck(db: SearchDb, videoId: string, video: unknow
   const channelId = typeof v.channelId === 'string' ? v.channelId : null;
   const category = typeof v.category === 'string' && v.category ? v.category : null;
   const row = await db
-    .prepare(`SELECT active, content_key, source_version, channel_id, category FROM ${KIDS_CHECKS_TABLE} WHERE video_id = ?`)
+    .prepare(`SELECT active, state, content_key, source_version, channel_id, category FROM ${KIDS_CHECKS_TABLE} WHERE video_id = ?`)
     .bind(videoId)
-    .first<Pick<KidsCheckRow, 'active' | 'content_key' | 'source_version' | 'channel_id' | 'category'>>();
+    .first<Pick<KidsCheckRow, 'active' | 'state' | 'content_key' | 'source_version' | 'channel_id' | 'category'>>();
   if (row && Number(row.source_version) > version) return 'stale';
   if (row && Number(row.active) === 1 && row.content_key === key && row.channel_id === channelId && row.category === category) return 'kept';
-  const changed = `${KIDS_CHECKS_TABLE}.content_key <> excluded.content_key`;
+  // A check that failed is no result to come back to, and its item on the Errors page was closed when the video left (store.ts)
+  const changed = `(${KIDS_CHECKS_TABLE}.content_key <> excluded.content_key OR (${KIDS_CHECKS_TABLE}.active = 0 AND ${KIDS_CHECKS_TABLE}.state = 'failed'))`;
   const fresh = FRESH.split(',').map((part) => {
     const [column, value] = part.split('=').map((s) => s.trim());
     return `${column} = CASE WHEN ${changed} THEN ${value} ELSE ${KIDS_CHECKS_TABLE}.${column} END`;
@@ -155,20 +156,24 @@ export async function openKidsCheck(db: SearchDb, videoId: string, video: unknow
       .bind(videoId, channelId, category, key, version, now),
     kidsColumnStatement(db, videoId),
   ]);
-  return row && row.content_key === key ? 'kept' : 'opened';
+  return row && row.content_key === key && !(Number(row.active) === 0 && row.state === 'failed') ? 'kept' : 'opened';
 }
 
-/** The video is no longer public or no longer for kids. The row keeps its result for when it comes back. */
+/** The video is no longer public or no longer for kids. The row keeps its result for when it comes back. Answers the state it was in. */
 export function closeKidsCheckStatements(db: SearchDb, videoId: string, version: number): SearchStatement[] {
   return [
-    db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET active = 0, next_at = NULL, source_version = ?2 WHERE video_id = ?1 AND active = 1 AND source_version <= ?2`).bind(videoId, version),
+    db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET active = 0, next_at = NULL, source_version = ?2 WHERE video_id = ?1 AND active = 1 AND source_version <= ?2 RETURNING state`).bind(videoId, version),
   ];
 }
 
-/** Deleted for good. */
+/** Deleted for good. Answers the state it was in. */
 export function removeKidsCheckStatement(db: SearchDb, videoId: string): SearchStatement {
-  return db.prepare(`DELETE FROM ${KIDS_CHECKS_TABLE} WHERE video_id = ?`).bind(videoId);
+  return db.prepare(`DELETE FROM ${KIDS_CHECKS_TABLE} WHERE video_id = ? RETURNING state`).bind(videoId);
 }
+
+/** True when one of a batch's results is a failed check that was closed or removed: its item on the Errors page has nothing left to retry. */
+export const closedFailedKidsCheck = (results: unknown): boolean =>
+  Array.isArray(results) && results.some((r) => (r as { results?: Array<{ state?: unknown }> } | null)?.results?.some?.((row) => row?.state === 'failed'));
 
 export async function getKidsCheck(db: SearchDb, videoId: string): Promise<KidsCheckRow | null> {
   return db.prepare(`SELECT * FROM ${KIDS_CHECKS_TABLE} WHERE video_id = ?`).bind(videoId).first<KidsCheckRow>();

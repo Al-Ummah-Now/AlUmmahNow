@@ -96,6 +96,7 @@ describe('one video', () => {
       no_frames: [/Too few pictures from inside the video/, /الصور من داخل المرئي غير كافية/],
       frames_unreadable: [/Some pictures from inside the video could not be read/, /تعذّرت قراءة بعض الصور من داخل المرئي/],
       dub_unread: [/an added audio track could not be read in full/, /مسار صوتي مضاف/],
+      unreadable_answer: [/gave no answer that could be read, so a person must watch it/, /لم يعطِ الفحص إجابة يمكن قراءتها/],
       duration_unknown: [/length is not known/, /مدة المرئي غير معروفة/],
       age_restricted: [/The video is age-restricted/, /المرئي مقيّد بالعمر/],
     };
@@ -105,6 +106,17 @@ describe('one video', () => {
       assert.match(plain(renderStatic(item({ reasons }), 'ar')), arabic!);
     }
     assert.match(plain(renderStatic(item({ checked: { ...DETAIL.checked, frames: 0 } }), 'en')), /No pictures from inside the video/);
+  });
+
+  it('a check whose answer could not be read ends with a person, and its step says so in words', () => {
+    const log = [{ at: 1, event: 'started', detail: 'attempt 4' }, { at: 2, event: 'read' }, { at: 3, event: 'unreadable' }, { at: 4, event: 'decided', detail: 'needs_person' }];
+    for (const [lang, m] of [['en', en], ['ar', ar]] as const) {
+      const html = renderStatic(item({ state: 'needs_person', reasons: [{ code: 'unreadable_answer', level: 'possible' }], log }), lang);
+      const step = /data-event="unreadable"[^>]*>(.*?)<\/p>/s.exec(html)?.[1];
+      assert.equal(plain(step!).trim(), m.kidsCheck.log.unreadable);
+      assert.ok(plain(html).includes(m.kidsCheck.stateText.needs_person));
+      assert.doesNotMatch(html, /data-testid="kids-(reason-level|last-error)"/);
+    }
   });
 
   it('says how plain a thing it saw was, never "possibly" about a fact', () => {

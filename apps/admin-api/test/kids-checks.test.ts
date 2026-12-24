@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { MessageType, captionJobNeedsActionKey, finishKidsRun, getKidsCheck, kidsCheckNeedsActionKey, resetVideoCategories, startKidsRun, syncSearchDocument, type KidsReason, type SearchDb } from '@al-ummah/shared-types';
 import { registerStepUpRoutes } from '../src/middleware/step-up-routes';
+import { applyAdminCategory } from '../src/lib/categorySuggestions';
 import router, { kidsSuitableNeedsStepUp } from '../src/routers/kidsChecks.router';
 import { sqliteD1 } from './d1-sqlite';
 import { MemoryR2 } from './r2-fake';
@@ -47,7 +48,19 @@ async function setup() {
   const messages: any[] = [];
   /** Calls to api-videos */
   const internal: Array<[string | undefined, string, string | undefined]> = [];
-  const VIDEOS = { fetch: async (url: string, init?: RequestInit) => (internal.push([init?.method, url, (init?.headers as Record<string, string>)['X-API-Key']]), Response.json({ success: true })) };
+  /** The pictures api-videos was asked to sign, a list for each call */
+  const signed: string[][] = [];
+  const VIDEOS = {
+    fetch: async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/internal/kids-check/thumbnails')) {
+        const { items } = JSON.parse(String(init?.body)) as { items: Array<{ id: string; thumbnailUrl: string }> };
+        signed.push(items.map((i) => i.id));
+        return Response.json({ success: true, result: items.map((i) => ({ ...i, thumbnailUrl: `${i.thumbnailUrl}?token=t` })) });
+      }
+      internal.push([init?.method, url, (init?.headers as Record<string, string>)['X-API-Key']]);
+      return Response.json({ success: true });
+    },
+  };
   const env = { VIDEOS, INTERNAL_API_KEY: 'k', SEARCH_DB: search, REPORTS_DB: reports, videos, queue: { async send(m: unknown) { messages.push(m); } } };
   const add = async (id: string, extra: Record<string, unknown> = {}) => {
     videos.set(id, video(id, extra));
@@ -73,7 +86,7 @@ async function setup() {
   };
   const audit = () => (reports.prepare("SELECT action, subject_id, actor_id FROM moderation_actions ORDER BY created_at, rowid").all() as Promise<any>).then((r) => r.results.map((x: any) => [x.action, x.subject_id, x.actor_id]));
   const kids = (id: string) => (search.raw.prepare('SELECT kids FROM search_videos WHERE id = ?').get(id) as { kids: number }).kids;
-  return { env, internal, videosApi: VIDEOS as { fetch: (...args: any[]) => Promise<Response> }, search, reports, videos, messages, add, result, as, audit, kids };
+  return { env, internal, signed, videosApi: VIDEOS as { fetch: (...args: any[]) => Promise<Response> }, search, reports, videos, messages, add, result, as, audit, kids };
 }
 
 afterEach(() => resetVideoCategories());
@@ -108,6 +121,31 @@ describe('/api/review/kids', () => {
       const plan = (t.search.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array((sql.match(/\?/g) ?? []).length).fill(1)) as any[]).map((r) => r.detail as string);
       for (const step of plan) assert.doesNotMatch(step, /^SCAN (k|v|kids_checks|search_videos)\b(?! USING)/, `${sql}\n${plan.join(' | ')}`);
     }
+  });
+
+  it('the pictures come signed, in one call for the page; without api-videos the list still opens', async () => {
+    const t = await setup();
+    for (const id of ['a', 'b', 'c']) await t.add(id);
+    await t.add('bare', { thumbnailUrl: undefined });
+    await t.result('c', 'needs_person', [{ code: 'child_safety', level: 'possible' }]);
+    const staff = t.as(['senior_reviewer']);
+    const pictures = async () => Object.fromEntries((await staff.get('/?view=all')).json.result.items.map((i: any) => [i.videoId, i.thumbnailUrl]));
+    assert.deepEqual(await pictures(), { a: 'https://img.test/a.jpg?token=t', b: 'https://img.test/b.jpg?token=t', c: null, bare: null });
+    assert.deepEqual(t.signed.map((ids) => ids.sort()), [['a', 'b']], 'a held video’s picture is not even asked for');
+    assert.equal((await staff.get('/a')).json.result.video.thumbnailUrl, 'https://img.test/a.jpg?token=t');
+    assert.equal((await staff.get('/c')).json.result.video.thumbnailUrl, null);
+    assert.equal(t.signed.length, 2);
+    t.videosApi.fetch = async () => { throw new Error('down'); };
+    assert.deepEqual(await pictures(), { a: 'https://img.test/a.jpg', b: 'https://img.test/b.jpg', c: null, bare: null });
+  });
+
+  it('a category set in Category suggestions takes a video out of kids: its failed check is closed on the Errors page', async () => {
+    const t = await setup();
+    for (const id of ['a', 'b']) await t.add(id);
+    t.search.raw.exec("UPDATE kids_checks SET state = 'failed' WHERE video_id = 'a'");
+    const closed: string[] = [];
+    const results = await applyAdminCategory({ db: t.search, reports: t.reports as never, videos: t.videos as never, kidsCheckClosed: (id) => void closed.push(id) }, ['a', 'b'], { kind: 'set', category: 'fiqh' }, 'staff-1');
+    assert.deepEqual([results.map((r) => r.ok), closed], [[true, true], ['a']]);
   });
 
   it('only staff who review: no creator, no signed-in member', async () => {

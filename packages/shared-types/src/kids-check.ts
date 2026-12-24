@@ -28,7 +28,7 @@ export type KidsCriterion = (typeof KIDS_CRITERIA)[number];
 /** A question the check answers, with how plain it was. Every other reason is a fact: it has no "possibly". */
 export const isKidsCriterion = (code: string): code is KidsCriterion => (KIDS_CRITERIA as readonly string[]).includes(code);
 /** Why a person must decide although no question was answered "clear". */
-export const KIDS_GAPS = ['no_transcript', 'transcript_failed', 'no_speech', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unsure', 'instructions', 'child_safety'] as const;
+export const KIDS_GAPS = ['no_transcript', 'transcript_failed', 'no_speech', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unreadable_answer', 'unsure', 'instructions', 'child_safety'] as const;
 export type KidsGap = (typeof KIDS_GAPS)[number];
 /** `age_restricted` is a fact about the video, not an answer: it is never suitable for kids, whoever looks at it. */
 export type KidsReasonCode = KidsCriterion | KidsGap | 'age_restricted';
@@ -105,6 +105,7 @@ const REASON_TEXT: Record<KidsReasonCode, { en: string; ar: string }> = {
   dub_unread: { en: 'What is said in an added audio track could not be read in full', ar: 'تعذّرت قراءة كل ما يُقال في مسار صوتي مضاف' },
   duration_unknown: { en: 'The video’s length is not known, so it is not clear that everything said was read', ar: 'مدة المرئي غير معروفة، فلا يمكن التأكد من قراءة كل ما يُقال فيه' },
   age_restricted: { en: 'The video is age-restricted', ar: 'المرئي مقيّد بالعمر' },
+  unreadable_answer: { en: 'The check gave no answer that could be read, so a person must watch it', ar: 'لم يعطِ الفحص إجابة يمكن قراءتها، فيجب أن يشاهده أحد المراجعين' },
   unsure: { en: 'The check was not sure', ar: 'لم يكن الفحص متأكدًا' },
   instructions: { en: 'The text tries to steer the check', ar: 'في النص محاولة لتوجيه نتيجة الفحص' },
   child_safety: { en: 'Sent to child safety reports', ar: 'أُرسل إلى بلاغات سلامة الأطفال' },
@@ -259,34 +260,64 @@ export interface KidsAnswer {
 const SOURCES: ReadonlySet<string> = new Set(['title', 'description', 'tags', 'transcript', 'picture', 'frames']);
 const LEVELS: readonly KidsLevel[] = ['none', 'possible', 'clear'];
 
+const strictObject = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+
+/**
+ * The reply as a JSON schema the provider enforces while the model writes. Asked for in words only, the model often
+ * put a stray bracket after a filled-in quote, so a video with something to report could not be read at all, while
+ * one with nothing to report could. `parseKidsAnswer` still checks every field: this only makes a readable reply likely.
+ */
+export const KIDS_ANSWER_FORMAT = {
+  type: 'json_schema',
+  json_schema: {
+    name: 'kids_check',
+    strict: true,
+    schema: strictObject({
+      answers: strictObject(
+        Object.fromEntries(
+          KIDS_CRITERIA.map((c) => [c, strictObject({ level: { type: 'integer', enum: [0, 1, 2] }, where: { type: 'string', enum: ['', ...SOURCES] }, quote: { type: 'string', maxLength: KIDS_TEXT_LIMITS.quote } })]),
+        ),
+      ),
+      child_abuse: { type: 'boolean' },
+      speaks_to_checker: { type: 'boolean' },
+      sure: { type: 'number' },
+    }),
+  },
+} as const;
+
+/** The model answered, but not with a whole answer. Unlike an outage, trying again for ever may never help. */
+export class KidsAnswerError extends Error {
+  override readonly name = 'KidsAnswerError';
+}
+
 /** The one JSON object in a model's reply. Text around it, or a second object, is refused. */
 function onlyObject(text: string): unknown {
   let body = text.trim();
   if (body.startsWith('```')) body = body.slice(3).replace(/^json/i, '').trimStart();
   if (body.endsWith('```')) body = body.slice(0, -3).trimEnd();
-  if (!body.startsWith('{')) throw new Error('Kids check: the model returned no JSON');
+  if (!body.startsWith('{')) throw new KidsAnswerError('Kids check: the model returned no JSON');
   try {
     return JSON.parse(body);
   } catch {
-    throw new Error('Kids check: the model returned broken JSON');
+    throw new KidsAnswerError('Kids check: the model returned broken JSON');
   }
 }
 
-/** Reads the model's reply. Throws on anything missing or odd, so the job retries and never guesses. */
+/** Reads the model's reply. Throws a KidsAnswerError on anything missing or odd, so the job retries and never guesses. */
 export function parseKidsAnswer(raw: unknown): KidsAnswer {
   const value = (typeof raw === 'string' ? onlyObject(raw) : raw) as { answers?: Record<string, unknown>; child_abuse?: unknown; speaks_to_checker?: unknown; sure?: unknown } | null;
-  if (!value || typeof value !== 'object' || !value.answers || typeof value.answers !== 'object') throw new Error('Kids check: the model answered no questions');
+  if (!value || typeof value !== 'object' || !value.answers || typeof value.answers !== 'object') throw new KidsAnswerError('Kids check: the model answered no questions');
   const answers = {} as KidsAnswer['answers'];
   for (const criterion of KIDS_CRITERIA) {
     const entry = value.answers[criterion] as { level?: unknown; where?: unknown; quote?: unknown } | undefined;
     const level = entry && typeof entry === 'object' ? LEVELS[entry.level as number] : undefined;
-    if (!level || typeof entry!.level !== 'number') throw new Error(`Kids check: no answer for ${criterion}`);
+    if (!level || typeof entry!.level !== 'number') throw new KidsAnswerError(`Kids check: no answer for ${criterion}`);
     const where = typeof entry!.where === 'string' && SOURCES.has(entry!.where) ? (entry!.where as KidsEvidenceSource) : undefined;
     const quote = clean(entry!.quote);
     answers[criterion] = { level, ...(where ? { where } : {}), ...(quote ? { quote } : {}) };
   }
-  if (typeof value.child_abuse !== 'boolean' || typeof value.speaks_to_checker !== 'boolean') throw new Error('Kids check: a safety answer is missing');
-  if (typeof value.sure !== 'number' || !(value.sure >= 0 && value.sure <= 1)) throw new Error('Kids check: no certainty given');
+  if (typeof value.child_abuse !== 'boolean' || typeof value.speaks_to_checker !== 'boolean') throw new KidsAnswerError('Kids check: a safety answer is missing');
+  if (typeof value.sure !== 'number' || !(value.sure >= 0 && value.sure <= 1)) throw new KidsAnswerError('Kids check: no certainty given');
   return { answers, childAbuse: value.child_abuse, speaksToChecker: value.speaks_to_checker, sure: value.sure };
 }
 
@@ -367,7 +398,8 @@ export interface KidsDecision {
 }
 
 export interface KidsDecisionInput {
-  answer: KidsAnswer;
+  /** null: the model never gave one that could be read. Then a person decides, whatever else is known */
+  answer: KidsAnswer | null;
   parts: readonly KidsPart[];
   complete: boolean;
   checked: KidsChecked;
@@ -429,8 +461,9 @@ export const kidsFramesNeeded = (durationSec: unknown): number => (Number(durati
 export function decideKids(input: KidsDecisionInput): KidsDecision {
   const { answer, parts, checked } = input;
   const reasons: KidsReason[] = [];
-  for (const code of KIDS_CRITERIA) {
-    const { level, where, quote } = answer.answers[code];
+  if (!answer) reasons.push({ code: 'unreadable_answer', level: 'possible' });
+  for (const code of answer ? KIDS_CRITERIA : []) {
+    const { level, where, quote } = answer!.answers[code];
     if (level === 'none') continue;
     const found = quote ? locate(quote, where, parts) : undefined;
     const seen = where === 'picture' || where === 'frames' ? { source: where } : undefined;
@@ -441,9 +474,10 @@ export function decideKids(input: KidsDecisionInput): KidsDecision {
     if (contact) reasons.push(contact);
   }
   const clear = reasons.some((r) => r.level === 'clear');
-  const steering = findKidsSteering(parts) ?? (answer.speaksToChecker ? ({ code: 'instructions', level: 'possible' } as const) : null);
+  const steering = findKidsSteering(parts) ?? (answer?.speaksToChecker ? ({ code: 'instructions', level: 'possible' } as const) : null);
   if (steering) reasons.push(steering);
-  if (answer.childAbuse) reasons.unshift({ code: 'child_safety', level: 'possible' });
+  const childSafety = answer?.childAbuse === true;
+  if (childSafety) reasons.unshift({ code: 'child_safety', level: 'possible' });
   const heard = checked.captionsBy === 'machine' || checked.captionsBy === 'both';
   // Silence is an answer, but not "suitable": sung words over music can be missed, so a person watches it
   if (input.transcriptUnreadable && !checked.transcript) reasons.push({ code: 'transcript_unreadable', level: 'possible' });
@@ -460,21 +494,22 @@ export function decideKids(input: KidsDecisionInput): KidsDecision {
   if (!checked.picture) reasons.push({ code: 'picture_unreadable', level: 'possible' });
   if (input.framesUnreadable) reasons.push({ code: 'frames_unreadable', level: 'possible' });
   else if (checked.frames < kidsFramesNeeded(input.durationSec)) reasons.push({ code: 'no_frames', level: 'possible' });
-  if (!reasons.length && !(answer.sure >= KIDS_SURE)) reasons.push({ code: 'unsure', level: 'possible' });
-  const result: KidsResult = answer.childAbuse ? 'needs_person' : clear ? 'not_suitable' : reasons.length ? 'needs_person' : 'suitable';
-  return { result, reasons, childSafety: answer.childAbuse };
+  if (!reasons.length && !(answer && answer.sure >= KIDS_SURE)) reasons.push({ code: 'unsure', level: 'possible' });
+  const result: KidsResult = childSafety ? 'needs_person' : clear ? 'not_suitable' : reasons.length ? 'needs_person' : 'suitable';
+  return { result, reasons, childSafety };
 }
 
 // ---------- test hook (never in production) ----------
 
 /**
  * `[e2e-kids:<name>]` in the title answers instead of the model where the processor's CATEGORY_AI_TEST_HOOK is on
- * (QA, stage, the local stack). It replaces only the model: every rule in decideKids still applies.
+ * (QA, stage, the local stack). It replaces only the model: every rule in decideKids still applies. `fail` is an
+ * outage, `unreadable` a reply that is no answer.
  */
-export function kidsTestAnswer(title: unknown): KidsAnswer | 'fail' | null {
+export function kidsTestAnswer(title: unknown): KidsAnswer | 'fail' | 'unreadable' | null {
   const name = typeof title === 'string' ? /\[e2e-kids:([a-z_]+)\]/.exec(title)?.[1] : undefined;
   if (!name) return null;
-  if (name === 'fail') return 'fail';
+  if (name === 'fail' || name === 'unreadable') return name;
   const answers = Object.fromEntries(KIDS_CRITERIA.map((c) => [c, { level: 'none' as KidsLevel }])) as KidsAnswer['answers'];
   if (name === 'not_suitable') answers.violence = { level: 'clear', where: 'title', quote: clean(title) };
   return { answers, childAbuse: name === 'child_safety', speaksToChecker: false, sure: name === 'unsure' ? 0.4 : 0.95 };
@@ -508,10 +543,11 @@ export function validateKidsCheckConfigPatch(patch: Partial<KidsCheckConfig>): s
 export const kidsCheckNeedsActionKey = (videoId: string) => `kids-check:${videoId}`;
 
 /**
- * What Studio shows. `checking` covers waiting, a check that failed and a video a person still looks at: the
- * creator has nothing to do about any of them, and none is an answer yet.
+ * What Studio shows. `checking`: the check is still to come or at work. `with_person`: the check has ended without an
+ * answer (a person must decide, or it failed), so nothing is being checked any more and a person looks at it. It
+ * never says which of the two, nor why: a creator can do nothing about either.
  */
-export type CreatorKidsState = 'none' | 'checking' | 'shown' | 'not_shown';
+export type CreatorKidsState = 'none' | 'checking' | 'with_person' | 'shown' | 'not_shown';
 
 export interface CreatorKidsCheck {
   state: CreatorKidsState;

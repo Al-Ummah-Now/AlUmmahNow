@@ -45,7 +45,7 @@ import {
   type SearchDb,
 } from '@al-ummah/shared-types';
 import { runModel, type AiBinding, type AiContext } from '../moderation/ai';
-import { repairOrThrow } from '../handlers/search-index';
+import { closeKidsCheckItem, repairOrThrow } from '../handlers/search-index';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
@@ -197,7 +197,7 @@ async function applyToVideo(
     const version = (written as { uploaded?: Date } | undefined)?.uploaded?.getTime() ?? Date.now();
     if (env.SEARCH_DB) {
       try {
-        await syncSearchDocument(env.SEARCH_DB as unknown as SearchDb, 'video', videoId, next, { version });
+        await syncSearchDocument(env.SEARCH_DB as unknown as SearchDb, 'video', videoId, next, { version, onFailedKidsCheckClosed: () => closeKidsCheckItem(env, videoId) });
       } catch (error) {
         // The category is already stored: the repair job rewrites this video's row (never only logged).
         // Not rethrown when D1 refuses the record too: a retry would re-run the model for nothing;

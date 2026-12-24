@@ -9,6 +9,9 @@
  * A video our speech-to-text never listened to in full is transcribed first, for the check alone: the row waits
  * (`transcript`) for that caption job and is woken when it ends (api-videos lib/kidsTranscripts.ts).
  *
+ * The check always ends. A model that answered, but never with an answer that can be read, leaves the video to a
+ * person once the tries are used up; an outage ends as failed, with Retry on the Errors page.
+ *
  * Idempotent: a repeat finds a decided row and ends. An edit or a person's decision in the meantime makes this
  * run's result stale, and it is dropped. Nothing here changes the video, its visibility or its publication.
  */
@@ -22,6 +25,7 @@ import {
   KIDS_CRITERIA,
   KIDS_TEXT_LIMITS,
   KIDS_TRANSCRIPT_WAIT_MS,
+  KidsAnswerError,
   captionCuesFromVtt,
   captionDraftVersionKey,
   captionDraftsPrefix,
@@ -44,7 +48,6 @@ import {
   kidsUserMessage,
   loadVideoCategories,
   parkKidsRun,
-  parseKidsAnswer,
   resolveKidsCheckConfig,
   startKidsRun,
   subtitleTrackKey,
@@ -81,6 +84,7 @@ import { neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
 import { fetchReviewImage, readReviewImage, type ReviewMediaBucket } from '../review/pipeline';
 import type { ReviewImage } from '../review/provider';
+import { KIDS_MAX_OUTPUT_TOKENS, asKidsAnswerError, kidsModelInput, kidsReplyShape, readKidsReply } from './reply';
 
 interface ReadBucket {
   get(key: string): Promise<{ text(): Promise<string>; uploaded?: Date } | null>;
@@ -115,7 +119,6 @@ export type KidsCheckOutcome =
   | { status: 'retry'; error: string }
   | { status: 'failed'; error: string };
 
-const MAX_OUTPUT_TOKENS = 700;
 /** Model input tokens a picture costs at most (measured for the image review: about 300 to 1,100). */
 const PICTURE_TOKENS = 1_100;
 
@@ -375,7 +378,7 @@ async function reviewFrames(media: ReviewMediaBucket, manifestKey: string): Prom
 
 /** The most one check can cost, reserved before the call. */
 export function estimateKidsNeurons(text: string, brand: string, pictures: number): number {
-  return neuronsFor(KIDS_CHECK_MODEL, estimateTokens(kidsSystemPrompt(brand)) + estimateTokens(text) + pictures * PICTURE_TOKENS + 50, MAX_OUTPUT_TOKENS) * 1.1;
+  return neuronsFor(KIDS_CHECK_MODEL, estimateTokens(kidsSystemPrompt(brand)) + estimateTokens(text) + pictures * PICTURE_TOKENS + 50, KIDS_MAX_OUTPUT_TOKENS) * 1.1;
 }
 
 const picture = (image: ReviewImage) => ({ type: 'image_url', image_url: { url: `data:${image.contentType};base64,${image.base64}` } });
@@ -473,11 +476,18 @@ export async function handleKidsCheck(
     const checked: KidsChecked = { text: true, picture: !!thumbnail, transcript: transcript.lines.length > 0 && !transcript.unreadable, frames: frames.length, ...(transcript.by ? { captionsBy: transcript.by } : {}) };
     note('read', `${parts.length} pieces of text, ${transcript.lines.length} caption lines, thumbnail ${thumbnail ? 'yes' : 'no'}, ${frames.length} frames`);
 
-    let answer: KidsAnswer;
+    let answer: KidsAnswer | null;
     let model = KIDS_CHECK_MODEL;
+    /** A reply that is no answer: tried again, and after the last try a person decides without one. It is never guessed at. */
+    const unreadable = (error: KidsAnswerError, reply?: unknown): null => {
+      logger.warn('[KidsCheck] The model gave no answer that could be read', { videoId, attempt, problem: error.message, ...(reply === undefined ? {} : { reply: kidsReplyShape(reply) }) });
+      if (!opts.lastAttempt) throw error;
+      note('unreadable');
+      return null;
+    };
     if (hook) {
       if (hook === 'fail') throw new Error('The test hook asked for a failure');
-      answer = hook;
+      answer = hook === 'unreadable' ? unreadable(new KidsAnswerError('The test hook asked for a reply that is no answer')) : hook;
       model = KIDS_CHECK_TEST_MODEL;
     } else {
       const brand = brandName(brandOfEnv(env), 'en');
@@ -491,23 +501,21 @@ export async function handleKidsCheck(
         return { status: 'done', result: 'budget' };
       }
       const ctx: AiContext = { ai: env.AI!, db: env.REPORTS_DB, logger, gatewayId: env.AI_GATEWAY_ID || undefined, surface: 'kids_check', spent: 0, now, feature: KIDS_CHECK_FEATURE };
+      const content = [...images.map(picture), { type: 'text', text: `${thumbnail ? 'The first picture is the thumbnail.' : 'There is no thumbnail.'} ${frames.length} frames follow.\n${text}` }];
+      let reply: unknown;
       try {
-        const reply = await runModel(
+        reply = await runModel(
           ctx,
           KIDS_CHECK_MODEL,
-          {
-            messages: [
-              { role: 'system', content: system },
-              { role: 'user', content: [...images.map(picture), { type: 'text', text: `${thumbnail ? 'The first picture is the thumbnail.' : 'There is no thumbnail.'} ${frames.length} frames follow.\n${text}` }] },
-            ],
-            max_tokens: MAX_OUTPUT_TOKENS,
-            temperature: 0,
-            chat_template_kwargs: { enable_thinking: false },
-          },
+          kidsModelInput(system, content, attempt),
           estimateTokens(system) + estimateTokens(text) + images.length * PICTURE_TOKENS,
           (r) => estimateTokens(typeof chatContent(r) === 'string' ? (chatContent(r) as string) : JSON.stringify(chatContent(r) ?? '')),
         );
-        answer = parseKidsAnswer(chatContent(reply));
+        answer = readKidsReply(reply);
+      } catch (thrown) {
+        const error = asKidsAnswerError(thrown);
+        if (!(error instanceof KidsAnswerError)) throw error;
+        answer = unreadable(error, reply);
       } finally {
         await settleBudget(env.REPORTS_DB, estimate, ctx.spent, now, KIDS_CHECK_FEATURE);
       }

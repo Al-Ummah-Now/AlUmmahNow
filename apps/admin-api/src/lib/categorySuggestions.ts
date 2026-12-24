@@ -227,7 +227,7 @@ export interface BulkResult {
  * replaces it; the search row is refreshed; the suggestion's outcome is recorded.
  */
 export async function applyAdminCategory(
-  env: { db: SearchDb; reports: D1Like; videos: CasBucket },
+  env: { db: SearchDb; reports: D1Like; videos: CasBucket; /** Called when a move ended a kids check that had failed */ kidsCheckClosed?: (videoId: string) => void },
   videoIds: string[],
   action: { kind: 'accept' } | { kind: 'set'; category: string },
   actorId: string,
@@ -270,7 +270,7 @@ export async function applyAdminCategory(
         results.push({ videoId, ok: false, error: refusal ?? 'video_missing' });
         continue;
       }
-      if (written.written) await syncSearchDocument(env.db, 'video', videoId, written.value, { version: written.version ?? now });
+      if (written.written) await syncSearchDocument(env.db, 'video', videoId, written.value, { version: written.version ?? now, onFailedKidsCheckClosed: () => env.kidsCheckClosed?.(videoId) });
       await recordCategoryOutcome(env.db, videoId, target, actorId, now);
       await audit(env.reports, action.kind === 'accept' ? 'category_accept' : 'category_set', actorId, videoId, { category: target, before }, now);
       results.push({ videoId, ok: true, category: target });
