@@ -26,6 +26,8 @@ import {
 	KIDS_CHECK_REQUESTER,
 	editedMediaOf,
 	kidsTranscriptKey,
+	kidsCheckJobModel,
+	captionJobModel,
 	reopenKidsCheckForTranscript,
 	type KidsTranscriptFile,
 	captionJobFailedTitle,
@@ -412,6 +414,8 @@ export interface JobRow {
 	bulk_run?: number | null;
 	/** The kids check's own job, and which of the video's media it listened to (search migration 0182); NULL: any other job */
 	kids_media?: string | null;
+	/** How often its audio came from other media than kids_media since it was last started */
+	kids_wrong_media?: number;
 	created_at: string;
 	updated_at: string;
 	finished_at: string | null;
@@ -431,7 +435,7 @@ export const toJob = (r: JobRow): CaptionJob => ({
 	replace: Number(r.replace_draft) === 1,
 	...(Number(r.detect_language) === 1 ? { detectLanguage: true as const } : {}),
 	provider: r.provider,
-	model: r.model,
+	model: captionJobModel(r.model),
 	status: (CAPTION_JOB_STATUSES as readonly string[]).includes(r.status) ? r.status : 'failed',
 	progress: r.progress_total ? { done: Number(r.progress_done ?? 0), total: Number(r.progress_total) } : null,
 	minutesReserved: Number(r.minutes_reserved),
@@ -496,7 +500,7 @@ function jobMessage(job: CaptionJob, manifestKey: string, title: string | undefi
 	return {
 		id: crypto.randomUUID(),
 		type: MessageType.CaptionJob,
-		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, ...(job.origin ? { origin: job.origin } : {}), audioManifestKey: manifestKey, nextChunk: 0, ...(forKids ? { kidsMedia: kidsMedia ?? '' } : { prompt: title?.slice(0, 200) }), model: job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
+		payload: { jobId: job.id, videoId: job.videoId, language: job.language, replace: job.replace, requestedBy: job.requestedBy, ...(job.origin ? { origin: job.origin } : {}), audioManifestKey: manifestKey, nextChunk: 0, ...(forKids ? { kidsMedia: kidsMedia ?? '' } : { prompt: title?.slice(0, 200) }), model: forKids ? kidsCheckJobModel(job.model) : job.model, ...captionBudgetOf(settings), ...(detectLanguage ? { detectLanguage: true } : {}), requestedAt: now.toISOString() },
 		timestamp: now.getTime(),
 	};
 }
@@ -566,11 +570,13 @@ async function snapshotPublishedSource(env: CaptionJobsEnv, job: CaptionJob, vtt
 	await env.MEDIA_PRIVATE.put(captionPublishedSourceKey(job.id), text, { httpMetadata: { contentType: 'text/vtt' } });
 }
 
+const audioMessage = (jobId: string, videoId: string, studioSource: string | null, now: Date): CaptionAudioJobMessage => ({ kind: 'caption_audio', jobId, videoId, out: captionWorkPrefix(jobId), queuedAt: now.toISOString(), ...(studioSource ? { studioSource } : {}) });
+
 async function dispatch(env: CaptionJobsEnv, job: CaptionJob, video: VideoObject, now: Date, publishedVtt?: string): Promise<CaptionJobStatus> {
 	// The kids check judges what plays: a Studio edit is listened to instead of the original upload
 	const forKids = job.origin === 'kids_check';
 	const kidsMedia = forKids ? editedMediaOf(video as object) : null;
-	if (forKids) await db(env).prepare('UPDATE caption_jobs SET kids_media = ? WHERE id = ?').bind(kidsMedia, job.id).run();
+	if (forKids) await db(env).prepare('UPDATE caption_jobs SET kids_media = ?, kids_wrong_media = 0 WHERE id = ?').bind(kidsMedia, job.id).run();
 	if (job.kind === 'translate') {
 		if (!env.queue) throw new CaptionJobHttpError(503, 'queue_unavailable');
 		if (job.source === 'published') await snapshotPublishedSource(env, job, publishedVtt);
@@ -586,8 +592,7 @@ async function dispatch(env: CaptionJobsEnv, job: CaptionJob, video: VideoObject
 		return 'queued';
 	}
 	if (!env.TRANSCODE_QUEUE) throw new CaptionJobHttpError(503, 'queue_unavailable');
-	const message: CaptionAudioJobMessage = { kind: 'caption_audio', jobId: job.id, videoId: job.videoId, out: captionWorkPrefix(job.id), queuedAt: now.toISOString(), ...(kidsMedia ? { studioSource: kidsMedia } : {}) };
-	await env.TRANSCODE_QUEUE.send(message);
+	await env.TRANSCODE_QUEUE.send(audioMessage(job.id, job.videoId, kidsMedia, now));
 	await setStatus(env, job.id, { status: 'extracting' }, now);
 	return 'extracting';
 }
@@ -616,6 +621,8 @@ export async function requestCaptionJob(
 		bulkRun?: boolean;
 		/** Who started it; default: `auto` for AUTO_CAPTIONS_REQUESTER, else `person`. `kids_check`: KidsTranscriptFile is all it writes */
 		origin?: CaptionJobOrigin;
+		/** `kids_check`: with this many of its jobs at work already, none is started (409 `in_line`) */
+		atMost?: number;
 	},
 	now = new Date(),
 ): Promise<RequestOutcome> {
@@ -644,18 +651,22 @@ export async function requestCaptionJob(
 	}
 
 	const at = now.toISOString();
+	const atMost = forKids ? input.atMost : undefined;
 	const inserted = await db(env)
 		.prepare(
+			// Counted in the statement that writes the row: requests at the same moment never start more than `atMost`
 			`INSERT OR IGNORE INTO caption_jobs (id, idempotency_key, video_id, channel_id, subject_id, requested_by, kind, language, replace_draft, detect_language, provider, model, status, minutes_reserved, waived, origin, bulk_run, kids_media, attempts, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 1, ?, ?)`,
+			 SELECT ?, ?, ?, ?, ?, ?, 'transcribe', ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, 1, ?, ?
+			 ${atMost === undefined ? '' : "WHERE (SELECT COUNT(*) FROM caption_jobs WHERE kids_media IS NOT NULL AND status NOT IN ('ready', 'failed', 'cancelled')) < ?"}`,
 		)
-		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, settings.model, minutes, input.waive ? 1 : 0, forKids ? 'auto' : originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, forKids ? editedMediaOf(video as object) : null, at, at)
+		.bind(jobId, key, video.id, video.channelId ?? null, subject?.subjectId ?? video.userId ?? input.userId, input.userId, input.language, input.replace ? 1 : 0, input.detect ? 1 : 0, CAPTION_PROVIDER, forKids ? kidsCheckJobModel(settings.model) : settings.model, minutes, input.waive ? 1 : 0, forKids ? 'auto' : originFor(input.userId, input.origin), input.bulkRun ? 1 : 0, forKids ? editedMediaOf(video as object) : null, at, at, ...(atMost === undefined ? [] : [atMost]))
 		.run();
 	if ((inserted.meta?.changes ?? 0) === 0) {
 		// A double click won the race: give these minutes back and answer with that job
 		await releaseMinutes(db(env), jobId, now);
 		const winner = await db(env).prepare("SELECT * FROM caption_jobs WHERE idempotency_key = ? AND status NOT IN ('ready', 'failed', 'cancelled')").bind(key).first<JobRow>();
 		if (winner) return { job: toJob(winner), existing: true };
+		if (atMost !== undefined) throw new CaptionJobHttpError(409, 'in_line');
 		throw new CaptionJobHttpError(409, 'try_again');
 	}
 	const job = (await readJob(env, jobId))!;
@@ -920,7 +931,39 @@ export function flagAdmin(env: CaptionJobsEnv, ctx: Ctx, job: CaptionJob, reason
 async function writeSilentKidsTranscript(env: CaptionJobsEnv, row: JobRow, now: Date): Promise<void> {
 	if (!env.subtitles?.put) throw new CaptionJobHttpError(503, 'unavailable');
 	const file: KidsTranscriptFile = { v: 1, videoId: row.video_id, jobId: row.id, media: row.kids_media ?? '', language: row.language, cues: [], createdAt: now.toISOString() };
-	await env.subtitles.put(kidsTranscriptKey(row.video_id), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
+	await env.subtitles.put(kidsTranscriptKey(row.video_id, file.media), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
+}
+
+/**
+ * When to ask again for audio that came from the wrong media. A release deploys the media worker last, some minutes
+ * after this one; if that deploy fails it can be hours. After the last one the job fails, with Retry.
+ */
+export const KIDS_WRONG_MEDIA_RETRY_MINUTES: readonly number[] = [5, 15, 45, 90, 180];
+
+/**
+ * The kids check's audio came from other media than the video plays: what was heard there must never decide about it.
+ * A media worker from before the kids check reads the original whatever it is asked, and does not say so.
+ */
+async function askForAudioAgain(env: CaptionJobsEnv, row: JobRow, ctx: Ctx, now: Date): Promise<CaptionJob> {
+	const times = Number(row.kids_wrong_media ?? 0);
+	const minutes = KIDS_WRONG_MEDIA_RETRY_MINUTES[times];
+	if (minutes === undefined) {
+		const done = await finishJob(env, row.id, { outcome: 'failed', error: 'audio_unavailable' }, ctx, now);
+		flagAdmin(env, ctx, toJob(row), 'Audio extraction failed: the audio is not of the edit that plays');
+		return done;
+	}
+	if (!env.TRANSCODE_QUEUE) throw new CaptionJobHttpError(503, 'queue_unavailable');
+	// A repeated report asks once
+	const counted = await db(env)
+		.prepare("UPDATE caption_jobs SET kids_wrong_media = ?, updated_at = ? WHERE id = ? AND status = 'extracting' AND kids_wrong_media = ?")
+		.bind(times + 1, now.toISOString(), row.id, times)
+		.run();
+	if ((counted.meta?.changes ?? 0) > 0) {
+		await clearJobWork(env, row.id);
+		await env.TRANSCODE_QUEUE.send(audioMessage(row.id, row.video_id, row.kids_media ?? null, now), { delaySeconds: minutes * 60 });
+		logger.info('[CaptionJobs] The kids check’s audio was of other media; asked for again', { jobId: row.id, videoId: row.video_id, times: times + 1, minutes });
+	}
+	return (await readJob(env, row.id))!;
 }
 
 /** The media worker extracted the job's audio (or gave up). */
@@ -933,6 +976,8 @@ export async function onAudioReport(env: CaptionJobsEnv, jobId: string, report: 
 		throw new CaptionJobHttpError(409, 'job_not_extracting');
 	}
 	const job = toJob(row);
+	// Also a failure: an original without sound says nothing about the edit
+	if (typeof row.kids_media === 'string' && (report.source ?? '') !== row.kids_media) return askForAudioAgain(env, row, ctx, now);
 	const failure = 'error' in report ? report.error : null;
 	if ('manifestKey' in report && report.manifestKey === `${captionWorkPrefix(jobId)}manifest.json`) {
 		if (!env.queue) throw new CaptionJobHttpError(503, 'queue_unavailable');

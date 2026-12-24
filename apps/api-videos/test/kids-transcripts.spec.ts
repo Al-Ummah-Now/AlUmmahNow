@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	KIDS_CHECK_REQUESTER,
+	KIDS_TRANSCRIPT_LOST_MS,
+	KIDS_TRANSCRIPT_LOST_WAITING_MS,
 	MessageType,
 	captionDraftKey,
 	captionDraftsPrefix,
@@ -17,6 +19,7 @@ import {
 	parkKidsRun,
 	decideKidsCheck,
 	requeueKidsCheck,
+	sendDueKidsChecks,
 	resetVideoCategories,
 	startKidsRun,
 	syncSearchDocument,
@@ -24,15 +27,17 @@ import {
 	type SearchDb,
 	type VideoObject,
 } from '@al-ummah/shared-types';
-import { adoptDetectedLanguage, finishJob, listJobs, onAudioReport, onProgress, requestCaptionJob, retryJob, writeCaptionSettings, type CaptionJobsEnv } from '../src/lib/captions/jobs';
+import { KIDS_WRONG_MEDIA_RETRY_MINUTES, adoptDetectedLanguage, finishJob, listJobs, onAudioReport, onProgress, requestCaptionJob, retryJob, writeCaptionSettings, type CaptionJobsEnv } from '../src/lib/captions/jobs';
 import { captionSubject, readUsage } from '../src/lib/captions/minutes';
 import { assignTier, saveTier } from '../src/lib/creatorTiers';
 import { forgetFeatureCaches } from '../src/lib/features';
+import { CaptionJobCancel } from '../src/endpoints/captions/captionJobs';
 import { createCaptionJobsInternalRouter } from '../src/endpoints/captions/captionJobsInternal';
 import { createKidsCheckInternalRouter } from '../src/endpoints/video/kidsCheckInternal';
+import { deleteVideoSideRecords } from '../src/lib/videoSideRecords';
 import { sendKidsChecks } from '../src/lib/kidsChecks';
-import { KIDS_TRANSCRIPTS_AT_ONCE, KIDS_TRANSCRIPT_LOST_MS, kidsTranscript, sweepKidsTranscripts } from '../src/lib/kidsTranscripts';
-import { videoFixture } from './helpers';
+import { KIDS_TRANSCRIPTS_AT_ONCE, kidsTranscript, sweepKidsTranscripts } from '../src/lib/kidsTranscripts';
+import { buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
 const NOW = new Date('2026-12-23T12:00:00.000Z');
@@ -51,7 +56,8 @@ function bucket(objects: Record<string, string> = {}) {
 }
 const queue = () => {
 	const sent: any[] = [];
-	return { sent, fail: false, async send(m: unknown) { if (this.fail) throw new Error('queue down'); sent.push(m); }, async sendBatch(m: any[]) { sent.push(...m.map((x) => x.body)); } };
+	const delays: Array<number | undefined> = [];
+	return { sent, delays, fail: false, async send(m: unknown, options?: { delaySeconds?: number }) { if (this.fail) throw new Error('queue down'); sent.push(m); delays.push(options?.delaySeconds); }, async sendBatch(m: any[]) { sent.push(...m.map((x) => x.body)); } };
 };
 
 let reports: any[] = [];
@@ -86,7 +92,7 @@ async function setup(...videos: VideoObject[]) {
 		const run = { videoId: v.id, runId: crypto.randomUUID(), contentKey: await kidsContentKey(v) };
 		assert.ok(await startKidsRun(search, { ...run, version: 1, attempt: 1, log: [], now: now.getTime() }), 'the check runs');
 		const answer = await kidsTranscript(asEnv, v, undefined, now);
-		if (answer.state === 'waiting' || answer.state === 'in_line') await parkKidsRun(search, run, { wait: 'transcript', nextAt: now.getTime() + 6 * 3_600_000, transcriptJob: 'jobId' in answer ? answer.jobId : null }, [], now.getTime());
+		if (answer.state === 'waiting' || answer.state === 'in_line') await parkKidsRun(search, run, { wait: 'transcript', nextAt: answer.state === 'waiting' ? now.getTime() + 6 * 3_600_000 : null, transcriptJob: 'jobId' in answer ? answer.jobId : null }, [], now.getTime());
 		else await finishKidsRun(search, run, { state: 'needs_person', reasons: [{ code: 'transcript_failed', level: 'possible' }], checked: { text: true, picture: true, transcript: false, frames: 4 }, model: 'm', log: [], transcriptJob: 'jobId' in answer ? answer.jobId : null }, now.getTime());
 		return answer;
 	};
@@ -141,6 +147,17 @@ describe('asking for a transcript', () => {
 		const own = jobId(await t.check());
 		const out = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, later(1));
 		assert.ok('job' in out && !out.existing && out.job.id !== own);
+	});
+
+	it('a creator’s job in the very language it guessed is still theirs, and the other way round', async () => {
+		const t = await setup();
+		const own = jobId(await t.check());
+		const theirs = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: t.jobs()[0].language, replace: false }, later(1));
+		assert.ok('job' in theirs && !theirs.existing && theirs.job.id !== own);
+		const u = await setup();
+		const first = await requestCaptionJob(u.asEnv, { video: kid(), userId: 'alice', language: t.jobs()[0].language, replace: false }, NOW);
+		const second = await requestCaptionJob(u.asEnv, { video: kid(), userId: KIDS_CHECK_REQUESTER, language: t.jobs()[0].language, replace: false, waive: true, origin: 'kids_check' }, NOW);
+		assert.ok('job' in first && 'job' in second && !second.existing && first.job.id !== second.job.id);
 	});
 
 	it('that could not be sent leaves no job behind: the check tries again', async () => {
@@ -198,7 +215,7 @@ describe('the transcript', () => {
 		await onAudioReport(t.asEnv, id, { ok: false, error: 'no_audio', retryable: false }, 'Counting', undefined, later(1));
 		assert.equal(t.jobs()[0].status, 'ready');
 		assert.deepEqual(flagged(), []);
-		const file = JSON.parse(t.env.subtitles.objects[kidsTranscriptKey('k1')]);
+		const file = JSON.parse(t.env.subtitles.objects[kidsTranscriptKey('k1', '')]);
 		assert.deepEqual([file.jobId, file.media, file.cues], [id, '', []]);
 	});
 
@@ -210,6 +227,48 @@ describe('the transcript', () => {
 		assert.equal(await adoptDetectedLanguage(t.asEnv, id, 'haw', NOW), true, 'also one we offer no captions in');
 		assert.equal(t.jobs()[0].status, 'extracting');
 		assert.equal(t.env.subtitles.objects[captionDraftKey('k1', 'fr')], '{"mine":true}');
+	});
+
+	it('starts no automatic translation, also of captions the creator has in that language', async () => {
+		const t = await setup();
+		await writeCaptionSettings(t.asEnv, { translation: { languages: [{ code: 'fr', auto: true }] } }, 'usr_admin1');
+		const id = jobId(await t.check());
+		const { language } = t.jobs()[0];
+		t.env.subtitles.objects[captionDraftKey('k1', language)] = JSON.stringify({ v: 1, videoId: 'k1', language, version: 1, kind: 'source', origin: 'creator', edited: true, cues: [{ id: 'c1', startMs: 0, endMs: 900, segments: [{ type: 'speech', text: 'one two' }] }], updatedAt: NOW.toISOString() });
+		const finish = (job: string) => createCaptionJobsInternalRouter().request(`/jobs/${job}/finish`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outcome: 'ready', minutesUsed: 10 }) }, t.env as never);
+		assert.equal((await finish(id)).status, 200);
+		assert.deepEqual(t.jobs().map((j) => j.kind), ['transcribe']);
+		// The same draft after a creator's own job is translated: the test would see it
+		const theirs = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language, replace: true }, later(1));
+		assert.ok('job' in theirs);
+		assert.equal((await finish(theirs.job.id)).status, 200);
+		assert.deepEqual(t.jobs().map((j) => j.kind).sort(), ['transcribe', 'transcribe', 'translate']);
+	});
+
+	it('moves no Short suggestions on, and starts none', async () => {
+		const t = await setup();
+		const id = jobId(await t.check());
+		const run = t.db.db.prepare("INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, caption_job_id, trigger, status, created_at, updated_at) VALUES (?, 'c1', 'alice', 'k1', 'alice', ?, 'manual', 'waiting_captions', ?, ?)");
+		run.run('run1', id, NOW.toISOString(), NOW.toISOString());
+		let read = 0;
+		const { get } = t.env.videos;
+		t.env.videos.get = async (key: string) => { read++; return get(key); };
+		await finishJob(t.asEnv, id, { outcome: 'ready', minutesUsed: 10 }, undefined, later(5));
+		assert.equal((t.db.db.prepare("SELECT status FROM short_suggestion_runs WHERE id = 'run1'").get() as any).status, 'waiting_captions');
+		assert.equal(read, 0, 'the video is not even looked at for automatic ones');
+	});
+
+	it('cannot be stopped by the creator: to them there is no such job', async () => {
+		const t = await setup();
+		const id = jobId(await t.check());
+		const app = buildApp((r: any) => r.delete('/api/videos/:videoId/captions/jobs/:jobId', CaptionJobCancel), { userId: 'alice' });
+		const cancel = (job: string) => app.request(`/api/videos/k1/captions/jobs/${job}`, { method: 'DELETE' }, t.env as never);
+		const res = await cancel(id);
+		assert.deepEqual([res.status, ((await res.json()) as any).error], [404, 'job_not_found']);
+		assert.equal(t.jobs()[0].status, 'extracting');
+		const theirs = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, later(1));
+		assert.ok('job' in theirs);
+		assert.equal((await cancel(theirs.job.id)).status, 200, 'their own they can');
 	});
 
 	it('is named for what it is on the jobs dashboard', async () => {
@@ -265,16 +324,119 @@ describe('a transcript that failed', () => {
 		assert.notEqual(jobId(again), t.id);
 	});
 
-	it('a job that stopped answering counts as failed after a day; one waiting for the budget does not', async () => {
+	it('a job that stopped answering counts as failed after a day; one waiting for the budget after three', async () => {
 		const t = await setup();
 		const id = jobId(await t.check());
 		const lost = new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_MS + 60_000);
+		assert.equal((await sweepKidsTranscripts(t.asEnv, new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_MS - 60_000))).woken, 0);
 		t.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
+		assert.equal((await sweepKidsTranscripts(t.asEnv, lost)).woken, 0);
 		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, lost), { state: 'waiting', jobId: id });
 		t.db.db.prepare("UPDATE caption_jobs SET status = 'extracting'").run();
+		assert.equal((await sweepKidsTranscripts(t.asEnv, lost)).woken, 1, 'the check does not wait for its next look');
 		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, lost), { state: 'failed', jobId: id });
 		assert.equal(t.jobs()[0].status, 'failed');
 		assert.equal(flagged()[0].key, `caption-job:${id}`);
+		// One that says it waits for the budget says so every day: three days of silence is no waiting
+		const u = await setup();
+		const quiet = jobId(await u.check());
+		u.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
+		assert.deepEqual(await kidsTranscript(u.asEnv, kid(), undefined, new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_WAITING_MS + 60_000)), { state: 'failed', jobId: quiet });
+	});
+
+	it('someone else’s job that stopped answering is waited for no longer than a day; then ours starts beside it', async () => {
+		for (const [status, silent] of [['extracting', KIDS_TRANSCRIPT_LOST_MS], ['queued', KIDS_TRANSCRIPT_LOST_MS], ['waiting_budget', KIDS_TRANSCRIPT_LOST_WAITING_MS]] as const) {
+			const t = await setup();
+			const out = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, NOW);
+			assert.ok('job' in out);
+			t.db.db.prepare('UPDATE caption_jobs SET status = ?').run(status);
+			await t.check();
+			const before = new Date(NOW.getTime() + silent - 60_000);
+			assert.equal((await sweepKidsTranscripts(t.asEnv, before)).woken, 0, status);
+			assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, before), { state: 'waiting', jobId: out.job.id }, status);
+			const after = new Date(NOW.getTime() + silent + 60_000);
+			assert.equal((await sweepKidsTranscripts(t.asEnv, after)).woken, 1, status);
+			const own = await t.check(kid(), after);
+			assert.equal(own.state, 'waiting', status);
+			assert.notEqual(jobId(own), out.job.id, status);
+			assert.equal(t.jobs().find((j) => j.id === out.job.id).status, status, 'the creator’s job is left as it is');
+			assert.equal((await sweepKidsTranscripts(t.asEnv, new Date(after.getTime() + 60_000))).woken, 0, 'and the check waits for ours');
+		}
+	});
+});
+
+describe('audio of the wrong media', () => {
+	const edited = kid({ studioMedia: { active: EDIT } });
+	const report = async (t: Awaited<ReturnType<typeof setup>>, id: string, body: Record<string, unknown>) =>
+		(await createCaptionJobsInternalRouter().request(`/jobs/${id}/audio`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, t.env as never)).status;
+	const manifestKey = (id: string) => `captions-work/${id}/manifest.json`;
+
+	it('an old media worker listened to the original: it is not used but asked for again, until the new one is there', async () => {
+		const t = await setup(edited);
+		const id = jobId(await t.check(edited));
+		t.env.MEDIA_PRIVATE.objects[`captions-work/${id}/audio-000.mp3`] = 'the original';
+		// No `source`: that worker does not know there is a choice. An original without sound is no answer either
+		for (const [i, body] of [{ ok: true, manifestKey: manifestKey(id) }, { ok: false, error: 'no_audio', retryable: false }, { ok: true, manifestKey: manifestKey(id), source: '' }].entries()) {
+			assert.equal(await report(t, id, body), 200);
+			assert.deepEqual([t.jobs()[0].status, t.jobs()[0].kids_wrong_media], ['extracting', i + 1]);
+		}
+		assert.equal(t.env.queue.sent.length, 0, 'nothing is transcribed');
+		assert.deepEqual([t.env.subtitles.objects, t.env.MEDIA_PRIVATE.objects, flagged()], [{}, {}, []]);
+		assert.deepEqual(t.env.TRANSCODE_QUEUE.sent.map((m) => [m.jobId, m.studioSource, m.fromChunk]), Array(4).fill([id, EDIT, undefined]));
+		assert.deepEqual(t.env.TRANSCODE_QUEUE.delays, [undefined, ...KIDS_WRONG_MEDIA_RETRY_MINUTES.slice(0, 3).map((m) => m * 60)]);
+		// The new worker: the edit was heard
+		assert.equal(await report(t, id, { ok: true, manifestKey: manifestKey(id), source: EDIT }), 200);
+		assert.deepEqual(t.env.queue.sent.map((m) => [m.payload.jobId, m.payload.kidsMedia]), [[id, EDIT]]);
+	});
+
+	it('when it never gets better the job fails with Retry, and a person decides; Retry starts the count again', async () => {
+		const t = await setup(edited);
+		const id = jobId(await t.check(edited));
+		for (let i = 0; i <= KIDS_WRONG_MEDIA_RETRY_MINUTES.length; i++) await onAudioReport(t.asEnv, id, { ok: true, manifestKey: manifestKey(id) }, 'Counting', undefined, later(i));
+		assert.equal(t.env.TRANSCODE_QUEUE.sent.length, 1 + KIDS_WRONG_MEDIA_RETRY_MINUTES.length);
+		assert.equal(t.jobs()[0].status, 'failed');
+		assert.deepEqual(flagged().map((a: any) => [a.key, a.retry.path]), [[`caption-job:${id}`, '/internal/captions/jobs/retry']]);
+		assert.deepEqual(await t.check(edited, later(10)), { state: 'failed', jobId: id });
+		assert.equal(t.env.queue.sent.length, 0);
+		await retryJob(t.asEnv, id, edited, later(20));
+		assert.deepEqual([t.jobs()[0].status, t.jobs()[0].kids_wrong_media], ['extracting', 0]);
+	});
+
+	it('a repeated report asks once, and one that could not be sent is reported again', async () => {
+		const t = await setup(edited);
+		const id = jobId(await t.check(edited));
+		const wrong = () => onAudioReport(t.asEnv, id, { ok: true, manifestKey: manifestKey(id) }, 'Counting', undefined, later(1));
+		await Promise.all([wrong(), wrong()]);
+		assert.equal(t.env.TRANSCODE_QUEUE.sent.length, 2);
+		t.env.TRANSCODE_QUEUE.fail = true;
+		assert.ok((await report(t, id, { ok: true, manifestKey: manifestKey(id) })) >= 500, 'the media worker keeps its message');
+	});
+
+	it('the original is what an old worker always read, and a creator’s job never asks', async () => {
+		const t = await setup();
+		const id = jobId(await t.check());
+		assert.equal(await report(t, id, { ok: true, manifestKey: manifestKey(id) }), 200);
+		const theirs = await requestCaptionJob(t.asEnv, { video: edited, userId: 'alice', language: 'en', replace: false }, NOW);
+		assert.ok('job' in theirs);
+		assert.equal(await report(t, theirs.job.id, { ok: true, manifestKey: manifestKey(theirs.job.id) }), 200);
+		assert.equal(t.env.queue.sent.length, 2);
+	});
+});
+
+describe('a Worker from before the kids check (a rollback)', () => {
+	it('takes none of these jobs: their model is named so that it refuses them, also in a message it builds itself', async () => {
+		/** What every processor so far takes as a model */
+		const accepted = /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/i;
+		const t = await setup();
+		const id = jobId(await t.check());
+		assert.doesNotMatch(t.jobs()[0].model, accepted, 'the row an old api-videos builds its message from');
+		await onAudioReport(t.asEnv, id, { ok: true, manifestKey: `captions-work/${id}/manifest.json`, source: '' }, 'Counting', undefined, NOW);
+		assert.doesNotMatch(t.env.queue.sent[0].payload.model, accepted);
+		const theirs = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, NOW);
+		assert.ok('job' in theirs);
+		assert.match(theirs.job.model, accepted);
+		await finishJob(t.asEnv, id, { outcome: 'failed', error: 'failed' }, undefined, later(1));
+		assert.match((await retryJob(t.asEnv, id, kid(), later(2))).model, accepted, 'what the admin sees is the model');
 	});
 });
 
@@ -298,6 +460,43 @@ describe('what an admin switched off', () => {
 		assert.equal((await kidsTranscript(t.asEnv, kid({ duration: 290 }), undefined, NOW)).state, 'waiting');
 	});
 
+	it('while its job waits for the budget: the job stops, the check goes on, and later it may be asked for again', async () => {
+		const noBudget = (t: Awaited<ReturnType<typeof setup>>) => writeCaptionSettings(t.asEnv, { monthlyBudgetUsd: 0 }, 'usr_admin1');
+		const switchOff = async (t: Awaited<ReturnType<typeof setup>>) => {
+			await writeFeatureSwitch(t.env as never, { key: 'captionsTranscribe', enabled: false, expectedVersion: 0, actorId: 'usr_admin1', currentStored: true });
+			forgetFeatureCaches();
+		};
+		const shorter = (t: Awaited<ReturnType<typeof setup>>) => writeCaptionSettings(t.asEnv, { transcription: { maxVideoMinutes: 5 } }, 'usr_admin1');
+		for (const [change, why] of [[noBudget, 'switched_off'], [switchOff, 'switched_off'], [shorter, 'too_long']] as const) {
+			const t = await setup();
+			const id = jobId(await t.check());
+			t.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
+			assert.equal((await sweepKidsTranscripts(t.asEnv, later(1))).woken, 0, 'the budget may come back');
+			await change(t);
+			assert.equal((await sweepKidsTranscripts(t.asEnv, later(2))).woken, 1, why);
+			assert.deepEqual(await t.check(kid(), later(2)), { state: 'off', why });
+			assert.deepEqual([t.jobs()[0].id, t.jobs()[0].status, t.jobs().length], [id, 'cancelled', 1]);
+			assert.equal((await sweepKidsTranscripts(t.asEnv, later(3))).woken, 0, 'and that is the end of it');
+			// Allowed again: stopping it was no failure
+			await writeCaptionSettings(t.asEnv, { monthlyBudgetUsd: 50, transcription: { maxVideoMinutes: null } }, 'usr_admin1');
+			t.db.db.prepare("DELETE FROM feature_switches").run();
+			forgetFeatureCaches();
+			assert.equal((await kidsTranscript(t.asEnv, kid(), undefined, later(5))).state, 'waiting', why);
+		}
+	});
+
+	it('a creator’s job waiting for a budget that is 0 now is not waited for, and is left as it is', async () => {
+		const t = await setup();
+		const out = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, NOW);
+		assert.ok('job' in out);
+		t.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
+		assert.deepEqual(await t.check(), { state: 'waiting', jobId: out.job.id });
+		await writeCaptionSettings(t.asEnv, { monthlyBudgetUsd: 0 }, 'usr_admin1');
+		assert.equal((await sweepKidsTranscripts(t.asEnv, later(1))).woken, 1);
+		assert.deepEqual(await t.check(kid(), later(1)), { state: 'off', why: 'switched_off' });
+		assert.deepEqual(t.jobs().map((j) => j.status), ['waiting_budget']);
+	});
+
 	it('captions for new uploads off says nothing about this: it makes no captions', async () => {
 		const t = await setup();
 		await writeCaptionSettings(t.asEnv, { transcription: { autoTranscribe: false } }, 'usr_admin1');
@@ -314,6 +513,24 @@ describe('the video changes while it waits', () => {
 		const next = jobId(await t.check(edited, later(1)));
 		assert.notEqual(next, old);
 		assert.deepEqual(t.jobs().map((j) => [j.id === next, j.status, j.kids_media]), [[false, 'cancelled', ''], [true, 'extracting', EDIT]]);
+	});
+
+	it('going back to an earlier edit pays for nothing again: its transcript, or its failure, still stands', async () => {
+		const [original, edited] = [kid(), kid({ studioMedia: { active: EDIT } })];
+		const t = await setup();
+		const first = jobId(await t.check(original));
+		await finishJob(t.asEnv, first, { outcome: 'failed', error: 'audio_unavailable' }, undefined, later(1));
+		await t.store(edited, 2);
+		const second = jobId(await t.check(edited, later(2)));
+		await onAudioReport(t.asEnv, second, { ok: false, error: 'no_audio', retryable: false, source: EDIT }, 'Counting', undefined, later(3));
+		await t.store(original, 3);
+		assert.deepEqual(await t.check(original, later(4)), { state: 'failed', jobId: first }, 'not the other media’s job');
+		assert.equal(t.jobs().length, 2);
+		// Each media has its file, under the video's own prefix like everything that is deleted with it
+		assert.deepEqual([kidsTranscriptKey('k1', ''), kidsTranscriptKey('k1', EDIT)], ['k1/kids-check/original.json', `k1/kids-check/${EDIT}.json`]);
+		assert.deepEqual(Object.keys(t.env.subtitles.objects), [kidsTranscriptKey('k1', EDIT)]);
+		assert.ok((await deleteVideoSideRecords(t.env as never, 'k1')).includes(`subtitles/${kidsTranscriptKey('k1', EDIT)}`));
+		assert.deepEqual(Object.keys(t.env.subtitles.objects), []);
 	});
 
 	it('moved, hidden, deleted or decided: the job stops; when the video comes back it is asked for again', async () => {
@@ -355,13 +572,50 @@ describe('many at once', () => {
 		assert.deepEqual(due.slice(-2), ['k08', 'k09']);
 	});
 
-	it('reads only by index', async () => {
+	it('asked for at the same moment, never more than that start', async () => {
+		const many = Array.from({ length: 40 }, (_, i) => kid({ id: `k${String(i).padStart(2, '0')}` }));
+		const t = await setup(...many);
+		const states = (await Promise.all(many.map((v) => kidsTranscript(t.asEnv, v, undefined, NOW)))).map((a) => a.state);
+		assert.equal(t.jobs().length, KIDS_TRANSCRIPTS_AT_ONCE);
+		assert.deepEqual([states.filter((s) => s === 'waiting').length, states.filter((s) => s === 'in_line').length], [KIDS_TRANSCRIPTS_AT_ONCE, 40 - KIDS_TRANSCRIPTS_AT_ONCE]);
+		// A creator is never held up by them
+		assert.ok('job' in (await requestCaptionJob(t.asEnv, { video: many[39], userId: 'alice', language: 'en', replace: false }, NOW)));
+	});
+
+	it('one in line is sent only when a place is free, and again when that message got lost', async () => {
+		const many = Array.from({ length: KIDS_TRANSCRIPTS_AT_ONCE + 1 }, (_, i) => kid({ id: `k${String(i).padStart(2, '0')}` }));
+		const t = await setup(...many);
+		for (const [i, v] of many.entries()) await t.check(v, new Date(NOW.getTime() + i));
+		const last = many.at(-1)!.id;
+		const realNow = Date.now;
+		const cron = async (at: Date) => {
+			Date.now = () => at.getTime();
+			const before = t.env.MODERATION_QUEUE.sent.length;
+			try {
+				await sweepKidsTranscripts(t.asEnv, at);
+				await sendDueKidsChecks(t.search, t.env.MODERATION_QUEUE, { limit: 100, now: at.getTime() });
+			} finally { Date.now = realNow; }
+			return t.env.MODERATION_QUEUE.sent.slice(before).map((m) => m.payload.videoId as string).filter((v) => v === last);
+		};
+		t.db.db.prepare("UPDATE caption_jobs SET status = 'transcribing', updated_at = ?").run(later(20 * 60).toISOString());
+		for (const hours of [1, 7, 13, 19]) assert.deepEqual(await cron(later(hours * 60)), [], `nothing to look at after ${hours} hours`);
+		await finishJob(t.asEnv, t.jobs()[0].id, { outcome: 'ready', minutesUsed: 1 }, undefined, later(20 * 60));
+		assert.deepEqual(await cron(later(20 * 60 + 1)), [last], 'a place is free');
+		assert.deepEqual(await cron(later(20 * 60 + 2)), []);
+		assert.deepEqual(await cron(later(22 * 60)), [last], 'nobody took the message: it is sent again');
+	});
+
+	it('reads only by index, and finds the waiting ones by the index made for it', async () => {
 		const t = await setup();
 		await t.check();
+		t.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
 		t.db.trace = [];
 		await sweepKidsTranscripts(t.asEnv, later(1));
 		assert.ok(t.db.trace.length >= 3);
 		for (const query of t.db.trace) for (const step of t.db.plan(query)) assert.doesNotMatch(step, /^SCAN (kids_checks|k|caption_jobs|j)(?! USING (COVERING )?INDEX idx_(kids_checks|caption_jobs_kids))/, `${step} in ${query}`);
+		const updates = t.db.trace.filter((q) => /^\s*UPDATE kids_checks/.test(q.sql) && /transcript_job/.test(q.sql));
+		assert.equal(updates.length, 2, 'whose job ended, and who is next in line');
+		for (const query of updates) assert.ok(t.db.plan(query).some((step) => /^SEARCH kids_checks USING (COVERING )?INDEX idx_kids_checks_transcript \(transcript_job[=>]/.test(step)), `${t.db.plan(query)} in ${query.sql}`);
 	});
 });
 

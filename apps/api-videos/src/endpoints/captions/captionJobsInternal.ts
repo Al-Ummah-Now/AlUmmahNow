@@ -45,9 +45,11 @@ const Metadata = z.object({
 	title: z.string().min(1).max(20_000), description: z.string().max(20_000).nullish(),
 	provider: z.string().min(1).max(128).optional(), model: z.string().min(1).max(256).optional(),
 });
+/** The media it really read ('' = as uploaded); a media worker from before the kids check does not say */
+const source = z.string().max(64).optional();
 const Audio = z.discriminatedUnion('ok', [
-	z.object({ ok: z.literal(true), manifestKey: z.string().max(512) }),
-	z.object({ ok: z.literal(false), error: z.string().max(300).default('failed'), retryable: z.boolean().default(false) }),
+	z.object({ ok: z.literal(true), manifestKey: z.string().max(512), source }),
+	z.object({ ok: z.literal(false), error: z.string().max(300).default('failed'), retryable: z.boolean().default(false), source }),
 ]);
 const Progress = z.object({
 	status: z.enum(['waiting_budget', 'transcribing', 'translating', 'postprocessing']),

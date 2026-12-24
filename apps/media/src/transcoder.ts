@@ -11,7 +11,7 @@ import {
  * start to this job's video, prefix and id.
  */
 import { Container, type OutboundHandlerContext } from '@cloudflare/containers';
-import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, CAPTION_AUDIO_WINDOW_CHUNKS, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
+import { audioTrackFileKey, failRungs, MEDIA_MP4, mediaPrefix, sanitizeDetectedStreams, sanitizeFailure, sanitizeMp4, sanitizeSourceFacts, type AudioPackageJobMessage, type AudioProbeJobMessage, type AudioProfileJobMessage, type AudioTrackJobMessage, type CaptionAudioJobMessage, type LiveReviewJobMessage, type Mp4JobMessage, sanitizeRungs, type R2RungProgress, type TranscodeFailure, type TranscodeJobEvent, type TranscodeJobMessage, type TranscodeResult, type TranscodeSourceFacts } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import { handleSourceRequest } from './source-handler';
 import { THUMBNAIL_CHOICE_COUNT, THUMBNAIL_CHOICE_FILE, thumbnailChoicesBackfillRev, type ThumbnailChoicesJob } from '@al-ummah/shared-types';
@@ -28,7 +28,7 @@ import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
 import { studioClipSource, studioRenderDecision } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
-import { CAPTION_AUDIO_DELIVERY_MS, captionAudioStep } from './caption-audio';
+import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
@@ -46,7 +46,6 @@ type FailureParts = Partial<TranscodeFailure>;
 /** What a remux-only job did (the queue consumer acks, retries or gives up on it). */
 export type Mp4Outcome = { outcome: 'ready' | 'busy' } | { outcome: 'failed'; error: string; fatal: boolean };
 /** A caption audio delivery: as Mp4Outcome, or `more` (time is up; send the job on from `fromChunk`). */
-export type CaptionAudioOutcome = Mp4Outcome | { outcome: 'more'; fromChunk: number; durationSeconds?: number };
 /** What a thumbnail choices job did inside the DO (structured so retryable start failures do not throw uncaught jsrpc errors). */
 export type ThumbnailChoicesOutcome = { outcome: 'ready'; files: string[] } | { outcome: 'busy' } | { outcome: 'failed'; error: string };
 /** Queue entry result of startJob: structured failure avoids uncaught jsrpc errors when container capacity is full. */
@@ -739,53 +738,34 @@ export class Transcoder extends Container<Env> {
 	 * the next chunk. A failure retries only the window that failed.
 	 */
 	async extractCaptionAudio(msg: CaptionAudioJobMessage, deliveryMs = CAPTION_AUDIO_DELIVERY_MS): Promise<CaptionAudioOutcome> {
-		let result: CaptionAudioOutcome;
-		const t0 = Date.now();
-		let fromChunk = msg.fromChunk ?? 0;
-		let durationSeconds = msg.durationSeconds;
 		try {
 			await this.setOutboundByHosts({
 				'source.internal': { method: 'source', params: { videoId: msg.videoId, ...(msg.studioSource ? { edit: msg.studioSource } : {}) } },
 				'review.internal': { method: 'review', params: { prefix: msg.out } },
 			});
 			await this.startContainer('caption_audio');
-			for (;;) {
-				const res = await this.containerFetch('http://container/audio', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ jobId: msg.jobId, videoId: msg.videoId, input: 'http://source.internal/src', prefix: msg.out, fromChunk, chunks: CAPTION_AUDIO_WINDOW_CHUNKS, ...(durationSeconds ? { durationSeconds } : {}) }),
-				});
-				const body = (await res.json().catch(() => ({}))) as { manifestKey?: unknown; last?: unknown; nextChunk?: unknown; durationSeconds?: unknown; error?: string; fatal?: boolean };
-				if (res.status === 409) return { outcome: 'busy' };
-				const step = captionAudioStep(body, fromChunk, msg.out);
-				if (!res.ok || !step) throw Object.assign(new Error(body.error || `audio HTTP ${res.status}`), { fatal: !!body.fatal });
-				if (step.last) {
-					await reportCaptionAudio(this.env, msg.jobId, { ok: true, manifestKey: step.manifestKey });
-					result = { outcome: 'ready' };
-					break;
-				}
-				fromChunk = step.nextChunk;
-				durationSeconds = step.durationSeconds ?? durationSeconds;
-				if (Date.now() - t0 >= deliveryMs) {
-					result = { outcome: 'more', fromChunk, ...(durationSeconds ? { durationSeconds } : {}) };
-					break;
-				}
-			}
+			const result = await extractCaptionWindows(
+				msg,
+				async (window) => {
+					const res = await this.containerFetch('http://container/audio', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ jobId: msg.jobId, videoId: msg.videoId, input: 'http://source.internal/src', prefix: msg.out, ...window }),
+					});
+					return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, never> };
+				},
+				(body) => reportCaptionAudio(this.env, msg.jobId, body),
+				deliveryMs,
+			);
+			if (result.outcome === 'failed' || result.outcome === 'more') await this.abortOpenUploads(msg.videoId).catch(() => undefined);
+			return result;
 		} catch (error) {
-			const fatal = !!(error as { fatal?: boolean })?.fatal;
-			// Windows done in this delivery are kept: the job goes on from the one that failed, which then
-			// has its own retries. Without progress here it is a plain failure (the queue's retries count).
-			if (!fatal && fromChunk > (msg.fromChunk ?? 0)) {
-				log.warn('[Captions] Caption audio window failed after progress; sending the job on from it', { jobId: msg.jobId, fromChunk, error: errorText(error).slice(0, 300) });
-				result = { outcome: 'more', fromChunk, ...(durationSeconds ? { durationSeconds } : {}) };
-			} else {
-				result = { outcome: 'failed', error: errorText(error).slice(0, 300), fatal };
-			}
+			// The container did not start
 			await this.abortOpenUploads(msg.videoId).catch(() => undefined);
+			return { outcome: 'failed', error: errorText(error).slice(0, 300), fatal: !!(error as { fatal?: boolean })?.fatal, source: msg.studioSource ?? '' };
 		} finally {
 			await this.stop().catch(() => undefined);
 		}
-		return result;
 	}
 
 	/**

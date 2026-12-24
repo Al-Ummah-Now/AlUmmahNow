@@ -195,7 +195,7 @@ describe('one check', () => {
 });
 
 describe('its own transcript', () => {
-  const KIDS_FILE = 'k1/kids-check/transcript.json';
+  const KIDS_FILE = 'k1/kids-check/original.json';
   const heard = (said = SAID, over: Record<string, unknown> = {}) => ({ v: 1, videoId: 'k1', jobId: 'job-1', media: '', language: 'en', cues: draft(said).cues, createdAt: '', ...over });
   const CREATOR = [{ id: 's1', language: 'en', status: 'ready', origin: 'upload', uploadedAt: 'a', fileSize: 1 }];
   const events = (row: { log_json: string | null }) => (JSON.parse(row.log_json ?? '[]') as Array<{ event: string }>).map((l) => l.event);
@@ -231,7 +231,8 @@ describe('its own transcript', () => {
   it('in line for one is waiting too, without a job yet', async () => {
     const t = await setup(base({ subtitles: [] }), { VIDEOS: videosApi(PICTURES, 200, { state: 'in_line' }) as never });
     expect((await t.check() as any).result).toBe('transcript');
-    expect(await t.row()).toMatchObject({ wait_reason: 'transcript', transcript_job: null });
+    // Nothing brings it back but a free place
+    expect(await t.row()).toMatchObject({ wait_reason: 'transcript', transcript_job: null, next_at: null });
     expect(events(await t.row())).toEqual(['started', 'transcript_line']);
   });
 
@@ -304,11 +305,19 @@ describe('its own transcript', () => {
     await t.edit(base({ studioMedia: { active } }), 2);
     expect(t.kids()).toBe(1);
     expect((await t.check() as any).result).toBe('transcript');
-    t.subtitles.put(KIDS_FILE, heard([[1, 28, 'the new one'], [30, 58, 'and once more'], [70, 88, 'the end']], { media: active }));
+    t.subtitles.put(`k1/kids-check/${active}.json`, heard([[1, 28, 'the new one'], [30, 58, 'and once more'], [70, 88, 'the end']], { media: active }));
     expect((await t.check() as any).result).toBe('suitable');
     expect(said(t.run)).toContain('the new one');
-    // Back to the original: the transcript of the edit does not count for it, nor do our captions, which may be of the edit
+    // Back to the original: what was heard in it is still there, and nothing is asked for again
+    const asked = asksFor(t.e, 'transcript');
     await t.edit(base({ studioMedia: { active: 'original' } }), 3);
+    expect((await t.check() as any).result).toBe('suitable');
+    expect(said(t.run)).toContain(SAID[0]![2]);
+    expect(said(t.run)).not.toContain('the new one');
+    expect(asksFor(t.e, 'transcript')).toBe(asked);
+    // Without it, the transcript of the edit does not count for the original, nor do our captions, which may be of the edit
+    t.subtitles.files.delete(KIDS_FILE);
+    await t.edit(base({ title: 'Another title', studioMedia: { active: 'original' } }), 4);
     expect((await t.check() as any).result).toBe('transcript');
   });
 

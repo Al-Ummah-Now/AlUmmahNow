@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAPTION_AUDIO_WINDOW_CHUNKS, isCaptionAudioJobMessage, type CaptionAudioJobMessage } from '@al-ummah/shared-types';
 import { AUDIO_CHUNK_SECONDS, audioArgs, captionAudioManifestFor, captionAudioWindow } from '../container/review.mjs';
-import { captionAudioContinuation, captionAudioStep } from '../src/caption-audio';
+import { captionAudioContinuation, captionAudioStep, extractCaptionWindows, handleCaptionAudioJob, type CaptionAudioOutcome } from '../src/caption-audio';
 
 const JOB: CaptionAudioJobMessage = { kind: 'caption_audio', jobId: 'job-000001', videoId: 'v1', out: 'captions-work/job-000001/', queuedAt: '2026-12-20T00:00:00.000Z' };
 const names = (from: number, n: number) => Array.from({ length: n }, (_, i) => `${String(from + i).padStart(3, '0')}.mp3`);
@@ -58,7 +58,7 @@ function runJob(seconds: number, windowsPerDelivery: number, failAt?: number) {
 		// A failed window with no progress in this delivery: the same message comes again (queue retry);
 		// after progress, or at the end of the delivery's time, the job is sent on from `from`
 		const progressed = from > (message.fromChunk ?? 0);
-		if (!retried || progressed) message = captionAudioContinuation(message, from, duration);
+		if (!retried || progressed) message = captionAudioContinuation(message, from, duration, message.studioSource ?? '');
 		assert.ok(deliveries < 1000, 'no endless loop');
 	}
 }
@@ -133,7 +133,7 @@ describe('caption audio of any length', () => {
 	});
 
 	it('a continuation message carries the resume point and is checked', () => {
-		const next = captionAudioContinuation(JOB, 12, 21_600);
+		const next = captionAudioContinuation(JOB, 12, 21_600, '');
 		assert.ok(isCaptionAudioJobMessage(next));
 		assert.deepEqual([next.fromChunk, next.durationSeconds], [12, 21_600]);
 		assert.equal(isCaptionAudioJobMessage({ ...next, fromChunk: -1 }), false);
@@ -141,12 +141,71 @@ describe('caption audio of any length', () => {
 	});
 
 	it('which Studio edit to listen to stays with the job in every continuation, and only a real one is taken', () => {
-		assert.equal('studioSource' in captionAudioContinuation(JOB, 12, 21_600), false, 'a creator’s job listens to what it always did');
+		assert.equal('studioSource' in captionAudioContinuation(JOB, 12, 21_600, ''), false, 'a creator’s job listens to what it always did');
 		for (const studioSource of ['original', '0b8f3c1e-7d2a-4c55-9a53-1f0e6b7c8d90']) {
-			const next = captionAudioContinuation({ ...JOB, studioSource }, 12, 21_600);
+			const next = captionAudioContinuation({ ...JOB, studioSource }, 12, 21_600, studioSource);
 			assert.ok(isCaptionAudioJobMessage(next));
 			assert.equal(next.studioSource, studioSource);
 		}
 		for (const studioSource of ['', '../v2', 'latest', 7]) assert.equal(isCaptionAudioJobMessage({ ...JOB, studioSource }), false, String(studioSource));
+	});
+});
+
+describe('which media was read', () => {
+	const EDIT = '0b8f3c1e-7d2a-4c55-9a53-1f0e6b7c8d90';
+	const EDITED: CaptionAudioJobMessage = { ...JOB, studioSource: EDIT };
+	const last = { ok: true, status: 200, body: { last: true, manifestKey: `${JOB.out}manifest.json` } };
+
+	it('is in the report and in every end of a delivery', async () => {
+		for (const [job, source] of [[EDITED, EDIT], [JOB, '']] as const) {
+			const reports: unknown[] = [];
+			const run = (answer: () => unknown, deliveryMs?: number) => extractCaptionWindows(job, async () => answer() as never, async (body) => void reports.push(body), deliveryMs);
+			assert.deepEqual(await run(() => last), { outcome: 'ready', source });
+			assert.deepEqual(reports, [{ ok: true, manifestKey: `${JOB.out}manifest.json`, source }]);
+			assert.deepEqual(await run(() => ({ ok: true, status: 200, body: { last: false, nextChunk: 6 } }), 0), { outcome: 'more', fromChunk: 6, source });
+			assert.deepEqual(await run(() => ({ ok: false, status: 409, body: {} })), { outcome: 'busy', source });
+			assert.deepEqual(await run(() => ({ ok: false, status: 422, body: { error: 'no_audio', fatal: true } })), { outcome: 'failed', error: 'no_audio', fatal: true, source });
+		}
+	});
+
+	it('a window that fails after progress sends the job on from it, with its media', async () => {
+		let calls = 0;
+		const out = await extractCaptionWindows(EDITED, async () => {
+			if (calls++) throw new Error('container gone');
+			return { ok: true, status: 200, body: { last: false, nextChunk: 6, durationSeconds: 7200 } };
+		}, async () => undefined);
+		assert.deepEqual(out, { outcome: 'more', fromChunk: 6, durationSeconds: 7200, source: EDIT });
+	});
+
+	/** One delivery through the queue consumer, with the Durable Object's answer. */
+	async function deliver(job: CaptionAudioJobMessage, answer: CaptionAudioOutcome | Error, attempts = 99) {
+		const sent: CaptionAudioJobMessage[] = [];
+		const reports: any[] = [];
+		const env = {
+			INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async (req: Request) => (reports.push(await req.json()), new Response('{}')) },
+			TRANSCODE_QUEUE: { send: async (m: CaptionAudioJobMessage) => void sent.push(m) },
+			TRANSCODER: { idFromName: (name: string) => name, get: () => ({ extractCaptionAudio: async () => { if (answer instanceof Error) throw answer; return answer; } }) },
+		};
+		const state = { acked: false, retried: false };
+		await handleCaptionAudioJob({ body: job, attempts, ack: () => { state.acked = true; }, retry: () => { state.retried = true; } } as never, env as never);
+		return { sent, reports, ...state };
+	}
+
+	it('a Durable Object from before the choice read the original: the next delivery does not claim the edit', async () => {
+		const old = await deliver(EDITED, { outcome: 'more', fromChunk: 6 });
+		assert.deepEqual([old.acked, old.sent.length, 'studioSource' in old.sent[0]!], [true, 1, false]);
+		const current = await deliver(EDITED, { outcome: 'more', fromChunk: 6, source: EDIT });
+		assert.equal(current.sent[0]!.studioSource, EDIT);
+		// So the job's last window, by a new one, reports the original
+		const reports: any[] = [];
+		await extractCaptionWindows(old.sent[0]!, async () => last, async (body) => void reports.push(body));
+		assert.equal(reports[0].source, '');
+	});
+
+	it('giving up says it too, and says nothing when the Durable Object did not', async () => {
+		const failed = { outcome: 'failed', error: 'no_audio', fatal: true } as const;
+		assert.deepEqual((await deliver(EDITED, { ...failed, source: EDIT })).reports, [{ ok: false, error: 'no_audio', retryable: false, source: EDIT }]);
+		assert.deepEqual((await deliver(EDITED, failed)).reports, [{ ok: false, error: 'no_audio', retryable: false }]);
+		assert.deepEqual((await deliver(EDITED, new Error('DO reset'))).reports, [{ ok: false, error: 'DO reset', retryable: true, source: EDIT }], 'nothing was read at all');
 	});
 });
