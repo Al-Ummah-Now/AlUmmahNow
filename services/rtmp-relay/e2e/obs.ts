@@ -12,7 +12,8 @@ export const SCREEN = '1920x1080';
 
 /** A display of its own; the background colour is what the tests change to see how long a picture takes. */
 export async function startDisplay(name = ':87') {
-	const x = spawn('Xvfb', [name, '-screen', '0', `${SCREEN}x24`, '-nolisten', 'tcp'], { stdio: 'ignore' });
+	// -noreset: without it the colour is gone as soon as xsetroot, the only program on the display, ends
+	const x = spawn('Xvfb', [name, '-screen', '0', `${SCREEN}x24`, '-nolisten', 'tcp', '-noreset'], { stdio: 'ignore' });
 	const env = { ...process.env, DISPLAY: name };
 	const colour = (c: string) => new Promise<boolean>((resolve) => spawn('xsetroot', ['-solid', c], { env, stdio: 'ignore' }).on('exit', (code) => resolve(code === 0)));
 	for (let i = 0; i < 50 && !(await colour('#ff0000')); i++) await new Promise((r) => setTimeout(r, 200));
