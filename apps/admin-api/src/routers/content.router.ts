@@ -99,6 +99,7 @@ import { proposeChange, ruleNeedsApproval, WorkflowError } from '../lib/workflow
 import { planBulk, readTierOp, runTierOp, tierScope, TierOpError, DEFAULT_TIER_AUDIT_ID, TIER_ORDER_AUDIT_ID } from '../lib/workflows/tier-actions';
 import { workflowCtx } from './workflows.router';
 import { hiddenFrom, isHiddenItem, withoutHidden } from '../lib/moderation/takedown';
+import { itemsUnderCase } from '../lib/csam';
 import { stepUpAnswer } from '../middleware/passkeys';
 import { logger } from '../lib/logger';
 import { deeplKeyView, removeDeeplKey, saveDeeplKey, testDeeplKey } from '../lib/deepl-key';
@@ -282,6 +283,30 @@ async function visible<T extends { id: string }, P extends { items: T[] }>(c: C,
   return Array.isArray(page?.items) ? { ...page, items: await withoutHidden(c.env.REPORTS_DB as never, auth(c)?.roles, type, page.items) } : page;
 }
 
+/**
+ * A page of channels or videos and its total, without the items the reader may not see. The same query is asked again
+ * for those items alone (almost always none), so the total is right on every page and with every filter.
+ */
+async function visiblePage<T extends { id: string }>(c: C, type: 'channel' | 'video', query: Record<string, string>): Promise<AdminPage<T>> {
+  const path = type === 'channel' ? '/channels' : '/videos';
+  const [page, hiddenOnes] = await Promise.all([
+    videos<AdminPage<T>>(c, path, { query }).then((p) => visible(c, type, p)),
+    hiddenCount(c, type, query),
+  ]);
+  // -1: the caller asked for no total
+  return page.total > 0 ? { ...page, total: Math.max(0, page.total - hiddenOnes) } : page;
+}
+
+/** How many of the channels or videos a query finds the reader may not see. */
+async function hiddenCount(c: C, type: 'channel' | 'video', query: Record<string, string>): Promise<number> {
+  if (isSuperAdmin(auth(c)?.roles)) return 0;
+  const asked = query.ids?.split(',');
+  const ids = (await itemsUnderCase(c.env.REPORTS_DB as never, type)).filter((id) => !asked || asked.includes(id));
+  if (ids.length === 0) return 0;
+  const found = await videos<AdminPage<unknown>>(c, type === 'channel' ? '/channels' : '/videos', { query: { ...query, ids: ids.join(','), page: '1', pageSize: '1' } });
+  return Math.max(0, found.total);
+}
+
 const UNDER_REVIEW = 'Under review by the child safety team; only super admins can open it';
 
 /** The page of one item under a takedown, and every change to it, are for super admins. */
@@ -313,7 +338,7 @@ app.get('/analytics/visits', async (c) => ok(c, await videos(c, '/analytics/visi
 app.get('/channels', async (c) => {
   const query = await withReportedIds(c, 'channel', c.req.query());
   if (!query) return ok(c, emptyPage(c.req.query()));
-  return ok(c, await withReportCounts(c, 'channel', await visible(c, 'channel', await videos<AdminPage<AdminChannelRow>>(c, '/channels', { query }))));
+  return ok(c, await withReportCounts(c, 'channel', await visiblePage<AdminChannelRow>(c, 'channel', query)));
 });
 
 app.get('/channels/:id', async (c) => {
@@ -608,7 +633,7 @@ app.delete('/channels/:id', async (c) => {
 app.get('/videos', async (c) => {
   const query = await withReportedIds(c, 'video', c.req.query());
   if (!query) return ok(c, emptyPage(c.req.query()));
-  return ok(c, await withReportCounts(c, 'video', await visible(c, 'video', await videos<AdminPage<AdminVideoRow>>(c, '/videos', { query }))));
+  return ok(c, await withReportCounts(c, 'video', await visiblePage<AdminVideoRow>(c, 'video', query)));
 });
 
 app.get('/videos/:id', async (c) => {
@@ -748,8 +773,13 @@ app.get('/users/search', async (c) => {
 
 app.get('/users/:id', async (c) => {
   const id = c.req.param('id');
-  const user = await videos<AdminUserDetail>(c, `/users/${encodeURIComponent(id)}`);
-  const owned = await videos<AdminPage<AdminVideoRow>>(c, '/videos', { query: { ownerId: id, pageSize: 100 } });
+  const found = await videos<AdminUserDetail>(c, `/users/${encodeURIComponent(id)}`);
+  const [owned, channels, hiddenVideos] = await Promise.all([
+    videos<AdminPage<AdminVideoRow>>(c, '/videos', { query: { ownerId: id, pageSize: 100 } }),
+    withoutHidden(c.env.REPORTS_DB as never, auth(c)?.roles, 'channel', found.channels),
+    hiddenCount(c, 'video', { ownerId: id }),
+  ]);
+  const user: AdminUserDetail = { ...found, channels, ...(found.counts ? { counts: { ...found.counts, videos: Math.max(0, found.counts.videos - hiddenVideos) } } : {}) };
   const [reports, audit, jobs, emailLanguage] = await Promise.all([
     recentReports(c.env.REPORTS_DB, [
       { type: 'channel', ids: user.channels.map((ch) => ch.id) },

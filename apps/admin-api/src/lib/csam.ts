@@ -460,6 +460,15 @@ export async function videosUnderCase(db: Db): Promise<string[]> {
   return (results ?? []).map((r) => r.item_id);
 }
 
+/** The items of one kind a case keeps from everyone else: a few rows. */
+export async function itemsUnderCase(db: Db, type: ItemRef['type']): Promise<string[]> {
+  const { results } = await db
+    .prepare(`SELECT DISTINCT c.item_id FROM csam_cases c INDEXED BY idx_csam_cases_item WHERE c.item_type = ? AND c.item_id IS NOT NULL AND ${hides('c')}`)
+    .bind(type)
+    .all<{ item_id: string }>();
+  return (results ?? []).map((r) => r.item_id);
+}
+
 /** SQL: no case is about the item a reports row (alias `a`) names. */
 export const noCaseAboutSql = (a: string): string =>
   `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL AND tc.item_type = ${a}.entity_type AND tc.item_id = ${a}.entity_id AND ${hides('tc')})`;
