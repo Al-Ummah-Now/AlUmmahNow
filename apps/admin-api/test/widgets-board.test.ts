@@ -129,8 +129,8 @@ describe('who sees what', () => {
 
   it('each row of Needs attention has its own rule', async () => {
     const kinds = async (roles: string[]) => (await board(setup(), { attention: 30 }, { roles })).attention.rows.map((r: { kind: string }) => r.kind);
-    assert.deepEqual(await kinds(['Admin']), ['errors', 'jobs', 'reports', 'reviews', 'signals', 'contact', 'tiers', 'approvals']);
-    assert.deepEqual(await kinds(['Moderator']), ['reports', 'reviews', 'signals']);
+    assert.deepEqual(await kinds(['Admin']), ['errors', 'jobs', 'reports', 'reviews', 'kids', 'signals', 'appeals', 'contact', 'tiers', 'categories', 'approvals']);
+    assert.deepEqual(await kinds(['Moderator']), ['reports', 'reviews', 'kids', 'signals', 'appeals'], 'only admins decide on tiers and categories');
   });
 
   it('one admin’s kept answer is never one another may not see', async () => {
@@ -142,7 +142,7 @@ describe('who sees what', () => {
     assert.deepEqual(moderator.costs, { state: 'forbidden' });
     assert.deepEqual(moderator.jobs, { state: 'forbidden' });
     assert.equal(moderator.content.storage, null);
-    assert.equal(moderator.attention.rows.length, 3);
+    assert.equal(moderator.attention.rows.length, 5);
     assert.notEqual((await board(s, { content: 30 }, { cache: memoryCache() })).content.storage, null);
   });
 
@@ -184,6 +184,52 @@ describe('needs attention', () => {
     const owner = await rows(['Super Admin']);
     assert.equal(owner.reports.count, 3);
     assert.equal(owner.jobs.count, 9);
+  });
+
+  it('kids checks, category suggestions and appeals: what their pages list, without what is under a takedown', async () => {
+    const s = setup();
+    const at = (day: number) => Date.parse('2026-12-01T10:00:00Z') + (day - 1) * DAY;
+    const under = (id: string) => insert(s.reports.raw, 'csam_cases', { id, matched_url: id, url_key: id, source: 'paste', status: 'closed', detected_at: 'x', created_by: 'x', created_at: 'x', updated_at: 'x', item_type: 'video', item_id: 'v-case' });
+    under('k');
+    const kids = (video_id: string, updated: number, over: Record<string, unknown> = {}) => insert(s.search.raw, 'kids_checks', { video_id, needs_decision: 1, state: 'needs_person', created_at: 1, updated_at: updated, ...over });
+    kids('v1', at(21));
+    kids('v2', at(20));
+    kids('v-case', at(2));
+    kids('v-off', at(3), { active: 0 });
+    kids('v-done', at(3), { needs_decision: 0 });
+    const category = (subject_id: string, updated: number, over: Record<string, unknown> = {}) => insert(s.search.raw, 'category_suggestions', { subject_id, subject_type: 'video', reason: 'upload', status: 'done', applied: 1, outcome: 'pending', created_at: updated, updated_at: updated, ...over });
+    category('v1', at(19));
+    category('v-case', at(2));
+    category('v-seen', at(3), { outcome: 'accepted' });
+    category('v-none', at(3), { applied: 0 });
+    const signal = (id: string, parent_id: string) => insert(s.reports.raw, 'moderation_signals', { id, subject_type: 'comment', subject_id: `c-${id}`, parent_id, surface: 'video_comment', decision: 'hide', created_at: 'x' });
+    const appeal = (id: string, day: number, over: Record<string, unknown> = {}) => insert(s.reports.raw, 'moderation_appeals', { id, signal_id: id, subject_type: 'comment', subject_id: `c-${id}`, user_id: 'usr_x', created_at: `2026-12-${day}T10:00:00.000Z`, ...over });
+    signal('a', 'v1');
+    signal('b', 'v-case');
+    appeal('a', 18);
+    appeal('b', 11);
+    appeal('c', 12, { status: 'upheld' });
+    // Its check is gone, so what the comment was on is not known: only for super admins
+    appeal('d', 13);
+    const rows = async (roles: string[], cache?: Memory) => Object.fromEntries((await board(s, { attention: 30 }, { roles, ...(cache ? { cache } : {}) })).attention.rows.map((x: { kind: string }) => [x.kind, x]));
+    const cache = memoryCache();
+    const owner = await rows(['Super Admin'], cache);
+    assert.deepEqual([owner.kids.count, owner.categories.count, owner.appeals.count], [3, 2, 3]);
+    const admin = await rows(['Admin'], cache);
+    assert.deepEqual(admin.kids, { kind: 'kids', count: 2, oldest: '2026-12-20T10:00:00.000Z' });
+    assert.deepEqual(admin.categories, { kind: 'categories', count: 1, oldest: '2026-12-19T10:00:00.000Z' });
+    assert.deepEqual(admin.appeals, { kind: 'appeals', count: 1, oldest: '2026-12-18T10:00:00.000Z' });
+  });
+
+  it('the new queues read an index, not a whole table', async () => {
+    const s = setup();
+    insert(s.reports.raw, 'csam_cases', { id: 'k', matched_url: 'x', url_key: 'x', source: 'paste', status: 'closed', detected_at: 'x', created_by: 'x', created_at: 'x', updated_at: 'x', item_type: 'video', item_id: 'v' });
+    await board(s, { attention: 30 }, { roles: ['Admin'] });
+    for (const [db, table] of [[s.search, 'kids_checks'], [s.search, 'category_suggestions'], [s.reports, 'moderation_appeals']] as const) {
+      const sql = db.ran.find((q) => q.includes(`FROM ${table}`))!;
+      const plan = (db.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(Array((sql.match(/\?/g) ?? []).length).fill('[]') as never[])) as { detail: string }[]).map((r) => r.detail);
+      assert.ok(plan.some((d) => /USING (COVERING )?INDEX idx_(kids_checks_decide|catsug_review|modappeal_status)/.test(d)), `${table}: ${plan.join(' | ')}`);
+    }
   });
 
   it('a queue that ran away is a small read, and says there is more', async () => {

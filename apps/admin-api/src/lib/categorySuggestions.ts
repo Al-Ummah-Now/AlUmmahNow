@@ -56,7 +56,8 @@ export const SUGGESTION_VIEWS: SuggestionView[] = ['review', 'needs_category', '
 export const STUCK_PENDING_MS = 60 * 60_000;
 export const MAX_BULK = 100;
 
-const VIEW_WHERE: Record<SuggestionView, string> = {
+/** On the alias `s`; `flagged` binds the time a pending job counts as stuck from. */
+export const SUGGESTION_VIEW_SQL: Record<SuggestionView, string> = {
   // AI wrote the category (it counts for Explore); nobody has confirmed or changed it yet
   review: "s.status = 'done' AND s.applied = 1 AND s.outcome = 'pending'",
   // AI answered but wrote nothing (low confidence, or the uploader left it empty) and nobody chose one
@@ -132,7 +133,7 @@ export async function listSuggestions(
   now: number = Date.now(),
 ): Promise<{ items: SuggestionListItem[]; total: number; limit: number; offset: number }> {
   const view = filters.view && SUGGESTION_VIEWS.includes(filters.view) ? filters.view : 'review';
-  const where = ["s.subject_type = 'video'", VIEW_WHERE[view]];
+  const where = ["s.subject_type = 'video'", SUGGESTION_VIEW_SQL[view]];
   const params: unknown[] = [];
   if (view === 'flagged') params.push(now - STUCK_PENDING_MS);
   if (filters.category && isVideoCategory(filters.category)) {
@@ -182,7 +183,7 @@ export async function suggestionStats(db: SearchDb, now: number = Date.now(), hi
   const counts: Record<string, number> = {};
   for (const view of SUGGESTION_VIEWS) {
     const params = view === 'flagged' ? [now - STUCK_PENDING_MS] : [];
-    const row = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video' AND ${VIEW_WHERE[view]}${hidden.sql}`).bind(...params, ...hidden.params).first<{ n: number }>();
+    const row = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video' AND ${SUGGESTION_VIEW_SQL[view]}${hidden.sql}`).bind(...params, ...hidden.params).first<{ n: number }>();
     counts[view] = Number(row?.n ?? 0);
   }
   const byStatus = await db.prepare(`SELECT s.status AS status, COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video'${hidden.sql} GROUP BY s.status`).bind(...hidden.params).all<{ status: string; n: number }>();
