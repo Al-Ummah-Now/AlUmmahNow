@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { STUDIO_EN, type LiveIngest, type LiveStreamState } from '@al-ummah/shared-types';
-import { GoLive, goLivePhase, maskKey, STUDIO_POLL_MS } from '../GoLive';
+import { COPIED_MS, maskKey } from '../EncoderSettings';
+import { GoLive, goLivePhase, STUDIO_POLL_MS } from '../GoLive';
 
 const getStream = jest.fn();
 const getIngest = jest.fn();
@@ -53,7 +54,7 @@ jest.mock('@/lib/live/api', () => {
   };
 });
 jest.mock('@/components/live/LivePlayer', () => ({ LivePlayer: ({ src, testId }: { src: string; testId: string }) => <div data-testid={testId} data-src={src} /> }));
-jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), debug: jest.fn() } }));
+jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), debug: jest.fn() } }));
 
 const mockStudio = STUDIO_EN;
 const text = STUDIO_EN.live.goLive;
@@ -71,6 +72,8 @@ function setup(ingest: LiveIngest = rtmp, initial: LiveStreamState = state()) {
   getState.mockResolvedValue({ state: initial, sentAt: 0, receivedAt: 0, dateHeader: null });
   return render(<GoLive locale="en" channelId="c1" streamId="s1" />);
 }
+
+const steps = () => within(screen.getByTestId('studio-golive-steps')).getAllByRole('listitem').map((li) => li.lastElementChild?.textContent);
 
 describe('goLivePhase', () => {
   it('maps state to the page phase', () => {
@@ -102,7 +105,8 @@ describe('GoLive', () => {
     const key = screen.getByTestId('studio-golive-key');
     expect(key).toHaveAttribute('type', 'password');
     expect(screen.getByTestId('studio-golive-ffmpeg')).not.toHaveTextContent('SECRETKEY');
-    expect(screen.getByTestId('studio-golive-help')).toHaveTextContent(text.help.rtmp);
+    expect(steps()).toEqual([text.steps.rtmp, text.steps.goLive, text.steps.stream]);
+    expect(screen.queryByTestId('studio-golive-obs')).toBeNull();
     fireEvent.click(screen.getByTestId('studio-golive-reveal'));
     expect(key).toHaveAttribute('type', 'text');
     expect(screen.getByTestId('studio-golive-ffmpeg')).toHaveTextContent('SECRETKEY');
@@ -114,11 +118,38 @@ describe('GoLive', () => {
     await waitFor(() => expect(screen.getByTestId('studio-golive-copied')).toHaveTextContent(`${text.ffmpeg}: ${text.copied}`));
   });
 
-  it('has the same layout for the self-hosted HTTPS push, with its own help line', async () => {
+  it('over HTTPS: Start Recording, with what the Recording page of OBS asks for', async () => {
     setup(hls);
     expect(await screen.findByTestId('studio-golive-encoder')).toHaveAttribute('data-protocol', 'https-hls');
-    expect(screen.getByTestId('studio-golive-help')).toHaveTextContent(text.help['https-hls']);
+    expect(steps()).toEqual([text.steps['https-hls'], text.steps.goLive, text.steps.record]);
+    expect(steps()[2]).toContain('Don’t press Start Streaming');
     expect(screen.getByTestId('studio-golive-server')).toHaveValue(hls.url);
+    // The key is hidden in every value that holds it, and copied whole
+    const url = screen.getByTestId('studio-golive-obs-url');
+    expect(url).toHaveTextContent(`${hls.url}/${'•'.repeat(12)}/%v/index.m3u8`);
+    expect(screen.getByTestId('studio-golive-obs-muxer')).not.toHaveTextContent('/K2/');
+    fireEvent.click(screen.getByTestId('studio-golive-copy-obs-url'));
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(`${hls.url}/K2/%v/index.m3u8`);
+    fireEvent.click(screen.getByTestId('studio-golive-copy-obs-muxer'));
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining(`hls_segment_filename=${hls.url}/K2/%v/seg_%d.m4s`));
+    fireEvent.click(screen.getByTestId('studio-golive-reveal'));
+    expect(url).toHaveTextContent(`${hls.url}/K2/%v/index.m3u8`);
+    await waitFor(() => expect(screen.getByTestId('studio-golive-copy-obs-muxer')).toHaveTextContent(text.copied));
+  });
+
+  it('a copy button says on itself that the browser refused, then offers to copy again', async () => {
+    jest.useFakeTimers();
+    setup();
+    const button = await screen.findByTestId('studio-golive-copy-key');
+    (navigator.clipboard.writeText as jest.Mock).mockRejectedValueOnce(new Error('NotAllowedError'));
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveTextContent(text.copyRefused));
+    expect(screen.getByTestId('studio-golive-copy-server')).toHaveTextContent(text.copy);
+    expect(screen.getByTestId('studio-golive-copied')).toHaveTextContent(`${text.streamKey}: ${text.copyRefused}`);
+    act(() => { jest.advanceTimersByTime(COPIED_MS); });
+    expect(button).toHaveTextContent(text.copy);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveTextContent(text.copied));
   });
 
   it('Go live → waiting for the encoder → live (polled every 5 s) with the preview', async () => {
@@ -129,6 +160,7 @@ describe('GoLive', () => {
     startStream.mockResolvedValue({ ingest: rtmp, state: state() });
     fireEvent.click(screen.getByTestId('studio-golive-start'));
     await waitFor(() => expect(screen.getByTestId('studio-golive-status')).toHaveTextContent(text.waiting));
+    expect(screen.getByTestId('studio-golive-next')).toHaveTextContent(text.next.rtmp);
     // A start that failed over to the other provider shows that provider's settings
     expect(screen.getByTestId('studio-golive-server')).toHaveValue(rtmp.url);
     expect(screen.queryByTestId('studio-golive-preview')).toBeNull();
