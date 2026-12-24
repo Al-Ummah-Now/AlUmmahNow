@@ -300,7 +300,8 @@ async function visiblePage<T extends { id: string }>(c: C, type: 'channel' | 'vi
 /** How many of the channels or videos a query finds the reader may not see. */
 async function hiddenCount(c: C, type: 'channel' | 'video', query: Record<string, string>): Promise<number> {
   if (isSuperAdmin(auth(c)?.roles)) return 0;
-  const asked = query.ids?.split(',');
+  // Read as api-videos reads it (its `ids` parameter): an empty value is none, blanks around an id do not count
+  const asked = query.ids ? query.ids.split(',').map((id) => id.trim()).filter(Boolean) : undefined;
   const ids = (await itemsUnderCase(c.env.REPORTS_DB as never, type)).filter((id) => !asked || asked.includes(id));
   if (ids.length === 0) return 0;
   const found = await videos<AdminPage<unknown>>(c, type === 'channel' ? '/channels' : '/videos', { query: { ...query, ids: ids.join(','), page: '1', pageSize: '1' } });

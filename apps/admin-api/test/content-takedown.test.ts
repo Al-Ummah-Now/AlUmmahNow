@@ -16,7 +16,7 @@ function setup() {
   const db = sqliteD1();
   const asked: string[] = [];
   const list = (rows: { id: string; ownerId: string }[], query: URLSearchParams) => {
-    const ids = query.get('ids')?.split(',');
+    const ids = query.get('ids') ? query.get('ids')!.split(',').map((id) => id.trim()).filter(Boolean) : undefined;
     const found = rows.filter((r) => (!ids || ids.includes(r.id)) && (!query.get('ownerId') || r.ownerId === query.get('ownerId')));
     const [page, pageSize] = [Number(query.get('page') ?? 1), Number(query.get('pageSize') ?? 20)];
     return { items: found.slice((page - 1) * pageSize, page * pageSize), total: found.length, page, pageSize, indexComplete: true };
@@ -80,6 +80,10 @@ describe('channels and videos under a takedown', () => {
     const others = await get<Page>('/videos?ownerId=usr_2', 'admin');
     assert.deepEqual([ids(others), others.total], [['v_4'], 1]);
     assert.equal((await get<Page>('/videos?ownerId=usr_1', 'admin')).total, 2);
+    for (const [asked, total] of [['', 3], ['v_1', 0], ['%20v_1%20,v_2', 1], [',', 0]] as const) {
+      const some = await get<Page>(`/videos?ids=${asked}`, 'admin');
+      assert.deepEqual([some.items.length, some.total], [total, total], `ids=${asked}`);
+    }
   });
 
   it('a person’s page names and counts the rest only', async () => {
