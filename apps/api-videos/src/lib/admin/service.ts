@@ -21,6 +21,8 @@ import { stopSupportBeforeErasure } from '../support/erasure';
 import { runSupportDisputeDeadlineJob, runSupportDormantJob, runSupportPayeeSyncJob, runSupportPayoutFundJob, runSupportPayoutPlanJob, runSupportPayoutSendJob, runSupportPayoutStatusJob, runSupportReconcileJob, runSupportReleaseJob, runSupportWebhookJob, vendorContext } from '../support/jobs';
 import { bunnyRef } from '../media/providers';
 import { adminVideoMedia } from '../media/video-override';
+import { withPlayback } from '../media/playback';
+import type { PlaybackSourceView } from '@al-ummah/shared-types';
 import { eraseUploadTraces } from '../privacy/upload-traces';
 import {
 	applySuspensionHold,
@@ -1836,6 +1838,8 @@ export async function videoDetail(env: AdminServiceEnv, id: string): Promise<Adm
 	} catch (error) {
 		logger.warn('[Admin] Could not read the video providers view', { id, error: error instanceof Error ? error.message : String(error) });
 	}
+	// What the watch page would play: the stored playUrl is Bunny's only, so a video whose one copy is on R2 has none
+	const play: { playUrl?: string; sources?: PlaybackSourceView[] } = await withPlayback(env as never, { ...video, id } as never, { playUrl: video.playUrl as string | undefined }, 'admin');
 	const countComments = (list: unknown): number =>
 		Array.isArray(list) ? list.reduce((n: number, c: Row) => n + (c?.isDeleted ? 0 : 1) + countComments(c?.replies), 0) : 0;
 	const titleLocalized = cleanLocalizedText(video.titleLocalized);
@@ -1860,7 +1864,8 @@ export async function videoDetail(env: AdminServiceEnv, id: string): Promise<Adm
 		thumbnailUrl: video.thumbnailUrl ?? null,
 		createdAt: video.dateCreated ?? null,
 		updatedAt: video.dateModified ?? null,
-		playUrl: video.playUrl ?? null,
+		playUrl: play.playUrl ?? null,
+		sources: play.sources ?? [],
 		videoUrl: video.videoUrl ?? null,
 		availableResolutions: Array.isArray(video.availableResolutions) ? video.availableResolutions : [],
 		width: video.width ?? null,

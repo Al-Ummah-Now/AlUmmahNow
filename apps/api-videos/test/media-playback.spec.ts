@@ -14,6 +14,7 @@ import { clearDeliverySettingsCache, writeDeliverySettings } from '../src/lib/me
 import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/settings';
 import { clearHealthCache, HEALTH_KEY } from '../src/lib/media/health';
 import { applyPlayback, choosePlayback, parseExclude, withPlayback } from '../src/lib/media/playback';
+import { videoDetail } from '../src/lib/admin/service';
 import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { VideoPlayback, VideoPlaybackReport } from '../src/endpoints/video/videoPlayback';
 import { errorHandler } from '../src/middleware/error-handler';
@@ -406,5 +407,44 @@ describe('playback failure reports keep who sent them and what the CDN answered'
 		const { get, queued } = setup({ r2: undefined });
 		await get(`/api/videos/${ID}/playback?exclude=r2&reason=manifest_4xx&status=404`);
 		assert.equal(queued.length, 0);
+	});
+});
+
+describe('the admin preview plays what the watch page would', () => {
+	/** The media record of a video that never had a Bunny copy */
+	const R2_ONLY = { v: 1, providers: { r2: { ref: ID, status: 'ready' } } };
+
+	it('a video whose only copy is on R2 gets its playlist, its stored thumbnail kept', async () => {
+		const thumbnailUrl = 'https://images.alummahnow.net/thumbnails/x.jpg';
+		const { env } = setup({ playUrl: undefined, media: R2_ONLY, thumbnailUrl });
+		await writeDeliverySettings(env, { mode: 'r2' }, 'admin-1');
+		const v = await videoDetail(env, ID);
+		assert.equal(v.playUrl, R2_PLAY);
+		assert.deepEqual(v.sources, [{ provider: 'r2', src: R2_PLAY, type: HLS }]);
+		assert.equal(v.thumbnailUrl, thumbnailUrl);
+	});
+
+	it('a private one gets a signed playlist', async () => {
+		const { env } = setup({ playUrl: undefined, media: R2_ONLY, isPublic: false, r2: { ...READY, access: 'priv' } });
+		await writeDeliverySettings(env, { mode: 'r2' }, 'admin-1');
+		const { playUrl } = await videoDetail(env, ID);
+		assert.ok(playUrl?.includes('/priv/') && playUrl.includes(ID), String(playUrl));
+		assert.notEqual(playUrl, `https://media.qa.alummahnow.net/priv/${ID}/abcdefgh12345678/master.m3u8`);
+	});
+
+	it('both copies ready: both, in the order of the rules', async () => {
+		const { env } = setup();
+		await writeDeliverySettings(env, { mode: 'r2' }, 'admin-1');
+		const v = await videoDetail(env, ID);
+		assert.equal(v.playUrl, R2_PLAY);
+		assert.deepEqual(v.sources?.map((s) => s.src), [R2_PLAY, BUNNY_PLAY]);
+	});
+
+	it('nothing ready: the stored URL as before, none when there is none', async () => {
+		const waiting = { uploadStatus: 'processing', r2: { ...READY, status: 'transcoding' } };
+		assert.equal((await videoDetail(setup(waiting).env, ID)).playUrl, BUNNY_PLAY);
+		const none = await videoDetail(setup({ ...waiting, playUrl: undefined, media: R2_ONLY }).env, ID);
+		assert.equal(none.playUrl, null);
+		assert.deepEqual(none.sources, []);
 	});
 });

@@ -14,7 +14,7 @@ import { daysUntil, isSoftDeleteDue, restorableUntil, softDeleteDaysFor } from '
 import type { CreatorTierAssignment, CreatorTierOrigin } from './creator-tiers';
 import { normalizeRole } from './roles';
 import type { MediaRung, PrebuiltOutcome, TranscodeResult, VideoR2State } from './media-delivery';
-import type { MediaOverride, MediaProviderId, PlaybackRules, ProviderMediaStatus } from './media-providers';
+import type { MediaOverride, MediaProviderId, PlaybackRules, PlaybackSourceView, ProviderMediaStatus } from './media-providers';
 import type { AuditViaOrigin } from './agent-copy';
 
 // ---------------------------------------------------------------------------
@@ -352,7 +352,10 @@ export interface AdminVideoDetail extends AdminVideoRow {
   description: string;
   /** Localized descriptions per language ('en', 'ar') when set on the video. */
   descriptionLocalized?: Record<string, string>;
+  /** The first of `sources`, or the stored URL while no copy is ready */
   playUrl: string | null;
+  /** Every ready copy's signed playlist, in the order to try them (as the watch page gets). Absent from older api-videos. */
+  sources?: PlaybackSourceView[];
   videoUrl: string | null;
   availableResolutions: string[];
   width: number | null;

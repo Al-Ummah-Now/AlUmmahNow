@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * Admin preview player. Bunny HLS (playUrl, signed by api-videos) plays
- * natively where the browser can (Safari); elsewhere hls.js is loaded once
- * from cdnjs, pinned and checked with SRI. A plain MP4 (videoUrl) is the
- * fallback.
+ * Admin preview player. The signed HLS playlists api-videos names (`sources`,
+ * in its order; `playUrl` alone from an older one) play natively where the
+ * browser can (Safari); elsewhere hls.js is loaded once from cdnjs, pinned and
+ * checked with SRI. One that fails gives way to the next, a plain MP4
+ * (videoUrl) last.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
@@ -44,48 +45,68 @@ function loadHls(): Promise<HlsCtor | null> {
   return hlsLoading;
 }
 
-export function VideoPlayer({ playUrl, videoUrl, poster, title }: { playUrl: string | null; videoUrl: string | null; poster: string | null; title: string }) {
+interface Props {
+  playUrl: string | null;
+  videoUrl: string | null;
+  sources?: ReadonlyArray<{ src: string }>;
+  poster: string | null;
+  title: string;
+}
+
+export function VideoPlayer({ playUrl, videoUrl, sources, poster, title }: Props) {
   const { t } = useLanguage();
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
+  // One string, so a new array with the same addresses does not start the video again
+  const playlists = (sources?.length ? sources.map((s) => s.src) : playUrl ? [playUrl] : []).join('\n');
 
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
+    const urls = playlists ? playlists.split('\n') : [];
     let hls: HlsInstance | null = null;
     let cancelled = false;
+    let at = -1;
     setFailed(false);
-    if (playUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = playUrl;
-    } else if (playUrl) {
-      loadHls().then((Hls) => {
-        if (cancelled) return;
-        if (Hls?.isSupported()) {
-          hls = new Hls();
-          hls.on(Hls.Events.ERROR, (_e, data) => {
-            if (data?.fatal) {
-              if (videoUrl) video.src = videoUrl;
-              else setFailed(true);
-            }
+    const next = () => {
+      if (cancelled) return;
+      hls?.destroy();
+      hls = null;
+      at += 1;
+      const url = urls[at];
+      if (!url) {
+        if (at === urls.length && videoUrl) video.src = videoUrl;
+        else setFailed(true);
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = url;
+      } else {
+        void loadHls().then((Hls) => {
+          if (cancelled) return;
+          if (!Hls?.isSupported()) return next();
+          const player = new Hls();
+          hls = player;
+          player.on(Hls.Events.ERROR, (_e, data) => {
+            if (data?.fatal && hls === player) next();
           });
-          hls.loadSource(playUrl);
-          hls.attachMedia(video);
-        } else if (videoUrl) {
-          video.src = videoUrl;
-        } else {
-          setFailed(true);
-        }
-      });
-    } else if (videoUrl) {
-      video.src = videoUrl;
-    }
+          player.loadSource(url);
+          player.attachMedia(video);
+        });
+      }
+    };
+    // hls.js reports its own errors; this is for an address the element itself plays
+    const onError = () => {
+      if (!hls && video.getAttribute('src')) next();
+    };
+    video.addEventListener('error', onError);
+    if (urls.length || videoUrl) next();
     return () => {
       cancelled = true;
+      video.removeEventListener('error', onError);
       hls?.destroy();
     };
-  }, [playUrl, videoUrl]);
+  }, [playlists, videoUrl]);
 
-  if (!playUrl && !videoUrl) {
+  if (!playlists && !videoUrl) {
     return (
       <div className="aspect-video w-full rounded bg-surface-2 flex items-center justify-center text-fg-muted text-sm" data-testid="video-no-preview">
         {t('videos.noPreview')}

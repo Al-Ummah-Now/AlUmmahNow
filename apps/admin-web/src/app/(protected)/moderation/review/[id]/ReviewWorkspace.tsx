@@ -38,7 +38,7 @@ function clock(ms: number | null, locale: string): string {
 
 interface Props {
   detail: ReviewDetailView;
-  media: { playUrl: string | null; videoUrl: string | null; poster: string | null };
+  media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null };
 }
 
 export function ReviewWorkspace({ detail, media }: Props) {
@@ -228,7 +228,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
             </div>
           ) : playerShown ? (
             <div ref={playerBox}>
-              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} poster={null} title={title} />
+              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={null} title={title} />
             </div>
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-surface-2" data-testid="review-player-blurred">
