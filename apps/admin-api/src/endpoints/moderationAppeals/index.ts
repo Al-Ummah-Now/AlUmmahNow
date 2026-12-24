@@ -49,7 +49,7 @@ export class AppealDecide extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
     summary: 'Decide an appeal: upheld (stays hidden) or overturned (shown again)',
-    description: '403 different_reviewer: whoever hid it does not decide on the appeal. 409 already_decided. 409 conflict: its check is gone, so it cannot be shown again from here.',
+    description: '403 different_reviewer: nobody decides on their own appeal, or on one against their own hiding of the item. 409 already_decided. 409 conflict: its check is gone, so it cannot be shown again from here.',
     request: { params: z.object({ id: Str() }), body: { content: { 'application/json': { schema: z.object({ outcome: z.enum(APPEAL_OUTCOMES), note: z.string().max(500).optional() }) } } } },
     responses: ok('Decided'),
   });

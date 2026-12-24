@@ -62,7 +62,7 @@ Filters that only exist on History (`actor`, `outcome`) do not change the Action
 | Queue | Action needed | History | `outcome` values |
 | --- | --- | --- | --- |
 | AI moderation | Flags awaiting review (`review_status = 'pending'`) that no reviewer has acted on. | Flags a reviewer called right or wrong, hid or restored, and passed texts a reviewer said the AI missed. | `agree`, `disagree`, `hide`, `restore`, `missed` |
-| Appeals | `open` appeals. | Appeals a reviewer upheld (it stays hidden) or overturned (it is shown again). Whoever hid the item does not decide on the appeal. | `upheld`, `overturned` |
+| Appeals | `open` appeals. | Appeals a reviewer upheld (it stays hidden) or overturned (it is shown again). Nobody decides on their own appeal, or on one against their own hiding of the item. | `upheld`, `overturned` |
 | Contact | `new` and `open` messages (still waiting for a reply), plus any message whose delivery finally failed (`send_failed`), whatever its status. | `replied`, `closed` and `spam` messages with no failed delivery. | `replied`, `closed`, `spam` |
 | Errors | `new` and `acknowledged` groups, plus any group with an open needs-action item, whatever its status. | `resolved` and `ignored` groups with nothing open. | `resolved`, `ignored` |
 
