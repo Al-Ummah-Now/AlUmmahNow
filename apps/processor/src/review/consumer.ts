@@ -84,8 +84,26 @@ export function outcomePath(p: Pick<VideoReviewScanPayload, 'videoId' | 'subject
   return p.subject === 'livestream' ? `/internal/review/livestream/${id}/outcome` : `/internal/review/${id}/outcome`;
 }
 
+/**
+ * True when api-videos applied a result. False: nothing to apply it to any more, so no retry (409: a newer
+ * review or a person already decided; 404: the item was deleted while it was checked). Else throws.
+ */
+function outcomeApplied(res: Response, ids: Record<string, unknown>, logger: Logger): boolean {
+  if (res.ok) return true;
+  if (res.status !== 404 && res.status !== 409) throw new ProviderError(`outcome not applied (${res.status})`, true);
+  if (res.status === 404) logger.warn('[Review] Outcome dropped; the item no longer exists', ids);
+  return false;
+}
+
+/** The queue tries again: the reason is logged here, since the dead letter does not carry it. */
+function retryOutcome(error: unknown, ids: Record<string, unknown>, logger: Logger): ReviewScanOutcome {
+  const message = error instanceof Error ? error.message : String(error);
+  logger.warn('[Review] Outcome not delivered, will retry', { ...ids, error: message });
+  return { status: 'retry', error: message };
+}
+
 /** False: not applied, since there is nothing to apply it to any more. */
-async function sendOutcome(env: ReviewConsumerEnv, p: VideoReviewScanPayload, routing: Pick<ReviewRouting, 'route' | 'risk' | 'nsfw' | 'escalate' | 'holdCause'>, findingsCount: number): Promise<boolean> {
+async function sendOutcome(env: ReviewConsumerEnv, logger: Logger, p: VideoReviewScanPayload, routing: Pick<ReviewRouting, 'route' | 'risk' | 'nsfw' | 'escalate' | 'holdCause'>, findingsCount: number): Promise<boolean> {
   if (!env.VIDEOS) throw new ProviderError('VIDEOS service binding missing', true);
   const body: ReviewOutcomeRequest = { reviewId: p.reviewId, mode: p.mode, timing: p.timing, routing, findingsCount, checkedAt: new Date().toISOString() };
   const res = await env.VIDEOS.fetch(`https://videos.internal${outcomePath(p)}`, {
@@ -93,9 +111,7 @@ async function sendOutcome(env: ReviewConsumerEnv, p: VideoReviewScanPayload, ro
     headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
     body: JSON.stringify(body),
   });
-  // 409: a newer review, a person already decided, or the item is gone: nothing to apply, not an error
-  if (!res.ok && res.status !== 409) throw new ProviderError(`outcome not applied (${res.status})`, true);
-  return res.ok;
+  return outcomeApplied(res, { videoId: p.videoId, reviewId: p.reviewId }, logger);
 }
 
 /** The Admin app alerts of a held item. Escalations (a minor, extremism) are not told: they are not even queued. */
@@ -171,9 +187,9 @@ export async function handleVideoReviewScan(
   if (existing?.checked_at && existing.route) {
     if (p.mode !== 'shadow') {
       try {
-        await sendOutcome(env, p, { route: existing.route as 'approve' | 'hold', risk: existing.risk ?? 0, nsfw: !!existing.nsfw, escalate: !!existing.escalate, holdCause: (existing.hold_cause ?? undefined) as ReviewRouting['holdCause'] }, 0);
+        await sendOutcome(env, logger, p, { route: existing.route as 'approve' | 'hold', risk: existing.risk ?? 0, nsfw: !!existing.nsfw, escalate: !!existing.escalate, holdCause: (existing.hold_cause ?? undefined) as ReviewRouting['holdCause'] }, 0);
       } catch (error) {
-        return { status: 'retry', error: error instanceof Error ? error.message : String(error) };
+        return retryOutcome(error, { videoId: p.videoId, reviewId: p.reviewId }, logger);
       }
     }
     return { status: 'done', route: existing.route };
@@ -236,9 +252,9 @@ export async function handleVideoReviewScan(
 
   let applied: boolean;
   try {
-    applied = await sendOutcome(env, p, routing, findings.length);
+    applied = await sendOutcome(env, logger, p, routing, findings.length);
   } catch (error) {
-    return { status: 'retry', error: error instanceof Error ? error.message : String(error) };
+    return retryOutcome(error, { videoId: p.videoId, reviewId: p.reviewId }, logger);
   }
   if (applied && routing.route === 'hold') await alertReviewers(env, p, routing, (p.metadataText.split('\n')[0] ?? '').slice(0, 120), logger);
   return { status: 'done', route: routing.route };
@@ -282,15 +298,14 @@ export async function handleImageReviewScan(
       headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
       body: JSON.stringify({ subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId, result: route }),
     });
-    if (!res.ok && res.status !== 409) throw new ProviderError(`image outcome not applied (${res.status})`, true);
-    return res.ok;
+    return outcomeApplied(res, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
   };
   if (existing?.checked_at && existing.route) {
     if (p.mode !== 'shadow') {
       try {
         await sendImageOutcome(existing.route as 'approve' | 'hold');
       } catch (error) {
-        return { status: 'retry', error: error instanceof Error ? error.message : String(error) };
+        return retryOutcome(error, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
       }
     }
     return { status: 'done', route: existing.route };
@@ -340,7 +355,7 @@ export async function handleImageReviewScan(
   try {
     applied = await sendImageOutcome(routing.route);
   } catch (error) {
-    return { status: 'retry', error: error instanceof Error ? error.message : String(error) };
+    return retryOutcome(error, { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId }, logger);
   }
   if (applied && routing.route === 'hold') await alertReviewers(env, asVideo, routing, (p.text ?? p.subject).slice(0, 120), logger);
   return { status: 'done', route: routing.route };

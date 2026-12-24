@@ -114,6 +114,30 @@ describe('the automated check', () => {
     expect(t.adminAlerts).toEqual([]);
   });
 
+  it('an item deleted while it was checked ends the check: no retry, nobody alerted', async () => {
+    const t = setup({ videosStatus: 404 });
+    t.db.raw.prepare('INSERT INTO review_alert_subscribers (user_id, senior, created_at, updated_at) VALUES (?, ?, ?, ?)').run('rev1', 0, 'x', 'x');
+    const scan = () => handleVideoReviewScan(t.payload('Clip [review-fixture:nsfw_frame@42000]'), t.env, logger, { lastAttempt: false, now: NOW });
+    expect(await scan()).toEqual({ status: 'done', route: 'hold' });
+    // A redelivery of the stored result ends too
+    expect(await scan()).toEqual({ status: 'done', route: 'hold' });
+    expect(t.outcomes).toHaveLength(2);
+    expect(t.sent).toHaveLength(0);
+    expect(t.adminAlerts).toEqual([]);
+  });
+
+  it('an outcome api-videos refuses is retried, and every attempt logs why', async () => {
+    const t = setup({ videosStatus: 503 });
+    const warn = jest.spyOn(logger, 'warn');
+    const scan = () => handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW });
+    expect((await scan()).status).toBe('retry');
+    expect((await scan()).status).toBe('retry');
+    const logged = warn.mock.calls.filter(([message]) => message === '[Review] Outcome not delivered, will retry');
+    warn.mockRestore();
+    expect(logged).toHaveLength(2);
+    expect(logged[0]?.[1]).toEqual({ videoId: 'v1', reviewId: 'r1', error: 'outcome not applied (503)' });
+  });
+
   it('a hold is queued for the Admin app alerts; an escalation is not, and a queue that is down changes nothing', async () => {
     const t = setup();
     await handleVideoReviewScan(t.payload('Clip [review-fixture:nsfw_frame@42000]'), t.env, logger, { lastAttempt: false, now: NOW });
