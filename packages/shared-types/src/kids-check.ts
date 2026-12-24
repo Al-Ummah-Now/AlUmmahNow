@@ -25,6 +25,8 @@ export const KIDS_CHECK_TEST_MODEL = 'test-hook';
 /** The questions, in the order they are shown. */
 export const KIDS_CRITERIA = ['violence', 'graphic', 'adult', 'language', 'dangerous', 'disputes', 'advertising', 'contact', 'not_for_children'] as const;
 export type KidsCriterion = (typeof KIDS_CRITERIA)[number];
+/** A question the check answers, with how plain it was. Every other reason is a fact: it has no "possibly". */
+export const isKidsCriterion = (code: string): code is KidsCriterion => (KIDS_CRITERIA as readonly string[]).includes(code);
 /** Why a person must decide although no question was answered "clear". */
 export const KIDS_GAPS = ['no_transcript', 'transcript_failed', 'no_speech', 'transcript_unreadable', 'transcript_partial', 'transcript_too_long', 'captions_unconfirmed', 'refused_before', 'picture_unreadable', 'no_frames', 'frames_unreadable', 'dub_unread', 'duration_unknown', 'unsure', 'instructions', 'child_safety'] as const;
 export type KidsGap = (typeof KIDS_GAPS)[number];

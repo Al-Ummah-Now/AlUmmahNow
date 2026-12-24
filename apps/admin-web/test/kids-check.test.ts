@@ -107,6 +107,22 @@ describe('one video', () => {
     assert.match(plain(renderStatic(item({ checked: { ...DETAIL.checked, frames: 0 } }), 'en')), /No pictures from inside the video/);
   });
 
+  it('says how plain a thing it saw was, never "possibly" about a fact', () => {
+    const levels = (html: string) => [...html.matchAll(/data-testid="kids-reason-level"[^>]*>([^<]*)</g)].map((m) => m[1]);
+    assert.deepEqual(levels(renderStatic(item(), 'en')), [en.kidsCheck.level.clear]);
+    assert.deepEqual(levels(renderStatic(item({ reasons: [{ code: 'transcript_failed', level: 'possible' }, { code: 'child_safety', level: 'possible' }] }), 'ar')), []);
+    assert.deepEqual(levels(renderStatic(item({ reasons: [{ code: 'advertising', level: 'possible' }] }), 'ar')), [ar.kidsCheck.level.possible]);
+  });
+
+  it('a transcript in which nothing is said is not the same as no transcript', () => {
+    const read = (code: string, lang: 'en' | 'ar') => plain(renderStatic(item({ reasons: [{ code, level: 'possible' }], checked: { ...DETAIL.checked, transcript: false, captionsBy: undefined } }), lang));
+    for (const [lang, m] of [['en', en], ['ar', ar]] as const) {
+      assert.ok(read('no_speech', lang).includes(m.kidsCheck.read.noSpeech));
+      assert.ok(!read('no_speech', lang).includes(m.kidsCheck.read.noCaptions));
+      assert.ok(read('no_transcript', lang).includes(m.kidsCheck.read.noCaptions));
+    }
+  });
+
   describe('its transcript', () => {
     const at = 1_766_000_000_000;
     const JOB = '/operations/caption-jobs?filter=all';

@@ -1154,6 +1154,7 @@ const en = {
       captions_creator: 'The creator’s own captions. Check that they match what is said.',
       captions_both: 'Our own transcript of what is said, and the creator’s captions',
       noCaptions: 'No transcript or captions to read',
+      noSpeech: 'Our own transcript: nothing is said',
       noFrames: 'No pictures from inside the video',
       frames: '{count, plural, one {# picture from the video} other {# pictures from the video}}',
     },
