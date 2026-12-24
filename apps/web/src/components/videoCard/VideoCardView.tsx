@@ -6,6 +6,7 @@ import VideoThumbnail, { type ImageLoading } from "@/components/VideoThumbnail";
 import { ProcessingBadge } from "./ProcessingBadge";
 import { VideoObject, getLocalizedValue } from "@al-ummah/shared-types";
 import { removeUnwantedChars } from "@/lib/utility";
+import { keepLastWordsTogether } from "@/lib/format/titleWrap";
 import { VideoCardMenu } from "@/components/library/VideoCardMenu";
 import { channelLabel } from "@/lib/channel-name";
 import { blockNames } from '@/lib/viewer-blocks/store';
@@ -66,7 +67,7 @@ export function VideoCardView({ video, imageLoading, href, locale, dir }: VideoC
                 {/* Video Details */}
                 <div className="p-4 pe-12">
                     <h3 dir="auto" className="text-lg truncate font-[Tahoma]">
-                        {cleanTitle}
+                        {keepLastWordsTogether(cleanTitle)}
                     </h3>
                     <p dir="auto" className="own-dir text-sm truncate">{channelLabel(video, locale)}</p>
                     <p className="text-sm">
