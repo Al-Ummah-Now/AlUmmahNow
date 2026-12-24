@@ -4,8 +4,8 @@
  * OAuth2 for a service account: an RS256 JWT assertion exchanged at oauth2.googleapis.com for
  * an access token (scope firebase.messaging), cached until 5 minutes before it expires.
  *
- * Review alerts: high priority, Android notification channel `review_queue`, tag and
- * collapse key = review id. A clear is a data-only message the app handles by cancelling the
+ * Review alerts: high priority, collapse key = review id, data only: the app shows them itself on its
+ * `review_queue` channel, tagged with the review id. A clear is one the app handles by cancelling the
  * notification with that tag.
  *
  * Secrets (Secrets Store): FCM_SERVICE_ACCOUNT (the service-account JSON), FCM_PROJECT_ID
@@ -23,8 +23,6 @@ export interface FcmEnv {
 
 export const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-/** The Android notification channel the Admin app creates (high importance). */
-export const REVIEW_CHANNEL_ID = 'review_queue';
 /** The Admin app's channel for the other queues: reports, the site, costs, approvals. */
 export const STAFF_CHANNEL_ID = 'staff_alerts';
 
@@ -153,12 +151,12 @@ export class FcmPushProvider implements PushProvider {
       alert.kind === 'alert'
         ? await this.post({
             token: target.token,
-            data: { kind: 'review_alert', reviewId: alert.reviewId, ...(alert.actionUrl ? { url: alert.actionUrl } : {}) },
+            // Data only: the app draws it itself, also in the background, with its Open and Claim buttons (AdminNotifications.kt)
+            data: { kind: 'review_alert', reviewId: alert.reviewId, title: alert.title, body: alert.body, ...(alert.actionUrl ? { url: alert.actionUrl } : {}) },
             android: {
               priority: 'HIGH',
               ttl,
               collapse_key: alert.reviewId.slice(0, 64),
-              notification: { channel_id: REVIEW_CHANNEL_ID, title: alert.title, body: alert.body, tag: alert.reviewId, notification_priority: 'PRIORITY_HIGH' },
             },
           })
         : await this.post({ token: target.token, data: { kind: 'review_clear', reviewId: alert.reviewId }, android: { priority: 'HIGH', ttl } });

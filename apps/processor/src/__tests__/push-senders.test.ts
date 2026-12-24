@@ -148,7 +148,7 @@ describe('APNs', () => {
     expect(req).toMatchObject({ method: 'POST', path: `/3/device/${APNS_TOKEN}` });
     expect(req!.headers).toMatchObject({ 'apns-topic': 'net.alummahnow.admin', 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-collapse-id': 'rev-1', 'apns-expiration': String(1_800_000_000 + 600) });
     expect(JSON.parse(req!.body)).toEqual({
-      aps: { alert: { title: 'Review queue', body: 'An item is waiting for review.' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'review-queue', category: 'REVIEW_ALERT' },
+      aps: { alert: { title: 'Review queue', body: 'An item is waiting for review.' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'review-queue', category: 'REVIEW_HELD' },
       reviewId: 'rev-1',
       url: '/moderation/review/rev-1',
     });
@@ -239,7 +239,7 @@ describe('FCM HTTP v1', () => {
     server.responders.set('oauth2.googleapis.com', () => ({ status: 200, body: { access_token: 'ya29.test', expires_in: 3600 } }));
   });
 
-  it('exchanges a signed RS256 assertion once (only at Google), then sends a high-priority alert on the review_queue channel', async () => {
+  it('exchanges a signed RS256 assertion once (only at Google), then sends a high-priority alert that the app draws itself', async () => {
     const fcm = new FcmPushProvider(env, new Counting(), server.fetch);
     const t = target({ provider: 'fcm', platform: 'android', token: 'fcm-token' });
     expect(await fcm.sendAlert(t, alert)).toEqual({ ok: true });
@@ -258,8 +258,8 @@ describe('FCM HTTP v1', () => {
     expect(JSON.parse(rest[0]!.body)).toEqual({
       message: {
         token: 'fcm-token',
-        data: { kind: 'review_alert', reviewId: 'rev-1', url: '/moderation/review/rev-1' },
-        android: { priority: 'HIGH', ttl: '600s', collapse_key: 'rev-1', notification: { channel_id: 'review_queue', title: 'Review queue', body: 'An item is waiting for review.', tag: 'rev-1', notification_priority: 'PRIORITY_HIGH' } },
+        data: { kind: 'review_alert', reviewId: 'rev-1', title: 'Review queue', body: 'An item is waiting for review.', url: '/moderation/review/rev-1' },
+        android: { priority: 'HIGH', ttl: '600s', collapse_key: 'rev-1' },
       },
     });
     expect(JSON.parse(rest[1]!.body).message).toEqual({ token: 'fcm-token', data: { kind: 'review_clear', reviewId: 'rev-1' }, android: { priority: 'HIGH', ttl: '3600s' } });
