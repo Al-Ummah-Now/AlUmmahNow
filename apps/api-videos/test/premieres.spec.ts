@@ -428,6 +428,104 @@ describe('start and end', () => {
 	});
 });
 
+describe('a video that is still coming', () => {
+	const coming = { uploadStatus: 'uploading', duration: undefined, width: undefined, height: undefined };
+	const wait = { waitForVideo: true };
+
+	it('is scheduled only when asked to wait for it, and never one that will not be ready', async () => {
+		const t = await setup();
+		await t.putVideo(coming);
+		assert.equal((await t.schedule()).status, 400);
+		for (const [over, code] of [
+			[{ uploadStatus: 'failed' }, 'premiere_video_unsuitable'],
+			[{ uploadStatus: 'failed', duration: 600 }, 'premiere_video_not_ready'],
+			[{ uploadStatus: 'ready', review: { status: 'rejected' }, duration: 600 }, 'premiere_video_not_ready'],
+			[{ uploadStatus: 'ready', review: { status: 'appealed' }, duration: 600 }, 'premiere_video_not_ready'],
+			[{ uploadStatus: 'ready' }, 'premiere_video_unsuitable'],
+			[{ width: 1080, height: 1920, duration: 30 }, 'premiere_video_unsuitable'],
+			[{ isDeleted: true }, 'premiere_video_unsuitable'],
+			[{ isPublic: true }, 'premiere_video_already_open'],
+		] as const) {
+			await t.putVideo({ ...coming, ...over });
+			const refused = await t.schedule('owner', wait);
+			assert.equal(refused.json.code, code, JSON.stringify(over));
+			assert.equal((await t.video()).premiereHold, undefined);
+		}
+		for (const over of [{}, { uploadStatus: 'initiated' }, { uploadStatus: 'processing' }, { uploadStatus: 'ready', duration: 600, review: { status: 'checking' } }]) {
+			const u = await setup();
+			await u.putVideo({ ...coming, ...over });
+			const made = await u.schedule('owner', wait);
+			assert.equal(made.status, 200, JSON.stringify([over, made.json]));
+			assert.equal(made.json.result.stream.waitForVideo, undefined);
+			assert.equal((await u.video()).premiereHold.waiting, true);
+		}
+	});
+
+	it('gives its length when it is ready, once, and is as closed as before', async () => {
+		const t = await setup();
+		await t.putVideo(coming);
+		const s = await t.made(wait);
+		assert.equal((await t.stream(s.id)).durationSeconds, undefined);
+		await t.env.videos.put('v1', JSON.stringify({ ...(await t.video()), uploadStatus: 'processing' }));
+		await t.settle();
+		assert.equal((await t.stream(s.id)).durationSeconds, undefined);
+		// Ready from its first size on, before its length is known
+		await t.env.videos.put('v1', JSON.stringify({ ...(await t.video()), uploadStatus: 'ready' }));
+		await t.settle();
+		assert.deepEqual([(await t.stream(s.id)).status, (await t.stream(s.id)).durationSeconds, (await t.video()).premiereHold.waiting], ['scheduled', undefined, true]);
+		await t.env.videos.put('v1', JSON.stringify({ ...(await t.video()), duration: 754.4, width: 1920, height: 1080 }));
+		await t.settle();
+		assert.deepEqual([(await t.stream(s.id)).durationSeconds, (await t.video()).premiereHold.waiting, (await t.video()).premiereHold.streamId], [754, undefined, s.id]);
+		assert.equal(isVideoOpenToAnyone((await t.video()) as never), false);
+		assert.deepEqual({ ...(t.db.db.prepare('SELECT status, duration_seconds FROM live_stream_metadata WHERE stream_id = ?').get(s.id) as Json) }, { status: 'scheduled', duration_seconds: 754 });
+	});
+
+	it('not ready at the start: the premiere starts as soon as it is, with its whole length', async () => {
+		const t = await setup();
+		await t.putVideo({ ...coming, uploadStatus: 'processing' });
+		const s = await t.made(wait);
+		const at = Date.parse(s.scheduledStartTime);
+		assert.deepEqual(await t.tick(at + 1000), { started: 0, ended: 0, cancelled: 0, failed: 0 });
+		// Written by a Worker without the hooks: the start takes the length itself
+		await t.raw.videos.put('v1', JSON.stringify({ ...(await t.video()), uploadStatus: 'ready', duration: 600, width: 1920, height: 1080 }));
+		assert.equal((await t.tick(at + 20 * 60_000)).started, 1);
+		assert.deepEqual([(await t.stream(s.id)).status, (await t.stream(s.id)).durationSeconds, (await t.video()).isPublic, (await t.video()).premiereHold], ['live', 600, true, undefined]);
+		assert.equal((await t.tick(at + 25 * 60_000)).ended, 0);
+		assert.equal((await t.tick(at + 31 * 60_000)).ended, 1);
+	});
+
+	it('never ready: canceled after an hour, and the video stays private', async () => {
+		const t = await setup();
+		await t.putVideo({ ...coming, isDraft: true });
+		const s = await t.made(wait);
+		const at = Date.parse(s.scheduledStartTime);
+		await t.tick(at + 59 * 60_000);
+		assert.equal((await t.stream(s.id)).status, 'scheduled');
+		await t.tick(at + 61 * 60_000);
+		assert.deepEqual([(await t.stream(s.id)).status, (await t.stream(s.id)).cancelReason, (await t.video()).premiereHold, (await t.video()).isPublic, (await t.video()).isDraft], ['cancelled', 'missed', undefined, false, true]);
+	});
+
+	it('that turns out to be a Short, or is deleted, cancels it at once and its team is told', async () => {
+		for (const [over, reason] of [[{ uploadStatus: 'ready', duration: 30, width: 1080, height: 1920 }, 'video_unsuitable'], [{ isDeleted: true }, 'video_unavailable']] as const) {
+			const t = await setup();
+			await t.putVideo(coming);
+			const s = await t.made(wait);
+			await t.env.videos.put('v1', JSON.stringify({ ...(await t.video()), ...over }));
+			await t.settle();
+			assert.deepEqual([(await t.stream(s.id)).status, (await t.stream(s.id)).cancelReason, (await t.video()).premiereHold, (await t.video()).isPublic], ['cancelled', reason, undefined, false]);
+			assert.ok(JSON.stringify(t.raw.queue.messages).includes('premiereCancelled'));
+		}
+	});
+
+	it('its owner cannot start it early while it is not ready', async () => {
+		const t = await setup();
+		await t.putVideo(coming);
+		const s = await t.made(wait);
+		assert.equal((await t.call('owner', 'POST', `live-streams/${s.id}/start`, {})).json.code, 'premiere_not_startable');
+		assert.equal((await t.stream(s.id)).status, 'scheduled');
+	});
+});
+
 describe('cancel, reschedule, swap', () => {
 	it('cancelling or deleting leaves the video exactly as it was', async () => {
 		for (const how of ['patch', 'delete'] as const) {

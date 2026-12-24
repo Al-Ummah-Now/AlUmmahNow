@@ -57,7 +57,7 @@ export class VideoPremiereCreate extends AuthenticatedRoute {
 		description: '🔒 A finished private or draft video, shown to everyone at the same time from 5 minutes to 365 days ahead. The video is closed until then; canceling leaves it as it was.',
 		request: {
 			params: z.object({ id: Str({ description: 'Video id' }) }),
-			body: { content: { 'application/json': { schema: z.object({ scheduledStartTime: z.string(), title: z.string().min(1).pipe(videoTitleText()).optional(), description: z.string().max(5000).optional(), eventType: LiveEventTypeInput, ...LiveChatSettingsInput }) } } },
+			body: { content: { 'application/json': { schema: z.object({ scheduledStartTime: z.string(), title: z.string().min(1).pipe(videoTitleText()).optional(), description: z.string().max(5000).optional(), eventType: LiveEventTypeInput, waitForVideo: z.boolean().optional().describe('Also a video that is still uploading or processing. Not ready at the start: the premiere starts as soon as it is, within an hour; then it is canceled'), ...LiveChatSettingsInput }) } } },
 		},
 		responses,
 	});
@@ -71,15 +71,15 @@ export class VideoPremiereCreate extends AuthenticatedRoute {
 		if (video instanceof Response) return video;
 		const termsRefused = await enforceCreatorTerms(c, userId);
 		if (termsRefused) return termsRefused;
-		const problem = premiereProblem(video);
+		const problem = premiereProblem(video, body.waitForVideo);
 		if (problem) return refuse(c, problem);
 		if (body.eventType) {
 			const ownerId = await ownerOfRecord(c.env as never, video);
 			const tagRefused = await eventTagRefused(c, ownerId, body.eventType);
 			if (tagRefused) return tagRefused;
 		}
-		const { scheduledStartTime, ...fields } = body;
-		const made = await createPremiere(envOf(c), { video, scheduledStartTime, actorId: userId, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) }, now);
+		const { scheduledStartTime, waitForVideo, ...fields } = body;
+		const made = await createPremiere(envOf(c), { video, scheduledStartTime, actorId: userId, wait: waitForVideo, fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) }, now);
 		if ('problem' in made) return refuse(c, made.problem);
 		return c.json({ success: true, result: { stream: publicStream(made.stream, true) } });
 	}

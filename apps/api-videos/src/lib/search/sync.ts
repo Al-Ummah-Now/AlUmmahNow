@@ -39,6 +39,7 @@ import {
   type IndexRepairReason,
   CHANNEL_ACCESS_TABLE,
   channelMembersOf,
+  isVideoReady,
   isVideoRemoved,
   liveChatChannel,
   liveChatOpenToAnyone,
@@ -65,7 +66,7 @@ import { indexedAccess, mustPurge, purgeStreamSessions, streamAccess } from '../
 import { deleteEdgeCache } from '../edge-cache';
 import { chatCacheUrl } from '../live/chat';
 import { accessChangedFor, broadcast } from '../websocket-notify';
-import { onHeldVideoRemoved } from '../live/premieres';
+import { onAwaitedVideoReady, onHeldVideoRemoved } from '../live/premieres';
 import { isInternalVideoKey } from '@al-ummah/shared-types';
 
 /** R2 binding name → indexed entity type. */
@@ -286,6 +287,7 @@ function wrapBucket(
   onPremiereRemoved?: (decoded: unknown) => Promise<void>,
   /** After the response: an object of this bucket written (decoded) or deleted (null). */
   onChanged?: (id: string, decoded: unknown) => Promise<void>,
+  onPremiereReady?: (decoded: unknown) => Promise<unknown>,
 ): R2Bucket {
   const { db, waitUntil } = ctx;
   const tracksOwnership = ownershipKindFor(type) !== null;
@@ -332,6 +334,8 @@ function wrapBucket(
             if (onChanged && decoded !== undefined) waitUntil(onChanged(id, decoded));
             // A removed video's premiere is off (lib/live/premieres.ts)
             if (type === 'video' && onPremiereRemoved && decoded && isVideoRemoved(decoded as never)) waitUntil(onPremiereRemoved(decoded));
+            // Not while it is not ready: an upload writes its video many times
+            if (type === 'video' && onPremiereReady && (decoded as { premiereHold?: { waiting?: boolean } } | null)?.premiereHold?.waiting && isVideoReady(decoded as never)) waitUntil(onPremiereReady(decoded));
             queue.enqueue(type, id, decoded !== undefined
               ? async () => decoded
               : async () => {
@@ -507,6 +511,7 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
       const onVideoComments = type === 'video' ? channelCommentsSync(env, db, ctx) : undefined;
       // Writes the stream and the video: through a wrapper of their own, so both are indexed
       const onPremiereRemoved = type === 'video' ? (decoded: unknown) => onHeldVideoRemoved(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Not cancelled after its video was removed; the start check will', { error: error instanceof Error ? error.message : String(error) })) : undefined;
+      const onPremiereReady = type === 'video' ? (decoded: unknown) => onAwaitedVideoReady(withSearchSync(env, ctx) as never, decoded as never).catch(error => logger.warn('[Premiere] Its video is ready but was not taken over; the start will', { error: error instanceof Error ? error.message : String(error) })) : undefined;
       // Suggested playlists (lib/playlistSuggest/store.ts): rows follow deletes, playlist changes and deleted channels
       const onChanged = type === 'video'
         ? async (id: string, decoded: unknown) => { 
@@ -518,7 +523,7 @@ export function withSearchSync<E extends object>(env: E, ctx: Pick<ExecutionCont
           : type === 'channel'
             ? (id: string, decoded: unknown) => onSuggestChannelChanged(env as never, id, (decoded ?? null) as never)
             : undefined;
-      wrapped[binding] = wrapBucket(bucket, type, queue, repair, onVideo, onVideoComments, onPremiereRemoved, onChanged);
+      wrapped[binding] = wrapBucket(bucket, type, queue, repair, onVideo, onVideoComments, onPremiereRemoved, onChanged, onPremiereReady);
     }
   }
   const profiles = wrapped.profiles as R2Bucket | undefined;

@@ -189,6 +189,8 @@ export interface PremiereHold {
   heldBy: string;
   /** It was a draft: cancelling makes it one again, whatever was written meanwhile */
   draft?: boolean;
+  /** It was still uploading or processing: its premiere takes its length and thumbnail when it is ready */
+  waiting?: boolean;
 }
 
 export type ScheduledPublishStatus =
