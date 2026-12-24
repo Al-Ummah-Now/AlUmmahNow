@@ -110,8 +110,8 @@ export const CHANNEL_FIXTURES = {
   },
   // Owns c1 (CHANNEL): its settings pages open (photo-picker.spec.ts)
   'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
-  // The same with Live on (go-live-steps.spec.ts)
-  'c1-live': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(), features: { live: true } },
+  // The same with Live on and no picture, so its letter shows (go-live-steps.spec.ts)
+  'c1-live': { channels: [{ ...ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true), avatarUrl: null }], creator: tier(), features: { live: true } },
   // A viewer: no channel, no creator tier (no uploads, no channels)
   'nav-viewer': {
     channels: [],
