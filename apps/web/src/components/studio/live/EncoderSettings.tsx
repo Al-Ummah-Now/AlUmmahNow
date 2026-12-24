@@ -36,7 +36,7 @@ export function EncoderSettings({ ingest }: { ingest: LiveIngest }) {
     <Button variant="outline" className="min-h-11" onClick={() => setRevealed((r) => !r)} aria-pressed={revealed} data-testid="studio-golive-reveal">{revealed ? text.hide : text.reveal}</Button>
   );
   return (
-    <section aria-labelledby={`${ids}-encoder`} className="rounded-lg border border-border bg-card p-4" data-testid="studio-golive-encoder" data-protocol={ingest.protocol}>
+    <section aria-labelledby={`${ids}-encoder`} className="mb-6 rounded-lg border border-border bg-card p-4" data-testid="studio-golive-encoder" data-protocol={ingest.protocol}>
       <h2 id={`${ids}-encoder`} className="mb-2 text-base font-semibold text-foreground">{text.encoder}</h2>
       <ol className="mb-4 grid list-none gap-2 text-sm text-foreground" data-testid="studio-golive-steps">
         {steps.map((step, i) => (
