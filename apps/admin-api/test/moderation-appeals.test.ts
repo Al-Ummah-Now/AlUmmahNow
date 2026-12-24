@@ -148,7 +148,7 @@ describe('a decision', () => {
   });
 
   it('nor by whoever hid it from a report, or wrote the appeal; also when its check is gone', async () => {
-    const report = (id: string, moderator: string, action: string) => insert('reports', { id: `r-${id}-${moderator}`, entity_type: 'comment', entity_id: `c-${id}`, reporter_id: 'usr_x', reason: 'spam', status: 'resolved', action, moderator_id: moderator, created_at: 'x' });
+    const report = (id: string, moderator: string, action: string, type = 'comment') => insert('reports', { id: `r-${id}-${moderator}`, entity_type: type, entity_id: `c-${id}`, reporter_id: 'usr_x', reason: 'spam', status: 'resolved', action, moderator_id: moderator, created_at: 'x' });
     await report('a', 'usr_mod', 'removed');
     await report('b', 'usr_mod', 'dismissed');
     await report('gone', 'usr_owner', 'banned');
@@ -161,6 +161,12 @@ describe('a decision', () => {
     await refused('gone', ['Super Admin'], 'usr_owner');
     assert.equal(comment('a').status, 'held');
     assert.equal((await as(['Moderator']).decide('b', { outcome: 'upheld' })).status, 200);
+
+    // A report can also end in the item's deletion, a live chat message's too
+    await signal('m', { subject_type: 'live_chat', surface: 'live_chat', parent_id: 's1' });
+    await appeal('m', 19, { subject_type: 'live_chat' });
+    await report('m', 'usr_mod', 'deleted', 'live_chat');
+    await refused('m', ['Moderator'], 'usr_mod');
   });
 
   it('when the item cannot be shown again, nothing is recorded', async () => {

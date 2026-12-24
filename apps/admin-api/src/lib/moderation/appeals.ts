@@ -94,12 +94,15 @@ export interface AppealDecision {
   superAdmin: boolean;
 }
 
-/** Whether this person has hidden the item by hand: from the AI moderation queue, or by acting on a report about it. */
+/**
+ * Whether this person has taken the item away by hand: from the AI moderation queue, or by acting on a report about it.
+ * Every report outcome counts apart from the two that leave the item up, so a new outcome is covered from its first day.
+ */
 async function hidItself(db: D1Database, row: Pick<Row, 'subject_type' | 'subject_id'>, userId: string): Promise<boolean> {
   const found = await db
     .prepare(
       `SELECT EXISTS (SELECT 1 FROM moderation_actions WHERE subject_type = ?1 AND subject_id = ?2 AND action = 'hide' AND actor_type = 'user' AND actor_id = ?3)
-        OR EXISTS (SELECT 1 FROM reports WHERE entity_type = ?1 AND entity_id = ?2 AND action IN ('removed', 'banned') AND moderator_id = ?3) AS hid`,
+        OR EXISTS (SELECT 1 FROM reports WHERE entity_type = ?1 AND entity_id = ?2 AND action NOT IN ('warning', 'dismissed') AND moderator_id = ?3) AS hid`,
     )
     .bind(row.subject_type, row.subject_id, userId)
     .first<{ hid: number }>();
