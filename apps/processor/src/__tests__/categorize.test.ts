@@ -22,6 +22,7 @@ import {
   recordCategoryOutcome,
   adoptDraftSuggestion,
   resolveCategorizeConfig,
+  syncSearchDocument,
   testHookScores,
   toSuggestionView,
   vttToText,
@@ -246,6 +247,23 @@ describe('category suggestion job', () => {
     await markCategorySuggestionPending(db, { subjectId: 'v1', subjectType: 'video', reason: 'upload', userId: 'u1', now: NOW });
     await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: false, now: NOW });
     expect(await getCategorySuggestion(db, 'v1')).toMatchObject({ status: 'empty', last_error: 'video_missing' });
+  });
+
+  it('a category that takes a video out of kids closes the Errors page item of its failed check', async () => {
+    const video = { ...VIDEO, category: 'islamic_kids', categorySource: 'ai' };
+    const { db, env, search } = setup({ videos: { v1: video }, env: { ERRORS_INGEST_URL: 'https://errors.test/ingest', INTERNAL_API_KEY: 'k' } as never });
+    await syncSearchDocument(db, 'video', 'v1', video, { version: 1 });
+    search.raw.exec("UPDATE kids_checks SET state = 'failed' WHERE video_id = 'v1'");
+    const posted: string[] = [];
+    const realFetch = global.fetch;
+    global.fetch = (async (_url: unknown, init?: RequestInit) => (posted.push(String(init?.body)), new Response('{}'))) as never;
+    try {
+      expect(await handleCategorySuggest(videoJob(), env, logger, { lastAttempt: false, now: NOW })).toMatchObject({ category: 'hadith_studies', applied: true });
+      await new Promise((done) => setTimeout(done, 5));
+    } finally {
+      global.fetch = realFetch;
+    }
+    expect(posted.flatMap((body) => (JSON.parse(body) as { resolved?: Array<{ key: string }> }).resolved ?? []).map((r) => r.key)).toEqual(['kids-check:v1']);
   });
 
   it('includes Arabic/English captions in the text', async () => {

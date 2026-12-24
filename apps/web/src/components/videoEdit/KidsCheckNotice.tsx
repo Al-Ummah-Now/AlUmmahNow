@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * Under a video's category while that category is for kids: being checked, or why the kids category does not show it.
+ * Under a video's category while that category is for kids: being checked, waiting for a person, or why the kids
+ * category does not show it.
  * Nothing when it is shown, or when the category is not for kids.
  */
 import { useEffect, useId, useState } from 'react';
@@ -29,7 +30,7 @@ export function KidsCheckNotice({ videoId, channelId, savedCount = 0 }: { videoI
     return () => { current = false; };
   }, [videoId, channelId, savedCount]);
 
-  if (!check?.kidsCategory || (check.state !== 'checking' && check.state !== 'not_shown')) return null;
+  if (!check?.kidsCategory || check.state === 'none' || check.state === 'shown') return null;
 
   const ask = async () => {
     setBusy(true);
@@ -47,10 +48,15 @@ export function KidsCheckNotice({ videoId, channelId, savedCount = 0 }: { videoI
   };
 
   const notShown = check.state === 'not_shown';
+  const [title, body] = {
+    checking: [text.checking, text.checkingBody],
+    with_person: [text.withPerson, text.withPersonBody],
+    not_shown: [text.notShown, text.notShownBody],
+  }[check.state];
   return (
     <div className="border-s-2 border-border ps-3 text-sm" role="status" data-testid="video-edit-kids-check" data-state={check.state}>
-      <p className="font-medium text-foreground">{notShown ? text.notShown : text.checking}</p>
-      <p className="mt-1 text-muted-foreground">{notShown ? text.notShownBody : text.checkingBody}</p>
+      <p className="font-medium text-foreground">{title}</p>
+      <p className="mt-1 text-muted-foreground">{body}</p>
       {notShown && check.reasons.length > 0 && (
         <>
           <p id={reasonsId} className="mt-3 text-xs font-medium text-muted-foreground">{text.reasons}</p>

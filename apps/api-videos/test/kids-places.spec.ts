@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DISCOVERY_HOME_RAILS, decideKidsCheck, finishKidsRun, getKidsCheck, isMadeForKids, ownershipCompleteKey, resetVideoCategories, setVideoCategories, startKidsRun, syncOwnership, syncSearchDocument, DEFAULT_VIDEO_CATEGORY_ENTRIES, type SearchDb } from '@al-ummah/shared-types';
+import { DISCOVERY_HOME_RAILS, decideKidsCheck, finishKidsRun, getKidsCheck, isMadeForKids, kidsCheckNeedsActionKey, ownershipCompleteKey, resetVideoCategories, setVideoCategories, startKidsRun, syncOwnership, syncSearchDocument, DEFAULT_VIDEO_CATEGORY_ENTRIES, type SearchDb } from '@al-ummah/shared-types';
 import { KidsCheckAsk, KidsCheckGet } from '../src/endpoints/video/kidsCheck';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
 import { VideosList } from '../src/endpoints/video/videoList';
@@ -15,12 +15,13 @@ import { RecentVideosSection } from '../src/endpoints/sections/recent';
 import { TrendingVideosSection } from '../src/endpoints/sections/trending';
 import { CategoryVideosSection } from '../src/endpoints/sections/by-category';
 import { handleListCategories } from '../src/lib/categories';
-import { creatorKidsCheck, sendKidsChecks } from '../src/lib/kidsChecks';
+import { creatorKidsCheck, openMissedKidsChecks, sendKidsChecks } from '../src/lib/kidsChecks';
 import { createKidsCheckInternalRouter } from '../src/endpoints/video/kidsCheckInternal';
 import { videoListGeneration } from '../src/lib/videoListCache';
 import { resetHomeCacheForTests } from '../src/lib/ranking/homeCache';
 import { runDiscoveryRank } from '../src/lib/ranking/job';
 import { categoryCounts, searchIndex } from '../src/lib/search/query';
+import { repairObject } from '../src/lib/search/repairs';
 import { withSearchSync } from '../src/lib/search/sync';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -242,6 +243,33 @@ describe('the pictures of an older Bunny video', () => {
 	});
 });
 
+describe('the pictures of the admin’s list', () => {
+	const [legacy, copy] = ['0d6e7a1c-3b5f-4e8a-9c2d-1f4b6a8e0c3d', '443418c1-dc70-43d9-944d-5388ab7dc4c3'];
+	const bunny = (guid: string) => `https://primary.b-cdn.net/${guid}/thumbnail.jpg`;
+	const ask = async (items: unknown) => {
+		const db = new SqliteD1();
+		db.db.prepare("INSERT INTO media_provider_refs (provider, ref, video_id, created_at) VALUES ('bunny', ?, 'new-video', 'x')").run(copy);
+		const env = { SEARCH_DB: db, BUNNY_SIGN_URLS: 'true', 'bunny-stream-key': 'key', bunny_stream_library_id: '1', bunny_hostname: 'primary.b-cdn.net', BUNNY_TOKEN_KEY: 'secret' };
+		return createKidsCheckInternalRouter().request('/thumbnails', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) }, env as never);
+	};
+
+	it('Bunny’s get the token without which Bunny refuses them, also when Bunny knows the video by another id', async () => {
+		const res = await ask([{ id: legacy, thumbnailUrl: bunny(legacy) }, { id: 'new-video', thumbnailUrl: bunny(copy) }, { id: 'r2', thumbnailUrl: 'https://media.test/pub/a.jpg' }]);
+		const [first, second, third] = ((await res.json()) as any).result;
+		for (const [item, guid] of [[first, legacy], [second, copy]]) {
+			assert.ok(item.thumbnailUrl.startsWith(`${bunny(guid)}?token=`), item.thumbnailUrl);
+			assert.match(item.thumbnailUrl, /&expires=\d+$/);
+		}
+		assert.deepEqual([first.id, second.id, third], [legacy, 'new-video', { id: 'r2', thumbnailUrl: 'https://media.test/pub/a.jpg' }]);
+	});
+
+	it('signs no picture of another video, and refuses what is not a list of pictures', async () => {
+		const [other] = ((await (await ask([{ id: 'r2', thumbnailUrl: bunny(legacy) }])).json()) as any).result;
+		assert.equal(other.thumbnailUrl, bunny(legacy));
+		for (const bad of [undefined, 'x', [{ id: 'a' }], Array(201).fill({ id: 'a', thumbnailUrl: 'https://media.test/a.jpg' })]) assert.equal((await ask(bad)).status, 400);
+	});
+});
+
 describe('a creator’s own video', () => {
 	const ask = (env: unknown, videoId: string, user: string | null) => buildApp(routes, user ? { userId: user } : null).request(`/api/videos/${videoId}/kids-check/ask`, { method: 'POST' }, env as never);
 
@@ -264,6 +292,53 @@ describe('a creator’s own video', () => {
 		assert.deepEqual(seen.reasons.map((r: any) => [r.code, r.quote, r.at]), [['violence', 'the sword fell', 61]], 'what only staff need is left out');
 		assert.ok(seen.reasons[0].text.en && /[\u0600-\u06FF]/.test(seen.reasons[0].text.ar));
 		assert.doesNotMatch(JSON.stringify(seen), /budget|cap|model|attempt|neuron/i);
+	});
+
+	it('says a person will watch it once the check has ended without an answer, never that it is still being checked', async () => {
+		const at = (over: object) => creatorKidsCheck({ category: KIDS }, { active: 1, state: 'needs_person', asked_at: null, needs_decision: 1, safety_hold: 0, reasons_json: null, ...over } as never);
+		const person = { state: 'with_person', kidsCategory: true, reasons: [], canAskAgain: false, asked: false };
+		assert.deepEqual(at({ reasons_json: JSON.stringify([{ code: 'unreadable_answer', level: 'possible' }]) }), person);
+		assert.deepEqual(at({ state: 'failed' }), person, 'which of the two is not said');
+		assert.deepEqual(at({ safety_hold: 1, reasons_json: JSON.stringify([{ code: 'child_safety', level: 'possible' }]) }), person, 'a child safety report shows in nothing');
+		assert.equal(at({ state: 'waiting' }).state, 'checking');
+		const { env, db } = await library();
+		db.db.exec(`UPDATE kids_checks SET state = 'needs_person' WHERE video_id = '${id(1)}'`);
+		assert.equal((await get(env, `/api/videos/${id(1)}/kids-check`, 'owner')).result.state, 'with_person');
+	});
+
+	it('deleting a video whose check failed closes its item on the Errors page', async () => {
+		const { env, db } = await library();
+		db.db.exec(`UPDATE kids_checks SET state = 'failed' WHERE video_id IN ('${id(1)}', '${id(3)}')`);
+		const closed: string[] = [];
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async (_url: string, init: RequestInit) => {
+			closed.push(...(JSON.parse(String(init.body)).resolved ?? []).map((r: { key: string }) => r.key));
+			return new Response('{}');
+		}) as never;
+		try {
+			const pending: Promise<unknown>[] = [];
+			const wired = withSearchSync({ ...env, queue: new MemoryQueue(), ERRORS_INGEST_URL: 'https://errors.test', INTERNAL_API_KEY: 'k' }, { waitUntil: (p: Promise<unknown>) => void pending.push(p) } as never) as any;
+			await wired.videos.delete(id(1));
+			await wired.videos.delete(id(5));
+			for (let i = 0; i < 5; i++) await Promise.all(pending);
+			assert.equal(await getKidsCheck(db as never, id(1)), null);
+			assert.deepEqual(closed, [kidsCheckNeedsActionKey(id(1))]);
+			// The write to the index was lost and the repair job does it
+			closed.length = 0;
+			await env.videos.delete(id(3));
+			await repairObject(Object.assign(env, { ERRORS_INGEST_URL: 'https://errors.test', INTERNAL_API_KEY: 'k' }), { entity: 'video', id: id(3), key: id(3) });
+			await new Promise((done) => setTimeout(done, 5));
+			assert.deepEqual(closed, [kidsCheckNeedsActionKey(id(3))]);
+			// Indexed last by a Worker from before the kids check, then deleted: the sweep finds it gone
+			closed.length = 0;
+			db.db.exec(`UPDATE kids_checks SET state = 'failed' WHERE video_id = '${id(7)}'; UPDATE search_videos SET kids = 0 WHERE id = '${id(7)}'`);
+			await env.videos.delete(id(7));
+			assert.equal(await openMissedKidsChecks(env), 1);
+			await new Promise((done) => setTimeout(done, 5));
+			assert.deepEqual(closed, [kidsCheckNeedsActionKey(id(7))]);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
 	});
 
 	it('another look: only the video’s editors, only once, and it decides nothing', async () => {

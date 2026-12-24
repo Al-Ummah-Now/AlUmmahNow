@@ -94,6 +94,21 @@ export async function kidsSuitableNeedsStepUp(c: Context): Promise<boolean> {
   return held;
 }
 
+/**
+ * The stored picture URLs as ones that load: Bunny answers 403 without a token, and only api-videos can sign one. When
+ * it can't be asked, the stored URL stays: pictures on our own storage need no token.
+ */
+async function loadableThumbnails(c: C, items: Array<{ id: string; thumbnailUrl: string }>): Promise<Map<string, string>> {
+  if (!items.length) return new Map();
+  try {
+    const signed = await callVideos<typeof items>(c.env as VideosClientEnv, '/thumbnails', { method: 'POST', base: '/internal/kids-check', json: { items }, actorId: actorOf(c) });
+    return new Map(signed.map((s) => [s.id, s.thumbnailUrl]));
+  } catch (error) {
+    logger.warn('[KidsCheck] api-videos did not sign the pictures', { count: items.length, error: error instanceof Error ? error.message : String(error) });
+    return new Map();
+  }
+}
+
 app.get('/', async (c) => {
   const view = (c.req.query('view') ?? 'decide') as KidsCheckListView;
   const category = c.req.query('category') || undefined;
@@ -102,12 +117,15 @@ app.get('/', async (c) => {
   const limit = pageLimit(c.req.query('limit'), 25);
   const { db } = envOf(c);
   const [page, counts] = await Promise.all([listKidsChecks(db, { view, category, limit, offset }), kidsCheckCounts(db)]);
-  const names = await resolveNames(c.env.SEARCH_DB as never, { profiles: page.items.map((i) => i.decidedUser), channels: page.items.map((i) => i.channelId) });
+  const [names, pictures] = await Promise.all([
+    resolveNames(c.env.SEARCH_DB as never, { profiles: page.items.map((i) => i.decidedUser), channels: page.items.map((i) => i.channelId) }),
+    loadableThumbnails(c, page.items.flatMap((i) => (i.thumbnailUrl && !i.held ? [{ id: i.videoId, thumbnailUrl: i.thumbnailUrl }] : []))),
+  ]);
   return c.json({
     success: true,
     result: {
       items: page.items.map((item) => ({
-        ...guarded(c, item),
+        ...guarded(c, { ...item, thumbnailUrl: pictures.get(item.videoId) ?? item.thumbnailUrl }),
         channelName: (item.channelId && names.channels.get(item.channelId)) || item.channelName,
         decidedName: item.decidedUser ? (names.profiles.get(item.decidedUser) ?? null) : null,
       })),
@@ -139,6 +157,9 @@ app.put('/settings', async (c) => {
 async function detail(c: C, id: string) {
   const found = await readKidsCheck(envOf(c), id);
   if (!found) return null;
+  const stored = found.held ? null : found.video?.thumbnailUrl;
+  const picture = stored ? (await loadableThumbnails(c, [{ id, thumbnailUrl: stored }])).get(id) : undefined;
+  if (found.video && picture) found.video.thumbnailUrl = picture;
   const names = await resolveNames(c.env.SEARCH_DB as never, { profiles: [found.decidedUser, ...found.history.map((h) => h.actorId)], channels: [found.channelId] });
   const item = guarded(c, found);
   return {

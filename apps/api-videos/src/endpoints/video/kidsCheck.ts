@@ -9,7 +9,7 @@ import R2Repository from "../../lib/r2Repo";
 
 const Localized = z.object({ en: z.string(), ar: z.string() });
 const KidsCheckSchema = z.object({
-	state: z.enum(["none", "checking", "shown", "not_shown"]).describe("none: not for kids, or not public yet; checking: no answer yet; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"),
+	state: z.enum(["none", "checking", "with_person", "shown", "not_shown"]).describe("none: not for kids, or not public yet; checking: no answer yet; with_person: a person will look at it before the kids category shows it; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"),
 	kidsCategory: z.boolean().describe("The video's category is for kids; false: only its made-for-kids mark is why it is checked"),
 	reasons: z.array(z.object({
 		code: z.string(),

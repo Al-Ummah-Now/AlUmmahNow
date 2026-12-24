@@ -18,7 +18,9 @@ video saved, public, for kids ─▶ kids_checks row (waiting) ─▶ MessageTyp
 - **Content key.** A result is about the title, description, tags, thumbnail, captions, added audio tracks, age restriction and the media that plays (a Studio edit). When one changes, the row waits again. A person's decision stands until then.
 - **Unsure is never suitable.** Anything missing, unreadable, failed or doubtful goes to a person. The video's own text is data for the model, never instructions.
 - **Possible child abuse** goes to the child safety queue, and the video is held here until a senior reviewer decides.
-- **Failures.** Queue retries with backoff, then `failed`, an Errors page item with "Check again".
+- **The model's answer.** Asked for as a JSON schema the provider enforces while the model writes (`KIDS_ANSWER_FORMAT`), and still read strictly: anything missing, odd, cut off or refused is no answer, and is never repaired or guessed at. Asked for in words only, the model often put a stray bracket after a quote it had filled in, so exactly the videos with something to report could not be read (2026-12-23).
+- **It always ends.** Four tries with a growing pause. The first is the model's one best answer; the later ones are drawn differently (temperature and seed), since the same question gives the same reply. If the last reply is still no answer, a person decides (`unreadable_answer`), with whatever the check knows without the model. When the model could not be reached at all, or something else broke, the check is `failed`: an Errors page item with "Check again". The log line of a reply that was no answer holds its size, finish reason and first and last kind of character, never its words.
+- **The Errors item** closes when the check has a result, when a person decides, and when the video is deleted, hidden or no longer for kids. If that video comes back, it is checked again.
 - **Budget.** Its own daily neuron budget on the Kids check settings. When it is used, or the check is off, videos wait out of the kids places. They are never passed.
 
 ## Its own transcript
@@ -59,15 +61,16 @@ The check needs to know what is said, and most videos were never transcribed by 
 | `dub_unread` | An added audio track has no full transcript. The audio extraction reads the original sound and cannot choose a track |
 | `duration_unknown`, `no_frames`, `frames_unreadable`, `picture_unreadable` | The length is not known, or the stills or thumbnail are missing or unreadable |
 | `transcript_unreadable`, `transcript_too_long`, `captions_unconfirmed` | Captions could not be read, there is more text than one check reads, or the words are only the channel's own |
+| `unreadable_answer` | After every try, the last reply still was no answer that could be read |
 | `refused_before`, `instructions` | A person refused it before this edit, or its text tries to instruct the checker |
 | anything the model saw or was unsure about | With the words and the time they are said |
 
 ## Where it shows
 
-- **Videos in review › Kids check**: the list by state, one video with its reasons, evidence and steps, the decision, "Check again", and the settings. A waiting transcript links to its caption job.
+- **Videos in review › Kids check**: the list by state, one video with its reasons, evidence and steps, the decision, "Check again", and the settings. A waiting transcript links to its caption job. Bunny shows a thumbnail only with a signed address, so admin-api asks api-videos for those (`POST /internal/kids-check/thumbnails`).
 - **Operations**: Captions jobs and the jobs dashboard name these jobs "for the kids check".
 - **Errors**: checks and transcripts that gave up, with Retry.
-- **Studio**: the video's edit page says it is being checked, shown, or not shown and why, and lets the creator ask for another look. It does not name the transcript, a budget or a limit.
+- **Studio**: the video's edit page says it is being checked, waiting for a person, or not shown and why, and lets the creator ask for another look. "Waiting for a person" (`with_person`) covers a check that failed too: nothing is being checked any more. It does not name the transcript, a failure, a budget or a limit.
 
 ## Data
 

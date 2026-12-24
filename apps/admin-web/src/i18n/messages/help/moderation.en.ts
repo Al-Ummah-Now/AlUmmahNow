@@ -186,7 +186,7 @@ const moderation = {
     'kids-state': {
       label: 'State',
       tip: 'Green: suitable. Red: not suitable, or the check failed. Amber: a person must decide. Waiting: nothing to do yet.',
-      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because nothing is said in it. Check failed (red): it could not be checked after several tries. Waiting: in the queue, being checked, or waiting for the next day’s AI budget. Waiting for its transcript: what is said is being written down first; the caption job is linked on the video’s page. It goes on by itself, also when the caption budget made it wait.',
+      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because nothing is said in it, or it gave no answer that could be read. Check failed (red): the check could not run after several tries; it is on the Errors page too. Waiting: in the queue, being checked, or waiting for the next day’s AI budget. Waiting for its transcript: what is said is being written down first; the caption job is linked on the video’s page. It goes on by itself, also when the caption budget made it wait.',
     },
     'kids-restricted': {
       label: 'Child safety',
@@ -201,7 +201,7 @@ const moderation = {
     'kids-reasons': {
       label: 'What the check found',
       tip: 'Each reason, with the words or the time it is about, and what the check was able to read.',
-      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. When we have no transcript of our own, the check has one made first, for itself only: it is never published, the creator does not see it, and their caption minutes are not used. The channel’s own captions are read too, but they are not enough, because they may not match what is said. A person must still decide when nothing is said or there is only music, when speech was heard in only part of the video, when the transcript could not be made or transcription is off, when an added audio track was not read in full, when the length is not known, or when there are too few readable pictures from inside the video. An age-restricted video is never suitable for kids.',
+      body: 'Possibly means the check saw a sign of it; clearly means it was plain. Words in quotes are really in the video’s text. When we have no transcript of our own, the check has one made first, for itself only: it is never published, the creator does not see it, and their caption minutes are not used. The channel’s own captions are read too, but they are not enough, because they may not match what is said. A person must still decide when the check gave no answer that could be read, when nothing is said or there is only music, when speech was heard in only part of the video, when the transcript could not be made or transcription is off, when an added audio track was not read in full, when the length is not known, or when there are too few readable pictures from inside the video. An age-restricted video is never suitable for kids.',
     },
     'kids-decision': {
       label: 'Decision',

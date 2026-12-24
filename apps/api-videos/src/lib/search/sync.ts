@@ -54,6 +54,7 @@ import {
   transcriptTrackForKey,
   type TranscriptIndexSyncPayload,
 } from '@al-ummah/shared-types';
+import { closeKidsCheckItem } from '../kidsCheckItem';
 import { logger } from '../logger';
 import { syncCommentIndex } from '../admin/commentIndex';
 import { reportIndexFailure, syncVideoCommentRows, type IndexEnv } from '../channelComments';
@@ -183,7 +184,7 @@ export class SearchSyncQueue {
         }
         // A channel carries its live subscriber count (D1), never the frozen one on the R2 object (#1633)
         const subscribers = type === 'channel' && object ? await channelSubscriberCount(this.counts, id).catch(() => undefined) : undefined;
-        const result = await syncSearchDocument(this.db, type, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}), ...(type === 'post' ? { channelIdFromKey: postChannelIdFromKey(key) } : {}) });
+        const result = await syncSearchDocument(this.db, type, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}), ...(type === 'post' ? { channelIdFromKey: postChannelIdFromKey(key) } : {}), onFailedKidsCheckClosed: () => closeKidsCheckItem(this.repair?.jobs ?? {}, id, this.waitUntil) });
         logger.debug('[SearchSync] Index updated', { type, id, result });
         // The sync opened a kids check when the video is for kids and its content is new (search/kids-checks.ts).
         // Not sent now, the next minute's cron sends it (index.ts).

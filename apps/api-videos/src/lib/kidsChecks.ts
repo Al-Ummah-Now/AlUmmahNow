@@ -20,6 +20,7 @@ import {
 	type SearchDb,
 } from '@al-ummah/shared-types';
 import type { CaptionJobsEnv } from './captions/jobs';
+import { closeKidsCheckItem } from './kidsCheckItem';
 import { sweepKidsTranscripts } from './kidsTranscripts';
 import { logger } from './logger';
 
@@ -43,7 +44,7 @@ export async function openMissedKidsChecks(env: { SEARCH_DB?: SearchDb; videos?:
 	for (const id of ids) {
 		try {
 			const object = await env.videos.get(id);
-			const result = await syncSearchDocument(db, 'video', id, object ? JSON.parse(await object.text()) : null, { version: r2Version(object as never) ?? Date.now() });
+			const result = await syncSearchDocument(db, 'video', id, object ? JSON.parse(await object.text()) : null, { version: r2Version(object as never) ?? Date.now(), onFailedKidsCheckClosed: () => closeKidsCheckItem(env, id) });
 			if (result === 'stale') await openUnreadKidsCheck(db, id);
 		} catch (error) {
 			logger.warn('[KidsCheck] Missed video not indexed again; the check reads it itself', { videoId: id, error: error instanceof Error ? error.message : String(error) });
@@ -77,7 +78,7 @@ export function creatorKidsCheck(video: ContentFlagFields, row: KidsCheckRow | n
 	const none: CreatorKidsCheck = { state: 'none', kidsCategory, reasons: [], canAskAgain: false, asked: false };
 	if (!row || Number(row.active) !== 1 || !isMadeForKids(video)) return none;
 	if (row.state === 'suitable') return { ...none, state: 'shown' };
-	if (row.state !== 'not_suitable') return { ...none, state: 'checking' };
+	if (row.state !== 'not_suitable') return { ...none, state: row.state === 'waiting' ? 'checking' : 'with_person' };
 	const asked = row.asked_at !== null && Number(row.needs_decision) === 1;
 	const reasons = parseKidsReasons(row.reasons_json);
 	return {

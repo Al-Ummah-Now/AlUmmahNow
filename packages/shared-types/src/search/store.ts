@@ -10,7 +10,7 @@
 import { SEARCH_TABLES, SearchEntityType, SearchRow, projectSearchDocument, searchRowHash } from './documents';
 import { removeVideoTranscriptStatements } from './transcripts';
 import { syncAdminPost } from './admin-posts';
-import { closeKidsCheckStatements, kidsColumnStatement, openKidsCheck, removeKidsCheckStatement } from './kids-checks';
+import { closeKidsCheckStatements, closedFailedKidsCheck, kidsColumnStatement, openKidsCheck, removeKidsCheckStatement } from './kids-checks';
 import { isMadeForKids, type ContentFlagFields } from '../content-flags';
 import { loadVideoCategories } from '../video-categories';
 
@@ -51,6 +51,11 @@ export interface SearchSyncOptions {
    * update since they moved to D1 (SCALABILITY-AUDIT AV-4; #1633). Undefined keeps the object's.
    */
   subscribers?: number;
+  /**
+   * Videos: called when this write ended a kids check that had failed (the video was deleted, hidden or is no longer
+   * for kids), so the caller closes its item on the Errors page (kidsCheckNeedsActionKey).
+   */
+  onFailedKidsCheckClosed?: () => void;
 }
 
 export const TOMBSTONE_TABLE = 'search_tombstones';
@@ -195,6 +200,7 @@ export async function removeSearchDocument(
   now = Date.now(),
   version = now,
   final = true,
+  onFailedKidsCheckClosed?: SearchSyncOptions['onFailedKidsCheckClosed'],
 ): Promise<SearchSyncResult> {
   const { base, fts } = SEARCH_TABLES[type];
   const current = await db.prepare(`SELECT source_version FROM ${base} WHERE id = ?`).bind(id).first<{ source_version: number }>();
@@ -224,7 +230,8 @@ export async function removeSearchDocument(
   if (type === 'video' && final) statements.push(...removeVideoTranscriptStatements(db, id));
   // Its kids check goes with it; a video that is only hidden keeps the result for when it is public again
   if (type === 'video') statements.push(...(final ? [removeKidsCheckStatement(db, id)] : closeKidsCheckStatements(db, id, at)));
-  await db.batch(statements);
+  const results = await db.batch(statements);
+  if (closedFailedKidsCheck(results)) onFailedKidsCheckClosed?.();
   return type === 'channel' ? 'hidden' : 'removed';
 }
 
@@ -248,7 +255,7 @@ export async function syncSearchDocument(
   if (!row) {
     const now = options.now ?? Date.now();
     // Deleted (no object) is final; present but not searchable is an ordinary version
-    return removeSearchDocument(db, type, id, now, options.version ?? now, object == null);
+    return removeSearchDocument(db, type, id, now, options.version ?? now, object == null, options.onFailedKidsCheckClosed);
   }
   if (type !== 'video') return upsertSearchRow(db, row, options);
   // The kids switch of its category decides with the video's own mark whether it is for kids (content-flags.ts)
@@ -263,7 +270,7 @@ export async function syncSearchDocument(
   }
   const before: { kids?: number } = {};
   const result = await upsertSearchRow(db, row, options, before);
-  if (result !== 'stale' && before.kids) await db.batch([...closeKidsCheckStatements(db, id, version), kidsColumnStatement(db, id)]);
+  if (result !== 'stale' && before.kids && closedFailedKidsCheck(await db.batch([...closeKidsCheckStatements(db, id, version), kidsColumnStatement(db, id)]))) options.onFailedKidsCheckClosed?.();
   return result;
 }
 

@@ -2,8 +2,8 @@
  * Queue handling for the kids check and for a category's kids switch.
  *
  * KidsCheck arrives on the moderation queue (api-videos) or the videos queue (admin-api, this Worker, a DLQ
- * replay) and is routed by type. Retries back off (30 s, 60 s, 120 s). A check that gave up is `failed` in the
- * admin list and on the Errors page with Retry; when even that cannot be recorded the message goes to the DLQ.
+ * replay) and is routed by type. Retries back off (30 s, 60 s, 120 s). A check that gave up after an outage is `failed`
+ * in the admin list and on the Errors page with Retry; when even that cannot be recorded the message goes to the DLQ.
  */
 import type { Logger } from '@al-ummah/logger';
 import {
@@ -22,7 +22,7 @@ import {
   type SearchDb,
 } from '@al-ummah/shared-types';
 import type { AlUmmahMessage, QueueEnvironment } from '../types';
-import { repairOrThrow } from '../handlers/search-index';
+import { closeKidsCheckItem, repairOrThrow } from '../handlers/search-index';
 import { handleKidsCheck, isKidsCheckPayload, type KidsCheckEnv } from './job';
 
 /** Matches max_retries of the moderation and videos consumers in the wrangler configs. */
@@ -131,7 +131,7 @@ export async function handleKidsCategorySync(message: AlUmmahMessage, env: Queue
       const object = await bucket.get(id);
       const version = r2Version(object) ?? Date.now();
       try {
-        await syncSearchDocument(db, 'video', id, object ? JSON.parse(await object.text()) : null, { version });
+        await syncSearchDocument(db, 'video', id, object ? JSON.parse(await object.text()) : null, { version, onFailedKidsCheckClosed: () => closeKidsCheckItem(env, id) });
       } catch (error) {
         await repairOrThrow(db, { entity: 'video', id, reason: 'search-write' }, error, logger);
       }

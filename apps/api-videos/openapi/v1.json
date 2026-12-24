@@ -80543,10 +80543,11 @@
                           "enum": [
                             "none",
                             "checking",
+                            "with_person",
                             "shown",
                             "not_shown"
                           ],
-                          "description": "none: not for kids, or not public yet; checking: no answer yet; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
+                          "description": "none: not for kids, or not public yet; checking: no answer yet; with_person: a person will look at it before the kids category shows it; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
                         },
                         "kidsCategory": {
                           "type": "boolean",
@@ -80683,10 +80684,11 @@
                           "enum": [
                             "none",
                             "checking",
+                            "with_person",
                             "shown",
                             "not_shown"
                           ],
-                          "description": "none: not for kids, or not public yet; checking: no answer yet; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
+                          "description": "none: not for kids, or not public yet; checking: no answer yet; with_person: a person will look at it before the kids category shows it; shown: found suitable for young children; not_shown: kept out of the kids category (still public everywhere else)"
                         },
                         "kidsCategory": {
                           "type": "boolean",

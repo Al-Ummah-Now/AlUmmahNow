@@ -29,15 +29,18 @@ import {
   applyOwnershipModeration,
   loadVideoCategories,
   isMadeForKids,
+  kidsCheckNeedsActionKey,
   ownershipKindFor,
   recordIndexRepair,
   removeSearchDocument,
+  resolveNeedsAction,
   syncOwnership,
   syncSearchDocument,
   channelSubscriberCount,
   refreshChannelSubscribers,
   sendDueKidsChecks,
   type ContentFlagFields,
+  type ErrorReporterEnv,
   type IndexRepairEntity,
   type IndexRepairReason,
 } from '@al-ummah/shared-types';
@@ -109,13 +112,16 @@ export async function handleSearchIndexSync(message: AlUmmahMessage, env: QueueE
   try {
     // A channel carries its live subscriber count (D1), never the frozen one on the R2 object (#1633)
     const subscribers = entity === 'channel' && object ? await channelSubscriberCount(env.NOTIFICATIONS_DB, id) : undefined;
-    const result = await syncSearchDocument(db, entity, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}) });
+    const result = await syncSearchDocument(db, entity, id, object ?? null, { version, ...(subscribers !== undefined ? { subscribers } : {}), onFailedKidsCheckClosed: () => closeKidsCheckItem(env, id) });
     logger.debug('Search index synced', { entity, id, version, result });
     if (entity === 'video' && object && isMadeForKids(object as ContentFlagFields)) await queueKidsCheck(db, env, id, logger);
   } catch (error) {
     await repairOrThrow(db, { entity, id, key, reason: 'search-write' }, error, logger);
   }
 }
+
+/** The video of a kids check that failed is gone, hidden or no longer for kids: nothing is left to retry on the Errors page. */
+export const closeKidsCheckItem = (env: object, videoId: string): void => resolveNeedsAction(env as ErrorReporterEnv, undefined, [kidsCheckNeedsActionKey(videoId)]);
 
 /** A new or edited video for kids is checked right away. A send that fails is only logged: the check stays due, and api-videos' cron sends it. */
 async function queueKidsCheck(db: SearchDb, env: QueueEnvironment, videoId: string, logger: Logger): Promise<void> {
@@ -159,7 +165,8 @@ export async function applyModerationToSearchIndex(
     }
   }
   try {
-    const result = await removeSearchDocument(db, type, payload.entityId);
+    const { entityId } = payload;
+    const result = await removeSearchDocument(db, type, entityId, undefined, undefined, true, () => closeKidsCheckItem(env, entityId));
     logger.debug('Moderated content removed from search index', { type, id: payload.entityId, result });
   } catch (error) {
     await repairOrThrow(db, { entity: type, id: payload.entityId, reason: 'moderation' }, error, logger);
