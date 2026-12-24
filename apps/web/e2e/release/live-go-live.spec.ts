@@ -67,7 +67,6 @@ test.describe('Release: Studio Go live', () => {
     await page.getByTestId('studio-golive-reveal').click();
     await expect(key).toHaveAttribute('type', 'text');
     await expect(page.getByTestId('studio-golive-ffmpeg')).toContainText('ffmpeg');
-    await expect(page.getByTestId('studio-golive-help')).not.toBeEmpty();
 
     // Go live opens ingest; with no encoder the page waits for one
     await expectHydrated(page.getByTestId('studio-golive-start'));

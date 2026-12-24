@@ -110,6 +110,8 @@ export const CHANNEL_FIXTURES = {
   },
   // Owns c1 (CHANNEL): its settings pages open (photo-picker.spec.ts)
   'c1-owner': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier() },
+  // The same with Live on (go-live-steps.spec.ts)
+  'c1-live': { channels: [ch('c1', USER, 'Noor Channel', 'قناة نور', 'owner', true, 7)], creator: tier(), features: { live: true } },
   // A viewer: no channel, no creator tier (no uploads, no channels)
   'nav-viewer': {
     channels: [],
@@ -138,6 +140,7 @@ function fixtureAnswer(path, token, method) {
   if (path === '/api/channels/access') return { status: 200, body: { success: true, data: f.channels } };
   if ((path === '/api/profile' || path === '/api/profiles/me') && f.profile) return { status: 200, body: { ...PROFILE, ...f.profile } };
   if (path === '/api/me/creator') return { status: 200, body: { success: true, result: f.creator } };
+  if (path === '/api/me/features' && f.features) return { status: 200, body: { success: true, features: f.features } };
   // Creating a channel past the tier's limit is refused the way api-videos refuses it
   if (path === '/api/channels' && method === 'POST' && (f.refuseCreate || !f.creator.canCreateChannel)) {
     if (f.refuseCreate) f.creator = f.refuseCreate;

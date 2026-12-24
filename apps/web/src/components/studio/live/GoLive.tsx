@@ -3,7 +3,7 @@
 /**
  * Studio Go live page for one stream: encoder settings, status, preview, Go live
  * and End stream, then the recording. The page is the same for both live
- * providers (D3): only the encoder help line follows the ingest protocol.
+ * providers (D3): only the encoder's steps and fields follow the ingest protocol.
  * State is polled every 5 s (GET /api/live-streams/:id/state).
  */
 import { dateTimeFormat, numberFormat, formatNumber } from '@al-ummah/shared-types';
@@ -22,6 +22,7 @@ import { LIVE_TIER_CODES, LiveApiError, endStream, getIngest, getState, getStrea
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { logger } from '@/lib/logger-client';
 import type { LiveOffers } from '@/lib/studio/nav';
+import { EncoderSettings } from './EncoderSettings';
 import { HeldReview } from './HeldReview';
 import { LiveSettings } from './LiveSettings';
 import { PremiereManage } from './PremiereManage';
@@ -42,11 +43,6 @@ export function goLivePhase(state: LiveStreamState | null, started: boolean): Go
   return 'ready';
 }
 
-/** The ffmpeg command with the stream key hidden (copying still copies the real one). */
-export function maskKey(text: string, key: string): string {
-  return key ? text.split(key).join('•'.repeat(12)) : text;
-}
-
 type Load = 'loading' | 'ready' | 'missing' | 'forbidden' | 'failed';
 
 export function GoLive({ locale, channelId, streamId, offers }: { locale: string; channelId: string; streamId: string; offers?: LiveOffers }) {
@@ -64,8 +60,6 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
   const [busy, setBusy] = useState<'start' | 'end' | null>(null);
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
-  const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
   /** What the creator Terms refused, done again once they are accepted. */
   const terms = useCreatorTermsPrompt<'load' | 'start'>((what): Promise<void> => {
@@ -185,13 +179,6 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
     }
   };
 
-  const copy = (label: string, value: string) => {
-    void navigator.clipboard.writeText(value).then(
-      () => setCopied(`${label}: ${text.copied}`),
-      (err) => logger.debug('[StudioGoLive] Copy failed', { error: err }),
-    );
-  };
-
   const timeFormat = dateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium', timeStyle: 'short' });
   const back = (
     <Link href={studioLiveHref(locale, channelId)} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:underline" data-testid="studio-golive-back">
@@ -252,6 +239,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
           {phase === 'live' && <Badge variant="destructive">{t.studio.live.status.live}</Badge>}
           <p role="status" aria-live="polite" className="text-foreground" data-testid="studio-golive-status">{statusLine}</p>
         </div>
+        {phase === 'waiting' && ingest && <p className="mt-1 text-foreground" data-testid="studio-golive-next">{text.next[ingest.protocol]}</p>}
         {phase === 'live' && (
           <p className="mt-1 text-sm text-muted-foreground" data-testid="studio-golive-details">
             {state?.startedAt ? text.startedAt.replace('{time}', timeFormat.format(new Date(state.startedAt))) : ''}
@@ -311,44 +299,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
         </section>
       )}
 
-      {phase !== 'ended' && ingest && (
-        <section aria-labelledby={`${ids}-encoder`} className="rounded-lg border border-border bg-card p-4" data-testid="studio-golive-encoder" data-protocol={ingest.protocol}>
-          <h2 id={`${ids}-encoder`} className="mb-1 text-base font-semibold text-foreground">{text.encoder}</h2>
-          <p className="mb-4 text-sm text-muted-foreground" data-testid="studio-golive-help">{text.help[ingest.protocol]}</p>
-
-          <Field id={`${ids}-server`} label={text.server} testId="studio-golive-server">
-            <input id={`${ids}-server`} readOnly value={ingest.url} dir="ltr" className="min-h-11 w-full min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 font-mono text-sm text-foreground" data-testid="studio-golive-server" />
-            <Button variant="outline" className="min-h-11" onClick={() => copy(text.server, ingest.url)} data-testid="studio-golive-copy-server">{text.copy}</Button>
-          </Field>
-
-          <Field id={`${ids}-key`} label={text.streamKey} testId="studio-golive-key">
-            <input
-              id={`${ids}-key`}
-              readOnly
-              type={revealed ? 'text' : 'password'}
-              value={ingest.streamKey}
-              dir="ltr"
-              autoComplete="off"
-              className="min-h-11 w-full min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 font-mono text-sm text-foreground"
-              data-testid="studio-golive-key"
-            />
-            <Button variant="outline" className="min-h-11" onClick={() => setRevealed((r) => !r)} aria-pressed={revealed} data-testid="studio-golive-reveal">{revealed ? text.hide : text.reveal}</Button>
-            <Button variant="outline" className="min-h-11" onClick={() => copy(text.streamKey, ingest.streamKey)} data-testid="studio-golive-copy-key">{text.copy}</Button>
-          </Field>
-          <p className="mb-4 text-xs text-muted-foreground">{text.keyWarning}</p>
-
-          <div className="grid gap-1">
-            <span id={`${ids}-ffmpeg`} className="text-sm font-medium text-foreground">{text.ffmpeg}</span>
-            <pre aria-labelledby={`${ids}-ffmpeg`} dir="ltr" className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-input p-3 font-mono text-xs text-foreground" data-testid="studio-golive-ffmpeg">
-              {revealed ? ingest.ffmpegExample : maskKey(ingest.ffmpegExample, ingest.streamKey)}
-            </pre>
-            <div>
-              <Button variant="outline" className="min-h-11" onClick={() => copy(text.ffmpeg, ingest.ffmpegExample)} data-testid="studio-golive-copy-ffmpeg">{text.copy}</Button>
-            </div>
-          </div>
-          <p role="status" aria-live="polite" className="sr-only" data-testid="studio-golive-copied">{copied}</p>
-        </section>
-      )}
+      {phase !== 'ended' && ingest && <EncoderSettings ingest={ingest} />}
 
       {offers?.chat && phase !== 'ended' && <HeldReview streamId={streamId} />}
       {offers && stream && <LiveSettings stream={stream} offers={offers} onSaved={() => void getStream(streamId).then(setStream, () => undefined)} />}
@@ -362,15 +313,6 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
         testId="studio-golive-end-dialog"
       />
       {terms.dialog}
-    </div>
-  );
-}
-
-function Field({ id, label, testId, children }: { id: string; label: string; testId: string; children: React.ReactNode }) {
-  return (
-    <div className="mb-3 grid gap-1" data-testid={`${testId}-field`}>
-      <label htmlFor={id} className="text-sm font-medium text-foreground">{label}</label>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
     </div>
   );
 }
