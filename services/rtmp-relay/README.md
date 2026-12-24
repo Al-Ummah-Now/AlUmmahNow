@@ -58,8 +58,8 @@ You need an SSH key and a server at Hetzner with Debian 13, Ubuntu 24.04 or Ubun
 3. Copy `deploy/relay.env.example` (1 GB of memory) or `deploy/relay.env.4gb.example` to `deploy/relay.env`, fill it in, and
    deploy as below.
 4. `https://<relay>/healthz` answers `{"ok":true,…}` once the certificate is there.
-5. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` in `apps/api-videos/wrangler.qa.jsonc`, try OBS on QA, then to
-   `rtmps://<relay>/live` for production in `apps/api-videos/wrangler.jsonc`.
+5. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` in `apps/api-videos/wrangler.qa.jsonc`, try OBS on QA, then follow
+   [Move the server from QA to production](#move-the-server-from-qa-to-production).
 
 The image is public code, but GitHub makes a new package private: after its first publish, an organization owner sets
 **Packages → rtmp-relay → Package settings → Change visibility → Public** once.
@@ -77,6 +77,40 @@ deploy/deploy.sh root@<server> status
 It refuses while somebody is live (`--now` overrides). An image that does not become healthy is replaced by the one before
 it. The server updates its system by itself and restarts, when needed, at a moment with nobody live. Go and library fixes
 arrive as Dependabot pull requests: merge, then deploy.
+
+## Move the server from QA to production
+
+One server serves one environment: a shared one would give production every relay update at the same moment as QA. So the
+server is QA's until OBS has worked there, and then becomes production's. In the commands `<server>` is its address,
+`<qa>` the relay's QA name and `<prod>` its production name. Do the steps in this order; each one can wait.
+
+1. [ ] The **Live on QA** run (Actions → RTMP relay → Run workflow, tick `qa`) passed with the image that is on the server.
+       Keep that image's address: `ssh root@<server> cat /opt/rtmp-relay/.env`.
+2. [ ] Keep QA's settings for the way back: `cp deploy/relay.env deploy/relay.env.qa` (git ignores both).
+3. [ ] **QA off first**: remove `LIVE_RTMP_URL` from `apps/api-videos/wrangler.qa.jsonc`, merge, wait for the QA deploy.
+       Studio on QA shows the HTTPS settings again.
+4. [ ] `deploy/deploy.sh root@<server> status` shows `"streams": 0`.
+5. [ ] Cloudflare DNS: an **A** record for `<prod>` with the server's address, **DNS only**, no AAAA. Wait until
+       `dig +short <prod>` answers it.
+6. [ ] In `deploy/relay.env`: `RELAY_TLS_HOST=<prod>` and `RELAY_EDGES=live=https://<production's LIVE_PUBLIC_HOST>`. Nothing
+       of QA stays in the file.
+7. [ ] `deploy/deploy.sh root@<server> deploy <the image of step 1>`, then `https://<prod>/healthz` answers `{"ok":true,…}`
+       and `status` shows `"edgeOk": true`.
+8. [ ] Remove QA's certificate and its key:
+       `ssh root@<server> 'rm -f "$(docker volume inspect -f "{{.Mountpoint}}" rtmp-relay_certs)"/<qa>*'`
+9. [ ] Delete the DNS record of `<qa>`. `https://<qa>/healthz` no longer answers.
+10. [ ] Production on: `LIVE_RTMP_URL` = `rtmps://<prod>/live` in `apps/api-videos/wrangler.jsonc`, merge, release.
+11. [ ] Go live once with OBS on a private stream, watch it, end it, delete it.
+
+**The way back**
+
+- *Production has a problem with RTMP*: remove `LIVE_RTMP_URL` from `apps/api-videos/wrangler.jsonc` and release. Creators see
+  the HTTPS settings again. A bad relay update alone needs only `deploy/deploy.sh root@<server> rollback`.
+- *The server becomes QA's again*: first the point above, and `status` shows nobody live. Then steps 5 to 9 with the names
+  swapped, `deploy/relay.env.qa` as `deploy/relay.env`, and `LIVE_RTMP_URL` back in `apps/api-videos/wrangler.qa.jsonc`.
+
+After the move, relay updates are proven by the workflow's own jobs (encoder to player with ffmpeg and OBS, load, server
+setup) before you deploy them. A change those cannot cover needs a QA server for a while.
 
 ## When something is wrong
 
@@ -119,5 +153,5 @@ or ten streams day and night. Incoming traffic is free.
 ## Tests
 
 `go test -race .` covers every case above against a stand-in edge. `e2e/run.ts` runs real ffmpeg against the real live edge
-code and plays the result with the site's player. `e2e/load.mjs` measures the load, `e2e/server-test.sh` the setup and deploy scripts on throwaway servers.
+code and plays the result with the site's player; real OBS too. `e2e/qa.ts` does it on the deployed QA, by hand only. `e2e/load.mjs` measures the load, `e2e/server-test.sh` the setup and deploy scripts on throwaway servers.
 All run in `.github/workflows/rtmp-relay.yml`.
