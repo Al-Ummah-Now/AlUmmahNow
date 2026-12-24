@@ -28,6 +28,7 @@ import { scanLeftovers } from './scan-leftovers.ts';
 import { startBrowserProxy } from './browser-proxy.ts';
 import { assetsHandler } from './assets.ts';
 import { assetsFirstEntry } from './entry.ts';
+import { keepSyncCallsInStep } from './sync-wait.ts';
 
 const LOCAL_CONFIG = 'wrangler.local-stack.json';
 const args = process.argv.slice(2);
@@ -65,6 +66,7 @@ const miniflareModule = createRequire(WRANGLER_PKG)('miniflare') as {
   supportedCompatibilityDate?: string;
 };
 const { Miniflare } = miniflareModule;
+keepSyncCallsInStep();
 
 /**
  * Miniflare's own log, kept in the stack log: its warnings and errors (a queue batch whose dispatch
