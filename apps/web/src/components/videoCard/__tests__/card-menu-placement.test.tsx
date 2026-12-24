@@ -109,4 +109,16 @@ describe('video card menu placement and accessibility', () => {
     expect(systemCss).toContain('[data-shorts-grid] .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}');
     expect(pagesCss).toContain('section[data-section=shorts] .video-card-wrap{container-type:inline-size;--vc-thumb-h:calc((100cqw - 18px) * 16 / 9)}');
   });
+
+  it('keeps every card the same height whatever the title, and fills the first line of a long one', () => {
+    const systemCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/system.css'), 'utf8');
+    expect(systemCss).toContain('.video-card h3{min-height:3.3em}.video-card p{min-height:1.25rem}.video-card-wrap,.video-card{height:100%}');
+    // Balance split a two-line title into halves and left the rest of the card's width empty
+    expect(systemCss).not.toMatch(/\.video-card :is\([^)]*h3[^)]*\)[^{]*\{text-wrap:balance\}/);
+
+    mockLang = 'ar';
+    render(<VideoCardRTL {...sampleVideo({ title: 'تلاوة بداية سورة فاطر | أحمد السيد', titleLocalized: undefined })} />);
+    // The last two words stay together, so the second line is never one word alone
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toContain('أحمد\u00a0السيد');
+  });
 });
