@@ -11,7 +11,7 @@ step "a server with $base"
 docker build -q -t server - >/dev/null <<D
 FROM $base
 RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus openssh-server iproute2 python3 udev kmod curl openssl >/dev/null \
- && echo 'root:let-me-in' | chpasswd && mkdir -p /etc/ssh/sshd_config.d \
+ && rm -f /usr/sbin/policy-rc.d && echo 'root:let-me-in' | chpasswd && mkdir -p /etc/ssh/sshd_config.d \
  && printf 'PasswordAuthentication yes\nPermitRootLogin yes\n' >/etc/ssh/sshd_config.d/50-cloud-init.conf
 CMD ["/sbin/init"]
 D
