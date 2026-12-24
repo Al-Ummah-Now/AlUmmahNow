@@ -31,7 +31,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
 
@@ -85,8 +85,9 @@ jobs:
       # 20 s here and tests that need 50 ms hit jest's 5 s (#2016, #1993; LiveChat.test.tsx 20 to 22 s in
       # passing runs). Measured on this job: 12 at once 144 to 257 s, 2 at once 167 s, 1 at a time 261 s
       - name: Run tests (all packages)
+        # 9 to 10 minutes on 2026-12-24, with every test passing: the 10-minute limit stopped a finished run (#2740)
         run: pnpm exec turbo run test --concurrency=2
-        timeout-minutes: 10
+        timeout-minutes: 16
 
       # The same colour test with the ffmpeg production runs: in the container image itself
       - name: Colours in the transcoder image
