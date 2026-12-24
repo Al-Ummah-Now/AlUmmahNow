@@ -12,6 +12,7 @@
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
  *   GET  /:id                                        one review: findings, history, subject
  *   GET  /:id/media?key=review/...                   a frame or manifest of the review (streamed)
+ *   POST /audit/capture {event, installId, reviewId?} a screenshot or screen recording in a native app (audited; lib/review/capture.ts)
  *   POST /:id/reveal {target}                        audited reveal of a blurred NSFW item
  *   POST /:id/claim                                  hold it for 3 minutes, or renew my hold
  *   POST /:id/decision {decision, reasonCode?, note?, version?} approve | reject | escalate | undo
@@ -28,6 +29,7 @@
 import { Hono, type Context } from 'hono';
 import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { parseCapture, recordCapture } from '../lib/review/capture';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
 import { apiError } from '../lib/api-error';
@@ -53,7 +55,7 @@ function adminOf(c: C): Reviewer {
 
 app.onError((error, c) => {
   if (error instanceof ReviewError && error.extra) return apiError(c, error.status, error.code, error.extra);
-  if (error instanceof ReviewError) return c.json({ success: false, code: error.code, error: error.message }, error.status);
+  if (error instanceof ReviewError) return c.json({ success: false, code: error.code, error: error.message }, error.status, error.status === 429 ? { 'Retry-After': '600' } : {});
   logger.error('[Review] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
 });
@@ -145,6 +147,12 @@ app.put('/channels/:channelId/trust', async (c) => {
     }
   }
   throw new ReviewError(409, 'busy', 'The channel kept changing; try again');
+});
+
+app.post('/audit/capture', async (c) => {
+  const reviewer = reviewerOf(c);
+  const input = parseCapture(await c.req.json().catch(() => null));
+  return c.json({ success: true, result: await recordCapture(c.env.REPORTS_DB, reviewer, input) });
 });
 
 app.get('/:id', async (c) => {

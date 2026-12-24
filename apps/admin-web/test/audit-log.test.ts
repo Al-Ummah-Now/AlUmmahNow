@@ -50,6 +50,9 @@ describe('audit log', () => {
     assert.equal(actionLabel('handle-take', tAr), 'استُعيد معرّف رسمي');
     assert.equal(actionLabel('handle-release', t), 'Handle released');
     assert.equal(actionLabel('handle-taken-away', t), 'Official handle taken for another channel');
+    // Screen capture in the native Admin apps
+    assert.equal(actionLabel('review_capture.screenshot', t), 'Screenshot taken in the review queue');
+    assert.equal(actionLabel('review_capture.recording_started', tAr), 'بدأ تسجيل الشاشة في قائمة المراجعة');
     // Labels are found by the key form of their action, so a label under any other key never shows
     for (const key of Object.keys(en.auditLog.actions)) assert.equal(actionKey(key), key, key);
     // An action with no words yet still reads as words

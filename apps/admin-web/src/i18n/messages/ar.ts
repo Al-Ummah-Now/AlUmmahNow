@@ -9592,6 +9592,8 @@ const ar: Messages = {
       title: 'العنوان',
       fields: 'الحقول',
       impact: 'التأثير',
+      installId: 'الجهاز',
+      reviewId: 'المراجعة',
       components: 'المكوّنات',
     },
     values: {
@@ -9784,6 +9786,9 @@ const ar: Messages = {
       staff_device_signed_out: 'سُجّل خروج جهاز موظف',
       review_undo: 'تُراجع عن قرار المراجعة',
       review_reveal: 'كُشفت الوسائط المخفية',
+      review_capture_screenshot: 'التُقطت صورة للشاشة في قائمة المراجعة',
+      review_capture_recording_started: 'بدأ تسجيل الشاشة في قائمة المراجعة',
+      review_capture_recording_stopped: 'توقّف تسجيل الشاشة في قائمة المراجعة',
       review_escalate: 'صُعِّد',
       webhook_secret_generated: 'أُنشئ سرّ الويب هوك',
       takedown_retried: 'أُعيدت محاولة الإزالة',
