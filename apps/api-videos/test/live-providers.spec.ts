@@ -266,11 +266,21 @@ describe('self-hosted edge', () => {
 
 	it('the ffmpeg example pushes fMP4 HLS with epoch numbering, PDT and the low-latency variant', () => {
 		const normal = selfHostedFfmpeg('https://live.example/ingest/s/k', false);
-		assert.match(normal, /-hls_time 2 /);
+		assert.match(normal, /[":]hls_time=2:/);
 		assert.match(normal, /program_date_time/);
-		assert.match(normal, /-hls_start_number_source epoch/);
-		assert.match(normal, /-method PUT/);
-		assert.match(selfHostedFfmpeg('x', true), /-hls_time 1 /);
+		assert.match(normal, /:hls_start_number_source=epoch:/);
+		assert.match(normal, /:method=PUT:/);
+		assert.match(selfHostedFfmpeg('x', true), /[":]hls_time=1:/);
+	});
+
+	it('the ffmpeg example goes on after a failed request and sends the main playlist and the init files again', () => {
+		const command = selfHostedFfmpeg('https://live.example/ingest/s/k', false);
+		assert.match(command, /-f fifo -fifo_format hls .*-attempt_recovery 1 -recover_any_error 1/);
+		assert.match(command, /-flags \+global_header/);
+		assert.match(command, /:ignore_io_errors=1:master_pl_publish_rate=3:hls_fmp4_init_resend=1:/);
+		// A colon inside a value is written \\: or ffmpeg takes the rest for another option
+		assert.ok(command.includes('var_stream_map=v\\:0,a\\:0,name\\:720 v\\:1,a\\:1,name\\:480 v\\:2,a\\:2,name\\:360:'));
+		assert.ok(command.includes('hls_segment_filename=https\\://live.example/ingest/s/k/%v/seg_%d.m4s" "https://live.example/ingest/s/k/%v/index.m3u8"'));
 	});
 });
 
