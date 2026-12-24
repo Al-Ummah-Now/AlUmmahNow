@@ -246,6 +246,32 @@ describe('appeals', () => {
     expect(appeal.appeal_of).toBe('r1');
     expect(appeal.appeal_message).toBe('It is a medical lecture');
   });
+
+  it('is handled as the review it is about was, and so is an appeal of it; the live queue is told', async () => {
+    const t = setup();
+    const events: any[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      events.push(...JSON.parse(String(init?.body)).items.flatMap((i: any) => i.message.data.events));
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const appeal = (reviewId: string, appealReviewId: string) => handleVideoReviewAppeal({ videoId: 'v1', reviewId, appealReviewId, ownerId: 'u1', message: 'Please look again', at: 'now' }, { ...t.env, WEBSOCKET_URL: 'https://realtime.test' }, logger);
+    const marks = (id: string) => t.db.raw.prepare('SELECT escalate, nsfw FROM content_reviews WHERE id = ?').get(id) as Record<string, any>;
+    try {
+      await handleVideoReviewScan(t.payload('Clip'), t.env, logger, { lastAttempt: false, now: NOW });
+      await appeal('r1', 'r2');
+      expect({ ...marks('r2') }).toEqual({ escalate: 0, nsfw: 0 });
+      t.db.raw.prepare("UPDATE content_reviews SET escalate = 1, nsfw = 1 WHERE id = 'r1'").run();
+      await appeal('r1', 'r3');
+      expect({ ...marks('r3') }).toEqual({ escalate: 1, nsfw: 1 });
+      // An appeal of an appeal: the first review counts
+      await appeal('r2', 'r4');
+      expect({ ...marks('r4') }).toEqual({ escalate: 1, nsfw: 1 });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(events.map((e) => [e.reviewId, e.escalated])).toEqual([['r2', false], ['r3', true], ['r4', true]]);
+  });
 });
 
 describe('no AI spend in tests', () => {

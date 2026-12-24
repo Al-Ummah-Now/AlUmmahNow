@@ -350,7 +350,7 @@ describe('the two checks of one video', () => {
     assert.equal(moderator.media.state, 'senior');
     assert.ok(!/r1|escalation|violent/.test(JSON.stringify(moderator)));
     assert.equal((await checks(t, 'moderator,senior_reviewer')).media.holdCause, 'escalation');
-    // The appeal's own row is not marked as escalated
+    // Its own row may say nothing of it
     await t.db.prepare("INSERT INTO content_review_findings (id, review_id, source, category, score, model, created_at) VALUES ('f1', 'r1', 'frame', 'minor_present', 0.9, 'm', 'x')").run();
     await t.insert('r2', { subject_id: 'v1', status: 'appealed', trigger: 'appeal', hold_cause: 'appeal', appeal_of: 'r1', created_at: at('05:00') });
     const appealed = await checks(t, 'admin');
