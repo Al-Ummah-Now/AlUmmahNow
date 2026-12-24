@@ -84,7 +84,7 @@ export default function TeamActivity({ channelId }: { channelId: string }) {
       {loading && <p className="mt-2 text-sm text-[var(--fanous-color-text-secondary)]" role="status">{tr.activityLoading}</p>}
       {error && (
         <div className="mt-2 flex flex-wrap items-center gap-3" role="alert">
-          <p className="text-sm text-[var(--fanous-color-error-text)]">{tr.errors.loadFailed}</p>
+          <p className="text-sm text-[var(--fanous-color-error-text)]">{tr.errors.activityLoadFailed}</p>
           <button type="button" onClick={() => void load(entries?.length ? cursor : null)} className={`${BUTTON} b-primary`}>{t.common.retry}</button>
         </div>
       )}

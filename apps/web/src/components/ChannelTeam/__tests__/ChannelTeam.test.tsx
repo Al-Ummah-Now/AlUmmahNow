@@ -94,6 +94,18 @@ describe('ChannelTeam', () => {
     expect(await screen.findByTestId('team-activity-entry')).toHaveTextContent('Amina invited someone by email as Channel moderator');
   });
 
+  it.each([
+    ['en', 'Activity', 'We couldn’t load the activity. Please try again.'],
+    ['ar', 'النشاط', 'تعذّر تحميل النشاط. حاول مرة أخرى.'],
+  ] as const)('a failed Activity read talks about the activity, not the team (%s)', async (language, tab, words) => {
+    lang = language;
+    api.loadTeamActivity.mockRejectedValueOnce(new Error('offline'));
+    render(<ChannelTeam channelId="team" role="admin" locale={language} />);
+    await screen.findByTestId('team-list');
+    await userEvent.click(screen.getByRole('tab', { name: tab }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it('the Activity tab says how an agent made a change, in en and ar; nothing for a person or an older row (#2411)', async () => {
     const at = new Date().toISOString();
     const entries = [

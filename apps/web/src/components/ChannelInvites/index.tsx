@@ -93,7 +93,7 @@ export default function ChannelInvites() {
         {invites === null && !loadError && <p className="text-sm text-[var(--fanous-color-text-secondary)]" role="status">{tr.invitationsLoading}</p>}
         {loadError && (
           <div className="flex flex-wrap items-center gap-3" role="alert">
-            <p className="text-sm text-[var(--fanous-color-error-text)]">{tr.errors.loadFailed}</p>
+            <p className="text-sm text-[var(--fanous-color-error-text)]">{tr.errors.invitationsLoadFailed}</p>
             <button type="button" onClick={() => void refresh()} className={`${BUTTON} b-primary`}>{t.common.retry}</button>
           </div>
         )}

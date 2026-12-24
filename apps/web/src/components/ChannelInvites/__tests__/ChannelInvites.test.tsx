@@ -54,6 +54,13 @@ describe('ChannelInvites', () => {
     expect(first.textContent).not.toMatch(/من الأيام/);
   });
 
+  it.each([['en', 'We couldn’t load your invitations. Please try again.'], ['ar', 'تعذّر تحميل دعواتك. حاول مرة أخرى.']] as const)('a failed read talks about invitations, not the team (%s)', async (language, words) => {
+    lang = language;
+    api.loadMyInvites.mockRejectedValueOnce(new Error('offline'));
+    render(<ChannelInvites />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it('Accept joins, reloads the channel menu, and offers the channel', async () => {
     const changed = jest.fn();
     window.addEventListener('aun:channel-invites-changed', changed);
