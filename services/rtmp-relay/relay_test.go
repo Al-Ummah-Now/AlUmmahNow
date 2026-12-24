@@ -29,7 +29,9 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortmplib"
+	"github.com/bluenviron/gortmplib/pkg/amf0"
 	rtmpcodecs "github.com/bluenviron/gortmplib/pkg/codecs"
+	"github.com/bluenviron/gortmplib/pkg/message"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 )
@@ -483,7 +485,6 @@ func TestSecondEncoder(t *testing.T) {
 	}
 	sent := make(chan error, 1)
 	go func() { sent <- first.send(6*time.Second, 50, 2000) }()
-	time.Sleep(time.Second)
 	if _, err := dial(r, "live", goodKey(sessionA), h264Track(testSPS)); err == nil {
 		t.Error("two encoders at once")
 	}
@@ -980,5 +981,45 @@ func TestSegmentsHoldNoSpareMemory(t *testing.T) {
 		if spare := cap(s.data) - len(s.data); spare > 16<<10 {
 			t.Errorf("%d bytes hold %d spare", len(s.data), spare)
 		}
+	}
+}
+
+// ffmpeg and OBS send FCUnpublish, then deleteStream: a relay that hangs up after the first makes a normal end look like
+// a failure.
+func TestEncoderHangsUpFirst(t *testing.T) {
+	t.Parallel()
+	edge := newFakeEdge(t)
+	r := startRelay(t, edge, nil)
+	e, err := dial(r, "live", goodKey(sessionA), h264Track(testSPS))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.c.Close()
+	// Without sound the first seconds go to finding out that there is none
+	if err := e.send(4*time.Second, 50, 500); err != nil {
+		t.Fatal(err)
+	}
+	say := func(name string) {
+		if err := e.c.Write(&message.CommandAMF0{ChunkStreamID: 3, Name: name, CommandID: 5, Arguments: amf0.Data{nil, "x"}}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	say("FCUnpublish")
+	until(t, "the end in the log", func() bool { return strings.Contains(r.log.String(), "the encoder stopped") })
+	// The stream is free at once, also for the same creator starting again
+	again, err := dial(r, "live", goodKey(sessionA), h264Track(testSPS))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.c.Close()
+	_ = e.c.NetConn().SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	if _, err := io.Copy(io.Discard, e.c.NetConn()); !isTimeout(err) {
+		t.Fatalf("the relay hung up first: %v", err)
+	}
+	say("deleteStream")
+	// One that never hangs up does not stay
+	_ = e.c.NetConn().SetReadDeadline(time.Now().Add(4 * time.Second))
+	if _, err := io.Copy(io.Discard, e.c.NetConn()); isTimeout(err) {
+		t.Fatal("the relay keeps the connection of an encoder that stopped")
 	}
 }

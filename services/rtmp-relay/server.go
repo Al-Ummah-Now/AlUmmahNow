@@ -24,6 +24,7 @@ import (
 var (
 	errSilent    = errors.New("nothing came from the encoder")
 	errNoPicture = errors.New("no picture came from the encoder")
+	errStopped   = errors.New("the encoder stopped")
 	errTooFast   = errors.New("the bitrate is over the limit")
 	errTooLong   = errors.New("the longest connection time is over")
 	errChatter   = errors.New("too much data before the stream began")
@@ -253,6 +254,13 @@ func (w *wire) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// goodbye lets an encoder that has stopped hang up first. It says so in more than one message, and one that meets a
+// closed connection halfway reports an error to its user.
+func (w *wire) goodbye() {
+	_ = w.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _ = io.Copy(io.Discard, io.LimitReader(w.r, 64<<10))
+}
+
 func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
@@ -301,6 +309,12 @@ func (s *Server) rtmp(ctx context.Context, stop context.CancelCauseFunc, handsha
 		s.refuse(sc, n, in.Session, err)
 		return
 	}
+	stopped := false
+	defer func() {
+		if stopped {
+			w.goodbye()
+		}
+	}()
 	defer s.hub.Release(session, o)
 	handshake.Stop()
 
@@ -313,6 +327,7 @@ func (s *Server) rtmp(ctx context.Context, stop context.CancelCauseFunc, handsha
 	if cause := context.Cause(ctx); cause != nil {
 		err = cause
 	}
+	stopped = errors.Is(err, errStopped)
 	session.log.Info("encoder gone", "after", time.Since(began).Round(time.Second).String(), "reason", scrub(err.Error()))
 }
 
@@ -361,7 +376,7 @@ func (s *Server) publish(ctx context.Context, stop context.CancelCauseFunc, sc *
 			keep(errors.Join(m.Close()))
 			var unpublished liberrors.ErrReaderUnpublished
 			if errors.As(err, &unpublished) {
-				err = errors.New("the encoder stopped")
+				err = errStopped
 			}
 			return err
 		}

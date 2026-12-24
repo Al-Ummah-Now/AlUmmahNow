@@ -193,7 +193,7 @@ test('settings nobody could play are refused; long key frame intervals and no so
 	const slow = await edge.create();
 	const mute = await edge.create();
 	const [a, b] = await Promise.all([push(slow, 25, [...PICTURE, ...SOUND, ...VIDEO('640x360', 250), ...AAC]).done, push(mute, 9, [...PICTURE, ...VIDEO('640x360')]).done]);
-	assert.deepEqual([a.code, b.code], [0, 0]);
+	assert.deepEqual([a.code, b.code], [0, 0], `${a.err} ${b.err} ${relayLog.slice(-1500)}`);
 	await whole(slow, 3);
 	await whole(mute, 5);
 	assert.match(await edge.text(`live/${slow.sessionId}/720/index.m3u8`), /TARGETDURATION:9\n/);
