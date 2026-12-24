@@ -308,7 +308,7 @@ describe('a check longer than one queue run', () => {
     expect(runs).toBeGreaterThan(4);
     // 30 frames in 8 calls, the flagged frames once each, one audio chunk, two texts
     expect(spies.map((s) => s.mock.calls.length)).toEqual([8, 3, 1, 2, 2]);
-    const plain = (rows: Array<Record<string, any>>) => rows.map(({ id: _id, ...r }) => r).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    const plain = (rows: Array<Record<string, any>>) => rows.map((r) => ({ ...r, id: null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     expect(plain(t.findings())).toEqual(plain(whole.findings()));
     expect(t.outcomes).toHaveLength(1);
     expect(t.files()).toEqual([]);
@@ -620,7 +620,7 @@ describe('what the checks cost today (Videos in review reads ai_usage_daily)', (
 
   it('a run the runtime ended: the next one gives its reservation back and pays only for what was not kept', async () => {
     const t = setup();
-    let end = (_: Error) => {};
+    let end: (error: Error) => void = () => undefined;
     const hangs = jest.spyOn(FixtureModerationProvider.prototype, 'transcribe').mockImplementationOnce(() => new Promise((_, reject) => { end = reject; }));
     const screen = jest.spyOn(FixtureModerationProvider.prototype, 'screenImages');
     // Every step is far enough from the last save to be saved
