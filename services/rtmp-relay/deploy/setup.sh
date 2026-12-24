@@ -14,7 +14,7 @@ case "$ID $VERSION_ID" in
   'ubuntu 24.04' | 'ubuntu 26.04') docker=(docker.io docker-compose-v2) ;;
   *) echo "Debian 13, Ubuntu 24.04 or Ubuntu 26.04 is needed, this is $PRETTY_NAME" >&2; exit 1 ;;
 esac
-if ss -Hltnp 'sport = :443' 2>/dev/null | grep -v docker-proxy | grep -q .; then
+if [ -n "$(ss -Hltnp 'sport = :443' 2>/dev/null | grep -v docker-proxy)" ]; then
   echo 'another program already uses port 443 here; nothing was changed' >&2; exit 1
 fi
 
@@ -76,7 +76,7 @@ systemctl restart rtmp-relay-firewall
 # live-restore: an update of Docker itself does not cut the streams on air
 restart=
 if put /etc/docker/daemon.json <<<'{ "live-restore": true, "log-driver": "local" }'; then restart=1; fi
-"${apt[@]}" install "${docker[@]}"
+"${apt[@]}" install --no-install-recommends "${docker[@]}" iptables ca-certificates apparmor
 systemctl enable -q --now docker
 [ -z "$restart" ] || systemctl restart docker
 docker compose version
@@ -130,7 +130,8 @@ AllowTcpForwarding no
 F
 then
   mkdir -p /run/sshd
-  if ! sshd -t || ! sshd -T | grep -qx 'passwordauthentication no'; then
+  # Read whole before it is searched: grep -q in a pipe can end sshd early, which counts as a failure
+  if ! now=$(sshd -T) || [[ $now != *'passwordauthentication no'* ]]; then
     rm "$sshd"; echo 'the SSH settings did not take; they are as before' >&2; exit 1
   fi
   if [ "${1:-}" = --confirm-ssh ]; then
