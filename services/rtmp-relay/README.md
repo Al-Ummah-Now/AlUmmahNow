@@ -97,20 +97,20 @@ Stream keys are never logged, and addresses only in part.
 
 ## How many streams
 
-**25 at once** is the limit set for a server with 1 processor and 1 GB of memory. Measured in CI on 2026-12-24: one processor,
-640 MB for the container, 6 Mbit/s a stream, encrypted on both sides.
+The limit is **25 at once** with the settings for 1 GB of memory, and **40** with those for 4 GB. Measured in CI on
+2026-12-24: one processor, 6 Mbit/s a stream, encrypted on both sides.
 
-| Streams | Processor | Memory | In / out |
-|---|---|---|---|
-| 10 | 4 to 6 % | 43 MB | 62 / 61 Mbit/s |
-| 25 | 9 to 15 % | 84 MB | 154 / 153 Mbit/s |
-| 25, live edge away for 15 s | 10 to 16 % | 522 MB | nothing lost |
-| 50 | 18 to 28 % | 156 MB | 307 / 306 Mbit/s |
-| 50, live edge away for 25 s | 21 % | 542 MB | keeps running, loses some video |
+| Settings | Streams | Processor | Memory (allowed) | In / out |
+|---|---|---|---|---|
+| 1 GB | 25 | 9 to 15 % | 84 MB (640) | 154 / 153 Mbit/s |
+| | 25, live edge away for 14 s | 10 to 16 % | 522 MB | nothing lost |
+| | 50, away for 24 s | 21 to 32 % | 542 MB | keeps running, loses some video |
+| 4 GB | 40 | 15 to 16 % | 116 MB (2048) | 246 / 245 Mbit/s |
+| | 40, live edge away for 26 s | 18 % | 1586 MB | nothing lost |
+| | 80, away for 36 s | 36 % | 1780 MB | keeps running, loses some video |
 
-Memory is what limits it, and only while the live edge is away: the unsent video waits there. With 25 streams on air that
-covers about 15 seconds, with 12 or fewer the full 30. On a server with 4 GB, `RELAY_MEMORY=2g`, `GOMEMLIMIT=1700MiB` and
-`RELAY_MAX_BUFFERED_MB=1000` cover 30 seconds for 40 streams.
+Memory is what limits it, and only while the live edge is away: the unsent video waits there, for up to 30 seconds. The
+processor and Hetzner's shared network have room to spare; every run repeats these measurements.
 
 One stream at 6 Mbit/s sends 2.7 GB an hour. The 20 TB a month included with a server in the EU are about 7,400 stream hours,
 or ten streams day and night. Incoming traffic is free.
