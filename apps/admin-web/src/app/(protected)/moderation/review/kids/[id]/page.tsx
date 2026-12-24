@@ -31,11 +31,11 @@ export default async function KidsCheckItemPage({ params }: PageProps) {
     logger.error('[kids-check] Failed to load the video', { id, error: e instanceof Error ? e.message : String(e) });
   }
   // The admin preview: Bunny HLS signed for admins (the same as the video page). A held video is looked at in the child safety queue
-  let media: { playUrl: string | null; videoUrl: string | null } = { playUrl: null, videoUrl: null };
+  let media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }> } = { playUrl: null, videoUrl: null };
   if (detail && !detail.held) {
     try {
-      const v = (await getVideo(id)) as unknown as { playUrl?: string | null; videoUrl?: string | null };
-      media = { playUrl: v.playUrl ?? null, videoUrl: v.videoUrl ?? null };
+      const v = (await getVideo(id)) as unknown as { playUrl?: string | null; videoUrl?: string | null; sources?: ReadonlyArray<{ src: string }> };
+      media = { playUrl: v.playUrl ?? null, videoUrl: v.videoUrl ?? null, sources: v.sources };
     } catch (e) {
       logger.warn('[kids-check] Preview unavailable', { id, error: e instanceof Error ? e.message : String(e) });
     }

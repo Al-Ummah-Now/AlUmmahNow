@@ -41,7 +41,7 @@ const ERRORS: Record<string, MessageKey> = {
 
 interface Props {
   detail: KidsCheckDetailView;
-  media: { playUrl: string | null; videoUrl: string | null };
+  media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }> };
   /** Whether this admin can open the video's own admin page */
   videoPage: boolean;
   /** The caption job that writes down what is said, for an admin who may open it */
@@ -121,7 +121,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
               {detail.held ? (
                 <p className="rounded bg-danger-bg p-4 text-danger-fg" data-testid="kids-held">{t('kidsCheck.heldText')}</p>
               ) : (
-                <div ref={player}><VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} poster={video?.thumbnailUrl ?? null} title={title} /></div>
+                <div ref={player}><VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={video?.thumbnailUrl ?? null} title={title} /></div>
               )}
               {description && <p dir="auto" className="mt-4 whitespace-pre-wrap break-words text-fg" data-testid="kids-description">{description}</p>}
               {!!video?.tags.length && (
