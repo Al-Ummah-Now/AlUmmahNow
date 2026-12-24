@@ -11935,6 +11935,7 @@ export interface Operations {
 			title?: string;
 			description?: string;
 			eventType?: "jumuah" | "taraweeh" | "conference" | "halqa" | null;
+			waitForVideo?: boolean;
 			allowChat?: boolean;
 			chatReplay?: boolean;
 			slowModeSeconds?: 0 | 5 | 10 | 30 | 60;

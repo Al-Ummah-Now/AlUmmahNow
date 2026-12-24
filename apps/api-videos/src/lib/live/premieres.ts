@@ -57,10 +57,22 @@ export const isPremiere = (stream: object | null | undefined): stream is Premier
 
 export type PremiereProblem = 'premiere_video_unsuitable' | 'premiere_video_not_ready' | 'premiere_video_already_open' | 'premiere_video_scheduled' | 'premiere_exists';
 
-/** Why this video cannot become a premiere; checked again inside the write that holds it. */
-export function premiereProblem(video: PremiereVideo): PremiereProblem | null {
-	if (!video.channelId || isShort(video) || !(Number(video.duration) > 0)) return 'premiere_video_unsuitable';
-	if (isVideoRemoved(video) || !isVideoReady(video)) return 'premiere_video_not_ready';
+const lengthKnown = (video: PremiereVideo) => Number(video.duration) > 0;
+
+/** Still uploading, processing or being checked: it can become ready by itself. */
+function isVideoComing(video: PremiereVideo): boolean {
+	const review = (video as { review?: { status?: string } }).review?.status;
+	return !isVideoRemoved(video) && !isVideoReady(video) && video.uploadStatus !== 'failed' && review !== 'rejected' && review !== 'appealed';
+}
+
+/**
+ * Why this video cannot become a premiere; checked again inside the write that holds it. `wait`: one that is still
+ * coming may, and what is not known of it yet (its length, whether it is a Short) is checked when it is ready.
+ */
+export function premiereProblem(video: PremiereVideo, wait = false): PremiereProblem | null {
+	const coming = wait && isVideoComing(video);
+	if (!video.channelId || isShort(video) || !(lengthKnown(video) || coming)) return 'premiere_video_unsuitable';
+	if (isVideoRemoved(video) || !(isVideoReady(video) || coming)) return 'premiere_video_not_ready';
 	if (isOpenByLink(video)) return 'premiere_video_already_open';
 	// It has a scheduledPublishDate and an entry the scheduler would act on
 	if (video.scheduledPublishStatus === 'scheduled' || video.scheduledPublishStatus === 'publishing') return 'premiere_video_scheduled';
@@ -72,12 +84,12 @@ export function premiereTimeProblem(value: unknown, now: number): boolean {
 	return typeof value !== 'string' || scheduleDateProblem(new Date(value), new Date(now)) !== null;
 }
 
-async function hold(env: PremiereEnv, videoId: string, ownerId: string, value: PremiereHold): Promise<{ video: PremiereVideo } | { problem: PremiereProblem | 'forbidden' | 'not_found' }> {
+async function hold(env: PremiereEnv, videoId: string, ownerId: string, value: PremiereHold, wait = false): Promise<{ video: PremiereVideo } | { problem: PremiereProblem | 'forbidden' | 'not_found' }> {
 	const { data, rejected } = await videos(env).updateObjectOrReject<PremiereProblem | 'forbidden'>(videoId, (fresh) => {
 		if (fresh.userId !== ownerId) return { reject: 'forbidden' };
-		const problem = premiereProblem(fresh);
+		const problem = premiereProblem(fresh, wait);
 		if (problem) return { reject: problem };
-		fresh.premiereHold = { ...value, ...(fresh.isDraft === true ? { draft: true } : {}) };
+		fresh.premiereHold = { ...value, ...(fresh.isDraft === true ? { draft: true } : {}), ...(isVideoReady(fresh) ? {} : { waiting: true }) };
 		fresh.dateModified = value.heldAt;
 		return true;
 	});
@@ -122,7 +134,11 @@ export interface NewPremiere {
 	scheduledStartTime: string;
 	actorId: string;
 	fields: Record<string, unknown>;
+	/** Also a video that is still uploading or processing */
+	wait?: boolean;
 }
+
+const seconds = (video: PremiereVideo) => Math.max(1, Math.round(Number(video.duration)));
 
 /** Holds the video, then writes the stream; a failed second write takes the hold off again. */
 export async function createPremiere(env: PremiereEnv, input: NewPremiere, now = Date.now()): Promise<{ stream: PremiereStream } | { problem: PremiereProblem | 'forbidden' | 'not_found' }> {
@@ -131,7 +147,7 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 	// The stream belongs to its channel's owner now; the video's record can still name an earlier one
 	const ownerId = await ownerOfRecord(env as never, input.video);
 	if (!ownerId) return { problem: 'forbidden' };
-	const held = await hold(env, input.video.id, input.video.userId, { streamId: id, heldAt: at, heldBy: input.actorId });
+	const held = await hold(env, input.video.id, input.video.userId, { streamId: id, heldAt: at, heldBy: input.actorId }, input.wait);
 	if ('problem' in held) return held;
 	const video = held.video;
 	const thumbnail = await copyVideoThumbnail(env, id, video);
@@ -146,7 +162,7 @@ export async function createPremiere(env: PremiereEnv, input: NewPremiere, now =
 		id,
 		kind: 'premiere',
 		premiereVideoId: video.id,
-		durationSeconds: Math.max(1, Math.round(Number(video.duration))),
+		...(lengthKnown(video) ? { durationSeconds: seconds(video) } : {}),
 		// The creator's word for it on the source platform: no chat, no replay, no reminders
 		...(kids ? { madeForKids: true } : {}),
 		userId: ownerId,
@@ -204,7 +220,7 @@ export async function swapPremiere(env: PremiereEnv, stream: PremiereStream, vid
 		saved = await streams(env).updateObjectOrReject<true>(streamKey(stream.id), (fresh) => {
 			if (fresh.status !== 'scheduled' || fresh.premiereVideoId !== previous) return { reject: true };
 			fresh.premiereVideoId = video.id;
-			fresh.durationSeconds = Math.max(1, Math.round(Number(held.video.duration)));
+			fresh.durationSeconds = seconds(held.video);
 			if (kids) fresh.madeForKids = true;
 			unused = thumbnail;
 			if (thumbnail && fresh.thumbnailType !== 'custom') {
@@ -250,7 +266,7 @@ async function dropThumbnailOfVideo(env: PremiereEnv, streamId: string, videoId:
 }
 
 /** Cancels a premiere that has not started, then frees the video. 'started': the start won. */
-export async function cancelPremiere(env: PremiereEnv, streamId: string, reason: 'owner' | 'video_unavailable' | 'missed', now = Date.now()): Promise<{ outcome: 'cancelled' | 'already' | 'started' | 'missing'; stream: PremiereStream | null }> {
+export async function cancelPremiere(env: PremiereEnv, streamId: string, reason: 'owner' | 'video_unavailable' | 'video_unsuitable' | 'missed', now = Date.now()): Promise<{ outcome: 'cancelled' | 'already' | 'started' | 'missing'; stream: PremiereStream | null }> {
 	const { data, rejected } = await streams(env).updateObjectOrReject<'already' | 'started'>(streamKey(streamId), (fresh) => {
 		if (fresh.status === 'cancelled') return { reject: 'already' };
 		if (fresh.status !== 'scheduled' || !isPremiere(fresh)) return { reject: 'started' };
@@ -290,6 +306,41 @@ export async function onHeldVideoRemoved(env: PremiereEnv, video: { id?: string;
 	if (video.id && !video.csamTakedown) await dropCopiesOfVideo(env, video.id);
 }
 
+/**
+ * A video that was still coming when its premiere was scheduled is ready (lib/search/sync.ts, every write of a held
+ * video; the start does the same): the premiere takes its length and its thumbnail, or is off when it turned out to
+ * be a Short. False: not a premiere now.
+ */
+export async function onAwaitedVideoReady(env: PremiereEnv, video: PremiereVideo, now = Date.now()): Promise<boolean> {
+	const waits = video.premiereHold;
+	if (!waits?.waiting || !isVideoReady(video)) return !!waits;
+	if (isShort(video)) {
+		await cancelPremiere(env, waits.streamId, 'video_unsuitable', now);
+		return false;
+	}
+	// Ready from its first size on; its length can follow a little later
+	if (!lengthKnown(video)) return true;
+	const before = await streams(env).getObject(streamKey(waits.streamId));
+	const thumbnail = isPremiere(before) && !before.thumbnailUrl ? await copyVideoThumbnail(env, waits.streamId, video) : null;
+	let used = false;
+	const stream = await streams(env).updateObject(streamKey(waits.streamId), (fresh) => {
+		if (!isPremiere(fresh) || fresh.status !== 'scheduled' || fresh.premiereVideoId !== video.id) return false;
+		fresh.durationSeconds = seconds(video);
+		used = !!thumbnail?.thumbnailUrl && !(fresh as StreamThumbnailFields).thumbnailUrl;
+		if (used) setThumbnail(fresh, thumbnail!);
+		fresh.dateModified = new Date(now).toISOString();
+		return true;
+	});
+	if (!used) await discardThumbnail(env, waits.streamId, thumbnail);
+	if (!stream) return false;
+	await videos(env).updateObject(video.id, (fresh) => {
+		if (fresh.premiereHold?.streamId !== waits.streamId || !fresh.premiereHold.waiting) return false;
+		delete fresh.premiereHold.waiting;
+		return true;
+	});
+	return true;
+}
+
 export type StartOutcome = 'started' | 'waiting' | 'cancelled' | 'not_due' | 'lost';
 
 /** Whether a premiere's video can still be shown at all (the heads-up asks before it reminds anyone). */
@@ -303,7 +354,7 @@ async function readiness(env: PremiereEnv, stream: PremiereStream): Promise<'go'
 	if (!video || isVideoRemoved(video) || video.channelId !== stream.channelId || (video as { review?: { status?: string } }).review?.status === 'rejected') return 'never';
 	// Lost its hold, or held for another premiere
 	if (video.premiereHold?.streamId !== stream.id) return 'never';
-	if (!isVideoReady(video) || stream.isHidden || hasSuspensionHolds(stream as Record<string, unknown>)) return 'wait';
+	if (!isVideoReady(video) || !lengthKnown(video) || stream.isHidden || hasSuspensionHolds(stream as Record<string, unknown>)) return 'wait';
 	if (!(await featureGate(env as never, 'livePremieres')).on) return 'wait';
 	// A channel that cannot be read: its owner's tier is not known, and nobody else's counts
 	const owner = await ownerNow(env, stream);
@@ -327,6 +378,8 @@ export async function startPremiere(env: PremiereEnv, streamId: string, options:
 		if (!options.early && now - Date.parse(stream.scheduledStartTime ?? '') > PREMIERE_GRACE_MS) return (await cancelPremiere(env, streamId, 'missed', now)).outcome === 'cancelled' ? 'cancelled' : 'lost';
 		return 'waiting';
 	}
+	const video = await videos(env).getObject(stream.premiereVideoId!);
+	if (!video || !(await onAwaitedVideoReady(env, video, now))) return 'lost';
 	const { data, rejected } = await streams(env).updateObjectOrReject<true>(streamKey(streamId), (fresh) => {
 		// Cancelled, rescheduled, swapped or started meanwhile
 		if (fresh.status !== 'scheduled' || fresh.premiereVideoId !== stream.premiereVideoId || !due(fresh)) return { reject: true };

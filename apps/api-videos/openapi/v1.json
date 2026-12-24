@@ -81692,6 +81692,10 @@
                       null
                     ]
                   },
+                  "waitForVideo": {
+                    "type": "boolean",
+                    "description": "Also a video that is still uploading or processing. Not ready at the start: the premiere starts as soon as it is, within an hour; then it is canceled"
+                  },
                   "allowChat": {
                     "type": "boolean"
                   },
