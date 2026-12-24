@@ -54,7 +54,15 @@ html[data-fanous-street-variant='4'] { --fanous-street-tile-pick: var(--fanous-s
 html.fanous-street .street-plate {
   position: relative;
   width: fit-content;
-  max-width: 100%;
+}
+
+/* The street starts once the page runs, so it must not move anything. A title too long to wrap stays
+   inside its container, but a text's own max-width wins (any utility or unlayered rule beats this
+   layer): without that the text wraps again and everything under it jumps. */
+@layer base {
+  html.fanous-street .street-plate {
+    max-width: 100%;
+  }
 }
 
 html.fanous-street .street-plate::before {

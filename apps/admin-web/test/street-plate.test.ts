@@ -76,6 +76,18 @@ describe('street-plate layering contract', () => {
     }
   });
 
+  it('the street never overrides a max-width the text sets itself (it starts late, so the page would jump)', () => {
+    for (const file of ['packages/fanous-tokens/street/fanous-street.css', 'apps/admin-web/src/app/globals.css']) {
+      const css = stripComments(read(file));
+      const layered = /@layer base\s*\{\s*html\.fanous-street [^{}]*\{\s*max-width:\s*100%;\s*\}\s*\}/;
+      assert.match(css, layered, `${file}: the cap belongs in the base layer`);
+      const rest = css.replace(layered, '');
+      for (const [, sel, body] of rest.matchAll(/([^{}]*html\.fanous-street[^{}]*)\{([^}]*)\}/g)) {
+        assert.doesNotMatch(body, /max-width/, `${file}: ${sel.trim().slice(0, 80)} sets a max-width outside the base layer`);
+      }
+    }
+  });
+
   it('web fawanees.css delegates .street-plate to fanous-street.css without a host box-shadow', () => {
     const css = stripComments(read('apps/web/src/theme/fawanees.css'));
     assert.doesNotMatch(css, /\.street-plate\s*\{[^}]*box-shadow/, 'fawanees.css must not paint box-shadow directly on .street-plate');
