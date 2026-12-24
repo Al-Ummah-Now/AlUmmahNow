@@ -1,0 +1,40 @@
+# The relay on its server. deploy.sh puts this in /opt/rtmp-relay with relay.env (settings) and .env (which image).
+name: rtmp-relay
+services:
+  relay:
+    container_name: rtmp-relay
+    # Always name@sha256:…, never a tag
+    image: ${RELAY_IMAGE:?}
+    env_file: relay.env
+    environment:
+      RELAY_TLS_ADDR: ':8443'
+      RELAY_STATUS_ADDR: '127.0.0.1:9000'
+      RELAY_CERT_DIR: /certs
+    ports:
+      - '0.0.0.0:443:8443'
+    volumes:
+      - certs:/certs
+    user: '65532:65532'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 200
+    mem_limit: ${RELAY_MEMORY:-1g}
+    ulimits:
+      nofile: 4096
+    restart: unless-stopped
+    # Video already received is still sent when the relay stops
+    stop_grace_period: 15s
+    healthcheck:
+      test: ['CMD', '/rtmp-relay', 'status']
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '5'
+volumes:
+  certs:

@@ -52,6 +52,8 @@ export const IGNORE: string[] = [
   '.github/pull_request_template.md',
   '.github/dependabot.yml',
   'FEATURE_REQUESTS/**',
+  // The RTMP relay on its own server: no app imports it, and .github/workflows/rtmp-relay.yml tests it
+  'services/rtmp-relay/**',
   '.gitignore',
   '**/.gitignore',
   '.mcp.json',

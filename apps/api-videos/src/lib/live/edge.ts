@@ -4,7 +4,9 @@
  *
  *   PUT  /ingest/{sessionId}/{key}/master.m3u8            encoder → R2
  *   PUT  /ingest/{sessionId}/{key}/{rendition}/index.m3u8 (indexes the segments)
- *   PUT  /ingest/{sessionId}/{key}/{rendition}/init.mp4 | seg_{n}.m4s
+ *   PUT  /ingest/{sessionId}/{key}/{rendition}/init.mp4 | init_{n}.mp4 | seg_{n}.m4s
+ *   DELETE /ingest/{sessionId}/{key}/…                     changes nothing; 204 while the session may stream (the RTMP
+ *                                                          relay asks this before it takes an encoder)
  *   GET  /hls/{sessionId}/[{token}/]...                    R2 → edge cache → players, while the stream's state
  *                                                          allows it (lib/live/access.ts)
  *   GET  /time                                             server clock (latency harness)
@@ -19,6 +21,7 @@
  */
 import { logger } from '../logger';
 import { isViewToken, mayFetch, sessionState, type SessionState } from './access';
+import { INIT_FILE as INIT } from './init-files';
 import { verifySelfHostedKey, type LiveEnv } from './providers';
 import { addSessionCounters, readSession, recordEvent, updateSession, type LiveSessionRow } from './store';
 import { perTenant, tenantMap, tenantCacheKey } from '@al-ummah/shared-types';
@@ -32,7 +35,6 @@ const MAX_PLAYLIST = 256 * 1024;
 const cacheControlFor = (file: string) => (file.endsWith('.m3u8') ? 'public, max-age=1' : 'public, max-age=31536000, immutable');
 const RENDITION = /^[a-z0-9_]{1,16}$/;
 const SEGMENT = /^seg_\d{1,20}\.(m4s|ts|mp4)$/;
-const INIT = /^init(_\d{1,3})?\.mp4$/;
 const UUID = /^[0-9a-f-]{36}$/;
 
 const CORS = {

@@ -153,7 +153,7 @@ export type LiveRefusalCode = 'live_unavailable' | 'live_capacity' | 'live_budge
 
 /** What a creator's encoder needs; the same shape for both providers. */
 export interface LiveIngest {
-  /** 'rtmp' (Bunny) or 'https-hls' (self-hosted HLS push). */
+  /** 'rtmp' (Bunny, or self-hosted through our RTMP relay) or 'https-hls' (self-hosted HLS push). */
   protocol: 'rtmp' | 'srt' | 'https-hls';
   /** Server URL to paste in the encoder. */
   url: string;

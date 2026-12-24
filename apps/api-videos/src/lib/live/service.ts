@@ -149,8 +149,8 @@ export async function provisionSession(
 }
 
 /** Owner: the encoder settings of a session. */
-export async function sessionIngest(env: LiveEnv, session: LiveSessionRow): Promise<LiveIngest> {
-	return LIVE_ADAPTERS[session.provider].ingest(env, session);
+export async function sessionIngest(env: LiveEnv, session: LiveSessionRow, opts: { httpsHls?: boolean } = {}): Promise<LiveIngest> {
+	return LIVE_ADAPTERS[session.provider].ingest(env, session, opts);
 }
 
 /**

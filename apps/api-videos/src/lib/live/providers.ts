@@ -9,14 +9,14 @@
  *   streams to the other provider (reason rerouted_unavailable).
  * - selfhosted: HTTPS HLS push to the live edge (lib/live/edge.ts), segments in
  *   R2 (LIVE_MEDIA), played from the live host through the edge cache.
- *   RTMP/SRT need Cloudflare Spectrum → Workers `connect()` (private beta);
- *   see REPORT.md.
+ *   RTMP comes through our relay where LIVE_RTMP_URL names one (lib/live/relay.ts).
  */
 import { shortVideoTitle, type LiveIngest, type LiveProviderId, perTenant } from '@al-ummah/shared-types';
 import { getSecret } from '../env-helpers';
 import { BunnyStreamClient } from '../bunny/stream';
 import { uploadCollection } from '../channelCollection';
 import { logger } from '../logger';
+import { rtmpIngest, rtmpServer } from './relay';
 
 export interface LiveEnv {
 	SEARCH_DB?: D1Database;
@@ -25,6 +25,8 @@ export interface LiveEnv {
 	LIVE_INGEST_SECRET?: { get(): Promise<string> } | string;
 	/** Live edge host, e.g. live.qa.alummahnow.net */
 	LIVE_PUBLIC_HOST?: string;
+	/** RTMP relay for self-hosted streams, `rtmps://<host>/<app>`; unset: none (lib/live/relay.ts). */
+	LIVE_RTMP_URL?: string;
 	/** Bunny RTMP ingest server (from the library's Live tab). */
 	BUNNY_LIVE_INGEST_URL?: string;
 	/** "false" turns the Bunny adapter off in this environment whatever the API says. */
@@ -74,7 +76,8 @@ export interface LiveProviderAdapter {
 	id: LiveProviderId;
 	available(env: LiveEnv): Promise<boolean>;
 	provision(env: LiveEnv, input: ProvisionInput): Promise<Provisioned>;
-	ingest(env: LiveEnv, session: SessionRef): Promise<LiveIngest>;
+	/** `httpsHls`: the caller can only push HTTPS HLS (a Studio app's own camera). */
+	ingest(env: LiveEnv, session: SessionRef, opts?: { httpsHls?: boolean }): Promise<LiveIngest>;
 	start(env: LiveEnv, session: SessionRef): Promise<void>;
 	status(env: LiveEnv, session: SessionRef): Promise<ProviderStatus | null>;
 	/** Stops ingest; returns the VOD URL when the provider makes one asynchronously (null otherwise). */
@@ -160,9 +163,11 @@ export const selfHostedAdapter: LiveProviderAdapter = {
 		const host = liveHost(env);
 		return { providerRef: input.sessionId, playbackUrl: `https://${host}/hls/${input.sessionId}/master.m3u8` };
 	},
-	async ingest(env, session) {
+	async ingest(env, session, opts = {}) {
 		const host = liveHost(env);
 		const key = await selfHostedKey(env, session.id, session.key_version);
+		const server = opts.httpsHls ? null : rtmpServer(env);
+		if (server) return rtmpIngest(server, session.id, key);
 		const base = `https://${host}/ingest/${session.id}/${key}`;
 		return {
 			protocol: 'https-hls',

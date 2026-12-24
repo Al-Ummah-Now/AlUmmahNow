@@ -8,8 +8,8 @@ Only names are listed here, never the value of a secret. Taken from the code on 
 |---|---|---|---|
 | Settings saved in databases, buckets and KV | 57 | 12 | 69 |
 | Vars and secrets in the Workers' wrangler files | 66 | 34 | 100 |
-| Vars and secrets the code reads but no wrangler file names | 32 | 34 | 66 |
-| All | 155 | 80 | 235 |
+| Vars and secrets the code reads but no wrangler file names | 33 | 34 | 67 |
+| All | 156 | 80 | 236 |
 
 "Per brand" says whose the setting should be. Today there is one brand, so every store holds Al Ummah Now's values.
 
@@ -322,6 +322,7 @@ Read by the code, set outside the files (a Worker secret, a build or a test), or
 | `FEATURES_FORCE_OFF` | optional | admin-api, api-videos, processor |  | Platform: switch of an environment; a brand turns its own features off in its database |
 | `FEATURES_STUB` | optional | admin-web |  | Platform: test switch |
 | `HELP_DIST_URL` | optional | api-videos |  | Brand: its own addresses |
+| `LIVE_RTMP_URL` | optional | api-videos | none: no RTMP is offered | Brand: its own addresses |
 | `MAX_CONNECTIONS_PER_DO` | optional | websocket-server | 1,000 | Platform: operating limit of the code |
 | `NEXT_DEPLOYMENT_ID` | optional | admin-web, web |  | Platform: releases are one for all brands |
 | `NEXT_PUBLIC_ACTIVE_THEME` | optional | admin-web, web |  | Brand: its own theme at build time |
