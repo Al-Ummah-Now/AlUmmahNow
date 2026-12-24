@@ -129,10 +129,13 @@ production name. Do the steps in this order; each one can wait.
 4. [ ] Run **RTMP relay: deploy** with `deploy`, settings `production`, the image of step 1, and `move` ticked. It gets the
        certificate for `<prod>`, checks the way to production's live edge, and deletes QA's certificate and its key. If any
        of that fails, the server is QA's again. Its summary shows `"edgeOk": true`.
-5. [ ] `https://<prod>/healthz` answers `{"ok":true,…}`.
+5. [ ] `https://<prod>/healthz` answers `{"ok":true,…}`. An encoder with a made-up key (a random UUID, `.1.` and 32 characters)
+       is refused at once.
 6. [ ] Delete the DNS record of `<qa>`. `https://<qa>/healthz` no longer answers.
 7. [ ] Production on: `LIVE_RTMP_URL` = `rtmps://<prod>/live` in `apps/api-videos/wrangler.jsonc`, merge, release.
-8. [ ] Go live once with OBS on a private stream, watch it, end it, delete it.
+8. [ ] Check it without test data on production: five minutes after the release the admin **Errors** page has no item about the
+       relay. The first real stream is the last check: its Go live page shows `rtmps://<prod>/live`, and the `status` run shows
+       one stream while it is live.
 
 **The way back**
 

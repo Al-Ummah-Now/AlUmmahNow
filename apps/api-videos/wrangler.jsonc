@@ -442,6 +442,8 @@
 		"VIDEO_REVIEW_ALLOWED": "true",
 		// Self-hosted live edge host (custom domain on this worker, attached with the Workers domains API like videos.api)
 		"LIVE_PUBLIC_HOST": "live.alummahnow.net",
+		// The RTMP relay (services/rtmp-relay): encoder settings are an RTMPS server and key, as OBS takes them (#875).
+		"LIVE_RTMP_URL": "rtmps://rtmp.alummahnow.net/live",
 		// White-label scholar sites (wiki AUN-SCHOLAR-SITES): host suffix <slug>.{alummahnow.org | stage. | qa.}; revoked sites redirect to the channel here
 		"SITES_ENV": "production",
 		"VIDEOS_WEB_URL": "https://videos.alummahnow.net",
@@ -875,6 +877,8 @@
 				"QF_API_HOST": "https://apis.quran.foundation",
 				"VIDEO_REVIEW_ALLOWED": "false",
 				"LIVE_PUBLIC_HOST": "live.stage.alummahnow.net",
+				// Empty is off: the relay serves production only, and a release's stage tests must not depend on it
+				"LIVE_RTMP_URL": "",
 				// White-label scholar sites (wiki AUN-SCHOLAR-SITES): host suffix <slug>.{alummahnow.org | stage. | qa.}; revoked sites redirect to the channel here
 				"SITES_ENV": "stage",
 				"VIDEOS_WEB_URL": "https://videos.stage.alummahnow.net",
