@@ -36,7 +36,7 @@ do it (`RELAY_PLAIN_ADDR`), but nothing here opens it.
 | **End stream** in Studio | OBS is cut off within about 7 seconds and refused when it retries |
 | OBS loses its connection and returns | the stream goes on; the recording has both parts, even with another picture size |
 | the relay restarts | the same; about 5 seconds are lost |
-| the live edge does not answer | up to 30 seconds of video wait; after 60 seconds OBS is cut off |
+| the live edge does not answer | up to 30 seconds of video wait (less with many streams on air); after 60 seconds OBS is cut off |
 | two encoders use one key | the first stays; the second takes over only when the first is silent for 3 seconds |
 | one encoder sends rubbish or too much | only that connection ends |
 
@@ -91,7 +91,23 @@ Stream keys are never logged, and addresses only in part.
 
 ## How many streams
 
-LOADTABLE
+**25 at once** is the limit set for a server with 1 processor and 1 GB of memory. Measured in CI on 2026-12-24: one processor,
+640 MB for the container, 6 Mbit/s a stream, encrypted on both sides.
+
+| Streams | Processor | Memory | In / out |
+|---|---|---|---|
+| 10 | 4 to 6 % | 43 MB | 62 / 61 Mbit/s |
+| 25 | 9 to 15 % | 84 MB | 154 / 153 Mbit/s |
+| 25, live edge away for 15 s | 10 to 16 % | 522 MB | nothing lost |
+| 50 | 18 to 28 % | 156 MB | 307 / 306 Mbit/s |
+| 50, live edge away for 25 s | 21 % | 542 MB | keeps running, loses some video |
+
+Memory is what limits it, and only while the live edge is away: the unsent video waits there. With 25 streams on air that
+covers about 15 seconds, with 12 or fewer the full 30. On a server with 4 GB, `RELAY_MEMORY=2g`, `GOMEMLIMIT=1700MiB` and
+`RELAY_MAX_BUFFERED_MB=1000` cover 30 seconds for 40 streams.
+
+One stream at 6 Mbit/s sends 2.7 GB an hour. The 20 TB a month included with a server in the EU are about 7,400 stream hours,
+or ten streams day and night. Incoming traffic is free.
 
 ## Tests
 
