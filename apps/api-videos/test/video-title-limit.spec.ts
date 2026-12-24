@@ -137,7 +137,7 @@ describe('the other title limits', () => {
 		}) as typeof fetch;
 		try {
 			const input = { streamId: 's1', title: 'lesson '.repeat(60).trim(), recordVod: true };
-			const env = { 'bunny-stream-key': 'k', bunny_stream_library_id: '1' } as never;
+			const env = { 'bunny-stream-key': 'k', bunny_stream_library_id: '1', BUNNY_LIVE_INGEST_URL: 'rtmp://bunny.test/live' } as never;
 			const before = input.title;
 			await LIVE_ADAPTERS.bunny.provision(env, input as never);
 			await LIVE_ADAPTERS.bunny.provision(env, { ...input, title: at(200) } as never);

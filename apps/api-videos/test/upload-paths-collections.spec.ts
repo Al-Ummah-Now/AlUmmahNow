@@ -71,6 +71,7 @@ function harness(channels: Record<string, unknown> = {}, profiles: Record<string
 		queue: new MemoryQueue(),
 		'bunny-stream-key': 'key',
 		bunny_stream_library_id: '498994',
+		BUNNY_LIVE_INGEST_URL: 'rtmp://bunny.test/live',
 		bunny_hostname: 'vz-25839d05-80d.b-cdn.net',
 		// Live streams are assigned a provider (lib/live/*); self-hosted is not configured here, so Bunny takes them
 		SEARCH_DB: new SqliteD1() as unknown as D1Database,
