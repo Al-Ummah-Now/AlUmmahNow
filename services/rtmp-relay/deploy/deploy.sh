@@ -37,9 +37,9 @@ if [ "${live:-0}" != 0 ] && [ "$now" != --now ]; then echo "$live live now; wait
 
 run() { # image: start it and wait until it is healthy
   { printf 'RELAY_IMAGE=%s\n' "$1"; grep '^RELAY_MEMORY=' relay.env || true; } >.env
-  docker-compose up -d --quiet-pull --remove-orphans
+  docker-compose up -d --quiet-pull --remove-orphans || return 1
   for _ in $(seq 45); do
-    [ "$(docker inspect -f '{{.State.Health.Status}}' rtmp-relay)" != healthy ] || return 0
+    [ "$(docker inspect -f '{{.State.Health.Status}}' rtmp-relay 2>/dev/null)" != healthy ] || return 0
     sleep 2
   done
   return 1
