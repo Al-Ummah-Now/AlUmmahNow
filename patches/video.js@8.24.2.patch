@@ -1,0 +1,138 @@
+diff --git a/dist/video.cjs.js b/dist/video.cjs.js
+index 260d8bf41c35dcda5c0e8471385be9fcc77e41d7..409621954e7deb9e1c37b137169d4ae7977f4274 100644
+--- a/dist/video.cjs.js
++++ b/dist/video.cjs.js
+@@ -47964,6 +47964,9 @@ const pushQueue = ({
+   });
+   shiftQueue(type, sourceUpdater);
+ };
++// Al Ummah Now: an append that runs or waits is not in `buffered` yet, but its data will be. A seek at that moment must
++// still remove it, or the next segment is placed after it, at the wrong time.
++const hasQueuedWork = (type, sourceUpdater) => Boolean(sourceUpdater[`${type}Buffer`]) && (updating(type, sourceUpdater) || sourceUpdater.queue.some(entry => entry.type === type));
+ const onUpdateend = (type, sourceUpdater) => e => {
+   // Although there should, in theory, be a pending action for any updateend receieved,
+   // there are some actions that may trigger updateend events without set definitions in
+@@ -48354,7 +48357,7 @@ class SourceUpdater extends videojs.EventTarget {
+    */
+ 
+   removeAudio(start, end, done = noop) {
+-    if (!this.audioBuffered().length || this.audioBuffered().end(0) === 0) {
++    if (!hasQueuedWork('audio', this) && (!this.audioBuffered().length || this.audioBuffered().end(0) === 0)) {
+       done();
+       return;
+     }
+@@ -48377,7 +48380,7 @@ class SourceUpdater extends videojs.EventTarget {
+    */
+ 
+   removeVideo(start, end, done = noop) {
+-    if (!this.videoBuffered().length || this.videoBuffered().end(0) === 0) {
++    if (!hasQueuedWork('video', this) && (!this.videoBuffered().length || this.videoBuffered().end(0) === 0)) {
+       done();
+       return;
+     }
+@@ -54549,6 +54552,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+         return false;
+       }
+     }
++    // Al Ummah Now: the seek point itself is buffered, so the seek is only still running. Without this check a later range
++    // (after a discontinuity, for example) pulls it forward and the viewer misses what comes before that range.
++    for (let i = 0; i < buffered.length; i++) {
++      if (buffered.start(i) <= currentTime && buffered.end(i) - currentTime > SAFE_TIME_DELTA) {
++        return false;
++      }
++    }
+     const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
+     // to seek over the gap
+ 
+diff --git a/dist/video.es.js b/dist/video.es.js
+index aa0e425ef3d577f9e112600672dc9f2fdb084317..496ea83aeb8c8b8fa030d3ce48ee5e367604e01e 100644
+--- a/dist/video.es.js
++++ b/dist/video.es.js
+@@ -47952,6 +47952,9 @@ const pushQueue = ({
+   });
+   shiftQueue(type, sourceUpdater);
+ };
++// Al Ummah Now: an append that runs or waits is not in `buffered` yet, but its data will be. A seek at that moment must
++// still remove it, or the next segment is placed after it, at the wrong time.
++const hasQueuedWork = (type, sourceUpdater) => Boolean(sourceUpdater[`${type}Buffer`]) && (updating(type, sourceUpdater) || sourceUpdater.queue.some(entry => entry.type === type));
+ const onUpdateend = (type, sourceUpdater) => e => {
+   // Although there should, in theory, be a pending action for any updateend receieved,
+   // there are some actions that may trigger updateend events without set definitions in
+@@ -48342,7 +48345,7 @@ class SourceUpdater extends videojs.EventTarget {
+    */
+ 
+   removeAudio(start, end, done = noop) {
+-    if (!this.audioBuffered().length || this.audioBuffered().end(0) === 0) {
++    if (!hasQueuedWork('audio', this) && (!this.audioBuffered().length || this.audioBuffered().end(0) === 0)) {
+       done();
+       return;
+     }
+@@ -48365,7 +48368,7 @@ class SourceUpdater extends videojs.EventTarget {
+    */
+ 
+   removeVideo(start, end, done = noop) {
+-    if (!this.videoBuffered().length || this.videoBuffered().end(0) === 0) {
++    if (!hasQueuedWork('video', this) && (!this.videoBuffered().length || this.videoBuffered().end(0) === 0)) {
+       done();
+       return;
+     }
+@@ -54537,6 +54540,13 @@ class PlaybackWatcher extends videojs.EventTarget {
+         return false;
+       }
+     }
++    // Al Ummah Now: the seek point itself is buffered, so the seek is only still running. Without this check a later range
++    // (after a discontinuity, for example) pulls it forward and the viewer misses what comes before that range.
++    for (let i = 0; i < buffered.length; i++) {
++      if (buffered.start(i) <= currentTime && buffered.end(i) - currentTime > SAFE_TIME_DELTA) {
++        return false;
++      }
++    }
+     const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
+     // to seek over the gap
+ 
+diff --git a/dist/video.js b/dist/video.js
+index 510f8aed8042385c23bf6e272f496fd4d1e82a83..a2e260b2b18771e50a59877198db5f01fafcf260 100644
+--- a/dist/video.js
++++ b/dist/video.js
+@@ -61270,6 +61270,9 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+     });
+     shiftQueue(type, sourceUpdater);
+   };
++  // Al Ummah Now: an append that runs or waits is not in `buffered` yet, but its data will be. A seek at that moment must
++  // still remove it, or the next segment is placed after it, at the wrong time.
++  const hasQueuedWork = (type, sourceUpdater) => Boolean(sourceUpdater[`${type}Buffer`]) && (updating(type, sourceUpdater) || sourceUpdater.queue.some(entry => entry.type === type));
+   const onUpdateend = (type, sourceUpdater) => e => {
+     // Although there should, in theory, be a pending action for any updateend receieved,
+     // there are some actions that may trigger updateend events without set definitions in
+@@ -61660,7 +61663,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+      */
+ 
+     removeAudio(start, end, done = noop) {
+-      if (!this.audioBuffered().length || this.audioBuffered().end(0) === 0) {
++      if (!hasQueuedWork('audio', this) && (!this.audioBuffered().length || this.audioBuffered().end(0) === 0)) {
+         done();
+         return;
+       }
+@@ -61683,7 +61686,7 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+      */
+ 
+     removeVideo(start, end, done = noop) {
+-      if (!this.videoBuffered().length || this.videoBuffered().end(0) === 0) {
++      if (!hasQueuedWork('video', this) && (!this.videoBuffered().length || this.videoBuffered().end(0) === 0)) {
+         done();
+         return;
+       }
+@@ -67855,6 +67858,13 @@ ${segmentInfoString(segmentInfo)}`); // If there's an init segment associated wi
+           return false;
+         }
+       }
++      // Al Ummah Now: the seek point itself is buffered, so the seek is only still running. Without this check a later range
++      // (after a discontinuity, for example) pulls it forward and the viewer misses what comes before that range.
++      for (let i = 0; i < buffered.length; i++) {
++        if (buffered.start(i) <= currentTime && buffered.end(i) - currentTime > SAFE_TIME_DELTA) {
++          return false;
++        }
++      }
+       const nextRange = findNextRange(buffered, currentTime); // we have appended enough content, but we don't have anything buffered
+       // to seek over the gap
+ 
