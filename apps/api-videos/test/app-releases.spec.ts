@@ -911,6 +911,105 @@ describe('release index', () => {
 		assert.equal((await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')].version, '2026.12.09');
 	});
 
+	describe('Apple releases carry no files (every Apple app ships through the App Store)', () => {
+		const APPLE = 'AlUmmahNowApple';
+		const id = `github:${APPLE}`;
+		const T0 = Date.parse('2026-12-24T12:47:00Z');
+		const at = (h: number) => () => new Date(T0 + h * 3600_000);
+		const bare = ['v0.1.28', 'v0.1.27', 'v0.1.26', 'v0.1.25'];
+		const withSums = 'v0.1.8';
+		const kvOf = (kv: MemoryKV) => kv as unknown as KVNamespace;
+		/** No manifest and no SHA256SUMS.txt for the newest four; the last one before the change has its sums */
+		const appleRoutes = (...tags: string[]): Routes => ({
+			...others,
+			[feed()]: { status: 200, body: releaseList() },
+			[feed(APPLE)]: { status: 200, body: releaseList(...tags) },
+			[dl(withSums, 'SHA256SUMS.txt', APPLE)]: { status: 200, body: `${'a'.repeat(64)}  x.dmg\n` },
+		});
+
+		it('are read in full on their first sighting, and each only once', async () => {
+			const kv = new MemoryKV();
+			const calls: string[] = [];
+			const routes = appleRoutes(...bare, withSums);
+			const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes, calls), now: at(0) });
+			assert.deepEqual([r.problems, r.staleItem], [[], null]);
+			assert.deepEqual(r.health?.sources[APPLE], { okAt: at(0)().toISOString(), via: 'feed' });
+			const doc = await readReleases(kvOf(kv));
+			assert.equal(doc.unpublished, undefined);
+			assert.deepEqual(doc.seen[id], [...bare, withSums]);
+			calls.length = 0;
+			const later = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes, calls), now: at(8) });
+			assert.equal(indexStaleness(later.health ?? null, at(8)()).stale, false);
+			assert.deepEqual(calls.filter((u) => u.includes(`${APPLE}/releases/download/`)), []);
+		});
+
+		it('tags an earlier build left waiting clear on the next run, before their own time, and the open item resolves', async () => {
+			const kv = new MemoryKV();
+			const since = at(-18)().toISOString();
+			// Not due for most of a day: the schedule of files that never come holds nothing up
+			const wait = { since, next: at(20)().toISOString(), checks: 18 };
+			await kv.put(RELEASES_KEY, JSON.stringify({ ...emptyReleases(), rev: INDEX_REV, seen: { [id]: [withSums] }, unpublished: { [id]: Object.fromEntries(bare.map((t) => [t, wait])) } }));
+			await kv.put(HEALTH_KEY, JSON.stringify({
+				runAt: at(-1)().toISOString(), staleReportedAt: at(-12)().toISOString(),
+				sources: { [APPLE]: { okAt: at(-19)().toISOString(), failedAt: at(-1)().toISOString(), reason: 'waiting', detail: `${bare[0]} since ${since}`, failingSince: since } },
+			}));
+			const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(appleRoutes(...bare, withSums)), now: at(0) });
+			assert.equal(r.staleItem, 'resolved');
+			// What the admin Releases tab shows: this record and the staleness made from it
+			const health = await readReleasesHealth(kvOf(kv));
+			assert.deepEqual(health, { runAt: at(0)().toISOString(), sources: health?.sources });
+			assert.deepEqual(health?.sources[APPLE], { okAt: at(0)().toISOString(), via: 'feed' });
+			assert.deepEqual(indexStaleness(health, at(0)()), { stale: false, repos: [], lastOkAt: null });
+			assert.equal((await readReleases(kvOf(kv))).unpublished, undefined);
+		});
+
+		it('one that does carry a manifest is indexed; one whose signature is still missing waits as before', async () => {
+			const kv = new MemoryKV();
+			const list = keyList(1, [release], [], [], APPLE);
+			const bytes = enc.encode(JSON.stringify(manifest(APPLE, 'v0.1.28', '0.1.28', { artifacts: [], stores: [{ app: 'studio', platform: 'macos', source: 'testflight' }] })));
+			const sig = { status: 200, body: await signText(bytes, release) };
+			const routes: Routes = {
+				...appleRoutes(...bare),
+				[dl('update-keys', 'update-keys.json', APPLE)]: { status: 200, body: list },
+				[dl('update-keys', 'update-keys.json.sig', APPLE)]: { status: 200, body: await signText(list, root) },
+				[dl('v0.1.28', 'app-release.json', APPLE)]: { status: 200, body: bytes },
+			};
+			const appleEnv = { APP_CONFIG: kvOf(kv), UPDATE_ROOT_KEYS: JSON.stringify({ [APPLE]: [root.pub] }) };
+			const half = await indexReleases(appleEnv, { fetchImpl: fakeFetch(routes), now: at(0) });
+			assert.equal(half.health?.sources[APPLE]?.reason, 'waiting');
+			assert.deepEqual(Object.keys((await readReleases(kvOf(kv))).unpublished?.[id] ?? {}), ['v0.1.28']);
+			// Its schedule still holds: a signature on its way is not looked at every run
+			const calls: string[] = [];
+			await indexReleases(appleEnv, { fetchImpl: fakeFetch(routes, calls), now: at(0.2) });
+			assert.ok(!calls.includes(dl('v0.1.28', 'app-release.json', APPLE)));
+			const r = await indexReleases(appleEnv, { fetchImpl: fakeFetch({ ...routes, [dl('v0.1.28', 'app-release.json.sig', APPLE)]: sig }), now: at(1) });
+			assert.deepEqual(r.added.map((a) => [a.tag, a.signed]), [['v0.1.28', true]]);
+			assert.equal((await readReleases(kvOf(kv))).entries[entryKey('studio', 'macos', 'stable')].version, '0.1.28');
+			assert.deepEqual(r.health?.sources[APPLE], { okAt: at(1)().toISOString(), via: 'feed' });
+		});
+
+		it('a failed or rate-limited manifest read is not "no files": the tag stays unread', async () => {
+			for (const [status, reason] of [[503, 'manifest_unreadable'], [429, 'rate_limited']] as const) {
+				const kv = new MemoryKV();
+				const routes = { ...appleRoutes('v0.1.28'), [dl('v0.1.28', 'app-release.json', APPLE)]: { status } };
+				const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at(0) });
+				assert.equal(r.health?.sources[APPLE]?.reason, reason);
+				assert.equal(r.health?.sources[APPLE]?.okAt, undefined);
+				assert.deepEqual((await readReleases(kvOf(kv))).seen[id], []);
+			}
+		});
+
+		it('every other repo still waits for its files', async () => {
+			for (const repo of ['AlUmmahNowDesktop', 'AlUmmahNowAndroid', TOOLS]) {
+				const kv = new MemoryKV();
+				const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList() }, [feed(repo)]: { status: 200, body: releaseList('v0.1.28') } };
+				const r = await indexReleases(keyless(kv), { fetchImpl: fakeFetch(routes), now: at(0) });
+				assert.equal(r.health?.sources[repo as typeof APPLE]?.reason, 'waiting', repo);
+				assert.ok((await readReleases(kvOf(kv))).unpublished?.[`github:${repo}`]?.['v0.1.28'], repo);
+			}
+		});
+	});
+
 	it('behindReason compares with the newest tag each channel read cleanly, not with the index (a repo may have no entries)', () => {
 		const id = `github:${TOOLS}`;
 		const since = '2026-12-09T00:00:00.000Z';
