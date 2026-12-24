@@ -8,3 +8,4 @@ export * from './client-kind';
 export * from './client';
 export * from './worker';
 export * from './i18n';
+export * from './page-stream';

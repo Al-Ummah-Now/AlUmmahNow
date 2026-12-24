@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect } from 'react';
-import { errorReporter, setErrorContext } from './reporter';
+import { replayBrokenRefreshes } from '@al-ummah/shared-types';
+import { watchLeaving } from './leaving';
+import { errorReporter, reportError, setErrorContext } from './reporter';
 
 /**
  * Installs the browser reporter once (window error, unhandledrejection,
- * failed /_next/ chunk loads, flush on page hide). Mounted in the root layout.
+ * failed /_next/ chunk loads, flush on page hide), and reads a refresh again when its
+ * data breaks off, so the page in use stays. Mounted in the root layout.
  */
 export function ErrorReportingProvider({ locale, theme }: { locale: string; theme: string }) {
   useEffect(() => {
@@ -13,6 +16,10 @@ export function ErrorReportingProvider({ locale, theme }: { locale: string; them
   }, [locale, theme]);
 
   useEffect(() => errorReporter.install(), []);
+
+  useEffect(() => watchLeaving(), []);
+
+  useEffect(() => replayBrokenRefreshes(window, { onBroken: (error, recovered) => reportError(error, { kind: 'caught', extra: { refresh: true, recovered } }) }), []);
 
   return null;
 }

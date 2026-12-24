@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { errorRefFromDigest, friendlyErrorKind, isNetworkError, type FriendlyErrorKind } from '@al-ummah/shared-types';
-import { isLeavingPage } from '@/lib/errors/leaving';
+import { errorRefFromDigest, friendlyErrorKind, type FriendlyErrorKind } from '@al-ummah/shared-types';
 import { reportError } from '@/lib/errors/reporter';
+import { useStreamRetry } from '@/lib/errors/useStreamRetry';
 import { recoverFromVersionSkew } from '@/lib/version-skew/recovery';
 import { ErrorScreen, type ErrorAction } from './ErrorScreen';
 import { errorScreenStrings } from '@/lib/brand';
@@ -18,14 +18,18 @@ import { errorScreenStrings } from '@/lib/brand';
  * recovery first (notice + reload, never during an upload): nothing else shows.
  *
  * A page stream the browser aborted because it is leaving this page (lib/errors/leaving.ts) is not an
- * error: nothing shows and nothing is reported, unless the next page still has not come.
+ * error: nothing shows and nothing is reported, unless the next page still has not come. One that broke off
+ * otherwise loads again by itself once (lib/errors/useStreamRetry.ts), and only then shows.
  *
  * Renders without providers (global-error has no layout), so the language
  * comes from the URL or <html lang>.
  */
 export interface FriendlyErrorProps {
   error: Error & { digest?: string };
+  /** Renders the page again from the data it has */
   reset?: () => void;
+  /** Asks the server for the page again (Next's `retry`); "Try again" prefers it */
+  retry?: () => void;
   /** Where it was caught, sent with the report (e.g. "root", "live") */
   boundary: string;
   /** Override the detected screen */
@@ -33,9 +37,6 @@ export interface FriendlyErrorProps {
   /** Routes that are one language only (app/ar/...) */
   locale?: 'en' | 'ar';
 }
-
-/** How long a page that is being left may take to go before its error shows after all. */
-const LEAVING_WAIT_MS = 8_000;
 
 /** This document's HTTP status, when the Worker set it (lib/seo/unavailable.ts: a failed page is 503). */
 function documentStatus(): number | undefined {
@@ -51,10 +52,10 @@ function pageLocale(): string {
   return document.documentElement.lang?.startsWith('ar') ? 'ar' : 'en';
 }
 
-export function FriendlyError({ error, reset, boundary, kind: forcedKind, locale: fixedLocale }: FriendlyErrorProps) {
+export function FriendlyError({ error, reset, retry, boundary, kind: forcedKind, locale: fixedLocale }: FriendlyErrorProps) {
   const [locale, setLocale] = useState<string>(fixedLocale ?? 'en');
   const [skew, setSkew] = useState(false);
-  const [leaving, setLeaving] = useState(() => isNetworkError(error) && isLeavingPage());
+  const phase = useStreamRetry(error, retry, (e) => reportError(e, { kind: 'boundary', extra: { boundary, screen: 'loading-again' } }));
   // Same reference the server logged for this render error (digest), else a new one
   const [reference, setReference] = useState(() => (error.digest ? errorRefFromDigest(error.digest) : ''));
   // The page's real status after mount (the Worker answers a failed page render 503), so the code
@@ -67,15 +68,10 @@ export function FriendlyError({ error, reset, boundary, kind: forcedKind, locale
   );
   const kind: FriendlyErrorKind = detected === 'server' && httpStatus === 503 ? 'unavailable' : detected;
 
-  useEffect(() => {
-    if (!leaving) return undefined;
-    const timer = window.setTimeout(() => setLeaving(false), LEAVING_WAIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [leaving]);
+  useEffect(() => setLocale(fixedLocale ?? pageLocale()), [fixedLocale]);
 
   useEffect(() => {
-    if (leaving) return;
-    setLocale(fixedLocale ?? pageLocale());
+    if (phase !== 'shown') return;
     if (recoverFromVersionSkew(error, `boundary:${boundary}`)) {
       // Reported by the skew recovery (kind "skew"); its notice takes over
       setSkew(true);
@@ -91,18 +87,21 @@ export function FriendlyError({ error, reset, boundary, kind: forcedKind, locale
       extra: { boundary, screen: detected, ...(error.digest ? { serverRendered: true } : {}) },
     });
     if (ref) setReference(ref);
-  }, [error, boundary, detected, fixedLocale, leaving]);
-
-  if (skew || leaving) return null;
+  }, [error, boundary, detected, phase]);
 
   const s = errorScreenStrings(locale);
+  if (phase === 'retrying') {
+    return <p role="status" dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="page-loading-again" className="p-8 text-center text-muted-foreground">{s.loadingAgain}</p>;
+  }
+  if (skew || phase === 'idle') return null;
+
   const home = `/${locale}`;
 
   const primary: ErrorAction =
     kind === 'update' ? { label: s.reload, icon: 'update', onClick: () => window.location.reload() }
     : kind === 'session' ? { label: s.signIn, icon: 'session', onClick: () => window.location.assign(`/api/auth/start?returnTo=${encodeURIComponent(window.location.pathname)}`) }
     : kind === 'notFound' || kind === 'gone' ? { label: s.goHome, icon: 'home', href: home }
-    : reset ? { label: s.tryAgain, icon: 'retry', onClick: () => reset() }
+    : retry ?? reset ? { label: s.tryAgain, icon: 'retry', onClick: () => (retry ?? reset)?.() }
     : { label: s.reload, icon: 'retry', onClick: () => window.location.reload() };
   const secondary: ErrorAction[] = kind === 'notFound' || kind === 'gone' ? [] : [{ label: s.goHome, icon: 'home', href: home }];
 
