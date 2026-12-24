@@ -15,9 +15,9 @@
  * { "<app>": "<bundle id>" | { "<platform>": "<bundle id>" } }). Missing → log-only.
  */
 import { logger } from '../../lib/logger';
-import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
+import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
-import { tenantMap } from '@al-ummah/shared-types';
+import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 
 export interface ApnsEnv {
   APNS_KEY_P8?: SecretBinding;
@@ -170,5 +170,24 @@ export class ApnsPushProvider implements PushProvider {
             { aps: { 'content-available': 1 }, clear: alert.reviewId },
           );
     return result === 'not_configured' ? this.fallback.sendAlert(target, alert) : result;
+  }
+
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    const result = await this.post(
+      target,
+      { 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-expiration': String(nowSeconds(this.clock()) + notice.ttlSeconds), 'apns-collapse-id': staffAlertTag(notice.alert) },
+      {
+        aps: {
+          alert: { title: notice.title, body: notice.body },
+          sound: 'default',
+          'interruption-level': notice.urgent ? 'time-sensitive' : 'active',
+          'thread-id': staffAlertTag(notice.alert),
+        },
+        type: 'staff_alert',
+        alert: notice.alert,
+        url: notice.actionUrl,
+      },
+    );
+    return result === 'not_configured' ? this.fallback.sendNotice(target, notice) : result;
   }
 }

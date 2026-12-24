@@ -12,7 +12,7 @@
     "/api/notifications": {
       "get": {
         "operationId": "listAdminNotifications",
-        "summary": "List notifications and email preferences for the current admin",
+        "summary": "List notifications, email preferences and Admin app alerts for the current admin",
         "parameters": [
           {
             "schema": {
@@ -127,13 +127,31 @@
                               "type": "boolean"
                             }
                           }
+                        },
+                        "push": {
+                          "type": "object",
+                          "properties": {
+                            "overdue_reports": {
+                              "type": "boolean"
+                            },
+                            "site_down": {
+                              "type": "boolean"
+                            },
+                            "costs": {
+                              "type": "boolean"
+                            },
+                            "approvals": {
+                              "type": "boolean"
+                            }
+                          }
                         }
                       },
                       "required": [
                         "items",
                         "unread",
                         "next",
-                        "email"
+                        "email",
+                        "push"
                       ]
                     }
                   },
@@ -291,6 +309,84 @@
                   "category",
                   "enabled",
                   "locale"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "result"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query or body"
+          },
+          "403": {
+            "description": "Admin or moderator access required"
+          }
+        }
+      }
+    },
+    "/api/notifications/push": {
+      "put": {
+        "operationId": "setAdminNotificationPush",
+        "summary": "Turn an Admin app alert on or off for the current admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "overdue_reports",
+                      "site_down",
+                      "costs",
+                      "approvals"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "enabled"
                 ]
               }
             }

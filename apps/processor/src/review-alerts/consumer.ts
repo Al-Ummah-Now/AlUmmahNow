@@ -26,7 +26,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { Logger } from '@al-ummah/logger';
 import type { AlUmmahMessage, D1Database } from '../types';
-import type { AlertPush, PushApp, PushProviderName, PushProviders, PushTarget } from '../push/provider';
+import type { AlertPush, PushApp, PushProviderName, PushProviders, PushResult, PushTarget } from '../push/provider';
 import { alertedUsers, getReviewAlert, readReviewAlertSettings, recordAlertStep, recordReviewerEvent, startReviewAlert, type ReviewAlertRow } from './store';
 
 export interface ReviewAlertQueue {
@@ -74,6 +74,11 @@ export async function pushToAdminDevices(
   build: (locale: string | null) => AlertPush,
   logger: Logger,
 ): Promise<SendSummary> {
+  return sendToAdminDevices(db, userIds, (target) => providers[target.provider].sendAlert(target, build(target.locale)), logger);
+}
+
+/** Any push to every Admin app install of `userIds`; prunes tokens the provider rejected. */
+export async function sendToAdminDevices(db: D1Database, userIds: string[], send: (target: PushTarget) => Promise<PushResult>, logger: Logger): Promise<SendSummary> {
   const summary: SendSummary = { reached: [], devices: 0, sent: 0, failed: 0, pruned: 0 };
   if (userIds.length === 0) return summary;
   const { results } = await db
@@ -91,7 +96,7 @@ export async function pushToAdminDevices(
     devices.map(async (row) => {
       const target: PushTarget = { installId: row.install_id, userId: row.user_id, app: row.app, platform: row.platform, provider: row.provider, token: row.token, locale: row.locale };
       try {
-        const result = await providers[row.provider].sendAlert(target, build(row.locale));
+        const result = await send(target);
         if (result.ok) {
           summary.sent++;
           reached.add(row.user_id);

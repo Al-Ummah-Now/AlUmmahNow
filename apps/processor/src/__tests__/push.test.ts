@@ -22,6 +22,9 @@ class RecordingProvider implements PushProvider {
   async sendAlert(): Promise<PushResult> {
     throw new Error('ordinary notifications never send review alerts');
   }
+  async sendNotice(): Promise<PushResult> {
+    throw new Error('ordinary notifications never send staff alerts');
+  }
 }
 
 const all = (p: PushProvider): PushProviders => ({ apns: p, fcm: p, wns: p, webpush: p });

@@ -194,6 +194,7 @@ export * from './archive-privacy';
 export * from './erasure-privacy';
 export * from './status-page';
 export * from './review-alerts';
+export * from './staff-alerts';
 export * from './csam';
 export * from './constant-time';
 export * from './mobile-apps';

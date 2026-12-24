@@ -23,6 +23,7 @@ import {
 } from '@al-ummah/shared-types';
 import { hasPermission } from '../lib/roles';
 import { logger } from '../lib/logger';
+import { ProcessorError, callProcessor } from '../lib/processor-client';
 import { enqueueDeviceRevocation } from '../lib/deviceTokenRevocation';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { auditOriginJson } from '../lib/request-origin';
@@ -35,23 +36,6 @@ const app = new Hono<Env>();
 const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 const USER_ID = /^[A-Za-z0-9_:.@-]{1,128}$/;
 const INSTALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
-
-class ProcessorError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
-
-async function callProcessor<T>(env: AdminBindings, path: string, method = 'GET'): Promise<{ status: number; body: T }> {
-  const binding = env.INTERNAL_API_KEY;
-  const key = typeof binding === 'string' ? binding : await binding?.get();
-  if (!key) throw new ProcessorError(500, 'INTERNAL_API_KEY is not configured');
-  if (!env.PROCESSOR) throw new ProcessorError(503, 'The PROCESSOR service binding is not configured');
-  const res = await env.PROCESSOR.fetch(`https://processor.internal${path}`, { method, headers: { 'X-API-Key': key } });
-  const body = (await res.json().catch(() => null)) as T;
-  if (!res.ok && res.status !== 404) throw new ProcessorError(res.status >= 500 ? 502 : res.status, `processor answered ${res.status}`);
-  return { status: res.status, body };
-}
 
 app.onError((error, c) => {
   if (error instanceof ProcessorError) return c.json({ success: false, code: 'processor_error', error: error.message }, error.status as 502);

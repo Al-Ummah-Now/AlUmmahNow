@@ -12,9 +12,9 @@
  * (optional; the JSON's project_id otherwise). Missing → log-only.
  */
 import { logger } from '../../lib/logger';
-import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
+import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
-import { tenantMap } from '@al-ummah/shared-types';
+import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 
 export interface FcmEnv {
   FCM_SERVICE_ACCOUNT?: SecretBinding;
@@ -25,6 +25,8 @@ export const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /** The Android notification channel the Admin app creates (high importance). */
 export const REVIEW_CHANNEL_ID = 'review_queue';
+/** The Admin app's channel for the other queues: reports, the site, costs, approvals. */
+export const STAFF_CHANNEL_ID = 'staff_alerts';
 
 // Android exposes four settings for the viewer and Studio (E22). Replies and subscriber
 // activity share the audience-interaction channel; posts and upload status share the content channel.
@@ -161,5 +163,20 @@ export class FcmPushProvider implements PushProvider {
           })
         : await this.post({ token: target.token, data: { kind: 'review_clear', reviewId: alert.reviewId }, android: { priority: 'HIGH', ttl } });
     return result === 'not_configured' ? this.fallback.sendAlert(target, alert) : result;
+  }
+
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    const tag = staffAlertTag(notice.alert);
+    const result = await this.post({
+      token: target.token,
+      data: { kind: 'staff_alert', alert: notice.alert, url: notice.actionUrl },
+      android: {
+        priority: notice.urgent ? 'HIGH' : 'NORMAL',
+        ttl: `${notice.ttlSeconds}s`,
+        collapse_key: tag,
+        notification: { channel_id: STAFF_CHANNEL_ID, title: notice.title, body: notice.body, tag },
+      },
+    });
+    return result === 'not_configured' ? this.fallback.sendNotice(target, notice) : result;
   }
 }

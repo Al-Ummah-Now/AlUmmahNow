@@ -86,6 +86,10 @@ class Counting implements PushProvider {
     this.alerts++;
     return { ok: true };
   }
+  async sendNotice(): Promise<PushResult> {
+    this.alerts++;
+    return { ok: true };
+  }
 }
 
 const target = (token: string, locale: string | null = 'ar'): PushTarget => ({ installId: 'web-1', userId: 'u1', app: 'viewer', platform: 'web', provider: 'webpush', token, locale });
