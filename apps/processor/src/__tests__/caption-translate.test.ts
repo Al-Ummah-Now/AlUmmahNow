@@ -40,6 +40,7 @@ import {
   readPublishedSource,
   readSource,
 } from '../captions/translate';
+import * as budgetOrder from '../captions/budget-order';
 import * as reviewProvider from '../review/provider';
 import { DeepLTranslator, DeeplError, FixtureTranslator, WorkersAiTranslator, deeplKey, resetDeeplFlags, translatorFor, type Translator } from '../captions/translator';
 import { sealServiceCredential } from '@al-ummah/shared-types';
@@ -1258,6 +1259,48 @@ describe('DeepL key and hosts (DEEPL-KEY; DeepL mocked)', () => {
       await expect(new DeepLTranslator('k:fx', {}, answer(456)).translate(batch, 'ar', 'en', {}, 'deepl-pro', usage)).rejects.toMatchObject({ code: 'quota', status: 456 });
     } finally {
       for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+});
+
+describe('a translation whose message or worker was lost (#2737)', () => {
+  const lostPayload = (over: Partial<CaptionTranslatePayload> = {}) => payload({ run: 1, ...over });
+
+  it('a newer run at work: the older message stops, gives its budget back and leaves the files alone', async () => {
+    for (const [error, left] of [['job_superseded', true], ['job_not_active', false]] as const) {
+      (settleBudget as jest.Mock).mockClear();
+      const t = setup();
+      const key = captionTranslateWorkKey(JOB);
+      t.env.REVIEW_MEDIA.set(key, JSON.stringify({ jobId: JOB, batchesDone: 0, texts: {}, provider: 'workers-ai', model: 'm' }));
+      const bodies: unknown[] = [];
+      t.env.VIDEOS.fetch = async (_url: RequestInfo, init?: RequestInit) => (bodies.push(JSON.parse(String(init?.body))), new Response(JSON.stringify({ success: false, error }), { status: 409 }));
+      const translate = jest.fn();
+      const m = message(lostPayload());
+      await processCaptionTranslateMessages([m], t.env as never, undefined, logger, { translator: { provider: 'fake', translate } as never });
+      expect(m.ack).toHaveBeenCalled();
+      expect(bodies).toEqual([{ status: 'translating', done: 0, total: 1, run: 1 }]);
+      expect([translate.mock.calls.length, t.sent.length, t.env.REVIEW_MEDIA.store.has(key)]).toEqual([0, 0, left]);
+      expect((settleBudget as jest.Mock).mock.calls.map((c) => c[2])).toEqual([0]);
+    }
+  });
+
+  it('waiting for its turn, it says so every few hours, and keeps which run it is', async () => {
+    const t = setup();
+    const turn = jest.spyOn(budgetOrder, 'captionBudgetTurn').mockResolvedValue({ turn: false, origin: 'import', limited: true } as never);
+    try {
+      let p = lostPayload();
+      const said: number[] = [];
+      const start = Date.parse('2026-12-23T00:00:00.000Z');
+      for (let hour = 0; hour <= 12; hour++) {
+        const before = t.calls.length;
+        await processCaptionTranslateMessages([message(p)], t.env as never, undefined, logger, { now: () => start + hour * 3_600_000 });
+        if (t.calls.length > before) said.push(hour);
+        p = t.sent.at(-1)!.message.payload;
+      }
+      expect(said).toEqual([0, 6, 12]);
+      expect(p.run).toBe(1);
+    } finally {
+      turn.mockRestore();
     }
   });
 });

@@ -43,6 +43,7 @@ import { createChannelCommentsInternalRouter } from './endpoints/channel/channel
 import { createPlaylistAddsInternalRouter } from './endpoints/playlist/playlistAddsInternal';
 import { createAudioUploadRouter } from './endpoints/audio/upload';
 import { createAudioTracksInternalRouter } from './endpoints/audio/audioTracksInternal';
+import { sweepLostCaptionJobs } from './lib/captions/lost';
 import { createCaptionJobsInternalRouter } from './endpoints/captions/captionJobsInternal';
 import { createShortsInternalRouter } from './endpoints/shorts/suggestionsInternal';
 import qafInternalRouter from './endpoints/community/qaf-internal';
@@ -800,6 +801,13 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			sendKidsChecks(rawEnv as never).catch((error) => {
 				logger.error('[KidsCheck] Sweep failed', { error: error instanceof Error ? error.message : String(error) });
 				reportJobFailure(rawEnv, ctx, 'kids-checks', error);
+			}),
+		);
+		// Every minute: caption jobs whose message or worker was lost are sent again once, then ended (lib/captions/lost.ts)
+		ctx.waitUntil(
+			sweepLostCaptionJobs(rawEnv as never, ctx).catch((error) => {
+				logger.error('[CaptionJobs] Sweep of silent jobs failed', { error: error instanceof Error ? error.message : String(error) });
+				reportJobFailure(rawEnv, ctx, 'caption-jobs-lost', error);
 			}),
 		);
 		// Every minute: end self-hosted sessions whose encoder went quiet, poll live Bunny sessions (lib/live/service.ts)

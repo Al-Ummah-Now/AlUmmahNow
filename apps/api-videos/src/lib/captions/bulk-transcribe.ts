@@ -23,6 +23,7 @@ import {
 	BULK_TRANSCRIBE_STATES,
 	BULK_TRANSCRIBE_STATUS_PAGE,
 	ROLE_IDS,
+	captionJobErrorOf,
 	captionMinutesFor,
 	isShortOrFlag,
 	isSuperAdmin,
@@ -34,7 +35,6 @@ import {
 	type BulkTranscribeOutcome,
 	type BulkTranscribeRun,
 	type BulkTranscribeState,
-	type CaptionJobError,
 	type ErrorReporterEnv,
 	type VideoObject,
 } from '@al-ummah/shared-types';
@@ -224,7 +224,7 @@ interface StateRow {
 	language: string | null;
 	detect_language: number | null;
 	progress_total: number | null;
-	error: CaptionJobError | null;
+	error: string | null;
 }
 
 const endedAs = (job: AdminJob) => (ended(job) ? job.status : null);
@@ -263,7 +263,7 @@ export async function bulkTranscribeRun(env: BulkTranscribeEnv, job: AdminJob, o
 			...(shown?.titleLocalized ? { titleLocalized: shown.titleLocalized as Record<string, string> } : {}),
 			state: row.state,
 			language: guessing ? null : row.language,
-			error: row.error,
+			error: captionJobErrorOf('transcribe', row.error),
 		};
 	}));
 	const checking = !paramsOf(job).checked;

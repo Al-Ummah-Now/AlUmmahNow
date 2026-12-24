@@ -384,6 +384,58 @@ export async function reserveMinutes(db: D1Database, subject: MinutesSubject, ho
 
 type SettleKind = 'settle' | 'cancel' | 'refund';
 
+/** How a hold ends at `charged`, planned from one observation. */
+async function planSettle(db: D1Database, hold: CaptionHold, charged: number, kind: SettleKind, now: Date) {
+	const at = now.toISOString();
+	const o = await observe(db, await subjectOfUser(db, hold.userId), captionPeriod(now), at);
+	const delta = charged - hold.minutes;
+	const plan = delta > 0 ? planCharge(o, delta) : delta < 0 ? planGiveBack(o, hold, -delta) : { months: [], packs: [], overdraft: 0 };
+	return {
+		state: kind === 'refund' || charged === 0 ? 'released' : 'committed',
+		guard: unchanged(o),
+		statements: planStatements(db, hold.userId, plan, { id: `${hold.holdId}:${kind}`, holdId: hold.holdId, kind, minutes: delta, balanceAfter: balanceAfter(o, plan), period: o.period }, at),
+	};
+}
+
+/** A caption job's end: what is written on its row (without the minutes), and the state it must still be in. */
+export interface JobEnd {
+	set: string;
+	setValues: unknown[];
+	where: string;
+	whereValues: unknown[];
+}
+
+/**
+ * Ends a caption job and its hold (hold id = job id) in one transaction: whoever ends the job settles its minutes, and
+ * nobody else does. False, with nothing written, when the job is no longer as `end.where` asks. A job with nothing on
+ * hold (free of charge) just ends.
+ */
+export async function endJobWithMinutes(db: D1Database, jobId: string, charged: number, kind: SettleKind, end: JobEnd, now = new Date()): Promise<boolean> {
+	const at = now.toISOString();
+	const minutes = Math.max(0, Math.ceil(charged));
+	const set = `UPDATE caption_jobs SET ${end.set}, minutes_charged = ? WHERE id = ? AND ${end.where}`;
+	for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+		const hold = await readHold(db, jobId);
+		if (hold?.state !== 'reserved') {
+			const done = await db.prepare(set).bind(...end.setValues, hold?.charged ?? 0, jobId, ...end.whereValues).run();
+			return (done.meta?.changes ?? 0) > 0;
+		}
+		const settle = await planSettle(db, hold, minutes, kind, now);
+		const results = await db.batch([
+			db
+				.prepare(`${set} AND EXISTS (SELECT 1 FROM caption_minute_holds WHERE hold_id = ? AND state = 'reserved') AND ${settle.guard.sql}`)
+				.bind(...end.setValues, minutes, jobId, ...end.whereValues, jobId, ...settle.guard.values),
+			db.prepare(`UPDATE caption_minute_holds SET state = ?, charged = ?, updated_at = ? WHERE hold_id = ? AND state = 'reserved' AND ${AFTER}`).bind(settle.state, minutes, at, jobId),
+			...settle.statements,
+		]);
+		if (firstChanged(results)) return true;
+		const still = await db.prepare(`SELECT 1 AS found FROM caption_jobs WHERE id = ? AND ${end.where}`).bind(jobId, ...end.whereValues).first();
+		if (!still) return false;
+		logger.debug('[CaptionMinutes] Ending a job raced another change; planning again', { jobId, kind, attempt });
+	}
+	throw new CaptionMinutesError(409, 'try_again');
+}
+
 /**
  * Ends a hold at `charged` minutes: the difference from the estimate is charged (possibly into
  * the overdraft) or given back. Once: a hold that is no longer reserved is returned as it is.
@@ -393,17 +445,12 @@ async function settleHold(db: D1Database, holdId: string, charged: number, kind:
 	for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
 		const hold = await readHold(db, holdId);
 		if (!hold || hold.state !== 'reserved') return hold;
-		const subject = await subjectOfUser(db, hold.userId);
-		const o = await observe(db, subject, captionPeriod(now), at);
-		const delta = charged - hold.minutes;
-		const plan = delta > 0 ? planCharge(o, delta) : delta < 0 ? planGiveBack(o, hold, -delta) : { months: [], packs: [], overdraft: 0 };
-		const state = kind === 'refund' || charged === 0 ? 'released' : 'committed';
-		const guard = unchanged(o);
+		const { state, guard, statements } = await planSettle(db, hold, charged, kind, now);
 		const results = await db.batch([
 			db
 				.prepare(`UPDATE caption_minute_holds SET state = ?, charged = ?, updated_at = ? WHERE hold_id = ? AND state = 'reserved' AND ${guard.sql}`)
 				.bind(state, charged, at, holdId, ...guard.values),
-			...planStatements(db, hold.userId, plan, { id: `${holdId}:${kind}`, holdId, kind, minutes: delta, balanceAfter: balanceAfter(o, plan), period: o.period }, at),
+			...statements,
 		]);
 		if (firstChanged(results)) return readHold(db, holdId);
 		logger.debug('[CaptionMinutes] Settling raced another change; planning again', { holdId, kind, attempt });

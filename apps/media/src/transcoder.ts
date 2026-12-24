@@ -754,7 +754,7 @@ export class Transcoder extends Container<Env> {
 					});
 					return { ok: res.ok, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, never> };
 				},
-				(body) => reportCaptionAudio(this.env, msg.jobId, body),
+				(body) => reportCaptionAudio(this.env, msg, body),
 				deliveryMs,
 			);
 			if (result.outcome === 'failed' || result.outcome === 'more') await this.abortOpenUploads(msg.videoId).catch(() => undefined);

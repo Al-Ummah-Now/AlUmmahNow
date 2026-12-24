@@ -12,8 +12,7 @@
 import {
 	KIDS_CHECK_REQUESTER,
 	editedMediaOf,
-	KIDS_TRANSCRIPT_LOST_MS,
-	KIDS_TRANSCRIPT_LOST_WAITING_MS,
+	isCaptionJobLost,
 	forgetKidsTranscript,
 	getKidsCheck,
 	kidsTranscriptsWaitForBudget,
@@ -24,7 +23,8 @@ import {
 	type VideoObject,
 } from '@al-ummah/shared-types';
 import { firstGuessLanguage } from './captions/auto';
-import { CaptionJobHttpError, cancelJob, finishJob, flagAdmin, readCaptionSettings, readJob, requestCaptionJob, videoDurationSeconds, type CaptionJobsEnv } from './captions/jobs';
+import { handleLostCaptionJob } from './captions/lost';
+import { CaptionJobHttpError, cancelJob, readCaptionSettings, requestCaptionJob, videoDurationSeconds, type CaptionJobsEnv } from './captions/jobs';
 import { transcriptionOn } from './features';
 import { logger } from './logger';
 
@@ -40,10 +40,11 @@ interface JobFacts {
 	minutes_reserved: number;
 	finished_at: string | null;
 	updated_at: string;
+	lost_resends: number;
 }
 type Ctx = { waitUntil(p: Promise<unknown>): void } | undefined;
 
-const FACTS = 'id, status, kids_media, minutes_reserved, finished_at, updated_at';
+const FACTS = 'id, status, kids_media, minutes_reserved, finished_at, updated_at, lost_resends';
 
 /** What an admin allows now: the Features page's switch, the monthly budget and the longest video. */
 async function readLimits(env: CaptionJobsEnv) {
@@ -61,18 +62,15 @@ export async function kidsTranscript(env: CaptionJobsEnv, video: VideoObject, ct
 	const active = await db.prepare(`SELECT ${FACTS} FROM caption_jobs WHERE video_id = ? AND kind = 'transcribe' AND ${ACTIVE} ORDER BY created_at LIMIT 20`).bind(video.id).all<JobFacts>();
 	for (const job of active.results ?? []) {
 		const forBudget = job.status === 'waiting_budget';
-		const lost = now.getTime() - Date.parse(job.updated_at) > (forBudget ? KIDS_TRANSCRIPT_LOST_WAITING_MS : KIDS_TRANSCRIPT_LOST_MS);
+		const lost = isCaptionJobLost(job, now.getTime());
 		// Someone else's job that is lost, or waits for a budget that is 0, never says anything: ours goes ahead
 		if (job.kids_media === null) {
 			if (lost || (forBudget && !on)) continue;
 			return { state: 'waiting', jobId: job.id };
 		}
 		if (job.kids_media === media) {
-			if (lost) {
-				await finishJob(env, job.id, { outcome: 'failed', error: 'transcription_failed' }, ctx, now);
-				flagAdmin(env, ctx, (await readJob(env, job.id))!, 'The job stopped answering');
-				return { state: 'failed', jobId: job.id };
-			}
+			// Sent again once, then ended: the same as for every other caption job, whoever comes first (captions/lost.ts)
+			if (lost) return { state: (await handleLostCaptionJob(env, job.id, video, ctx, now)) === 'ended' ? 'failed' : 'waiting', jobId: job.id };
 			const tooLong = longest !== null && job.minutes_reserved > longest;
 			if (!forBudget || (on && !tooLong)) return { state: 'waiting', jobId: job.id };
 		}

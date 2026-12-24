@@ -12,7 +12,7 @@ import type { SearchDb, SearchStatement } from './store';
 import { MessageType } from '../queue';
 import { isAudibleTrack, ORIGINAL_AUDIO_TRACK_ID, type AudioTrack } from '../audio-tracks';
 import { isAgeRestricted } from '../content-flags';
-import { CAPTION_JOB_TERMINAL, editedMediaOf } from '../caption-jobs';
+import { CAPTION_JOB_TERMINAL, captionJobLostCutoffs, captionJobLostSql, editedMediaOf } from '../caption-jobs';
 import {
   KIDS_TEXT_LIMITS,
   parseKidsReasons,
@@ -29,13 +29,6 @@ export const KIDS_CHECKS_TABLE = 'kids_checks';
 export const KIDS_CHECK_LEASE_MS = 60 * 60_000;
 /** A check waiting for a caption job is looked at again after this long, whatever woke it or did not. */
 export const KIDS_TRANSCRIPT_WAIT_MS = 6 * 60 * 60_000;
-/**
- * A caption job that said nothing for this long is lost, and no check waits for it any more: a step takes minutes, and
- * nothing else in the caption system ends such a job.
- */
-export const KIDS_TRANSCRIPT_LOST_MS = 24 * 60 * 60_000;
-/** The same while it waits for the budget: a job of ours says so at least every 12 hours, another may be quiet for longer. */
-export const KIDS_TRANSCRIPT_LOST_WAITING_MS = 3 * KIDS_TRANSCRIPT_LOST_MS;
 /** Lines kept of the current attempt. */
 const LOG_LINES = 20;
 
@@ -292,9 +285,10 @@ export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Dat
       .prepare(
         `UPDATE ${KIDS_CHECKS_TABLE} INDEXED BY idx_kids_checks_transcript SET ${DUE_NOW} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM caption_jobs j WHERE j.id = ${KIDS_CHECKS_TABLE}.transcript_job AND ${JOB_ACTIVE}
-             AND CASE WHEN j.status = 'waiting_budget' THEN ?4 = 1 AND j.updated_at >= ?3 AND (j.kids_media IS NULL OR ?5 IS NULL OR j.minutes_reserved <= ?5) ELSE j.updated_at >= ?2 END)`,
+             AND NOT ${captionJobLostSql('j', ['?2', '?3', '?4'])}
+             AND (j.status <> 'waiting_budget' OR (?5 = 1 AND (j.kids_media IS NULL OR ?6 IS NULL OR j.minutes_reserved <= ?6))))`,
       )
-      .bind(now, new Date(now - KIDS_TRANSCRIPT_LOST_MS).toISOString(), new Date(now - KIDS_TRANSCRIPT_LOST_WAITING_MS).toISOString(), limits.on ? 1 : 0, limits.longest),
+      .bind(now, ...captionJobLostCutoffs(now), limits.on ? 1 : 0, limits.longest),
     db
       .prepare(
         `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE video_id IN (SELECT video_id FROM ${KIDS_CHECKS_TABLE} INDEXED BY idx_kids_checks_transcript WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NULL ORDER BY created_at, video_id

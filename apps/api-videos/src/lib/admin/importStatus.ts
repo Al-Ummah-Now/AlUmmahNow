@@ -19,7 +19,7 @@ import {
 	preferredSubtitleTrack,
 	type AdminImportItemStatus,
 	type AdminJob,
-	type CaptionJobError,
+	captionJobErrorOf,
 	type CaptionJobStatus,
 	type ImportCaptionStatus,
 	type ImportSidecarPart,
@@ -74,7 +74,7 @@ async function draftLanguages(bucket: Bucket, videoId: string): Promise<string[]
 export function captionState(language: string, job: CaptionRow | undefined, track: { origin?: ImportCaptionStatus['origin'] } | undefined, hasDraft: boolean): ImportCaptionStatus | null {
 	const jobKind = job ? (job.kind === 'translate' ? 'translate' : 'transcribe') : undefined;
 	if (job && !CAPTION_JOB_TERMINAL.includes(job.status)) return { language, state: 'working', job: jobKind };
-	if (job?.status === 'failed' && !track) return { language, state: 'failed', job: jobKind, error: (job.error ?? 'failed') as CaptionJobError };
+	if (job?.status === 'failed' && !track) return { language, state: 'failed', job: jobKind, error: captionJobErrorOf(job.kind, job.error) ?? 'failed' };
 	if (track) return { language, state: 'published', origin: track.origin ?? 'upload' };
 	if (hasDraft) return { language, state: 'draft', ...(jobKind ? { job: jobKind } : {}) };
 	return null;

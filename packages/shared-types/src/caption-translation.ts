@@ -67,6 +67,10 @@ export interface CaptionTranslatePayload {
   rateLimitWaits?: number;
   /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
   budgetTurnWait?: boolean;
+  /** When it last reported that (ms) */
+  turnReportedAt?: number;
+  /** Which run of the job this is (the row's `attempts`): api-videos refuses the reports of an older one. Absent: an older sender */
+  run?: number;
   /** Who started the job (absent from older messages: the processor reads the row's) */
   origin?: import('./caption-jobs').CaptionJobOrigin;
   /** Set on the delayed message of a job sleeping until the budget's reset (processor budget-resume.ts): it runs only if still the job's sleeper */

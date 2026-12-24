@@ -11,7 +11,7 @@ import { CAPTION_AUDIO_WINDOW_CHUNKS, type CaptionAudioJobMessage, type CaptionA
 import { errorText, log, type Env } from './env';
 import { liveReviewQueueAction } from './jobs';
 import type { Mp4Outcome } from './transcoder';
-import { reportCaptionAudio } from './videos-api';
+import { captionAudioWanted, reportCaptionAudio } from './videos-api';
 
 /**
  * One delivery's end. `source`: the media it read, as the job names it ('' = as uploaded). The report and the next
@@ -88,7 +88,7 @@ export async function extractCaptionWindows(
 
 /** The message that sends a job on from `fromChunk` (a new message: its own retries). `source`: what was read so far. */
 export function captionAudioContinuation(job: CaptionAudioJobMessage, fromChunk: number, durationSeconds: number | undefined, source: string | undefined, now = new Date()): CaptionAudioJobMessage {
-	return { kind: 'caption_audio', jobId: job.jobId, videoId: job.videoId, out: job.out, queuedAt: now.toISOString(), fromChunk, ...(durationSeconds ? { durationSeconds } : {}), ...(source ? { studioSource: source } : {}) };
+	return { kind: 'caption_audio', jobId: job.jobId, ...(job.run === undefined ? {} : { run: job.run }), videoId: job.videoId, out: job.out, queuedAt: now.toISOString(), fromChunk, ...(durationSeconds ? { durationSeconds } : {}), ...(source ? { studioSource: source } : {}) };
 }
 
 /**
@@ -99,6 +99,10 @@ export function captionAudioContinuation(job: CaptionAudioJobMessage, fromChunk:
  */
 export async function handleCaptionAudioJob(msg: Message<CaptionAudioJobMessage>, env: Env): Promise<void> {
 	const job = msg.body;
+	if (!(await captionAudioWanted(env, job))) {
+		msg.ack();
+		return;
+	}
 	let result: CaptionAudioOutcome;
 	try {
 		result = await env.TRANSCODER.get(env.TRANSCODER.idFromName(`captions:${job.videoId}`)).extractCaptionAudio(job);
@@ -127,7 +131,7 @@ export async function handleCaptionAudioJob(msg: Message<CaptionAudioJobMessage>
 	if (action.giveUp && result.outcome === 'failed') {
 		log.error('[MediaQueue] Caption audio gave up', { jobId: job.jobId, videoId: job.videoId, fromChunk: job.fromChunk ?? 0, attempts: msg.attempts, error: result.error });
 		try {
-			await reportCaptionAudio(env, job.jobId, { ok: false, error: result.error ?? 'extraction failed', retryable: !result.fatal, ...(result.source === undefined ? {} : { source: result.source }) });
+			await reportCaptionAudio(env, job, { ok: false, error: result.error ?? 'extraction failed', retryable: !result.fatal, ...(result.source === undefined ? {} : { source: result.source }) });
 		} catch (error) {
 			// api-videos unreachable: keep the message so the job does not hang
 			log.warn('[MediaQueue] Could not report the caption audio failure; retrying', { jobId: job.jobId, error: errorText(error) });

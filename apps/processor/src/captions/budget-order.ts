@@ -28,7 +28,7 @@
  * best effort: when it cannot be read the job spends, it never stalls.
  */
 import type { Logger } from '@al-ummah/logger';
-import { AUTO_CAPTIONS_REQUESTER, CAPTION_JOB_ORIGINS, CAPTION_PERSON_RESERVE_SHARE, captionJobOriginSql, captionJobRankSql, type CaptionJobOrigin, type D1Database } from '@al-ummah/shared-types';
+import { AUTO_CAPTIONS_REQUESTER, CAPTION_JOB_ORIGINS, CAPTION_TURN_REPORT_MS, CAPTION_PERSON_RESERVE_SHARE, captionJobOriginSql, captionJobRankSql, type CaptionJobOrigin, type D1Database } from '@al-ummah/shared-types';
 import type { BudgetPeriod } from '../moderation/budget';
 
 /** Jobs that may spend at once, oldest videos first */
@@ -46,6 +46,13 @@ const JOB_FEATURE_PREFIX = 'captions-job:';
 export const captionJobBudgetFeature = (jobId: string) => `${JOB_FEATURE_PREFIX}${jobId}`;
 
 export const captionTurnWaitSeconds = (random: () => number = Math.random) => CAPTION_TURN_WAIT_SECONDS + Math.floor(random() * CAPTION_TURN_WAIT_SPREAD_SECONDS);
+
+/**
+ * Whether a job that waits its turn tells api-videos so now: the first time, then every few hours, since one that is
+ * quiet for days counts as lost (shared-types isCaptionJobLost). A message from before it kept the time says so at once.
+ */
+export const isTurnReportDue = (p: { budgetTurnWait?: boolean; turnReportedAt?: number }, now: number): boolean =>
+  !p.budgetTurnWait || now - (p.turnReportedAt ?? 0) >= CAPTION_TURN_REPORT_MS;
 
 const DAY_MS = 86_400_000;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);

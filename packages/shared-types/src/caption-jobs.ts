@@ -31,6 +31,51 @@ export const isCaptionJobActive = (status: CaptionJobStatus) => !CAPTION_JOB_TER
 export const CAPTION_JOB_ERRORS = ['audio_unavailable', 'transcription_failed', 'no_speech', 'language_unsupported', 'draft_exists', 'video_gone', 'source_missing', 'source_changed', 'translation_failed', 'failed'] as const;
 export type CaptionJobError = (typeof CAPTION_JOB_ERRORS)[number];
 
+/**
+ * What a lost job's row says (api-videos captions/lost.ts). Only the jobs dashboard shows it as it is ("It stopped
+ * moving"); everyone else reads captionJobErrorOf.
+ */
+export const CAPTION_JOB_STALLED = 'stalled';
+
+/** The error of a stored job as Studio and the admin pages know it. */
+export function captionJobErrorOf(kind: string, stored: string | null | undefined): CaptionJobError | null {
+  if (!stored) return null;
+  if (stored === CAPTION_JOB_STALLED) return kind === 'translate' ? 'translation_failed' : 'transcription_failed';
+  return stored as CaptionJobError;
+}
+
+/**
+ * When a job that says nothing is lost: its message or its worker is gone. The one rule for every caption job, whoever
+ * started it (api-videos captions/lost.ts sends such a job again once, then ends it; the kids check stops waiting for it).
+ * - A day: `transcribing`, `translating` and `postprocessing` report before every step of some minutes, and `queued` is
+ *   at most about two hours of retries and pacing.
+ * - Three days for `waiting_budget`: it sleeps at most 12 hours at a time, and reports at least every
+ *   CAPTION_TURN_REPORT_MS while other jobs go first.
+ * - `extracting` waits in the transcoder's line, where nobody can report for it. After a day it is sent again; then it
+ *   has as long as the queue keeps a message (4 days), so one that is still in line is never ended.
+ */
+export const CAPTION_JOB_LOST_MS = 24 * 60 * 60_000;
+export const CAPTION_JOB_LOST_WAITING_MS = 3 * CAPTION_JOB_LOST_MS;
+export const CAPTION_JOB_LOST_IN_LINE_MS = 4 * CAPTION_JOB_LOST_MS;
+/** A job that waits for its turn says so again after this long. */
+export const CAPTION_TURN_REPORT_MS = 6 * 60 * 60_000;
+
+/** The silence after which a job in `status` is lost; `resends`: how often it was already sent again for that. */
+export const captionJobLostAfterMs = (status: string, resends = 0): number =>
+  status === 'waiting_budget' ? CAPTION_JOB_LOST_WAITING_MS : status === 'extracting' && resends > 0 ? CAPTION_JOB_LOST_IN_LINE_MS : CAPTION_JOB_LOST_MS;
+
+export const isCaptionJobLost = (row: { status: string; updated_at: string; lost_resends?: number | null }, now: number): boolean =>
+  isCaptionJobActive(row.status as CaptionJobStatus) && now - Date.parse(row.updated_at) > captionJobLostAfterMs(row.status, Number(row.lost_resends ?? 0));
+
+/** isCaptionJobLost for the active rows of `caption_jobs` `t`; `p`: the placeholders of captionJobLostCutoffs, in its order. */
+export const captionJobLostSql = (t: string, p: readonly [string, string, string]): string =>
+  `(${t}.updated_at < CASE WHEN ${t}.status = 'waiting_budget' THEN ${p[1]} WHEN ${t}.status = 'extracting' AND ${t}.lost_resends > 0 THEN ${p[2]} ELSE ${p[0]} END)`;
+export const captionJobLostCutoffs = (now: number): [string, string, string] => [
+  new Date(now - CAPTION_JOB_LOST_MS).toISOString(),
+  new Date(now - CAPTION_JOB_LOST_WAITING_MS).toISOString(),
+  new Date(now - CAPTION_JOB_LOST_IN_LINE_MS).toISOString(),
+];
+
 export const CAPTION_JOB_KINDS = ['transcribe', 'translate'] as const;
 
 /**
@@ -129,7 +174,7 @@ export interface CaptionJob {
   error: CaptionJobError | null;
   /** What the job's model calls cost so far, in USD (search migration 0146; the processor reports each step) */
   costUsd?: number;
-  /** How many times it ran (an admin's Retry adds one) */
+  /** How many times it ran (an admin's Retry adds one, and so does a lost job sent again) */
   attempts?: number;
   createdAt: string;
   updatedAt: string;
@@ -227,6 +272,12 @@ export interface CaptionJobPayload {
   detectLanguage?: boolean;
   /** Already reported waiting for its budget turn, oldest videos first (processor only; see budget-order.ts) */
   budgetTurnWait?: boolean;
+  /** When it last reported that (ms) */
+  turnReportedAt?: number;
+  /** Which run of the job this is (the row's `attempts`): api-videos refuses the reports of an older one (409 `job_superseded`). Absent: an older sender */
+  run?: number;
+  /** Go on from wherever the partial transcript is (a lost job sent again): without it, a message behind it is a duplicate */
+  resume?: boolean;
   /** Who started the job (absent from older messages: the processor reads the row's) */
   origin?: CaptionJobOrigin;
   /** A `kids_check` job: which of the video's media its audio is from (editedMediaOf), written into its transcript */
@@ -310,6 +361,8 @@ export interface CaptionAudioJobMessage {
   durationSeconds?: number;
   /** The Studio edit to listen to instead of the original upload (the kids check judges what plays) */
   studioSource?: StudioSourceChoice;
+  /** Which run of the job this is (the row's `attempts`); the report says it back */
+  run?: number;
 }
 
 /** Chunks one extraction pass writes: an hour of audio, read with a seek into the source. */
@@ -328,7 +381,7 @@ export interface CaptionAudioManifest {
  * The media worker's report (POST /internal/captions/jobs/:jobId/audio). `source`: the media it really read, as
  * editedMediaOf names it ('' = as uploaded). Absent: a worker that knows only the original.
  */
-export type CaptionAudioReport = ({ ok: true; manifestKey: string } | { ok: false; error: string; retryable: boolean }) & { source?: string };
+export type CaptionAudioReport = ({ ok: true; manifestKey: string } | { ok: false; error: string; retryable: boolean }) & { source?: string; run?: number };
 
 const SAFE_JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
 const SAFE_VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -346,6 +399,7 @@ export function isCaptionAudioJobMessage(value: unknown): value is CaptionAudioJ
     m.out === captionWorkPrefix(m.jobId) &&
     typeof m.queuedAt === 'string' &&
     (m.fromChunk === undefined || (Number.isSafeInteger(m.fromChunk) && m.fromChunk >= 0)) &&
+    (m.run === undefined || (Number.isSafeInteger(m.run) && m.run >= 1)) &&
     (m.durationSeconds === undefined || (typeof m.durationSeconds === 'number' && Number.isFinite(m.durationSeconds) && m.durationSeconds > 0)) &&
     (m.studioSource === undefined || (typeof m.studioSource === 'string' && (m.studioSource === 'original' || STUDIO_EXPORT_ID.test(m.studioSource))))
   );

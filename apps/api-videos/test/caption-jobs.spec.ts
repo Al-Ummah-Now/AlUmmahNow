@@ -105,7 +105,7 @@ describe('caption jobs', () => {
 		assert.equal(out.job.status, 'extracting');
 		assert.equal(out.job.minutesReserved, 3, '125 s = 3 started minutes');
 		assert.equal(await remaining(), 7);
-		assert.deepEqual(env.TRANSCODE_QUEUE.sent[0], { kind: 'caption_audio', jobId: out.job.id, videoId: 'v1', out: `captions-work/${out.job.id}/`, queuedAt: NOV.toISOString() });
+		assert.deepEqual(env.TRANSCODE_QUEUE.sent[0], { kind: 'caption_audio', jobId: out.job.id, run: 1, videoId: 'v1', out: `captions-work/${out.job.id}/`, queuedAt: NOV.toISOString() });
 		assert.equal(env.queue.sent.length, 0);
 	});
 

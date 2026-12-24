@@ -65,12 +65,12 @@ import { loadQuranIndex } from '../quran/review-matcher';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor } from '../moderation/pricing';
 import { liveBudget } from './budget-settings';
-import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, recordCaptionJobSpend } from './budget-order';
+import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, isTurnReportDue, recordCaptionJobSpend } from './budget-order';
 import { claimCaptionSleep, recordCaptionSleep } from './budget-resume';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { ProviderError, type Usage } from '../review/provider';
-import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
+import { CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT, JobStopped, jobStopped, budgetWaitSeconds, jobRetryDelaySeconds, captionJobNeedsActionKey } from './job';
 import { takeModelSlot } from './model-pace';
 import { DeeplError, flagDeeplFailure, translatorFor, withoutDeepl, type Translator, type TranslatorEnv } from './translator';
 
@@ -167,13 +167,13 @@ const withoutWaits = (p: CaptionTranslatePayload): CaptionTranslatePayload => {
   const rest = { ...p };
   delete rest.rateLimitWaits;
   delete rest.budgetTurnWait;
+  delete rest.turnReportedAt;
   delete rest.sleep;
   return rest;
 };
 
 export const captionTranslateMessage = (payload: CaptionTranslatePayload, now = Date.now()) => ({ id: crypto.randomUUID(), type: MessageType.CaptionTranslate, payload, timestamp: now });
 
-class Stopped extends Error {}
 class Retryable extends Error {}
 
 class TranslationQualityError extends ProviderError {}
@@ -183,19 +183,21 @@ async function secret(value: ErrorReporterEnv['INTERNAL_API_KEY']): Promise<stri
   return typeof v === 'string' ? v : ((await v?.get()) ?? '');
 }
 
-async function report(env: CaptionTranslateEnv, jobId: string, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<void> {
+async function report(env: CaptionTranslateEnv, p: Pick<CaptionTranslatePayload, 'jobId' | 'run'>, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<string | undefined> {
   if (!env.VIDEOS) throw new Retryable('VIDEOS service binding missing');
-  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/captions/jobs/${encodeURIComponent(jobId)}/${step}`, {
+  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/captions/jobs/${encodeURIComponent(p.jobId)}/${step}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...(p.run === undefined ? {} : { run: p.run }) }),
   });
-  if (res.status === 409 || res.status === 404) throw new Stopped(`job ${res.status === 404 ? 'gone' : 'no longer active'}`);
+  if (res.status === 409 || res.status === 404) throw await jobStopped(res);
   if (!res.ok) throw new Retryable(`api-videos ${step} answered ${res.status}`);
+  const answer = (await res.json().catch(() => null)) as { result?: { status?: string } } | null;
+  return answer?.result?.status;
 }
 
-const progress = (env: CaptionTranslateEnv, jobId: string, status: CaptionJobStatus, done?: number, total?: number) =>
-  report(env, jobId, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}) });
+const progress = (env: CaptionTranslateEnv, p: Pick<CaptionTranslatePayload, 'jobId' | 'run'>, status: CaptionJobStatus, done?: number, total?: number) =>
+  report(env, p, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}) });
 
 interface PartialOutput {
   jobId: string;
@@ -279,7 +281,7 @@ export interface TranslateDeps {
 type Outcome =
   | { status: 'next'; nextBatch: number }
   /** `turn`: budget left, but older videos spend it first (budget-order.ts) */
-  | { status: 'waiting_budget'; delaySeconds: number; turn?: boolean }
+  | { status: 'waiting_budget'; delaySeconds: number; turn?: { reported: boolean } }
   | { status: 'paced'; delaySeconds: number }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; linesNeedingReview: number }
@@ -551,12 +553,13 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     if (await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period)) {
       // Budget already spent (for automatic and imported jobs: all but the people's share): straight to waiting_budget
       // without taking a model pace slot
-      await progress(env, p.jobId, 'waiting_budget', done, batches.length);
+      await progress(env, p, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
     if (!order.turn) {
-      if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, batches.length);
-      return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
+      const reported = isTurnReportDue(p, now);
+      if (reported) await progress(env, p, 'waiting_budget', done, batches.length);
+      return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: { reported } };
     }
     let workersAiSlotTaken = false;
     const ensureWorkersAiSlot = async (): Promise<{ ok: true } | { ok: false; delaySeconds: number }> => {
@@ -572,11 +575,17 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
     }
     if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE, budget.period))) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
-      await progress(env, p.jobId, 'waiting_budget', done, batches.length);
+      await progress(env, p, 'waiting_budget', done, batches.length);
       return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
     await recordCaptionJobSpend(env.REPORTS_DB, p.jobId, estimate, now, logger);
-    await progress(env, p.jobId, 'translating', done, batches.length);
+    try {
+      await progress(env, p, 'translating', done, batches.length);
+    } catch (error) {
+      // Nothing is spent: the reserved part goes back to the jobs that wait for it
+      await settleBudget(env.REPORTS_DB, estimate, 0, now, CAPTIONS_FEATURE);
+      throw error;
+    }
     const usage: Usage[] = [];
     const validated = new Map<string, string>();
     // Cues that passed are kept even when a later call of this step fails (a rate limit, an error
@@ -659,7 +668,7 @@ export async function runTranslateStep(env: CaptionTranslateEnv, p: CaptionTrans
   }
 
   // Every batch is processed: build the draft, keeping untranslated speech where necessary.
-  await progress(env, p.jobId, 'postprocessing', batches.length, batches.length);
+  await progress(env, p, 'postprocessing', batches.length, batches.length);
   const byId = new Map(masked.map((m) => [m.id, m]));
   const translatedById = new Map(Object.entries(texts));
   const cues = source.cues.map((cue) => {
@@ -739,7 +748,8 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         if (outcome.status === 'next') await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), nextBatch: outcome.nextBatch }));
         else if (outcome.status === 'paced') await env.MESSAGE_QUEUE.send(captionTranslateMessage(p), { delaySeconds: outcome.delaySeconds });
         else if (outcome.turn) {
-          await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), budgetTurnWait: true }), { delaySeconds: outcome.delaySeconds });
+          const reportedAt = outcome.turn.reported ? (deps.now?.() ?? Date.now()) : p.turnReportedAt;
+          await env.MESSAGE_QUEUE.send(captionTranslateMessage({ ...withoutWaits(p), budgetTurnWait: true, ...(reportedAt === undefined ? {} : { turnReportedAt: reportedAt }) }), { delaySeconds: outcome.delaySeconds });
           logger.info('[Captions] Older videos spend the caption budget first; the translation waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         } else {
           // Asleep until the reset: recorded, so an admin's larger budget can wake it sooner (budget-resume.ts)
@@ -749,18 +759,18 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
         }
       } else if (outcome.status === 'ready') {
         const { linesNeedingReview } = outcome;
-        await report(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: 0, ...(linesNeedingReview ? { linesNeedingReview } : {}) });
+        await report(env, p, 'finish', { outcome: 'ready', minutesUsed: 0, ...(linesNeedingReview ? { linesNeedingReview } : {}) });
         await clearWork(env, p.jobId).catch(() => undefined);
         logger.job({ job: 'caption-translate', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, from: p.sourceLanguage, to: p.language, source: p.source ?? 'draft', cues: outcome.cues, linesNeedingReview, durationMs: Date.now() - startedAt }, CAPTION_TRANSLATE_SLOW_MS);
       } else if (outcome.status === 'failed') {
-        await report(env, p.jobId, 'finish', { outcome: 'failed', error: outcome.error });
+        await report(env, p, 'finish', { outcome: 'failed', error: outcome.error });
         logger.job({ job: 'caption-translate', outcome: 'refused', jobId: p.jobId, videoId: p.videoId, reason: outcome.error, durationMs: Date.now() - startedAt }, CAPTION_TRANSLATE_SLOW_MS);
       }
       message.ack();
     } catch (error) {
-      if (error instanceof Stopped) {
+      if (error instanceof JobStopped) {
         logger.info('[Captions] Caption translate job stopped', { jobId: p.jobId, reason: error.message });
-        await clearWork(env, p.jobId).catch(() => undefined);
+        if (!error.superseded) await clearWork(env, p.jobId).catch(() => undefined);
         message.ack();
         continue;
       }
@@ -792,9 +802,12 @@ export async function processCaptionTranslateMessages(messages: CaptionTranslate
       }
       logger.error('[Captions] Caption translate job gave up', { jobId: p.jobId, videoId: p.videoId, attempts, reason });
       try {
-        await report(env, p.jobId, 'finish', { outcome: 'failed', error: 'translation_failed' });
+        if ((await report(env, p, 'finish', { outcome: 'failed', error: 'translation_failed' })) === 'ready') {
+          message.ack();
+          continue;
+        }
       } catch (finishError) {
-        if (finishError instanceof Stopped) {
+        if (finishError instanceof JobStopped) {
           message.ack();
           continue;
         }
