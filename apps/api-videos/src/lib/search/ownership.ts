@@ -60,6 +60,7 @@ import {
 import { logger } from '../logger';
 import { IndexUnavailableError } from './index-unavailable';
 import { syncCommentIndex } from '../admin/commentIndex';
+import { tallyPass } from './videoTallyStore';
 import { isInternalVideoKey, kidsListedSql } from '@al-ummah/shared-types';
 import { kickRepairJob, type RepairJobEnv } from './repairs';
 
@@ -960,6 +961,10 @@ export async function backfillOwnershipPage(
   const expected: string[] = [];
   const unindexable: string[] = [];
   const failedIds: string[] = [];
+  // Channel analytics' copy of each video (lib/videoTallies.ts): the pass reads the record anyway
+  const keepTally = kind === 'video'
+    ? await tallyPass(db, page.objects.map(object => ownershipIdForKey(kind, object.key)).filter((id): id is string => !!id), now)
+    : null;
   await Promise.all(page.objects.map(async object => {
     const id = ownershipIdForKey(kind, object.key);
     if (!id) return;
@@ -984,6 +989,8 @@ export async function backfillOwnershipPage(
       const version = r2Version(stored) ?? 0;
       statements.push(ownershipUpsertStatement(db, row, now, version), ownershipSeenStatement(db, kind, id, now));
       expected.push(id);
+      const tally = keepTally?.(id, value, version);
+      if (tally) statements.push(tally);
       // The channel's role rows (channel_access) are rebuilt with it
       if (kind === 'channel') statements.push(...channelAccessStatements(db, id, value, version));
       // A live stream's upcoming-model row (wiki E17 §4.1), same version and guards

@@ -15,7 +15,8 @@ import {
 	loadOwnedChannels, loadOwnedVideos, loadRollups, parseRange, rankTopVideos, reconcileLifetimeViews, sumSeries, totalsUpdatedAt,
 } from '../src/lib/analytics';
 import { withSearchSync } from '../src/lib/search/sync';
-import { VIDEO_TALLY_TTL_SECONDS } from '../src/lib/videoTallies';
+import { runOwnershipPass } from '../src/lib/search/ownership';
+import { TALLY_REFRESH_READS, VIDEO_TALLY_TTL_SECONDS } from '../src/lib/videoTallies';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 import { createSqliteD1 } from './sqlite-d1';
@@ -311,6 +312,84 @@ describe('channel analytics without reading every video', () => {
 		const [entry] = cache.entries.values();
 		assert.match(entry, /likeSlots/);
 		assert.doesNotMatch(entry, /secret-liker|private words/);
+	});
+});
+
+describe('the first request of a location', () => {
+	const elsewhere = () => cache.entries.clear();
+	const tallies = (w: World) => w.search.db.prepare('SELECT video_id AS id, version, read_at, video FROM analytics_video_tallies ORDER BY video_id').all() as Array<{ id: string; version: number; read_at: number; video: string }>;
+
+	it('reads no record that another location read', async () => {
+		const w = await setup(library(1230));
+		const first = await ask(w);
+		assert.equal(first.reads.length, library(1230).filter((v) => !v.isDeleted).length);
+		elsewhere();
+		const other = await ask(w);
+		assert.deepEqual(other.reads, []);
+		assert.deepEqual(other.body, first.body);
+		assert.deepEqual(other.body, await fromStorage(w));
+		assert.deepEqual((await ask(w)).reads, [], 'kept there too');
+	});
+
+	it('reads what changed since, and shows the new views', async () => {
+		const w = await setup(library(12));
+		await ask(w);
+		await w.change('v1', () => ({ title: 'New title', likes: [] }));
+		await w.countViews('v5', 4_321);
+		elsewhere();
+		const { body, reads } = await ask(w);
+		assert.deepEqual(reads, ['v1']);
+		assert.deepEqual(body, await fromStorage(w));
+	});
+
+	it('reads a few of the oldest again once their time ran out, not all of them', async () => {
+		const w = await setup(library(230));
+		await ask(w);
+		await w.search.prepare("UPDATE analytics_video_tallies SET read_at = read_at - 1 WHERE video_id = 'v1'").run();
+		// The record changed and its index write was lost
+		await w.stored.put('v1', JSON.stringify(video('v1', { title: 'Index never heard' })));
+		Date.now = () => realNow() + VIDEO_TALLY_TTL_SECONDS * 1000 + 1;
+		const later = await ask(w);
+		assert.equal(later.reads.length, TALLY_REFRESH_READS);
+		assert.ok(later.reads.includes('v1'));
+		assert.deepEqual(later.body, await fromStorage(w));
+		assert.deepEqual((await ask(w)).reads, []);
+	});
+
+	it('reads no record at all once the index pass went over them', async () => {
+		const w = await setup([...library(230), video('loose', { channelId: undefined })]);
+		assert.equal((await runOwnershipPass(w.env as never, 'video', { maxPages: 100 })).done, true);
+		const { body, reads } = await ask(w);
+		assert.deepEqual(reads, []);
+		assert.deepEqual(body, await fromStorage(w));
+
+		// The next pass writes only what changed
+		const before = tallies(w);
+		Date.now = () => realNow() + 60_000;
+		await w.change('v1', () => ({ title: 'New title' }));
+		await runOwnershipPass(w.env as never, 'video', { maxPages: 100 });
+		assert.deepEqual(tallies(w).filter((t, i) => t.read_at !== before[i].read_at).map((t) => t.id), ['v1']);
+		elsewhere();
+		assert.deepEqual((await ask(w)).reads, []);
+	});
+
+	it('keeps numbers only, and drops them with the video', async () => {
+		const w = await setup(library(12));
+		await ask(w);
+		assert.doesNotMatch(JSON.stringify(tallies(w)), /secret-liker|private words/);
+		await w.env.videos.delete('v3');
+		await w.settle();
+		assert.ok(!tallies(w).some((t) => t.id === 'v3') && tallies(w).some((t) => t.id === 'v4'));
+	});
+
+	it('reads the records when the shared tallies cannot be read', async () => {
+		const w = await setup(library(12));
+		await ask(w);
+		w.search.db.exec('DROP TABLE analytics_video_tallies');
+		elsewhere();
+		const { status, body, reads } = await ask(w);
+		assert.deepEqual([status, reads.length], [200, 12]);
+		assert.deepEqual(body, await fromStorage(w));
 	});
 });
 

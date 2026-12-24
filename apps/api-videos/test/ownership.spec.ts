@@ -594,7 +594,7 @@ describe('endpoints served from the ownership index', () => {
 			assert.equal(after.totalVideos, 7, `${path}: hidden, private, scheduled and processing videos count for the owner`);
 		}
 		assert.ok(scan.videos.calls > 300, `scan read ${scan.videos.calls} video objects`);
-		assert.equal(indexed.videos.calls, 3 * 7, 'one GET per owned video per request; no list');
+		assert.equal(indexed.videos.calls, 7, 'one GET per owned video for the overview; one channel\'s requests use the tallies the index pass kept; no list');
 		assert.equal(indexed.channels.calls, 2 + 1 + 1, 'the overview reads each owned channel, one channel\'s requests only that one; no list');
 	});
 });
