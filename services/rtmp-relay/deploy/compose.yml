@@ -1,4 +1,4 @@
-# The relay on its server. deploy.sh puts this in /opt/rtmp-relay with relay.env (settings) and .env (which image).
+# The relay on its server. deploy.sh puts this in /opt/rtmp-relay with relay.env (settings) and .env (which image, how much memory).
 name: rtmp-relay
 services:
   relay:
@@ -19,7 +19,7 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     pids_limit: 200
-    mem_limit: ${RELAY_MEMORY:-1g}
+    mem_limit: ${RELAY_MEMORY:-640m}
     ulimits:
       nofile: 4096
     restart: unless-stopped

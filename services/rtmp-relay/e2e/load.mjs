@@ -2,7 +2,9 @@
  * What one stream costs: the relay's container held to one processor, real RTMPS in, HTTPS out, N streams at 6 Mbit/s.
  * Linux with Docker and ffmpeg (.github/workflows/rtmp-relay.yml runs it).
  *
- *   node load.mjs <image> [memory, e.g. 768m] [streams, e.g. 10,25,50]
+ *   node load.mjs <image>
+ *
+ * The memory settings are those of deploy/relay.env.example, for a server with 1 GB.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -11,7 +13,10 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [image, memory = '768m', steps = '10,25,50'] = process.argv.slice(2);
+const image = process.argv[2];
+const settings = Object.fromEntries(readFileSync(new URL('../deploy/relay.env.example', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2)));
+const memory = settings.RELAY_MEMORY;
+const LIMIT = Number(settings.RELAY_MAX_STREAMS);
 const KBPS = 6000;
 const SECONDS = 40;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,7 +43,7 @@ await new Promise((r) => edge.listen(9443, r));
 sh('docker', 'run', '-d', '--name', 'relay-load', '--cpuset-cpus', '0', '--memory', memory, '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--add-host', 'edge.test:host-gateway', '-p', '127.0.0.1:8443:8443', '-v', `${dir}:/t:ro`,
 	...Object.entries({
 		RELAY_EDGES: 'live=https://edge.test:9443', RELAY_TLS_ADDR: ':8443', RELAY_CERT_FILE: '/t/cert.pem', RELAY_KEY_FILE: '/t/key.pem', SSL_CERT_FILE: '/t/cert.pem', RELAY_STATUS_ADDR: '127.0.0.1:9000',
-		RELAY_MAX_STREAMS: '200', RELAY_MAX_CONNS: '400', RELAY_MAX_PER_IP: '400', RELAY_MAX_BUFFERED_MB: process.env.RELAY_MAX_BUFFERED_MB ?? '512', GOMEMLIMIT: process.env.GOMEMLIMIT ?? '600MiB',
+		RELAY_MAX_STREAMS: '200', RELAY_MAX_CONNS: '400', RELAY_MAX_PER_IP: '400', RELAY_MAX_BUFFERED_MB: settings.RELAY_MAX_BUFFERED_MB, GOMEMLIMIT: settings.GOMEMLIMIT,
 	}).flatMap(([k, v]) => ['-e', `${k}=${v}`]), image);
 await sleep(5000);
 const [id, pid] = sh('docker', 'inspect', '-f', '{{.Id}} {{.State.Pid}}', 'relay-load').split(' ');
@@ -75,22 +80,28 @@ const measure = async (name, n, during = async () => sleep(SECONDS * 1000)) => {
 	return row;
 };
 try {
-	const counts = steps.split(',').map(Number);
-	for (const n of counts) {
+	const steady = async (n) => {
 		await add(n);
 		await sleep(12_000);
 		const row = await measure('steady', n);
 		// Two segments a stream may fall either side of the window
-		if (row['dropped ever'] || Number(row['segments stored / due'].split(' / ')[0]) < (n * SECONDS) / 2 - n * 2) failed = true;
-	}
-	const last = counts.at(-1);
-	await measure('edge down 20 s, then back', last, async () => {
-		down = true;
-		await sleep(20_000);
-		down = false;
-		await sleep(20_000);
-	});
+		if (Number(row['segments stored / due'].split(' / ')[0]) < (n * SECONDS) / 2 - n * 2) failed = true;
+	};
+	const outage = (seconds, n) =>
+		measure(`edge down ${seconds} s, then back`, n, async () => {
+			down = true;
+			await sleep(seconds * 1000);
+			down = false;
+			await sleep(20_000);
+		});
+	await steady(10);
+	await steady(LIMIT);
+	await outage(15, LIMIT);
 	if (status().segmentsDropped) failed = true;
+	// Twice what the server is set to take: it may drop video while the edge is away, but not fall over
+	await steady(LIMIT * 2);
+	await outage(25, LIMIT * 2);
+	if (rows.some((r) => r['peak memory MB'] > parseInt(memory) * 0.95)) failed = true;
 } finally {
 	for (const p of encoders) p.kill('SIGKILL');
 	console.log(sh('docker', 'logs', '--tail', '5', 'relay-load'));

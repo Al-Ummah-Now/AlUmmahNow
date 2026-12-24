@@ -36,7 +36,7 @@ live=$(docker exec rtmp-relay /rtmp-relay status 2>/dev/null | jq -r .streams ||
 if [ "${live:-0}" != 0 ] && [ "$now" != --now ]; then echo "$live live now; wait, or add --now" >&2; exit 3; fi
 
 run() { # image: start it and wait until it is healthy
-  printf 'RELAY_IMAGE=%s\n' "$1" >.env
+  { printf 'RELAY_IMAGE=%s\n' "$1"; grep '^RELAY_MEMORY=' relay.env || true; } >.env
   docker-compose up -d --quiet-pull --remove-orphans
   for _ in $(seq 45); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' rtmp-relay)" != healthy ] || return 0

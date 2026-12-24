@@ -113,7 +113,7 @@ func loadConfig(get func(string) string) (*Config, error) {
 	c.Handshake = secs("RELAY_HANDSHAKE_SEC", 10, 1, 60)
 	c.Queue = secs("RELAY_QUEUE_SEC", 30, 4, 120)
 	c.EdgeGiveUp = secs("RELAY_EDGE_GIVE_UP_SEC", 60, 1, 600)
-	c.MaxBuffered = int64(num("RELAY_MAX_BUFFERED_MB", 512, 32, 65536)) << 20
+	c.MaxBuffered = int64(num("RELAY_MAX_BUFFERED_MB", 320, 32, 65536)) << 20
 	c.StartDelay = secs("RELAY_START_DELAY_SEC", 3, 0, 30)
 	return c, bad
 }
