@@ -7,9 +7,20 @@ import {
   type AdminHelpManifest,
 } from '../../shared-types/src/admin-help.ts';
 
+/** GitHub's file host answers 429 or 5xx, or not at all, now and then: asked again twice. Any other answer is final. */
+async function read(url: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch((error: unknown) => {
+      if (attempt === 3) throw error;
+      return null;
+    });
+    if (response && ((response.status !== 429 && response.status < 500) || attempt === 3)) return response;
+    await new Promise((done) => setTimeout(done, attempt * 5_000));
+  }
+}
+
 for (const app of ADMIN_HELP_APPS) {
-  const url = adminHelpDistUrl(app, 'manifest.json');
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  const response = await read(adminHelpDistUrl(app, 'manifest.json'));
   if (!response.ok) throw new Error(`Could not read ${app} help-dist (HTTP ${response.status})`);
 
   const manifest: unknown = await response.json();
