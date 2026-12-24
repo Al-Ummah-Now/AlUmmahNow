@@ -157,7 +157,8 @@ export class ApnsPushProvider implements PushProvider {
                 sound: 'default',
                 'interruption-level': 'time-sensitive',
                 'thread-id': 'review-queue',
-                category: 'REVIEW_ALERT',
+                // The one the app registers its Open and Claim buttons for (AUNAdmin AdminPush.swift)
+                category: 'REVIEW_HELD',
               },
               reviewId: alert.reviewId,
               ...(alert.actionUrl ? { url: alert.actionUrl } : {}),
