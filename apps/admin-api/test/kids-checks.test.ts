@@ -139,6 +139,22 @@ describe('/api/review/kids', () => {
     assert.deepEqual(await pictures(), { a: 'https://img.test/a.jpg', b: 'https://img.test/b.jpg', c: null, bare: null });
   });
 
+  it('a video under a takedown is only for super admins: not listed, its picture not asked for, refused by its id', async () => {
+    const t = await setup();
+    for (const id of ['a', 'b']) await t.add(id);
+    await t.reports.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 'b')").run();
+    const key = (await getKidsCheck(t.search, 'b'))!.content_key;
+    const staff = t.as(['admin']);
+    assert.deepEqual((await staff.get('/?view=all')).json.result.items.map((i: any) => i.videoId), ['a']);
+    assert.deepEqual(t.signed, [['a']]);
+    for (const res of [await staff.get('/b'), await staff.post('/b/decision', { suitable: true, contentKey: key }), await staff.post('/b/move', { category: 'fiqh' }), await staff.post('/b/unmark'), await staff.post('/b/recheck')]) assert.equal(res.status, 403);
+    assert.equal((await staff.get('/a')).status, 200);
+    assert.equal((await staff.get('/settings')).status, 200);
+    const top = t.as(['super_admin']);
+    assert.deepEqual((await top.get('/?view=all')).json.result.items.map((i: any) => i.videoId).sort(), ['a', 'b']);
+    assert.equal((await top.get('/b')).status, 200);
+  });
+
   it('a category set in Category suggestions takes a video out of kids: its failed check is closed on the Errors page', async () => {
     const t = await setup();
     for (const id of ['a', 'b']) await t.add(id);
