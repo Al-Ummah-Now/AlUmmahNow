@@ -23,7 +23,7 @@ async function answerLive(page: Page, baseURL: string, protocol: keyof typeof IN
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const result = /\/(ingest|start)$/.test(pathname) ? { ingest: INGEST[protocol], state: STATE }
       : pathname.endsWith('/state') ? STATE
-      : { stream: { id: 's1', title: 'Friday lecture', status: 'scheduled', kind: 'live' } };
+      : { stream: { id: 's1', title: 'Friday khutbah', status: 'scheduled', kind: 'live' } };
     return route.fulfill({ headers, json: { success: true, result } });
   });
 }
