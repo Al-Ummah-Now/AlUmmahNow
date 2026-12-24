@@ -24,7 +24,11 @@ mkdir -p ~/.ssh
 printf 'Host %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  StrictHostKeyChecking no\n  UserKnownHostsFile %s\n  LogLevel ERROR\n' "$ip" "$work/key" "$work/known" >>~/.ssh/config
 on() { docker exec server "$@"; }
 opens() { timeout 3 bash -c "</dev/tcp/$ip/$1" 2>/dev/null; }
-passwords() { ssh -v -o PreferredAuthentications=none "$host" true 2>&1 | grep 'Authentications that can continue' | grep -q password; }
+passwords() { # does the server offer password sign-in?
+  local said; said=$(ssh -o BatchMode=yes -o PreferredAuthentications=none "$host" true 2>&1 || true)
+  [[ $said == *'Permission denied ('* ]] || fail "SSH answered: $said"
+  [[ $said == *password* ]]
+}
 for _ in $(seq 30); do ! opens 22 || break; sleep 1; done
 opens 22 || fail 'the test server has no SSH'
 export SETUP_SKIP_UPGRADE=1
