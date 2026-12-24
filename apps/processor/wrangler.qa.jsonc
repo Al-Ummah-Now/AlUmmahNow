@@ -79,8 +79,9 @@
         "dead_letter_queue": "al-ummah-now-dlq-qa"
       },
       {
+        // One message per run: a review of a long video takes most of the 15 minutes a queue run may last
         "queue": "al-ummah-now-moderation-qa",
-        "max_batch_size": 5,
+        "max_batch_size": 1,
         "max_batch_timeout": 10,
         "max_retries": 3,
         "dead_letter_queue": "al-ummah-now-dlq-qa"
