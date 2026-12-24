@@ -89,6 +89,7 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 | `GET /api/review/video/:videoId` | the two checks of one video: its title and description (AI moderation), and its picture and sound. Moderators and admins only |
 | `GET /api/review/:id` | detail: subject summary, findings, frame strip (signed short-lived URLs from MEDIA_PRIVATE through an admin-api media route), transcript spans, metadata, prior decisions, appeal |
 | `POST /api/review/:id/reveal` | audited reveal of a blurred NSFW item (moderation_actions `reveal`) |
+| `POST /api/review/audit/capture` | a screenshot or screen recording while a native app shows the queue: `event` (`screenshot`, `recording_started`, `recording_stopped`), `installId`, and `reviewId` when a review is open. In the admin audit log (`review_capture.*`); the same event again within 10 seconds is stored once |
 | `POST /api/review/:id/decision` | (optional `version`: the review as the reviewer saw it) approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
 | `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
 | `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |

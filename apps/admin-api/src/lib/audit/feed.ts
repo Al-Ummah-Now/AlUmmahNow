@@ -1,7 +1,7 @@
 /**
  * The admin-wide audit feed (GET /api/audit, issue #711): site_settings_log (the content audit,
  * soft deletes and settings changes) and admin_audit_log (Auth requests, status incidents, staff
- * devices) merged newest first, with filters for the actor, the item, the area, the action and a
+ * devices, screen capture in the review apps) merged newest first, with filters for the actor, the item, the area, the action and a
  * date range, a page at a time (keyset cursor `<created_at>|<source>:<id>`).
  *
  * Invite actions are written to both tables (lib/invites.ts and the content audit); the feed shows
@@ -85,6 +85,7 @@ export function areaOfAdminAction(action: string): AdminAuditArea {
   if (action.startsWith('auth_request.')) return 'auth';
   if (action.startsWith('status.')) return 'status';
   if (action.startsWith('staff_device')) return 'staff';
+  if (action.startsWith('review_capture.')) return 'review';
   return 'settings';
 }
 
@@ -157,9 +158,9 @@ function areaClauses(area: AdminAuditArea): { content: string | null; admin: str
     case 'themes':
       return { content: like(['theme%', SITE_THEME_SETTING_KEY]), admin: null };
     case 'review':
-      return { content: like(['review-alerts:%']), admin: null };
+      return { content: like(['review-alerts:%']), admin: "action LIKE 'review_capture.%'" };
     case 'settings':
-      return { content: settingKeys.map((p) => `key NOT LIKE '${p}'`).join(' AND '), admin: "action NOT LIKE 'auth_request.%' AND action NOT LIKE 'status.%' AND action NOT LIKE 'staff_device%'" };
+      return { content: settingKeys.map((p) => `key NOT LIKE '${p}'`).join(' AND '), admin: "action NOT LIKE 'auth_request.%' AND action NOT LIKE 'status.%' AND action NOT LIKE 'staff_device%' AND action NOT LIKE 'review_capture.%'" };
     case 'status':
       return { content: null, admin: "action LIKE 'status.%'" };
     case 'auth':

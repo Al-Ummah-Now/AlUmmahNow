@@ -9602,6 +9602,8 @@ const en = {
       title: 'Title',
       fields: 'Fields',
       impact: 'Impact',
+      installId: 'Device',
+      reviewId: 'Review',
       components: 'Components',
     },
     values: {
@@ -9794,6 +9796,9 @@ const en = {
       staff_device_signed_out: 'Staff device signed out',
       review_undo: 'Review decision undone',
       review_reveal: 'Hidden media revealed',
+      review_capture_screenshot: 'Screenshot taken in the review queue',
+      review_capture_recording_started: 'Screen recording started in the review queue',
+      review_capture_recording_stopped: 'Screen recording stopped in the review queue',
       review_escalate: 'Escalated',
       webhook_secret_generated: 'Webhook secret generated',
       takedown_retried: 'Takedown retried',

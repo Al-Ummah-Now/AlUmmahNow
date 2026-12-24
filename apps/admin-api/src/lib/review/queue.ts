@@ -43,7 +43,7 @@ export const CLAIM_MINUTES = 3;
 const DECIDING_MINUTES = 2;
 
 export class ReviewError extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 502, readonly code: string, message: string, readonly extra?: Record<string, unknown>) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 429 | 502, readonly code: string, message: string, readonly extra?: Record<string, unknown>) {
     super(message);
   }
 }
