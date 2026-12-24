@@ -122,10 +122,13 @@ async function videoSummary(videos: CasBucket | undefined, id: string, payload: 
 /** A video held for possible child abuse: its picture is never shown here (the same rule as the kids check's pages). */
 const withoutHeldPicture = (video: SuggestionListItem['video'], held: number | null) => (video && Number(held ?? 0) === 1 ? { ...video, thumbnailUrl: null } : video);
 
+/** Leaves out the videos the reader may not see (`hiddenVideoIds`), from the rows and the totals alike. */
+const without = (column: string, hide: readonly string[]) => (hide.length ? { sql: ` AND ${column} NOT IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(hide)] } : { sql: '', params: [] });
+
 export async function listSuggestions(
   db: SearchDb,
   videos: CasBucket | undefined,
-  filters: { view?: SuggestionView | undefined; category?: string | undefined; videoId?: string | undefined; limit?: number | undefined; offset?: number | undefined },
+  filters: { view?: SuggestionView | undefined; category?: string | undefined; videoId?: string | undefined; limit?: number | undefined; offset?: number | undefined; hide?: readonly string[] | undefined },
   now: number = Date.now(),
 ): Promise<{ items: SuggestionListItem[]; total: number; limit: number; offset: number }> {
   const view = filters.view && SUGGESTION_VIEWS.includes(filters.view) ? filters.view : 'review';
@@ -140,7 +143,9 @@ export async function listSuggestions(
     where.push('s.subject_id = ?');
     params.push(filters.videoId);
   }
-  const clause = where.join(' AND ');
+  const hidden = without('s.subject_id', filters.hide ?? []);
+  params.push(...hidden.params);
+  const clause = `${where.join(' AND ')}${hidden.sql}`;
   const limit = pageLimit(filters.limit, 25);
   const offset = Math.max(Number(filters.offset) || 0, 0);
   // Least confident first: those are the ones most worth a look
@@ -172,14 +177,15 @@ export async function listSuggestions(
   return { items, total: Number(count?.n ?? 0), limit, offset };
 }
 
-export async function suggestionStats(db: SearchDb, now: number = Date.now()) {
+export async function suggestionStats(db: SearchDb, now: number = Date.now(), hide: readonly string[] = []) {
+  const hidden = without('s.subject_id', hide);
   const counts: Record<string, number> = {};
   for (const view of SUGGESTION_VIEWS) {
     const params = view === 'flagged' ? [now - STUCK_PENDING_MS] : [];
-    const row = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video' AND ${VIEW_WHERE[view]}`).bind(...params).first<{ n: number }>();
+    const row = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video' AND ${VIEW_WHERE[view]}${hidden.sql}`).bind(...params, ...hidden.params).first<{ n: number }>();
     counts[view] = Number(row?.n ?? 0);
   }
-  const byStatus = await db.prepare("SELECT status, COUNT(*) AS n FROM category_suggestions WHERE subject_type = 'video' GROUP BY status").all<{ status: string; n: number }>();
+  const byStatus = await db.prepare(`SELECT s.status AS status, COUNT(*) AS n FROM category_suggestions s WHERE s.subject_type = 'video'${hidden.sql} GROUP BY s.status`).bind(...hidden.params).all<{ status: string; n: number }>();
   // What Explore shows now: public ready videos per category, and how many of them the AI set
   const byCategory = await db
     .prepare(

@@ -250,6 +250,12 @@ describe('category suggestion review', () => {
     };
     const listed = async (role: string) => ((await (await as(role)('/?view=all')).json()) as { result: { items: Array<{ videoId: string }> } }).result.items.some((i) => i.videoId === 'v-ai');
     assert.deepEqual([await listed('moderator'), await listed('admin'), await listed('super_admin')], [false, false, true]);
+    const totals = async (role: string) => {
+      const one = (await (await as(role)('/?view=all&videoId=v-ai')).json()) as { result: { total: number } };
+      const stats = (await (await as(role)('/stats')).json()) as { result: { views: Record<string, number>; byStatus: Record<string, number> } };
+      return [one.result.total, stats.result.views.all, stats.result.views.review, stats.result.byStatus.done];
+    };
+    assert.deepEqual([await totals('admin'), await totals('super_admin')], [[0, 4, 2, 3], [1, 5, 3, 4]]);
     const admin = as('admin');
     for (const [path, body] of [['/accept', { videoIds: ['v-sure', 'v-ai'] }], ['/set', { videoIds: ['v-ai'], category: 'hadith_studies' }], ['/retry', { videoIds: ['v-ai'] }]] as const) assert.equal((await admin(path, body)).status, 403, path);
     assert.deepEqual([videos.read('v-ai').categorySource, videos.read('v-sure').categorySource, queue.messages.length], ['ai', 'ai', 0]);

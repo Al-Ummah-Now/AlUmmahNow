@@ -45,7 +45,7 @@ import {
   type KidsCheckListView,
 } from '../lib/kidsChecks';
 import { logger } from '../lib/logger';
-import { hiddenFrom, withoutHiddenVideos } from '../lib/moderation/takedown';
+import { hiddenFrom, hiddenVideoIds } from '../lib/moderation/takedown';
 import { resolveNames } from '../lib/queue/names';
 import { hasPermission } from '../lib/roles';
 import { pageLimit } from '../middleware/page-limit';
@@ -114,16 +114,16 @@ app.get('/', async (c) => {
   if (!KIDS_CHECK_VIEWS.includes(view) || (category && !CATEGORY_SLUG_PATTERN.test(category)) || !Number.isInteger(offset) || offset < 0) return apiError(c, 400, 'invalid_request');
   const limit = pageLimit(c.req.query('limit'), 25);
   const { db } = envOf(c);
-  const [page, counts] = await Promise.all([listKidsChecks(db, { view, category, limit, offset }), kidsCheckCounts(db)]);
-  const visible = await withoutHiddenVideos(c.env.REPORTS_DB as never, c.get('auth')?.roles, page.items, (item) => item.videoId);
+  const hide = await hiddenVideoIds(c.env.REPORTS_DB as never, c.get('auth')?.roles);
+  const [page, counts] = await Promise.all([listKidsChecks(db, { view, category, limit, offset, hide }), kidsCheckCounts(db, hide)]);
   const [names, pictures] = await Promise.all([
-    resolveNames(c.env.SEARCH_DB as never, { profiles: visible.map((i) => i.decidedUser), channels: visible.map((i) => i.channelId) }),
-    loadableThumbnails(c, visible.flatMap((i) => (i.thumbnailUrl && !i.held ? [{ id: i.videoId, thumbnailUrl: i.thumbnailUrl }] : []))),
+    resolveNames(c.env.SEARCH_DB as never, { profiles: page.items.map((i) => i.decidedUser), channels: page.items.map((i) => i.channelId) }),
+    loadableThumbnails(c, page.items.flatMap((i) => (i.thumbnailUrl && !i.held ? [{ id: i.videoId, thumbnailUrl: i.thumbnailUrl }] : []))),
   ]);
   return c.json({
     success: true,
     result: {
-      items: visible.map((item) => ({
+      items: page.items.map((item) => ({
         ...guarded(c, { ...item, thumbnailUrl: pictures.get(item.videoId) ?? item.thumbnailUrl }),
         channelName: (item.channelId && names.channels.get(item.channelId)) || item.channelName,
         decidedName: item.decidedUser ? (names.profiles.get(item.decidedUser) ?? null) : null,

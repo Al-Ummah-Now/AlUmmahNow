@@ -14,7 +14,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { signThumbnails } from '../../lib/content/signThumbnails';
 import type { VideosClientEnv } from '../../lib/content/videosClient';
 import { logger } from '../../lib/logger';
-import { hiddenFrom, withoutHiddenVideos } from '../../lib/moderation/takedown';
+import { hiddenFrom, hiddenVideoIds } from '../../lib/moderation/takedown';
 import {
   MAX_BULK,
   SUGGESTION_VIEWS,
@@ -76,10 +76,10 @@ export class CategorySuggestionsList extends AdminRoute {
   async handle(c: AppContext) {
     const { query } = await this.getValidatedData<typeof this.schema>();
     await loadVideoCategories(searchDb(c));
-    const result = await listSuggestions(searchDb(c), c.env.videos as never, query as never);
-    const visible = await withoutHiddenVideos(c.env.REPORTS_DB as never, this.getRoles(c), result.items, (item) => item.videoId);
-    const pictures = await signThumbnails(c.env as VideosClientEnv, visible.flatMap(({ videoId, video }) => (video?.thumbnailUrl ? [{ id: videoId, thumbnailUrl: video.thumbnailUrl }] : [])), this.getUserId(c));
-    const items = visible.map((item) => (item.video ? { ...item, video: { ...item.video, thumbnailUrl: pictures.get(item.videoId) ?? item.video.thumbnailUrl } } : item));
+    const hide = await hiddenVideoIds(c.env.REPORTS_DB as never, this.getRoles(c));
+    const result = await listSuggestions(searchDb(c), c.env.videos as never, { ...(query as object), hide });
+    const pictures = await signThumbnails(c.env as VideosClientEnv, result.items.flatMap(({ videoId, video }) => (video?.thumbnailUrl ? [{ id: videoId, thumbnailUrl: video.thumbnailUrl }] : [])), this.getUserId(c));
+    const items = result.items.map((item) => (item.video ? { ...item, video: { ...item.video, thumbnailUrl: pictures.get(item.videoId) ?? item.video.thumbnailUrl } } : item));
     return { success: true, result: { ...result, items, canEdit: this.isAdmin(c) } };
   }
 }
@@ -88,8 +88,9 @@ export class CategorySuggestionsStats extends AdminRoute {
   schema = addAuthToSchema({ tags: ['Category suggestions'], summary: 'Queue counts, Explore categories, settings and today\'s AI usage', responses: ok('Stats') });
 
   async handle(c: AppContext) {
+    const hide = await hiddenVideoIds(c.env.REPORTS_DB as never, this.getRoles(c));
     const [stats, config, usage] = await Promise.all([
-      suggestionStats(searchDb(c)),
+      suggestionStats(searchDb(c), Date.now(), hide),
       readCategorizeConfig(reports(c)),
       readCategorizeUsage(reports(c)),
     ]);

@@ -145,13 +145,15 @@ describe('/api/review/kids', () => {
     await t.reports.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 'b')").run();
     const key = (await getKidsCheck(t.search, 'b'))!.content_key;
     const staff = t.as(['admin']);
-    assert.deepEqual((await staff.get('/?view=all')).json.result.items.map((i: any) => i.videoId), ['a']);
+    const all = (await staff.get('/?view=all')).json.result;
+    assert.deepEqual([all.items.map((i: any) => i.videoId), all.total, all.counts.all, all.counts.waiting], [['a'], 1, 1, 1]);
     assert.deepEqual(t.signed, [['a']]);
     for (const res of [await staff.get('/b'), await staff.post('/b/decision', { suitable: true, contentKey: key }), await staff.post('/b/move', { category: 'fiqh' }), await staff.post('/b/unmark'), await staff.post('/b/recheck')]) assert.equal(res.status, 403);
     assert.equal((await staff.get('/a')).status, 200);
     assert.equal((await staff.get('/settings')).status, 200);
     const top = t.as(['super_admin']);
     assert.deepEqual((await top.get('/?view=all')).json.result.items.map((i: any) => i.videoId).sort(), ['a', 'b']);
+    assert.equal((await top.get('/?view=all')).json.result.counts.all, 2);
     assert.equal((await top.get('/b')).status, 200);
   });
 
