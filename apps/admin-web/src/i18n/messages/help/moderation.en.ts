@@ -185,8 +185,8 @@ const moderation = {
     },
     'kids-state': {
       label: 'State',
-      tip: 'Green: suitable. Red: not suitable, or the check failed. Amber: a person must decide. Blue: waiting.',
-      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because nothing is said in it. Check failed (red): it could not be checked after several tries. Waiting (blue): in the queue, being checked, or waiting for the next day’s AI budget. Waiting for its transcript (blue): what is said is being written down first; the caption job is linked on the video’s page. It goes on by itself, also when the caption budget made it wait.',
+      tip: 'Green: suitable. Red: not suitable, or the check failed. Amber: a person must decide. Waiting: nothing to do yet.',
+      body: 'Suitable (green): kids categories show it. Not suitable (red): they do not; the video itself stays as it was. A person must decide (amber): the check was not sure, for example because nothing is said in it. Check failed (red): it could not be checked after several tries. Waiting: in the queue, being checked, or waiting for the next day’s AI budget. Waiting for its transcript: what is said is being written down first; the caption job is linked on the video’s page. It goes on by itself, also when the caption budget made it wait.',
     },
     'kids-restricted': {
       label: 'Child safety',

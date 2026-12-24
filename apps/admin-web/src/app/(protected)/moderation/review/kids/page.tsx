@@ -63,7 +63,7 @@ export default async function KidsCheckPage({ searchParams }: PageProps) {
 
   const why = (row: KidsCheckRowView) => {
     const job = row.transcriptJob && jobHref && <KidsTranscriptJob href={jobHref(row.transcriptJob)} className="text-xs" />;
-    if (row.state === 'waiting') return <><CellValue value={t(`kidsCheck.wait.${kidsWaitKey(row.waitReason, row.transcriptJob)}`)} />{job}</>;
+    if (row.state === 'waiting') return <div className="min-w-0 space-y-1"><p><CellValue value={t(`kidsCheck.wait.${kidsWaitKey(row.waitReason, row.transcriptJob)}`)} /></p>{job && <p>{job}</p>}</div>;
     if (!row.reasons.length) return <CellValue value={row.state === 'failed' ? t('kidsCheck.failedShort') : null} />;
     const first = row.reasons.find((r) => r.quote);
     return (
@@ -73,7 +73,7 @@ export default async function KidsCheckPage({ searchParams }: PageProps) {
         </ul>
         {row.reasons.length > SHOWN_REASONS && <p className="text-xs text-fg-muted">{t('kidsCheck.moreReasons', { count: row.reasons.length - SHOWN_REASONS })}</p>}
         {first?.quote && <p className="line-clamp-2 break-words text-xs text-fg-muted" data-testid="kids-row-quote"><bdi>{first.quote}</bdi></p>}
-        {job}
+        {job && <p>{job}</p>}
       </div>
     );
   };

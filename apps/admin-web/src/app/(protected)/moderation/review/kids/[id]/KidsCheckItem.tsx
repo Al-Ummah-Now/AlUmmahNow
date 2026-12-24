@@ -7,6 +7,7 @@
  */
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { isKidsCriterion } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { UserName } from '@/components/audit/UserName';
 import { HelpCard } from '@/components/help/HelpCard';
@@ -146,7 +147,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
               {detail.reasons.map((r, i) => (
                 <li key={`${r.code}-${i}`} className="grid gap-1 sm:grid-cols-[1fr_auto] sm:gap-4">
                   <KidsReasonLine reason={r} onSeek={!detail.held && (media.playUrl || media.videoUrl) ? seek : undefined} />
-                  <span className="text-sm text-fg-muted">{t(`kidsCheck.level.${r.level}`)}</span>
+                  {isKidsCriterion(r.code) && <span className="text-sm text-fg-muted" data-testid="kids-reason-level">{t(`kidsCheck.level.${r.level}`)}</span>}
                 </li>
               ))}
             </ul>
@@ -157,7 +158,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
               <ul className="mt-1 space-y-0.5 text-fg-muted">
                 <li>{t('kidsCheck.read.text')}</li>
                 <li>{t(detail.checked.picture ? 'kidsCheck.read.picture' : 'kidsCheck.read.noPicture')}</li>
-                <li>{t(detail.checked.transcript ? `kidsCheck.read.captions_${detail.checked.captionsBy ?? 'machine'}` : 'kidsCheck.read.noCaptions')}</li>
+                <li>{t(detail.checked.transcript ? `kidsCheck.read.captions_${detail.checked.captionsBy ?? 'machine'}` : detail.reasons.some((r) => r.code === 'no_speech') ? 'kidsCheck.read.noSpeech' : 'kidsCheck.read.noCaptions')}</li>
                 <li>{detail.checked.frames > 0 ? t('kidsCheck.read.frames', { count: detail.checked.frames }) : t('kidsCheck.read.noFrames')}</li>
               </ul>
             </div>
