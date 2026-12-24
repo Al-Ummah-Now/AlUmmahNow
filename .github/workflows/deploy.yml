@@ -644,6 +644,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # actions: which main runs already deployed (scripts/release/qa-newer.mjs)
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     concurrency:
       group: deploy-qa
       cancel-in-progress: false
@@ -655,18 +660,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Still the head of main?
+      - name: Nothing newer on QA?
         id: head
         env:
           DEPLOY_EVENT: ${{ github.event_name }}
           DEPLOY_BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ "$DEPLOY_EVENT" == "push" ]] && node scripts/cf-move/tooling-only.mjs "$DEPLOY_BEFORE" "$GITHUB_SHA"; then
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Cloudflare migration tooling only. Skipping QA deployment."
           else
-            bash scripts/release/check-qa-head.sh
+            node scripts/release/qa-newer.mjs deploy-qa
           fi
 
       - name: Setup pnpm
@@ -913,6 +919,11 @@ jobs:
     needs: [deploy-qa]
     runs-on: ubuntu-latest
     if: needs.deploy-qa.outputs.current == 'true'
+    # actions: which main runs already deployed (scripts/release/qa-newer.mjs)
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     concurrency:
       group: deploy-qa-media
       cancel-in-progress: false
@@ -921,9 +932,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Still the head of main?
+      - name: Nothing newer on QA?
         id: head
-        run: bash scripts/release/check-qa-head.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/qa-newer.mjs deploy-qa-media
 
       - name: Setup pnpm
         if: steps.head.outputs.current == 'true'
