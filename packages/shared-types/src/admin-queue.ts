@@ -186,6 +186,25 @@ export interface AiQueueItem {
   handled: AdminQueueHandled<AiQueueOutcome> | null;
 }
 
+// ---------------------------------------------------------------------------
+// Appeals against a text decision (GET /api/moderation/appeals)
+// ---------------------------------------------------------------------------
+
+/** `upheld`: it stays hidden. `overturned`: it is shown again. */
+export const APPEAL_OUTCOMES = ['upheld', 'overturned'] as const;
+export type AppealOutcome = (typeof APPEAL_OUTCOMES)[number];
+
+export interface AppealQueueItem {
+  id: string;
+  /** What the author wrote; null when nothing, or after their account was deleted */
+  message: string | null;
+  author: AdminQueuePerson | null;
+  createdAt: string;
+  /** The hidden item with its check; null once the check is gone (kept for a year) */
+  item: AiQueueItem | null;
+  handled: AdminQueueHandled<AppealOutcome> | null;
+}
+
 /** A tab is counted up to this many checks: every check is kept for a year, and counting them all would slow each page. */
 export const AI_QUEUE_COUNT_LIMIT = 10_000;
 

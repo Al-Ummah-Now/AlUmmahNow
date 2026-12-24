@@ -16,10 +16,11 @@ This page covers AI moderation flags, contact messages and errors. Reports follo
 | Queue | Endpoint | Permission | Row type |
 | --- | --- | --- | --- |
 | AI moderation flags | `GET /api/moderation/ai/queue` | any admin role (as `/ai/signals`) | `AiQueueItem` |
+| Appeals against a hidden comment or chat message | `GET /api/moderation/appeals` (no `q`) | any admin role | `AppealQueueItem` |
 | Contact messages | `GET /api/contact/queue` | `contact:read` | `ContactQueueItem` |
 | Errors | `GET /api/errors/queue` | `errors:read` (child safety and CSAM case items: super admins) | `ErrorQueueItem` |
 
-All three answer `{ success: true, result: AdminQueuePage<Row> }`:
+All of them answer `{ success: true, result: AdminQueuePage<Row> }`:
 
 ```ts
 {
@@ -45,7 +46,7 @@ The parameters have the same names and meaning on every queue. Each one is optio
 | `from`, `to` | UTC days (`YYYY-MM-DD`), inclusive, on the tab's date. On Action needed this is when the item came in. On History it is when the item was handled. |
 | `actor` | Who handled it: a user id or `me`. Applies to History only. |
 | `outcome` | What was done (see the table below). Applies to History only. |
-| `type` | The kind of item. AI: surface (`video_comment`, `live_chat`, `community_post`, `post_comment`, `video_metadata`). Errors: error kind (`unhandled`, `fetch`, `action`, and so on). |
+| `type` | The kind of item. AI and appeals: surface (`video_comment`, `live_chat`, `community_post`, `post_comment`, `video_metadata`). Errors: error kind (`unhandled`, `fetch`, `action`, and so on). |
 | `category` | The reason. AI: signal category (`S1`–`S14` or an extension such as `spam`). Contact: topic. |
 | `assignee` | `me`, `unassigned` or a user id. Contact and errors only. |
 | `sort` | `oldest` or `newest`, on the tab's date. Action needed defaults to `oldest` and History to `newest`. AI also offers `priority` and the column sorts below. Errors also offer `count` and `users`. |
@@ -61,6 +62,7 @@ Filters that only exist on History (`actor`, `outcome`) do not change the Action
 | Queue | Action needed | History | `outcome` values |
 | --- | --- | --- | --- |
 | AI moderation | Flags awaiting review (`review_status = 'pending'`) that no reviewer has acted on. | Flags a reviewer called right or wrong, hid or restored, and passed texts a reviewer said the AI missed. | `agree`, `disagree`, `hide`, `restore`, `missed` |
+| Appeals | `open` appeals. | Appeals a reviewer upheld (it stays hidden) or overturned (it is shown again). Whoever hid the item does not decide on the appeal. | `upheld`, `overturned` |
 | Contact | `new` and `open` messages (still waiting for a reply), plus any message whose delivery finally failed (`send_failed`), whatever its status. | `replied`, `closed` and `spam` messages with no failed delivery. | `replied`, `closed`, `spam` |
 | Errors | `new` and `acknowledged` groups, plus any group with an open needs-action item, whatever its status. | `resolved` and `ignored` groups with nothing open. | `resolved`, `ignored` |
 

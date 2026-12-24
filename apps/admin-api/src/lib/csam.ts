@@ -469,6 +469,13 @@ export const noCaseAboutSignalSql = (a: string): string =>
   `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL AND tc.item_type IN ('video', 'livestream', 'comment', 'post', 'live_chat') AND tc.item_id IN (${a}.subject_id, ${a}.parent_id))`;
 
 /**
+ * SQL: no case is about the comment or message a moderation_appeals row (alias `a`) is about, or about what that is on. Only
+ * its check says what it is on, so an appeal whose check is gone counts as under a case.
+ */
+export const noCaseAboutAppealSql = (a: string): string =>
+  `EXISTS (SELECT 1 FROM moderation_signals ts WHERE ts.id = ${a}.signal_id AND ts.subject_id = ${a}.subject_id AND ${noCaseAboutSignalSql('ts')})`;
+
+/**
  * SQL: no case is about the subject of a content_reviews row (alias `a`). A review names an audio track as
  * `<videoId>:<trackId>`, a post as `<channelId>/<postId>`, a channel image by its channel and an account image by its
  * account; a case about a channel image or an account image counts only while it is open.
