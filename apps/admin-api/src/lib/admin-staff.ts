@@ -8,11 +8,14 @@
  * when it was seen over THROTTLE_MS ago or its role, email or name changed.
  * A token without any staff role, and an account suspended or deleted through
  * an Auth request, make the row inactive. Pickers read active rows only.
+ *
+ * Review-only roles are not on it. They are kept in review_staff (migration 0075), read only to send the
+ * review queue's alerts, so nothing that reads this list has to tell them apart.
  */
 import type { D1Database } from './types';
 import { normalizeRoles } from './roles';
 import { likePattern } from './contact-store';
-import { tenantMap } from '@al-ummah/shared-types';
+import { ROLE_IDS, tenantMap } from '@al-ummah/shared-types';
 
 export const STAFF_ROLES = ['super_admin', 'admin', 'moderator'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -34,6 +37,13 @@ export interface StaffRow {
 export function staffRoleOf(roles: readonly string[] | undefined): StaffRole | null {
   const normalized = normalizeRoles(roles ?? []);
   return STAFF_ROLES.find((r) => normalized.includes(r)) ?? null;
+}
+
+/** The review-only role of a token that has no staff role above, or null. */
+export function reviewRoleOf(roles: readonly string[] | undefined): string | null {
+  const normalized = normalizeRoles(roles ?? []);
+  if (staffRoleOf(roles)) return null;
+  return [ROLE_IDS.seniorReviewer, ROLE_IDS.contentReviewer].find((r) => normalized.includes(r)) ?? null;
 }
 
 /** Last write per user in this isolate: skips even the conditional upsert on most requests. */
@@ -65,9 +75,17 @@ export async function recordStaffToken(
   lookupName: (userId: string) => Promise<string | null> = async () => null,
 ): Promise<'skipped' | 'recorded' | 'deactivated'> {
   const role = staffRoleOf(token.roles);
+  const reviewRole = reviewRoleOf(token.roles);
   const email = token.email?.trim().toLowerCase() || null;
-  if (throttled(token.userId, `${role ?? '-'}|${email ?? ''}`, now.getTime())) return 'skipped';
+  if (throttled(token.userId, `${role ?? reviewRole ?? '-'}|${email ?? ''}`, now.getTime())) return 'skipped';
   const at = now.toISOString();
+  if (reviewRole) {
+    await db
+      .prepare(`INSERT INTO review_staff (user_id, role, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT (user_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at WHERE role <> excluded.role`)
+      .bind(token.userId, reviewRole, at)
+      .run();
+  } else await db.prepare('DELETE FROM review_staff WHERE user_id = ?').bind(token.userId).run();
   if (!role) {
     await deactivateStaff(db, token.userId, 'role_removed', now);
     return 'deactivated';
@@ -89,9 +107,13 @@ export async function recordStaffToken(
   return 'recorded';
 }
 
-/** Makes a staff row inactive (role removed, account suspended or deleted). No row: nothing to do. */
+/**
+ * Makes a staff row inactive (role removed, account suspended or deleted). No row: nothing to do. A suspended or deleted
+ * reviewer leaves review_staff too; a removed role is settled there by the token (recordStaffToken).
+ */
 export async function deactivateStaff(db: D1Database, userId: string, reason: 'role_removed' | 'suspended' | 'deleted', now: Date): Promise<boolean> {
   const at = now.toISOString();
+  if (reason !== 'role_removed') await db.prepare('DELETE FROM review_staff WHERE user_id = ?').bind(userId).run();
   const result = await db
     .prepare('UPDATE admin_staff SET active = 0, inactive_reason = ?, updated_at = ? WHERE user_id = ? AND active = 1')
     .bind(reason, at, userId)

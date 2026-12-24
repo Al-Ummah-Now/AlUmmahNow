@@ -78,7 +78,8 @@ describe('Admin app alerts', () => {
   it('each role gets the alerts of the pages it has', () => {
     assert.deepEqual(allowedPushAlerts(['reviewer']), []);
     assert.deepEqual(allowedPushAlerts(['moderator']), ['review_waiting', 'review_decided', 'overdue_reports']);
-    assert.deepEqual(allowedPushAlerts(['content_reviewer']), []);
+    assert.deepEqual(allowedPushAlerts(['content_reviewer']), ['review_waiting', 'review_decided']);
+    assert.deepEqual(allowedPushAlerts(['creator']), []);
     assert.deepEqual(allowedPushAlerts(['admin']), ['review_waiting', 'review_decided', 'overdue_reports', 'site_down', 'costs', 'approvals']);
   });
 
