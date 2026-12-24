@@ -14,7 +14,8 @@ case "$ID $VERSION_ID" in
   'ubuntu 24.04' | 'ubuntu 26.04') docker=(docker.io docker-compose-v2) ;;
   *) echo "Debian 13, Ubuntu 24.04 or Ubuntu 26.04 is needed, this is $PRETTY_NAME" >&2; exit 1 ;;
 esac
-if [ -n "$(ss -Hltnp 'sport = :443' 2>/dev/null | grep -v docker-proxy)" ]; then
+taken=$(ss -Hltnp 'sport = :443' | grep -v docker-proxy || true)
+if [ -n "$taken" ]; then
   echo 'another program already uses port 443 here; nothing was changed' >&2; exit 1
 fi
 

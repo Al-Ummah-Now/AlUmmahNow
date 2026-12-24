@@ -15,7 +15,7 @@ RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus opens
  && printf 'PasswordAuthentication yes\nPermitRootLogin yes\n' >/etc/ssh/sshd_config.d/50-cloud-init.conf
 CMD ["/sbin/init"]
 D
-docker run -d --name server --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp -v /var/lib/docker -v /lib/modules:/lib/modules:ro server >/dev/null
+docker run -d --name server --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp -v /var/lib/docker -v /var/lib/containerd -v /lib/modules:/lib/modules:ro server >/dev/null
 trap 'docker rm -fv server >/dev/null' EXIT
 address() { docker inspect -f '{{.NetworkSettings.IPAddress}}' server | grep . || docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' server; }
 ip=$(address) host=root@$(address)
