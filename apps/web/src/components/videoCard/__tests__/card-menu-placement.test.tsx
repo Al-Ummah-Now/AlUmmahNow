@@ -112,7 +112,8 @@ describe('video card menu placement and accessibility', () => {
 
   it('keeps every card the same height whatever the title, and fills the first line of a long one', () => {
     const systemCss = fs.readFileSync(path.join(process.cwd(), 'src/theme/system.css'), 'utf8');
-    expect(systemCss).toContain('.video-card h3{min-height:3.3em}.video-card p{min-height:1.25rem}.video-card-wrap,.video-card{height:100%}');
+    // The title clips at its own box: taller than its two lines, it would show the top of a third
+    expect(systemCss).toContain('.video-card h3{min-height:2lh;margin-block-end:calc(3.3em - 2lh)}.video-card p{min-height:1.25rem}.video-card-wrap,.video-card{height:100%}');
     // Balance split a two-line title into halves and left the rest of the card's width empty
     expect(systemCss).not.toMatch(/\.video-card :is\([^)]*h3[^)]*\)[^{]*\{text-wrap:balance\}/);
 
