@@ -8,6 +8,9 @@
  *                                                   checks cost, whether the checks are on, shadow report
  *   GET  /video/:videoId                             what the checks of its text and of its picture and sound said (moderators, admins)
  *   GET  /alerts            POST /alerts {on}        my instant alerts (in-app + push, VR6)
+ *   GET  /alerts/app        PUT  /alerts/app {kind, enabled}  my Admin app alerts of the review queue: an item waits, one I
+ *                                                   followed is decided (the same switches as `push` of /api/notifications,
+ *                                                   which review-only roles cannot open)
  *   GET  /settings          PUT  /settings          review settings (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
  *   GET  /:id                                        one review: findings, history, subject
@@ -27,15 +30,16 @@
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
-import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
+import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { sendReviewEvent } from '../lib/review/alert-events';
 import { parseCapture, recordCapture } from '../lib/review/capture';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
 import { apiError } from '../lib/api-error';
 import { logger } from '../lib/logger';
-import type { AuthContext } from '../base/types';
+import type { AdminBindings, AuthContext } from '../base/types';
 
 type Env = { Bindings: ReviewEnv & { channels?: R2Bucket; VIDEO_REVIEW_ALLOWED?: string }; Variables: { auth?: AuthContext } };
 type C = Context<Env>;
@@ -114,6 +118,21 @@ app.post('/alerts', async (c) => {
   const reviewer = reviewerOf(c);
   const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
   return c.json({ success: true, result: await setAlerts(c.env.REPORTS_DB, reviewer, body.on !== false) });
+});
+
+app.get('/alerts/app', async (c) => {
+  const reviewer = reviewerOf(c);
+  const { review_waiting, review_decided } = await pushAlertSwitches(c.env as unknown as AdminBindings, reviewer.id, reviewer.roles);
+  return c.json({ success: true, result: { push: { review_waiting, review_decided } } });
+});
+
+app.put('/alerts/app', async (c) => {
+  const reviewer = reviewerOf(c);
+  const body = (await c.req.json().catch(() => null)) as { kind?: unknown; enabled?: unknown } | null;
+  const kind = REVIEW_PUSH_KINDS.find((k) => k === body?.kind);
+  if (!kind || typeof body?.enabled !== 'boolean') throw new ReviewError(400, 'invalid_request', `kind must be one of ${REVIEW_PUSH_KINDS.join(', ')}, enabled true or false`);
+  await setPushAlert(c.env as unknown as AdminBindings, reviewer.id, kind, body.enabled);
+  return c.json({ success: true, result: { ok: true } });
 });
 
 app.get('/settings', async (c) => {

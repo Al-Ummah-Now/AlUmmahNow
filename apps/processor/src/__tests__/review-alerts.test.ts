@@ -242,6 +242,21 @@ describe('review alerts consumer', () => {
     expect(p.waiting).toEqual(['new-mod', 'senior-off']);
   });
 
+  it('a reviewer without another staff role is told too, until the role is gone', async () => {
+    reports.raw.exec("DELETE FROM admin_review_push; INSERT INTO review_staff (user_id, role, updated_at) VALUES ('rev-a', 'content_reviewer', ''), ('rev-b', 'senior_reviewer', '')");
+    for (const u of ['rev-a', 'rev-b']) {
+      device(`adm-${u}`, u);
+      turnOn(u);
+    }
+    const p = new Recorder();
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    expect(p.waiting).toEqual(['rev-a', 'rev-b']);
+    reports.raw.exec("DELETE FROM review_staff WHERE user_id = 'rev-a'");
+    review('rev-2');
+    await handleReviewAlert(env, all(p), held({ reviewId: 'rev-2' }), logger, MONDAY_10_UTC + 3600000);
+    expect(p.waiting).toEqual(['rev-a', 'rev-b', 'rev-b']);
+  });
+
   it('one an hour for each person, however many items are held; an hour nobody’s device took is given back', async () => {
     const p = new Recorder();
     review('rev-2');

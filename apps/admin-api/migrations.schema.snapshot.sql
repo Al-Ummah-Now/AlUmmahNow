@@ -66,6 +66,7 @@
 --   apps/admin-api/migrations/0072_moderation_feedback.sql
 --   apps/admin-api/migrations/0073_admin_push_alerts.sql
 --   apps/admin-api/migrations/0074_admin_review_push.sql
+--   apps/admin-api/migrations/0075_review_staff.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
@@ -135,6 +136,7 @@ CREATE TABLE release_notes_jobs (id TEXT PRIMARY KEY, repo TEXT, tag TEXT, revis
 CREATE TABLE "reports" (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK (entity_type IN ('video', 'comment', 'channel', 'livestream', 'playlist', 'post', 'live_chat')), entity_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL CHECK (reason IN ('child_safety', 'inappropriate', 'spam', 'harassment', 'copyright', 'misinformation', 'other')), description TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')), moderator_id TEXT, action TEXT CHECK (action IN ('warning', 'removed', 'banned', 'deleted', 'dismissed')), moderator_notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT, resolved_at TEXT, entity_title TEXT, entity_parent_id TEXT, channel_id TEXT, channel_name TEXT, owner_id TEXT, owner_name TEXT, reporter_name TEXT, moderator_name TEXT, meta_synced_at TEXT, banned_user_id TEXT);
 CREATE TABLE retention_purge_runs (id TEXT PRIMARY KEY, purge TEXT NOT NULL, trigger TEXT NOT NULL, status TEXT NOT NULL, steps_done INTEGER NOT NULL DEFAULT 0, steps_total INTEGER NOT NULL, step TEXT, steps TEXT NOT NULL DEFAULT '{}', error TEXT, actor_id TEXT, created_at TEXT NOT NULL, started_at TEXT, updated_at TEXT NOT NULL, finished_at TEXT);
 CREATE TABLE review_alert_subscribers (user_id TEXT PRIMARY KEY, senior INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE review_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('content_reviewer', 'senior_reviewer')), updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE site_domain_checks (host TEXT PRIMARY KEY, channel_id TEXT NOT NULL, cf_id TEXT, added_at TEXT NOT NULL, next_check_at INTEGER NOT NULL);
 CREATE TABLE site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE site_settings_log (id TEXT PRIMARY KEY, key TEXT NOT NULL, old_value TEXT, new_value TEXT NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, origin TEXT);

@@ -39,7 +39,10 @@ describe('eraseUserContactData', () => {
   it("deletes the account's messages and their notes, nobody else's, and is idempotent", async () => {
     const db = reportsDb();
     db.raw.prepare("INSERT INTO admin_staff (user_id, role, email, last_seen_at, created_at, updated_at) VALUES ('user-1', 'admin', 'one@example.org', 'x', 'x', 'x'), ('user-2', 'admin', 'two@example.org', 'x', 'x', 'x')").run();
+    db.raw.exec(`INSERT INTO review_staff (user_id, role, updated_at) VALUES ('user-1', 'content_reviewer', 'x'), ('user-2', 'content_reviewer', 'x');
+      INSERT INTO admin_review_push (user_id, kind, enabled) VALUES ('user-1', 'review_waiting', 1), ('user-2', 'review_waiting', 1)`);
     expect(await eraseUserContactData(db, 'user-1')).toEqual({ messages: 2, notes: 2 });
+    for (const table of ['review_staff', 'admin_review_push']) expect(db.raw.prepare(`SELECT user_id FROM ${table}`).all().map((r) => r.user_id)).toEqual(['user-2']);
     expect(db.raw.prepare('SELECT user_id FROM admin_staff').all().map((r) => r.user_id)).toEqual(['user-2']);
     expect(ids(db, 'contact_messages')).toEqual(['m3', 'm4']);
     expect(ids(db, 'contact_notes')).toEqual(['n3']);

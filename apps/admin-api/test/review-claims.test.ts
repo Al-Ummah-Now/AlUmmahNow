@@ -112,7 +112,8 @@ function setup() {
   app.route('/api/me', meRouter as never);
   app.get('/api/other', (c) => c.json({}));
   const as = (user: string, roles = 'content_reviewer') => async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
-    const res = await app.request(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-roles': roles, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env as never);
+    const { method = body === undefined ? 'GET' : 'POST', ...sent } = headers;
+    const res = await app.request(path, { method, headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-roles': roles, ...sent }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env as never);
     return { status: res.status, body: (await res.json()) as any };
   };
   return { insert, row, set, erase, actions, as, amina: as('rev1'), bilal: as('rev2'), decisions, lookups, events, state, together };
@@ -142,6 +143,20 @@ describe('the Admin app alerts', () => {
     t.insert('r1');
     assert.equal((await t.amina(DECIDE, { decision: 'escalate' })).status, 200);
     assert.deepEqual(t.events, ['decided r1 rev1']);
+  });
+
+  it('a reviewer turns them on for themselves, both off at first, and nothing else', async () => {
+    const t = setup();
+    const APP = '/api/review/alerts/app';
+    const put = (body: unknown, as = t.amina) => as(APP, body, { method: 'PUT' });
+    assert.deepEqual((await t.amina(APP)).body.result, { push: { review_waiting: false, review_decided: false } });
+    assert.equal((await put({ kind: 'review_waiting', enabled: true })).status, 200);
+    assert.deepEqual((await t.amina(APP)).body.result, { push: { review_waiting: true, review_decided: false } });
+    assert.deepEqual((await t.bilal(APP)).body.result, { push: { review_waiting: false, review_decided: false } });
+    for (const body of [{ kind: 'costs', enabled: true }, { kind: 'review_waiting' }, null]) assert.equal((await put(body)).status, 400);
+    assert.equal((await put({ kind: 'review_waiting', enabled: true }, t.as('u1', 'creator'))).status, 403);
+    // The rest of the admin API stays closed to them
+    assert.equal((await t.amina('/api/other')).status, 403);
   });
 
   it('being down never fails the reviewer', async () => {

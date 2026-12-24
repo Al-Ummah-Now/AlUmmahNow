@@ -6,7 +6,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { STAFF_THROTTLE_MS, deactivateStaff, getActiveStaff, listActiveStaff, recordStaffToken, resetStaffThrottle, staffRoleOf } from '../src/lib/admin-staff';
+import { STAFF_ROLES, STAFF_THROTTLE_MS, activeStaffIds, deactivateStaff, getActiveStaff, listActiveStaff, recordStaffToken, resetStaffThrottle, staffRoleOf } from '../src/lib/admin-staff';
 import { syncMirror } from '../src/lib/authModeration';
 import { adminMiddleware } from '../src/middleware/auth';
 import { sqliteD1 } from './d1-sqlite';
@@ -66,6 +66,28 @@ describe('admin staff list', () => {
     // A token with no staff role and no row: nothing is created
     await recordStaffToken(db, { userId: 'u9', roles: [], email: 'x@x.org' }, t0);
     assert.equal(await row(db, 'u9'), null);
+  });
+
+  it('a review-only role is kept on its own list, and never reaches the staff list', async () => {
+    const db = sqliteD1();
+    const reviewer = async (id: string) => (await db.prepare('SELECT role FROM review_staff WHERE user_id = ?').bind(id).first<{ role: string }>())?.role ?? null;
+    const token = (roles: string[], ms: number, userId = 'u1') => recordStaffToken(db, { userId, roles, email: 'a@x.org' }, later(ms));
+    await token(['Content Reviewer'], 0);
+    assert.deepEqual([await reviewer('u1'), await row(db, 'u1')], ['content_reviewer', null]);
+    assert.deepEqual([await getActiveStaff(db, 'u1', STAFF_ROLES), [...(await activeStaffIds(db, ['u1']))]], [null, []], 'no picker, no reserved name');
+    await token(['content_reviewer', 'senior_reviewer'], 1000);
+    assert.equal(await reviewer('u1'), 'senior_reviewer');
+    // With a staff role as well, the staff list has them and the other one lets go
+    await token(['senior_reviewer', 'moderator'], 2000);
+    assert.deepEqual([await reviewer('u1'), (await row(db, 'u1'))?.role], [null, 'moderator']);
+    await token(['senior_reviewer'], 3000);
+    assert.deepEqual([await reviewer('u1'), (await row(db, 'u1'))?.active], ['senior_reviewer', 0]);
+    await token(['creator'], 4000);
+    assert.equal(await reviewer('u1'), null);
+    // Suspended or deleted: gone at once
+    await token(['content_reviewer'], 0, 'u2');
+    await deactivateStaff(db, 'u2', 'suspended', t0);
+    assert.equal(await reviewer('u2'), null);
   });
 
   it('the picker source: active rows with the asked roles, matched by name or email, by name', async () => {

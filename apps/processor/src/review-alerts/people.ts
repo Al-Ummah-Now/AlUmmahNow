@@ -28,12 +28,12 @@ export async function tellableReview(db: D1Database, reviewId: string, state: ke
 export async function peopleToTell(db: D1Database, kind: ReviewPushKind, now: number): Promise<string[]> {
   const { results } = await db
     .prepare(
-      `SELECT p.user_id, s.role FROM admin_review_push p JOIN admin_staff s ON s.user_id = p.user_id
-       WHERE p.kind = ? AND p.enabled = 1 AND p.sent_at <= ? AND s.active = 1 ORDER BY p.user_id`,
+      `SELECT p.user_id, COALESCE((SELECT s.role FROM admin_staff s WHERE s.user_id = p.user_id AND s.active = 1), (SELECT r.role FROM review_staff r WHERE r.user_id = p.user_id)) AS role
+       FROM admin_review_push p WHERE p.kind = ? AND p.enabled = 1 AND p.sent_at <= ? ORDER BY p.user_id`,
     )
     .bind(kind, now - HOUR_MS)
-    .all<{ user_id: string; role: string }>();
-  return (results ?? []).filter((row) => isReviewer([row.role])).map((row) => row.user_id);
+    .all<{ user_id: string; role: string | null }>();
+  return (results ?? []).filter((row) => isReviewer(row.role ? [row.role] : [])).map((row) => row.user_id);
 }
 
 /**

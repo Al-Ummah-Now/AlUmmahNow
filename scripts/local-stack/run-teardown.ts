@@ -75,6 +75,7 @@ export const HISTORY: Record<string, { table: string; key: string[] }[] | 'r2'> 
     // The videos admin's staff list (admin-api migration 0039): a run admin's token recorded it.
     // Erased with a videos account, but a run admin with no videos profile is only deleted on the issuer
     { table: 'admin_staff', key: ['user_id'] },
+    { table: 'review_staff', key: ['user_id'] },
   ],
   'r2:al-ummah-now-messages': 'r2',
 };

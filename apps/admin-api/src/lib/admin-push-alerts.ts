@@ -9,7 +9,7 @@
  * The two about the review queue are switches here too; the processor sends them as things happen (its
  * review-alerts/consumer.ts), so nothing here checks them.
  */
-import { REPORT_OVERDUE_HOURS, REVIEW_PUSH_KINDS, STAFF_ALERT_KINDS, WORKFLOW_OPEN_DOMAINS, type AdminPushKind, type ReviewPushKind, type StaffAlertKind, type StaffAlertRequest, type StaffAlertResult } from '@al-ummah/shared-types';
+import { REPORT_OVERDUE_HOURS, REVIEW_PUSH_KINDS, STAFF_ALERT_KINDS, WORKFLOW_OPEN_DOMAINS, isReviewer, type AdminPushKind, type ReviewPushKind, type StaffAlertKind, type StaffAlertRequest, type StaffAlertResult } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { noCaseAboutSql } from './csam';
 import { logger } from './logger';
@@ -22,12 +22,12 @@ export const ADMIN_PUSH_KINDS = [...REVIEW_PUSH_KINDS, ...STAFF_ALERT_KINDS] as 
 
 const isReviewKind = (kind: AdminPushKind): kind is ReviewPushKind => (REVIEW_PUSH_KINDS as readonly string[]).includes(kind);
 
-/** Review-only roles have none: the staff list, where the role is read again before a send, does not hold them. */
+/** Reviewers without another staff role have the first two only, and set them under /api/review/alerts/app. */
 export function allowedPushAlerts(roles: readonly string[]): AdminPushKind[] {
   return ADMIN_PUSH_KINDS.filter((kind) => {
     switch (kind) {
       case 'review_waiting':
-      case 'review_decided':
+      case 'review_decided': return isReviewer(roles);
       case 'overdue_reports': return hasModeratorRole(roles);
       case 'site_down': return hasPermission(roles, 'status:manage');
       case 'costs': return hasPermission(roles, 'ops:read');
