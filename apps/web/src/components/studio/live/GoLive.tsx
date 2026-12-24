@@ -231,7 +231,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
   return (
     <div data-testid="studio-golive" data-phase={phase}>
       {back}
-      <h1 className="mb-4 break-words text-xl font-semibold text-foreground" dir="auto">{stream?.title}</h1>
+      <h1 className="own-dir mb-4 break-words text-xl font-semibold text-foreground" dir="auto">{stream?.title}</h1>
 
       <section aria-labelledby={`${ids}-status`} className="mb-6 rounded-lg border border-border bg-card p-4">
         <h2 id={`${ids}-status`} className="mb-2 text-base font-semibold text-foreground">{text.status}</h2>

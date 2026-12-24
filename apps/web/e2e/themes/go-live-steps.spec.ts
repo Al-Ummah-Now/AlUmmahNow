@@ -14,7 +14,9 @@ const INGEST = {
 } as const;
 const STATE = { streamId: 's1', sessionId: SESSION, status: 'scheduled', sessionStatus: 'provisioned', receiving: false, playbackUrl: null, vodUrl: null, startedAt: null, endedAt: null, bitrateKbps: null };
 
-async function answerLive(page: Page, baseURL: string, protocol: keyof typeof INGEST) {
+const TITLE = { en: 'Friday khutbah', ar: 'خطبة الجمعة' } as const;
+
+async function answerLive(page: Page, baseURL: string, protocol: keyof typeof INGEST, title: string) {
   const headers = { 'access-control-allow-origin': baseURL, 'access-control-allow-headers': 'authorization, channelid, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
   await page.route('**/api/auth/token', (route) => route.fulfill({ json: { accessToken: 'c1-live', channelId: 'c1' } }));
   await page.route('**/api/session/cookie-size', (route) => route.fulfill({ status: 204 }));
@@ -23,7 +25,7 @@ async function answerLive(page: Page, baseURL: string, protocol: keyof typeof IN
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const result = /\/(ingest|start)$/.test(pathname) ? { ingest: INGEST[protocol], state: STATE }
       : pathname.endsWith('/state') ? STATE
-      : { stream: { id: 's1', title: 'Friday khutbah', status: 'scheduled', kind: 'live' } };
+      : { stream: { id: 's1', title, status: 'scheduled', kind: 'live' } };
     return route.fulfill({ headers, json: { success: true, result } });
   });
 }
@@ -32,8 +34,15 @@ async function shoot(page: Page, path: string) {
   const original = page.viewportSize()!;
   const height = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('main, [data-studio-scroll], .overflow-y-auto')].map((e) => e.scrollHeight + e.getBoundingClientRect().top)));
   await page.setViewportSize({ width: original.width, height: Math.min(Math.ceil(height), 6000) });
-  await page.waitForTimeout(100);
-  await page.screenshot({ path, animations: 'disabled', scale: 'css' });
+  // Each card is a glass layer the browser paints on its own: right after the resize one can still be empty. Two
+  // pictures in a row that are the same mean every layer is there.
+  let last: Buffer = Buffer.alloc(0);
+  await expect(async () => {
+    await page.waitForTimeout(300);
+    const before = last;
+    last = await page.screenshot({ path, animations: 'disabled', scale: 'css' });
+    expect(last.equals(before), 'the page has stopped painting').toBe(true);
+  }).toPass({ timeout: 20_000 });
   await page.setViewportSize(original);
 }
 
@@ -45,7 +54,7 @@ for (const lang of LANGS) {
       const cookie = (await context.cookies()).find(({ name }) => name === 'al_ummah_session')!;
       await context.addCookies([{ ...cookie, value: cookie.value.replace('local-sweep-token', 'c1-live') }]);
       await mockApi(page);
-      await answerLive(page, baseURL!, protocol);
+      await answerLive(page, baseURL!, protocol, TITLE[lang]);
       await page.goto(`/${lang}/studio/c1/content/live/s1`, { timeout: 90_000 });
       const encoder = page.getByTestId('studio-golive-encoder');
       await expect(encoder).toBeVisible({ timeout: 60_000 });
@@ -59,6 +68,18 @@ for (const lang of LANGS) {
         const file = `go-live-${protocol}-${lang}-${info.project.name}-${mode}.png`;
         await shoot(page, SHOTS ? `${SHOTS}/${file}` : info.outputPath(file));
       }
+      // A title in the other language keeps its own direction and starts where the page's lines do
+      const title = page.getByTestId('studio-golive').getByRole('heading', { level: 1 });
+      expect(await title.evaluate((el, other) => {
+        const own = el.textContent;
+        el.textContent = other;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const [text, line] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+        const gap = document.documentElement.dir === 'rtl' ? line.right - text.right : text.left - line.left;
+        el.textContent = own;
+        return Math.abs(gap);
+      }, TITLE[lang === 'ar' ? 'en' : 'ar'])).toBeLessThan(2);
       // Copy answers on the button, then the page says what to press in OBS
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.getByTestId('studio-golive-copy-key').click();
