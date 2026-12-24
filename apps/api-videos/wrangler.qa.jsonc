@@ -383,8 +383,6 @@
     "VIDEO_REVIEW_ALLOWED": "false",
     // Self-hosted live edge host (custom domain on this worker, attached with the Workers domains API like videos.api.qa)
     "LIVE_PUBLIC_HOST": "live.qa.alummahnow.net",
-    // The RTMP relay (services/rtmp-relay): encoder settings are an RTMPS server and key, as OBS takes them (#875)
-    "LIVE_RTMP_URL": "rtmps://rtmp.qa.alummahnow.net/qa",
     // White-label scholar sites (wiki AUN-SCHOLAR-SITES): host suffix <slug>.{alummahnow.org | stage. | qa.}; revoked sites redirect to the channel here
     "SITES_ENV": "qa",
     // Discovery ranking (lib/ranking/job.ts seedOwners): the seed's creator (apps/web/e2e/seed) owns the public library here, so it ranks
