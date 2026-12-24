@@ -23,6 +23,7 @@ import { CATEGORY_SLUG_PATTERN, categoryAssignability, getKidsCheck, getVideoCat
 import type { AdminBindings, AuthContext } from '../base/types';
 import { apiError } from '../lib/api-error';
 import type { D1Like, Producer } from '../lib/categorySuggestions';
+import { signThumbnails, type StoredPicture } from '../lib/content/signThumbnails';
 import { callVideos, type VideosClientEnv } from '../lib/content/videosClient';
 import {
   KIDS_CHECK_VIEWS,
@@ -94,20 +95,7 @@ export async function kidsSuitableNeedsStepUp(c: Context): Promise<boolean> {
   return held;
 }
 
-/**
- * The stored picture URLs as ones that load: Bunny answers 403 without a token, and only api-videos can sign one. When
- * it can't be asked, the stored URL stays: pictures on our own storage need no token.
- */
-async function loadableThumbnails(c: C, items: Array<{ id: string; thumbnailUrl: string }>): Promise<Map<string, string>> {
-  if (!items.length) return new Map();
-  try {
-    const signed = await callVideos<typeof items>(c.env as VideosClientEnv, '/thumbnails', { method: 'POST', base: '/internal/kids-check', json: { items }, actorId: actorOf(c) });
-    return new Map(signed.map((s) => [s.id, s.thumbnailUrl]));
-  } catch (error) {
-    logger.warn('[KidsCheck] api-videos did not sign the pictures', { count: items.length, error: error instanceof Error ? error.message : String(error) });
-    return new Map();
-  }
-}
+const loadableThumbnails = (c: C, items: StoredPicture[]) => signThumbnails(c.env as VideosClientEnv, items, actorOf(c));
 
 app.get('/', async (c) => {
   const view = (c.req.query('view') ?? 'decide') as KidsCheckListView;

@@ -87,6 +87,8 @@ export interface SuggestionListItem {
 
 interface ListRow extends CategorySuggestionRow {
   payload: string | null;
+  /** kids_checks.safety_hold */
+  held: number | null;
 }
 
 async function videoSummary(videos: CasBucket | undefined, id: string, payload: string | null): Promise<SuggestionListItem['video']> {
@@ -117,6 +119,9 @@ async function videoSummary(videos: CasBucket | undefined, id: string, payload: 
   };
 }
 
+/** A video held for possible child abuse: its picture is never shown here (the same rule as the kids check's pages). */
+const withoutHeldPicture = (video: SuggestionListItem['video'], held: number | null) => (video && Number(held ?? 0) === 1 ? { ...video, thumbnailUrl: null } : video);
+
 export async function listSuggestions(
   db: SearchDb,
   videos: CasBucket | undefined,
@@ -141,7 +146,7 @@ export async function listSuggestions(
   // Least confident first: those are the ones most worth a look
   const order = view === 'review' || view === 'needs_category' ? 's.confidence ASC, s.updated_at DESC' : 's.updated_at DESC';
   const { results } = await db
-    .prepare(`SELECT s.*, v.payload AS payload FROM category_suggestions s LEFT JOIN search_videos v ON v.id = s.subject_id WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .prepare(`SELECT s.*, v.payload AS payload, k.safety_hold AS held FROM category_suggestions s LEFT JOIN search_videos v ON v.id = s.subject_id LEFT JOIN kids_checks k ON k.video_id = s.subject_id WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...params, limit, offset)
     .all<ListRow>();
   const count = await db.prepare(`SELECT COUNT(*) AS n FROM category_suggestions s WHERE ${clause}`).bind(...params).first<{ n: number }>();
@@ -161,7 +166,7 @@ export async function listSuggestions(
       attempts: row.attempts,
       lastError: row.last_error,
       updatedAt: row.updated_at,
-      video: await videoSummary(videos, row.subject_id, row.payload),
+      video: withoutHeldPicture(await videoSummary(videos, row.subject_id, row.payload), row.held),
     })),
   );
   return { items, total: Number(count?.n ?? 0), limit, offset };
