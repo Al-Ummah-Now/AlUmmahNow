@@ -14,6 +14,7 @@ import { addAuthToSchema } from '../../lib/openapi-auth';
 import { signThumbnails } from '../../lib/content/signThumbnails';
 import type { VideosClientEnv } from '../../lib/content/videosClient';
 import { logger } from '../../lib/logger';
+import { hiddenFrom, withoutHiddenVideos } from '../../lib/moderation/takedown';
 import {
   MAX_BULK,
   SUGGESTION_VIEWS,
@@ -45,6 +46,14 @@ abstract class EditRoute extends AdminRoute {
   protected requireAdmin(c: AppContext) {
     if (!this.isAdmin(c)) throw new HTTPException(403, { message: 'Admin role required' });
   }
+
+  /** Changes to a video under a takedown are for super admins, as on the content pages. */
+  protected async requireOpen(c: AppContext, videoIds: string[]) {
+    const hidden = await hiddenFrom(c.env.REPORTS_DB as never, this.getRoles(c), videoIds.map((id) => ({ type: 'video' as const, id })));
+    if (hidden.size === 0) return;
+    logger.warn('[CategorySuggestions] Item under a takedown refused', { userId: this.getUserId(c), items: [...hidden] });
+    throw new HTTPException(403, { message: 'Under review by the child safety team; only super admins can open it' });
+  }
 }
 
 export class CategorySuggestionsList extends AdminRoute {
@@ -68,8 +77,9 @@ export class CategorySuggestionsList extends AdminRoute {
     const { query } = await this.getValidatedData<typeof this.schema>();
     await loadVideoCategories(searchDb(c));
     const result = await listSuggestions(searchDb(c), c.env.videos as never, query as never);
-    const pictures = await signThumbnails(c.env as VideosClientEnv, result.items.flatMap(({ videoId, video }) => (video?.thumbnailUrl ? [{ id: videoId, thumbnailUrl: video.thumbnailUrl }] : [])), this.getUserId(c));
-    const items = result.items.map((item) => (item.video ? { ...item, video: { ...item.video, thumbnailUrl: pictures.get(item.videoId) ?? item.video.thumbnailUrl } } : item));
+    const visible = await withoutHiddenVideos(c.env.REPORTS_DB as never, this.getRoles(c), result.items, (item) => item.videoId);
+    const pictures = await signThumbnails(c.env as VideosClientEnv, visible.flatMap(({ videoId, video }) => (video?.thumbnailUrl ? [{ id: videoId, thumbnailUrl: video.thumbnailUrl }] : [])), this.getUserId(c));
+    const items = visible.map((item) => (item.video ? { ...item, video: { ...item.video, thumbnailUrl: pictures.get(item.videoId) ?? item.video.thumbnailUrl } } : item));
     return { success: true, result: { ...result, items, canEdit: this.isAdmin(c) } };
   }
 }
@@ -98,6 +108,7 @@ export class CategorySuggestionsAccept extends EditRoute {
   async handle(c: AppContext) {
     this.requireAdmin(c);
     const { body } = await this.getValidatedData<typeof this.schema>();
+    await this.requireOpen(c, body.videoIds);
     await loadVideoCategories(searchDb(c));
     const results = await applyAdminCategory({ db: searchDb(c), reports: reports(c), videos: videos(c), kidsCheckClosed: kidsCheckClosed(c) }, body.videoIds, { kind: 'accept' }, this.getUserId(c));
     logger.info('[CategorySuggestions] Accepted', { actorId: this.getUserId(c), total: results.length, ok: results.filter((r) => r.ok).length });
@@ -116,6 +127,7 @@ export class CategorySuggestionsSet extends EditRoute {
   async handle(c: AppContext) {
     this.requireAdmin(c);
     const { body } = await this.getValidatedData<typeof this.schema>();
+    await this.requireOpen(c, body.videoIds);
     // An active category of the admin-managed list
     await loadVideoCategories(searchDb(c));
     const verdict = categoryAssignability(body.category);
@@ -137,6 +149,7 @@ export class CategorySuggestionsRetry extends EditRoute {
   async handle(c: AppContext) {
     this.requireAdmin(c);
     const { body } = await this.getValidatedData<typeof this.schema>();
+    await this.requireOpen(c, body.videoIds);
     const results = await retrySuggestions({ db: searchDb(c), reports: reports(c), queue: c.env.queue as Producer }, body.videoIds, this.getUserId(c));
     logger.info('[CategorySuggestions] Retry queued', { actorId: this.getUserId(c), total: results.length });
     return { success: true, result: { results } };

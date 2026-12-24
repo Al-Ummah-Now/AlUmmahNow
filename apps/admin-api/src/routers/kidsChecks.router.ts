@@ -15,6 +15,8 @@
  * existing child-safety queue, and it is looked at there. Calling it suitable needs a fresh sign-in
  * (middleware/step-up-routes.ts), as approving an escalated review does.
  *
+ * A video under a takedown (lib/moderation/takedown.ts) is only for super admins: not listed, and 403 by its id.
+ *
  * 409 `changed_since`: the video was edited after the page was loaded, so the decision was about something else.
  * 409 `age_restricted`: an age-restricted video is never suitable for kids; the restriction comes off first.
  */
@@ -43,6 +45,7 @@ import {
   type KidsCheckListView,
 } from '../lib/kidsChecks';
 import { logger } from '../lib/logger';
+import { hiddenFrom, withoutHiddenVideos } from '../lib/moderation/takedown';
 import { resolveNames } from '../lib/queue/names';
 import { hasPermission } from '../lib/roles';
 import { pageLimit } from '../middleware/page-limit';
@@ -60,6 +63,13 @@ app.use('*', async (c, next) => {
   if (!c.env.SEARCH_DB) return apiError(c, 503, 'service_unavailable');
   await loadVideoCategories(c.env.SEARCH_DB as unknown as SearchDb);
   return next();
+});
+
+app.use('/:id/*', async (c, next) => {
+  const id = c.req.param('id');
+  if (id === 'settings' || (await hiddenFrom(c.env.REPORTS_DB as never, c.get('auth')?.roles, [{ type: 'video', id }])).size === 0) return next();
+  logger.warn('[KidsCheck] Item under a takedown refused', { userId: actorOf(c), videoId: id });
+  return apiError(c, 403, 'forbidden', { error: 'Under review by the child safety team; only super admins can open it' });
 });
 
 const envOf = (c: C): KidsCheckEnv => ({
@@ -105,14 +115,15 @@ app.get('/', async (c) => {
   const limit = pageLimit(c.req.query('limit'), 25);
   const { db } = envOf(c);
   const [page, counts] = await Promise.all([listKidsChecks(db, { view, category, limit, offset }), kidsCheckCounts(db)]);
+  const visible = await withoutHiddenVideos(c.env.REPORTS_DB as never, c.get('auth')?.roles, page.items, (item) => item.videoId);
   const [names, pictures] = await Promise.all([
-    resolveNames(c.env.SEARCH_DB as never, { profiles: page.items.map((i) => i.decidedUser), channels: page.items.map((i) => i.channelId) }),
-    loadableThumbnails(c, page.items.flatMap((i) => (i.thumbnailUrl && !i.held ? [{ id: i.videoId, thumbnailUrl: i.thumbnailUrl }] : []))),
+    resolveNames(c.env.SEARCH_DB as never, { profiles: visible.map((i) => i.decidedUser), channels: visible.map((i) => i.channelId) }),
+    loadableThumbnails(c, visible.flatMap((i) => (i.thumbnailUrl && !i.held ? [{ id: i.videoId, thumbnailUrl: i.thumbnailUrl }] : []))),
   ]);
   return c.json({
     success: true,
     result: {
-      items: page.items.map((item) => ({
+      items: visible.map((item) => ({
         ...guarded(c, { ...item, thumbnailUrl: pictures.get(item.videoId) ?? item.thumbnailUrl }),
         channelName: (item.channelId && names.channels.get(item.channelId)) || item.channelName,
         decidedName: item.decidedUser ? (names.profiles.get(item.decidedUser) ?? null) : null,

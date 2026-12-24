@@ -204,7 +204,7 @@ describe('category suggestion review', () => {
   });
 
   it('the pictures come signed; a video held for child safety shows none and is not asked for; without api-videos the list still opens', async () => {
-    const { db, videos } = await setup();
+    const { db, videos, reports } = await setup();
     for (const id of ['v-ai', 'v-owner']) videos.set(id, video(id, { thumbnailUrl: `https://img.test/${id}.jpg` }));
     db.raw.prepare("INSERT INTO kids_checks (video_id, state, active, safety_hold, created_at, updated_at) VALUES ('v-owner', 'needs_person', 1, 1, 1, 1)").run();
     const asked: string[][] = [];
@@ -224,7 +224,7 @@ describe('category suggestion review', () => {
     });
     app.route('/', categorySuggestionsRouter as never);
     const pictures = async () => {
-      const res = await app.request('/?view=all', {}, { SEARCH_DB: db, videos, VIDEOS, INTERNAL_API_KEY: 'k' } as never);
+      const res = await app.request('/?view=all', {}, { SEARCH_DB: db, REPORTS_DB: reports, videos, VIDEOS, INTERNAL_API_KEY: 'k' } as never);
       assert.equal(res.status, 200, await res.clone().text());
       const { result } = (await res.json()) as { result: { items: Array<{ videoId: string; video: { thumbnailUrl: string | null } }> } };
       return Object.fromEntries(result.items.map((x) => [x.videoId, x.video.thumbnailUrl]));
@@ -234,6 +234,27 @@ describe('category suggestion review', () => {
     assert.deepEqual(asked, [['v-ai']]);
     up = false;
     assert.equal((await pictures())['v-ai'], 'https://img.test/v-ai.jpg');
+  });
+
+  it('a video under a takedown is only for super admins: not listed, and no change to it', async () => {
+    const { db, videos, reports, queue } = await setup();
+    await reports.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('case-1', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 'v-ai')").bind().run();
+    const as = (role: string) => {
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        c.set('auth' as never, { userId: 'staff-1', roles: [role] } as never);
+        return next();
+      });
+      app.route('/', categorySuggestionsRouter as never);
+      return (path: string, body?: unknown) => app.request(path, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}, { SEARCH_DB: db, REPORTS_DB: reports, videos, queue } as never, { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
+    };
+    const listed = async (role: string) => ((await (await as(role)('/?view=all')).json()) as { result: { items: Array<{ videoId: string }> } }).result.items.some((i) => i.videoId === 'v-ai');
+    assert.deepEqual([await listed('moderator'), await listed('admin'), await listed('super_admin')], [false, false, true]);
+    const admin = as('admin');
+    for (const [path, body] of [['/accept', { videoIds: ['v-sure', 'v-ai'] }], ['/set', { videoIds: ['v-ai'], category: 'hadith_studies' }], ['/retry', { videoIds: ['v-ai'] }]] as const) assert.equal((await admin(path, body)).status, 403, path);
+    assert.deepEqual([videos.read('v-ai').categorySource, videos.read('v-sure').categorySource, queue.messages.length], ['ai', 'ai', 0]);
+    assert.equal((await admin('/accept', { videoIds: ['v-sure'] })).status, 200);
+    assert.equal((await as('super_admin')('/accept', { videoIds: ['v-ai'] })).status, 200);
   });
 });
 
