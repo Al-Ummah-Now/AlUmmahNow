@@ -39,6 +39,7 @@ RELAY_TLS_HOST=localhost
 RELAY_EDGES=live=https://edge.test
 RELAY_CERT_FILE=/certs/cert.pem
 RELAY_KEY_FILE=/certs/key.pem
+RELAY_MEMORY=300m
 ENV
 
 running() { docker inspect -f '{{.Config.Image}}' rtmp-relay; }
@@ -47,7 +48,7 @@ if ./deploy.sh $host deploy "localhost:5000/relay:one" 2>/dev/null; then fail 'a
 [ "$(running)" = "$one" ] || fail first deploy
 curl --silent --cacert "$work/cert.pem" --max-time 5 https://localhost/healthz -o "$work/health" -w '%{http_code}\n'
 cat "$work/health"
-[ "$(docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}' rtmp-relay)" = '65532:65532 true [ALL]' ] || fail 'the container is not locked down'
+[ "$(docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}}' rtmp-relay)" = '65532:65532 true [ALL] 314572800' ] || fail 'the container is not locked down'
 ./deploy.sh $host deploy "$two"
 [ "$(running)" = "$two" ] || fail update
 ./deploy.sh $host rollback

@@ -89,10 +89,12 @@ jobs:
       - name: Deploy, update, roll back
         run: services/rtmp-relay/e2e/deploy-test.sh relay:test
       - name: Load
+        # bash with pipefail, so tee does not hide a failure
+        shell: bash
         run: |
           docker rm -f rtmp-relay registry >/dev/null
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          node services/rtmp-relay/e2e/load.mjs relay:test 768m 10,25,50 | tee load.txt
+          node services/rtmp-relay/e2e/load.mjs relay:test | tee load.txt
       - name: Load summary
         if: always()
         run: sed -n '/^### Load/,$p' load.txt >> "$GITHUB_STEP_SUMMARY" || true
