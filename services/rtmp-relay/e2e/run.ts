@@ -4,7 +4,8 @@
  *   cd services/rtmp-relay && go build -o /tmp/rtmp-relay . && cd ../../apps/api-videos &&
  *     RELAY_BIN=/tmp/rtmp-relay npx tsx --conditions=import ../../services/rtmp-relay/e2e/run.ts
  *
- * Needs ffmpeg and ffprobe with libx264, openssl, and Google Chrome (headless) for the player.
+ * Needs ffmpeg and ffprobe with libx264, openssl, and Google Chrome (headless) for the player. The OBS test also needs
+ * Linux with obs-studio, xvfb and x11-xserver-utils, and is skipped without them.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { startEdge, type Edge } from './edge';
+import { startDisplay, startObs } from './obs';
 
 const BIN = process.env.RELAY_BIN!;
 const TLS_PORT = 18443;
@@ -232,4 +234,33 @@ test('the edge fails for 10 s: nothing is lost; the relay is killed: the encoder
 	assert.equal((await contents(url)).pictures, (stored.length + 4) * 60);
 	const d = await decode(url);
 	assert.equal(d.code, 0, d.err.slice(0, 500));
+});
+
+test('real OBS with its own defaults: live, connects again by itself after the relay restarts, stops at End stream', { skip: process.platform !== 'linux' || spawnSync('which', ['obs']).status !== 0 ? 'needs Linux with OBS' : false }, async () => {
+	const s = await edge.create();
+	const display = await startDisplay();
+	const obs = startObs(display.name, PLAIN, s.key);
+	try {
+		await until(() => segments(s).length >= 3, 'OBS is on air', 60_000);
+		relay.kill('SIGKILL');
+		await sleep(1000);
+		await startRelay();
+		const before = segments(s).length;
+		await until(() => segments(s).length >= before + 3, 'OBS is back by itself', 60_000);
+		await edge.end(s.id);
+		await until(() => /disconnect/i.test(obs.log().slice(-1500)), 'OBS is told', 20_000);
+	} catch (error) {
+		console.log(obs.log().slice(-6000));
+		throw error;
+	} finally {
+		await obs.stop();
+		display.stop();
+	}
+	const url = `${edge.origin}/hls/${s.sessionId}/vod.m3u8`;
+	const d = await decode(url);
+	assert.equal(d.code, 0, d.err.split('\n').filter((l) => !l.includes('showinfo')).join('\n').slice(0, 2000));
+	assert.match(d.err, /s:1280x720/);
+	const { pictures, sound } = await contents(url);
+	assert.ok(pictures > 200 && sound > 6, `${pictures} pictures, ${sound} s of sound`);
+	console.log(obs.log().split('\n').filter((l) => /rtmp|keyint|bitrate:|reconnect|disconnect/i.test(l)).join('\n'));
 });

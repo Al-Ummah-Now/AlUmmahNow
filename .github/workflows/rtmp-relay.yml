@@ -11,6 +11,11 @@ on:
     # New known weaknesses in Go or its modules
     - cron: '20 5 * * 1'
   workflow_dispatch:
+    inputs:
+      qa:
+        description: 'Only this: go live on QA through its relay with ffmpeg and real OBS, watch it, reconnect, end, delete'
+        type: boolean
+        default: false
 permissions:
   contents: read
   # pnpm install: the organization's own packages
@@ -23,6 +28,7 @@ env:
 jobs:
   test:
     name: Relay tests
+    if: ${{ !inputs.qa }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -48,7 +54,7 @@ jobs:
 
   e2e:
     name: Encoder to player
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.qa
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -68,7 +74,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           for p in shared-types logger tenancy; do pnpm --filter @al-ummah/$p build; done
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg obs-studio xvfb x11-xserver-utils >/dev/null
           (cd services/rtmp-relay && go build -o "$RUNNER_TEMP/rtmp-relay" .)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,9 +82,34 @@ jobs:
         working-directory: apps/api-videos
         run: RELAY_BIN="$RUNNER_TEMP/rtmp-relay" npx tsx --conditions=import --test-reporter=spec ../../services/rtmp-relay/e2e/run.ts
 
+  # The deployed relay and QA themselves, by hand only: nothing here runs for a pull request or a push
+  qa:
+    name: Live on QA
+    if: github.event_name == 'workflow_dispatch' && inputs.qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: rtmp-relay-qa
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools" && npm init -y >/dev/null
+          npm i --no-audit --no-fund @playwright/test@1.56.1 tsx@4.20.6 >/dev/null
+          ln -sfn "$RUNNER_TEMP/tools/node_modules" "$GITHUB_WORKSPACE/node_modules"
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg obs-studio xvfb x11-xserver-utils >/dev/null
+      - name: Go live, watch, reconnect, end
+        run: node_modules/.bin/tsx services/rtmp-relay/e2e/qa.ts
+        env:
+          QA_SEED_PASSWORD: ${{ secrets.QA_SEED_PASSWORD }}
+
   server:
     name: Server setup and deploy (${{ matrix.system }})
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.qa
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -94,7 +125,7 @@ jobs:
 
   load:
     name: Load (${{ matrix.memory }})
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !inputs.qa
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -121,7 +152,7 @@ jobs:
 
   publish:
     name: Publish image
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.qa
     needs: [test, e2e, server, load]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
