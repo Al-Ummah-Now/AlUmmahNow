@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { brandHostSet, listTenants } from "@al-ummah/tenancy";
@@ -13,6 +15,15 @@ const joseWebCrypto = path.join(
   requireFromHere.resolve("jose").replace(/dist[\\/].*$/, ""),
   "dist/browser/index.js",
 );
+
+// webpack's cache takes a package in node_modules as unchanged while its version is the same. A changed patch
+// (patches/, applied by pnpm) keeps the version, so without this a build from an older cache ships the unpatched code.
+function patchesHash(): string {
+  const dir = path.join(process.cwd(), "../../patches");
+  const hash = createHash("sha256");
+  for (const name of readdirSync(dir).sort()) hash.update(name).update(readFileSync(path.join(dir, name)));
+  return hash.digest("hex");
+}
 
 /** @type {import('next').NextConfig} */
 
@@ -39,6 +50,8 @@ const nextConfig = {
         const resolve = (config.resolve ?? {}) as { alias?: Record<string, string> };
         resolve.alias = { ...(resolve.alias ?? {}), jose$: joseWebCrypto };
         config.resolve = resolve;
+        const cache = config.cache as { version?: string } | boolean | undefined;
+        if (cache && typeof cache === "object") cache.version = `${cache.version ?? ""}|${patchesHash()}`;
         return config;
     },
 

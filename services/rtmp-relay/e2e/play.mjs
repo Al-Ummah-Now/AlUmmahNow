@@ -6,7 +6,8 @@ import { createRequire } from 'node:module';
 const [url, seconds, from] = [process.argv[2], Number(process.argv[3]), Number(process.argv[4] ?? 0)];
 const need = createRequire(new URL('../../../apps/web/package.json', import.meta.url));
 const { chromium } = need('@playwright/test');
-const library = readFileSync(need.resolve('video.js/dist/video.min.js'), 'utf8');
+// Not video.min.js: the site's patch (patches/video.js@*.patch) is in the readable builds, which the site bundles
+const library = readFileSync(need.resolve('video.js/dist/video.js'), 'utf8');
 const site = createServer((_q, r) => r.setHeader('content-type', 'text/html').end('<video id=v class=video-js muted playsinline></video>'));
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
