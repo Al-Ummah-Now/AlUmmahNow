@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { checkWorker, declaredInConfig, declaredVarInConfig, type Deps } from '../check-secrets.ts';
+import { checkWorker, declaredInConfig, declaredVarInConfig, mayContactLive, type Deps } from '../check-secrets.ts';
 import type { WorkerBinding } from '../cf-api.ts';
 import { SECRETS_MANIFEST, type WorkerSecrets } from '../secrets-manifest.ts';
 import { APPS } from '../apps.ts';
@@ -172,4 +172,11 @@ describe('declaredInConfig', () => {
 		assert.equal(declaredVarInConfig(mcp('stage'), 'MCP_RESOURCE', root), 'https://mcp.stage.alummahnow.net/mcp');
 		assert.equal(declaredVarInConfig(mcp('qa'), 'NOPE', root), null);
 	});
+});
+
+it('contacts the live accounts only in GitHub Actions or when asked to', () => {
+	assert.equal(mayContactLive(false, {}), false);
+	assert.equal(mayContactLive(false, { CI: 'true' }), false);
+	assert.equal(mayContactLive(true, {}), true);
+	assert.equal(mayContactLive(false, { GITHUB_ACTIONS: 'true' }), true);
 });
