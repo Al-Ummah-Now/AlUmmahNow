@@ -9,6 +9,9 @@
  *   (replayBrokenRefreshes): the page, and what was typed into it, stays.
  * - Anything else reaches the boundary, which loads the page again by itself once (takeStreamRetry), then shows the
  *   error with its Retry.
+ * - The broken answer's metadata (title, tags) renders in Next's `Head`, outside every page boundary, and can throw
+ *   into global-error even after the page's second answer came whole. The layouts are gone by then, so that boundary
+ *   loads the document, once too.
  */
 import { isNetworkError, messageOf } from './classify';
 
@@ -22,7 +25,10 @@ export function isBrokenStreamError(error: unknown): boolean {
 
 type RetryStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-const RETRY_KEY = 'aun:page-stream-retry';
+/** What loads again: the page's data (its boundary), or the whole document (the root one). Each has its own one load. */
+export type StreamRetryLoad = 'page' | 'document';
+
+const RETRY_KEYS: Record<StreamRetryLoad, string> = { page: 'aun:page-stream-retry', document: 'aun:page-stream-retry:document' };
 /** A page that breaks again within this of its automatic load shows the error instead of loading for ever */
 export const STREAM_RETRY_WINDOW_MS = 60_000;
 
@@ -39,12 +45,12 @@ export function streamRetryStorage(): RetryStorage | null {
  * Whether this page may load again by itself now, and notes that it did. In session storage, so it holds across a
  * reload of the document; without storage nothing would stop a loop, so the answer is no.
  */
-export function takeStreamRetry(storage: RetryStorage | null, path: string, now = Date.now()): boolean {
+export function takeStreamRetry(storage: RetryStorage | null, path: string, now = Date.now(), load: StreamRetryLoad = 'page'): boolean {
   try {
     if (!storage) return false;
-    const last = JSON.parse(storage.getItem(RETRY_KEY) ?? 'null') as { path?: string; at?: number } | null;
+    const last = JSON.parse(storage.getItem(RETRY_KEYS[load]) ?? 'null') as { path?: string; at?: number } | null;
     if (last?.path === path && typeof last.at === 'number' && now - last.at < STREAM_RETRY_WINDOW_MS) return false;
-    storage.setItem(RETRY_KEY, JSON.stringify({ path, at: now }));
+    storage.setItem(RETRY_KEYS[load], JSON.stringify({ path, at: now }));
     return true;
   } catch {
     return false;

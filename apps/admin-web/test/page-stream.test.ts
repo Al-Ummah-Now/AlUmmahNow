@@ -57,6 +57,10 @@ describe('the one automatic load', () => {
     assert.equal(takeStreamRetry(storage, '/tiers', 1_000 + STREAM_RETRY_WINDOW_MS), true);
     assert.equal(takeStreamRetry(storage, '/users', 70_000), true, 'another page has its own');
   });
+  it('is given once more for the whole document, and neither gives the other a second one', () => {
+    const storage = new MemoryStorage();
+    assert.deepEqual((['page', 'document', 'page', 'document'] as const).map((load) => takeStreamRetry(storage, '/tiers', 1_000, load)), [true, true, false, false]);
+  });
   it('is never given when nothing could stop a loop', () => {
     assert.equal(takeStreamRetry(null, '/tiers'), false);
     assert.equal(takeStreamRetry({ getItem: () => null, setItem: () => { throw new Error('quota'); } }, '/tiers'), false);
@@ -160,8 +164,8 @@ describe('the admin error boundary', () => {
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.body.appendChild(document.createElement('div')));
     const calls: string[] = [];
-    const show = async (error: Error, locale = 'en') => {
-      await React.act(async () => root.render(React.createElement(BoundaryError as unknown as React.FC<Record<string, unknown>>, { error, locale, reset: () => calls.push('reset'), retry: () => calls.push('retry') }) as never));
+    const show = async (error: Error, locale = 'en', props: Record<string, unknown> = {}) => {
+      await React.act(async () => root.render(React.createElement(BoundaryError as unknown as React.FC<Record<string, unknown>>, { ...props, error, locale, reset: () => calls.push('reset'), retry: () => calls.push('retry') }) as never));
       await wait();
     };
     return { calls, show, unmount: () => React.act(async () => root.unmount()) };
@@ -182,6 +186,20 @@ describe('the admin error boundary', () => {
     await React.act(async () => (q('friendly-error-action') as HTMLElement).click());
     assert.deepEqual(m.calls, ['retry', 'retry'], 'reset would show the same broken data again');
     await m.unmount();
+  });
+
+  it('loads the document once from the root boundary although the page used its own load, then shows the error', async () => {
+    const page = await mount();
+    await page.show(cut());
+    await page.unmount();
+    for (const calls of [['retry'], []]) {
+      const root = await mount();
+      await root.show(cut(), 'en', { root: true });
+      assert.deepEqual(root.calls, calls);
+      assert.equal(!!q('page-loading-again'), calls.length === 1);
+      assert.equal(!!q('friendly-error'), calls.length === 0);
+      await root.unmount();
+    }
   });
 
   it('is in Arabic too', async () => {

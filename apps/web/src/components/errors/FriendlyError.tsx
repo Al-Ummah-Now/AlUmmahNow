@@ -5,7 +5,7 @@ import { errorRefFromDigest, friendlyErrorKind, type FriendlyErrorKind } from '@
 import { reportError } from '@/lib/errors/reporter';
 import { useStreamRetry } from '@/lib/errors/useStreamRetry';
 import { recoverFromVersionSkew } from '@/lib/version-skew/recovery';
-import { ErrorScreen, type ErrorAction } from './ErrorScreen';
+import { ErrorIcon, ErrorScreen, type ErrorAction } from './ErrorScreen';
 import { errorScreenStrings } from '@/lib/brand';
 
 /**
@@ -55,7 +55,7 @@ function pageLocale(): string {
 export function FriendlyError({ error, reset, retry, boundary, kind: forcedKind, locale: fixedLocale }: FriendlyErrorProps) {
   const [locale, setLocale] = useState<string>(fixedLocale ?? 'en');
   const [skew, setSkew] = useState(false);
-  const phase = useStreamRetry(error, retry, (e) => reportError(e, { kind: 'boundary', extra: { boundary, screen: 'loading-again' } }));
+  const phase = useStreamRetry(error, retry, (e) => reportError(e, { kind: 'boundary', extra: { boundary, screen: 'loading-again' } }), boundary === 'global' ? 'document' : 'page');
   // Same reference the server logged for this render error (digest), else a new one
   const [reference, setReference] = useState(() => (error.digest ? errorRefFromDigest(error.digest) : ''));
   // The page's real status after mount (the Worker answers a failed page render 503), so the code
@@ -91,7 +91,19 @@ export function FriendlyError({ error, reset, retry, boundary, kind: forcedKind,
 
   const s = errorScreenStrings(locale);
   if (phase === 'retrying') {
-    return <p role="status" dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="page-loading-again" className="p-8 text-center text-muted-foreground">{s.loadingAgain}</p>;
+    // On the error card's surface, where the error itself shows if this load fails too
+    return (
+      <div role="status" lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="ep" data-testid="page-loading-again">
+        <section className="ep-card">
+          <div className="ep-head">
+            <span className="ep-badge" aria-hidden="true">
+              <ErrorIcon name="offline" />
+            </span>
+            <p className="ep-heading ep-body" style={{ gridColumn: 'auto', margin: 0 }}>{s.loadingAgain}</p>
+          </div>
+        </section>
+      </div>
+    );
   }
   if (skew || phase === 'idle') return null;
 

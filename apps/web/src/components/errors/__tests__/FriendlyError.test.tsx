@@ -118,6 +118,24 @@ describe('FriendlyError', () => {
     }
   });
 
+  it('the root boundary has one load of its own after the page used its own, then shows the error', () => {
+    jest.useFakeTimers();
+    window.sessionStorage.clear();
+    try {
+      const loads = ['locale', 'global', 'locale', 'global'].map((boundary) => {
+        const retry = jest.fn();
+        const { unmount } = render(<FriendlyError error={new TypeError('network error')} retry={retry} boundary={boundary} />);
+        act(() => void jest.advanceTimersByTime(1_500));
+        expect(screen.queryByTestId('friendly-error') === null).toBe(retry.mock.calls.length === 1);
+        unmount();
+        return retry.mock.calls.length;
+      });
+      expect(loads).toEqual([1, 1, 0, 0]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('a load that brings nothing gives way to the error', () => {
     jest.useFakeTimers();
     window.sessionStorage.clear();
