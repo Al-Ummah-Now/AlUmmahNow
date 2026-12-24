@@ -31,7 +31,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   return (
     <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} data-color-mode={theme} className={theme === 'dark' ? 'dark' : undefined} suppressHydrationWarning>
       <body className="min-h-screen bg-bg text-fg">
-        <BoundaryError error={error} retry={reloadDocument} locale={locale} />
+        <BoundaryError error={error} retry={reloadDocument} locale={locale} root />
       </body>
     </html>
   );

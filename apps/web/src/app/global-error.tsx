@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import './globals.css';
 import '@/theme/font-faces.css';
 import '@/theme/fonts.css';
@@ -17,8 +18,10 @@ const reloadDocument = () => window.location.reload();
  */
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const ar = typeof window !== 'undefined' && window.location.pathname.startsWith('/ar');
+  // The light or dark mode the page was in: this <html> replaces the one that carried it
+  const [mode] = useState(() => (typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : undefined));
   return (
-    <html lang={ar ? 'ar' : 'en'} dir={ar ? 'rtl' : 'ltr'}>
+    <html lang={ar ? 'ar' : 'en'} dir={ar ? 'rtl' : 'ltr'} className={mode} suppressHydrationWarning>
       <body className="font-inter min-h-screen bg-background text-foreground">
         <FriendlyError error={error} retry={reloadDocument} boundary="global" />
       </body>

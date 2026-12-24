@@ -344,6 +344,9 @@ Firefox, "network error" in Chrome) lands in the error boundary. `isBrokenStream
   Reported as `caught` with `refresh` and `recovered`.
 - Otherwise the boundary loads the page again by itself once a minute at most (`useStreamRetry`), reported with
   `screen: loading-again`. A second break shows the error with **Try again**.
+- The broken answer's metadata renders in Next's `Head`, outside every `error.tsx`. It can throw into `global-error`
+  even after the page's second answer came whole, so `global-error` has one automatic load of its own, of the whole
+  document. The layouts (the player, text typed in the header) are lost then.
 - **Try again** calls Next's `retry`, which asks the server. `reset` only renders the same broken data again: pass
   both from every `error.tsx`.
 

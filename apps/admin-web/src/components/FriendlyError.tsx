@@ -169,20 +169,33 @@ function ReferenceBox({ reference, label, hint, copyLabel, copiedLabel }: { refe
  * recovery and reports once mounted. Renders nothing while a version-skew
  * reload takes over; when a reload did not help, the "update" screen with its Reload button.
  * A page whose data broke off loads again by itself once first (lib/errors/useStreamRetry.ts).
- * `retry` asks the server for the page again; `reset` only renders the data it has.
+ * `retry` asks the server for the page again; `reset` only renders the data it has. `root`: global-error, whose
+ * `retry` loads the whole document.
  */
-export function BoundaryError({ error, reset, retry, locale, inline }: { error: Error & { digest?: string }; reset?: () => void; retry?: () => void; locale: string; inline?: boolean }) {
+export function BoundaryError({ error, reset, retry, locale, inline, root }: { error: Error & { digest?: string }; reset?: () => void; retry?: () => void; locale: string; inline?: boolean; root?: boolean }) {
   const outcome = useMemo(() => boundaryOutcome(error, { online: typeof navigator === 'undefined' ? undefined : navigator.onLine }), [error]);
 
   const [notRecovering, setNotRecovering] = useState(false);
-  const phase = useStreamRetry(error, retry, (e) => reportError(e, { kind: 'boundary', extra: { screen: 'loading-again' } }));
+  const phase = useStreamRetry(error, retry, (e) => reportError(e, { kind: 'boundary', extra: { screen: 'loading-again' } }), root ? 'document' : 'page');
 
   useEffect(() => {
     if (phase === 'shown') setNotRecovering(!handleBoundaryError(error, outcome, { recover: recoverFromVersionSkew, report: reportError }));
   }, [error, outcome, phase]);
 
   if (phase === 'retrying') {
-    return <p role="status" dir={locale === 'ar' ? 'rtl' : 'ltr'} data-testid="page-loading-again" className="p-8 text-center text-fg-muted">{errorScreenStrings(locale).loadingAgain}</p>;
+    // On the error card's surface, where the error itself shows if this load fails too
+    return (
+      <div role="status" lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`ep${inline ? ' ep-inline' : ''}`} data-testid="page-loading-again">
+        <section data-help-exempt="a page loading again, not a card on an admin page" className="ep-card">
+          <div className="ep-head">
+            <span className="ep-badge" aria-hidden="true">
+              <Icon name="offline" />
+            </span>
+            <p className="ep-heading ep-body" style={{ gridColumn: 'auto', margin: 0 }}>{errorScreenStrings(locale).loadingAgain}</p>
+          </div>
+        </section>
+      </div>
+    );
   }
   if (phase === 'idle' || (outcome.skew && !notRecovering)) return null;
   return <FriendlyError locale={locale} kind={outcome.kind} reference={outcome.ref} onRetry={retry ?? reset} inline={inline} />;
