@@ -72,7 +72,7 @@ function listItem(row: KidsCheckRow & { payload: string | null }): KidsCheckList
 }
 
 /** Views read one partial index each (idx_kids_checks_*), in its order. */
-const WHERE: Record<KidsCheckListView, string> = {
+export const KIDS_VIEW_SQL: Record<KidsCheckListView, string> = {
   decide: 'k.active = 1 AND k.needs_decision = 1',
   waiting: "k.active = 1 AND k.state = 'waiting'",
   suitable: "k.active = 1 AND k.state = 'suitable'",
@@ -87,7 +87,7 @@ const without = (column: string, hide: readonly string[]) => (hide.length ? { sq
 
 export async function listKidsChecks(db: SearchDb, query: { view: KidsCheckListView; category?: string | undefined; limit: number; offset: number; hide?: readonly string[] }): Promise<{ items: KidsCheckListItem[]; total: number }> {
   const hidden = without('k.video_id', query.hide ?? []);
-  const where = `${WHERE[query.view]}${query.category ? ' AND k.category = ?' : ''}${hidden.sql}`;
+  const where = `${KIDS_VIEW_SQL[query.view]}${query.category ? ' AND k.category = ?' : ''}${hidden.sql}`;
   const binds = [...(query.category ? [query.category] : []), ...hidden.binds];
   // Who has waited longest for a person comes first; the rest newest first
   const order = query.view === 'decide' ? 'k.updated_at ASC' : 'k.updated_at DESC';

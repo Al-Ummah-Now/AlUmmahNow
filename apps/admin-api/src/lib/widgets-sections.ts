@@ -9,10 +9,12 @@
 import { COST_VENDORS, STATUS_COMPONENTS, WORKFLOW_OPEN_DOMAINS, sumLedgerLines, type ComponentState, type CostMeterQuota, type CostProvenance, type JobPipeline, type StatusComponentId } from '@al-ummah/shared-types';
 import { costsDashboard } from './costs';
 import { callVideos } from './content/videosClient';
-import { noCaseAboutReviewSql, noCaseAboutSignalSql, noCaseAboutSql } from './csam';
+import { SUGGESTION_VIEW_SQL } from './categorySuggestions';
+import { noCaseAboutAppealSql, noCaseAboutReviewSql, noCaseAboutSignalSql, noCaseAboutSql, videosUnderCase } from './csam';
 import { openCauseCount } from './errors-store';
 import { boundSources } from './jobs-dashboard/project';
 import { readSummary } from './jobs-dashboard/read';
+import { KIDS_VIEW_SQL } from './kidsChecks';
 import type { D1Database } from './types';
 import { uptimeShare } from '../routers/status.router';
 import { ACCOUNTS, NotConfigured, costsOf, type CostsSection, type WidgetsEnv } from './widgets';
@@ -27,7 +29,7 @@ const num = (v: unknown) => Number(v) || 0;
 export const WIDGET_PERIODS = [7, 30, 90] as const;
 export type WidgetPeriod = (typeof WIDGET_PERIODS)[number];
 
-export type AttentionKind = 'errors' | 'jobs' | 'reports' | 'reviews' | 'signals' | 'contact' | 'tiers' | 'approvals';
+export type AttentionKind = 'errors' | 'jobs' | 'reports' | 'reviews' | 'kids' | 'signals' | 'appeals' | 'contact' | 'tiers' | 'categories' | 'approvals';
 
 /** What the admin's roles open, beyond the section itself */
 export interface WidgetAccess {
@@ -388,12 +390,19 @@ export async function attentionDetail(c: SectionContext): Promise<AttentionDetai
   const { superAdmin, attention: may } = c.access;
   const reports = () => need(c.env.REPORTS_DB, 'REPORTS_DB');
   const queue = async (kind: AttentionKind, db: D1Database, sql: string, ...bound: unknown[]): Promise<AttentionRow> => {
-    const row = await db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest, SUM(late) AS late FROM (${sql} LIMIT ${COUNTED + 1})`).bind(...bound).first<{ n: number; oldest: string | null; late: number | null }>();
+    const row = await db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest, SUM(late) AS late FROM (${sql} LIMIT ${COUNTED + 1})`).bind(...bound).first<{ n: number; oldest: string | number | null; late: number | null }>();
     const n = num(row?.n);
-    return { kind, count: Math.min(n, COUNTED), ...(n > COUNTED ? { more: true as const } : {}), oldest: row?.oldest ?? null, ...(kind === 'reviews' ? { overdue: num(row?.late) } : {}) };
+    const oldest = row?.oldest ?? null;
+    return { kind, count: Math.min(n, COUNTED), ...(n > COUNTED ? { more: true as const } : {}), oldest: typeof oldest === 'number' ? new Date(oldest).toISOString() : oldest, ...(kind === 'reviews' ? { overdue: num(row?.late) } : {}) };
   };
   // What a case is about is for super admins only (lib/csam.ts): the counts leave it out for everyone else, as the pages do
   const unless = (sql: string) => (superAdmin ? '' : ` AND ${sql}`);
+  // The kids checks and the category suggestions are in the other database: the few videos under a case go to it by id
+  const search = () => need(c.env.SEARCH_DB, 'SEARCH_DB');
+  const ofVideos = async (kind: AttentionKind, id: string, sql: string, order = '') => {
+    const hidden = superAdmin ? [] : await videosUnderCase(reports() as never);
+    return hidden.length ? queue(kind, search(), `${sql} AND ${id} NOT IN (SELECT value FROM json_each(?))${order}`, JSON.stringify(hidden)) : queue(kind, search(), `${sql}${order}`);
+  };
   const read: Record<Exclude<AttentionKind, 'approvals'>, () => Promise<AttentionRow>> = {
     errors: async () => ({ kind: 'errors', count: (await openCauseCount(reports() as never, superAdmin)).causes, oldest: null }),
     jobs: async () => {
@@ -403,9 +412,14 @@ export async function attentionDetail(c: SectionContext): Promise<AttentionDetai
     },
     reports: () => queue('reports', reports(), `SELECT r.created_at AS at, 0 AS late FROM reports r WHERE r.status IN ('pending', 'reviewing')${unless(noCaseAboutSql('r'))}`),
     reviews: () => queue('reviews', reports(), `SELECT r.created_at AS at, (r.sla_due_at IS NOT NULL AND r.sla_due_at < ?) AS late FROM content_reviews r WHERE r.status IN ('in_review', 'appealed')${unless(noCaseAboutReviewSql('r'))}`, new Date(c.now).toISOString()),
+    kids: () => ofVideos('kids', 'k.video_id', `SELECT k.updated_at AS at, 0 AS late FROM kids_checks k WHERE ${KIDS_VIEW_SQL.decide}`, ' ORDER BY k.updated_at'),
     signals: () => queue('signals', reports(), `SELECT s.created_at AS at, 0 AS late FROM moderation_signals s WHERE s.review_status = 'pending' AND s.handled_at IS NULL${unless(noCaseAboutSignalSql('s'))} ORDER BY s.created_at`),
+    appeals: () => queue('appeals', reports(), `SELECT a.created_at AS at, 0 AS late FROM moderation_appeals a WHERE a.status = 'open'${unless(noCaseAboutAppealSql('a'))} ORDER BY a.created_at`),
     contact: () => queue('contact', reports(), "SELECT m.created_at AS at, 0 AS late FROM contact_messages m WHERE m.read_at IS NULL AND m.deleted_at IS NULL AND m.status <> 'spam'"),
     tiers: () => queue('tiers', need(c.env.SEARCH_DB, 'SEARCH_DB'), "SELECT t.created_at AS at, 0 AS late FROM tier_requests t WHERE t.status = 'pending' ORDER BY t.created_at"),
+    // Nobody is kept waiting by one, and there can be many: every ten minutes
+    categories: () => c.keep(`attention-categories|${superAdmin ? 'super' : 'staff'}`, 10 * MINUTE_S, () =>
+      ofVideos('categories', 's.subject_id', `SELECT s.updated_at AS at, 0 AS late FROM category_suggestions s INDEXED BY idx_catsug_review WHERE s.subject_type = 'video' AND ${SUGGESTION_VIEW_SQL.review}`)),
   };
   const kinds = (Object.keys(read) as (keyof typeof read)[]).filter((k) => may[k]);
   return { rows: await Promise.all(kinds.map((k) => read[k]())) };

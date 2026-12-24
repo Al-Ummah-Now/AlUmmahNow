@@ -78,9 +78,12 @@ export function accessOf(given: readonly string[] | undefined): WidgetAccess {
     jobs: hasPermission(roles, 'ops:read'),
     reports: isStaff,
     reviews: hasPermission(roles, 'review:decide'),
+    kids: hasPermission(roles, 'review:decide'),
     signals: isStaff,
+    appeals: isStaff,
     contact: hasPermission(roles, 'contact:read'),
     tiers: hasAdminRole(roles),
+    categories: hasAdminRole(roles),
     approvals: hasAdminRole(roles),
   };
   return { superAdmin: roles.includes('super_admin'), storage: hasPermission(roles, 'ops:read'), attention };
