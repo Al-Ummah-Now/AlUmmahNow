@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildApp } from './helpers';
 import { AppConfigGet } from '../src/endpoints/app-config/appConfigGet';
+import { INDEX_REV, indexReleases } from '../src/lib/app-updates/releases';
 import { writeFeatureSwitch } from '@al-ummah/shared-types';
 import { compareVersions, loadVersionsDocument, policyFor, updateStatus } from '../src/lib/app-config';
 import { forgetFeatureSwitches } from '../src/lib/features/switches';
@@ -122,6 +123,49 @@ describe('GET /api/app-config', () => {
 		// Another repo's trouble doesn't touch Tools
 		const desktopStale = { runAt: iso(0), sources: { AlUmmahNowTools: { okAt: iso(0) }, AlUmmahNowDesktop: { okAt: iso(9), failedAt: iso(0), reason: 'feed_http_503' } } };
 		assert.equal((await ask(q('2026.11.30.4'), desktopStale)).status, 200);
+		forgetFeatureSwitches();
+	});
+
+	it('Apple: after a run over releases without files, a Mac build is told the truth, and the App Store version comes from the lookup', async () => {
+		const APPLE = 'AlUmmahNowApple';
+		const now = Date.now();
+		const iso = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+		const values = new Map<string, string>();
+		const APP_CONFIG = {
+			get: async (key: string, opts?: { type?: string }) => (values.has(key) ? (opts?.type === 'json' ? JSON.parse(values.get(key)!) : values.get(key)) : null),
+			put: async (key: string, value: string) => void values.set(key, value),
+			delete: async (key: string) => void values.delete(key),
+		} as unknown as KVNamespace;
+		const live = { version: '0.1.28', trackId: 1, url: 'https://apps.apple.com/app/id1', checkedAt: iso(1) };
+		values.set('releases', JSON.stringify({
+			updatedAt: iso(1), entries: {}, keys: {}, rooted: [], quarantined: [], rev: INDEX_REV, seen: { [`github:${APPLE}`]: ['v0.1.8'] },
+			appStore: { 'net.alummahnow.viewer.mac': live, 'net.alummahnow.viewer': live },
+			unpublished: { [`github:${APPLE}`]: { 'v0.1.28': { since: iso(9), next: iso(-9), checks: 9 } } },
+		}));
+		values.set('releases:health', JSON.stringify({ runAt: iso(1), sources: { [APPLE]: { okAt: iso(10), failedAt: iso(1), reason: 'waiting', detail: `v0.1.28 since ${iso(9)}`, failingSince: iso(9) } } }));
+		const SEARCH_DB = await switchedOn();
+		const ask = (platform: string, version: string, source: string, name = 'viewer') => call(`app=${name}&platform=${platform}&version=${version}&source=${source}&channel=stable`, { APP_CONFIG, SEARCH_DB });
+
+		assert.equal((await ask('macos', '0.1.8', 'direct', 'studio')).status, 503, 'the false alarm: a downloaded Studio could not be answered');
+
+		const list = JSON.stringify(['v0.1.28', 'v0.1.8'].map((tag_name) => ({ tag_name, draft: false, prerelease: false })));
+		const fetchImpl = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.startsWith('https://api.github.com/')) return new Response(url.includes(APPLE) ? list : '[]');
+			return new Response('', { status: 404 });
+		}) as typeof fetch;
+		await indexReleases({ APP_CONFIG }, { fetchImpl });
+
+		const direct = await ask('macos', '0.1.8', 'direct', 'studio');
+		assert.equal(direct.status, 200);
+		const d: any = (await direct.json()).update;
+		assert.deepEqual([d.status, d.action, d.latestVersion, d.url, d.stale], ['ok', 'none', null, null, false]);
+		for (const platform of ['macos', 'ios', 'ipados']) {
+			const behind: any = (await (await ask(platform, '0.1.25', 'appstore')).json()).update;
+			assert.deepEqual([behind.status, behind.action, behind.latestVersion, behind.storeUrl, behind.stale], ['recommended', 'store', '0.1.28', live.url, false], platform);
+			const current: any = (await (await ask(platform, '0.1.28', 'appstore')).json()).update;
+			assert.deepEqual([current.status, current.stale], ['ok', false], platform);
+		}
 		forgetFeatureSwitches();
 	});
 

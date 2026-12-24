@@ -13,7 +13,7 @@
  *
  * Before a repo has a root key (wiki §5.5), its published unsigned releases feed a notice only: a version, never a
  * file, a link or the release's own notes. A published release whose files are still arriving is retried hourly
- * while it is newer than the index. Drafts and bare tags never reach the index.
+ * while it is newer than the index; an Apple release has none to wait for (NOTES_ONLY_REPOS). Drafts and bare tags never reach the index.
  *
  * If rate limits prevent reading releases or their assets, the next run tries again. A sustained limit is logged
  * as a warning.
@@ -105,6 +105,12 @@ const RUNNING_TTL_S = 900;
 const KEY_REASONS: ReadonlySet<string> = new Set(['unknown_key', 'revoked', 'revoked_key']);
 /** Repos whose staff-only admin builds are published to the private bucket */
 export const ADMIN_RELEASE_REPOS: readonly AppReleaseRepo[] = ['AlUmmahNowDesktop', 'AlUmmahNowApple'];
+/**
+ * Repos whose GitHub releases carry no files on purpose: every Apple app ships through the App Store, and its release
+ * is created in one step with the notes alone. Such a release is complete as published, so its tag is never waited
+ * for. One that does carry a manifest is read like any other.
+ */
+const NOTES_ONLY_REPOS: ReadonlySet<AppReleaseRepo> = new Set(['AlUmmahNowApple']);
 
 /** The brand's production App Store apps whose live version Apple's public lookup reports (wiki §3.3). */
 export const appStoreBundles = (apps: BrandApps): { app: AppConfigApp; platforms: readonly AppConfigPlatform[]; bundleId: string; mac?: boolean }[] => [
@@ -1154,7 +1160,9 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 			// Read by version so the latest release and any yanks in its manifest take effect before older releases.
 			for (const tag of newestFirst(tags.filter((t) => !seen.includes(t)))) {
 				const wait = waiting[tag];
-				if (wait && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
+				// Waiting for files that never come (an earlier build put it here): looked at now, whatever its schedule
+				const notesOnly = !source.private && NOTES_ONLY_REPOS.has(repo);
+				if (wait && !(notesOnly && !wait.missing) && !opts.recheckUnpublished && Date.parse(wait.next) > now().getTime()) continue;
 				// Enough for one run: the rest stay unseen for the 10-minute catch-up
 				if (!source.private && tagReads >= TAG_READS_PER_RUN) {
 					failed(source, 'deferred');
@@ -1165,7 +1173,7 @@ export async function indexReleases(env: ReleasesEnv, opts: IndexOptions = {}): 
 				let missingFiles = false;
 				try {
 					outcome = await loadManifest(source, tag, doc.keys[repo]);
-					if (outcome.kind === 'missing' && !source.private) missingFiles = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) === null;
+					if (outcome.kind === 'missing' && !source.private && !notesOnly) missingFiles = (await source.file(tag, 'SHA256SUMS.txt', SUMS_MAX_BYTES)) === null;
 				} catch (error) {
 					if (limited(source, error)) {
 						failed(source, 'rate_limited');
