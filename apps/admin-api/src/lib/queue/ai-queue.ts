@@ -324,6 +324,13 @@ export async function aiQueueItem(db: D1Database, search: D1Database | undefined
   return row ? (await toItems(search, [row]))[0]! : null;
 }
 
+/** The same for several, by id. The caller has made sure that the reader may see them. */
+export async function aiQueueItems(db: D1Database, search: D1Database | undefined, ids: string[], postComment?: PostCommentText): Promise<Map<string, AiQueueItem>> {
+  if (ids.length === 0) return new Map();
+  const { results } = await db.prepare(`${ROW_SQL} FROM moderation_signals s WHERE s.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Row>();
+  return new Map((await toItems(search, results ?? [], postComment)).map((item) => [item.id, item]));
+}
+
 /** How much was checked in the last days, without what the reader may not see. */
 export async function aiQueueSummary(db: D1Database, withheld: boolean, now = new Date()): Promise<AiQueueSummary> {
   const since = new Date(now.getTime() - AI_SUMMARY_DAYS * 86_400_000).toISOString();

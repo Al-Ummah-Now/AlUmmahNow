@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { ReportsList, ReportGet, ReportAction, ReportReview, ReportStats } from '../endpoints/moderation';
 import { AiConfigGet, AiConfigUpdate, AiFeedbackGet, AiQueueList, AiQueueSummaryGet, AiSignalGet, AiSignalMissed, AiSignalReview, AiSignalVisibility, AiSignalsList, AiUsageGet } from '../endpoints/aiModeration';
+import { AppealDecide, AppealGet, AppealsList } from '../endpoints/moderationAppeals';
 
 const app = new Hono();
 const moderationRouter = fromHono(app, { base: '' });
@@ -28,5 +29,10 @@ moderationRouter.get('/ai/feedback', AiFeedbackGet);
 moderationRouter.get('/ai/config', AiConfigGet);
 moderationRouter.put('/ai/config', AiConfigUpdate);
 moderationRouter.get('/ai/usage', AiUsageGet);
+
+// Appeals of authors against a hidden comment or message
+moderationRouter.get('/appeals', AppealsList);
+moderationRouter.get('/appeals/:id', AppealGet);
+moderationRouter.post('/appeals/:id/decision', AppealDecide);
 
 export default moderationRouter;
