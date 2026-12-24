@@ -19,7 +19,9 @@
  *    A job of the kids check (origin `kids_check`) writes its own file instead (KidsTranscriptFile), also when
  *    nothing was said: "listened to, no speech" is an answer there, not a failure.
  *
- * A 409/404 from api-videos means the job was cancelled or erased: the work stops. The last attempt
+ * A 409/404 from api-videos means the job was cancelled, ended or erased: the work stops and its files go. With
+ * `job_superseded` a newer run of the job is at work (a Retry, or a silent job sent again): only this message stops.
+ * A message says which run it is of (`run`, the row's `attempts`), and every report repeats it. The last attempt
  * fails the job (api-videos refunds its minutes) and flags the admin with a Retry.
  */
 import type { Logger } from '@al-ummah/logger';
@@ -42,7 +44,7 @@ import {
   type ReviewTranscriptFile,
 } from '@al-ummah/shared-types';
 import { isBudgetSpent, reserveBudget, settleBudget, type BudgetPeriod } from '../moderation/budget';
-import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, recordCaptionJobSpend } from './budget-order';
+import { captionBudgetCap, captionBudgetTurn, captionTurnWaitSeconds, isTurnReportDue, recordCaptionJobSpend } from './budget-order';
 import { liveBudget } from './budget-settings';
 import { claimCaptionSleep, recordCaptionSleep } from './budget-resume';
 import { neuronsFor } from '../moderation/pricing';
@@ -313,27 +315,41 @@ interface PartialTranscript {
 
 /** Retryable: the step may succeed later. */
 export class JobRetryableError extends Error {}
-/** The job was cancelled or erased in api-videos: stop quietly. */
-class JobStopped extends Error {}
+/** The job was cancelled, ended or erased in api-videos, or a newer run of it is at work (`superseded`): stop quietly. */
+export class JobStopped extends Error {
+  constructor(message: string, readonly superseded = false) {
+    super(message);
+  }
+}
+
+/** The JobStopped of a 409 or 404 answer of api-videos. */
+export async function jobStopped(res: Response): Promise<JobStopped> {
+  if (res.status === 404) return new JobStopped('job gone');
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === 'job_superseded' ? new JobStopped('a newer run of the job is at work', true) : new JobStopped('job no longer active');
+}
 
 async function secret(value: ErrorReporterEnv['INTERNAL_API_KEY']): Promise<string> {
   const v = value as string | { get(): Promise<string> } | undefined;
   return typeof v === 'string' ? v : ((await v?.get()) ?? '');
 }
 
-async function videos(env: CaptionJobEnv, jobId: string, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<void> {
+/** Reports a step; answers the job's status as api-videos has it now (`finish`). */
+async function videos(env: CaptionJobEnv, p: Pick<CaptionJobPayload, 'jobId' | 'run'>, step: 'progress' | 'finish', body: Record<string, unknown>): Promise<string | undefined> {
   if (!env.VIDEOS) throw new JobRetryableError('VIDEOS service binding missing');
-  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/captions/jobs/${encodeURIComponent(jobId)}/${step}`, {
+  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/captions/jobs/${encodeURIComponent(p.jobId)}/${step}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...(p.run === undefined ? {} : { run: p.run }) }),
   });
-  if (res.status === 409 || res.status === 404) throw new JobStopped(`job ${res.status === 404 ? 'gone' : 'no longer active'}`);
+  if (res.status === 409 || res.status === 404) throw await jobStopped(res);
   if (!res.ok) throw new JobRetryableError(`api-videos ${step} answered ${res.status}`);
+  const answer = (await res.json().catch(() => null)) as { result?: { status?: string } } | null;
+  return answer?.result?.status;
 }
 
-const progress = (env: CaptionJobEnv, jobId: string, status: CaptionJobStatus, done?: number, total?: number, language?: string) =>
-  videos(env, jobId, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}), ...(language ? { language } : {}) });
+const progress = (env: CaptionJobEnv, p: Pick<CaptionJobPayload, 'jobId' | 'run'>, status: CaptionJobStatus, done?: number, total?: number, language?: string) =>
+  videos(env, p, 'progress', { status, ...(done !== undefined ? { done } : {}), ...(total !== undefined ? { total } : {}), ...(language ? { language } : {}) });
 
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -349,10 +365,10 @@ export interface CaptionJobDeps {
 }
 
 type StepOutcome =
-  /** `language`: the detected language later deliveries use */
-  | { status: 'next'; language?: string }
-  /** `turn`: budget left, but older videos spend it first (budget-order.ts) */
-  | { status: 'waiting_budget'; delaySeconds: number; turn?: boolean }
+  /** `nextChunk`: where the partial transcript is now; `language`: the detected language later deliveries use */
+  | { status: 'next'; nextChunk: number; language?: string }
+  /** `turn`: budget left, but older videos spend it first (budget-order.ts); `reported`: api-videos was told just now */
+  | { status: 'waiting_budget'; nextChunk: number; delaySeconds: number; turn?: { reported: boolean } }
   | { status: 'stale' }
   | { status: 'ready'; cues: number; quran: number; minutes: number }
   | { status: 'failed'; error: CaptionJobError };
@@ -366,12 +382,14 @@ async function readJson<T>(bucket: MediaBucket, key: string): Promise<{ value: T
 const withoutTurnWait = (p: CaptionJobPayload): CaptionJobPayload => {
   const rest = { ...p };
   delete rest.budgetTurnWait;
+  delete rest.turnReportedAt;
   delete rest.sleep;
+  delete rest.resume;
   return rest;
 };
 
-/** One delivery's step of the job. Throws to retry (JobStopped: stop). */
-export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload, deps: CaptionJobDeps, logger: Logger): Promise<StepOutcome> {
+/** One delivery's step of the job. `redelivered`: the queue's retry of a delivery that failed. Throws to retry (JobStopped: stop). */
+export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload, deps: CaptionJobDeps, logger: Logger, redelivered = false): Promise<StepOutcome> {
   const media = env.REVIEW_MEDIA;
   const subtitles = env.subtitles as DraftBucket | undefined;
   if (!media || !subtitles) throw new JobRetryableError('buckets not bound');
@@ -393,8 +411,10 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   const partialKey = captionWorkTranscriptKey(p.jobId);
   const partial = await readJson<PartialTranscript>(media, partialKey);
   const done = partial?.value.jobId === p.jobId ? partial.value.chunksDone : 0;
-  // A duplicate of a delivery that already moved the job on
-  if (p.nextChunk < done) return { status: 'stale' };
+  // A duplicate of a delivery that already moved the job on. Not so for a retry: its first try kept the chunk, but may
+  // have died before it sent the next message, and then nobody else goes on. When it had sent it, the two meet at the
+  // partial transcript's conditional write and one of them stops there
+  if (p.nextChunk < done && !redelivered && !p.resume) return { status: 'stale' };
   const segments = partial?.value.jobId === p.jobId ? partial.value.segments : [];
   // A language detected on chunk 0 wins over the payload (a redelivery may still carry the first guess)
   const language = (partial?.value.jobId === p.jobId ? partial.value.language : undefined) ?? p.language;
@@ -410,18 +430,25 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
     const cap = captionBudgetCap(budget.capNeurons, order.limited);
     if (!order.turn && !(await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period))) {
-      // The kids check's jobs say every time that they are alive: one that is quiet for days is lost (api-videos kidsTranscripts.ts)
-      if (!p.budgetTurnWait || forKids) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
-      return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
+      // The kids check's jobs say so every time
+      const reported = forKids || isTurnReportDue(p, now);
+      if (reported) await progress(env, p, 'waiting_budget', done, chunks.length);
+      return { status: 'waiting_budget', nextChunk: done, delaySeconds: captionTurnWaitSeconds(), turn: { reported } };
     }
     const reserved = await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE, budget.period);
     if (reserved) await recordCaptionJobSpend(env.REPORTS_DB, p.jobId, estimate, now, logger);
     if (!reserved) {
       // Expected: the job waits for the reset. The admin's one notice a day comes from budget-notice.ts.
-      await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
-      return { status: 'waiting_budget', delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
+      await progress(env, p, 'waiting_budget', done, chunks.length);
+      return { status: 'waiting_budget', nextChunk: done, delaySeconds: budgetWaitSeconds(now, Math.random, budget.period) };
     }
-    await progress(env, p.jobId, 'transcribing', done, chunks.length);
+    try {
+      await progress(env, p, 'transcribing', done, chunks.length);
+    } catch (error) {
+      // Nothing is spent: the reserved part goes back to the jobs that wait for it
+      await settleBudget(env.REPORTS_DB, estimate, 0, now, CAPTIONS_FEATURE);
+      throw error;
+    }
     const usage: Usage[] = [];
     let heard: TranscriptSegment[];
     // Auto-detect: chunk 0 runs without a language and Whisper's answer becomes the job's
@@ -446,7 +473,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     if (detect) {
       if (detected) {
         // api-videos adopts it (200) or stops the job (409: e.g. a draft in that language exists)
-        await progress(env, p.jobId, 'transcribing', done, chunks.length, detected);
+        await progress(env, p, 'transcribing', done, chunks.length, detected);
         logger.info('[Captions] Language detected', { jobId: p.jobId, language: detected, guessed: p.language });
       } else {
         logger.info('[Captions] No language detected; keeping the job language', { jobId: p.jobId, language: p.language });
@@ -460,11 +487,11 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
       onlyIf: partial?.etag ? { etagMatches: partial.etag } : { etagDoesNotMatch: '*' },
     });
     if (!written) return { status: 'stale' };
-    return { status: 'next', ...(adopted ? { language: adopted } : {}) };
+    return { status: 'next', nextChunk: done + 1, ...(adopted ? { language: adopted } : {}) };
   }
 
   // Every chunk is heard: the draft
-  await progress(env, p.jobId, 'postprocessing', chunks.length, chunks.length);
+  await progress(env, p, 'postprocessing', chunks.length, chunks.length);
   const cleaned = filterTranscript(segments);
   if (!cleaned.length) return forKids ? kidsTranscript(language, [], null) : { status: 'failed', error: 'no_speech' };
   // No fresh copy, no draft: recitation must never reach a draft as ASR text
@@ -480,7 +507,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
       replace: p.replace,
       requestedBy: p.requestedBy,
       origin: 'transcription',
-      machine: { provider: deps.asr?.provider ?? (env.CAPTION_PROVIDER === 'fixture' || env.REVIEW_PROVIDER === 'fixture' ? 'fixture' : 'workers-ai'), model },
+      machine: { provider: deps.asr?.provider ?? (env.CAPTION_PROVIDER === 'fixture' || env.REVIEW_PROVIDER === 'fixture' ? 'fixture' : 'workers-ai'), model, jobId: p.jobId },
       segments: cleaned as ReviewTranscriptFile['segments'],
     },
     new Date(now),
@@ -535,32 +562,35 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
           continue;
         }
       }
-      const outcome = await runCaptionJobStep(env, p, deps, logger);
+      const outcome = await runCaptionJobStep(env, p, deps, logger, attempts > 1);
       if (outcome.status === 'next') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
-        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...withoutTurnWait(p), nextChunk: p.nextChunk + 1, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
+        await env.MESSAGE_QUEUE.send(captionJobMessage({ ...withoutTurnWait(p), nextChunk: outcome.nextChunk, ...(outcome.language ? { language: outcome.language, detectLanguage: false } : {}) }));
       } else if (outcome.status === 'waiting_budget') {
         if (!env.MESSAGE_QUEUE) throw new JobRetryableError('MESSAGE_QUEUE binding missing');
         // Asleep until the reset: recorded, so an admin's larger budget can wake it sooner (budget-resume.ts)
-        const delayed = outcome.turn ? { ...p, budgetTurnWait: true } : env.REVIEW_MEDIA ? await recordCaptionSleep(env.REVIEW_MEDIA, MessageType.CaptionJob, withoutTurnWait(p)) : withoutTurnWait(p);
+        const next = { ...withoutTurnWait(p), nextChunk: outcome.nextChunk };
+        const reportedAt = outcome.turn?.reported ? (deps.now?.() ?? Date.now()) : p.turnReportedAt;
+        const delayed = outcome.turn ? { ...next, budgetTurnWait: true, ...(reportedAt === undefined ? {} : { turnReportedAt: reportedAt }) } : env.REVIEW_MEDIA ? await recordCaptionSleep(env.REVIEW_MEDIA, MessageType.CaptionJob, next) : next;
         await env.MESSAGE_QUEUE.send(captionJobMessage(delayed), { delaySeconds: outcome.delaySeconds });
         if (outcome.turn) logger.info('[Captions] Older videos spend the caption budget first; the job waits its turn', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
         else logger.info('[Captions] Caption budget spent; the job waits for the reset', { jobId: p.jobId, videoId: p.videoId, delaySeconds: outcome.delaySeconds });
       } else if (outcome.status === 'ready') {
-        await videos(env, p.jobId, 'finish', { outcome: 'ready', minutesUsed: outcome.minutes });
+        await videos(env, p, 'finish', { outcome: 'ready', minutesUsed: outcome.minutes });
         logger.job({ job: 'caption-transcribe', outcome: 'ok', jobId: p.jobId, videoId: p.videoId, language: p.language, cues: outcome.cues, quran: outcome.quran, minutes: outcome.minutes, durationMs: Date.now() - startedAt });
       } else if (outcome.status === 'failed') {
         // The video's situation (no speech, a draft written meanwhile): Studio says what happened
-        await videos(env, p.jobId, 'finish', { outcome: 'failed', error: outcome.error });
-        // Nobody sees the kids check's job in Studio: an admin does, and its Retry takes the audio again
-        if (p.origin === 'kids_check') flagFailed(env, ctx, p, 'The audio to listen to is gone', attempts);
+        const status = await videos(env, p, 'finish', { outcome: 'failed', error: outcome.error });
+        // Nobody sees the kids check's job in Studio: an admin does, and its Retry takes the audio again. A late message
+        // of a job that is ready finds no audio either, and that is no failure
+        if (p.origin === 'kids_check' && status !== 'ready') flagFailed(env, ctx, p, 'The audio to listen to is gone', attempts);
         logger.job({ job: 'caption-transcribe', outcome: 'refused', jobId: p.jobId, videoId: p.videoId, reason: outcome.error, durationMs: Date.now() - startedAt });
       }
       message.ack();
     } catch (error) {
       if (error instanceof JobStopped) {
         logger.info('[Captions] Caption job stopped', { jobId: p.jobId, reason: error.message });
-        await clearWork(env, p.jobId).catch((e) => logger.warn('[Captions] Could not delete a stopped job work', { jobId: p.jobId, error: e instanceof Error ? e.message : String(e) }));
+        if (!error.superseded) await clearWork(env, p.jobId).catch((e) => logger.warn('[Captions] Could not delete a stopped job work', { jobId: p.jobId, error: e instanceof Error ? e.message : String(e) }));
         message.ack();
         continue;
       }
@@ -573,7 +603,10 @@ export async function processCaptionJobMessages(messages: CaptionJobQueueMessage
       }
       logger.error('[Captions] Caption job gave up', { jobId: p.jobId, videoId: p.videoId, attempts, reason });
       try {
-        await videos(env, p.jobId, 'finish', { outcome: 'failed', error: 'transcription_failed' });
+        if ((await videos(env, p, 'finish', { outcome: 'failed', error: 'transcription_failed' })) === 'ready') {
+          message.ack();
+          continue;
+        }
       } catch (finishError) {
         if (finishError instanceof JobStopped) {
           message.ack();

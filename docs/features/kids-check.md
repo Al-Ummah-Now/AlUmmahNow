@@ -35,7 +35,7 @@ The check needs to know what is said, and most videos were never transcribed by 
 
 **Only once.** One transcript per video and media. A repeat delivery finds the job that is at work, and any other transcription at work for the video (a creator's, a bulk run's, an automatic one) is waited for instead of starting a second. A failed one is not asked for again until somebody says "Check again" or Retry, or other media plays. Going back to an earlier edit, or to the original, finds the transcript that was made of it. Only a job that was still at work when the media changed is stopped and starts anew.
 
-**Lost jobs.** A step takes minutes, so a job that says nothing for a day is lost; one that waits for the caption budget says so at least every 12 hours, and is lost after three days. One of ours then counts as failed. Someone else's is left as it is, and the check gets its own transcript.
+**Lost jobs.** The rule is the one for every caption job ([Lost jobs](../specs/TRANSCRIPTION-TRANSLATION.md#565-as-built-lost-jobs-2026-12-23), `isCaptionJobLost`): silent for a day, or for three while it waits for the caption budget. One of ours is then sent again by itself once, and the check goes on waiting; when it goes silent again it has failed. Someone else's gets the same care, but the check does not wait for it any longer and gets its own transcript.
 
 **The right media.** The media worker says which media it read, and carries that from one part of a long video to the next. When it is not what the job is about, nothing heard in it is used: the audio is asked for again after 5, 15, 45, 90 and 180 minutes (`KIDS_WRONG_MEDIA_RETRY_MINUTES`), and then the job fails, with Retry.
 
@@ -46,7 +46,7 @@ The check needs to know what is said, and most videos were never transcribed by 
 ## Releases and rollbacks
 
 - **Release.** The processor goes first, then the videos API, and the media worker last. In between, a media worker from before the kids check reads the original even when an edit is asked for. It does not say what it read, so the job asks again and goes on by itself once the new one is there.
-- **Rollback.** Workers from before the kids check know nothing of these jobs, and would write the transcript as the creator's draft. So the row and every message name the model with `kids_check:` in front (`kidsCheckJobModel`), which every older processor refuses. A job in flight then stands still. After the next release it counts as lost, as above, and Retry or "Check again" starts it anew.
+- **Rollback.** Workers from before the kids check know nothing of these jobs, and would write the transcript as the creator's draft. So the row and every message name the model with `kids_check:` in front (`kidsCheckJobModel`), which every older processor refuses. A job in flight then stands still. After the next release it counts as lost, as above, and is sent again.
 
 ## What still goes to a person
 

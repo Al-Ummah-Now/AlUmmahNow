@@ -178,17 +178,25 @@ describe('which media was read', () => {
 	});
 
 	/** One delivery through the queue consumer, with the Durable Object's answer. */
-	async function deliver(job: CaptionAudioJobMessage, answer: CaptionAudioOutcome | Error, attempts = 99) {
+	async function deliver(job: CaptionAudioJobMessage, answer: CaptionAudioOutcome | Error, attempts = 99, sign: number | Error = 200) {
+		const signs: any[] = [];
+		let extracted = 0;
 		const sent: CaptionAudioJobMessage[] = [];
 		const reports: any[] = [];
 		const env = {
-			INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async (req: Request) => (reports.push(await req.json()), new Response('{}')) },
+			INTERNAL_API_KEY: 'k', VIDEOS: { fetch: async (req: Request) => {
+				const body = await req.json();
+				if (!new URL(req.url).pathname.endsWith('/progress')) return reports.push(body), new Response('{}');
+				signs.push(body);
+				if (sign instanceof Error) throw sign;
+				return new Response('{}', { status: sign });
+			} },
 			TRANSCODE_QUEUE: { send: async (m: CaptionAudioJobMessage) => void sent.push(m) },
-			TRANSCODER: { idFromName: (name: string) => name, get: () => ({ extractCaptionAudio: async () => { if (answer instanceof Error) throw answer; return answer; } }) },
+			TRANSCODER: { idFromName: (name: string) => name, get: () => ({ extractCaptionAudio: async () => { extracted++; if (answer instanceof Error) throw answer; return answer; } }) },
 		};
 		const state = { acked: false, retried: false };
 		await handleCaptionAudioJob({ body: job, attempts, ack: () => { state.acked = true; }, retry: () => { state.retried = true; } } as never, env as never);
-		return { sent, reports, ...state };
+		return { sent, reports, signs, extracted, ...state };
 	}
 
 	it('a Durable Object from before the choice read the original: the next delivery does not claim the edit', async () => {
@@ -207,5 +215,21 @@ describe('which media was read', () => {
 		assert.deepEqual((await deliver(EDITED, { ...failed, source: EDIT })).reports, [{ ok: false, error: 'no_audio', retryable: false, source: EDIT }]);
 		assert.deepEqual((await deliver(EDITED, failed)).reports, [{ ok: false, error: 'no_audio', retryable: false }]);
 		assert.deepEqual((await deliver(EDITED, new Error('DO reset'))).reports, [{ ok: false, error: 'DO reset', retryable: true, source: EDIT }], 'nothing was read at all');
+	});
+
+	it('says it has the job in hand before every delivery, and every message and report says which run it is', async () => {
+		const job = { ...EDITED, run: 2 };
+		const more = await deliver(job, { outcome: 'more', fromChunk: 6, source: EDIT });
+		assert.deepEqual([more.signs, more.sent[0]!.run], [[{ status: 'extracting', run: 2 }], 2]);
+		assert.deepEqual((await deliver(job, { outcome: 'failed', error: 'no_audio', fatal: true, source: EDIT })).reports, [{ ok: false, error: 'no_audio', retryable: false, source: EDIT, run: 2 }]);
+		assert.deepEqual((await deliver(EDITED, { outcome: 'ready', source: EDIT })).signs, [{ status: 'extracting' }], 'a message from before the runs');
+	});
+
+	it('takes no audio nobody waits for; an api-videos that cannot answer is no reason not to', async () => {
+		for (const gone of [409, 404]) {
+			const out = await deliver(EDITED, { outcome: 'more', fromChunk: 6, source: EDIT }, 1, gone);
+			assert.deepEqual([out.extracted, out.acked, out.retried, out.sent.length, out.reports.length], [0, true, false, 0, 0], String(gone));
+		}
+		for (const down of [400, 500, new Error('unreachable')]) assert.equal((await deliver(EDITED, { outcome: 'ready', source: EDIT }, 1, down)).extracted, 1, String(down));
 	});
 });

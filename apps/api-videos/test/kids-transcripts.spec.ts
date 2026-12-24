@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	KIDS_CHECK_REQUESTER,
-	KIDS_TRANSCRIPT_LOST_MS,
-	KIDS_TRANSCRIPT_LOST_WAITING_MS,
+	CAPTION_JOB_LOST_IN_LINE_MS,
+	CAPTION_JOB_LOST_MS,
+	CAPTION_JOB_LOST_WAITING_MS,
 	MessageType,
 	captionDraftKey,
 	captionDraftsPrefix,
@@ -324,28 +325,40 @@ describe('a transcript that failed', () => {
 		assert.notEqual(jobId(again), t.id);
 	});
 
-	it('a job that stopped answering counts as failed after a day; one waiting for the budget after three', async () => {
+	it('a job that stopped answering is sent again after a day, one waiting for the budget after three; the next time it counts as failed', async () => {
 		const t = await setup();
 		const id = jobId(await t.check());
-		const lost = new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_MS + 60_000);
-		assert.equal((await sweepKidsTranscripts(t.asEnv, new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_MS - 60_000))).woken, 0);
+		const lost = new Date(NOW.getTime() + CAPTION_JOB_LOST_MS + 60_000);
+		assert.equal((await sweepKidsTranscripts(t.asEnv, new Date(NOW.getTime() + CAPTION_JOB_LOST_MS - 60_000))).woken, 0);
 		t.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
 		assert.equal((await sweepKidsTranscripts(t.asEnv, lost)).woken, 0);
 		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, lost), { state: 'waiting', jobId: id });
 		t.db.db.prepare("UPDATE caption_jobs SET status = 'extracting'").run();
 		assert.equal((await sweepKidsTranscripts(t.asEnv, lost)).woken, 1, 'the check does not wait for its next look');
-		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, lost), { state: 'failed', jobId: id });
+		assert.deepEqual(await t.check(kid(), lost), { state: 'waiting', jobId: id }, 'sent again: worth waiting for');
+		assert.deepEqual([t.jobs()[0].status, t.jobs()[0].attempts, t.env.TRANSCODE_QUEUE.sent.at(-1).run, flagged().length], ['extracting', 2, 2, 0]);
+		// It may be in the transcoder's line for as long as the queue keeps a message; the check is not woken meanwhile
+		const inLine = new Date(lost.getTime() + CAPTION_JOB_LOST_IN_LINE_MS - 60_000);
+		assert.equal((await sweepKidsTranscripts(t.asEnv, inLine)).woken, 0);
+		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, inLine), { state: 'waiting', jobId: id });
+		const over = new Date(lost.getTime() + CAPTION_JOB_LOST_IN_LINE_MS + 60_000);
+		assert.equal((await sweepKidsTranscripts(t.asEnv, over)).woken, 1);
+		assert.deepEqual(await kidsTranscript(t.asEnv, kid(), undefined, over), { state: 'failed', jobId: id });
 		assert.equal(t.jobs()[0].status, 'failed');
 		assert.equal(flagged()[0].key, `caption-job:${id}`);
 		// One that says it waits for the budget says so every day: three days of silence is no waiting
 		const u = await setup();
 		const quiet = jobId(await u.check());
 		u.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
-		assert.deepEqual(await kidsTranscript(u.asEnv, kid(), undefined, new Date(NOW.getTime() + KIDS_TRANSCRIPT_LOST_WAITING_MS + 60_000)), { state: 'failed', jobId: quiet });
+		const days = (n: number) => new Date(NOW.getTime() + n * CAPTION_JOB_LOST_WAITING_MS + 60_000);
+		assert.deepEqual(await kidsTranscript(u.asEnv, kid(), undefined, days(1)), { state: 'waiting', jobId: quiet });
+		assert.equal(u.jobs()[0].attempts, 2);
+		u.db.db.prepare("UPDATE caption_jobs SET status = 'waiting_budget'").run();
+		assert.deepEqual(await kidsTranscript(u.asEnv, kid(), undefined, new Date(days(2).getTime() + 60_000)), { state: 'failed', jobId: quiet });
 	});
 
 	it('someone else’s job that stopped answering is waited for no longer than a day; then ours starts beside it', async () => {
-		for (const [status, silent] of [['extracting', KIDS_TRANSCRIPT_LOST_MS], ['queued', KIDS_TRANSCRIPT_LOST_MS], ['waiting_budget', KIDS_TRANSCRIPT_LOST_WAITING_MS]] as const) {
+		for (const [status, silent] of [['extracting', CAPTION_JOB_LOST_MS], ['queued', CAPTION_JOB_LOST_MS], ['waiting_budget', CAPTION_JOB_LOST_WAITING_MS]] as const) {
 			const t = await setup();
 			const out = await requestCaptionJob(t.asEnv, { video: kid(), userId: 'alice', language: 'en', replace: false }, NOW);
 			assert.ok('job' in out);

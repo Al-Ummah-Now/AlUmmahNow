@@ -7,8 +7,8 @@
 jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
-import { MessageType, QuranIndex, captionDraftKey, kidsCheckJobModel, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
-import { reserveBudget } from '../moderation/budget';
+import { CAPTION_TURN_REPORT_MS, MessageType, QuranIndex, captionWorkTranscriptKey, captionDraftKey, kidsCheckJobModel, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
+import { reserveBudget, settleBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import {
   BUDGET_RESET_SPREAD_SECONDS,
@@ -154,7 +154,7 @@ describe('caption job consumer', () => {
     expect(asr.prompts).toEqual(['A talk', 'A talk']);
     const draft = subtitles.read<CaptionDraft>(captionDraftKey('v1', 'ar'))!;
     expect(draft.origin).toBe('transcription');
-    expect(draft.machine).toEqual({ provider: 'fake', model: '@cf/openai/whisper-large-v3-turbo' });
+    expect(draft.machine).toEqual({ provider: 'fake', model: '@cf/openai/whisper-large-v3-turbo', jobId: JOB });
     const all = JSON.stringify(draft.cues);
     expect(all).not.toContain('Thank you');
     // Recitation is a reference to the official text, never shown ASR text (`heard` is never rendered)
@@ -194,6 +194,105 @@ describe('caption job consumer', () => {
     // An older message without an origin: the automatic requester is bulk, anyone else a person
     expect(await capOf({ requestedBy: 'system:auto-captions' })).toBeCloseTo(person * 0.8, 6);
     expect(await capOf({})).toBe(person);
+  });
+
+  describe('a message or worker that was lost (#2737)', () => {
+    const talk = () => speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }]);
+    const partial = (t: ReturnType<typeof setup>, chunksDone: number) =>
+      t.REVIEW_MEDIA.set(captionWorkTranscriptKey(JOB), JSON.stringify({ jobId: JOB, chunksDone, segments: Array.from({ length: chunksDone }, (_, i) => ({ startMs: i * 600_000, endMs: i * 600_000 + 4000, text: 'قال الشيخ في درس اليوم' })) }));
+
+    it('a worker that kept its chunk but could not send the job on: the retry goes on from there', async () => {
+      const t = setup(3);
+      const asr = talk();
+      const broken = { ...t.env, MESSAGE_QUEUE: { send: async () => { throw new Error('queue down'); } } };
+      const first = message(payload({ run: 1 }));
+      await processCaptionJobMessages([first], broken as never, undefined, logger, deps(asr));
+      expect(first.retry).toHaveBeenCalled();
+      await processCaptionJobMessages([message(payload({ run: 1 }), 2)], t.env, undefined, logger, deps(asr));
+      expect(t.sent.map((s) => s.message.payload.nextChunk)).toEqual([2]);
+      expect(asr.prompts).toHaveLength(2);
+      expect(t.REVIEW_MEDIA.read<{ chunksDone: number }>(captionWorkTranscriptKey(JOB))!.chunksDone).toBe(2);
+    });
+
+    it('a duplicate of a delivery that moved the job on is still dropped', async () => {
+      const t = setup(3);
+      partial(t, 1);
+      await processCaptionJobMessages([message()], t.env, undefined, logger, deps(talk()));
+      expect([t.sent, t.calls]).toEqual([[], []]);
+    });
+
+    it('sent again, the job goes on where its transcript is, also through a wait for the budget', async () => {
+      const t = setup(3);
+      partial(t, 2);
+      const asr = talk();
+      (reserveBudget as jest.Mock).mockResolvedValueOnce(false);
+      await processCaptionJobMessages([message(payload({ run: 2, resume: true }))], t.env, undefined, logger, deps(asr));
+      const slept = t.sent[0]!.message.payload;
+      expect([slept.nextChunk, slept.resume, slept.run]).toEqual([2, undefined, 2]);
+      await processCaptionJobMessages([message(slept)], t.env, undefined, logger, deps(asr));
+      expect(asr.prompts).toHaveLength(1);
+      expect(t.sent[1]!.message.payload).toMatchObject({ nextChunk: 3, run: 2 });
+      expect(t.calls.map(({ body }) => [body.status, body.done, body.run])).toEqual([['waiting_budget', 2, 2], ['transcribing', 2, 2]]);
+    });
+
+    it('a newer run at work: the older message stops, spends nothing and leaves the files alone', async () => {
+      for (const [error, left] of [['job_superseded', true], ['job_not_active', false]] as const) {
+        (settleBudget as jest.Mock).mockClear();
+        const t = setup(2);
+        partial(t, 1);
+        t.env.VIDEOS.fetch = async () => new Response(JSON.stringify({ success: false, error }), { status: 409 });
+        const asr = talk();
+        const m = message(payload({ nextChunk: 1, run: 1 }));
+        await processCaptionJobMessages([m], t.env, undefined, logger, deps(asr));
+        expect(m.ack).toHaveBeenCalled();
+        expect([asr.prompts.length, t.sent.length, t.REVIEW_MEDIA.store.has(captionWorkTranscriptKey(JOB))]).toEqual([0, 0, left]);
+        const [reserved, settled] = [(reserveBudget as jest.Mock).mock.calls.at(-1)!, (settleBudget as jest.Mock).mock.calls];
+        expect(settled.map((c) => [c[1], c[2]])).toEqual([[reserved[2], 0]]);
+      }
+    });
+
+    it('waiting for its turn, it says so every few hours', async () => {
+      const t = setup(1);
+      jest.spyOn(budgetOrder, 'captionBudgetTurn').mockResolvedValue({ turn: false, origin: 'auto', limited: true } as never);
+      try {
+        let p = payload({ origin: 'auto', run: 1 });
+        const start = Date.parse('2026-12-23T00:00:00.000Z');
+        const said: number[] = [];
+        for (let at = 0; at <= 2 * CAPTION_TURN_REPORT_MS; at += CAPTION_TURN_REPORT_MS / 6) {
+          const before = t.calls.length;
+          await processCaptionJobMessages([message(p)], t.env, undefined, logger, { ...deps(talk()), now: () => start + at });
+          if (t.calls.length > before) said.push(at / CAPTION_TURN_REPORT_MS);
+          p = t.sent.at(-1)!.message.payload;
+        }
+        expect(said).toEqual([0, 1, 2]);
+        // A message from before the time was kept says so at once
+        const before = t.calls.length;
+        await processCaptionJobMessages([message(payload({ origin: 'auto', budgetTurnWait: true }))], t.env, undefined, logger, deps(talk()));
+        expect(t.calls.length).toBe(before + 1);
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
+
+    it('its draft was written but the end was not told: it is ready, and what the creator changed since stays', async () => {
+      for (const replace of [false, true]) {
+        const t = setup(1);
+        partial(t, 1);
+        const answers = [200, 500];
+        const fetch = t.env.VIDEOS.fetch;
+        t.env.VIDEOS.fetch = async (url, init) => { await fetch(url, init); return new Response('{}', { status: answers.shift() ?? 200 }); };
+        const p = payload({ nextChunk: 1, replace });
+        const first = message(p);
+        await processCaptionJobMessages([first], t.env, undefined, logger, deps(talk()));
+        expect(first.retry).toHaveBeenCalled();
+        const key = captionDraftKey('v1', 'ar');
+        const mine = JSON.stringify({ ...t.subtitles.read<CaptionDraft>(key)!, version: 5, edited: true });
+        t.subtitles.set(key, mine);
+        await processCaptionJobMessages([message(p, 2)], t.env, undefined, logger, deps(talk()));
+        expect(t.subtitles.store.get(key)!.value).toBe(mine);
+        expect(t.calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 10 });
+      }
+    });
   });
 
   describe('a transcript for the kids check', () => {
@@ -273,6 +372,17 @@ describe('caption job consumer', () => {
       } finally {
         jest.restoreAllMocks();
       }
+    });
+
+    it('a late message of one that is ready finds no audio, and that is no failure', async () => {
+      const posted: any[] = [];
+      globalThis.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => (posted.push(JSON.parse(String(init?.body))), new Response('{}'))) as never;
+      const t = setup(1);
+      t.REVIEW_MEDIA.store.clear();
+      t.env.VIDEOS.fetch = async () => new Response(JSON.stringify({ success: true, result: { status: 'ready' } }));
+      await processCaptionJobMessages([message(forKids())], t.env, undefined, logger, deps(speech(() => [])));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(posted).toEqual([]);
     });
 
     it('is held to the automatic jobs’ share of the budget', async () => {

@@ -53,7 +53,8 @@ export async function writeKidsTranscript(
 
 /**
  * Writes the draft of `language`. Without `replace` an existing draft is kept (draft_exists);
- * with it the new draft takes the next version. Throws when the cues fail validation.
+ * with it the new draft takes the next version. The job's own draft (`machine.jobId`) stays as it is: an
+ * earlier delivery wrote it, and the creator may have changed it since. Throws when the cues fail validation.
  */
 export async function writeTranscriptDraft(
   subtitles: DraftBucket,
@@ -87,9 +88,11 @@ export async function writeTranscriptDraft(
     updatedBy: d.requestedBy,
   };
   const key = captionDraftKey(d.videoId, d.language);
+  const existing = await subtitles.get(key);
+  const previous = existing ? (JSON.parse(await existing.text()) as CaptionDraft) : null;
+  if (previous && d.machine.jobId && previous.machine?.jobId === d.machine.jobId) return { status: 'drafted', cues: cues.length, quran: quranSpans(cues) };
   if (d.replace) {
-    const existing = await subtitles.get(key);
-    if (existing) draft.version = ((JSON.parse(await existing.text()) as CaptionDraft).version ?? 0) + 1;
+    if (previous) draft.version = (previous.version ?? 0) + 1;
     await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' } });
   } else {
     const written = await subtitles.put(key, JSON.stringify(draft), { httpMetadata: { contentType: 'application/json' }, onlyIf: { etagDoesNotMatch: '*' } });

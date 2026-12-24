@@ -11,7 +11,7 @@
  *   POST /internal/audio-tracks/:videoId/package             the demuxed multi-audio package
  *   POST /internal/audio-tracks/:videoId/detected            the source file's audio streams
  */
-import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
+import type { AudioPackageReport, AudioProbeReport, AudioProfileReport, AudioTrackReport, CaptionAudioJobMessage, CaptionAudioReport, LiveVodReviewMediaRequest, Mp4JobEvent, ThumbnailChoicesJob, ThumbnailChoicesReport, TranscodeJobEvent } from '@al-ummah/shared-types';
 import { secret, type Env } from './env';
 import { tenantMap } from '@al-ummah/shared-types';
 
@@ -84,12 +84,31 @@ export async function reportLiveReviewMedia(env: Env, streamId: string, body: Li
 	if (!res.ok && res.status !== 409) throw new Error(`api-videos live review media for ${streamId}: HTTP ${res.status}`);
 }
 
+/**
+ * Says that a caption job's extraction is in hand, before each delivery's work: a long one gives no other sign for as
+ * long as it takes, and api-videos counts a job that is silent for days as lost. False when nobody waits for the audio
+ * any more (the job ended, was cancelled, or was sent again meanwhile). Any other answer is no reason not to extract.
+ */
+export async function captionAudioWanted(env: Env, job: Pick<CaptionAudioJobMessage, 'jobId' | 'run'>): Promise<boolean> {
+	try {
+		const res = await call(env, `/internal/captions/jobs/${encodeURIComponent(job.jobId)}/progress`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ status: 'extracting', ...(job.run === undefined ? {} : { run: job.run }) }),
+		});
+		return res.status !== 409 && res.status !== 404;
+	} catch {
+		return true;
+	}
+}
+
 /** A caption job's audio is ready (or could not be extracted): api-videos queues the transcription or fails the job. */
-export async function reportCaptionAudio(env: Env, jobId: string, body: CaptionAudioReport): Promise<void> {
+export async function reportCaptionAudio(env: Env, job: Pick<CaptionAudioJobMessage, 'jobId' | 'run'>, body: CaptionAudioReport): Promise<void> {
+	const { jobId, run } = job;
 	const res = await call(env, `/internal/captions/jobs/${encodeURIComponent(jobId)}/audio`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify(body),
+		body: JSON.stringify({ ...body, ...(run === undefined ? {} : { run }) }),
 	});
 	// 409: the job was cancelled or already finished; nothing to do
 	if (!res.ok && res.status !== 409) throw new Error(`api-videos caption audio for ${jobId}: HTTP ${res.status}`);

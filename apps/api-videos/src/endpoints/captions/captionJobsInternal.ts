@@ -20,7 +20,7 @@ import { RecordId, SubtitleLanguage } from '../../validation/identifiers';
 import { Hono } from 'hono';
 import { CAPTION_JOB_ERRORS, captionWorkPrefix, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
-import { CaptionJobHttpError, adoptDetectedLanguage, finishJob, onAudioReport, onCost, onProgress, readJob, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
+import { CaptionJobHttpError, adoptDetectedLanguage, finishJob, onAudioReport, onCost, onProgress, readJob, readRow, refuseOlderRun, retryJob, type CaptionJobsEnv } from '../../lib/captions/jobs';
 import { logger } from '../../lib/logger';
 import { autoTranscribe, autoTranslate } from '../../lib/captions/auto';
 import { apiError } from '../../lib/api-error';
@@ -47,21 +47,25 @@ const Metadata = z.object({
 });
 /** The media it really read ('' = as uploaded); a media worker from before the kids check does not say */
 const source = z.string().max(64).optional();
+/** Which run of the job reports (its message's `run`); absent from an older worker */
+const run = z.number().int().positive().optional();
 const Audio = z.discriminatedUnion('ok', [
-	z.object({ ok: z.literal(true), manifestKey: z.string().max(512), source }),
-	z.object({ ok: z.literal(false), error: z.string().max(300).default('failed'), retryable: z.boolean().default(false), source }),
+	z.object({ ok: z.literal(true), manifestKey: z.string().max(512), source, run }),
+	z.object({ ok: z.literal(false), error: z.string().max(300).default('failed'), retryable: z.boolean().default(false), source, run }),
 ]);
 const Progress = z.object({
-	status: z.enum(['waiting_budget', 'transcribing', 'translating', 'postprocessing']),
+	/** `extracting`: the media worker has the job in hand */
+	status: z.enum(['extracting', 'waiting_budget', 'transcribing', 'translating', 'postprocessing']),
 	done: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
 	/** Automatic transcription with auto-detect: the language Whisper heard on the first chunk */
 	language: z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/).optional(),
+	run,
 });
 /** One step's spend: a few cents at most; the ceiling only refuses nonsense. */
 const Cost = z.object({ costUsd: z.number().nonnegative().max(100) });
 const Finish = z.discriminatedUnion('outcome', [
-	z.object({ outcome: z.literal('ready'), minutesUsed: z.number().int().nonnegative(), linesNeedingReview: z.number().int().nonnegative().optional() }),
-	z.object({ outcome: z.literal('failed'), error: z.enum(CAPTION_JOB_ERRORS).default('failed') }),
+	z.object({ outcome: z.literal('ready'), minutesUsed: z.number().int().nonnegative(), linesNeedingReview: z.number().int().nonnegative().optional(), run }),
+	z.object({ outcome: z.literal('failed'), error: z.enum(CAPTION_JOB_ERRORS).default('failed'), run }),
 ]);
 
 export function createCaptionJobsInternalRouter() {
@@ -132,6 +136,7 @@ export function createCaptionJobsInternalRouter() {
 		const parsed = Progress.safeParse(await c.req.json().catch(() => null));
 		const jobId = c.req.param('jobId');
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_status' }, 400);
+		refuseOlderRun(await readRow(c.env, jobId), parsed.data.run);
 		if (parsed.data.language && !(await adoptDetectedLanguage(c.env, jobId, parsed.data.language))) return apiError(c, 409, 'job_not_active');
 		const active = await onProgress(c.env, jobId, parsed.data);
 		if (!active) return c.json({ success: false, error: 'job_not_active' }, 409);
@@ -150,7 +155,7 @@ export function createCaptionJobsInternalRouter() {
 		const parsed = Finish.safeParse(await c.req.json().catch(() => null));
 		const jobId = c.req.param('jobId');
 		if (!parsed.success || !RecordId.safeParse(jobId).success) return c.json({ success: false, error: 'invalid_outcome' }, 400);
-		const job = await finishJob(c.env, jobId, parsed.data, ctxOf(c as never));
+		const job = await finishJob(c.env, jobId, parsed.data, ctxOf(c as never), new Date(), parsed.data.run);
 		// A machine transcript is ready: the admin's automatic languages are translated (auto.ts; never fails the report)
 		// The kids check's transcript is for the check alone
 		if (job.kind === 'transcribe' && job.origin !== 'kids_check' && job.status === 'ready' && parsed.data.outcome === 'ready') {
