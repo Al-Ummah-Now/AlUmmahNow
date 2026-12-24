@@ -29,7 +29,11 @@ export function EncoderSettings({ ingest }: { ingest: LiveIngest }) {
   const [said, setSaid] = useState('');
   const shown = (value: string) => (revealed ? value : maskKey(value, ingest.streamKey));
   const https = ingest.protocol === 'https-hls';
-  const steps = [text.steps[ingest.protocol], text.steps.goLive, https ? text.steps.record : ingest.protocol === 'rtmp' ? text.steps.stream : text.steps.encoder];
+  const steps = {
+    rtmp: [text.steps.rtmp, text.steps.keyframes, text.steps.goLive, text.steps.stream],
+    'https-hls': [text.steps['https-hls'], text.steps.goLive, text.steps.record],
+    srt: [text.steps.srt, text.steps.goLive, text.steps.encoder],
+  }[ingest.protocol];
   const obs = https ? obsRecording(ingest) : null;
   const copy = (label: string, value: string, name: string) => <CopyButton label={label} value={value} onAnswer={setSaid} testId={`studio-golive-copy-${name}`} />;
   const reveal = (

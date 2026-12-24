@@ -49,7 +49,7 @@ for (const lang of LANGS) {
       await page.goto(`/${lang}/studio/c1/content/live/s1`, { timeout: 90_000 });
       const encoder = page.getByTestId('studio-golive-encoder');
       await expect(encoder).toBeVisible({ timeout: 60_000 });
-      await expect(encoder.getByTestId('studio-golive-steps').getByRole('listitem')).toHaveCount(3);
+      await expect(encoder.getByTestId('studio-golive-steps').getByRole('listitem')).toHaveCount(protocol === 'rtmp' ? 4 : 3);
       await expect(encoder.getByTestId('studio-golive-obs')).toHaveCount(protocol === 'rtmp' ? 0 : 1);
       // The key shows nowhere until it is asked for
       expect(await encoder.innerText()).not.toContain('example-key-not-real');
