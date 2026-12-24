@@ -4,6 +4,8 @@
  * bucket with etags: review queues, bulk accept/change (index kept in sync,
  * owner changes win), retry, the idempotent backfill, settings and audit.
  */
+import { Hono } from 'hono';
+import categorySuggestionsRouter from '../src/routers/categorySuggestions.router';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -199,6 +201,39 @@ describe('category suggestion review', () => {
     assert.equal(JSON.parse(puts.get('categorize/visibility.json')!).enabled, true);
     const failing = { put: async () => { throw new Error('R2 down'); } };
     assert.match((await writeCategorizeConfig(reports, { enabled: false }, 'admin-1', Date.now(), failing))!, /Save again/);
+  });
+
+  it('the pictures come signed; a video held for child safety shows none and is not asked for; without api-videos the list still opens', async () => {
+    const { db, videos } = await setup();
+    for (const id of ['v-ai', 'v-owner']) videos.set(id, video(id, { thumbnailUrl: `https://img.test/${id}.jpg` }));
+    db.raw.prepare("INSERT INTO kids_checks (video_id, state, active, safety_hold, created_at, updated_at) VALUES ('v-owner', 'needs_person', 1, 1, 1, 1)").run();
+    const asked: string[][] = [];
+    let up = true;
+    const VIDEOS = {
+      fetch: async (_url: string, init?: RequestInit) => {
+        if (!up) return new Response('no', { status: 503 });
+        const { items } = JSON.parse(String(init?.body)) as { items: Array<{ id: string; thumbnailUrl: string }> };
+        asked.push(items.map((x) => x.id));
+        return Response.json({ success: true, result: items.map((x) => ({ ...x, thumbnailUrl: `${x.thumbnailUrl}?token=t` })) });
+      },
+    };
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('auth' as never, { userId: 'staff-1', roles: ['admin'] } as never);
+      return next();
+    });
+    app.route('/', categorySuggestionsRouter as never);
+    const pictures = async () => {
+      const res = await app.request('/?view=all', {}, { SEARCH_DB: db, videos, VIDEOS, INTERNAL_API_KEY: 'k' } as never);
+      assert.equal(res.status, 200, await res.clone().text());
+      const { result } = (await res.json()) as { result: { items: Array<{ videoId: string; video: { thumbnailUrl: string | null } }> } };
+      return Object.fromEntries(result.items.map((x) => [x.videoId, x.video.thumbnailUrl]));
+    };
+    const signed = await pictures();
+    assert.deepEqual([signed['v-ai'], signed['v-owner'], signed['v-low']], ['https://img.test/v-ai.jpg?token=t', null, null]);
+    assert.deepEqual(asked, [['v-ai']]);
+    up = false;
+    assert.equal((await pictures())['v-ai'], 'https://img.test/v-ai.jpg');
   });
 });
 
