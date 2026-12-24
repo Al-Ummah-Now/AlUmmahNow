@@ -105,7 +105,7 @@ describe('GoLive', () => {
     const key = screen.getByTestId('studio-golive-key');
     expect(key).toHaveAttribute('type', 'password');
     expect(screen.getByTestId('studio-golive-ffmpeg')).not.toHaveTextContent('SECRETKEY');
-    expect(steps()).toEqual([text.steps.rtmp, text.steps.goLive, text.steps.stream]);
+    expect(steps()).toEqual([text.steps.rtmp, text.steps.keyframes, text.steps.goLive, text.steps.stream]);
     expect(screen.queryByTestId('studio-golive-obs')).toBeNull();
     fireEvent.click(screen.getByTestId('studio-golive-reveal'));
     expect(key).toHaveAttribute('type', 'text');
