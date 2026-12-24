@@ -43,7 +43,7 @@ firewall=$(id_of firewalls)
 
 if [ -z "$(id_of servers)" ]; then
   # IPv4 only: every encoder has it, and Docker hides the sender's address on IPv6, which the per-address limits need
-  api POST /servers "$(jq -n --arg n $NAME --arg t "$type" --arg l "$location" --argjson k "$key" --argjson f "$firewall" --rawfile u cloud-init.yml '
+  api POST /servers "$(jq -n --arg n $NAME --arg t "$type" --arg l "$location" --argjson k "$key" --argjson f "$firewall" --rawfile u setup.sh '
     {name:$n, server_type:$t, location:$l, image:"debian-13", ssh_keys:[$k], firewalls:[{firewall:$f}], user_data:$u, public_net:{enable_ipv4:true, enable_ipv6:false}}')" >/dev/null
 fi
 server=$(id_of servers)

@@ -41,11 +41,8 @@ jobs:
         run: go test -run '^$' -fuzz '^Fuzz' -fuzztime 30s .
       - name: Known weaknesses
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-      - name: Scripts and server definition
-        run: |
-          shellcheck deploy/*.sh e2e/*.sh
-          sudo apt-get update -qq && sudo apt-get install -y -qq cloud-init >/dev/null
-          cloud-init schema -c deploy/cloud-init.yml
+      - name: Scripts
+        run: shellcheck deploy/*.sh e2e/*.sh
 
   e2e:
     name: Encoder to player
@@ -77,32 +74,53 @@ jobs:
         working-directory: apps/api-videos
         run: RELAY_BIN="$RUNNER_TEMP/rtmp-relay" npx tsx --conditions=import --test-reporter=spec ../../services/rtmp-relay/e2e/run.ts
 
-  image:
-    name: Image, load and deploy script
+  server:
+    name: Server setup and deploy (${{ matrix.system }})
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['debian:13', 'ubuntu:24.04', 'ubuntu:26.04']
     steps:
       - uses: actions/checkout@v6
-      - name: Build
-        run: docker build --build-arg VERSION="${GITHUB_SHA::12}" -t relay:test services/rtmp-relay
-      - name: Deploy, update, roll back
-        run: services/rtmp-relay/e2e/deploy-test.sh relay:test
+      - run: docker build --build-arg VERSION="${GITHUB_SHA::12}" -t relay:test services/rtmp-relay
+      - run: services/rtmp-relay/e2e/server-test.sh "$SYSTEM" relay:test
+        env:
+          SYSTEM: ${{ matrix.system }}
+
+  load:
+    name: Load (${{ matrix.memory }})
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { memory: 1 GB, settings: relay.env.example }
+          - { memory: 4 GB, settings: relay.env.4gb.example }
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare
+        run: |
+          docker build --build-arg VERSION="${GITHUB_SHA::12}" -t relay:test services/rtmp-relay
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Load
         # bash with pipefail, so tee does not hide a failure
         shell: bash
-        run: |
-          docker rm -f rtmp-relay registry >/dev/null
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          node services/rtmp-relay/e2e/load.mjs relay:test | tee load.txt
-      - name: Load summary
+        run: node services/rtmp-relay/e2e/load.mjs relay:test "services/rtmp-relay/deploy/$SETTINGS" | tee load.txt
+        env:
+          SETTINGS: ${{ matrix.settings }}
+      - name: Summary
         if: always()
         run: sed -n '/^### Load/,$p' load.txt >> "$GITHUB_STEP_SUMMARY" || true
 
   publish:
     name: Publish image
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [test, e2e, image]
+    needs: [test, e2e, server, load]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -115,8 +133,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build and push
+        # Hetzner has servers with x86 and with Arm processors
         run: |
-          docker build --build-arg VERSION="${GITHUB_SHA::12}" --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" --label "org.opencontainers.image.revision=${GITHUB_SHA}" -t "$IMAGE:$GITHUB_SHA" services/rtmp-relay
-          docker push "$IMAGE:$GITHUB_SHA"
-          { echo "Deploy with:"; echo; echo "    ./deploy.sh root@<server> deploy $(docker inspect -f '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")"; } >> "$GITHUB_STEP_SUMMARY"
+          docker buildx build --platform linux/amd64,linux/arm64 --push --metadata-file image.json --build-arg VERSION="${GITHUB_SHA::12}" --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" --label "org.opencontainers.image.revision=${GITHUB_SHA}" -t "$IMAGE:$GITHUB_SHA" services/rtmp-relay
+          { echo "Deploy with:"; echo; echo "    ./deploy.sh root@<server> deploy $IMAGE@$(jq -r '."containerimage.digest"' image.json)"; } >> "$GITHUB_STEP_SUMMARY"
