@@ -333,6 +333,20 @@ when the cause is fixed or the work later succeeds.
   skew-recovery flow (event `aun:version-skew`): reload, but never during an
   upload.
 
+### A page whose data breaks off
+
+Next streams each page. When the connection drops part way, the reader's error ("Error in input stream" in
+Firefox, "network error" in Chrome) lands in the error boundary. `isBrokenStreamError` and the rest are in
+`packages/shared-types/src/error-reporting/page-stream.ts`:
+
+- A refresh of the page in use is read to its end first and asked for once more if it breaks
+  (`replayBrokenRefreshes`, installed by `ErrorReportingProvider`), so the page and what was typed into it stay.
+  Reported as `caught` with `refresh` and `recovered`.
+- Otherwise the boundary loads the page again by itself once a minute at most (`useStreamRetry`), reported with
+  `screen: loading-again`. A second break shows the error with **Try again**.
+- **Try again** calls Next's `retry`, which asks the server. `reset` only renders the same broken data again: pass
+  both from every `error.tsx`.
+
 ## API error envelope
 
 Every 4xx/5xx JSON answer from api-videos and admin-api leaves in one shape

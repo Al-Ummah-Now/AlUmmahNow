@@ -42,6 +42,8 @@ export interface ErrorScreenStrings {
   updateNow: string;
   updateLater: string;
   updateNotice: string;
+  /** While a page whose data broke off loads again by itself (page-stream.ts) */
+  loadingAgain: string;
 }
 
 export const ERROR_SCREEN_STRINGS: Record<'en' | 'ar', ErrorScreenStrings> = {
@@ -76,6 +78,7 @@ export const ERROR_SCREEN_STRINGS: Record<'en' | 'ar', ErrorScreenStrings> = {
     updateNow: 'Reload now',
     updateLater: 'Later',
     updateNotice: 'A new version of the site is available.',
+    loadingAgain: 'The connection dropped. Loading the page again…',
   },
   ar: {
     kinds: {
@@ -108,6 +111,7 @@ export const ERROR_SCREEN_STRINGS: Record<'en' | 'ar', ErrorScreenStrings> = {
     updateNow: 'أعد التحميل الآن',
     updateLater: 'لاحقًا',
     updateNotice: 'يتوفر إصدار جديد من الموقع.',
+    loadingAgain: 'انقطع الاتصال. جارٍ تحميل الصفحة مرة أخرى…',
   },
 };
 

@@ -6,7 +6,7 @@ import { errorRefFromDigest } from '@al-ummah/shared-types';
 const report = jest.fn((_e: unknown, opts?: { ref?: string }) => opts?.ref ?? 'ERR-CLNT-0001');
 jest.mock('@/lib/errors/reporter', () => ({ reportError: (e: unknown, o: { ref?: string }) => report(e, o) }));
 const recover = jest.fn(() => false);
-jest.mock('@/lib/version-skew/recovery', () => ({ recoverFromVersionSkew: (...a: unknown[]) => (recover as (...x: unknown[]) => boolean)(...a) }));
+jest.mock('@/lib/version-skew/recovery', () => ({ recoverFromVersionSkew: (...a: unknown[]) => (recover as (...x: unknown[]) => boolean)(...a), isReloadHeld: () => false }));
 
 const leaving = jest.fn(() => false);
 jest.mock('@/lib/errors/leaving', () => ({ isLeavingPage: () => leaving() }));
@@ -86,6 +86,47 @@ describe('FriendlyError', () => {
       act(() => void jest.advanceTimersByTime(8_000));
       expect(screen.getByTestId('friendly-error')).toHaveAttribute('data-kind', 'offline');
       expect(report).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a page stream that broke loads again by itself once and says so, then shows; Try again asks the server', () => {
+    jest.useFakeTimers();
+    window.sessionStorage.clear();
+    try {
+      const retry = jest.fn();
+      const reset = jest.fn();
+      const { rerender } = render(<FriendlyError error={new TypeError('Error in input stream')} reset={reset} retry={retry} boundary="locale" />);
+      // No Navigation API here: a page that is being left is gone by now
+      act(() => void jest.advanceTimersByTime(1_000));
+      expect(retry).not.toHaveBeenCalled();
+      act(() => void jest.advanceTimersByTime(500));
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('page-loading-again')).toHaveTextContent('Loading the page again');
+      expect(screen.queryByTestId('friendly-error')).toBeNull();
+      expect(report).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ extra: { boundary: 'locale', screen: 'loading-again' } }));
+      rerender(<FriendlyError error={new TypeError('Error in input stream')} reset={reset} retry={retry} boundary="locale" />);
+      act(() => void jest.advanceTimersByTime(1_500));
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ shown: true }));
+      act(() => screen.getByRole('button', { name: 'Try again' }).click());
+      expect(retry).toHaveBeenCalledTimes(2);
+      expect(reset).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a load that brings nothing gives way to the error', () => {
+    jest.useFakeTimers();
+    window.sessionStorage.clear();
+    try {
+      render(<FriendlyError error={new TypeError('Error in input stream')} retry={() => undefined} boundary="locale" />);
+      act(() => void jest.advanceTimersByTime(1_500));
+      expect(screen.getByTestId('page-loading-again')).toBeInTheDocument();
+      act(() => void jest.advanceTimersByTime(20_000));
+      expect(screen.getByTestId('friendly-error')).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
