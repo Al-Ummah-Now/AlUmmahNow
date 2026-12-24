@@ -954,3 +954,31 @@ func TestConfig(t *testing.T) {
 		}
 	}
 }
+
+// Segments wait in memory while the edge is away, so one must not hold much more than its size.
+func TestSegmentsHoldNoSpareMemory(t *testing.T) {
+	var got []Segment
+	m, err := newMuxer([]*gortmplib.Track{h264Track(testSPS)}, time.Now(), func(s Segment) error { got = append(got, s); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 101 {
+		nal := make([]byte, 30_000)
+		nal[0] = 0x41
+		if i%50 == 0 {
+			nal[0] = 0x65
+		}
+		at := time.Duration(i) * 40 * time.Millisecond
+		if err := m.Video(at, at, [][]byte{nal}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("%d segments", len(got))
+	}
+	for _, s := range got {
+		if spare := cap(s.data) - len(s.data); spare > 16<<10 {
+			t.Errorf("%d bytes hold %d spare", len(s.data), spare)
+		}
+	}
+}

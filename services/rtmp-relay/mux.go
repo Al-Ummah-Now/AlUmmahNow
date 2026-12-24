@@ -271,7 +271,15 @@ func (m *Muxer) cut(end time.Duration) error {
 	if len(m.sound) > 0 {
 		part.Tracks = append(part.Tracks, &fmp4.PartTrack{ID: 2, BaseTime: uint64(m.audioBase), Samples: m.sound})
 	}
+	// Room for all of it at once: a buffer that grows ends up to twice too large, and segments may wait in memory
+	size := 4096
+	for _, samples := range [][]*fmp4.Sample{m.video, m.sound} {
+		for _, s := range samples {
+			size += len(s.Payload) + 16
+		}
+	}
 	var buf seekablebuffer.Buffer
+	buf.Grow(size)
 	if err := part.Marshal(&buf); err != nil {
 		return err
 	}
