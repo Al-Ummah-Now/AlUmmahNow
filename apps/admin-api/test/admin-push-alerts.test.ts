@@ -77,8 +77,9 @@ function setup() {
 describe('Admin app alerts', () => {
   it('each role gets the alerts of the pages it has', () => {
     assert.deepEqual(allowedPushAlerts(['reviewer']), []);
-    assert.deepEqual(allowedPushAlerts(['moderator']), ['overdue_reports']);
-    assert.deepEqual(allowedPushAlerts(['admin']), ['overdue_reports', 'site_down', 'costs', 'approvals']);
+    assert.deepEqual(allowedPushAlerts(['moderator']), ['review_waiting', 'review_decided', 'overdue_reports']);
+    assert.deepEqual(allowedPushAlerts(['content_reviewer']), []);
+    assert.deepEqual(allowedPushAlerts(['admin']), ['review_waiting', 'review_decided', 'overdue_reports', 'site_down', 'costs', 'approvals']);
   });
 
   it('nothing is sent until the person turns a kind on, and what was there before is not news', async () => {
@@ -226,6 +227,7 @@ describe('Admin app alerts', () => {
 });
 
 describe('the switches', () => {
+  const review = { review_waiting: false, review_decided: false };
   const app = new Hono<{ Bindings: AdminBindings; Variables: { auth: AuthContext } }>();
   app.use('*', (c, next) => {
     c.set('auth', { userId: 'u', roles: [c.req.header('x-role') ?? 'admin'], payload: {} } as AuthContext);
@@ -239,12 +241,28 @@ describe('the switches', () => {
 
   it('lists the kinds the role allows, all off, and turns one on and off', async () => {
     const { env } = setup();
-    assert.deepEqual(await push(env, 'moderator'), { overdue_reports: false });
-    assert.deepEqual(await push(env, 'admin'), { overdue_reports: false, site_down: false, costs: false, approvals: false });
+    assert.deepEqual(await push(env, 'moderator'), { ...review, overdue_reports: false });
+    assert.deepEqual(await push(env, 'admin'), { ...review, overdue_reports: false, site_down: false, costs: false, approvals: false });
     assert.equal((await put(env, 'admin', { kind: 'costs', enabled: true })).status, 200);
-    assert.deepEqual(await push(env, 'admin'), { overdue_reports: false, site_down: false, costs: true, approvals: false });
+    assert.deepEqual(await push(env, 'admin'), { ...review, overdue_reports: false, site_down: false, costs: true, approvals: false });
     assert.equal((await put(env, 'admin', { kind: 'costs', enabled: false })).status, 200);
-    assert.deepEqual(await push(env, 'admin'), { overdue_reports: false, site_down: false, costs: false, approvals: false });
+    assert.deepEqual(await push(env, 'admin'), { ...review, overdue_reports: false, site_down: false, costs: false, approvals: false });
+  });
+
+  it('the two about the review queue are kept apart: the five minute check never sends them', async () => {
+    const t = setup();
+    await t.staff('u', 'moderator');
+    assert.equal((await put(t.env, 'moderator', { kind: 'review_waiting', enabled: true })).status, 200);
+    assert.deepEqual(await push(t.env, 'moderator'), { review_waiting: true, review_decided: false, overdue_reports: false });
+    assert.deepEqual(await t.tick(NOW), []);
+    // Off and on again keeps the hour of the last one
+    await t.sql("UPDATE admin_review_push SET sent_at = 5 WHERE user_id = 'u'");
+    await put(t.env, 'moderator', { kind: 'review_waiting', enabled: false });
+    assert.deepEqual(await push(t.env, 'moderator'), { ...review, overdue_reports: false });
+    await put(t.env, 'moderator', { kind: 'review_waiting', enabled: true });
+    assert.deepEqual({ ...(await t.env.REPORTS_DB.prepare('SELECT enabled, sent_at FROM admin_review_push').first()) }, { enabled: 1, sent_at: 5 });
+    await t.sql("DELETE FROM admin_staff WHERE user_id = 'u'");
+    assert.equal(await t.env.REPORTS_DB.prepare('SELECT 1 FROM admin_review_push').first(), null);
   });
 
   it('refuses a kind the role does not allow, and an unknown one', async () => {

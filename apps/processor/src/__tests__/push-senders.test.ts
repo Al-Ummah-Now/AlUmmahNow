@@ -91,7 +91,7 @@ class Counting implements PushProvider {
 
 const APNS_TOKEN = 'ab'.repeat(32);
 const target = (over: Partial<PushTarget> = {}): PushTarget => ({ installId: 'install-1', userId: 'u1', app: 'admin', platform: 'ios', provider: 'apns', token: APNS_TOKEN, locale: 'en', ...over });
-const alert: AlertPush = { kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'Video held for review · NSFW · 4 min left', openLabel: 'Open', claimLabel: 'Claim', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 };
+const alert: AlertPush = { kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'An item is waiting for review.', openLabel: 'Open', claimLabel: 'Claim', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 };
 const clear: AlertPush = { kind: 'clear', reviewId: 'rev-1', ttlSeconds: 3600 };
 const notice = staffNotice('site_down', 'en');
 const message: PushMessage = { notificationId: 'n-1', notificationKey: 'newVideo', category: 'new_videos', params: { title: 'x' }, actionUrl: '/watch/v1' };
@@ -148,7 +148,7 @@ describe('APNs', () => {
     expect(req).toMatchObject({ method: 'POST', path: `/3/device/${APNS_TOKEN}` });
     expect(req!.headers).toMatchObject({ 'apns-topic': 'net.alummahnow.admin', 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-collapse-id': 'rev-1', 'apns-expiration': String(1_800_000_000 + 600) });
     expect(JSON.parse(req!.body)).toEqual({
-      aps: { alert: { title: 'Review queue', body: 'Video held for review · NSFW · 4 min left' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'review-queue', category: 'REVIEW_ALERT' },
+      aps: { alert: { title: 'Review queue', body: 'An item is waiting for review.' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'review-queue', category: 'REVIEW_ALERT' },
       reviewId: 'rev-1',
       url: '/moderation/review/rev-1',
     });
@@ -187,7 +187,12 @@ describe('APNs', () => {
     const [req] = server.on('api.push.apple.com');
     expect(req!.headers).toMatchObject({ 'apns-push-type': 'background', 'apns-priority': '5' });
     expect(req!.headers['apns-collapse-id']).toBeUndefined();
-    expect(JSON.parse(req!.body)).toEqual({ aps: { 'content-available': 1 }, clear: 'rev-1' });
+    const payload = JSON.parse(req!.body);
+    expect(payload).toEqual({ aps: { 'content-available': 1 }, type: 'review_clear', reviewId: 'rev-1' });
+    // How the released iPhone and iPad app reads it (AUNAdmin AdminPush.swift): it ignores a push without this type,
+    // then takes off the alerts of `reviewIds`, or of the one `reviewId`
+    const cleared = payload.type === 'review_clear' ? (payload.reviewIds ?? (payload.reviewId ? [payload.reviewId] : [])) : [];
+    expect(cleared).toEqual(['rev-1']);
   });
 
   it('the provider token is cached, renewed after 40 min, and dropped when APNs refuses it', async () => {
@@ -254,7 +259,7 @@ describe('FCM HTTP v1', () => {
       message: {
         token: 'fcm-token',
         data: { kind: 'review_alert', reviewId: 'rev-1', url: '/moderation/review/rev-1' },
-        android: { priority: 'HIGH', ttl: '600s', collapse_key: 'rev-1', notification: { channel_id: 'review_queue', title: 'Review queue', body: 'Video held for review · NSFW · 4 min left', tag: 'rev-1', notification_priority: 'PRIORITY_HIGH' } },
+        android: { priority: 'HIGH', ttl: '600s', collapse_key: 'rev-1', notification: { channel_id: 'review_queue', title: 'Review queue', body: 'An item is waiting for review.', tag: 'rev-1', notification_priority: 'PRIORITY_HIGH' } },
       },
     });
     expect(JSON.parse(rest[1]!.body).message).toEqual({ token: 'fcm-token', data: { kind: 'review_clear', reviewId: 'rev-1' }, android: { priority: 'HIGH', ttl: '3600s' } });
@@ -368,8 +373,8 @@ describe('WNS', () => {
 
   it('review toasts sit under the localised "Admin · Review queue" header (#1307)', async () => {
     const { reviewAlertText } = await import('@al-ummah/shared-types');
-    const en = reviewToastXml({ ...alert, ...reviewAlertText('nsfw', 9, 'en') });
-    const ar = reviewToastXml({ ...alert, ...reviewAlertText('nsfw', 9, 'ar') });
+    const en = reviewToastXml({ ...alert, ...reviewAlertText('en') });
+    const ar = reviewToastXml({ ...alert, ...reviewAlertText('ar') });
     expect(en).toMatch(/^<toast [^>]*><header id="admin-review-queue" title="Admin · Review queue" arguments="review-queue" activationType="foreground"\/><visual>/);
     expect(ar).toContain('<header id="admin-review-queue" title="الإدارة، طابور المراجعة"');
     // The header id is fixed: every review alert joins the one group
@@ -390,6 +395,9 @@ describe('end to end: a held item reaches an Admin iPhone through the APNs sende
     reports.raw
       .prepare("INSERT INTO site_settings (key, value, updated_by, updated_at) VALUES ('review-alerts:settings', ?, 'a', 'now')")
       .run(JSON.stringify({ enabled: true, escalateAllAfterSeconds: 120, escalateSeniorsAfterSeconds: 240, owners: [], rota: [{ userId: 'rev', senior: true, timeZone: 'UTC', shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '24:00' }] }] }));
+    reports.raw.exec(`INSERT INTO admin_staff (user_id, role, last_seen_at, created_at, updated_at) VALUES ('rev', 'moderator', '', '', '');
+      INSERT INTO admin_review_push (user_id, kind, enabled) VALUES ('rev', 'review_waiting', 1);
+      INSERT INTO content_reviews (id, subject_type, subject_id, status, mode, created_at, updated_at) VALUES ('rev-9', 'video', 'v', 'in_review', 'enforce', '', '')`);
     db.raw.prepare("INSERT INTO push_devices (install_id, user_id, app, platform, provider, token, locale, created_at, updated_at) VALUES ('adm-1', 'rev', 'admin', 'ios', 'apns', ?, 'ar', 0, 0)").run(APNS_TOKEN);
     const env = {
       APNS_KEY_P8: pem(await crypto.subtle.exportKey('pkcs8', keys.privateKey)),
@@ -403,7 +411,7 @@ describe('end to end: a held item reaches an Admin iPhone through the APNs sende
     const out = await handleReviewAlert({ NOTIFICATIONS_DB: db, REPORTS_DB: reports }, providers, { event: 'held', reviewId: 'rev-9', reason: 'nsfw', deadlineAt: at + 5 * 60000, at }, createLogger('t', { logLevel: 'error' }), at);
     expect(out.summary).toMatchObject({ sent: 1, reached: ['rev'] });
     const body = JSON.parse(server.on('api.push.apple.com')[0]!.body);
-    expect(body.aps.alert).toEqual({ title: 'طابور المراجعة', body: 'مرئي محجوز للمراجعة، محتوى غير لائق، بقي ٥ د' });
+    expect(body.aps.alert).toEqual({ title: 'طابور المراجعة', body: 'عنصر ينتظر المراجعة.' });
     expect((db.raw.prepare("SELECT alerted_at FROM review_alerts WHERE review_id = 'rev-9'").get() as { alerted_at: number }).alerted_at).toBe(at);
   });
 });

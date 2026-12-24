@@ -65,12 +65,14 @@
 --   apps/admin-api/migrations/0071_review_checked_at.sql
 --   apps/admin-api/migrations/0072_moderation_feedback.sql
 --   apps/admin-api/migrations/0073_admin_push_alerts.sql
+--   apps/admin-api/migrations/0074_admin_review_push.sql
 
 CREATE TABLE admin_audit_log (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, actor_email TEXT, action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE admin_notification_email (user_id TEXT NOT NULL, category TEXT NOT NULL, locale TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), PRIMARY KEY (user_id, category));
 CREATE TABLE admin_notification_state (user_id TEXT NOT NULL, notification_id INTEGER NOT NULL REFERENCES admin_notifications(seq) ON DELETE CASCADE, PRIMARY KEY (user_id, notification_id));
 CREATE TABLE admin_notifications (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK (category IN ('costs', 'errors', 'contact', 'reports', 'approvals', 'tiers', 'releases')), detail TEXT, href TEXT NOT NULL, recipient TEXT, legacy_email INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE admin_push_alerts (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('overdue_reports', 'site_down', 'costs', 'approvals')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), seen TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, kind)) WITHOUT ROWID;
+CREATE TABLE admin_review_push (user_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('review_waiting', 'review_decided')), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), sent_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, kind)) WITHOUT ROWID;
 CREATE TABLE admin_staff (user_id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK (role IN ('super_admin', 'admin', 'moderator')), name TEXT, email TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), inactive_reason TEXT, last_seen_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE ai_budget_daily (day TEXT NOT NULL, feature TEXT NOT NULL, reserved REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, feature));
 CREATE TABLE ai_rate_minute (scope TEXT NOT NULL, minute INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (scope, minute)) WITHOUT ROWID;
@@ -295,6 +297,7 @@ CREATE INDEX idx_theme_packages_deleted ON theme_packages (deleted_at) WHERE del
 CREATE INDEX idx_user_warnings_user ON user_warnings(user_id, created_at DESC, id DESC);
 CREATE TRIGGER admin_notification_erase_staff AFTER DELETE ON admin_staff BEGIN DELETE FROM admin_notification_state WHERE user_id = OLD.user_id; DELETE FROM admin_notification_email WHERE user_id = OLD.user_id; DELETE FROM admin_notifications WHERE recipient = OLD.user_id; END;
 CREATE TRIGGER admin_push_alerts_erase_staff AFTER DELETE ON admin_staff BEGIN DELETE FROM admin_push_alerts WHERE user_id = OLD.user_id; END;
+CREATE TRIGGER admin_review_push_erase_staff AFTER DELETE ON admin_staff BEGIN DELETE FROM admin_review_push WHERE user_id = OLD.user_id; END;
 CREATE TRIGGER job_outbox_auth_request_added AFTER INSERT ON auth_moderation_requests BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', NEW.id, 'u', json_object('status', NEW.delivery_status, 'attempts', NEW.delivery_attempts, 'error', substr(NEW.delivery_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
 CREATE TRIGGER job_outbox_auth_request_changed AFTER UPDATE ON auth_moderation_requests WHEN OLD.delivery_status IS NOT NEW.delivery_status OR OLD.delivery_attempts IS NOT NEW.delivery_attempts BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', NEW.id, 'u', json_object('status', NEW.delivery_status, 'attempts', NEW.delivery_attempts, 'error', substr(NEW.delivery_error, 1, 200), 'created_at', NEW.created_at, 'updated_at', NEW.updated_at), CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;
 CREATE TRIGGER job_outbox_auth_request_removed AFTER DELETE ON auth_moderation_requests BEGIN INSERT INTO job_outbox (src, id, op, snap, at) VALUES ('auth_request', OLD.id, 'd', NULL, CAST(unixepoch('subsec') * 1000 AS INTEGER)); END;

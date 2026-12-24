@@ -7,7 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { clearVideoReviewSettingsCache, eraseTombstoneKey } from '@al-ummah/shared-types';
+import { clearVideoReviewSettingsCache, eraseTombstoneKey, isReviewAlertPayload } from '@al-ummah/shared-types';
 import meRouter from '../src/routers/me.router';
 import reviewRouter from '../src/routers/review.router';
 import { adminMiddleware } from '../src/middleware/auth';
@@ -35,7 +35,9 @@ function setup() {
   const real = sqliteD1();
   const decisions: any[] = [];
   const lookups: any[] = [];
-  const state = { videosStatus: 200, namesDown: false, during: async () => {} };
+  /** What the Admin app alerts were told */
+  const events: string[] = [];
+  const state = { videosStatus: 200, namesDown: false, processorDown: false, during: async () => {} };
   /** Holds back the first read of a review until `n` requests have made theirs. */
   let gate: { left: number; open: () => void; opened: Promise<void> } | null = null;
   const together = (n: number) => {
@@ -79,6 +81,16 @@ function setup() {
       },
     },
     INTERNAL_API_KEY: 'k',
+    PROCESSOR: {
+      fetch: async (url: string, init: RequestInit) => {
+        if (state.processorDown) throw new Error('down');
+        assert.equal(url, 'https://processor.internal/internal/review-alerts/events');
+        const event = JSON.parse(String(init.body));
+        assert.ok(isReviewAlertPayload(event));
+        events.push(`${event.event} ${event.reviewId} ${event.userId}`);
+        return Response.json({ queued: true }, { status: 202 });
+      },
+    },
   };
   const insert = (id: string, extra: Record<string, unknown> = {}) => {
     const row = { id, subject_type: 'video', subject_id: 'v1', channel_id: 'ch1', owner_id: 'u1', status: 'in_review', mode: 'enforce', created_at: NOW, updated_at: NOW, sla_due_at: NOW, ...extra };
@@ -103,12 +115,42 @@ function setup() {
     const res = await app.request(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-test-user': user, 'x-test-roles': roles, ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, env as never);
     return { status: res.status, body: (await res.json()) as any };
   };
-  return { insert, row, set, erase, actions, as, amina: as('rev1'), bilal: as('rev2'), decisions, lookups, state, together };
+  return { insert, row, set, erase, actions, as, amina: as('rev1'), bilal: as('rev2'), decisions, lookups, events, state, together };
 }
 
 const CLAIM = '/api/review/r1/claim';
 const DECIDE = '/api/review/r1/decision';
 const statuses = (answers: { status: number }[]) => answers.map((a) => a.status).sort();
+
+describe('the Admin app alerts', () => {
+  it('hear of opening, a claim but not its renewals, and a decision', async () => {
+    const t = setup();
+    t.insert('r1');
+    await t.amina('/api/review/r1');
+    assert.deepEqual(Object.keys((await t.amina(CLAIM, {})).body.result).sort(), ['assignedTo', 'claimExpiresAt']);
+    await t.amina(CLAIM, {});
+    await t.bilal(CLAIM, {});
+    await t.amina(DECIDE, { decision: 'approve' });
+    // Looking at a decided review, and undoing it, tell nobody
+    await t.bilal('/api/review/r1');
+    await t.amina(DECIDE, { decision: 'undo' });
+    assert.deepEqual(t.events, ['opened r1 rev1', 'claimed r1 rev1', 'decided r1 rev1']);
+  });
+
+  it('hear when it is handed on to a senior reviewer', async () => {
+    const t = setup();
+    t.insert('r1');
+    assert.equal((await t.amina(DECIDE, { decision: 'escalate' })).status, 200);
+    assert.deepEqual(t.events, ['decided r1 rev1']);
+  });
+
+  it('being down never fails the reviewer', async () => {
+    const t = setup();
+    t.insert('r1');
+    t.state.processorDown = true;
+    assert.deepEqual([(await t.amina('/api/review/r1')).status, (await t.amina(CLAIM, {})).status, (await t.amina(DECIDE, { decision: 'approve' })).status], [200, 200, 200]);
+  });
+});
 
 describe('a claim', () => {
   it('holds the review for 3 minutes; another reviewer is told who has it and until when', async () => {

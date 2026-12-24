@@ -8,6 +8,7 @@
  *
  * Pure: no Workers runtime.
  */
+import type { ReviewPushKind } from './review-alerts';
 
 export const STAFF_ALERT_KINDS = ['overdue_reports', 'site_down', 'costs', 'approvals'] as const;
 export type StaffAlertKind = (typeof STAFF_ALERT_KINDS)[number];
@@ -35,8 +36,11 @@ export function isStaffAlertRequest(value: unknown): value is StaffAlertRequest 
   return (STAFF_ALERT_KINDS as readonly unknown[]).includes(v.kind) && typeof v.userId === 'string' && /^[A-Za-z0-9_:.@-]{1,128}$/.test(v.userId);
 }
 
+/** Every alert a staff member can turn on in the Admin app. */
+export type AdminPushKind = StaffAlertKind | ReviewPushKind;
+
 /** The collapse id and tag of a kind: one notification per kind on a device. */
-export const staffAlertTag = (kind: StaffAlertKind): string => `staff-${kind}`;
+export const staffAlertTag = (kind: AdminPushKind): string => `staff-${kind}`;
 
 /** The admin page an alert opens. */
 export const STAFF_ALERT_PATHS: Readonly<Record<StaffAlertKind, string>> = {

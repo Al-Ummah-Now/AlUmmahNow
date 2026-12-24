@@ -1,8 +1,8 @@
 import { fromHono } from 'chanfana';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { STAFF_ALERT_KINDS } from '@al-ummah/shared-types';
 import { notificationCategories } from '../lib/admin-notifications';
+import { ADMIN_PUSH_KINDS } from '../lib/admin-push-alerts';
 
 const category = z.enum(notificationCategories);
 const positiveId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -11,7 +11,7 @@ export const readChange = z.union([
   z.object({ all: z.literal(true), read: z.literal(true) }),
 ]);
 export const emailChange = z.object({ category, enabled: z.boolean(), locale: z.enum(['en', 'ar']) });
-export const pushChange = z.object({ kind: z.enum(STAFF_ALERT_KINDS), enabled: z.boolean() });
+export const pushChange = z.object({ kind: z.enum(ADMIN_PUSH_KINDS), enabled: z.boolean() });
 const page = z.object({
   items: z.array(z.object({
     id: positiveId,
@@ -25,7 +25,7 @@ const page = z.object({
   next: positiveId.nullable(),
   email: z.partialRecord(category, z.boolean()),
   /** The Admin app alerts this person may have, and which are on. */
-  push: z.partialRecord(z.enum(STAFF_ALERT_KINDS), z.boolean()),
+  push: z.partialRecord(z.enum(ADMIN_PUSH_KINDS), z.boolean()),
 });
 const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } });
 const success = <T extends z.ZodType>(result: T) => ({

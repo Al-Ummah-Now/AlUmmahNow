@@ -131,6 +131,12 @@
                         "push": {
                           "type": "object",
                           "properties": {
+                            "review_waiting": {
+                              "type": "boolean"
+                            },
+                            "review_decided": {
+                              "type": "boolean"
+                            },
                             "overdue_reports": {
                               "type": "boolean"
                             },
@@ -374,6 +380,8 @@
                   "kind": {
                     "type": "string",
                     "enum": [
+                      "review_waiting",
+                      "review_decided",
                       "overdue_reports",
                       "site_down",
                       "costs",

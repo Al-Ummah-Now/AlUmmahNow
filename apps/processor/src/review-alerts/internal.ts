@@ -43,7 +43,7 @@ function tokenHint(provider: string, token: string): string {
 }
 
 /** Queues a review alert event (the producer side for callers without the queue binding). */
-export async function queueReviewAlert(env: Pick<QueueEnvironment, 'REVIEW_ALERTS_QUEUE'>, payload: ReviewAlertPayload): Promise<boolean> {
+export async function queueReviewAlert(env: { REVIEW_ALERTS_QUEUE?: QueueEnvironment['REVIEW_ALERTS_QUEUE'] }, payload: ReviewAlertPayload): Promise<boolean> {
   if (!env.REVIEW_ALERTS_QUEUE) return false;
   await env.REVIEW_ALERTS_QUEUE.send({
     id: `review-alert-${payload.reviewId}-${payload.event}-${payload.at}`,

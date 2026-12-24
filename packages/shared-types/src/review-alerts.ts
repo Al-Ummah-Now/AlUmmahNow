@@ -1,4 +1,3 @@
-import { formatNumber, metaSeparator } from './locale-format';
 /**
  * Review alerts for the native Admin app (wiki AUN-ADMIN-NATIVE "Alerts and the 5-minute target").
  *
@@ -7,13 +6,14 @@ import { formatNumber, metaSeparator } from './locale-format';
  * see the item, pushes to their Admin app installs (push_devices.app = 'admin'), schedules the
  * escalations, and clears the alert on the other devices once someone claims the item.
  *
- * Who is alerted is admin-managed (admin-web → Review alerts): the rota, the escalation times
- * and the owners all live in the admin settings (reports D1 site_settings, key
- * REVIEW_ALERT_SETTINGS_KEY). Nothing is per person in code.
+ * Who is alerted: only people who turned it on in the Admin app (REVIEW_PUSH_KINDS), while they hold
+ * a role that reviews, at most once an hour. When is admin-managed (admin-web → Review alerts): the
+ * rota, the escalation times and the owners all live in the admin settings (reports D1 site_settings,
+ * key REVIEW_ALERT_SETTINGS_KEY). Nothing is per person in code.
  *
- * Privacy: a push carries only "Video held for review · <reason> · <n> min left" and the
- * review id. Never a title, channel, thumbnail, attachment or media URL. Items with a minor
- * present (and other escalations) go only to senior reviewers, at every step.
+ * Privacy: a push carries one of the fixed sentences below and the review id. Never a title, channel,
+ * reason, thumbnail, attachment or media URL. Items with a minor present, other escalations and items
+ * under a case are never told, to anyone.
  *
  * Pure: no Workers runtime.
  */
@@ -30,17 +30,18 @@ export const REVIEW_ALERT_QUEUES = {
 } as const;
 
 /**
- * - held:     a video was held for a person: alert the on-call reviewers, schedule escalations
+ * - held:     an item was held for a person: alert the on-call reviewers, schedule escalations
  * - escalate: scheduled by `held` (step 1 at escalateAllAfterSeconds, step 2 at escalateSeniorsAfterSeconds)
  * - opened:   a reviewer opened the item (from the alert or the queue): measured only
  * - claimed:  a reviewer claimed it: escalations stop, the other devices get a silent "clear"
- * - decided:  approved, rejected or escalated by a person: every device is cleared
+ * - decided:  approved, rejected or escalated by a person: every device is cleared; who followed an approved
+ *             or rejected one is told
  */
 export type ReviewAlertEvent = 'held' | 'escalate' | 'opened' | 'claimed' | 'decided';
 
 export const REVIEW_ALERT_EVENTS = ['held', 'escalate', 'opened', 'claimed', 'decided'] as const satisfies readonly ReviewAlertEvent[];
 
-/** Why the item waits (the only detail a push may show). Mirrors VideoReviewHoldCause plus `minor`. */
+/** Why the item waits (stored for measurement; never pushed). Mirrors VideoReviewHoldCause plus `minor`. */
 export type ReviewAlertReason = 'nsfw' | 'minor' | 'risk' | 'escalation' | 'check_failed' | 'budget' | 'appeal';
 
 export const REVIEW_ALERT_REASONS = ['nsfw', 'minor', 'risk', 'escalation', 'check_failed', 'budget', 'appeal'] as const satisfies readonly ReviewAlertReason[];
@@ -55,7 +56,7 @@ export interface ReviewAlertPayload {
   reason?: ReviewAlertReason;
   /** held: a minor is present or the item is an escalation: senior reviewers only. */
   seniorOnly?: boolean;
-  /** held: the SLA deadline (ms since epoch) the "n min left" counts down to. */
+  /** held: the SLA deadline (ms since epoch). */
   deadlineAt?: number;
   /** held: the video (stored for measurement; never pushed). */
   videoId?: string;
@@ -261,39 +262,34 @@ export function reviewAlertRecipients(settings: ReviewAlertSettings, item: { sen
   return [...out].sort();
 }
 
+// The switches
+// ---------------------------------------------------------------------------
+
+/**
+ * What a staff member can turn on for themselves in the Admin app (admin_review_push; none is on by default):
+ * - review_waiting: an item is waiting for review
+ * - review_decided: a review they claimed, or were alerted about, has been decided by someone else
+ */
+export const REVIEW_PUSH_KINDS = ['review_waiting', 'review_decided'] as const;
+export type ReviewPushKind = (typeof REVIEW_PUSH_KINDS)[number];
+
 // ---------------------------------------------------------------------------
 // What a push says (rendered per device locale; nothing else is sent)
 // ---------------------------------------------------------------------------
 
-const REASON_TEXT: Record<'en' | 'ar', Record<ReviewAlertReason, string>> = {
-  en: { nsfw: 'NSFW', minor: 'Minor present', risk: 'Flagged', escalation: 'Escalated', check_failed: 'Check failed', budget: 'Check paused', appeal: 'Appeal' },
-  ar: { nsfw: 'محتوى غير لائق', minor: 'وجود قاصر', risk: 'مُعلَّم', escalation: 'مُصعَّد', check_failed: 'تعذّر الفحص', budget: 'الفحص متوقف', appeal: 'استئناف' },
-};
+const isArabic = (locale: string | null | undefined) => (locale ?? '').toLowerCase().startsWith('ar');
 
-/** Whole minutes left until the deadline (0 when it passed). */
-export function minutesLeft(deadlineAt: number | null | undefined, now: number): number | null {
-  if (!deadlineAt) return null;
-  return Math.max(0, Math.ceil((deadlineAt - now) / 60000));
+/** An item is waiting, plus the Open / Claim action labels. */
+export function reviewAlertText(locale: string | null | undefined): { title: string; body: string; openLabel: string; claimLabel: string; groupTitle: string } {
+  return isArabic(locale)
+    ? { title: 'طابور المراجعة', body: 'عنصر ينتظر المراجعة.', openLabel: 'فتح', claimLabel: 'استلام', groupTitle: 'الإدارة، طابور المراجعة' }
+    : // groupTitle: the Windows Action Center group (wiki AUN-ADMIN-NATIVE Alerts, #1307)
+      { title: 'Review queue', body: 'An item is waiting for review.', openLabel: 'Open', claimLabel: 'Claim', groupTitle: 'Admin · Review queue' };
 }
 
-/** "Video held for review · NSFW · 4 min left" (ar: «مرئي» wording), plus the Open / Claim action labels. */
-export function reviewAlertText(
-  reason: ReviewAlertReason,
-  minutes: number | null,
-  locale: string | null | undefined,
-): { title: string; body: string; openLabel: string; claimLabel: string; groupTitle: string } {
-  const ar = (locale ?? '').toLowerCase().startsWith('ar');
-  const parts = ar ? ['مرئي محجوز للمراجعة', REASON_TEXT.ar[reason]] : ['Video held for review', REASON_TEXT.en[reason]];
-  // Numbers through locale-format: «بقي ٥ د» in Arabic, "5 min left" in English
-  if (minutes !== null) parts.push(ar ? `بقي ${formatNumber('ar', minutes)} د` : `${formatNumber('en', minutes)} min left`);
-  return {
-    title: ar ? 'طابور المراجعة' : 'Review queue',
-    body: parts.join(metaSeparator(ar ? 'ar' : 'en', '·')),
-    openLabel: ar ? 'فتح' : 'Open',
-    claimLabel: ar ? 'استلام' : 'Claim',
-    // The Windows Action Center group (wiki AUN-ADMIN-NATIVE Alerts, #1307)
-    groupTitle: ar
-      ? 'الإدارة، طابور المراجعة'
-      : 'Admin · Review queue',
-  };
+/** A review the person followed has been decided. */
+export function reviewDecidedText(locale: string | null | undefined): { title: string; body: string } {
+  return isArabic(locale)
+    ? { title: 'طابور المراجعة', body: 'اتُّخذ القرار في مراجعة كنت تتابعها.' }
+    : { title: 'Review queue', body: 'A review you were following has been decided.' };
 }

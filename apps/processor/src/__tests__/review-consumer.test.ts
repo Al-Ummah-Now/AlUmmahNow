@@ -43,6 +43,7 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   const outcomes: Array<{ url: string; body: any }> = [];
   const sent: any[] = [];
+  const adminAlerts: any[] = [];
   const env: ReviewConsumerEnv = {
     REPORTS_DB: db,
     REVIEW_MEDIA: media(opts.frames),
@@ -54,6 +55,7 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
     },
     INTERNAL_API_KEY: 'k',
     MESSAGE_QUEUE: { send: async (m: unknown) => void sent.push(m) },
+    REVIEW_ALERTS_QUEUE: { send: async (m) => void adminAlerts.push(m.payload) },
     REVIEW_PROVIDER: 'fixture',
     VIDEO_REVIEW_ALLOWED: 'true',
   };
@@ -64,7 +66,7 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
   });
   const row = () => db.raw.prepare('SELECT * FROM content_reviews WHERE id = ?').get('r1') as Record<string, any>;
   const findings = () => db.raw.prepare('SELECT * FROM content_review_findings ORDER BY score DESC').all() as Array<Record<string, any>>;
-  return { db, env, outcomes, sent, payload, row, findings };
+  return { db, env, outcomes, sent, adminAlerts, payload, row, findings };
 }
 
 describe('the automated check', () => {
@@ -109,6 +111,22 @@ describe('the automated check', () => {
     const r = await handleVideoReviewScan(t.payload('Clip [review-fixture:nsfw_frame@42000]'), t.env, logger, { lastAttempt: false, now: NOW });
     expect(r).toEqual({ status: 'done', route: 'hold' });
     expect(t.sent).toHaveLength(0);
+    expect(t.adminAlerts).toEqual([]);
+  });
+
+  it('a hold is queued for the Admin app alerts; an escalation is not, and a queue that is down changes nothing', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('Clip [review-fixture:nsfw_frame@42000]'), t.env, logger, { lastAttempt: false, now: NOW });
+    expect(t.adminAlerts).toEqual([{ event: 'held', reviewId: 'r1', videoId: 'v1', reason: 'nsfw', at: expect.any(Number) }]);
+    const minor = setup();
+    const seen = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage').mockResolvedValue({ category: 'sexual', score: 0.9, minorPresent: 0.9, rationale: 'x' });
+    const escalated = await handleVideoReviewScan(minor.payload('Clip [review-fixture:nsfw_frame@42000]'), minor.env, logger, { lastAttempt: false, now: NOW });
+    seen.mockRestore();
+    expect([escalated.route, minor.row().escalate]).toEqual(['hold', 1]);
+    expect(minor.adminAlerts).toEqual([]);
+    const down = setup();
+    down.env.REVIEW_ALERTS_QUEUE = { send: async () => { throw new Error('queue down'); } };
+    expect(await handleVideoReviewScan(down.payload('Clip [review-fixture:nsfw_frame@42000]'), down.env, logger, { lastAttempt: false, now: NOW })).toEqual({ status: 'done', route: 'hold' });
   });
 
   it('an NSFW frame holds with its timestamp, and reviewers are alerted (VR2, VR6)', async () => {
@@ -272,6 +290,16 @@ describe('appeals', () => {
     }
     expect(events.map((e) => [e.reviewId, e.escalated])).toEqual([['r2', false], ['r3', true], ['r4', true]]);
   });
+
+  it('an appeal is queued for the Admin app alerts, the same one when the message comes again', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('Clean clip'), t.env, logger, { lastAttempt: false, now: NOW });
+    const appeal = { videoId: 'v1', reviewId: 'r1', appealReviewId: 'r2', ownerId: 'u1', message: 'm', at: '2026-11-13T12:05:00.000Z' };
+    await handleVideoReviewAppeal(appeal, t.env, logger);
+    await handleVideoReviewAppeal(appeal, t.env, logger);
+    const alert = { event: 'held', reviewId: 'r2', videoId: 'v1', reason: 'appeal', at: Date.parse(appeal.at) };
+    expect(t.adminAlerts).toEqual([alert, alert]);
+  });
 });
 
 describe('no AI spend in tests', () => {
@@ -307,6 +335,7 @@ describe('image review (VR16)', () => {
     expect(imageRow(t).nsfw).toBe(1);
     expect(t.outcomes[0].body.result).toBe('hold');
     expect(t.sent.filter((m) => m.type === MessageType.NotificationCreate)).toHaveLength(1);
+    expect(t.adminAlerts).toMatchObject([{ event: 'held', reviewId: 'ir1', reason: 'nsfw' }]);
     const f = t.db.raw.prepare("SELECT * FROM content_review_findings WHERE review_id = 'ir1'").all() as Array<Record<string, any>>;
     expect(f[0].media_key).toBe('https://images.alummahnow.net/nsfw.jpg');
   });
