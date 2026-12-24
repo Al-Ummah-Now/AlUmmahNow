@@ -82,9 +82,13 @@ const WHERE: Record<KidsCheckListView, string> = {
   all: 'k.active = 1',
 };
 
-export async function listKidsChecks(db: SearchDb, query: { view: KidsCheckListView; category?: string | undefined; limit: number; offset: number }): Promise<{ items: KidsCheckListItem[]; total: number }> {
-  const where = `${WHERE[query.view]}${query.category ? ' AND k.category = ?' : ''}`;
-  const binds = query.category ? [query.category] : [];
+/** Leaves out the videos the reader may not see (`hiddenVideoIds`), from the rows and the totals alike. */
+const without = (column: string, hide: readonly string[]) => (hide.length ? { sql: ` AND ${column} NOT IN (SELECT value FROM json_each(?))`, binds: [JSON.stringify(hide)] } : { sql: '', binds: [] });
+
+export async function listKidsChecks(db: SearchDb, query: { view: KidsCheckListView; category?: string | undefined; limit: number; offset: number; hide?: readonly string[] }): Promise<{ items: KidsCheckListItem[]; total: number }> {
+  const hidden = without('k.video_id', query.hide ?? []);
+  const where = `${WHERE[query.view]}${query.category ? ' AND k.category = ?' : ''}${hidden.sql}`;
+  const binds = [...(query.category ? [query.category] : []), ...hidden.binds];
   // Who has waited longest for a person comes first; the rest newest first
   const order = query.view === 'decide' ? 'k.updated_at ASC' : 'k.updated_at DESC';
   const [page, count] = await Promise.all([
@@ -97,11 +101,12 @@ export async function listKidsChecks(db: SearchDb, query: { view: KidsCheckListV
   return { items: (page.results ?? []).map(listItem), total: Number(count?.n ?? 0) };
 }
 
-/** How many there are in each view: two index-only counts. */
-export async function kidsCheckCounts(db: SearchDb): Promise<Record<KidsCheckListView, number>> {
+/** How many there are in each view: two index-only counts when there is nothing to leave out. */
+export async function kidsCheckCounts(db: SearchDb, hide: readonly string[] = []): Promise<Record<KidsCheckListView, number>> {
+  const hidden = without('video_id', hide);
   const [states, decide] = await Promise.all([
-    db.prepare(`SELECT state, COUNT(*) AS n FROM ${KIDS_CHECKS_TABLE} WHERE active = 1 GROUP BY state`).all<{ state: string; n: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM ${KIDS_CHECKS_TABLE} WHERE active = 1 AND needs_decision = 1`).first<{ n: number }>(),
+    db.prepare(`SELECT state, COUNT(*) AS n FROM ${KIDS_CHECKS_TABLE} WHERE active = 1${hidden.sql} GROUP BY state`).bind(...hidden.binds).all<{ state: string; n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM ${KIDS_CHECKS_TABLE} WHERE active = 1 AND needs_decision = 1${hidden.sql}`).bind(...hidden.binds).first<{ n: number }>(),
   ]);
   const counts = Object.fromEntries(KIDS_CHECK_VIEWS.map((v) => [v, 0])) as Record<KidsCheckListView, number>;
   for (const row of states.results ?? []) {
