@@ -9,6 +9,7 @@
  *   Bunny        the library video with the stream's guid: copied from Bunny's best file, then deleted there.
  */
 import type { PlannedFile, EvidenceEnv } from './evidence';
+import { INIT_FILE as INIT, initFirstSegment } from '../live/init-files';
 import { deleteBunnyRecording, readBunnyRecording, type LiveEnv } from '../live/providers';
 
 export type RecordingEnv = LiveEnv & EvidenceEnv;
@@ -25,7 +26,6 @@ export interface StoredRecording {
 }
 
 const SEGMENT = /^seg_(\d+)\.(?:m4s|ts|mp4)$/;
-const INIT = /^init(?:_\d{1,3})?\.mp4$/;
 const prefixOf = (sessionId: string) => `live/${sessionId}/`;
 
 interface StoredObject {
@@ -108,7 +108,7 @@ export interface RecordingPart {
 	etag: string;
 }
 
-/** One rendition's objects in playing order: its init segment, then its segments by number. */
+/** One rendition's objects in playing order: its init segment, then its segments by number, each later init segment before the first segment it belongs to. */
 export async function recordingParts(env: RecordingEnv, sessionId: string, rendition: string): Promise<RecordingPart[]> {
 	const bucket = env.LIVE_MEDIA;
 	if (!bucket) return [];
@@ -132,8 +132,22 @@ export async function recordingParts(env: RecordingEnv, sessionId: string, rendi
 			break;
 		}
 	}
+	const later = objects
+		.map((o) => ({ ...o, seq: initFirstSegment(fileOf(o.key)) }))
+		.filter((o): o is StoredObject & { seq: number } => o.seq !== null)
+		.sort((a, b) => a.seq - b.seq);
+	const ordered: StoredObject[] = [];
+	if (later.length) {
+		// Segments before the first numbered init segment came from another encoder, with an init segment of its own
+		const own = objects.find((o) => INIT.test(fileOf(o.key)) && initFirstSegment(fileOf(o.key)) === null);
+		if (segments[0].seq < later[0].seq && own) ordered.push(own);
+		for (const s of segments) {
+			while (later.length && later[0].seq <= s.seq) ordered.push(later.shift()!);
+			ordered.push(s);
+		}
+	} else ordered.push(...(init ? [init] : []), ...segments);
 	let offset = 0;
-	return [...(init ? [init] : []), ...segments].map((o) => {
+	return ordered.map((o) => {
 		const part = { key: o.key, offset, size: o.size, etag: o.etag };
 		offset += o.size;
 		return part;

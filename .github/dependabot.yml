@@ -122,3 +122,30 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # The RTMP relay: its Go modules and its two base images. Merging updates the image; deploying it is by hand
+  # (services/rtmp-relay/README.md).
+  - package-ecosystem: "gomod"
+    directory: "/services/rtmp-relay"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(rtmp-relay)"
+    groups:
+      relay-modules:
+        patterns:
+          - "*"
+  - package-ecosystem: "docker"
+    directory: "/services/rtmp-relay"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(rtmp-relay)"

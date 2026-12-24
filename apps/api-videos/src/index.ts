@@ -74,6 +74,7 @@ import csamInternalRouter from "./routers/csam.router";
 import { handleLiveEdge, isLiveHost } from "./lib/live/edge";
 import type { LiveEnv } from "./lib/live/providers";
 import { sweepLiveSessions } from "./lib/live/service";
+import { checkRelay } from "./lib/live/relay";
 import { maintainLiveMetadata } from './lib/live/metadata';
 import { runPremieres } from './lib/live/premieres';
 import { runHeadsUps } from './lib/live/reminders';
@@ -816,6 +817,10 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			sweepLiveSessions(withSearchSync(rawEnv, ctx) as unknown as LiveEnv)
 				.then((r) => (r.idleEnded || r.bunnyPolled ? logger.info('[Live] Sweep', r) : undefined))
 				.catch((error) => logger.error('[Live] Sweep failed', { error: error instanceof Error ? error.message : String(error) })),
+		);
+		// Every minute, where there is one: does the RTMP relay work (lib/live/relay.ts)
+		ctx.waitUntil(
+			checkRelay(rawEnv as never, ctx).catch((error) => logger.error('[Live] RTMP relay check failed', { error: error instanceof Error ? error.message : String(error) })),
 		);
 		// Every minute: premieres start and end (lib/live/premieres.ts, wiki E17). Through the search-sync wrapper:
 		// its write hooks index the stream and move the video's media

@@ -88,7 +88,7 @@ export async function streamIngest(env: StreamsEnv, stream: LiveStreamRecord, ti
 	const wanted: LiveStreamRecord = opts.httpsHls ? { ...stream, providerMove: 'selfhosted' } : stream;
 	const { stream: s, session } = await currentSession(env, wanted, { provision: stream.status !== 'ended' && stream.status !== 'cancelled', tier });
 	if (!session) return { stream: s, session: null, ingest: null };
-	return { stream: s, session, ingest: await sessionIngest(env, session) };
+	return { stream: s, session, ingest: await sessionIngest(env, session, opts) };
 }
 
 export async function streamStart(env: StreamsEnv, stream: LiveStreamRecord, now = Date.now(), tier: SessionTier = {}) {

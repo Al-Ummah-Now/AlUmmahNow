@@ -6,6 +6,7 @@
  * the session's objects are deleted.
  */
 import { logger } from '../logger';
+import { initsFor } from './init-files';
 import type { LiveEnv } from './providers';
 import { readSession, recordEvent, updateSession, type LiveSessionRow } from './store';
 import { vodReady } from './vod-ready';
@@ -16,14 +17,17 @@ const VOD_CACHE = 'public, max-age=300';
 
 type SegRow = { rendition: string; seq: number; uri: string; duration: number; bytes: number; received_at: number };
 
-/** Builds a VOD media playlist; a gap in the sequence (a reconnect) starts a discontinuity. */
-export function vodMediaPlaylist(segments: Pick<SegRow, 'seq' | 'uri' | 'duration'>[], initUri: string | null): string {
+/** Builds a VOD media playlist; a gap in the sequence (a reconnect) starts a discontinuity. Segments may need different init files (init-files.ts). */
+export function vodMediaPlaylist(segments: Pick<SegRow, 'seq' | 'uri' | 'duration'>[], init: string | null | ((seq: number) => string | null)): string {
+	const initOf = typeof init === 'function' ? init : () => init;
 	const target = Math.max(1, Math.ceil(Math.max(0, ...segments.map((s) => s.duration))));
 	const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${target}`, '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-INDEPENDENT-SEGMENTS'];
-	if (initUri) lines.push(`#EXT-X-MAP:URI="${initUri}"`);
 	let prev: number | null = null;
+	let map: string | null = null;
 	for (const s of segments) {
 		if (prev !== null && s.seq !== prev + 1) lines.push('#EXT-X-DISCONTINUITY');
+		const uri = initOf(s.seq);
+		if (uri && uri !== map) lines.push(`#EXT-X-MAP:URI="${(map = uri)}"`);
 		lines.push(`#EXTINF:${s.duration.toFixed(3)},`, s.uri);
 		prev = s.seq;
 	}
@@ -87,7 +91,9 @@ export async function finalizeSelfHosted(env: LiveEnv, session: LiveSessionRow, 
 	let stored = 0;
 	for (const [rendition, segs] of byRendition) {
 		stored += segs.reduce((n, s) => n + (s.bytes || 0), 0);
-		await bucket.put(`${base}${rendition}/vod.m3u8`, vodMediaPlaylist(segs, initUris.get(rendition) ?? null), {
+		const dir = `${base}${rendition}/`;
+		const inits = (await bucket.list({ prefix: `${dir}init`, limit: 1000 })).objects.map((o) => o.key.slice(dir.length));
+		await bucket.put(`${dir}vod.m3u8`, vodMediaPlaylist(segs, initsFor(inits, initUris.get(rendition) ?? null)), {
 			httpMetadata: { contentType: 'application/vnd.apple.mpegurl', cacheControl: VOD_CACHE },
 		});
 		writes++;

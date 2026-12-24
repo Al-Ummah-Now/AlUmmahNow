@@ -30,7 +30,7 @@ library and no new server. The app encodes with the device's hardware encoder an
 | File | When |
 |---|---|
 | `master.m3u8` | once, before the first segment; again after a reconnect |
-| `720/init.mp4` | once per encoder start; a restart uses the next `init_<n>.mp4` with `#EXT-X-DISCONTINUITY` |
+| `720/init.mp4` | once per encoder start; a restart uses `init_<number of its first segment>.mp4` with `#EXT-X-DISCONTINUITY`, and then the recording uses it from that segment on |
 | `720/seg_<n>.m4s` | every 2 s; numbers never repeat in a session, so the first is the Unix time in seconds |
 | `720/index.m3u8` | after each segment it lists, never before; the last 6 segments |
 

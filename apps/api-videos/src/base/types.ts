@@ -130,6 +130,7 @@ export interface AppBindings {
   LIVE_MEDIA?: R2Bucket;
   LIVE_INGEST_SECRET?: { get(): Promise<string> } | string;
   LIVE_PUBLIC_HOST?: string;
+  LIVE_RTMP_URL?: string;
   BUNNY_LIVE_INGEST_URL?: string;
   BUNNY_LIVE_ENABLED?: string;
   /** The videos site (redirects back to Studio) */
