@@ -139,13 +139,17 @@ test('RTMPS: live, plays in a browser through a reconnect with other settings, a
 	assert.equal(d.code, 0, d.err.split('\n').filter((l) => !l.includes('showinfo')).join('\n').slice(0, 2000));
 	assert.match(d.err, /s:1280x720/);
 	assert.match(d.err, /s:640x360/);
-	// All of it in a browser, over the seam, with nothing skipped. (Not with a jump while it loads: video.js can then take
-	// the small gap between the two parts for a missing piece, and skip what comes before it.)
+	// All of it in a browser, over the seam, with nothing skipped
 	const replay = await play(url, 40);
 	console.log('recording player', JSON.stringify(replay));
 	assert.deepEqual(replay.errors, []);
 	assert.ok(replay.ended && Math.abs(replay.duration - 28) < 0.3 && Math.abs(replay.moved - 28) < 0.5 && replay.frames > 800, JSON.stringify(replay));
 	assert.deepEqual(replay.sizes, ['1280x720', '640x360']);
+	// Opened 5 s before the seam, as by a link with a time: it stays there (patches/video.js@8.24.2.patch)
+	const jump = await play(url, 30, 9);
+	console.log('recording player from 9 s', JSON.stringify(jump));
+	assert.deepEqual(jump.errors, []);
+	assert.ok(jump.ended && Math.abs(jump.duration - 28) < 0.3 && jump.moved > 18.3 && jump.moved < 20.5 && jump.frames > 500, JSON.stringify(jump));
 });
 
 test('a wrong key, an unknown stream and an ended one fail in the encoder at once', async () => {

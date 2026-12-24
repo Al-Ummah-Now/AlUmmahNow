@@ -96,10 +96,14 @@ async function routeFeatures(page: Page, features: Record<string, boolean>): Pro
 export interface HarnessOptions {
   lang?: 'en' | 'ar';
   src?: 'bright' | 'dark' | 'short' | 'live' | 'audio';
+  /** Another fixture folder's index.m3u8 in place of the bright one's renditions */
+  playlist?: 'reconnect';
   watch?: boolean;
   width?: number;
   /** Seed a saved position (seconds) so the player resumes and offers Start over */
   resumeAt?: number;
+  /** A start position in the link (`t=`) */
+  start?: number;
   /** Player theme; defaults to PLAYER_THEME, else the theme the server was built with */
   theme?: string;
   /** Also switch the site theme (html[data-theme]) so the page uses that theme's fonts */
@@ -214,6 +218,10 @@ export const test = base.extend<{ buildStill: void }>({
 
 export async function openHarness(page: Page, opts: HarnessOptions = {}): Promise<Locator> {
   await routeFixtures(page, opts.chapterTitles, opts.captions);
+  if (opts.playlist) {
+    const body = `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-STREAM-INF:BANDWIDTH=100000,RESOLUTION=320x180\n../${opts.playlist}/index.m3u8\n`;
+    await page.route('**/__player-fixtures/bright/master.m3u8', (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': TYPES['.m3u8'] }, body }));
+  }
   await routeFeatures(page, opts.features ?? {});
   // A recorded consent choice keeps the consent banner out of the frame (lib/consent/consent-cookie.ts)
   const origin = new URL(process.env.PLAYER_BASE_URL || `http://localhost:${process.env.PLAYER_PORT || 3101}`).origin;
@@ -245,6 +253,7 @@ export async function openHarness(page: Page, opts: HarnessOptions = {}): Promis
   q.set('src', opts.src ?? 'bright');
   if (opts.watch === false) q.set('watch', '0');
   if (opts.width) q.set('width', String(opts.width));
+  if (opts.start) q.set('start', String(opts.start));
   if (opts.list) q.set('list', opts.list);
   if (opts.index !== undefined) q.set('index', String(opts.index));
   if (opts.account) q.set('account', '1');
