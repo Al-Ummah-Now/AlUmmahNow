@@ -19,6 +19,11 @@ if [ -n "$taken" ]; then
   echo 'another program already uses port 443 here; nothing was changed' >&2; exit 1
 fi
 
+mkdir -p /run/sshd
+if [ "$(sshd -T | sed -n 's/^port //p')" != 22 ]; then
+  echo 'SSH does not use port 22 (only) here, and the firewall would lock you out; nothing was changed' >&2; exit 1
+fi
+
 put() { # path [mode], content on stdin. True when the file changed. What was there before us is kept once.
   local new; new=$(mktemp)
   cat >"$new"
@@ -117,27 +122,74 @@ F
 systemctl daemon-reload
 systemctl enable -q --now restart-when-idle.timer
 
-# Last: SSH takes keys only. Never without a key, and over SSH only until prepare-server.sh has signed in again.
-sshd=/etc/ssh/sshd_config.d/10-keys-only.conf
+# Last: SSH takes keys only. Never without a key.
 if ! grep -qE '^[^#]*(ssh-|ecdsa-)' /root/.ssh/authorized_keys 2>/dev/null; then
   echo 'root has no SSH key; password sign-in was left as it is' >&2; exit 1
 fi
-if put "$sshd" <<'F'
+# sshd takes the first value it reads, and reads this folder in alphabetical order: before 50-cloud-init.conf
+sshd=/etc/ssh/sshd_config.d/00-keys-only.conf
+unconfirmed=/etc/ssh/keys-only-unconfirmed
+wanted='# Made by services/rtmp-relay/deploy/setup.sh
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 X11Forwarding no
-AllowTcpForwarding no
+AllowTcpForwarding no'
+# The way back, on disk before anything changes. While $unconfirmed exists, the timer, or the next start of the server,
+# removes our file, and SSH is as it was. prepare-server.sh deletes $unconfirmed once the key has signed in again.
+put /usr/local/sbin/ssh-keys-only-undo 0755 <<F || true
+#!/bin/sh
+[ -e $unconfirmed ] || exit 0
+rm -f $sshd $unconfirmed
+sync
+logger -t ssh-keys-only-undo "nobody confirmed that a key works: SSH is as before (\$1)"
+# At boot SSH starts after this
+[ "\$1" = boot ] || systemctl reload ssh || systemctl restart ssh
 F
-then
-  mkdir -p /run/sshd
-  # Read whole before it is searched: grep -q in a pipe can end sshd early, which counts as a failure
-  if ! now=$(sshd -T) || [[ $now != *'passwordauthentication no'* ]]; then
-    rm "$sshd"; echo 'the SSH settings did not take; they are as before' >&2; exit 1
-  fi
+put /etc/systemd/system/ssh-keys-only-undo.service <<F || true
+[Unit]
+Description=Take back SSH with keys only, unless it was confirmed
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ssh-keys-only-undo timer
+F
+put /etc/systemd/system/ssh-keys-only-undo.timer <<F || true
+[Unit]
+Description=Time to confirm SSH with keys only
+[Timer]
+OnActiveSec=${SETUP_UNDO_SECONDS:-180}
+# The default lets it be a minute late
+AccuracySec=1s
+F
+put /etc/systemd/system/ssh-keys-only-undo-boot.service <<F || true
+[Unit]
+Description=Take back SSH with keys only after a restart, unless it was confirmed
+ConditionPathExists=$unconfirmed
+Before=ssh.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ssh-keys-only-undo boot
+[Install]
+WantedBy=multi-user.target
+F
+systemctl daemon-reload
+systemctl enable -q ssh-keys-only-undo-boot.service
+if [ "$(cat "$sshd" 2>/dev/null)" != "$wanted" ]; then
   if [ "${1:-}" = --confirm-ssh ]; then
-    systemctl stop ssh-keys-only-undo.timer 2>/dev/null || true
-    systemd-run -q --collect --unit ssh-keys-only-undo --on-active="${SETUP_UNDO_SECONDS:-180}" /bin/sh -c "rm -f $sshd; systemctl try-reload-or-restart ssh"
+    touch "$unconfirmed"
+    systemctl restart ssh-keys-only-undo.timer
+  fi
+  printf '%s\n' "$wanted" >"$sshd"
+  sync
+  # What counts is what sshd makes of all its files together. Read whole before it is searched: grep -q in a pipe can
+  # end sshd early, which counts as a failure
+  now=$(sshd -T) || now=
+  if [[ $now != *'passwordauthentication no'* || $now != *'kbdinteractiveauthentication no'* ]]; then
+    rm -f "$sshd" "$unconfirmed"
+    systemctl stop ssh-keys-only-undo.timer
+    echo "another file sets SSH's password sign-in before ours can; SSH is as before:" >&2
+    grep -rsiE '^ *(Password|KbdInteractive)Authentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d >&2 || true
+    exit 1
   fi
   systemctl try-reload-or-restart ssh
 fi

@@ -4,7 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../deploy"
 base=$1 image=$2 work=$(mktemp -d)
-fail() { echo "FAILED: $*" >&2; exit 1; }
+fail() {
+  echo "FAILED: $*" >&2
+  docker exec server sh -c 'date; systemctl list-timers --all --no-pager; ls -l /etc/ssh/keys-only-unconfirmed /etc/ssh/sshd_config.d; grep -rs Authentication /etc/ssh/sshd_config.d; sshd -T | grep -E "^(port|permitroot|password|kbd)"
+    systemctl status --no-pager ssh.service ssh.socket ssh-keys-only-undo.timer ssh-keys-only-undo.service ssh-keys-only-undo-boot.service; journalctl --no-pager -n 60 -u "ssh*"' >&2 2>&1 || true
+  exit 1
+}
 step() { echo "== $*"; }
 
 step "a server with $base"
@@ -46,16 +51,51 @@ if passwords; then fail 'password sign-in is still on'; fi
 on nft list table inet rtmp_relay >"$work/rules"
 ./prepare-server.sh "$host" >"$work/log" 2>&1 || { tail -40 "$work/log"; fail 'prepare again'; }
 on nft list table inet rtmp_relay | diff "$work/rules" - || fail 'the second run changed the firewall'
-if on systemctl is-active -q ssh-keys-only-undo.timer; then fail 'the way back to passwords is still armed'; fi
+if on test -e /etc/ssh/keys-only-unconfirmed || on systemctl is-active -q ssh-keys-only-undo.timer; then fail 'the way back to passwords is still armed'; fi
+
+# From here the server is changed directly, without prepare-server.sh, which is what confirms the key
+setup() { docker exec -e SETUP_SKIP_UPGRADE=1 -e SETUP_UNDO_SECONDS="$1" server bash /root/setup.sh --confirm-ssh >"$work/log" 2>&1; }
+settings() { on sshd -T | sort; }
+back_to_passwords() { on rm -f /etc/ssh/sshd_config.d/00-keys-only.conf; on systemctl reload ssh; settings >"$work/before"; }
+as_before() { settings | diff "$work/before" - >&2 || fail "SSH is not as it was $1"; }
+ssh_up() { for _ in $(seq 60); do ! opens 22 || return 0; sleep 1; done; fail 'no SSH after the restart'; }
+docker cp -q setup.sh server:/root/setup.sh
 
 step 'password sign-in comes back when nobody confirms the key'
-on rm /etc/ssh/sshd_config.d/10-keys-only.conf
-docker cp -q setup.sh server:/root/setup.sh
-docker exec -e SETUP_SKIP_UPGRADE=1 -e SETUP_UNDO_SECONDS=2 server bash /root/setup.sh --confirm-ssh >/dev/null 2>&1
-for _ in $(seq 20); do ! passwords || break; sleep 1; done
-passwords || fail 'password sign-in did not come back'
-./prepare-server.sh "$host" >/dev/null 2>&1
+for round in 1 2 3; do
+  back_to_passwords
+  passwords || fail 'the test could not turn passwords on'
+  setup 6 || { tail -20 "$work/log" >&2; fail 'setup'; }
+  # Nobody asks the server anything meanwhile: any activity can wake a timer that is late
+  sleep 9
+  passwords || fail "password sign-in did not come back, round $round"
+  as_before "after the timer, round $round"
+  on journalctl -q --no-pager -o short-monotonic -u ssh-keys-only-undo.timer -u ssh-keys-only-undo.service -n 3
+done
+
+step 'it also comes back when the server restarts first'
+setup 600 || fail 'setup'
 if passwords; then fail 'password sign-in is still on'; fi
+docker restart -t 20 server >/dev/null
+ssh_up
+passwords || fail 'password sign-in did not come back after a restart'
+as_before 'after a restart'
+
+step 'a file of the hosting company cannot win'
+on sh -c 'printf "PasswordAuthentication yes\n" >/etc/ssh/sshd_config.d/00-aaa.conf'
+settings >"$work/before"
+if setup 600; then fail 'a file that wins over ours was not noticed'; fi
+as_before 'after refusing'
+if on test -e /etc/ssh/keys-only-unconfirmed; then fail 'the way back is still armed'; fi
+on rm /etc/ssh/sshd_config.d/00-aaa.conf
+
+step 'confirmed, it stays off after a restart'
+./prepare-server.sh "$host" >"$work/log" 2>&1 || { tail -20 "$work/log" >&2; fail 'prepare after all that'; }
+on sh -c 'printf "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n" >/etc/ssh/sshd_config.d/50-cloud-init.conf'
+docker restart -t 20 server >/dev/null
+ssh_up
+if passwords; then fail 'password sign-in came back although a key was confirmed'; fi
+ssh -o BatchMode=yes "$host" true || fail 'the key does not sign in after the restart'
 
 step 'images'
 docker save "$image" | docker exec -i server docker load -q >/dev/null

@@ -47,7 +47,8 @@ You need an SSH key and a server at Hetzner with Debian 13, Ubuntu 24.04 or Ubun
 1. **The server**, one of:
    - *It already exists.* Add your public key to `/root/.ssh/authorized_keys` on it, then `deploy/prepare-server.sh root@<server>`.
      It changes nothing until your key signs in, then installs Docker and security updates, closes every port but 443 and
-     22, and turns password sign-in off. If the key fails afterwards, passwords come back after 3 minutes. Safe to repeat.
+     22, and turns password sign-in off. If the key fails afterwards, passwords come back after 3 minutes, or when
+     the server restarts before that. Safe to repeat.
    - *A new one*, with `jq`, `curl` and a Hetzner Cloud **Read & Write** API token for an otherwise empty project:
      `HCLOUD_TOKEN=… deploy/create-server.sh check` lists types and today's prices;
      `HCLOUD_TOKEN=… deploy/create-server.sh <type> <location> ~/.ssh/<key>.pub <your address>/32` creates it and prints its
