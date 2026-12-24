@@ -6,7 +6,7 @@
 import { createLogger } from '@al-ummah/logger';
 import { DEFAULT_VIDEO_REVIEW_SETTINGS, MessageType, normaliseVideoReviewSettings, type VideoReviewScanPayload } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
-import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, type ReviewConsumerEnv } from '../review/consumer';
+import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, holdDeadReview, MAX_CONTINUATIONS, type ReviewConsumerEnv } from '../review/consumer';
 import { fetchReviewImage } from '../review/pipeline';
 import { FixtureModerationProvider, ProviderError, parseTextPolicyVerdict, reviewPolicyInput, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
@@ -36,6 +36,9 @@ function media(frames = 30) {
     async put(key: string, value: string) {
       store.set(key, { body: value, contentType: 'application/json' });
     },
+    async delete(key: string) {
+      store.delete(key);
+    },
   };
 }
 
@@ -43,6 +46,7 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   const outcomes: Array<{ url: string; body: any }> = [];
   const sent: any[] = [];
+  const queued: any[] = [];
   const adminAlerts: any[] = [];
   const env: ReviewConsumerEnv = {
     REPORTS_DB: db,
@@ -55,6 +59,7 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
     },
     INTERNAL_API_KEY: 'k',
     MESSAGE_QUEUE: { send: async (m: unknown) => void sent.push(m) },
+    MODERATION_QUEUE: { send: async (m: any, options?: { delaySeconds?: number }) => void queued.push({ ...m, options }) },
     REVIEW_ALERTS_QUEUE: { send: async (m) => void adminAlerts.push(m.payload) },
     REVIEW_PROVIDER: 'fixture',
     VIDEO_REVIEW_ALLOWED: 'true',
@@ -66,7 +71,17 @@ function setup(opts: { budgetUsd?: number; frames?: number; videosStatus?: numbe
   });
   const row = () => db.raw.prepare('SELECT * FROM content_reviews WHERE id = ?').get('r1') as Record<string, any>;
   const findings = () => db.raw.prepare('SELECT * FROM content_review_findings ORDER BY score DESC').all() as Array<Record<string, any>>;
-  return { db, env, outcomes, sent, adminAlerts, payload, row, findings };
+  /** One queue run with time for `steps` steps */
+  const run = (p: VideoReviewScanPayload, steps: number) => handleVideoReviewScan(p, env, logger, { lastAttempt: false, now: NOW, shouldStop: () => steps-- <= 0 });
+  /** Runs until no further one is queued */
+  const toTheEnd = async (first: VideoReviewScanPayload, steps: number) => {
+    let last = await run(first, steps);
+    let runs = 1;
+    for (let next = queued.shift(); next; next = queued.shift(), runs++) last = await run(next.payload, steps);
+    return { last, runs };
+  };
+  const files = () => [...(env.REVIEW_MEDIA as unknown as ReturnType<typeof media>).store.keys()].filter((k) => k.includes('progress'));
+  return { db, env, outcomes, sent, queued, adminAlerts, payload, row, findings, run, toTheEnd, files };
 }
 
 describe('the automated check', () => {
@@ -278,6 +293,139 @@ describe('the automated check', () => {
   });
 });
 
+describe('a check longer than one queue run', () => {
+  afterEach(() => jest.restoreAllMocks());
+  const PROGRESS = 'review/v1/rev1/progress-r1.json';
+
+  it('goes on in new messages, pays for nothing twice, and ends as one run would have', async () => {
+    const whole = setup();
+    await handleVideoReviewScan(whole.payload('Clip [review-fixture:nsfw_frame@42000]'), whole.env, logger, { lastAttempt: false, now: NOW });
+    const names = ['screenImages', 'reviewImage', 'transcribe', 'guardText', 'policyText'] as const;
+    const spies = names.map((name) => jest.spyOn(FixtureModerationProvider.prototype, name as any));
+    const t = setup();
+    const { last, runs } = await t.toTheEnd(t.payload('Clip [review-fixture:nsfw_frame@42000]'), 2);
+    expect(last).toEqual({ status: 'done', route: 'hold' });
+    expect(runs).toBeGreaterThan(4);
+    // 30 frames in 8 calls, the flagged frames once each, one audio chunk, two texts
+    expect(spies.map((s) => s.mock.calls.length)).toEqual([8, 3, 1, 2, 2]);
+    const plain = (rows: Array<Record<string, any>>) => rows.map(({ id: _id, ...r }) => r).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    expect(plain(t.findings())).toEqual(plain(whole.findings()));
+    expect(t.outcomes).toHaveLength(1);
+    expect(t.files()).toEqual([]);
+  });
+
+  it('the next run is a message of its own, counted, and until then the review stays on checking', async () => {
+    const t = setup();
+    expect(await t.run(t.payload('A talk'), 3)).toEqual({ status: 'continued' });
+    expect(t.queued).toEqual([expect.objectContaining({ type: MessageType.VideoReviewScan, payload: { ...t.payload('A talk'), continuation: 1 }, options: { delaySeconds: 0 } })]);
+    expect([t.row().status, t.row().checked_at, t.outcomes.length]).toEqual(['checking', null, 0]);
+    // Under the prefix the media purge empties
+    expect(t.files()).toEqual([PROGRESS]);
+  });
+
+  it('after too many runs a person decides', async () => {
+    const t = setup();
+    expect(await t.run(t.payload('A talk', { continuation: MAX_CONTINUATIONS }), 3)).toEqual({ status: 'done', route: 'hold' });
+    expect(t.row().hold_cause).toBe('check_failed');
+    expect(t.outcomes[0].body.routing).toMatchObject({ route: 'hold', holdCause: 'check_failed' });
+    expect([t.queued, t.files()]).toEqual([[], []]);
+  });
+
+  it('a call that fails after others worked goes on a minute later, from there', async () => {
+    const t = setup();
+    const heard = jest.spyOn(FixtureModerationProvider.prototype, 'transcribe').mockRejectedValueOnce(new ProviderError('3021: rate limiting', true, true));
+    const screen = jest.spyOn(FixtureModerationProvider.prototype, 'screenImages');
+    const { last } = await t.toTheEnd(t.payload('A talk'), 100);
+    expect(last).toEqual({ status: 'done', route: 'approve' });
+    expect([heard.mock.calls.length, screen.mock.calls.length]).toEqual([2, 8]);
+  });
+
+  it('a next run that cannot be queued is a retry, and the last attempt holds', async () => {
+    const t = setup();
+    t.env.MODERATION_QUEUE = { send: async () => { throw new Error('queue down'); } };
+    expect((await t.run(t.payload('A talk'), 3)).status).toBe('retry');
+    expect(t.files()).toEqual([PROGRESS]);
+    expect(await handleVideoReviewScan(t.payload('A talk'), t.env, logger, { lastAttempt: true, now: NOW, shouldStop: () => true })).toEqual({ status: 'done', route: 'hold' });
+    expect(t.row().hold_cause).toBe('check_failed');
+  });
+
+  it('a call that never answers ends after its time limit', async () => {
+    jest.useFakeTimers();
+    try {
+      const t = setup();
+      jest.spyOn(FixtureModerationProvider.prototype, 'policyText').mockImplementation(() => new Promise(() => undefined));
+      const scan = handleVideoReviewScan(t.payload('A talk'), t.env, logger, { lastAttempt: true });
+      await jest.advanceTimersByTimeAsync(121_000);
+      expect(await scan).toEqual({ status: 'done', route: 'hold' });
+      expect(t.row().hold_cause).toBe('check_failed');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('an edited title is checked anew; other models start over', async () => {
+    const t = setup();
+    await t.run(t.payload('Old title'), 3);
+    const policy = jest.spyOn(FixtureModerationProvider.prototype, 'policyText');
+    const screen = jest.spyOn(FixtureModerationProvider.prototype, 'screenImages');
+    await t.run(t.payload('New title'), 4);
+    expect(policy.mock.calls[0]?.[0]).toBe('New title');
+    expect(screen).toHaveBeenCalledTimes(3);
+    const { settings } = t.payload('x');
+    await t.run(t.payload('New title', { settings: { ...settings, models: { ...settings.models, frames: '@cf/other/model' } } }), 100);
+    expect(screen).toHaveBeenCalledTimes(3 + 8);
+  });
+
+  it("a person's decision made meanwhile stands: the check ends", async () => {
+    const t = setup();
+    await t.run(t.payload('Clip [review-fixture:nsfw_frame@42000]'), 3);
+    t.db.raw.prepare("UPDATE content_reviews SET status = 'approved', decision = 'approve', decided_at = 'x' WHERE id = 'r1'").run();
+    expect(await t.run(t.queued.shift().payload, 100)).toEqual({ status: 'done' });
+    expect([t.row().status, t.outcomes.length, t.files()]).toEqual(['approved', 0, []]);
+  });
+
+  it("a trusted channel's title edit in between does not end the check of the video itself", async () => {
+    const t = setup();
+    const post = { timing: 'post' as const };
+    await t.run(t.payload('Clip [review-fixture:nsfw_frame@42000]', post), 3);
+    expect((await t.run(t.payload('New title', { ...post, trigger: 'metadata_edit' }), 100))).toEqual({ status: 'done', route: 'approve' });
+    expect(await t.run(t.queued.shift().payload, 100)).toEqual({ status: 'done', route: 'hold' });
+    expect(t.row().nsfw).toBe(1);
+  });
+});
+
+describe('a scan in the dead-letter queue', () => {
+  const message = (payload: unknown, attempts = 1) => ({ body: { type: MessageType.VideoReviewScan, payload }, attempts, retry: jest.fn() });
+
+  it('is held for a person, on the row and on the video, without a model call', async () => {
+    const t = setup();
+    await t.run(t.payload('A talk'), 3);
+    const screen = jest.spyOn(FixtureModerationProvider.prototype, 'screenImages');
+    expect(await holdDeadReview(message(t.payload('A talk')), t.env, logger)).toBe(false);
+    expect(screen).not.toHaveBeenCalled();
+    screen.mockRestore();
+    expect([t.row().status, t.row().hold_cause]).toEqual(['in_review', 'check_failed']);
+    expect(t.outcomes[0].body.routing.holdCause).toBe('check_failed');
+    expect(t.files()).toEqual([]);
+  });
+
+  it('a check that had ended only delivers its result', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('A talk'), t.env, logger, { lastAttempt: false, now: NOW });
+    await holdDeadReview(message(t.payload('A talk')), t.env, logger);
+    expect(t.outcomes.map((o) => o.body.routing.route)).toEqual(['approve', 'approve']);
+  });
+
+  it('waits while the videos API is down, then is only stored; other messages are left alone', async () => {
+    const t = setup({ videosStatus: 503 });
+    const early = message(t.payload('A talk'));
+    expect(await holdDeadReview(early, t.env, logger)).toBe(true);
+    expect(early.retry).toHaveBeenCalledWith({ delaySeconds: 300 });
+    expect(await holdDeadReview(message(t.payload('A talk'), 6), t.env, logger)).toBe(false);
+    expect(await holdDeadReview({ body: { type: MessageType.VideoView, payload: {} }, retry: jest.fn() }, t.env, logger)).toBe(false);
+  });
+});
+
 describe('appeals', () => {
   it('opens an appeal row pointing at the rejected review', async () => {
     const t = setup();
@@ -442,18 +590,61 @@ describe('what the checks cost today (Videos in review reads ai_usage_daily)', (
     expect(today(t)).toBeCloseTo(t.row().cost_usd, 10);
   });
 
-  it('a check that failed after it used the AI counts, on every attempt', async () => {
+  it('a check that failed after it used the AI counts once, however many attempts it took', async () => {
     const t = setup();
     // The last thing a check asks: everything before it was used
     const down = jest.spyOn(FixtureModerationProvider.prototype, 'transcribe').mockRejectedValue(new ProviderError('down', true));
-    expect((await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW })).status).toBe('retry');
+    expect((await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW })).status).toBe('continued');
     const first = today(t);
     expect(first).toBeGreaterThan(0);
     await handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: true, now: NOW });
     expect(down).toHaveBeenCalledTimes(2);
     expect(t.row().hold_cause).toBe('check_failed');
     expect(t.row().cost_usd).toBeGreaterThan(0);
-    expect(today(t)).toBeCloseTo(first + t.row().cost_usd, 10);
+    // The second attempt kept what the first had done: its row says what the whole check cost
+    expect(t.row().cost_usd).toBeCloseTo(first, 10);
+    expect(today(t)).toBeCloseTo(first, 10);
+  });
+
+  const reserved = (t: ReturnType<typeof setup>) => Number((t.db.raw.prepare("SELECT reserved FROM ai_budget_daily WHERE day = '2026-11-13' AND feature = 'video_review'").get() as { reserved: number }).reserved);
+  const used = (t: ReturnType<typeof setup>) => Number((t.db.raw.prepare("SELECT SUM(neurons) AS n FROM ai_usage_daily WHERE feature = 'video_review'").get() as { n: number }).n);
+
+  it('over several runs the day has only what was used reserved, and the row says what all of them cost', async () => {
+    const t = setup();
+    const { runs } = await t.toTheEnd(t.payload('A talk [review-fixture:clean]'), 3);
+    expect(runs).toBeGreaterThan(2);
+    expect(reserved(t)).toBeCloseTo(used(t), 6);
+    expect(t.row().cost_usd).toBeCloseTo(today(t), 10);
+    expect(t.db.raw.prepare("SELECT SUM(calls) AS n FROM ai_usage_daily").get()).toEqual({ n: 13 });
+  });
+
+  it('a run the runtime ended: the next one gives its reservation back and pays only for what was not kept', async () => {
+    const t = setup();
+    let end = (_: Error) => {};
+    const hangs = jest.spyOn(FixtureModerationProvider.prototype, 'transcribe').mockImplementationOnce(() => new Promise((_, reject) => { end = reject; }));
+    const screen = jest.spyOn(FixtureModerationProvider.prototype, 'screenImages');
+    // Every step is far enough from the last save to be saved
+    let clock = Date.now();
+    const time = jest.spyOn(Date, 'now').mockImplementation(() => (clock += 30_000));
+    const scan = () => handleVideoReviewScan(t.payload('A talk [review-fixture:clean]'), t.env, logger, { lastAttempt: false, now: NOW, shouldStop: () => false });
+    const ended = scan();
+    while (!hangs.mock.calls.length) await new Promise((r) => setImmediate(r));
+    expect(reserved(t)).toBeGreaterThan(used(t) * 2);
+    const calls = screen.mock.calls.length;
+    expect(await scan()).toEqual({ status: 'done', route: 'approve' });
+    expect(screen.mock.calls.length).toBe(calls);
+    expect(reserved(t)).toBeCloseTo(used(t), 6);
+    time.mockRestore();
+    end(new ProviderError('gone', false));
+    await ended;
+  });
+
+  it('a check that has begun is finished when the day\'s budget is used up meanwhile', async () => {
+    const t = setup();
+    const first = await t.run(t.payload('A talk [review-fixture:clean]'), 3);
+    expect(first.status).toBe('continued');
+    t.db.raw.prepare('UPDATE ai_budget_daily SET reserved = 1e12').run();
+    expect(await t.run(t.queued.shift().payload, 100)).toEqual({ status: 'done', route: 'approve' });
   });
 
   it('a call that reports no usage counts as expected, not as free', () => {

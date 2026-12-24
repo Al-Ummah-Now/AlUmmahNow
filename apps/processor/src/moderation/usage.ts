@@ -29,16 +29,20 @@ export interface UsageRecord {
   surface?: string | undefined;
   /** Budget/usage feature (default 'moderation'). */
   feature?: string | undefined;
+  /** Model calls these tokens are the sum of (default 1). */
+  calls?: number | undefined;
 }
 
 export async function recordUsage(db: D1Database, logger: Logger, usage: UsageRecord, now: number = Date.now()): Promise<number> {
   const neurons = neuronsFor(usage.model, usage.inputTokens, usage.outputTokens);
   const usd = usdFor(neurons);
   const feature = usage.feature ?? USAGE_FEATURE;
+  const calls = usage.calls ?? 1;
   logger.info('[AI_USAGE]', {
     feature,
     model: usage.model,
     surface: usage.surface,
+    calls,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     neurons: Math.round(neurons * 1000) / 1000,
@@ -47,15 +51,15 @@ export async function recordUsage(db: D1Database, logger: Logger, usage: UsageRe
   await db
     .prepare(
       `INSERT INTO ai_usage_daily (day, model, feature, calls, input_tokens, output_tokens, neurons, usd)
-       VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(day, model, feature) DO UPDATE SET
-         calls = calls + 1,
+         calls = calls + excluded.calls,
          input_tokens = input_tokens + excluded.input_tokens,
          output_tokens = output_tokens + excluded.output_tokens,
          neurons = neurons + excluded.neurons,
          usd = usd + excluded.usd`
     )
-    .bind(utcDay(now), usage.model, feature, usage.inputTokens, usage.outputTokens, neurons, usd)
+    .bind(utcDay(now), usage.model, feature, calls, usage.inputTokens, usage.outputTokens, neurons, usd)
     .run();
   return neurons;
 }

@@ -403,6 +403,8 @@ export interface VideoReviewScanPayload {
   /** A settings snapshot (thresholds, models, budget) so a scan is routed by the rules it was queued with */
   settings: VideoReviewSettings;
   queuedAt: string;
+  /** Set by the processor on a check that needs more than one queue run: the runs before this one */
+  continuation?: number;
 }
 
 /** processor → api-videos `POST /internal/review/:videoId/outcome` (X-API-Key). */

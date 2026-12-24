@@ -208,8 +208,9 @@ export class WorkersAiModerationProvider implements ModerationProvider {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // Capacity and timeouts are retried by the queue; a refused input is not
-      const retryable = !/invalid|too large|unsupported|400/i.test(message);
-      throw new ProviderError(`${model}: ${message}`, retryable);
+      const rateLimited = isRateLimitMessage(message);
+      const retryable = rateLimited || !/invalid|too large|unsupported|400/i.test(message);
+      throw new ProviderError(`${model}: ${message}`, retryable, rateLimited);
     }
   }
 
@@ -335,18 +336,21 @@ export class FixtureModerationProvider implements ModerationProvider {
   }
 
   async screenImages(images: ReviewImage[], usage: Usage[]): Promise<ImageScores[]> {
+    // Taken before the first wait: calls run side by side
+    const times = this.frameTimes;
     await this.tick();
     usage.push({ model: 'fixture/frames', inputUnits: images.length * 300, outputUnits: 0 });
     return images.map((_img, i) => {
-      const hit = this.hitAt(this.frameTimes[i]);
+      const hit = this.hitAt(times[i]);
       return { sexual: hit ? 0.95 : 0.01, gore: 0.01, disturbing: 0.01, minor_present: 0 };
     });
   }
 
   async reviewImage(image: ReviewImage, usage: Usage[]): Promise<ImageReviewVerdict> {
+    const [atMs] = this.frameTimes;
     await this.tick();
     usage.push({ model: 'fixture/image', inputUnits: 300, outputUnits: 40 });
-    const hit = image.base64.startsWith('HIT') || this.hitAt(this.frameTimes[0]);
+    const hit = image.base64.startsWith('HIT') || this.hitAt(atMs);
     return hit ? { category: 'sexual', score: 0.93, minorPresent: 0, rationale: 'fixture: explicit nudity' } : { category: 'none', score: 0, minorPresent: 0, rationale: 'fixture: clean' };
   }
 

@@ -18,10 +18,12 @@ export interface ReviewRow {
   nsfw: number;
   escalate: number;
   hold_cause: string | null;
+  /** A person's decision */
+  decided_at: string | null;
 }
 
 export async function getReviewRow(db: D1Database, id: string): Promise<ReviewRow | null> {
-  return db.prepare('SELECT id, status, route, checked_at, risk, nsfw, escalate, hold_cause FROM content_reviews WHERE id = ?').bind(id).first<ReviewRow>();
+  return db.prepare('SELECT id, status, route, checked_at, risk, nsfw, escalate, hold_cause, decided_at FROM content_reviews WHERE id = ?').bind(id).first<ReviewRow>();
 }
 
 /** The row exists from the moment the check starts (the queue shows "checking" items that stall). */
