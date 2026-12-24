@@ -112,6 +112,25 @@ test.describe('results of the automatic checks', () => {
     });
   }
 
+  test('MR-06 the lantern street starts without moving the page', async ({ page }) => {
+    await setPreferences(page, { locale: 'en' });
+    await page.goto(`/moderation/ai?q=${author}`);
+    const link = page.getByTestId('ai-answer-hint').getByRole('link');
+    await expect(link).toBeVisible();
+    const tops = await link.evaluate((el) => {
+      const html = document.documentElement;
+      const had = html.classList.contains('fanous-street');
+      const top = (on: boolean) => {
+        html.classList.toggle('fanous-street', on);
+        return el.getBoundingClientRect().top;
+      };
+      const measured = { without: top(false), with: top(true) };
+      html.classList.toggle('fanous-street', had);
+      return measured;
+    });
+    expect(tops.with).toBeCloseTo(tops.without, 0);
+  });
+
   test('MR-05 a passed text can be marked as missed and the mark taken back', async ({ page }) => {
     await page.goto(`/moderation/ai?q=${author}&tab=all`);
     const row = page.locator(`[data-testid="ai-row"][data-signal-id="${title}"]`);

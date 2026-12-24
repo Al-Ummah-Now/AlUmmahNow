@@ -476,7 +476,13 @@ html.fanous-street {
 html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span)):not(.cost-hero *, .cost-panel *, .cost-tile *, .cost-banner *, .cost-note *, .bg-surface *, .bg-surface-2 *, .bg-danger-bg *, .aun-glass *, .aun-glass-lite *, .aun-glass-panel *, .ep-card *, [role='alert'] *, [data-solid-surface] *):not(.cost-pill, [class*='bg-'], [class*='border']) {
   position: relative;
   width: fit-content;
-  max-width: 100%;
+}
+
+/* In the base layer, so an intro's own max-w-prose still wins (see .street-plate in fanous-street.css) */
+@layer base {
+  html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span)):not(.cost-hero *, .cost-panel *, .cost-tile *, .cost-banner *, .cost-note *, .bg-surface *, .bg-surface-2 *, .bg-danger-bg *, .aun-glass *, .aun-glass-lite *, .aun-glass-panel *, .ep-card *, [role='alert'] *, [data-solid-surface] *):not(.cost-pill, [class*='bg-'], [class*='border']) {
+    max-width: 100%;
+  }
 }
 
 html.fanous-street #main-content :is(h1, h1 ~ p, h1 ~ span, :is(a, p, span, nav):has(+ h1), div:has(> h1) ~ :is(p, span)):not(.cost-hero *, .cost-panel *, .cost-tile *, .cost-banner *, .cost-note *, .bg-surface *, .bg-surface-2 *, .bg-danger-bg *, .aun-glass *, .aun-glass-lite *, .aun-glass-panel *, .ep-card *, [role='alert'] *, [data-solid-surface] *):not(.cost-pill, [class*='bg-'], [class*='border'])::before {
