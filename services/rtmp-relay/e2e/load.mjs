@@ -2,9 +2,7 @@
  * What one stream costs: the relay's container held to one processor, real RTMPS in, HTTPS out, N streams at 6 Mbit/s.
  * Linux with Docker and ffmpeg (.github/workflows/rtmp-relay.yml runs it).
  *
- *   node load.mjs <image>
- *
- * The memory settings are those of deploy/relay.env.example, for a server with 1 GB.
+ *   node load.mjs <image> <settings file: ../deploy/relay.env.example (1 GB) or ../deploy/relay.env.4gb.example>
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -13,10 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const image = process.argv[2];
-const settings = Object.fromEntries(readFileSync(new URL('../deploy/relay.env.example', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2)));
+const [image, settingsFile] = process.argv.slice(2);
+const settings = Object.fromEntries(readFileSync(settingsFile, 'utf8').split('\n').filter((l) => /^[A-Z]/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2)));
 const memory = settings.RELAY_MEMORY;
+const megabytes = parseInt(memory) * (memory.endsWith('g') ? 1024 : 1);
 const LIMIT = Number(settings.RELAY_MAX_STREAMS);
+// How long an outage the waiting room holds at the limit, at 0.77 MB a second; Queue ends it at 30 s in any case
+const COVERED = Math.min(26, Math.floor((Number(settings.RELAY_MAX_BUFFERED_MB) / (LIMIT * 0.77)) * 0.95));
 const KBPS = 6000;
 const SECONDS = 40;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,14 +95,13 @@ try {
 			down = false;
 			await sleep(20_000);
 		});
-	await steady(10);
 	await steady(LIMIT);
-	await outage(15, LIMIT);
+	await outage(COVERED, LIMIT);
 	if (status().segmentsDropped) failed = true;
 	// Twice what the server is set to take: it may drop video while the edge is away, but not fall over
 	await steady(LIMIT * 2);
-	await outage(25, LIMIT * 2);
-	if (rows.some((r) => r['peak memory MB'] > parseInt(memory) * 0.95)) failed = true;
+	await outage(COVERED + 10, LIMIT * 2);
+	if (rows.some((r) => r['peak memory MB'] > megabytes * 0.95)) failed = true;
 } finally {
 	for (const p of encoders) p.kill('SIGKILL');
 	console.log(sh('docker', 'logs', '--tail', '5', 'relay-load'));

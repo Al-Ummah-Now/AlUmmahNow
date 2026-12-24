@@ -42,17 +42,23 @@ do it (`RELAY_PLAIN_ADDR`), but nothing here opens it.
 
 ## Set it up (once)
 
-You need `jq`, `curl`, an SSH key, and a Hetzner Cloud **Read & Write** API token for an otherwise empty project.
+You need an SSH key and a server at Hetzner with Debian 13, Ubuntu 24.04 or Ubuntu 26.04 (x86 or Arm).
 
-1. See which types can be ordered, and today's prices: `HCLOUD_TOKEN=… deploy/create-server.sh check`
-2. Create the server: `HCLOUD_TOKEN=… deploy/create-server.sh <type> <location> ~/.ssh/<key>.pub <your address>/32`.
-   It prints the server's address. **Then delete the token in the Hetzner console**; nothing needs it any more.
-   (The SSH address can be changed later in the console: Firewalls → `rtmp-relay`.)
-3. In Cloudflare DNS add an **A** record for the relay's name with that address, **DNS only** (grey cloud). Do this before
-   step 4, or the certificate cannot be issued.
-4. Copy `deploy/relay.env.example` to `deploy/relay.env`, fill it in, and deploy as below.
-5. `https://<relay>/healthz` answers `{"ok":true,…}` once the certificate is there.
-6. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` for QA, try OBS, then `rtmps://<relay>/live` for production.
+1. **The server**, one of:
+   - *It already exists.* Add your public key to `/root/.ssh/authorized_keys` on it, then `deploy/prepare-server.sh root@<server>`.
+     It changes nothing until your key signs in, then installs Docker and security updates, closes every port but 443 and
+     22, and turns password sign-in off. If the key fails afterwards, passwords come back after 3 minutes. Safe to repeat.
+   - *A new one*, with `jq`, `curl` and a Hetzner Cloud **Read & Write** API token for an otherwise empty project:
+     `HCLOUD_TOKEN=… deploy/create-server.sh check` lists types and today's prices;
+     `HCLOUD_TOKEN=… deploy/create-server.sh <type> <location> ~/.ssh/<key>.pub <your address>/32` creates it and prints its
+     address. It gets the same setup, and Hetzner's own firewall as well. **Then delete the token** in the Hetzner console.
+2. In Cloudflare DNS add an **A** record for the relay's name with that address, **DNS only** (grey cloud), and no AAAA
+   record. Do this before step 3, or the certificate cannot be issued.
+3. Copy `deploy/relay.env.example` (1 GB of memory) or `deploy/relay.env.4gb.example` to `deploy/relay.env`, fill it in, and
+   deploy as below.
+4. `https://<relay>/healthz` answers `{"ok":true,…}` once the certificate is there.
+5. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` in `apps/api-videos/wrangler.qa.jsonc`, try OBS on QA, then to
+   `rtmps://<relay>/live` for production in `apps/api-videos/wrangler.jsonc`.
 
 The image is public code, but GitHub makes a new package private: after its first publish, an organization owner sets
 **Packages → rtmp-relay → Package settings → Change visibility → Public** once.
@@ -68,7 +74,7 @@ deploy/deploy.sh root@<server> status
 ```
 
 It refuses while somebody is live (`--now` overrides). An image that does not become healthy is replaced by the one before
-it. The server updates Debian by itself and restarts, when needed, at a moment with nobody live. Go and library fixes
+it. The server updates its system by itself and restarts, when needed, at a moment with nobody live. Go and library fixes
 arrive as Dependabot pull requests: merge, then deploy.
 
 ## When something is wrong
@@ -78,7 +84,7 @@ api-videos checks `https://<relay>/healthz` every minute. After three failures i
 
 1. `deploy/deploy.sh root@<server> status`
    - **No SSH answer**: look at the server in the Hetzner console; restart it there. If SSH alone fails, your address
-     changed: put the new one in the firewall.
+     changed: put the new one in Hetzner's firewall, if the server has one.
    - **Container restarting**: `deploy.sh … logs`; after an update, `rollback`.
    - **`edgeOk` is false**: the relay cannot reach the live edge. Check the live edge first; the relay recovers by itself.
    - **`certificateEnds` is 0 or past**: the name does not point at the server, or its DNS record is not grey.
@@ -112,5 +118,5 @@ or ten streams day and night. Incoming traffic is free.
 ## Tests
 
 `go test -race .` covers every case above against a stand-in edge. `e2e/run.ts` runs real ffmpeg against the real live edge
-code and plays the result with the site's player. `e2e/load.mjs` measures the load, `e2e/deploy-test.sh` the deploy script.
+code and plays the result with the site's player. `e2e/load.mjs` measures the load, `e2e/server-test.sh` the setup and deploy scripts on throwaway servers.
 All run in `.github/workflows/rtmp-relay.yml`.

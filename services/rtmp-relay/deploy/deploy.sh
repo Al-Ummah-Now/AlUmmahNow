@@ -19,7 +19,7 @@ case $do in
     image=${3:-} now=${4:-}
     [[ $image =~ ^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || { echo "the image must be name@sha256:…, not a tag" >&2; exit 2; }
     [ -f relay.env ] || { echo "make relay.env from relay.env.example first" >&2; exit 2; }
-    ssh "$host" 'test -e /opt/rtmp-relay/prepared' || { echo "the server is not ready yet: cloud-init status --long" >&2; exit 1; }
+    ssh "$host" 'test -e /opt/rtmp-relay/prepared' || { echo "the server is not prepared: run prepare-server.sh (a new server prepares itself in its first minutes)" >&2; exit 1; }
     scp -q compose.yml relay.env "$host:/opt/rtmp-relay/"
     ;;
   rollback) image=previous now=${3:-} ;;
@@ -37,14 +37,14 @@ if [ "${live:-0}" != 0 ] && [ "$now" != --now ]; then echo "$live live now; wait
 
 run() { # image: start it and wait until it is healthy
   { printf 'RELAY_IMAGE=%s\n' "$1"; grep '^RELAY_MEMORY=' relay.env || true; } >.env
-  docker-compose up -d --quiet-pull --remove-orphans || return 1
+  docker compose up -d --quiet-pull --remove-orphans || return 1
   for _ in $(seq 45); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' rtmp-relay 2>/dev/null)" != healthy ] || return 0
     sleep 2
   done
   return 1
 }
-RELAY_IMAGE=$image docker-compose pull --quiet
+RELAY_IMAGE=$image docker compose pull --quiet
 if run "$image"; then
   if [ -n "$current" ] && [ "$current" != "$image" ]; then echo "$current" >previous; fi
   docker image prune -af --filter until=720h >/dev/null
