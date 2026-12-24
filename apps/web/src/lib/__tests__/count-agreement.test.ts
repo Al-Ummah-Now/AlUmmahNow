@@ -7,7 +7,7 @@
  * Each catalogue string that puts a count before a noun uses a plural select; the guard below
  * checks every one of them, and the tables pin the exact wording of each noun and code path.
  */
-import { AR_TRANSLATIONS, EN_TRANSLATIONS, compactNumber, fillTemplate, formatCompact, formatCountNoun, type CountNoun } from '@al-ummah/shared-types';
+import { AR_TRANSLATIONS, CAPTIONS_AR, CAPTIONS_EN, EN_TRANSLATIONS, compactNumber, fillTemplate, formatCompact, formatCountNoun, type CountNoun } from '@al-ummah/shared-types';
 import { embedStrings } from '@/lib/embed/strings';
 import { getTranslations } from '@/lib/video/i18n/utils/getTranslations';
 import { charactersLeft, charactersMax, charactersOver } from '@/lib/format/characters';
@@ -131,6 +131,26 @@ describe('#1666: exact wording, 1 2 3 10 11 100', () => {
     const en = tierFeatures(tier, EN_TRANSLATIONS.upgrade, 'en').map((f) => f.text);
     expect(en).toContain('Upload up to 2 videos a day');
     expect(en).toContain('11 caption minutes a month');
+  });
+
+  it('caption minutes: every count in the sentence has its own noun', () => {
+    const jobs = (lang: 'ar' | 'en') => (lang === 'ar' ? CAPTIONS_AR : CAPTIONS_EN);
+    const cost = (lang: 'ar' | 'en', minutes: number, remaining: number) => sp(fillTemplate(lang, jobs(lang).jobs.cost, { minutes, remaining }));
+    const over = (lang: 'ar' | 'en', minutes: number, remaining: number) => sp(fillTemplate(lang, jobs(lang).jobs.costOver, { minutes, remaining, over: minutes - remaining }));
+    expect(cost('ar', 1, 2)).toBe('يستهلك هذا دقيقة تفريغ واحدة من أصل دقيقتين متبقيتين لك.');
+    expect(cost('ar', 3, 11)).toBe('يستهلك هذا ٣ دقائق تفريغ من أصل ١١ دقيقة متبقية لك.');
+    expect(cost('en', 1, 1)).toBe('This uses 1 of your 1 remaining caption minute.');
+    expect(cost('en', 1, 11)).toBe('This uses 1 of your 11 remaining caption minutes.');
+    expect(over('ar', 3, 2)).toBe('يستهلك هذا ٣ دقائق، والمتبقي لك دقيقتان، فتتجاوز رصيدك بدقيقة واحدة تُخصم من دقائق الشهر القادم.');
+    expect(over('en', 2, 1)).toBe('This uses 2 minutes and you have 1 left. You’ll go 1 minute over, and that comes off next month’s minutes.');
+    expect(fillTemplate('en', CAPTIONS_EN.jobs.meterHeld, { count: 1 })).toBe('Includes 1 minute for the transcription in progress.');
+    expect(fillTemplate('en', CAPTIONS_EN.jobs.meterPacks, { count: 1 })).toBe('+1 extra minute');
+    expect(fillTemplate('en', CAPTIONS_EN.jobs.outOver, { over: 1, date: 'Jan 1' })).toMatch(/^You’re 1 minute over/);
+    expect(fillTemplate('en', CAPTIONS_EN.jobs.refunded, { minutes: 1 })).toBe('Your 1 caption minute was given back.');
+    const translate = { minutes: 11, remaining: 3, over: 8 };
+    expect(sp(fillTemplate('ar', CAPTIONS_AR.translate.cost, { minutes: 1, remaining: 1 }))).toBe('تستهلك دقيقة تفريغ واحدة، والمتبقي لك هذا الشهر دقيقة واحدة.');
+    expect(sp(fillTemplate('ar', CAPTIONS_AR.translate.costOver, translate))).toBe('تستهلك ١١ دقيقة تفريغ، والمتبقي لك ٣ دقائق. ويُخصم الفرق، وهو ٨ دقائق، من الشهر القادم.');
+    expect(fillTemplate('en', CAPTIONS_EN.translate.cost, { minutes: 1, remaining: 1 })).toBe('Uses 1 caption minute. 1 left this month.');
   });
 
   it('player countdown and embed replies', () => {
