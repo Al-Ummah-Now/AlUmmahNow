@@ -13,6 +13,7 @@ import Link from '@/components/common/AppLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
 import { acceptInvite, daysUntil, declineInvite, loadMyInvites } from '@/lib/channels/team';
+import { atStart } from '@/lib/channels/at-start';
 import { teamErrorMessage } from '@/lib/channels/team-errors';
 import { CHANNEL_INVITES_CHANGED } from '@/lib/channels/invites-count';
 import { pluralText } from '@/lib/notifications/toast-queue';
@@ -120,7 +121,7 @@ export default function ChannelInvites() {
                       <h2 className="truncate text-lg font-semibold text-[var(--fanous-color-text-primary)]" dir="auto">{name}</h2>
                       {invite.channel.handle && <p className="text-sm text-[var(--fanous-color-text-muted)]" dir="ltr">@{invite.channel.handle}</p>}
                       <p className="mt-2 text-sm text-[var(--fanous-color-text-primary)]">
-                        {tr.invitedBy.replace('{inviter}', invite.invitedBy.displayName || tr.someone).replace('{role}', tr.roles[invite.role])}
+                        {tr.invitedBy.replace('{inviter}', invite.invitedBy.displayName || (tr.invitedBy.startsWith('{inviter}') ? atStart(tr.someone) : tr.someone)).replace('{role}', tr.roles[invite.role])}
                       </p>
                       <p className="mt-1 text-sm text-[var(--fanous-color-text-secondary)]">{tr.roleHelp[invite.role]}</p>
                       <p className="mt-1 text-xs text-[var(--fanous-color-text-muted)]">

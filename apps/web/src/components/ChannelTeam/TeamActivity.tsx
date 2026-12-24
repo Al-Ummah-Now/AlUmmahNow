@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { auditViaLabel, type ChannelAuditEntry } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { loadTeamActivity } from '@/lib/channels/team';
+import { atStart } from '@/lib/channels/at-start';
 import type { AppTranslations } from '@/lib/i18n';
 import { relativeTime } from '@/lib/notifications/render';
 
@@ -16,17 +17,21 @@ function fill(template: string, params: Record<string, string>): string {
 /** One activity row in the reader's language; role codes become role names. */
 export function activityLine(entry: ChannelAuditEntry, t: AppTranslations): string {
   const tr = t.channelRoles;
-  const person = (id: string | undefined, name: string | undefined) =>
-    id === DELETED_USER_ID ? tr.deletedAccount : name || tr.someone;
+  // An email invitation has no target account: the address is never shown in the log
+  const key = entry.action === 'invite_sent' && !entry.targetUserId ? 'invite_sent_email' : entry.action;
+  const template = tr.activity[key as keyof typeof tr.activity] ?? tr.activity.channel_edited;
+  const person = (place: string, id: string | undefined, name: string | undefined) => {
+    if (id !== DELETED_USER_ID && name) return name;
+    const word = id === DELETED_USER_ID ? tr.deletedAccount : tr.someone;
+    return template.startsWith(`{${place}}`) ? atStart(word) : word;
+  };
   const params = {
-    actor: person(entry.actorId, entry.actorName),
-    target: person(entry.targetUserId, entry.targetName),
+    actor: person('actor', entry.actorId, entry.actorName),
+    target: person('target', entry.targetUserId, entry.targetName),
     role: entry.newRole ? tr.roles[entry.newRole] : '',
     oldRole: entry.oldRole ? tr.roles[entry.oldRole] : '',
   };
-  // An email invitation has no target account: the address is never shown in the log
-  const key = entry.action === 'invite_sent' && !entry.targetUserId ? 'invite_sent_email' : entry.action;
-  return fill(tr.activity[key as keyof typeof tr.activity] ?? tr.activity.channel_edited, params);
+  return fill(template, params);
 }
 
 const BUTTON = 'inline-flex min-h-10 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed aun-disabled-ghost';

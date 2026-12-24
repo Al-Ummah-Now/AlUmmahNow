@@ -7,6 +7,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChannelTeam from '..';
+import { activityLine } from '../TeamActivity';
 
 const EN = jest.requireActual('@/lib/i18n/translations/en').EN_TRANSLATIONS;
 const AR = jest.requireActual('@/lib/i18n/translations/ar').AR_TRANSLATIONS;
@@ -92,6 +93,18 @@ describe('ChannelTeam', () => {
     await screen.findByTestId('team-list');
     await userEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(await screen.findByTestId('team-activity-entry')).toHaveTextContent('Amina invited someone by email as Channel moderator');
+  });
+
+  it('an unnamed person starts a line with a capital; a name keeps its spelling (#2766)', async () => {
+    const entry = (over: object) => ({ id: 'x', action: 'member_removed', actorId: 'a', targetUserId: 'b', createdAt: '2026-12-24T00:00:00Z', ...over }) as never;
+    expect(activityLine(entry({}), EN)).toBe('Someone removed someone');
+    expect(activityLine(entry({ actorName: 'amina' }), EN)).toBe('amina removed someone');
+    expect(activityLine(entry({ action: 'member_left', actorId: 'deleted-user' }), EN)).toBe('A deleted account left the channel');
+    expect(activityLine(entry({ action: 'member_left' }), AR)).toBe('غادر شخص القناة');
+    api.loadTeam.mockResolvedValueOnce({ ...team, invites: [{ ...team.invites[0], inviteeEmail: undefined }] } as never);
+    render(<ChannelTeam channelId="team" role="owner" locale="en" />);
+    expect(await screen.findByTestId('team-invite')).toHaveTextContent('Someone');
+    expect(screen.getByRole('button', { name: 'Cancel the invitation for someone' })).toBeInTheDocument();
   });
 
   it.each([

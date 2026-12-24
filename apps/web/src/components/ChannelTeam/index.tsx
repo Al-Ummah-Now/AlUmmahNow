@@ -21,6 +21,7 @@ import {
   cancelTeamInvite, changeTeamRole, daysUntil, inviteTarget, inviteToTeam, loadTeam, removeTeamMember,
   TeamError, type TeamMember, type TeamState,
 } from '@/lib/channels/team';
+import { atStart } from '@/lib/channels/at-start';
 import { teamErrorMessage } from '@/lib/channels/team-errors';
 
 export { teamErrorMessage };
@@ -258,7 +259,7 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
                   <h2 id="team-pending-title" className="mb-4 text-lg font-semibold text-[var(--fanous-color-text-primary)]">{tr.pendingTitle}</h2>
                   <ul className="divide-y divide-[var(--fanous-color-divider)]">
                     {team.invites.map((invite) => {
-                      const who = invite.inviteeName || invite.inviteeEmail || tr.someone;
+                      const who = invite.inviteeName || invite.inviteeEmail || atStart(tr.someone);
                       const days = daysUntil(invite.expiresAt);
                       const meta = (days > 0 ? pluralText(tr.pendingMeta, days, locale) : tr.pendingMetaToday).replace('{role}', tr.roles[invite.role]);
                       return (
@@ -269,7 +270,7 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
                           </span>
                           {canManageRole(role, invite.role) && (
                             <button type="button" onClick={() => void onCancelInvite(invite.id)} disabled={busy === invite.id}
-                              aria-label={tr.cancelInviteLabel.replace('{name}', who)}
+                              aria-label={tr.cancelInviteLabel.replace('{name}', invite.inviteeName || invite.inviteeEmail || tr.someone)}
                               className={`${BUTTON} b-secondary`} data-testid="team-invite-cancel">
                               {tr.cancelInvite}
                             </button>
