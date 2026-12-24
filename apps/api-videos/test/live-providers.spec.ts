@@ -36,7 +36,7 @@ import { parseMediaPlaylist } from '../src/lib/live/edge';
 import { vodMaster, vodMediaPlaylist } from '../src/lib/live/finalize';
 import { compareProviders, parseBeacon, QoeRejected, recordBeacon } from '../src/lib/live/qoe';
 import { provisionSession } from '../src/lib/live/service';
-import { LIVE_ADAPTERS, selfHostedKey, verifySelfHostedKey, selfHostedFfmpeg } from '../src/lib/live/providers';
+import { LIVE_ADAPTERS, forgetBunnyAvailability, selfHostedKey, verifySelfHostedKey, selfHostedFfmpeg } from '../src/lib/live/providers';
 
 const usage = (over: Partial<Record<LiveProviderId, Partial<LiveProviderUsage>>> = {}): Record<LiveProviderId, LiveProviderUsage> => ({
 	bunny: { active: 0, monthSpendUsd: 0, available: true, ...over.bunny },
@@ -172,6 +172,30 @@ describe('settings, counter and overrides (D1)', () => {
 		await provisionSession({ SEARCH_DB: db, channels: channels as never }, { id: 's1', title: 'Live', userId: 'previous-owner', channelId: 'ch1' });
 		assert.equal(provision.mock.callCount(), 1);
 		assert.equal(provision.mock.calls[0].arguments[1].ownerId, 'current-owner');
+	});
+
+	it('a Bunny that takes a stream but names no server hands it to the other provider, and is not asked again', async (t) => {
+		forgetBunnyAvailability();
+		await writeLiveRouting(db, { mode: 'only_bunny' }, 'usr_admin');
+		const calls: string[] = [];
+		t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+			calls.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+			return Response.json(init?.method === 'POST' || String(url).endsWith('/live/g1') ? { guid: 'g1', streamKey: 'k' } : {});
+		});
+		const env = { SEARCH_DB: db, LIVE_MEDIA: new MemoryBucket(), LIVE_PUBLIC_HOST: 'live.test', LIVE_INGEST_SECRET: 'x'.repeat(40), 'bunny-stream-key': 'key', bunny_stream_library_id: '1' } as never;
+		const first = await provisionSession(env, { id: 's1', title: 'Live' });
+		assert.equal(first.session.provider, 'selfhosted');
+		assert.deepEqual(first.assignment.failover, { from: 'bunny', error: 'not_configured' });
+		assert.deepEqual(calls, ['GET /library/1/live', 'POST /library/1/live', 'GET /library/1/live/g1', 'DELETE /library/1/videos/g1']);
+		const second = await provisionSession(env, { id: 's2', title: 'Live' });
+		assert.equal(second.assignment.reason, 'rerouted_unavailable');
+		assert.equal(calls.length, 4);
+
+		// With an address it stays on Bunny
+		forgetBunnyAvailability();
+		const set = await provisionSession({ ...(env as object), BUNNY_LIVE_INGEST_URL: 'rtmp://bunny.test/live' } as never, { id: 's3', title: 'Live' });
+		assert.equal(set.session.provider, 'bunny');
+		forgetBunnyAvailability();
 	});
 
 	it('the round-robin counter hands out consecutive numbers', async () => {
