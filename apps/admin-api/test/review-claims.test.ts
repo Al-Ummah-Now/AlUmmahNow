@@ -49,7 +49,7 @@ function setup() {
         ? Reflect.get(target, key)
         : (sql: string) => {
             const stmt = target.prepare(sql);
-            if (!gate || gate.left === 0 || !/^SELECT \* FROM content_reviews r WHERE id/.test(sql)) return stmt;
+            if (!gate || gate.left === 0 || !/^SELECT r\.\*.* FROM content_reviews r WHERE r\.id = \?/s.test(sql)) return stmt;
             const g = gate;
             return { bind: (...p: unknown[]) => ({ first: async () => { const row = await stmt.bind(...p).first(); if (--g.left === 0) g.open(); await g.opened; return row; } }) };
           },

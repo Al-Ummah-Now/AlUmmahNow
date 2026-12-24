@@ -2,7 +2,7 @@
  * Review rows in reports D1 (admin-api migrations 0024, 0025; docs/specs/VIDEO-REVIEW.md §4).
  * Plain functions over D1 so they are unit tested with node:sqlite.
  */
-import { reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload } from '@al-ummah/shared-types';
+import { escalatedReviewSql, nsfwReviewSql, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload } from '@al-ummah/shared-types';
 
 export const REVIEW_PROMPT_VERSION = 'video-review-v1';
 
@@ -97,17 +97,18 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
   await db.batch(statements);
 }
 
-/** The creator's appeal: a new row pointing at the rejected one (VR10). */
-export async function openAppealRow(db: D1Database, a: VideoReviewAppealPayload): Promise<void> {
+/** The creator's appeal: a new row pointing at the rejected one (VR10) and handled as it was. Says whether it is for seniors. */
+export async function openAppealRow(db: D1Database, a: VideoReviewAppealPayload): Promise<{ escalated: boolean }> {
   await db
     .prepare(
-      `INSERT INTO content_reviews (id, subject_type, subject_id, channel_id, owner_id, status, mode, timing, trigger, hold_cause, appeal_of, appeal_message, sla_due_at, created_at, updated_at)
-       SELECT ?, 'video', ?, ?, ?, 'appealed', mode, timing, 'appeal', 'appeal', ?, ?, ?, ?, ?
-       FROM content_reviews WHERE id = ?
+      `INSERT INTO content_reviews (id, subject_type, subject_id, channel_id, owner_id, status, mode, timing, trigger, hold_cause, escalate, nsfw, appeal_of, appeal_message, sla_due_at, created_at, updated_at)
+       SELECT ?, 'video', ?, ?, ?, 'appealed', r.mode, r.timing, 'appeal', 'appeal', ${escalatedReviewSql('r')}, ${nsfwReviewSql('r')}, ?, ?, ?, ?, ?
+       FROM content_reviews r WHERE r.id = ?
        ON CONFLICT(id) DO NOTHING`,
     )
     .bind(a.appealReviewId, a.videoId, a.channelId ?? null, a.ownerId ?? null, a.reviewId, a.message, a.at, a.at, a.at, a.reviewId)
     .run();
+  return { escalated: !!(await getReviewRow(db, a.appealReviewId))?.escalate };
 }
 
 /** Who gets the instant alert; escalations go to seniors only (VR7). */

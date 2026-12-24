@@ -7,6 +7,8 @@
  * admins, and a review with the senior reviewers (or an appeal of one) says only that to everyone else.
  */
 import {
+  escalatedReviewSql,
+  reviewLineSql,
   aiModerationState,
   isSeniorReviewer,
   type AiQueueOutcome,
@@ -96,12 +98,12 @@ async function textCheck(env: ReviewEnv, videoId: string, config: Pick<AiModerat
   };
 }
 
-type MediaRow = Pick<ReviewRow, 'id' | 'status' | 'trigger' | 'route' | 'escalate' | 'hold_cause' | 'top_category' | 'created_at' | 'checked_at' | 'sla_due_at' | 'decided_at' | 'decided_by' | 'reason_code' | 'appeal_of'>;
+type MediaRow = Pick<ReviewRow, 'id' | 'status' | 'trigger' | 'route' | 'escalate' | 'hold_cause' | 'top_category' | 'created_at' | 'checked_at' | 'sla_due_at' | 'decided_at' | 'decided_by' | 'reason_code'>;
 
 async function mediaCheck(env: ReviewEnv, reviewer: Reviewer, videoId: string, mode: VideoReviewMode): Promise<VideoMediaCheck> {
   const { results } = await env.REPORTS_DB.prepare(
-    `SELECT id, status, trigger, route, escalate, hold_cause, top_category, created_at, checked_at, sla_due_at, decided_at, decided_by, reason_code, appeal_of
-     FROM content_reviews WHERE subject_type = 'video' AND subject_id = ? ORDER BY created_at DESC, id LIMIT 20`,
+    `SELECT id, status, trigger, route, ${escalatedReviewSql('r')} AS escalate, hold_cause, top_category, created_at, checked_at, sla_due_at, decided_at, decided_by, reason_code
+     FROM content_reviews r WHERE subject_type = 'video' AND subject_id = ? ORDER BY created_at DESC, id LIMIT 20`,
   )
     .bind(videoId)
     .all<MediaRow>();
@@ -109,19 +111,15 @@ async function mediaCheck(env: ReviewEnv, reviewer: Reviewer, videoId: string, m
   const row = (results ?? []).find((r) => !PARTIAL_TRIGGERS.includes(r.trigger ?? '') || r.decided_at || ['in_review', 'appealed', 'rejected'].includes(r.status));
   const none = { why: null, at: null, holdCause: null, categories: [], reasonCode: null, reviewId: null, ...nobody };
   if (!row) return { ...none, state: 'not_checked', why: mode === 'off' ? 'off' : 'before' };
-  if (!isSeniorReviewer(reviewer.roles)) {
-    // An appeal row does not carry the escalation of the review it is about
-    const original = row.appeal_of ? await env.REPORTS_DB.prepare('SELECT escalate FROM content_reviews WHERE id = ?').bind(row.appeal_of).first<{ escalate: number }>() : null;
-    if (row.escalate || original?.escalate) return { ...none, state: 'senior' };
-  }
+  if (row.escalate && !isSeniorReviewer(reviewer.roles)) return { ...none, state: 'senior' };
   const about = { ...none, reviewId: row.id };
   if (row.decided_at && (row.status === 'approved' || row.status === 'rejected')) {
     return { ...about, state: row.status, at: row.decided_at, reasonCode: row.status === 'rejected' ? row.reason_code : null, ...(await person(env, row.decided_by)) };
   }
   if (!row.checked_at && row.status !== 'appealed') return { ...about, state: 'checking', at: row.created_at };
   if (row.route === 'approve' && row.status !== 'appealed') return { ...about, state: 'passed', at: row.checked_at };
-  const found = await env.REPORTS_DB.prepare('SELECT category FROM content_review_findings WHERE review_id = ? GROUP BY category ORDER BY MAX(score) DESC LIMIT 5')
-    .bind(row.appeal_of ?? row.id)
+  const found = await env.REPORTS_DB.prepare(`SELECT category FROM content_review_findings WHERE review_id IN ${reviewLineSql('?')} GROUP BY category ORDER BY MAX(score) DESC LIMIT 5`)
+    .bind(row.id)
     .all<{ category: string }>();
   const categories = [...new Set([...(row.top_category ? [row.top_category] : []), ...(found.results ?? []).map((f) => f.category)])].slice(0, 5);
   const held = { ...about, at: row.checked_at ?? row.sla_due_at ?? row.created_at, holdCause: row.hold_cause, categories };

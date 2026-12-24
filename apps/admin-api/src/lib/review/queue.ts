@@ -19,10 +19,13 @@ import {
   REVIEW_STATUS_ORDER,
   REVIEW_UNDO_MINUTES,
   defaultReviewSort,
+  escalatedReviewSql,
   isReviewReasonCode,
   isSeniorReviewer,
   isSuperAdmin,
+  nsfwReviewSql,
   readVideoReviewSettings,
+  reviewLineSql,
   reviewSortsOf,
   type D1Database,
   type ReviewChecksToday,
@@ -182,7 +185,7 @@ function sortKeys(tab: ReviewQueueTab, sort: ReviewQueueSort): SortKey[] {
   const longest = sort === 'longest_wait';
   switch (sort) {
     case 'urgent':
-      return [{ sql: 'escalate', dir: 'DESC' }, { sql: WAITING_SINCE, dir: 'ASC' }];
+      return [{ sql: escalatedReviewSql('r'), dir: 'DESC' }, { sql: WAITING_SINCE, dir: 'ASC' }];
     case 'oldest':
       return [{ sql: DATE_SQL[tab], dir: 'ASC' }];
     case 'newest':
@@ -226,7 +229,7 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
   const keys = sortKeys(q.tab, sort);
   const where = [TAB_SQL[q.tab], ...shownTo(reviewer)];
   const params: unknown[] = [];
-  if (q.escalatedOnly) where.push('escalate = 1');
+  if (q.escalatedOnly) where.push(escalatedReviewSql('r'));
   const cursor = decodeCursor(q.cursor, q.tab, sort, keys.length);
   if (cursor) {
     const after = afterCursor(keys, cursor);
@@ -234,9 +237,9 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
     params.push(...after.params);
   }
   const rows = await db
-    .prepare(`SELECT r.*, ${keys.map((k, i) => `${k.sql} AS sort_${i}`).join(', ')} FROM content_reviews r WHERE ${where.join(' AND ')} ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')}, r.id ASC LIMIT ?`)
+    .prepare(`SELECT ${ROW_SQL}, ${keys.map((k, i) => `${k.sql} AS sort_${i}`).join(', ')} FROM content_reviews r WHERE ${where.join(' AND ')} ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')}, r.id ASC LIMIT ?`)
     .bind(...params, limit + 1)
-    .all<ReviewRow & Record<`sort_${number}`, KeyValue>>();
+    .all<StoredRow & Record<`sort_${number}`, KeyValue>>();
   const found = rows.results ?? [];
   const page = found.slice(0, limit);
   const last = page[page.length - 1];
@@ -244,7 +247,7 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
   const items = page.map((row): ReviewRow => {
     const rest: Partial<typeof row> = { ...row };
     keys.forEach((_, i) => delete rest[`sort_${i}`]);
-    return rest as ReviewRow;
+    return asRow(rest as StoredRow);
   });
   const { views } = await viewsOf(env, reviewer, items, now);
   return { items: views, nextCursor, sort };
@@ -281,18 +284,24 @@ interface VideoSummary {
 /** Items under a takedown are for super admins only (lib/moderation/takedown.ts). */
 const withheldFrom = (reviewer: Reviewer): boolean => !isSuperAdmin(reviewer.roles);
 
-/** Conditions of every list and count of reviews (alias r): no escalations for those who are not senior, nothing under a takedown. */
-function shownTo(reviewer: Reviewer): string[] {
-  return [...(isSeniorReviewer(reviewer.roles) ? [] : ['r.escalate = 0']), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql('r')] : [])];
+/** Conditions of every list, count and write of reviews (alias `a`): no escalations for those who are not senior, nothing under a takedown. */
+function shownTo(reviewer: Reviewer, a = 'r'): string[] {
+  return [...(isSeniorReviewer(reviewer.roles) ? [] : [`NOT ${escalatedReviewSql(a)}`]), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql(a)] : [])];
 }
+
+/** A row (alias r) with what an appeal takes from the review it is about. */
+const ROW_SQL = `r.*, ${escalatedReviewSql('r')} AS line_escalate, ${nsfwReviewSql('r')} AS line_nsfw`;
+type StoredRow = ReviewRow & { line_escalate: number; line_nsfw: number };
+const asRow = ({ line_escalate, line_nsfw, ...row }: StoredRow): ReviewRow => ({ ...row, escalate: line_escalate, nsfw: line_nsfw });
 
 /** The review, if this reviewer may open it. */
 async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promise<ReviewRow> {
-  const row = await db
-    .prepare(`SELECT * FROM content_reviews r WHERE id = ?${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`)
+  const stored = await db
+    .prepare(`SELECT ${ROW_SQL} FROM content_reviews r WHERE r.id = ?${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`)
     .bind(id)
-    .first<ReviewRow>();
-  if (!row) throw new ReviewError(404, 'not_found', 'Review not found');
+    .first<StoredRow>();
+  if (!stored) throw new ReviewError(404, 'not_found', 'Review not found');
+  const row = asRow(stored);
   if (row.escalate && !isSeniorReviewer(reviewer.roles)) throw new ReviewError(403, 'senior_only', 'Only a senior reviewer may open an escalated review');
   return row;
 }
@@ -300,9 +309,8 @@ async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promi
 export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) {
   const row = await openReview(env.REPORTS_DB, reviewer, id);
   // An appeal shows the findings of the review it appeals
-  const findingsOf = row.appeal_of ?? row.id;
-  const findings = await env.REPORTS_DB.prepare('SELECT id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale FROM content_review_findings WHERE review_id = ? ORDER BY score DESC LIMIT 200')
-    .bind(findingsOf)
+  const findings = await env.REPORTS_DB.prepare(`SELECT id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale FROM content_review_findings WHERE review_id IN ${reviewLineSql('?')} ORDER BY score DESC LIMIT 200`)
+    .bind(row.id)
     .all<ReviewFindingRow>();
   const past = await env.REPORTS_DB.prepare('SELECT id, status, decision, reason_code, decided_at, decided_by, created_at, appeal_of FROM content_reviews WHERE subject_type = ? AND subject_id = ? ORDER BY created_at DESC LIMIT 20')
     .bind(row.subject_type, row.subject_id)
@@ -438,12 +446,12 @@ export async function reviewAudio(env: ReviewEnv, reviewer: Reviewer, id: string
 }
 
 /**
- * One write on a review, done only while the reviewer may open it: a takedown that starts after they opened it
- * stops it. `still`: what else must hold of the row. False when nothing was written (refusal says why).
+ * One write on a review, done only while the reviewer may open it: a takedown or an escalation after they opened
+ * it stops it. `still`: what else must hold of the row. False when nothing was written (refusal says why).
  */
 async function change(db: D1Database, reviewer: Reviewer, id: string, write: { set: string; params: unknown[]; still: Condition[] }): Promise<boolean> {
   const res = await db
-    .prepare(`UPDATE content_reviews SET ${write.set} WHERE id = ?${write.still.map((c) => ` AND ${c.sql}`).join('')}${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('content_reviews')}` : ''}`)
+    .prepare(`UPDATE content_reviews SET ${write.set} WHERE id = ?${write.still.map((c) => ` AND ${c.sql}`).join('')}${shownTo(reviewer, 'content_reviews').map((c) => ` AND ${c}`).join('')}`)
     .bind(...write.params, id, ...write.still.flatMap((c) => c.params))
     .run();
   return ((res.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
@@ -573,9 +581,9 @@ async function refuseOwnAppeal(db: D1Database, reviewer: Reviewer, row: ReviewRo
 
 /** The review after a decision, as the queue shows it. */
 async function decided(env: ReviewEnv, reviewer: Reviewer, id: string, now: Date): Promise<{ review: ReviewView }> {
-  const row = await env.REPORTS_DB.prepare('SELECT * FROM content_reviews WHERE id = ?').bind(id).first<ReviewRow>();
+  const row = await env.REPORTS_DB.prepare(`SELECT ${ROW_SQL} FROM content_reviews r WHERE r.id = ?`).bind(id).first<StoredRow>();
   if (!row) throw new ReviewError(404, 'not_found', 'Review not found');
-  return { review: (await viewsOf(env, reviewer, [row], now)).views[0]! };
+  return { review: (await viewsOf(env, reviewer, [asRow(row)], now)).views[0]! };
 }
 
 /**
@@ -701,14 +709,14 @@ export async function recordReveal(db: D1Database, reviewer: Reviewer, id: strin
 /**
  * What makes an action on this review high-risk (step-up, middleware/step-up-routes.ts): a minor
  * flagged in it (a `minor_present` finding: the pipeline stores one only above the escalate
- * threshold) and whether it is escalated. null when this reviewer may not open it (missing, under a
+ * threshold) and whether it is escalated; for an appeal, in the review it is about. null when this reviewer may not open it (missing, under a
  * takedown, escalated for a non-senior): the handler then answers 404 or 403 as usual, so the
  * step-up answer never tells anyone more about an item than the handler would.
  */
 export async function reviewRisk(db: D1Database, roles: readonly string[], id: string): Promise<{ minor: boolean; escalated: boolean } | null> {
   const row = await db
     .prepare(
-      `SELECT r.escalate AS escalate, EXISTS (SELECT 1 FROM content_review_findings f WHERE f.review_id = r.id AND f.category = 'minor_present') AS minor
+      `SELECT ${escalatedReviewSql('r')} AS escalate, EXISTS (SELECT 1 FROM content_review_findings f WHERE f.review_id IN ${reviewLineSql('r.id')} AND f.category = 'minor_present') AS minor
        FROM content_reviews r WHERE r.id = ?${withheldFrom({ id: '', roles }) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`,
     )
     .bind(id)

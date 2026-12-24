@@ -448,7 +448,7 @@ describe('an item under a takedown', () => {
             ? Reflect.get(db, key)
             : (sql: string) => {
                 const stmt = prepare(sql);
-                if (!/^SELECT \* FROM content_reviews r WHERE id/.test(sql) || ++reads !== n) return stmt;
+                if (!/^SELECT r\.\*.* FROM content_reviews r WHERE r\.id = \?/s.test(sql) || ++reads !== n) return stmt;
                 return { bind: (...p: unknown[]) => ({ first: async () => (await then(), stmt.bind(...p).first()) }) };
               },
       });

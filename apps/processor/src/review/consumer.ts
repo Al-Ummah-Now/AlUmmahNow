@@ -234,8 +234,8 @@ export async function handleVideoReviewScan(
 }
 
 export async function handleVideoReviewAppeal(a: VideoReviewAppealPayload, env: ReviewConsumerEnv, logger: Logger): Promise<void> {
-  await openAppealRow(env.REPORTS_DB, a);
-  await publishAdminLive(env as never, 'moderation', { kind: 'review_needed', key: `review:${a.appealReviewId}`, reviewId: a.appealReviewId, appeal: true }).catch(() => false);
+  const { escalated } = await openAppealRow(env.REPORTS_DB, a);
+  await publishAdminLive(env as never, 'moderation', { kind: 'review_needed', key: `review:${a.appealReviewId}`, reviewId: a.appealReviewId, escalated, appeal: true }).catch(() => false);
   logger.info('[Review] Appeal opened', { videoId: a.videoId, reviewId: a.reviewId, appealReviewId: a.appealReviewId });
 }
 
