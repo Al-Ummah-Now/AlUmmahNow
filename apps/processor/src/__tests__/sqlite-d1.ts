@@ -2,7 +2,8 @@
  * In-memory D1 stand-in backed by node:sqlite, with the notifications
  * migrations applied, so tests run the real SQL.
  */
-import { readdirSync, readFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import type { D1Database, D1PreparedStatement } from '../types';
 
@@ -20,13 +21,40 @@ const MIGRATIONS_DIR = join(__dirname, '..', '..', 'migrations-notifications');
 /** Reports DB (moderation tables) is migrated from admin-api. */
 export const REPORTS_MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'admin-api', 'migrations');
 
-export function createSqliteD1(migrationsDir: string = MIGRATIONS_DIR): D1Database & { raw: SqliteDatabase } {
+type Sqlite = { DatabaseSync: new (path: string) => SqliteDatabase };
+
+/** The database file as the migrations leave it, built once per test file: replaying them for every test takes seconds in CI. */
+const migrated = new Map<string, Buffer>();
+
+function openMigrated(migrationsDir: string): SqliteDatabase {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { DatabaseSync } = require('node:sqlite') as { DatabaseSync: new (path: string) => SqliteDatabase };
-  const raw = new DatabaseSync(':memory:');
-  for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) {
-    raw.exec(readFileSync(join(migrationsDir, file), 'utf8'));
+  const { DatabaseSync } = require('node:sqlite') as Sqlite;
+  const dir = mkdtempSync(join(tmpdir(), 'sqlite-d1-'));
+  const file = join(dir, 'db');
+  try {
+    let image = migrated.get(migrationsDir);
+    if (!image) {
+      const first = new DatabaseSync(':memory:');
+      for (const name of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) {
+        first.exec(readFileSync(join(migrationsDir, name), 'utf8'));
+      }
+      first.prepare('VACUUM INTO ?').run(file);
+      image = readFileSync(file);
+      migrated.set(migrationsDir, image);
+    } else {
+      writeFileSync(file, image);
+    }
+    const raw = new DatabaseSync(file);
+    // Nothing is kept on disk: the file is only how the copy gets in
+    raw.exec('PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;');
+    return raw;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+}
+
+export function createSqliteD1(migrationsDir: string = MIGRATIONS_DIR): D1Database & { raw: SqliteDatabase } {
+  const raw = openMigrated(migrationsDir);
 
   const prepare = (sql: string): D1PreparedStatement => {
     let params: unknown[] = [];
