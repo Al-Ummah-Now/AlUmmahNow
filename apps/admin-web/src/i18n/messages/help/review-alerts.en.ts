@@ -11,7 +11,7 @@ const reviewAlerts = {
     settings: {
       label: 'Alerts and on-call rota',
       tip: 'Whether alerts are sent, when they escalate, the owners alerted at the second escalation, and who is on call when.',
-      body: 'Off sends nothing, but the queue still records the timings. Escalation: an item nobody claims within the first time alerts every reviewer who may see it, and within the second time the senior reviewers and the owners too. The rota lists each reviewer’s shifts in their own time zone. Items with a minor present, and escalations, go only to senior reviewers. A paused reviewer gets no alerts at all.',
+      body: 'Everyone turns the alerts on for themselves in the app; they are off until then, and nobody gets more than one an hour. Off here sends nothing to anyone, but the queue still records the timings. Escalation: an item nobody claims within the first time alerts every reviewer on the rota, and within the second time the senior reviewers and the owners too. The rota lists each reviewer’s shifts in their own time zone; someone who is not on it is alerted at once. Nobody is alerted about items with a minor present, or escalations: they are only in the queue. A paused reviewer gets no alerts at all.',
     },
     timings: {
       label: 'Time to decision',

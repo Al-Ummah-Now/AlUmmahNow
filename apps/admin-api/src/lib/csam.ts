@@ -8,11 +8,13 @@
 import {
   CSAM_RETENTION_MIN_DAYS,
   csamRetainUntil,
+  caseHidesSql as hides,
   csamUrlKey,
   csamUrlRefusal,
   REPORT_ENTITY_TYPES,
   scanCsamUrls,
   newErrorRef,
+  noCaseAboutReviewSql,
   scrubEvent,
   validCsamRetentionDays,
   type AdminChannelDetail,
@@ -47,6 +49,8 @@ import { brandOriginOfEnv } from '@al-ummah/tenancy';
 
 export type CsamEnv = AdminBindings & VideosClientEnv & Omit<QueueEnv, 'REPORTS_DB'>;
 type Db = AdminBindings['REPORTS_DB'];
+
+export { noCaseAboutReviewSql };
 
 export class CsamError extends Error {
   constructor(readonly status: 400 | 403 | 404 | 409 | 503, readonly code: string, message?: string) {
@@ -430,9 +434,6 @@ export function itemOfCase(r: CsamResolution): ItemRef | null {
   }
 }
 
-/** SQL: the case (alias `c`) keeps its item from everyone else: what it removed for good, a channel (one of its images) while it is open. */
-const hides = (c: string) => `(${c}.item_type <> 'channel' OR ${c}.status <> 'closed')`;
-
 /**
  * The given items that cases are about, as `type:id` (idx_csam_cases_item); `openOnly`: cases that are not closed.
  * Nothing else about a case leaves this module for the reports.
@@ -483,19 +484,6 @@ export const noCaseAboutSignalSql = (a: string): string =>
  */
 export const noCaseAboutAppealSql = (a: string): string =>
   `EXISTS (SELECT 1 FROM moderation_signals ts WHERE ts.id = ${a}.signal_id AND ts.subject_id = ${a}.subject_id AND ${noCaseAboutSignalSql('ts')})`;
-
-/**
- * SQL: no case is about the subject of a content_reviews row (alias `a`). A review names an audio track as
- * `<videoId>:<trackId>`, a post as `<channelId>/<postId>`, a channel image by its channel and an account image by its
- * account; a case about a channel image or an account image counts only while it is open.
- */
-export const noCaseAboutReviewSql = (a: string): string =>
-  `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL
-     AND tc.item_type = CASE ${a}.subject_type WHEN 'audio_track' THEN 'video' WHEN 'avatar' THEN 'channel' WHEN 'banner' THEN 'channel' WHEN 'channel_design' THEN 'channel' ELSE ${a}.subject_type END
-     AND tc.item_id = CASE ${a}.subject_type WHEN 'audio_track' THEN substr(${a}.subject_id, 1, instr(${a}.subject_id, ':') - 1) WHEN 'post' THEN substr(${a}.subject_id, instr(${a}.subject_id, '/') + 1) ELSE ${a}.subject_id END
-     AND ${hides('tc')})
-   AND NOT (${a}.subject_type IN ('profile_picture', 'profile_banner') AND EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_profile_image
-     WHERE tc.item_kind = 'profile_image' AND tc.uploader_id = ${a}.subject_id AND tc.status <> 'closed'))`;
 
 /** Starts the takedown of a mapped case and freezes its uploader. */
 async function containCase(env: CsamEnv, row: CaseRow, resolution: CsamResolution, actorId: string): Promise<void> {

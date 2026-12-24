@@ -51,6 +51,8 @@ export interface Operations {
 					releases?: boolean;
 				};
 				push: {
+					review_waiting?: boolean;
+					review_decided?: boolean;
 					overdue_reports?: boolean;
 					site_down?: boolean;
 					costs?: boolean;
@@ -82,7 +84,7 @@ export interface Operations {
 		query: never;
 		headers: never;
 		body: {
-			kind: "overdue_reports" | "site_down" | "costs" | "approvals";
+			kind: "review_waiting" | "review_decided" | "overdue_reports" | "site_down" | "costs" | "approvals";
 			enabled: boolean;
 		};
 		response: {

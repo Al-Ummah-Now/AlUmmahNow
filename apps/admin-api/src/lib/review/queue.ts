@@ -678,9 +678,10 @@ export async function decideReview(env: ReviewEnv, reviewer: Reviewer, id: strin
 }
 
 /** Holds the review for CLAIM_MINUTES, or renews the reviewer's own claim. 409 `claimed` while someone else has it. */
-export async function claimReview(env: ReviewEnv, reviewer: Reviewer, id: string, now = new Date()): Promise<{ assignedTo: string; claimExpiresAt: string }> {
+export async function claimReview(env: ReviewEnv, reviewer: Reviewer, id: string, now = new Date()): Promise<{ assignedTo: string; claimExpiresAt: string; renewed: boolean }> {
   const db = env.REPORTS_DB;
-  await refuseOwnAppeal(db, reviewer, await openReview(db, reviewer, id));
+  const row = await openReview(db, reviewer, id);
+  await refuseOwnAppeal(db, reviewer, row);
   const iso = now.toISOString();
   const claimExpiresAt = new Date(now.getTime() + CLAIM_MINUTES * 60_000).toISOString();
   const done = await change(db, reviewer, id, {
@@ -689,7 +690,7 @@ export async function claimReview(env: ReviewEnv, reviewer: Reviewer, id: string
     still: [when(statusIn(DECIDABLE)), notHeldByOthers(reviewer, iso), notBeingDecided(iso)],
   });
   if (!done) throw await refusal(env, reviewer, id, now);
-  return { assignedTo: reviewer.id, claimExpiresAt };
+  return { assignedTo: reviewer.id, claimExpiresAt, renewed: isClaimed(row, now) && row.assigned_to === reviewer.id };
 }
 
 /** Reveal of a blurred NSFW item: audited (who, what, when). */

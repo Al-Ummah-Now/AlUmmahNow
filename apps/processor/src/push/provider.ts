@@ -54,8 +54,8 @@ export type PushResult =
     };
 
 /**
- * A review alert for the staff Admin app (src/review-alerts). Rendered text only: "Video held
- * for review · <reason> · <n> min left". Never a title, channel, thumbnail or media URL.
+ * A review alert for the staff Admin app (src/review-alerts). Rendered text only, one fixed
+ * sentence: never a title, channel, reason, thumbnail or media URL.
  * - alert: a visible, time-sensitive notification (APNs interruption-level time-sensitive,
  *   FCM high priority on the `review_queue` channel, a WNS toast in the review group)
  * - clear: silent; the app removes the alert for `reviewId` (claimed or decided elsewhere)
@@ -78,11 +78,11 @@ export interface AlertPush {
 }
 
 /**
- * An alert for the staff Admin app about a queue other than video review (shared-types staff-alerts.ts). One fixed
- * sentence per kind: no names, titles, amounts or counts. A later one of the same kind replaces the earlier one.
+ * An alert for the staff Admin app about a queue other than video review (shared-types staff-alerts.ts), or that a
+ * review the person followed has been decided. One fixed sentence per kind: no names, titles, amounts or counts. A later one of the same kind replaces the earlier one.
  */
 export interface StaffNotice {
-  alert: StaffAlertKind;
+  alert: StaffAlertKind | 'review_decided';
   title: string;
   body: string;
   /** The admin page it opens. */

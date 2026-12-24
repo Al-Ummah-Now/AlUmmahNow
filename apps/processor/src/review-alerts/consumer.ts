@@ -4,11 +4,14 @@
  * Queue `al-ummah-now-review-alerts[-stage|-qa]`, batch size 1, 1 s timeout, DLQ. Review runs in
  * production only (VIDEO_REVIEW_ALLOWED), so on QA and stage nothing sends here.
  *
- *   held      → row + alert the on-call reviewers who may see it, schedule escalate 1 and 2
- *   escalate  → unless claimed or decided: step 1 every eligible reviewer, step 2 seniors + owners
+ *   held      → row + alert the on-call reviewers, schedule escalate 1 and 2
+ *   escalate  → unless claimed or decided: step 1 every reviewer in the rota, step 2 seniors + owners
  *   opened    → measured
  *   claimed   → measured; silent "clear" to every other alerted device
- *   decided   → measured; silent "clear" to every alerted device
+ *   decided   → measured; silent "clear" to every alerted device; whoever claimed it or was alerted is told
+ *
+ * Who may be alerted, and about what, is read again before every send (people.ts): only people who turned it on,
+ * once an hour, and never about child safety.
  *
  * Pushes go only to the staff Admin app (push_devices.app = 'admin'). Nobody is pushed twice for
  * one item: each step sends to the users not alerted yet. Push failures are counted, never
@@ -17,16 +20,16 @@
 import {
   MessageType,
   isReviewAlertPayload,
-  minutesLeft,
-  reviewAlertRecipients,
   reviewAlertText,
+  reviewDecidedText,
   type ReviewAlertPayload,
-  type ReviewAlertReason,
   type ReviewAlertSettings,
+  type ReviewPushKind,
 } from '@al-ummah/shared-types';
 import type { Logger } from '@al-ummah/logger';
 import type { AlUmmahMessage, D1Database } from '../types';
-import type { AlertPush, PushApp, PushProviderName, PushProviders, PushResult, PushTarget } from '../push/provider';
+import type { AlertPush, PushApp, PushProviderName, PushProviders, PushResult, PushTarget, StaffNotice } from '../push/provider';
+import { atStep, giveHourBack, peopleToTell, takeHour, tellableReview } from './people';
 import { alertedUsers, getReviewAlert, readReviewAlertSettings, recordAlertStep, recordReviewerEvent, startReviewAlert, type ReviewAlertRow } from './store';
 
 export interface ReviewAlertQueue {
@@ -40,12 +43,15 @@ export interface ReviewAlertEnv {
   REVIEW_ALERTS_QUEUE?: ReviewAlertQueue;
 }
 
+type WithStore = Required<Pick<ReviewAlertEnv, 'NOTIFICATIONS_DB'>> & ReviewAlertEnv;
+
 /** Where the Admin app opens an item. */
 export const reviewItemUrl = (reviewId: string) => `/moderation/review/${encodeURIComponent(reviewId)}`;
 
 /** Visible alerts are worth delivering for 10 minutes; a clear for an hour (a phone may be offline). */
 const ALERT_TTL_SECONDS = 600;
 const CLEAR_TTL_SECONDS = 3600;
+const DECIDED_TTL_SECONDS = 3600;
 
 interface AdminDeviceRow {
   install_id: string;
@@ -119,16 +125,21 @@ export async function sendToAdminDevices(db: D1Database, userIds: string[], send
   return summary;
 }
 
-function alertFor(row: ReviewAlertRow, now: number): (locale: string | null) => AlertPush {
-  const minutes = minutesLeft(row.deadline_at, now);
-  return (locale) => ({
-    kind: 'alert',
-    reviewId: row.review_id,
-    ...reviewAlertText(row.reason as ReviewAlertReason, minutes, locale),
-    actionUrl: reviewItemUrl(row.review_id),
-    ttlSeconds: ALERT_TTL_SECONDS,
-  });
-}
+const alertFor = (reviewId: string) => (locale: string | null): AlertPush => ({
+  kind: 'alert',
+  reviewId,
+  ...reviewAlertText(locale),
+  actionUrl: reviewItemUrl(reviewId),
+  ttlSeconds: ALERT_TTL_SECONDS,
+});
+
+const decidedNotice = (reviewId: string, locale: string | null): StaffNotice => ({
+  alert: 'review_decided',
+  ...reviewDecidedText(locale),
+  actionUrl: reviewItemUrl(reviewId),
+  urgent: false,
+  ttlSeconds: DECIDED_TTL_SECONDS,
+});
 
 const clearFor = (reviewId: string) => (): AlertPush => ({ kind: 'clear', reviewId, ttlSeconds: CLEAR_TTL_SECONDS });
 
@@ -141,12 +152,35 @@ export interface ReviewAlertOutcome {
   summary?: SendSummary;
 }
 
-async function alertStep(env: Required<Pick<ReviewAlertEnv, 'NOTIFICATIONS_DB'>> & ReviewAlertEnv, providers: PushProviders, row: ReviewAlertRow, settings: ReviewAlertSettings, step: 0 | 1 | 2, now: number, logger: Logger) {
+/** Sends to those whose hour is free; the hour goes back to anyone no device of whom took it. */
+async function tell(env: WithStore, kind: ReviewPushKind, people: string[], now: number, send: (target: PushTarget) => Promise<PushResult>, logger: Logger): Promise<{ recipients: number; summary: SendSummary }> {
+  const taken: string[] = [];
+  for (const userId of people) if (await takeHour(env.REPORTS_DB, kind, userId, now)) taken.push(userId);
+  const summary = await sendToAdminDevices(env.NOTIFICATIONS_DB, taken, send, logger);
+  for (const userId of taken) if (!summary.reached.includes(userId)) await giveHourBack(env.REPORTS_DB, kind, userId, now);
+  return { recipients: taken.length, summary };
+}
+
+async function alertStep(env: WithStore, providers: PushProviders, row: ReviewAlertRow, settings: ReviewAlertSettings, step: 0 | 1 | 2, now: number, logger: Logger) {
   const already = new Set(alertedUsers(row));
-  const recipients = reviewAlertRecipients(settings, { seniorOnly: row.senior_only === 1 }, step, now).filter((u) => !already.has(u));
-  const summary = await pushToAdminDevices(env.NOTIFICATIONS_DB, providers, recipients, alertFor(row, now), logger);
-  await recordAlertStep(env.NOTIFICATIONS_DB, row, step, summary.reached, now);
-  return { recipients: recipients.length, summary };
+  // seniorOnly: child safety and extremism, told to nobody whatever the review says now
+  const review = row.senior_only === 1 ? null : await tellableReview(env.REPORTS_DB, row.review_id, 'waiting');
+  const people = review ? atStep(await peopleToTell(env.REPORTS_DB, 'review_waiting', now), settings, step, now).filter((u) => !already.has(u) && u !== review.appealFrom) : [];
+  const build = alertFor(row.review_id);
+  const told = await tell(env, 'review_waiting', people, now, (target) => providers[target.provider].sendAlert(target, build(target.locale)), logger);
+  await recordAlertStep(env.NOTIFICATIONS_DB, row, step, told.summary.reached, now);
+  return told;
+}
+
+/** Whoever claimed the review or was alerted about it, except the person who decided it. */
+async function tellDecided(env: WithStore, providers: PushProviders, row: ReviewAlertRow, decidedBy: string | undefined, now: number, logger: Logger): Promise<void> {
+  const followers = new Set([...alertedUsers(row), ...(row.claimed_by ? [row.claimed_by] : [])]);
+  if (row.senior_only === 1 || followers.size === 0) return;
+  const settings = await readReviewAlertSettings(env.REPORTS_DB);
+  if (!settings.enabled || !(await tellableReview(env.REPORTS_DB, row.review_id, 'decided'))) return;
+  const paused = new Set(settings.rota.filter((entry) => entry.paused).map((entry) => entry.userId));
+  const people = (await peopleToTell(env.REPORTS_DB, 'review_decided', now)).filter((u) => followers.has(u) && u !== decidedBy && !paused.has(u));
+  await tell(env, 'review_decided', people, now, (target) => providers[target.provider].sendNotice(target, decidedNotice(row.review_id, target.locale)), logger);
 }
 
 export async function handleReviewAlert(env: ReviewAlertEnv, providers: PushProviders, p: ReviewAlertPayload, logger: Logger, now = Date.now()): Promise<ReviewAlertOutcome> {
@@ -154,7 +188,7 @@ export async function handleReviewAlert(env: ReviewAlertEnv, providers: PushProv
     logger.warn('[ReviewAlerts] NOTIFICATIONS_DB not bound; alert dropped', { reviewId: p.reviewId, event: p.event });
     return { event: p.event, reviewId: p.reviewId, status: 'skipped', reason: 'no_store' };
   }
-  const e = env as Required<Pick<ReviewAlertEnv, 'NOTIFICATIONS_DB'>> & ReviewAlertEnv;
+  const e = env as WithStore;
 
   if (p.event === 'held') {
     const settings = await readReviewAlertSettings(env.REPORTS_DB);
@@ -193,6 +227,7 @@ export async function handleReviewAlert(env: ReviewAlertEnv, providers: PushProv
   const row = await getReviewAlert(e.NOTIFICATIONS_DB, p.reviewId);
   const clearUsers = alertedUsers(row).filter((u) => p.event === 'decided' || u !== p.userId);
   const summary = await pushToAdminDevices(e.NOTIFICATIONS_DB, providers, clearUsers, clearFor(p.reviewId), logger);
+  if (p.event === 'decided' && row) await tellDecided(e, providers, row, p.userId, now, logger);
   return { event: p.event, reviewId: p.reviewId, status: 'recorded', recipients: clearUsers.length, summary };
 }
 

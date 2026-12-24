@@ -29,6 +29,7 @@
 import { Hono, type Context } from 'hono';
 import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { sendReviewEvent } from '../lib/review/alert-events';
 import { parseCapture, recordCapture } from '../lib/review/capture';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
@@ -59,6 +60,16 @@ app.onError((error, c) => {
   logger.error('[Review] Request failed', { path: c.req.path, error: error instanceof Error ? error.message : String(error) });
   return c.json({ success: false, code: 'internal_error', error: 'Internal error' }, 500);
 });
+
+/** After the answer: the Admin app alerts of this review (lib/review/alert-events.ts). */
+function tellAlerts(c: C, event: 'opened' | 'claimed' | 'decided', reviewId: string, reviewer: Reviewer): void {
+  const work = sendReviewEvent(c.env, event, reviewId, reviewer.id);
+  try {
+    c.executionCtx.waitUntil(work);
+  } catch {
+    void work;
+  }
+}
 
 /** Whether videos are checked here (the stored mode does nothing where VIDEO_REVIEW_ALLOWED is not set). */
 async function modeHere(c: C) {
@@ -157,7 +168,10 @@ app.post('/audit/capture', async (c) => {
 
 app.get('/:id', async (c) => {
   const reviewer = reviewerOf(c);
-  return c.json({ success: true, result: await getReview(c.env, reviewer, c.req.param('id')) });
+  const id = c.req.param('id');
+  const result = await getReview(c.env, reviewer, id);
+  if (!result.review.decided_at) tellAlerts(c, 'opened', id, reviewer);
+  return c.json({ success: true, result });
 });
 
 app.get('/:id/media', async (c) => {
@@ -187,7 +201,10 @@ app.post('/:id/reveal', async (c) => {
 
 app.post('/:id/claim', async (c) => {
   const reviewer = reviewerOf(c);
-  return c.json({ success: true, result: await claimReview(c.env, reviewer, c.req.param('id')) });
+  const id = c.req.param('id');
+  const { renewed, ...claim } = await claimReview(c.env, reviewer, id);
+  if (!renewed) tellAlerts(c, 'claimed', id, reviewer);
+  return c.json({ success: true, result: claim });
 });
 
 app.post('/:id/decision', async (c) => {
@@ -198,6 +215,7 @@ app.post('/:id/decision', async (c) => {
   const version = body?.version ?? undefined;
   if (version !== undefined && !(Number.isInteger(version) && (version as number) > 0)) throw new ReviewError(400, 'invalid_request', 'version must be the version of the review');
   const result = await decideReview(c.env, reviewer, c.req.param('id'), { decision, reasonCode: typeof body?.reasonCode === 'string' ? body.reasonCode : undefined, note: typeof body?.note === 'string' ? body.note : undefined, locale: body?.locale === 'ar' ? 'ar' : body?.locale === 'en' ? 'en' : undefined, version: version as number | undefined });
+  if (decision !== 'undo') tellAlerts(c, 'decided', c.req.param('id'), reviewer);
   logger.info('[Review] Decision', { reviewId: c.req.param('id'), decision, reviewerId: reviewer.id });
   return c.json({ success: true, result });
 });

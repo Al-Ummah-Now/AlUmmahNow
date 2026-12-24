@@ -167,7 +167,8 @@ export class ApnsPushProvider implements PushProvider {
             target,
             // Silent: background pushes must use priority 5
             { 'apns-push-type': 'background', 'apns-priority': '5', 'apns-expiration': expiration },
-            { aps: { 'content-available': 1 }, clear: alert.reviewId },
+            // What the app reads (AUNAdmin AdminPush.swift): `type` first, then the review to take off
+            { aps: { 'content-available': 1 }, type: 'review_clear', reviewId: alert.reviewId },
           );
     return result === 'not_configured' ? this.fallback.sendAlert(target, alert) : result;
   }

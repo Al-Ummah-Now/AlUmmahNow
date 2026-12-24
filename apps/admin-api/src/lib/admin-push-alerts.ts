@@ -5,8 +5,11 @@
  * Checked every 5 minutes. A person hears about what is new since they were last told, at most once an hour per kind;
  * the site being down is told at once. Their role is read again at every check. The text is a fixed sentence with no
  * names or figures (shared-types staff-alerts.ts); the processor writes and sends it.
+ *
+ * The two about the review queue are switches here too; the processor sends them as things happen (its
+ * review-alerts/consumer.ts), so nothing here checks them.
  */
-import { REPORT_OVERDUE_HOURS, STAFF_ALERT_KINDS, WORKFLOW_OPEN_DOMAINS, type StaffAlertKind, type StaffAlertRequest, type StaffAlertResult } from '@al-ummah/shared-types';
+import { REPORT_OVERDUE_HOURS, REVIEW_PUSH_KINDS, STAFF_ALERT_KINDS, WORKFLOW_OPEN_DOMAINS, type AdminPushKind, type ReviewPushKind, type StaffAlertKind, type StaffAlertRequest, type StaffAlertResult } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../base/types';
 import { noCaseAboutSql } from './csam';
 import { logger } from './logger';
@@ -15,9 +18,16 @@ import { hasAdminRole, hasModeratorRole, hasPermission } from './roles';
 
 const HOUR_MS = 3_600_000;
 
-export function allowedPushAlerts(roles: readonly string[]): StaffAlertKind[] {
-  return STAFF_ALERT_KINDS.filter((kind) => {
+export const ADMIN_PUSH_KINDS = [...REVIEW_PUSH_KINDS, ...STAFF_ALERT_KINDS] as const;
+
+const isReviewKind = (kind: AdminPushKind): kind is ReviewPushKind => (REVIEW_PUSH_KINDS as readonly string[]).includes(kind);
+
+/** Review-only roles have none: the staff list, where the role is read again before a send, does not hold them. */
+export function allowedPushAlerts(roles: readonly string[]): AdminPushKind[] {
+  return ADMIN_PUSH_KINDS.filter((kind) => {
     switch (kind) {
+      case 'review_waiting':
+      case 'review_decided':
       case 'overdue_reports': return hasModeratorRole(roles);
       case 'site_down': return hasPermission(roles, 'status:manage');
       case 'costs': return hasPermission(roles, 'ops:read');
@@ -62,14 +72,20 @@ const READ: Readonly<Record<StaffAlertKind, (env: AdminBindings, userId: string,
 };
 
 /** The switches this person may have, and which are on. */
-export async function pushAlertSwitches(env: AdminBindings, userId: string, roles: readonly string[]): Promise<Partial<Record<StaffAlertKind, boolean>>> {
-  const { results } = await env.REPORTS_DB.prepare('SELECT kind FROM admin_push_alerts WHERE user_id = ? AND enabled = 1').bind(userId).all<{ kind: StaffAlertKind }>();
+export async function pushAlertSwitches(env: AdminBindings, userId: string, roles: readonly string[]): Promise<Partial<Record<AdminPushKind, boolean>>> {
+  const { results } = await env.REPORTS_DB.prepare(`SELECT kind FROM admin_push_alerts WHERE user_id = ? AND enabled = 1
+    UNION ALL SELECT kind FROM admin_review_push WHERE user_id = ? AND enabled = 1`).bind(userId, userId).all<{ kind: AdminPushKind }>();
   const on = new Set((results ?? []).map((row) => row.kind));
   return Object.fromEntries(allowedPushAlerts(roles).map((kind) => [kind, on.has(kind)]));
 }
 
 /** On: what is already there is not news. `sent_at` stays, so off and on again does not bring a second alert in the hour. */
-export async function setPushAlert(env: AdminBindings, userId: string, kind: StaffAlertKind, enabled: boolean, now = Date.now()): Promise<void> {
+export async function setPushAlert(env: AdminBindings, userId: string, kind: AdminPushKind, enabled: boolean, now = Date.now()): Promise<void> {
+  if (isReviewKind(kind)) {
+    await env.REPORTS_DB.prepare(`INSERT INTO admin_review_push (user_id, kind, enabled) VALUES (?, ?, ?)
+      ON CONFLICT (user_id, kind) DO UPDATE SET enabled = excluded.enabled`).bind(userId, kind, Number(enabled)).run();
+    return;
+  }
   if (!enabled) {
     await env.REPORTS_DB.prepare('UPDATE admin_push_alerts SET enabled = 0 WHERE user_id = ? AND kind = ?').bind(userId, kind).run();
     return;

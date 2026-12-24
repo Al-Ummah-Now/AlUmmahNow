@@ -157,6 +157,7 @@ Giving each brand its own bucket and its own KV prefix would split these in two.
 | Who gets status mail | STATUS_DB `status_settings` `alert-recipients` | /platform-settings | `support@alummahnow.net` (flag 2) | Platform: the status page covers the whole platform |
 | Review alert timing and subscribers | REPORTS_DB `site_settings` `review-alerts:settings`, `review_alert_subscribers` | /review-alerts | 120 s, 240 s | Brand |
 | Admin app alerts: overdue reports, site down, costs, approvals | REPORTS_DB `admin_push_alerts` | the staff member, in the Admin app | off | Brand |
+| Admin app alerts: an item waits for review, a followed review was decided | REPORTS_DB `admin_review_push` | the staff member, in the Admin app | off | Brand |
 | Address an admin gets mail at | REPORTS_DB `admin_notification_email` | the admin | the account's address | Brand |
 | What opening the notification menu does | R2 `ops/notifications.json` | /platform-settings | code | Brand |
 | Notification categories | NOTIFICATIONS_DB `notification_settings` | the user | on | Brand |

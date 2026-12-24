@@ -15,6 +15,7 @@ import {
   routeReview,
   type D1Database,
   type ImageReviewScanPayload,
+  type ReviewAlertPayload,
   type ReviewOutcomeRequest,
   type ReviewRouting,
   type VideoReviewAppealPayload,
@@ -25,6 +26,8 @@ import { reserveBudget, settleBudget } from '../moderation/budget';
 import { neuronsFor, usdFor, USD_PER_NEURON } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { FixtureModerationProvider, IMAGE_TOKENS, ProviderError, WorkersAiModerationProvider, fixtureFrom, type AiRunner, type ModerationProvider, type Usage } from './provider';
+import { queueReviewAlert } from '../review-alerts/internal';
+import type { QueueEnvironment } from '../types';
 import { fetchReviewImage, runReviewPipeline, type ReviewMediaBucket } from './pipeline';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, startReviewRow } from './store';
 
@@ -39,6 +42,8 @@ export interface ReviewConsumerEnv {
   VIDEOS?: { fetch(input: RequestInfo, init?: RequestInit): Promise<Response> };
   INTERNAL_API_KEY?: string | { get(): Promise<string> };
   MESSAGE_QUEUE?: { send(message: unknown): Promise<unknown> };
+  /** Admin app alerts (src/review-alerts) */
+  REVIEW_ALERTS_QUEUE?: QueueEnvironment['REVIEW_ALERTS_QUEUE'];
   WEBSOCKET_URL?: string;
   AI_GATEWAY_ID?: string;
   /** "fixture" on the local stack: deterministic answers, never a model (owner rule) */
@@ -93,9 +98,15 @@ async function sendOutcome(env: ReviewConsumerEnv, p: VideoReviewScanPayload, ro
   return res.ok;
 }
 
+/** The Admin app alerts of a held item. Escalations (a minor, extremism) are not told: they are not even queued. */
+async function alertAdminApp(env: ReviewConsumerEnv, held: Omit<ReviewAlertPayload, 'event'>, logger: Logger): Promise<void> {
+  await queueReviewAlert(env, { event: 'held', ...held }).catch((error: unknown) => logger.warn('[Review] Admin app alert not queued', { reviewId: held.reviewId, error: error instanceof Error ? error.message : String(error) }));
+}
+
 /** Alerts on a hold: the live admin queue at once, and an in-app + push notice per subscriber (VR6). */
 async function alertReviewers(env: ReviewConsumerEnv, p: VideoReviewScanPayload, routing: ReviewRouting, title: string, logger: Logger): Promise<void> {
   await publishAdminLive(env as never, 'moderation', { kind: 'review_needed', key: `review:${p.reviewId}`, reviewId: p.reviewId, escalated: routing.escalate, holdCause: routing.holdCause ?? null }).catch(() => false);
+  if (!routing.escalate) await alertAdminApp(env, { reviewId: p.reviewId, videoId: p.videoId, reason: routing.holdCause ?? 'risk', at: Date.now() }, logger);
   if (!env.MESSAGE_QUEUE) return;
   const recipients = await alertRecipients(env.REPORTS_DB, routing.escalate);
   for (const userId of recipients) {
@@ -236,6 +247,8 @@ export async function handleVideoReviewScan(
 export async function handleVideoReviewAppeal(a: VideoReviewAppealPayload, env: ReviewConsumerEnv, logger: Logger): Promise<void> {
   const { escalated } = await openAppealRow(env.REPORTS_DB, a);
   await publishAdminLive(env as never, 'moderation', { kind: 'review_needed', key: `review:${a.appealReviewId}`, reviewId: a.appealReviewId, escalated, appeal: true }).catch(() => false);
+  // The appeal's own time: a redelivered message is the same hold, not a new one
+  await alertAdminApp(env, { reviewId: a.appealReviewId, videoId: a.videoId, reason: 'appeal', at: Date.parse(a.at) || Date.now() }, logger);
   logger.info('[Review] Appeal opened', { videoId: a.videoId, reviewId: a.reviewId, appealReviewId: a.appealReviewId });
 }
 

@@ -1,6 +1,6 @@
 /**
- * Review alerts for the Admin app (#1265): rota and escalation, senior-only items, claim clears,
- * timings, and nothing sensitive in a push. Real SQL (notifications + reports migrations),
+ * Review alerts for the Admin app (#1265): only who asked for them and may review, once an hour, by the
+ * rota; claim clears; decided; never child safety; timings; and nothing sensitive in a push. Real SQL (notifications + reports migrations),
  * recording push providers: no real pushes.
  */
 import { createLogger } from '@al-ummah/logger';
@@ -9,6 +9,7 @@ import {
   isOnCall,
   reviewAlertRecipients,
   reviewAlertText,
+  reviewDecidedText,
   validateReviewAlertSettings,
   REVIEW_ALERT_SETTINGS_KEY,
   type ReviewAlertPayload,
@@ -17,7 +18,7 @@ import {
 import { handleReviewAlert, processReviewAlertBatch } from '../review-alerts/consumer';
 import { handleReviewAlertsInternal } from '../review-alerts/internal';
 import { purgeExpiredReviewAlerts, REVIEW_ALERT_RETENTION_MS } from '../review-alerts/store';
-import type { AlertPush, PushProvider, PushProviders, PushResult, PushTarget } from '../push/provider';
+import type { AlertPush, PushProvider, PushProviders, PushResult, PushTarget, StaffNotice } from '../push/provider';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('review-alerts-test', { logLevel: 'error' });
@@ -25,6 +26,7 @@ const logger = createLogger('review-alerts-test', { logLevel: 'error' });
 class Recorder implements PushProvider {
   readonly name = 'recorder';
   alerts: Array<{ target: PushTarget; alert: AlertPush }> = [];
+  notices: Array<{ target: PushTarget; notice: StaffNotice }> = [];
   constructor(private readonly answer: (t: PushTarget) => PushResult = () => ({ ok: true })) {}
   async send(): Promise<PushResult> {
     throw new Error('review alerts never use send()');
@@ -33,8 +35,13 @@ class Recorder implements PushProvider {
     this.alerts.push({ target, alert });
     return this.answer(target);
   }
-  async sendNotice(): Promise<PushResult> {
-    throw new Error('review alerts never use sendNotice()');
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    this.notices.push({ target, notice });
+    return this.answer(target);
+  }
+  /** Who got a visible alert that an item waits. */
+  get waiting(): string[] {
+    return this.alerts.filter((a) => a.alert.kind === 'alert').map((a) => a.target.userId).sort();
   }
 }
 const all = (p: PushProvider): PushProviders => ({ apns: p, fcm: p, wns: p, webpush: p });
@@ -97,9 +104,11 @@ describe('rota rules (shared-types)', () => {
     expect(validateReviewAlertSettings({ ...settings(), rota: [dup, dup] }).ok).toBe(false);
   });
 
-  it('push text is the reason and time left only, in en and ar', () => {
-    expect(reviewAlertText('nsfw', 4, 'en')).toEqual({ title: 'Review queue', body: 'Video held for review · NSFW · 4 min left', openLabel: 'Open', claimLabel: 'Claim', groupTitle: 'Admin · Review queue' });
-    expect(reviewAlertText('minor', 2, 'ar-SA').body).toBe('مرئي محجوز للمراجعة، وجود قاصر، بقي ٢ د');
+  it('push text is a fixed sentence, in en and ar', () => {
+    expect(reviewAlertText('en')).toEqual({ title: 'Review queue', body: 'An item is waiting for review.', openLabel: 'Open', claimLabel: 'Claim', groupTitle: 'Admin · Review queue' });
+    expect(reviewAlertText('ar-SA').body).toBe('عنصر ينتظر المراجعة.');
+    expect(reviewDecidedText(null).body).toBe('A review you were following has been decided.');
+    expect(reviewDecidedText('ar').body).toBe('اتُّخذ القرار في مراجعة كنت تتابعها.');
   });
 });
 
@@ -115,6 +124,15 @@ describe('review alerts consumer', () => {
     db.raw
       .prepare("INSERT INTO push_devices (install_id, user_id, app, platform, provider, token, locale, created_at, updated_at) VALUES (?, ?, ?, 'ios', ?, ?, ?, 0, 0)")
       .run(installId, userId, app, provider, `tok-${installId}`, locale);
+  const staff = (userId: string, role = 'moderator', active = 1) =>
+    reports.raw.prepare("INSERT INTO admin_staff (user_id, role, active, last_seen_at, created_at, updated_at) VALUES (?, ?, ?, '', '', '')").run(userId, role, active);
+  const turnOn = (userId: string, kind = 'review_waiting') => reports.raw.prepare('INSERT INTO admin_review_push (user_id, kind, enabled) VALUES (?, ?, 1)').run(userId, kind);
+  const review = (id = 'rev-1', extra: Record<string, unknown> = {}) => {
+    const cells = { id, subject_type: 'video', subject_id: `v-${id}`, status: 'in_review', mode: 'enforce', created_at: '', updated_at: '', ...extra };
+    reports.raw.prepare(`INSERT INTO content_reviews (${Object.keys(cells).join(', ')}) VALUES (${Object.keys(cells).map(() => '?').join(', ')})`).run(...(Object.values(cells) as never[]));
+  };
+  const decide = (status = 'approved') => reports.raw.prepare("UPDATE content_reviews SET status = ? WHERE id = 'rev-1'").run(status);
+  const sentAt = (userId: string, kind = 'review_waiting') => (reports.raw.prepare('SELECT sent_at FROM admin_review_push WHERE user_id = ? AND kind = ?').get(userId, kind) as any).sent_at;
   const row = (id = 'rev-1') => db.raw.prepare('SELECT * FROM review_alerts WHERE review_id = ?').get(id) as any;
   const held = (over: Partial<ReviewAlertPayload> = {}): ReviewAlertPayload => ({
     event: 'held',
@@ -137,7 +155,12 @@ describe('review alerts consumer', () => {
       REVIEW_ALERTS_QUEUE: { send: async (body: any, opts?: { delaySeconds?: number }) => void queued.push({ body, delaySeconds: opts?.delaySeconds }) },
     };
     setSettings(settings());
-    for (const u of ['oncall', 'offcall', 'senior-on', 'senior-off', 'paused', 'owner']) device(`adm-${u}`, u);
+    for (const u of ['oncall', 'offcall', 'senior-on', 'senior-off', 'paused', 'owner']) {
+      device(`adm-${u}`, u);
+      staff(u);
+      turnOn(u);
+    }
+    review();
     device('viewer-oncall', 'oncall', 'viewer');
     device('studio-oncall', 'oncall', 'studio');
   });
@@ -156,11 +179,11 @@ describe('review alerts consumer', () => {
     expect(JSON.parse(row().alerted_users)).toEqual(['oncall', 'senior-on']);
   });
 
-  it('a push says only the reason and the time left: no title, channel, video id, thumbnail or media URL', async () => {
+  it('a push says only that an item waits: no reason, title, channel, video id, thumbnail or media URL', async () => {
     const p = new Recorder();
     await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC + 60000);
     const alert = p.alerts[0].alert;
-    expect(alert).toEqual({ kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'Video held for review · NSFW · 4 min left', openLabel: 'Open', claimLabel: 'Claim', groupTitle: 'Admin · Review queue', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 });
+    expect(alert).toEqual({ kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'An item is waiting for review.', openLabel: 'Open', claimLabel: 'Claim', groupTitle: 'Admin · Review queue', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 });
     expect(JSON.stringify(p.alerts)).not.toContain('vid-secret-1');
   });
 
@@ -170,18 +193,112 @@ describe('review alerts consumer', () => {
     p.alerts = [];
     await handleReviewAlert(env, all(p), { event: 'escalate', reviewId: 'rev-1', step: 1, at: MONDAY_10_UTC }, logger, MONDAY_10_UTC + 120000);
     expect(p.alerts.map((a) => a.target.userId).sort()).toEqual(['offcall', 'senior-off']);
-    expect(p.alerts[0].alert.body).toBe('Video held for review · NSFW · 3 min left');
     p.alerts = [];
     await handleReviewAlert(env, all(p), { event: 'escalate', reviewId: 'rev-1', step: 2, at: MONDAY_10_UTC }, logger, MONDAY_10_UTC + 240000);
     expect(p.alerts.map((a) => a.target.userId)).toEqual(['owner']);
     expect(row()).toMatchObject({ escalated_at: MONDAY_10_UTC + 120000, seniors_at: MONDAY_10_UTC + 240000 });
   });
 
-  it('senior-only items never reach a non-senior, not even on escalation', async () => {
-    const p = new Recorder();
-    await handleReviewAlert(env, all(p), held({ reason: 'minor', seniorOnly: true }), logger, MONDAY_10_UTC);
+  /** The hold and both escalations, then a decision by someone else. */
+  const wholeLife = async (p: Recorder, over: Partial<ReviewAlertPayload> = {}) => {
+    await handleReviewAlert(env, all(p), held(over), logger, MONDAY_10_UTC);
     for (const step of [1, 2] as const) await handleReviewAlert(env, all(p), { event: 'escalate', reviewId: 'rev-1', step, at: MONDAY_10_UTC }, logger, MONDAY_10_UTC + step * 120000);
-    expect(p.alerts.map((a) => a.target.userId).sort()).toEqual(['owner', 'senior-off', 'senior-on']);
+    await handleReviewAlert(env, all(p), { event: 'claimed', reviewId: 'rev-1', userId: 'oncall', at: MONDAY_10_UTC + 250000 }, logger, MONDAY_10_UTC + 250000);
+    decide();
+    await handleReviewAlert(env, all(p), { event: 'decided', reviewId: 'rev-1', userId: 'boss', at: MONDAY_10_UTC + 260000 }, logger, MONDAY_10_UTC + 260000);
+  };
+
+  it.each([
+    ['the message says so', { seniorOnly: true, reason: 'minor' }, () => undefined],
+    ['the review was escalated', {}, () => void reports.raw.prepare("UPDATE content_reviews SET escalate = 1 WHERE id = 'rev-1'").run()],
+    ['an appeal of an escalated review', {}, () => review('old', { subject_id: 'v-rev-1', status: 'rejected', escalate: 1 })],
+    ['the item is under a case', {}, () => void reports.raw.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, item_type, item_id, detected_at, created_by, created_at, updated_at) VALUES ('c', 'u', 'u', 'paste', 'containing', 'video', 'v-rev-1', '', '', '', '')").run()],
+  ] as Array<[string, Partial<ReviewAlertPayload>, () => void]>)('child safety is never told to anyone, at any step: %s', async (_name, over, prepare) => {
+    prepare();
+    for (const u of ['oncall', 'senior-on', 'owner']) turnOn(u, 'review_decided');
+    const p = new Recorder();
+    await wholeLife(p, over);
+    expect(p.alerts).toEqual([]);
+    expect(p.notices).toEqual([]);
+  });
+
+  it('off by default, and the role is read again before every send', async () => {
+    reports.raw.exec("UPDATE admin_review_push SET enabled = 0 WHERE user_id = 'oncall'");
+    reports.raw.exec("UPDATE admin_staff SET active = 0 WHERE user_id = 'senior-on'");
+    for (const u of ['new-mod', 'silent-mod']) {
+      device(`adm-${u}`, u);
+      staff(u);
+    }
+    turnOn('new-mod');
+    // Turned it on, then left the staff list for good
+    device('adm-stranger', 'stranger');
+    turnOn('stranger');
+    const p = new Recorder();
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    // Not on the rota: told at once
+    expect(p.waiting).toEqual(['new-mod']);
+    reports.raw.exec("DELETE FROM admin_staff WHERE user_id = 'offcall'");
+    await handleReviewAlert(env, all(p), { event: 'escalate', reviewId: 'rev-1', step: 1, at: MONDAY_10_UTC }, logger, MONDAY_10_UTC + 120000);
+    expect(p.waiting).toEqual(['new-mod', 'senior-off']);
+  });
+
+  it('one an hour for each person, however many items are held; an hour nobody’s device took is given back', async () => {
+    const p = new Recorder();
+    review('rev-2');
+    review('rev-3');
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    await handleReviewAlert(env, all(p), held({ reviewId: 'rev-2' }), logger, MONDAY_10_UTC + 3599000);
+    expect(p.waiting).toEqual(['oncall', 'senior-on']);
+    const down = new Recorder(() => ({ ok: false, invalidToken: false, error: '503' }));
+    await handleReviewAlert(env, all(down), held({ reviewId: 'rev-3' }), logger, MONDAY_10_UTC + 3600000);
+    expect(down.waiting).toEqual(['oncall', 'senior-on']);
+    expect(sentAt('oncall')).toBe(0);
+    await handleReviewAlert(env, all(p), held({ reviewId: 'rev-3', at: MONDAY_10_UTC + 3601000 }), logger, MONDAY_10_UTC + 3601000);
+    expect(p.waiting).toEqual(['oncall', 'oncall', 'senior-on', 'senior-on']);
+    expect(sentAt('oncall')).toBe(MONDAY_10_UTC + 3601000);
+  });
+
+  it('two holds at once send each person one alert', async () => {
+    review('rev-2');
+    const p = new Recorder();
+    await Promise.all(['rev-1', 'rev-2'].map((reviewId) => handleReviewAlert(env, all(p), held({ reviewId }), logger, MONDAY_10_UTC)));
+    expect(p.waiting).toEqual(['oncall', 'senior-on']);
+  });
+
+  it('nobody is told about a review that no longer waits, nor about an appeal of their own rejection', async () => {
+    const p = new Recorder();
+    decide('rejected');
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    expect(p.waiting).toEqual([]);
+    reports.raw.exec("UPDATE content_reviews SET decided_by = 'oncall' WHERE id = 'rev-1'");
+    review('rev-2', { subject_id: 'v-rev-1', status: 'appealed', appeal_of: 'rev-1' });
+    await handleReviewAlert(env, all(p), held({ reviewId: 'rev-2', reason: 'appeal' }), logger, MONDAY_10_UTC);
+    expect(p.waiting).toEqual(['senior-on']);
+  });
+
+  it('decided: tells only who claimed it or was alerted, and turned that on; not the person who decided', async () => {
+    for (const u of ['oncall', 'offcall', 'senior-on', 'owner']) turnOn(u, 'review_decided');
+    const p = new Recorder();
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    // Alerted: oncall, senior-on. Claimed without an alert: offcall. The owner had nothing to do with it.
+    await handleReviewAlert(env, all(p), { event: 'claimed', reviewId: 'rev-1', userId: 'offcall', at: MONDAY_10_UTC + 1 }, logger, MONDAY_10_UTC + 1);
+    decide('rejected');
+    const done = { event: 'decided', reviewId: 'rev-1', userId: 'oncall', at: MONDAY_10_UTC + 2 } as const;
+    await handleReviewAlert(env, all(p), done, logger, MONDAY_10_UTC + 2);
+    expect(p.notices.map((n) => n.target.userId).sort()).toEqual(['offcall', 'senior-on']);
+    expect(p.notices[0].notice).toEqual({ alert: 'review_decided', title: 'Review queue', body: 'A review you were following has been decided.', actionUrl: '/moderation/review/rev-1', urgent: false, ttlSeconds: 3600 });
+    // Decided again after an undo, or the message came twice: still one an hour
+    await handleReviewAlert(env, all(p), done, logger, MONDAY_10_UTC + 3);
+    expect(p.notices).toHaveLength(2);
+  });
+
+  it('decided: handed on to a senior reviewer, or undone since, only clears the devices', async () => {
+    turnOn('senior-on', 'review_decided');
+    const p = new Recorder();
+    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    await handleReviewAlert(env, all(p), { event: 'decided', reviewId: 'rev-1', userId: 'oncall', at: MONDAY_10_UTC + 2 }, logger, MONDAY_10_UTC + 2);
+    expect(p.alerts.filter((a) => a.alert.kind === 'clear').map((a) => a.target.userId).sort()).toEqual(['oncall', 'senior-on']);
+    expect(p.notices).toEqual([]);
   });
 
   it('claim stops the escalations and silently clears the other reviewers’ devices', async () => {
@@ -215,9 +332,11 @@ describe('review alerts consumer', () => {
 
   it('alerts off: nothing is pushed or scheduled, the timings are still recorded', async () => {
     setSettings(settings({ enabled: false }));
+    turnOn('oncall', 'review_decided');
     const p = new Recorder();
-    await handleReviewAlert(env, all(p), held(), logger, MONDAY_10_UTC);
+    await wholeLife(p);
     expect(p.alerts).toEqual([]);
+    expect(p.notices).toEqual([]);
     expect(queued).toEqual([]);
     expect(row()).toMatchObject({ held_at: MONDAY_10_UTC, alerted_at: null });
   });
