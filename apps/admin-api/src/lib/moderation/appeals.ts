@@ -20,6 +20,8 @@ export interface AppealFilters extends Omit<QueueFilters, 'q' | 'assignee' | 'ca
 interface Row {
   id: string;
   signal_id: string | null;
+  subject_type: string;
+  subject_id: string;
   user_id: string;
   message: string | null;
   status: 'open' | AppealOutcome;
@@ -27,7 +29,7 @@ interface Row {
   resolved_at: string | null;
   created_at: string;
 }
-const ROW_SQL = 'SELECT a.id, a.signal_id, a.user_id, a.message, a.status, a.reviewer_id, a.resolved_at, a.created_at';
+const ROW_SQL = 'SELECT a.id, a.signal_id, a.subject_type, a.subject_id, a.user_id, a.message, a.status, a.reviewer_id, a.resolved_at, a.created_at';
 
 function tabsOf(f: AppealFilters): Record<QueueFilters['tab'], Where> {
   const base = () => {
@@ -92,8 +94,20 @@ export interface AppealDecision {
   superAdmin: boolean;
 }
 
+/** Whether this person has hidden the item by hand: from the AI moderation queue, or by acting on a report about it. */
+async function hidItself(db: D1Database, row: Pick<Row, 'subject_type' | 'subject_id'>, userId: string): Promise<boolean> {
+  const found = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM moderation_actions WHERE subject_type = ?1 AND subject_id = ?2 AND action = 'hide' AND actor_type = 'user' AND actor_id = ?3)
+        OR EXISTS (SELECT 1 FROM reports WHERE entity_type = ?1 AND entity_id = ?2 AND action IN ('removed', 'banned') AND moderator_id = ?3) AS hid`,
+    )
+    .bind(row.subject_type, row.subject_id, userId)
+    .first<{ hid: number }>();
+  return found?.hid === 1;
+}
+
 /**
- * Decides an open appeal. Whoever hid the item does not decide on the appeal against it. Overturned, the item is shown
+ * Decides an open appeal. Nobody decides on their own appeal, or on one against their own hiding of the item. Overturned, the item is shown
  * again first: when that fails nothing is recorded, so the appeal is still waiting. An item its author has deleted since
  * has nothing to show, and the appeal closes all the same (`restored` false).
  */
@@ -108,17 +122,12 @@ export async function decideAppeal(
   const row = await readRow(db, d.id, d.superAdmin);
   if (!row) return { ok: false, error: 'not_found' };
   if (row.status !== 'open') return { ok: false, error: 'already_decided' };
-  const signal = row.signal_id ? await db.prepare('SELECT subject_type, subject_id FROM moderation_signals WHERE id = ?').bind(row.signal_id).first<{ subject_type: string; subject_id: string }>() : null;
-  const hid = signal && (await db
-    .prepare("SELECT actor_type, actor_id FROM moderation_actions WHERE subject_type = ? AND subject_id = ? AND action = 'hide' ORDER BY created_at DESC, rowid DESC LIMIT 1")
-    .bind(signal.subject_type, signal.subject_id)
-    .first<{ actor_type: string; actor_id: string | null }>());
-  if (hid?.actor_type === 'user' && hid.actor_id === d.reviewer.id) return { ok: false, error: 'different_reviewer' };
+  if (row.user_id === d.reviewer.id || (await hidItself(db, row, d.reviewer.id))) return { ok: false, error: 'different_reviewer' };
 
   const setHidden = (hidden: boolean) => setCommentHidden(like, videos, row.signal_id!, hidden, d.reviewer, d.note, now, chat);
   let restored = false;
   if (d.outcome === 'overturned') {
-    if (!signal) return { ok: false, error: 'unsupported' };
+    if (!row.signal_id) return { ok: false, error: 'unsupported' };
     const shown = await setHidden(false);
     if ('error' in shown && shown.error !== 'subject_missing') return { ok: false, error: 'unsupported' };
     restored = 'changed' in shown && shown.changed;

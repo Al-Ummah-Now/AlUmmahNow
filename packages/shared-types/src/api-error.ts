@@ -121,7 +121,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   // Review queue (docs/specs/VIDEO-REVIEW.md §6)
   claimed: { action: 'none', en: 'Another reviewer is working on this one. Pick another, or come back in a few minutes.', ar: 'يعمل مراجع آخر على هذا العنصر. اختر غيره أو عد إليه بعد دقائق.' },
   already_decided: { action: 'none', en: 'This review changed since you opened it. Open it again to see where it stands.', ar: 'تغيّرت هذه المراجعة منذ أن فتحتها. افتحها مرة أخرى لترى ما وصلت إليه.' },
-  different_reviewer: { action: 'none', en: 'You made this decision, so someone else decides the appeal.', ar: 'أنت من اتخذ هذا القرار، لذا يبتّ في الاعتراض شخص آخر.' },
+  different_reviewer: { action: 'none', en: 'Someone else has to decide this appeal.', ar: 'يجب أن يبتّ في هذا الاعتراض شخص آخر.' },
   staff_only: { action: 'none', en: 'This is for the platform’s staff only.', ar: 'هذا متاح لفريق المنصة فقط.' },
   feature_precondition: { action: 'none', en: 'This can’t be turned on yet.', ar: 'لا يمكن تشغيل هذا بعد.' },
   feature_changed: { action: 'none', en: 'Someone else changed this a moment ago.', ar: 'غيّر شخص آخر هذا قبل لحظات.' },
