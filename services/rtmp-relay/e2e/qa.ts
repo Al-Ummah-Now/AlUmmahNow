@@ -74,6 +74,7 @@ async function main() {
 	const display = await startDisplay();
 	const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
 	const page = await browser.newPage();
+	page.on('response', (r) => r.status() >= 400 && /live|hls|m3u8|m4s|mp4/.test(r.url()) && console.log(`${r.status()} ${r.url().split('?')[0]}`));
 	const login = await loginOnPage(page, { issuerUrl: 'https://auth.qa.alummahnow.net', webUrl: WEB, clientId: 'e0de3c30-0304-4ac4-86d6-1e185dec0439' }, `qa-creator@${SEED_EMAIL_DOMAIN}`, password);
 	if (!login.ok) throw new Error(`sign-in failed: ${login.reason}`);
 	const token = login.session.accessToken;
@@ -165,6 +166,19 @@ async function main() {
 		} catch (error) {
 			failed++;
 			say(`- **failed**: ${(error instanceof Error ? error.message : String(error)).slice(0, 600)}`);
+			console.log(JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => {
+				const c = new OffscreenCanvas(3, 3).getContext('2d')!;
+				let pixels = '';
+				try {
+					c.drawImage(v, 0, 0, 3, 3);
+					pixels = [0, 4, 8].map((i) => c.getImageData(i % 3, Math.floor(i / 3), 1, 1).data.slice(0, 3).join(' ')).join(' | ');
+				} catch (e) {
+					pixels = String(e);
+				}
+				return { size: `${v.videoWidth}x${v.videoHeight}`, at: v.currentTime, buffered: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0, paused: v.paused, ready: v.readyState, error: v.error?.message, pixels, box: v.getBoundingClientRect().toJSON() };
+			})).catch(String)));
+			console.log(await page.evaluate(() => document.body.innerText.slice(0, 1500)).catch(String));
+			await page.screenshot({ path: `${process.env.SHOTS || '.'}/${name}.png` }).catch(() => undefined);
 		} finally {
 			if (encoder) {
 				await encoder.stop();

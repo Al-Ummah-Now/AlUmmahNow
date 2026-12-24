@@ -110,6 +110,15 @@ jobs:
         run: node_modules/.bin/tsx services/rtmp-relay/e2e/qa.ts
         env:
           QA_SEED_PASSWORD: ${{ secrets.QA_SEED_PASSWORD }}
+          SHOTS: ${{ runner.temp }}/shots
+      - name: The watch page when it failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: watch-page
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 3
 
   server:
     name: Server setup and deploy (${{ matrix.system }})
