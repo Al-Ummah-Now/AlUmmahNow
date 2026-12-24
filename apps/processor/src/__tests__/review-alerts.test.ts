@@ -33,6 +33,9 @@ class Recorder implements PushProvider {
     this.alerts.push({ target, alert });
     return this.answer(target);
   }
+  async sendNotice(): Promise<PushResult> {
+    throw new Error('review alerts never use sendNotice()');
+  }
 }
 const all = (p: PushProvider): PushProviders => ({ apns: p, fcm: p, wns: p, webpush: p });
 

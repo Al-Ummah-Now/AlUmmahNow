@@ -12,6 +12,7 @@ export const CONTRACT_VERSION = "1.0.0";
 export const OPERATIONS = {
 	listAdminNotifications: { method: "GET", path: "/api/notifications" },
 	setAdminNotificationEmail: { method: "PUT", path: "/api/notifications/email" },
+	setAdminNotificationPush: { method: "PUT", path: "/api/notifications/push" },
 	setAdminNotificationsRead: { method: "POST", path: "/api/notifications/read" },
 } as const satisfies Record<string, { method: HttpMethod; path: string }>;
 
@@ -19,7 +20,7 @@ export type OperationId = keyof typeof OPERATIONS;
 
 /** Request and success types of every operation. `never` = the operation takes none. */
 export interface Operations {
-	/** GET /api/notifications — List notifications and email preferences for the current admin */
+	/** GET /api/notifications — List notifications, email preferences and Admin app alerts for the current admin */
 	listAdminNotifications: {
 		path: never;
 		query: {
@@ -49,6 +50,12 @@ export interface Operations {
 					tiers?: boolean;
 					releases?: boolean;
 				};
+				push: {
+					overdue_reports?: boolean;
+					site_down?: boolean;
+					costs?: boolean;
+					approvals?: boolean;
+				};
 			};
 		};
 	};
@@ -61,6 +68,22 @@ export interface Operations {
 			category: "costs" | "errors" | "contact" | "reports" | "approvals" | "tiers" | "releases";
 			enabled: boolean;
 			locale: "en" | "ar";
+		};
+		response: {
+			success: true;
+			result: {
+				ok: true;
+			};
+		};
+	};
+	/** PUT /api/notifications/push — Turn an Admin app alert on or off for the current admin */
+	setAdminNotificationPush: {
+		path: never;
+		query: never;
+		headers: never;
+		body: {
+			kind: "overdue_reports" | "site_down" | "costs" | "approvals";
+			enabled: boolean;
 		};
 		response: {
 			success: true;

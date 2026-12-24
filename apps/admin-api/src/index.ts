@@ -43,6 +43,7 @@ import { queueCapacityEmails } from './lib/d1Capacity';
 import { runWeeklyDigest } from './lib/costs';
 import { registerAdminNotificationContract } from './routers/admin-notifications.openapi';
 import notificationsRouter from './routers/admin-notifications.router';
+import { sendPushAlerts } from './lib/admin-push-alerts';
 import { collectTierNotifications, purgeAdminNotifications } from './lib/admin-notifications';
 import costsRouter from './routers/costs.router';
 import widgetsRouter from './routers/widgets.router';
@@ -496,6 +497,8 @@ async function scheduled(controller: ScheduledController, env: AdminBindings, ct
   // The copy the sites read their brand's saved name, pictures and legal pages from
   if (env.SEARCH_DB) ctx.waitUntil(publishBrandSettings(env));
   ctx.waitUntil(collectTierNotifications(env, new Date(controller.scheduledTime)).catch((error) => logger.error('[AdminNotifications] Tier collection failed', { error: String(error) })));
+  // Admin app alerts: overdue reports, the site, costs and approvals, to the staff who turned them on
+  ctx.waitUntil(sendPushAlerts(env, controller.scheduledTime).catch((error) => logger.error('[PushAlerts] Check failed', { error: String(error) })));
   ctx.waitUntil(scheduleSyncs(env).catch((error) => logger.error('[AuthRequests] scheduled status reads failed', { error: String(error) })));
   // Approval workflows (wiki AUN-WORKFLOWS §5): expire pending requests (every 5 minutes; approved changes apply at once, WF-D6)
   // and close requests opened under a money floor that is gone (creatorSupport, owner 2026-11-24)

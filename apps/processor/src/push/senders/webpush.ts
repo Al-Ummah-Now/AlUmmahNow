@@ -18,10 +18,10 @@
  */
 import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 import { logger } from '../../lib/logger';
-import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
+import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { base64url, bodyText, nowSeconds, pushEndpoint, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
 import { wnsTag } from './wns';
-import { tenantMap } from '@al-ummah/shared-types';
+import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 
 export interface WebPushEnv {
   VAPID_PUBLIC_KEY?: SecretBinding;
@@ -273,5 +273,15 @@ export class WebPushProvider implements PushProvider {
       topic,
     });
     return result === 'not_configured' ? this.fallback.sendAlert(target, alert) : result;
+  }
+
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    const payload = { kind: 'staff_alert', alert: notice.alert, title: notice.title, body: notice.body, url: notice.actionUrl };
+    const result = await this.post(target, enc.encode(JSON.stringify(payload)), {
+      ttl: notice.ttlSeconds,
+      urgency: notice.urgent ? 'high' : 'normal',
+      topic: staffAlertTag(notice.alert),
+    });
+    return result === 'not_configured' ? this.fallback.sendNotice(target, notice) : result;
   }
 }

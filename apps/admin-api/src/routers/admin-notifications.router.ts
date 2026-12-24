@@ -1,6 +1,7 @@
 import { apiError } from '../lib/api-error';
-import { emailChange, readChange } from './admin-notifications.openapi';
+import { emailChange, pushChange, readChange } from './admin-notifications.openapi';
 import { notificationEmailPreferences } from '../lib/admin-notification-email';
+import { allowedPushAlerts, pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { Hono, type Context } from 'hono';
 import type { AdminBindings, AuthContext } from '../base/types';
 import { allowedNotificationCategories, notificationCutoff, publishNotificationChange } from '../lib/admin-notifications';
@@ -39,9 +40,11 @@ app.get('/', async (c) => {
   ]);
   const preferences = await notificationEmailPreferences(c.env, userId, c.get('auth')?.email);
   const email = Object.fromEntries(categories.filter((category) => category !== 'releases').map((category) => [category, preferences.enabled(category)]));
+  const push = await pushAlertSwitches(c.env, userId, c.get('auth')?.roles ?? []);
   const page = (items.results ?? []).slice(0, 50);
   return c.json({ success: true, result: {
     email,
+    push,
     items: page.map((item) => ({ ...item, isRead: Boolean(item.isRead) })),
     next: (items.results?.length ?? 0) > 50 ? page.at(-1)?.id : null,
     unread: count.results?.[0]?.unread ?? 0,
@@ -74,6 +77,14 @@ app.put('/email', async (c) => {
   await c.env.REPORTS_DB.prepare(`INSERT INTO admin_notification_email (user_id, category, enabled, locale) VALUES (?, ?, ?, ?)
     ON CONFLICT (user_id, category) DO UPDATE SET enabled = excluded.enabled, locale = excluded.locale`)
     .bind(userId, body.category, Number(body.enabled), body.locale).run();
+  return c.json({ success: true, result: { ok: true } });
+});
+
+app.put('/push', async (c) => {
+  const { userId } = scope(c)!;
+  const parsed = pushChange.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success || !allowedPushAlerts(c.get('auth')?.roles ?? []).includes(parsed.data.kind)) return apiError(c, 400, 'bad_request');
+  await setPushAlert(c.env, userId, parsed.data.kind, parsed.data.enabled);
   return c.json({ success: true, result: { ok: true } });
 });
 

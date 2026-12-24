@@ -44,6 +44,7 @@ import { captionClaimKey, type CaptionClaimState } from '@al-ummah/shared-types'
 import type { SearchDb } from '@al-ummah/shared-types';
 import { processReviewAlertBatch } from './review-alerts/consumer';
 import { handleReviewAlertsInternal } from './review-alerts/internal';
+import { handleStaffAlert } from './staff-alerts';
 import { purgeExpiredReviewAlerts } from './review-alerts/store';
 import { resolvePushProviders } from './push/provider';
 import { CAPTION_BUDGET_CHECK_PATH, checkCaptionBudget, runCaptionBudgetNotice, type CaptionBudgetNoticeEnv } from './captions/budget-notice';
@@ -746,6 +747,12 @@ async function handleFetch(request: Request, env: QueueEnvironment, ctx?: Execut
   if (url.pathname.startsWith('/internal/review-alerts/') || url.pathname.startsWith('/internal/push-devices')) {
     if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
     return handleReviewAlertsInternal(request, url, env, logger);
+  }
+
+  // One Admin app alert to one staff member, for admin-api (src/staff-alerts.ts)
+  if (url.pathname === '/internal/staff-alerts') {
+    if (!(await isInternalCaller(request, env))) return json({ error: 'Unauthorized' }, 401);
+    return handleStaffAlert(request, env, resolvePushProviders(env), logger);
   }
 
   // Inline title/description translation for api-videos' Translate button (AUN-CAPTIONS §5.8)

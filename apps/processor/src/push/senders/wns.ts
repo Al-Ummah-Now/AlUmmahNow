@@ -11,9 +11,9 @@
  *
  * Secrets (Secrets Store): WNS_PACKAGE_SID, WNS_CLIENT_SECRET. Missing → log-only.
  */
-import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget } from '../provider';
+import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, pushEndpoint, readSecret, retryableStatus, type FetchLike, type SecretBinding } from './common';
-import { tenantMap } from '@al-ummah/shared-types';
+import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
 
 export interface WnsEnv {
   WNS_PACKAGE_SID?: SecretBinding;
@@ -54,6 +54,13 @@ export function reviewToastXml(alert: AlertPush): string {
     `</toast>`
   );
 }
+
+/** The Action Center group of the other queues' toasts. */
+export const WNS_STAFF_GROUP = 'staff';
+
+export const staffToastXml = (notice: StaffNotice): string =>
+  `<toast launch="${xmlEscape(notice.actionUrl)}"${notice.urgent ? ' scenario="urgent"' : ''}>` +
+  `<visual><binding template="ToastGeneric"><text>${xmlEscape(notice.title)}</text><text>${xmlEscape(notice.body)}</text></binding></visual></toast>`;
 
 export class WnsPushProvider implements PushProvider {
   readonly name = 'wns';
@@ -133,5 +140,14 @@ export class WnsPushProvider implements PushProvider {
             JSON.stringify({ kind: 'review_clear', reviewId: alert.reviewId, tag: await wnsTag(alert.reviewId), group: WNS_REVIEW_GROUP }),
           );
     return result === 'not_configured' ? this.fallback.sendAlert(target, alert) : result;
+  }
+
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    const result = await this.post(
+      target,
+      { 'x-wns-type': 'wns/toast', 'content-type': 'text/xml', 'x-wns-tag': await wnsTag(staffAlertTag(notice.alert)), 'x-wns-group': WNS_STAFF_GROUP, 'x-wns-ttl': String(notice.ttlSeconds) },
+      staffToastXml(notice),
+    );
+    return result === 'not_configured' ? this.fallback.sendNotice(target, notice) : result;
   }
 }

@@ -10,7 +10,7 @@
  * Firebase service account, WNS package secret: #414; the VAPID key pair: #1287).
  * Until a provider's secrets are set, it falls back to LogOnlyPushProvider.
  */
-import type { NotificationCategory, NotificationKey, NotificationParams } from '@al-ummah/shared-types';
+import type { NotificationCategory, NotificationKey, NotificationParams, StaffAlertKind } from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
 import { ApnsPushProvider, type ApnsEnv } from './senders/apns';
 import { FcmPushProvider, type FcmEnv } from './senders/fcm';
@@ -20,7 +20,7 @@ import { WebPushProvider, type WebPushEnv } from './senders/webpush';
 export type PushProviderName = 'apns' | 'fcm' | 'wns' | 'webpush';
 /** The app that registered the device (push_devices.app, #1264): picks the APNs topic. */
 export type PushApp = 'viewer' | 'studio' | 'admin';
-/** Ordinary notifications reach these apps; the staff Admin app only gets review alerts. */
+/** Ordinary notifications reach these apps; the staff Admin app only gets review and staff alerts. */
 export const NOTIFICATION_APPS: readonly PushApp[] = ['viewer', 'studio'];
 
 export interface PushTarget {
@@ -77,10 +77,26 @@ export interface AlertPush {
   ttlSeconds: number;
 }
 
+/**
+ * An alert for the staff Admin app about a queue other than video review (shared-types staff-alerts.ts). One fixed
+ * sentence per kind: no names, titles, amounts or counts. A later one of the same kind replaces the earlier one.
+ */
+export interface StaffNotice {
+  alert: StaffAlertKind;
+  title: string;
+  body: string;
+  /** The admin page it opens. */
+  actionUrl: string;
+  /** Breaks through a focus mode where the system allows it: the site is down. */
+  urgent: boolean;
+  ttlSeconds: number;
+}
+
 export interface PushProvider {
   readonly name: string;
   send(target: PushTarget, message: PushMessage): Promise<PushResult>;
   sendAlert(target: PushTarget, alert: AlertPush): Promise<PushResult>;
+  sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult>;
 }
 
 /** Stand-in until a provider's credentials are configured: records what would be sent. */
@@ -104,6 +120,10 @@ export class LogOnlyPushProvider implements PushProvider {
       reviewId: alert.reviewId,
       kind: alert.kind,
     });
+    return { ok: true };
+  }
+  async sendNotice(target: PushTarget, notice: StaffNotice): Promise<PushResult> {
+    logger.debug('Staff alert push (log-only)', { provider: target.provider, app: target.app, installId: target.installId, alert: notice.alert });
     return { ok: true };
   }
 }

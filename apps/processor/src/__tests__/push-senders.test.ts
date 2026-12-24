@@ -12,6 +12,7 @@ import { FcmPushProvider, FCM_SCOPE, resetFcmTokenCache } from '../push/senders/
 import { WnsPushProvider, resetWnsTokenCache, reviewToastXml, wnsTag, xmlEscape } from '../push/senders/wns';
 import { isPlaceholder } from '../push/senders/common';
 import { handleReviewAlert } from '../review-alerts/consumer';
+import { staffNotice } from '../staff-alerts';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 interface Seen {
@@ -82,12 +83,17 @@ class Counting implements PushProvider {
     this.alerts++;
     return { ok: true as const };
   }
+  async sendNotice() {
+    this.alerts++;
+    return { ok: true as const };
+  }
 }
 
 const APNS_TOKEN = 'ab'.repeat(32);
 const target = (over: Partial<PushTarget> = {}): PushTarget => ({ installId: 'install-1', userId: 'u1', app: 'admin', platform: 'ios', provider: 'apns', token: APNS_TOKEN, locale: 'en', ...over });
 const alert: AlertPush = { kind: 'alert', reviewId: 'rev-1', title: 'Review queue', body: 'Video held for review · NSFW · 4 min left', openLabel: 'Open', claimLabel: 'Claim', actionUrl: '/moderation/review/rev-1', ttlSeconds: 600 };
 const clear: AlertPush = { kind: 'clear', reviewId: 'rev-1', ttlSeconds: 3600 };
+const notice = staffNotice('site_down', 'en');
 const message: PushMessage = { notificationId: 'n-1', notificationKey: 'newVideo', category: 'new_videos', params: { title: 'x' }, actionUrl: '/watch/v1' };
 
 const server = new MockPushServer();
@@ -111,8 +117,9 @@ describe('secrets', () => {
     for (const p of [new ApnsPushProvider(env, fallback, server.fetch), new FcmPushProvider(env, fallback, server.fetch), new WnsPushProvider(env, fallback, server.fetch)]) {
       expect(await p.sendAlert(target(), alert)).toEqual({ ok: true });
       expect(await p.send(target(), message)).toEqual({ ok: true });
+      expect(await p.sendNotice(target(), notice)).toEqual({ ok: true });
     }
-    expect(fallback).toMatchObject({ alerts: 3, sends: 3 });
+    expect(fallback).toMatchObject({ alerts: 6, sends: 3 });
     expect(server.seen).toEqual([]);
     const providers = resolvePushProviders();
     expect(Object.values(providers).every((p) => p instanceof LogOnlyPushProvider)).toBe(true);
@@ -159,6 +166,19 @@ describe('APNs', () => {
     expect(server.on('api.push.apple.com').map((r) => r.headers['apns-topic'])).toEqual(['net.alummahnow.admin.mac', 'net.alummahnow.studio']);
     expect(fallback.sends).toBe(1);
     expect(bundleIdFor({ admin: { default: 'd' } }, { app: 'admin', platform: 'ipados' })).toBe('d');
+  });
+
+  it('a staff alert replaces the earlier one of its kind; only the site being down is time-sensitive', async () => {
+    const apns = new ApnsPushProvider(env, new Counting(), server.fetch);
+    expect(await apns.sendNotice(target(), notice)).toEqual({ ok: true });
+    expect(await apns.sendNotice(target(), staffNotice('costs', 'ar'))).toEqual({ ok: true });
+    const [down, costs] = server.seen;
+    expect(down!.headers).toMatchObject({ 'apns-push-type': 'alert', 'apns-collapse-id': 'staff-site_down' });
+    expect(JSON.parse(down!.body)).toEqual({
+      aps: { alert: { title: 'Site status', body: 'A part of the site is not working.' }, sound: 'default', 'interruption-level': 'time-sensitive', 'thread-id': 'staff-site_down' },
+      type: 'staff_alert', alert: 'site_down', url: '/status',
+    });
+    expect(JSON.parse(costs!.body).aps).toMatchObject({ alert: { title: 'التكاليف' }, 'interruption-level': 'active' });
   });
 
   it('clear: a silent background push at priority 5', async () => {
@@ -240,6 +260,16 @@ describe('FCM HTTP v1', () => {
     expect(JSON.parse(rest[1]!.body).message).toEqual({ token: 'fcm-token', data: { kind: 'review_clear', reviewId: 'rev-1' }, android: { priority: 'HIGH', ttl: '3600s' } });
   });
 
+  it('a staff alert goes to its own channel', async () => {
+    const fcm = new FcmPushProvider(env, new Counting(), server.fetch);
+    expect(await fcm.sendNotice(target({ provider: 'fcm', platform: 'android', token: 'fcm-token' }), notice)).toEqual({ ok: true });
+    expect(JSON.parse(server.on('fcm.googleapis.com')[0]!.body).message).toEqual({
+      token: 'fcm-token',
+      data: { kind: 'staff_alert', alert: 'site_down', url: '/status' },
+      android: { priority: 'HIGH', ttl: '3600s', collapse_key: 'staff-site_down', notification: { channel_id: 'staff_alerts', title: 'Site status', body: 'A part of the site is not working.', tag: 'staff-site_down' } },
+    });
+  });
+
   it.each([
     ['live', 'live'],
     ['new_videos', 'new_videos'],
@@ -301,6 +331,15 @@ describe('WNS', () => {
     expect(toast!.body).toContain('<text>A &amp; &lt;B&gt;</text>');
     expect(toast!.body).toContain('scenario="urgent"');
     expect(toast!.body).toContain('arguments="claim:rev-1"');
+  });
+
+  it('a staff alert is a toast without the review actions, with a tag short enough for Windows', async () => {
+    expect(await new WnsPushProvider(env, new Counting(), server.fetch).sendNotice(target({ provider: 'wns', token: channel }), notice)).toEqual({ ok: true });
+    const toast = server.seen.at(-1)!;
+    expect(toast.headers).toMatchObject({ 'x-wns-type': 'wns/toast', 'x-wns-group': 'staff' });
+    expect(String(toast.headers['x-wns-tag'])).toHaveLength(16);
+    expect(toast.body).toContain('launch="/status"');
+    expect(toast.body).not.toContain('<action');
   });
 
   it('clear is a raw notification with the tag and group to remove', async () => {

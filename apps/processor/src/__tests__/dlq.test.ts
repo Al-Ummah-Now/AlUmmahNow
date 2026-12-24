@@ -421,7 +421,7 @@ describe('dead letters flag the admin Errors page', () => {
       expect([path, await get(path)]).toEqual([path, 401]);
       expect([path, await get(path, 'wrong1')]).toEqual([path, 401]);
     }
-    for (const path of ['/dlq/replay', '/internal/quran/sync', '/internal/review-alerts/x', '/internal/push-devices', '/internal/translate', '/internal/captions/claim', '/internal/search/transcript']) {
+    for (const path of ['/dlq/replay', '/internal/quran/sync', '/internal/review-alerts/x', '/internal/push-devices', '/internal/staff-alerts', '/internal/translate', '/internal/captions/claim', '/internal/search/transcript']) {
       expect([path, await post(path)]).toEqual([path, 401]);
     }
     expect(await get('/queue/status', 'secret')).toBe(200);
