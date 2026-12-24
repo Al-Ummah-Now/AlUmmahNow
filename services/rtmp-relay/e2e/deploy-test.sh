@@ -14,6 +14,10 @@ sudo systemctl start ssh
 mkdir -p ~/.ssh && ssh-keyscan -H localhost >>~/.ssh/known_hosts 2>/dev/null
 printf 'Host localhost\n  IdentityFile %s\n' "$work/key" >>~/.ssh/config
 
+# Some CI machines have a web server of their own on this port
+sudo ss -ltnp 'sport = :443'
+sudo fuser -k 443/tcp || true
+
 # What cloud-init prepares
 sudo install -d $dir && sudo touch $dir/prepared
 command -v docker-compose >/dev/null || printf '#!/bin/sh\nexec docker compose "$@"\n' | sudo install -m 755 /dev/stdin /usr/local/bin/docker-compose
