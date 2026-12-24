@@ -70,11 +70,13 @@ jobs:
         with:
           go-version: '1.26.12'
           cache-dependency-path: services/rtmp-relay/go.sum
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg obs-studio xvfb x11-xserver-utils
       - name: Install
         run: |
           pnpm install --frozen-lockfile
           for p in shared-types logger tenancy; do pnpm --filter @al-ummah/$p build; done
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg obs-studio xvfb x11-xserver-utils >/dev/null
           (cd services/rtmp-relay && go build -o "$RUNNER_TEMP/rtmp-relay" .)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -101,7 +103,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools" && npm init -y >/dev/null
           npm i --no-audit --no-fund @playwright/test@1.56.1 tsx@4.20.6 >/dev/null
           ln -sfn "$RUNNER_TEMP/tools/node_modules" "$GITHUB_WORKSPACE/node_modules"
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg obs-studio xvfb x11-xserver-utils >/dev/null
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg obs-studio xvfb x11-xserver-utils
       - name: Go live, watch, reconnect, end
         run: node_modules/.bin/tsx services/rtmp-relay/e2e/qa.ts
         env:
@@ -139,7 +143,9 @@ jobs:
       - name: Prepare
         run: |
           docker build --build-arg VERSION="${GITHUB_SHA::12}" -t relay:test services/rtmp-relay
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: ffmpeg
       - name: Load
         # bash with pipefail, so tee does not hide a failure
         shell: bash
