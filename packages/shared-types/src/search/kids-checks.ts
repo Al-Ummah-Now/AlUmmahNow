@@ -27,8 +27,15 @@ import {
 export const KIDS_CHECKS_TABLE = 'kids_checks';
 /** A queued message that never arrived is sent again after this long. */
 export const KIDS_CHECK_LEASE_MS = 60 * 60_000;
-/** A check waiting for its transcript is looked at again after this long, whatever woke it or did not. */
+/** A check waiting for a caption job is looked at again after this long, whatever woke it or did not. */
 export const KIDS_TRANSCRIPT_WAIT_MS = 6 * 60 * 60_000;
+/**
+ * A caption job that said nothing for this long is lost, and no check waits for it any more: a step takes minutes, and
+ * nothing else in the caption system ends such a job.
+ */
+export const KIDS_TRANSCRIPT_LOST_MS = 24 * 60 * 60_000;
+/** The same while it waits for the budget: a job of ours says so at least every 12 hours, another may be quiet for longer. */
+export const KIDS_TRANSCRIPT_LOST_WAITING_MS = 3 * KIDS_TRANSCRIPT_LOST_MS;
 /** Lines kept of the current attempt. */
 const LOG_LINES = 20;
 
@@ -255,22 +262,42 @@ const NEEDS_TRANSCRIPT = `active = 1 AND state = 'waiting' AND wait_reason = 'tr
 const JOB_ACTIVE = `j.status NOT IN (${CAPTION_JOB_TERMINAL.map((s) => `'${s}'`).join(', ')})`;
 const DUE_NOW = `next_at = ?1, wait_reason = 'queued', updated_at = ?1`;
 
+/** What an admin allows now. `longest`: minutes, null for no limit. */
+export interface KidsTranscriptLimits {
+  on: boolean;
+  longest: number | null;
+}
+
+/** True when a check waits for a job that waits for the budget: only then do the limits matter to the wake-up. */
+export async function kidsTranscriptsWaitForBudget(db: SearchDb): Promise<boolean> {
+  const found = await db
+    .prepare(
+      `SELECT 1 AS found FROM ${KIDS_CHECKS_TABLE} k INDEXED BY idx_kids_checks_transcript JOIN caption_jobs j ON j.id = k.transcript_job
+         WHERE k.active = 1 AND k.state = 'waiting' AND k.wait_reason = 'transcript' AND k.transcript_job IS NOT NULL AND j.status = 'waiting_budget' LIMIT 1`,
+    )
+    .first();
+  return !!found;
+}
+
 /**
- * The transcripts checks waited for, once a minute. Due now: every check whose caption job ended or is gone, and, oldest
- * first, as many of those in line as `slots` jobs of ours allow at a time. So a category of thousands is listened to a
- * few videos at a time, and a budget that stops the jobs stops the line with them, until both go on by themselves.
+ * The transcripts checks waited for, once a minute. Due now: every check whose caption job ended, is gone or is not worth
+ * waiting for (lost, or waiting for a budget that `limits` no longer give it; api-videos kidsTranscripts.ts decides by the
+ * same rules), and, oldest first, as many of those in line as `slots` jobs of ours allow at a time. So a category of
+ * thousands is listened to a few videos at a time, and a budget that stops the jobs stops the line with them, until both
+ * go on by themselves. The line is read anew every minute, so a wake-up that got lost comes again.
  */
-export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Date.now()): Promise<number> {
+export async function wakeKidsTranscripts(db: SearchDb, slots: number, now = Date.now(), limits: KidsTranscriptLimits = { on: true, longest: null }): Promise<number> {
   const [ended, started] = await db.batch([
     db
       .prepare(
-        `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM caption_jobs j WHERE j.id = ${KIDS_CHECKS_TABLE}.transcript_job AND ${JOB_ACTIVE})`,
+        `UPDATE ${KIDS_CHECKS_TABLE} INDEXED BY idx_kids_checks_transcript SET ${DUE_NOW} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM caption_jobs j WHERE j.id = ${KIDS_CHECKS_TABLE}.transcript_job AND ${JOB_ACTIVE}
+             AND CASE WHEN j.status = 'waiting_budget' THEN ?4 = 1 AND j.updated_at >= ?3 AND (j.kids_media IS NULL OR ?5 IS NULL OR j.minutes_reserved <= ?5) ELSE j.updated_at >= ?2 END)`,
       )
-      .bind(now),
+      .bind(now, new Date(now - KIDS_TRANSCRIPT_LOST_MS).toISOString(), new Date(now - KIDS_TRANSCRIPT_LOST_WAITING_MS).toISOString(), limits.on ? 1 : 0, limits.longest),
     db
       .prepare(
-        `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE video_id IN (SELECT video_id FROM ${KIDS_CHECKS_TABLE} WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NULL ORDER BY created_at, video_id
+        `UPDATE ${KIDS_CHECKS_TABLE} SET ${DUE_NOW} WHERE video_id IN (SELECT video_id FROM ${KIDS_CHECKS_TABLE} INDEXED BY idx_kids_checks_transcript WHERE ${NEEDS_TRANSCRIPT} AND transcript_job IS NULL ORDER BY created_at, video_id
            LIMIT max(0, ?2 - (SELECT COUNT(*) FROM caption_jobs j WHERE j.kids_media IS NOT NULL AND ${JOB_ACTIVE})))`,
       )
       .bind(now, slots),
@@ -290,7 +317,7 @@ export async function unneededKidsTranscripts(db: SearchDb): Promise<Array<{ id:
   return found.results ?? [];
 }
 
-/** A job that was stopped because nobody needed it: if the video comes back, it may be asked for again. */
+/** A job we stopped ourselves was no attempt: the transcript may be asked for again. */
 export async function forgetKidsTranscript(db: SearchDb, jobId: string, videoId: string): Promise<void> {
   await db.prepare(`UPDATE ${KIDS_CHECKS_TABLE} SET transcript_job = NULL WHERE video_id = ?1 AND transcript_job = ?2`).bind(videoId, jobId).run();
 }
@@ -356,11 +383,11 @@ export async function finishKidsRun(
   return changes(written) > 0;
 }
 
-/** The run ended without a result: it waits (a transcript, budget, off, a retry) until `nextAt`, or it gave up. `transcriptJob`: the caption job it waits for, null when it is in line for one. */
+/** The run ended without a result: it waits (a transcript, budget, off, a retry) until `nextAt` (null: until it is woken), or it gave up. `transcriptJob`: the caption job it waits for, null when it is in line for one. */
 export async function parkKidsRun(
   db: SearchDb,
   run: { videoId: string; runId: string; contentKey: string },
-  park: { wait: Exclude<KidsWaitReason, 'queued' | 'running'>; nextAt: number; transcriptJob?: string | null } | { failed: string },
+  park: { wait: Exclude<KidsWaitReason, 'queued' | 'running'>; nextAt: number | null; transcriptJob?: string | null } | { failed: string },
   lines: KidsLogLine[],
   now = Date.now(),
   error: string | null = null,

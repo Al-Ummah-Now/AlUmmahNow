@@ -36,7 +36,7 @@ const quranSpans = (cues: readonly CaptionCue[]) => cues.reduce((n, c) => n + c.
 
 /**
  * The kids check's transcript (KidsTranscriptFile): not a draft, so no one reads or publishes it. No segments: the whole
- * video was listened to and nothing was said. A newer job's file replaces it; writing it twice changes nothing.
+ * video was listened to and nothing was said. A newer job's file of the same media replaces it; writing it twice changes nothing.
  */
 export async function writeKidsTranscript(
   subtitles: DraftBucket,
@@ -47,7 +47,7 @@ export async function writeKidsTranscript(
   if (t.segments.length && !index) throw new Error('no copy of the Quran text');
   const cues = t.segments.length ? transcriptCues(index!, t.segments) : [];
   const file: KidsTranscriptFile = { v: 1, videoId: t.videoId, jobId: t.jobId, media: t.media, language: t.language, cues, createdAt: now.toISOString() };
-  await subtitles.put(kidsTranscriptKey(t.videoId), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
+  await subtitles.put(kidsTranscriptKey(t.videoId, t.media), JSON.stringify(file), { httpMetadata: { contentType: 'application/json' } });
   return { cues: cues.length, quran: quranSpans(cues) };
 }
 

@@ -194,7 +194,7 @@ const heardByUs = (draft: CaptionDraft | null): draft is CaptionDraft =>
 
 /** The transcript made for this check, when it is of the media that plays now. A damaged one counts as none. */
 async function kidsTranscript(env: KidsCheckEnv, video: StoredVideo, logger: Logger): Promise<KidsTranscriptFile | null> {
-  const object = await env.subtitles?.get(kidsTranscriptKey(video.id!));
+  const object = await env.subtitles?.get(kidsTranscriptKey(video.id!, editedMediaOf(video)));
   if (!object) return null;
   const text = await object.text();
   try {
@@ -461,7 +461,8 @@ export async function handleKidsCheck(
     if (asked?.state === 'waiting' || asked?.state === 'in_line') {
       const job = asked.state === 'waiting' ? asked.jobId : null;
       note(job ? 'transcript_wait' : 'transcript_line');
-      const parked = await parkKidsRun(db, run, { wait: 'transcript', nextAt: now + KIDS_TRANSCRIPT_WAIT_MS, transcriptJob: job }, log, now);
+      // In line there is nothing to look at again: the next free place wakes it (wakeKidsTranscripts, every minute)
+      const parked = await parkKidsRun(db, run, { wait: 'transcript', nextAt: job ? now + KIDS_TRANSCRIPT_WAIT_MS : null, transcriptJob: job }, log, now);
       return { status: 'done', result: parked ? 'transcript' : 'stale' };
     }
     if (asked?.state === 'failed') note('transcript_failed');

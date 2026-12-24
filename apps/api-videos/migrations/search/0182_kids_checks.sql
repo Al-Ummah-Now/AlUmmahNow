@@ -60,6 +60,9 @@ UPDATE search_videos SET kids = 1 WHERE id IN (SELECT video_id FROM kids_checks)
 -- shared-types caption-jobs.ts). Its transcript is only for the check. kids_media: which of the video's media was
 -- listened to ('' = as uploaded, else the Studio edit's id); NULL = every other caption job.
 ALTER TABLE caption_jobs ADD COLUMN kids_media TEXT;
+-- How often its audio came from other media than kids_media (a media worker from before the kids check): it is asked for
+-- again a few times, then the job fails.
+ALTER TABLE caption_jobs ADD COLUMN kids_wrong_media INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_caption_jobs_kids ON caption_jobs (video_id, created_at) WHERE kids_media IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_caption_jobs_kids_active ON caption_jobs (created_at) WHERE kids_media IS NOT NULL AND status NOT IN ('ready', 'failed', 'cancelled');
 

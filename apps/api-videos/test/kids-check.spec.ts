@@ -496,7 +496,7 @@ describe('the migration', () => {
 		// Back to before 0182, with rows already there
 		d.db.exec('DROP TABLE kids_checks; DROP INDEX idx_search_videos_kids; DROP INDEX idx_search_videos_kids_missed; DROP INDEX idx_search_videos_kids_missed_mark; ALTER TABLE search_videos DROP COLUMN kids; ALTER TABLE video_categories DROP COLUMN kids; DROP TRIGGER job_outbox_caption_added; DROP TRIGGER job_outbox_caption_changed;');
 		for (const t of d.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%kids_media%'").all() as Array<{ name: string }>) d.db.exec(`DROP TRIGGER ${t.name}`);
-		d.db.exec('DROP INDEX idx_caption_jobs_kids; DROP INDEX idx_caption_jobs_kids_active; ALTER TABLE caption_jobs DROP COLUMN kids_media;');
+		d.db.exec('DROP INDEX idx_caption_jobs_kids; DROP INDEX idx_caption_jobs_kids_active; ALTER TABLE caption_jobs DROP COLUMN kids_media; ALTER TABLE caption_jobs DROP COLUMN kids_wrong_media;');
 		const row = d.db.prepare("INSERT INTO search_videos (id, channel_id, visible, category, payload, content_hash, indexed_at, source_version) VALUES (?, 'c', 1, ?, ?, 'h', 5, 1)");
 		row.run('cat', 'islamic_kids', '{}');
 		row.run('mark', 'fiqh', '{"madeForKids":true}');

@@ -271,8 +271,20 @@ export interface KidsTranscriptFile {
   cues: CaptionCue[];
   createdAt: string;
 }
-/** In the subtitles bucket, one per video: a newer job replaces it. */
-export const kidsTranscriptKey = (videoId: string) => `${videoId}/kids-check/transcript.json`;
+/**
+ * In the subtitles bucket, one per video and media, so going back to an earlier edit needs no new transcript. Under the
+ * video's own prefix: whatever deletes the video's caption files deletes these.
+ */
+export const kidsTranscriptKey = (videoId: string, media: string) => `${videoId}/kids-check/${media || 'original'}.json`;
+
+/**
+ * A kids check's job names its model with this in front, in its row and in its messages. A Worker from before the kids
+ * check takes only a bare model name, so it refuses the job. It would write the transcript as the creator's draft.
+ */
+const KIDS_CHECK_MODEL_PREFIX = 'kids_check:';
+export const kidsCheckJobModel = (model: string) => (model.startsWith(KIDS_CHECK_MODEL_PREFIX) ? model : `${KIDS_CHECK_MODEL_PREFIX}${model}`);
+/** The model to run, whoever the job is for. */
+export const captionJobModel = (model: string) => (model.startsWith(KIDS_CHECK_MODEL_PREFIX) ? model.slice(KIDS_CHECK_MODEL_PREFIX.length) : model);
 
 /**
  * api-videos → media (TRANSCODE_QUEUE): extract a video's audio only, as 16 kHz
@@ -312,8 +324,11 @@ export interface CaptionAudioManifest {
   createdAt: string;
 }
 
-/** The media worker's report (POST /internal/captions/jobs/:jobId/audio). */
-export type CaptionAudioReport = { ok: true; manifestKey: string } | { ok: false; error: string; retryable: boolean };
+/**
+ * The media worker's report (POST /internal/captions/jobs/:jobId/audio). `source`: the media it really read, as
+ * editedMediaOf names it ('' = as uploaded). Absent: a worker that knows only the original.
+ */
+export type CaptionAudioReport = ({ ok: true; manifestKey: string } | { ok: false; error: string; retryable: boolean }) & { source?: string };
 
 const SAFE_JOB_ID = /^[A-Za-z0-9-]{8,64}$/;
 const SAFE_VIDEO_ID = /^[A-Za-z0-9_-]{1,80}$/;

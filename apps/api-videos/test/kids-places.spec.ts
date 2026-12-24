@@ -335,8 +335,8 @@ describe('a creator’s own video', () => {
 		assert.equal(sent.length, N / 2);
 		db.trace = [];
 		assert.equal(await sendKidsChecks({ SEARCH_DB: db as never, MODERATION_QUEUE: producer }), 0);
-		// The transcripts nobody needs, those that ended, the next in line, and what is due
-		assert.equal(db.trace.length, 4);
+		// The transcripts nobody needs, whether one waits for the budget, those that ended, the next in line, and what is due
+		assert.equal(db.trace.length, 5);
 		for (const query of db.trace) for (const step of db.plan(query)) assert.doesNotMatch(step, /^SCAN (kids_checks|k|caption_jobs|j)(?! USING (COVERING )?INDEX idx_(kids_checks|caption_jobs_kids))/, step);
 	});
 });

@@ -26,6 +26,7 @@ import type { Logger } from '@al-ummah/logger';
 import {
   CAPTION_PHANTOM_PHRASES,
   captionJobFailedTitle,
+  captionJobModel,
   captionJobNeedsActionKey,
   MessageType,
   captionWorkPrefix,
@@ -282,11 +283,14 @@ export function isCaptionJobPayload(p: unknown): p is CaptionJobPayload {
     Number.isInteger(x.nextChunk) &&
     (x.nextChunk as number) >= 0 &&
     typeof x.model === 'string' &&
-    /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(x.model) &&
+    /^@cf\/[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(captionJobModel(x.model)) &&
+    // All of what makes it the kids check's job, or none: half of it is a message an api-videos from before the kids
+    // check built from one of those jobs (a rollback), and its transcript would become the creator's draft
+    (x.origin === 'kids_check') === (x.model !== captionJobModel(x.model)) &&
+    (x.origin === 'kids_check') === (typeof x.kidsMedia === 'string') &&
     typeof x.dailyBudgetUsd === 'number' &&
     x.dailyBudgetUsd >= 0 &&
     (x.prompt === undefined || typeof x.prompt === 'string') &&
-    (x.kidsMedia === undefined || typeof x.kidsMedia === 'string') &&
     (x.detectLanguage === undefined || typeof x.detectLanguage === 'boolean')
   );
 }
@@ -379,6 +383,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   const audioMs = manifest.durationMs && manifest.durationMs > 0 ? manifest.durationMs : (chunks[chunks.length - 1]?.endMs ?? 0);
   const minutes = Math.max(1, Math.ceil(audioMs / 60_000));
   const forKids = p.origin === 'kids_check';
+  const model = captionJobModel(p.model);
   const kidsTranscript = async (language: string, said: TranscriptSegment[], index: QuranIndex | null): Promise<StepOutcome> => {
     const file = { videoId: p.videoId, jobId: p.jobId, media: p.kidsMedia ?? '', language, segments: said as ReviewTranscriptFile['segments'] };
     return { status: 'ready', ...(await writeKidsTranscript(subtitles, index, file, new Date(now))), minutes };
@@ -397,7 +402,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
   if (done < chunks.length) {
     const chunk = chunks[done]!;
     const seconds = Math.max(1, Math.ceil((chunk.endMs - chunk.startMs) / 1000));
-    const estimate = neuronsFor(p.model, seconds, 0);
+    const estimate = neuronsFor(model, seconds, 0);
     // The budget as the admin set it now; the payload's is the fallback (budget-settings.ts)
     const budget = await liveBudget(env, 'captions', { dailyBudgetUsd: p.dailyBudgetUsd, budget: p.budget }, now, logger);
     // Single jobs, then bulk runs, then the rest, while the budget lasts; automatic and imported jobs
@@ -405,7 +410,8 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     const order = await captionBudgetTurn(env, p, budget.capNeurons, now, budget.period, logger);
     const cap = captionBudgetCap(budget.capNeurons, order.limited);
     if (!order.turn && !(await isBudgetSpent(env.REPORTS_DB, cap, now, CAPTIONS_FEATURE, budget.period))) {
-      if (!p.budgetTurnWait) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
+      // The kids check's jobs say every time that they are alive: one that is quiet for days is lost (api-videos kidsTranscripts.ts)
+      if (!p.budgetTurnWait || forKids) await progress(env, p.jobId, 'waiting_budget', done, chunks.length);
       return { status: 'waiting_budget', delaySeconds: captionTurnWaitSeconds(), turn: true };
     }
     const reserved = await reserveBudget(env.REPORTS_DB, cap, estimate, now, CAPTIONS_FEATURE, budget.period);
@@ -424,7 +430,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
     try {
       const audio = await media.get(chunk.key);
       if (!audio) throw new ProviderError(`audio chunk missing: ${chunk.key}`, false);
-      const asr = deps.asr ?? asrFor(env, p.model);
+      const asr = deps.asr ?? asrFor(env, model);
       const result = await asr.transcribe({ base64: toBase64(await audio.arrayBuffer()), startMs: chunk.startMs, durationMs: chunk.endMs - chunk.startMs }, detect ? undefined : language, p.prompt, usage);
       heard = result.segments;
       detected = detect ? result.language : undefined;
@@ -474,7 +480,7 @@ export async function runCaptionJobStep(env: CaptionJobEnv, p: CaptionJobPayload
       replace: p.replace,
       requestedBy: p.requestedBy,
       origin: 'transcription',
-      machine: { provider: deps.asr?.provider ?? (env.CAPTION_PROVIDER === 'fixture' || env.REVIEW_PROVIDER === 'fixture' ? 'fixture' : 'workers-ai'), model: p.model },
+      machine: { provider: deps.asr?.provider ?? (env.CAPTION_PROVIDER === 'fixture' || env.REVIEW_PROVIDER === 'fixture' ? 'fixture' : 'workers-ai'), model },
       segments: cleaned as ReviewTranscriptFile['segments'],
     },
     new Date(now),

@@ -7,7 +7,7 @@
 jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
-import { MessageType, QuranIndex, captionDraftKey, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
+import { MessageType, QuranIndex, captionDraftKey, kidsCheckJobModel, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
 import { reserveBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import {
@@ -22,6 +22,7 @@ import {
   processCaptionJobMessages,
   type CaptionAsr,
 } from '../captions/job';
+import * as budgetOrder from '../captions/budget-order';
 import { resumeWaitingCaptionJobs } from '../captions/budget-resume';
 import { miniQuranRows } from './fixtures/quran-mini';
 
@@ -196,7 +197,7 @@ describe('caption job consumer', () => {
   });
 
   describe('a transcript for the kids check', () => {
-    const forKids = (over: Partial<CaptionJobPayload> = {}) => payload({ origin: 'kids_check', requestedBy: 'system:kids-check', kidsMedia: 'edit-1', prompt: undefined, ...over });
+    const forKids = (over: Partial<CaptionJobPayload> = {}) => payload({ origin: 'kids_check', requestedBy: 'system:kids-check', kidsMedia: 'edit-1', model: kidsCheckJobModel(payload().model), prompt: undefined, ...over });
     /** Every delivery of the job, one after the other. */
     const run = async (t: ReturnType<typeof setup>, asr: CaptionAsr, p = forKids()) => {
       let next: CaptionJobPayload | undefined = p;
@@ -213,10 +214,10 @@ describe('caption job consumer', () => {
       const t = setup(1);
       t.subtitles.set(captionDraftKey('v1', 'ar'), '{"mine":true}');
       await run(t, speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }, { offset: 4000, text: RECITED }]));
-      const file = t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1'))!;
+      const file = t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1', 'edit-1'))!;
       expect(file).toMatchObject({ v: 1, videoId: 'v1', jobId: JOB, media: 'edit-1', language: 'ar' });
       expect(file.cues.flatMap((c) => c.segments.map((s) => s.type))).toEqual(expect.arrayContaining(['speech', 'quran']));
-      expect([...t.subtitles.store.keys()].sort()).toEqual([captionDraftKey('v1', 'ar'), kidsTranscriptKey('v1')].sort());
+      expect([...t.subtitles.store.keys()].sort()).toEqual([captionDraftKey('v1', 'ar'), kidsTranscriptKey('v1', 'edit-1')].sort());
       expect(t.subtitles.store.get(captionDraftKey('v1', 'ar'))!.value).toBe('{"mine":true}');
       expect(t.calls.at(-1)).toEqual({ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready', minutesUsed: 10 } });
     });
@@ -225,13 +226,53 @@ describe('caption job consumer', () => {
       for (const lines of [[], [{ offset: 0, text: 'Thanks for watching' }]]) {
         const t = setup(1);
         await run(t, speech(() => lines));
-        expect(t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1'))!.cues).toEqual([]);
+        expect(t.subtitles.read<KidsTranscriptFile>(kidsTranscriptKey('v1', 'edit-1'))!.cues).toEqual([]);
         expect(t.calls.at(-1)!.body).toEqual({ outcome: 'ready', minutesUsed: 10 });
       }
       // The same for a creator's job is still "no speech"
       const theirs = setup(1);
       await run(theirs, speech(() => []), payload());
       expect(theirs.calls.at(-1)!.body).toEqual({ outcome: 'failed', error: 'no_speech' });
+    });
+
+    it('half of such a message is refused: a rolled-back api-videos built it, and it would become the creator’s draft', async () => {
+      // As that one builds it from the row: the row's model and `auto`, without a word of the kids check
+      const built = payload({ origin: 'auto', requestedBy: 'system:kids-check', model: kidsCheckJobModel(payload().model), detectLanguage: true });
+      const t = setup(1);
+      await run(t, speech(() => [{ offset: 0, text: 'قال الشيخ في درس اليوم' }]), built);
+      expect([t.subtitles.store.size, t.calls, t.sent]).toEqual([0, [], []]);
+      expect(isCaptionJobPayload(forKids())).toBe(true);
+      expect(isCaptionJobPayload(payload())).toBe(true);
+      for (const over of [{ model: payload().model }, { kidsMedia: undefined }, { origin: 'auto' as const }]) expect(isCaptionJobPayload(forKids(over))).toBe(false);
+    });
+
+    it('keeps its marks in every message that follows, and runs the plain model', async () => {
+      const t = setup(2);
+      const models: string[] = [];
+      const asr = speech(() => [{ offset: 0, text: 'كلام' }]);
+      const p = forKids();
+      await processCaptionJobMessages([message(p)], t.env, undefined, logger, deps(asr));
+      expect(t.sent[0]!.message.payload).toMatchObject({ origin: 'kids_check', kidsMedia: 'edit-1', model: p.model });
+      const AI = { run: jest.fn(async (model: string) => (models.push(model), { segments: [], transcription_info: { language: 'ar' } })) };
+      // `AI` is a fake here: only the guard against a real one in tests has to let it through
+      const processEnv = jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production', CI: '' });
+      try {
+        await processCaptionJobMessages([message(p)], { ...setup(1).env, AI } as never, undefined, logger, { ...deps(asr), asr: undefined });
+      } finally {
+        processEnv.restore();
+      }
+      expect(models).toEqual([payload().model]);
+    });
+
+    it('says each time that it still waits its turn', async () => {
+      const t = setup(1);
+      jest.spyOn(budgetOrder, 'captionBudgetTurn').mockResolvedValue({ turn: false, origin: 'kids_check', limited: true } as never);
+      try {
+        for (const p of [forKids(), forKids({ budgetTurnWait: true })]) await processCaptionJobMessages([message(p)], t.env, undefined, logger, deps(speech(() => [])));
+        expect(t.calls.map(({ body }) => body.status)).toEqual(['waiting_budget', 'waiting_budget']);
+      } finally {
+        jest.restoreAllMocks();
+      }
     });
 
     it('is held to the automatic jobs’ share of the budget', async () => {
