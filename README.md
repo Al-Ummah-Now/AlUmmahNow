@@ -204,7 +204,7 @@ GitHub secrets:
 | `RESEND_API_KEY` | production signed-in check (release) and the QA seed |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude workflows |
 
-**Check:** `pnpm check:secrets [--env production|qa|stage]` reads what is *deployed* and fails on a missing Worker, a missing required secret, a Secrets Store binding to a deleted or inactive secret, a test-only secret in production, or a client id missing or disabled in that env's auth D1. It prints names and client ids only, never values (exit 1: findings, 2: could not run). It runs (`.github/workflows/secrets-check.yml`) daily, on PRs that touch wrangler configs or the check, by hand, and in every release: stage after its deploy and production before the promote, both gating the production job.
+**Check:** `pnpm check:secrets --live [--env production|qa|stage]` contacts the live accounts (without `--live` it stops; GitHub Actions needs no flag). It reads what is *deployed* and fails on a missing Worker, a missing required secret, a Secrets Store binding to a deleted or inactive secret, a test-only secret in production, or a client id missing or disabled in that env's auth D1. It prints names and client ids only, never values (exit 1: findings, 2: could not run). It runs (`.github/workflows/secrets-check.yml`) daily, on PRs that touch wrangler configs or the check, by hand, and in every release: stage after its deploy and production before the promote, both gating the production job.
 
 ## 🚢 Deployment
 
