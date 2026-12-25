@@ -144,7 +144,7 @@ apps/api-videos/src/endpoints/profile/profileUpdate.ts 2
 apps/api-videos/src/endpoints/profile/publicProfile.ts 4
 apps/api-videos/src/endpoints/quran/quranPassageGet.ts 3
 apps/api-videos/src/endpoints/quran/quranTranslations.ts 7
-apps/api-videos/src/endpoints/review/reviewInternal.ts 22
+apps/api-videos/src/endpoints/review/reviewInternal.ts 21
 apps/api-videos/src/endpoints/review/reviewOwner.ts 4
 apps/api-videos/src/endpoints/search/exploreGet.ts 2
 apps/api-videos/src/endpoints/search/searchBackfill.ts 5

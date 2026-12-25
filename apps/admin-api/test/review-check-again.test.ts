@@ -155,7 +155,7 @@ describe('checking again', () => {
   it('refused by api-videos, or not reached: the row is as before and nothing is audited', async () => {
     t.failed('r1');
     const before = await t.row('r1');
-    t.api.answer = () => Response.json({ success: false, error: 'still_going' }, { status: 409 });
+    t.api.answer = () => Response.json({ success: false, code: 'conflict', problem: 'still_going' }, { status: 409 });
     assert.deepEqual(await t.run('r1'), [{ id: 'r1', queued: false, why: 'still_going' }]);
     t.api.answer = () => { throw new Error('down'); };
     assert.deepEqual(await t.run('r1'), [{ id: 'r1', queued: false, why: 'not_queued' }]);
@@ -168,7 +168,7 @@ describe('checking again', () => {
   it('a decision made while it is asked for stands', async () => {
     t.failed('r1');
     t.api.during = () => void t.db.prepare("UPDATE content_reviews SET status = 'rejected', decided_at = ? WHERE id = 'r1'").bind(ago(0)).run();
-    t.api.answer = () => Response.json({ success: false, error: 'decided' }, { status: 409 });
+    t.api.answer = () => Response.json({ success: false, code: 'conflict', problem: 'decided' }, { status: 409 });
     assert.deepEqual(await t.run('r1'), [{ id: 'r1', queued: false, why: 'decided' }]);
     assert.equal((await t.row('r1')).status, 'rejected');
   });

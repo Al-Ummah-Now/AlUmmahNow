@@ -83,8 +83,8 @@ async function queueScan(env: ReviewEnv, row: ReviewRow, kind: CheckAgainKind): 
       body: JSON.stringify({ reviewId: row.id, finished: kind === 'failed', textOnly: row.trigger === 'metadata_edit' }),
     });
     if (res.ok) return null;
-    const { error } = ((await res.json().catch(() => null)) ?? {}) as { error?: string };
-    return REFUSALS.find((r) => r === error) ?? 'not_queued';
+    const { problem } = ((await res.json().catch(() => null)) ?? {}) as { problem?: string };
+    return REFUSALS.find((r) => r === problem) ?? 'not_queued';
   } catch (error) {
     logger.warn('[Review] Could not ask for another check', { reviewId: row.id, error: error instanceof Error ? error.message : String(error) });
     return 'not_queued';

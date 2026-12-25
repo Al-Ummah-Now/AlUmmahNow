@@ -22,6 +22,7 @@ import { applyLiveReviewDecision, applyLiveReviewMedia, applyLiveReviewOutcome, 
 import { applyImageResult } from '../../lib/review/images';
 import { applyDesignImageResult } from '../../lib/channel-design/images';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
+import { apiError } from '../../lib/api-error';
 import { recheckReview, type RecheckSubject } from '../../lib/review/recheck';
 import { applyAudioTrackDecision, applyAudioTrackOutcome, audioTrackReviewSubject } from '../../lib/review/audio-track';
 import { audioTrackFileKey, isAudioTrackId, isReviewReasonCode } from '@al-ummah/shared-types';
@@ -45,6 +46,7 @@ const ImageResult = z.object({
 	reviewerId: RecordId.optional(), reasonCode: ReasonCode.optional(),
 });
 const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional() });
+const RECHECK_REFUSED = { 404: 'not_found', 409: 'conflict', 503: 'busy' } as const;
 const LiveMedia = z.object({ reviewId: RecordId, manifestKey: z.string().max(512).optional(), error: z.string().max(500).optional() });
 
 export function createReviewInternalRouter() {
@@ -52,9 +54,9 @@ export function createReviewInternalRouter() {
 
 	const scan = async (c: Context<{ Bindings: ReviewApplyEnv }>, subject: RecheckSubject) => {
 		const parsed = Recheck.safeParse(await c.req.json().catch(() => null));
-		if (!parsed.success || !RecordId.safeParse(subject.id).success) return c.json({ success: false, error: 'Invalid check request' }, 400);
+		if (!parsed.success || !RecordId.safeParse(subject.id).success) return apiError(c, 400, 'invalid_request');
 		const result = await recheckReview(c.env, subject, parsed.data);
-		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
+		if ('why' in result) return apiError(c, result.status, RECHECK_REFUSED[result.status], { problem: result.why });
 		return c.json({ success: true, result: { queued: true } });
 	};
 
@@ -129,7 +131,7 @@ export function createReviewInternalRouter() {
 
 	app.post('/audio-track/:videoId/:trackId/scan', (c) => {
 		const trackId = c.req.param('trackId');
-		if (!isAudioTrackId(trackId)) return c.json({ success: false, error: 'Invalid check request' }, 400);
+		if (!isAudioTrackId(trackId)) return apiError(c, 400, 'invalid_request');
 		return scan(c, { kind: 'audio_track', id: c.req.param('videoId'), trackId });
 	});
 

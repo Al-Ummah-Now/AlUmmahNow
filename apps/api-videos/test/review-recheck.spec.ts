@@ -34,8 +34,8 @@ type Env = ReturnType<typeof env>;
 const sent = (e: Env) => (e.MODERATION_QUEUE as MemoryQueue).messages.map((m) => m.payload);
 const ask = async (e: Env, body: Record<string, unknown> = {}, path = '/v1/scan') => {
 	const res = await createReviewInternalRouter().request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewId: 'r1', ...body }) }, e as never);
-	const json = (await res.json()) as { error?: string };
-	return res.ok ? 'queued' : json.error;
+	const json = (await res.json()) as { code?: string; problem?: string };
+	return res.ok ? 'queued' : (json.problem ?? json.code);
 };
 
 describe('checking a review again', () => {
@@ -120,6 +120,6 @@ describe('checking a review again', () => {
 	});
 
 	it('a request without a review is refused', async () => {
-		assert.equal(await ask(env(state('checking')), { reviewId: undefined }), 'Invalid check request');
+		assert.equal(await ask(env(state('checking')), { reviewId: undefined }), 'invalid_request');
 	});
 });
