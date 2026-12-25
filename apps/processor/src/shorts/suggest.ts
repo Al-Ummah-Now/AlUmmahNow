@@ -5,14 +5,15 @@
  * Quran masked as `[QURAN:surah:ayah]` markers so the model never sees or writes Quran text) and the
  * audio profile (pauses, emphasis) → 12-minute windows with 2 minutes of overlap → budget (reserve
  * the worst case for every window and the rank pass; automatic runs stop at their share of the
- * day's cap) → one model call per window → code guardrails on every candidate (pause snapping,
+ * day's cap) → one model call per window, a few side by side → code guardrails on every candidate (pause snapping,
  * whole Quran spans, rulings with their conditions, 30–180 s) → dedupe → one rank call → the best
  * 3 to 8 written as `short_suggestions`, the run `ready`.
  *
  * Fail safe: the source video is never read for writing nor touched. A budget that is spent or a
  * model that keeps failing marks the run `failed` with a reason code and gives the allowance back.
  * Retries: a transient failure before the last attempt leaves the run `analyzing` and asks the
- * queue to retry; the final UPDATEs are conditional on `status = 'analyzing'`, so a duplicate
+ * queue to retry; a run that used up its time goes on as a new message. What is finished is kept
+ * (review/progress.ts), so no window is paid for twice. The final UPDATEs are conditional on `status = 'analyzing'`, so a duplicate
  * delivery cannot write twice.
  */
 import type { Logger } from '@al-ummah/logger';
@@ -20,6 +21,7 @@ import {
   SHORT_SUGGEST_AUTO_BUDGET_SHARE,
   SHORT_SUGGEST_MAX_RESULTS,
   SHORT_SUGGEST_MAX_WINDOW_CANDIDATES,
+  SHORTS_AUDIO_PREFIX,
   SHORTS_SUGGEST_USAGE_FEATURE,
   SHORTS_JOB_LOG_LIMIT,
   SHORTS_RUN_RETRY_PATH,
@@ -48,6 +50,7 @@ import {
   type CaptionCue,
   type CaptionDraft,
   type D1Database,
+  MessageType,
   type ReviewTranscriptFile,
   type ShortSuggestionAudioSignal,
   type ShortSuggestionRunError,
@@ -55,9 +58,9 @@ import {
   type SuggestLine,
 } from '@al-ummah/shared-types';
 import { chatContent, escapeAngles, runModel, type AiBinding, type AiContext } from '../moderation/ai';
-import { reserveBudget, settleBudget } from '../moderation/budget';
 import { MODELS, neuronsFor } from '../moderation/pricing';
 import { estimateTokens } from '../moderation/text';
+import { RunStopped, SavedRun, inParallel, type ProgressBucket } from '../review/progress';
 
 /** Gemma 4 26B: the platform's Arabic workhorse ($0.10 / $0.30 per M tokens, pricing.ts). */
 export const SHORTS_SUGGEST_MODEL = MODELS.translate;
@@ -69,6 +72,12 @@ const RANK_MAX_OUTPUT = 1_200;
 const MAX_AUDIO_MARKERS = 40;
 /** A candidate may reach this far outside its window (the model rounds times). */
 const WINDOW_SLACK_SECONDS = 5;
+/** Calls side by side: under the 6 connections a Worker may have open */
+const PARALLEL = 4;
+/** No call starts after this much of the queue run, which other messages of the batch share */
+export const SHORTS_RUN_MS = 5 * 60_000;
+/** Queue runs an analysis may take after its first */
+export const SHORTS_MAX_CONTINUATIONS = 20;
 
 type ReadBucket = { get(key: string): Promise<{ text(): Promise<string> } | null> };
 
@@ -81,14 +90,17 @@ export interface ShortsSuggestEnv extends ErrorReporterEnv {
   AI_GATEWAY_ID?: string | undefined;
   /** Caption drafts and published tracks */
   subtitles?: unknown;
-  /** MEDIA_PRIVATE: the review transcript and the audio profile */
+  /** MEDIA_PRIVATE: the review transcript, the audio profile and a run's kept progress */
   REVIEW_MEDIA?: unknown;
+  /** The queue the analysis comes from: a long one sends itself the next run's message */
+  MESSAGE_QUEUE?: { send(message: unknown): Promise<unknown> } | undefined;
   SHORTS_SUGGEST_DAILY_NEURON_CAP?: string | undefined;
 }
 
 export type ShortsSuggestOutcome =
   | { status: 'done'; result: 'ready' | 'skipped' | 'unconfigured'; suggestions?: number }
   | { status: 'done'; result: 'failed'; error: ShortSuggestionRunError }
+  | { status: 'continued' }
   | { status: 'retry'; error: string };
 
 interface RunRow {
@@ -186,11 +198,11 @@ async function readProfile(env: ShortsSuggestEnv, key: string | null, logger: Lo
   }
 }
 
-/** Worst-case neurons of a run: every window at its full output, plus the rank pass, with margin. */
-export function estimateRunNeurons(windowTexts: string[], model: string = SHORTS_SUGGEST_MODEL): number {
+/** Worst-case neurons of a run: the windows left at their full output, plus the rank pass over all of them, with margin. */
+export function estimateRunNeurons(windowTexts: string[], model: string = SHORTS_SUGGEST_MODEL, allWindows: number = windowTexts.length): number {
   const system = estimateTokens(WINDOW_SYSTEM_PROMPT) + 30;
   const windows = windowTexts.reduce((sum, text) => sum + neuronsFor(model, system + estimateTokens(text), WINDOW_MAX_OUTPUT), 0);
-  const rank = neuronsFor(model, estimateTokens(RANK_SYSTEM_PROMPT) + windowTexts.length * SHORT_SUGGEST_MAX_WINDOW_CANDIDATES * 90, RANK_MAX_OUTPUT);
+  const rank = neuronsFor(model, estimateTokens(RANK_SYSTEM_PROMPT) + allWindows * SHORT_SUGGEST_MAX_WINDOW_CANDIDATES * 90, RANK_MAX_OUTPUT);
   return (windows + rank) * 1.25;
 }
 
@@ -204,6 +216,15 @@ export function runNeuronCap(env: Pick<ShortsSuggestEnv, 'SHORTS_SUGGEST_DAILY_N
 // --- The job -----------------------------------------------------------------------------------
 
 const answerTokens = (r: unknown) => estimateTokens(typeof chatContent(r) === 'string' ? (chatContent(r) as string) : JSON.stringify(chatContent(r) ?? ''));
+
+/** Where a run's finished windows are kept until it ends. */
+export const shortsProgressKey = (p: Pick<ShortsSuggestPayload, 'videoId' | 'runId'>): string => `${SHORTS_AUDIO_PREFIX}${p.videoId}/progress-${p.runId}.json`;
+
+/** The kept windows are about this text and these prompts: an edited transcript starts over. */
+async function digest(parts: string[]): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(parts))));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 async function failRun(db: D1Database, runId: string, error: ShortSuggestionRunError, neurons: number, now: number): Promise<boolean> {
   const at = new Date(now).toISOString();
@@ -241,7 +262,16 @@ export async function handleShortsSuggest(
   payload: ShortsSuggestPayload,
   env: ShortsSuggestEnv,
   logger: Logger,
-  opts: { lastAttempt: boolean; now?: number; attempt?: number; ctx?: ExecutionContextLike } = { lastAttempt: true },
+  opts: {
+    lastAttempt: boolean;
+    now?: number;
+    attempt?: number;
+    ctx?: ExecutionContextLike;
+    /** When the queue run began (a batch shares one run's 15 minutes) */
+    runStartedAt?: number;
+    /** Test hook: when the run's time is used up */
+    shouldStop?: () => boolean;
+  } = { lastAttempt: true },
 ): Promise<ShortsSuggestOutcome> {
   const now = opts.now ?? Date.now();
   if (!env.SEARCH_DB) {
@@ -249,18 +279,25 @@ export async function handleShortsSuggest(
     return { status: 'done', result: 'unconfigured' };
   }
   const db = env.SEARCH_DB;
+  const media = env.REVIEW_MEDIA as ProgressBucket | undefined;
+  const progressFile = shortsProgressKey(payload);
+  const dropProgress = async () => {
+    await media?.delete?.(progressFile).catch((error: unknown) => logger.warn('[ShortsSuggest] Progress not deleted', { runId: payload.runId, error: error instanceof Error ? error.message : String(error) }));
+  };
   const run = await db.prepare('SELECT id, status, video_id, channel_id, trigger, counted_month, created_at, round, charge FROM short_suggestion_runs WHERE id = ?').bind(payload.runId).first<RunRow>();
   if (!run || run.status !== 'analyzing' || run.video_id !== payload.videoId) {
     // Finished, failed, cancelled or gone (a duplicate delivery or a DLQ replay): nothing to do
+    await dropProgress();
     return { status: 'done', result: 'skipped' };
   }
   const round = Number(run.round) || 1;
   const attempt = opts.attempt ?? 1;
   // The admin's Shorts jobs page shows which queue attempt of which round is working
-  await db.prepare("UPDATE short_suggestion_runs SET attempt = ? WHERE id = ? AND status = 'analyzing'").bind(attempt, run.id).run().catch(() => undefined);
+  await db.prepare("UPDATE short_suggestion_runs SET attempt = ?, updated_at = ? WHERE id = ? AND status = 'analyzing'").bind(attempt, new Date(now).toISOString(), run.id).run().catch(() => undefined);
   await logRun(db, run.id, round, attempt, 'attempt_started', null, now, logger);
   const fail = async (error: ShortSuggestionRunError, neurons = 0): Promise<ShortsSuggestOutcome> => {
     const changed = await failRun(db, run.id, error, neurons, now);
+    await dropProgress();
     logger.warn('[ShortsSuggest] Run failed', { runId: run.id, videoId: run.video_id, error, round, attempt });
     if (changed) {
       await logRun(db, run.id, round, attempt, 'failed', error, now, logger);
@@ -309,109 +346,126 @@ export async function handleShortsSuggest(
     return fail('ai_failed');
   }
   const model = SHORTS_SUGGEST_MODEL;
-  const estimate = estimateRunNeurons(windowTexts, model);
-  const cap = runNeuronCap(env, payload.trigger);
-  if (!(await reserveBudget(env.REPORTS_DB, cap, estimate, now, SHORTS_SUGGEST_USAGE_FEATURE))) {
-    logger.warn('[ShortsSuggest] Daily neuron cap reached', { alert: 'shorts_suggest_budget', runId: run.id, trigger: payload.trigger, cap, estimate: Math.round(estimate) });
-    return fail('budget_exhausted');
-  }
-  const ctx: AiContext = { ai: env.AI, db: env.REPORTS_DB, logger, gatewayId: env.AI_GATEWAY_ID || undefined, surface: 'shorts_suggest', spent: 0, now, feature: SHORTS_SUGGEST_USAGE_FEATURE };
-  const settle = () => settleBudget(env.REPORTS_DB, estimate, ctx.spent, now, SHORTS_SUGGEST_USAGE_FEATURE);
+  const runEndsAt = (opts.runStartedAt ?? Date.now()) + SHORTS_RUN_MS;
+  const shouldStop = opts.shouldStop ?? (() => Date.now() >= runEndsAt);
+  const work = await SavedRun.open(
+    { id: run.id, key: progressFile, about: await digest([model, WINDOW_SYSTEM_PROMPT, RANK_SYSTEM_PROMPT, ...windowTexts]), feature: SHORTS_SUGGEST_USAGE_FEATURE },
+    { db: env.REPORTS_DB, media, logger, now, shouldStop },
+    opts.lastAttempt,
+  );
+  const ctx: AiContext = { ai: env.AI, db: env.REPORTS_DB, logger, gatewayId: env.AI_GATEWAY_ID || undefined, spent: 0, usage: work.usage };
+  const ask = (system: string, content: string, maxTokens: number) =>
+    runModel(
+      ctx,
+      model,
+      {
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: `<content>${escapeAngles(content)}</content>` },
+        ],
+        max_tokens: maxTokens,
+        temperature: 0,
+        chat_template_kwargs: { enable_thinking: false },
+      },
+      estimateTokens(system) + estimateTokens(content),
+      answerTokens,
+    );
 
-  // ---- one call per window ----
   const found: Candidate[] = [];
+  let ranked: Candidate[] = [];
   let failedWindows = 0;
   let lastError = '';
-  for (const [i, window] of windows.entries()) {
-    const text = windowTexts[i]!;
-    let candidates;
-    try {
-      const result = await runModel(
-        ctx,
-        model,
-        {
-          messages: [
-            { role: 'system', content: WINDOW_SYSTEM_PROMPT },
-            { role: 'user', content: `<content>${escapeAngles(text)}</content>` },
-          ],
-          max_tokens: WINDOW_MAX_OUTPUT,
-          temperature: 0,
-          chat_template_kwargs: { enable_thinking: false },
-        },
-        estimateTokens(WINDOW_SYSTEM_PROMPT) + estimateTokens(text),
-        answerTokens,
-      );
-      candidates = parseShortCandidates(chatContent(result));
-    } catch (error) {
-      failedWindows++;
-      lastError = error instanceof Error ? error.message : String(error);
-      logger.warn('[ShortsSuggest] Window failed; continuing with the others', { runId: run.id, window: window.index, error: lastError });
-      continue;
+  try {
+    // What a run the runtime ended had reserved
+    await work.release();
+    // The cap is for new analyses: one that has begun is finished, or what it cost is wasted
+    const cap = work.resumed ? null : runNeuronCap(env, payload.trigger);
+    const estimate = estimateRunNeurons(windowTexts.filter((_, i) => !work.has(`window:${i}`)), model, windows.length);
+    if (!(await work.reserve(cap, estimate))) {
+      logger.warn('[ShortsSuggest] Daily neuron cap reached', { alert: 'shorts_suggest_budget', runId: run.id, trigger: payload.trigger, cap, estimate: Math.round(estimate) });
+      return fail('budget_exhausted', work.neurons);
     }
-    const plain = window.lines.map((l) => l.text).join(' ');
-    for (const [n, c] of candidates.entries()) {
-      if (c.startSec < window.startSec - WINDOW_SLACK_SECONDS || c.endSec > window.endSec + WINDOW_SLACK_SECONDS) continue;
-      if (!hookAppearsIn(c.hookQuote, plain)) continue; // a made-up quote
-      const checked = applyShortGuardrails(c, { durationSec, lines, pauses: profile?.pauses ?? [], quranSpans });
-      if (!checked.ok) {
-        logger.debug('[ShortsSuggest] Candidate dropped by a guardrail', { runId: run.id, window: window.index, reason: checked.reason });
-        continue;
+
+    // ---- one call per window ----
+    const answers = await inParallel(windows, PARALLEL, async (window, i) => {
+      try {
+        return await work.step(`window:${i}`, null, async () => parseShortCandidates(chatContent(await ask(WINDOW_SYSTEM_PROMPT, windowTexts[i]!, WINDOW_MAX_OUTPUT))));
+      } catch (error) {
+        if (error instanceof RunStopped) throw error;
+        failedWindows++;
+        lastError = error instanceof Error ? error.message : String(error);
+        logger.warn('[ShortsSuggest] Window failed; continuing with the others', { runId: run.id, window: window.index, error: lastError });
+        return [];
       }
-      const range = { startSec: checked.startSec, endSec: checked.endSec };
-      found.push({ key: `w${window.index}c${n}`, ...range, titleEn: c.titleEn, titleAr: c.titleAr, hookQuote: c.hookQuote, reason: c.reason, score: c.score, signals: audioSignalsFor(range, profile) });
+    });
+    for (const [i, window] of windows.entries()) {
+      const plain = window.lines.map((l) => l.text).join(' ');
+      for (const [n, c] of answers[i]!.entries()) {
+        if (c.startSec < window.startSec - WINDOW_SLACK_SECONDS || c.endSec > window.endSec + WINDOW_SLACK_SECONDS) continue;
+        if (!hookAppearsIn(c.hookQuote, plain)) continue; // a made-up quote
+        const checked = applyShortGuardrails(c, { durationSec, lines, pauses: profile?.pauses ?? [], quranSpans });
+        if (!checked.ok) {
+          logger.debug('[ShortsSuggest] Candidate dropped by a guardrail', { runId: run.id, window: window.index, reason: checked.reason });
+          continue;
+        }
+        const range = { startSec: checked.startSec, endSec: checked.endSec };
+        found.push({ key: `w${window.index}c${n}`, ...range, titleEn: c.titleEn, titleAr: c.titleAr, hookQuote: c.hookQuote, reason: c.reason, score: c.score, signals: audioSignalsFor(range, profile) });
+      }
     }
+
+    // ---- dedupe and rank ----
+    ranked = dedupeCandidates(found);
+    if (ranked.length > 1) {
+      const ids = new Map(ranked.map((c, i) => [`c${i + 1}`, c]));
+      const listing = [...ids].map(([id, c]) => `${id} [${formatTimestamp(c.startSec)}–${formatTimestamp(c.endSec)}] (${c.score}) ${c.hookQuote} | ${c.reason}`).join('\n');
+      try {
+        // Named after its clips: a kept order is of no use once a window that had failed has added others
+        const { ranking } = await work.step(`rank:${ranked.map((c) => c.key).join()}`, null, async () => shortSuggestionRankSchema.parse(jsonFromAnswer(chatContent(await ask(RANK_SYSTEM_PROMPT, listing, RANK_MAX_OUTPUT)))));
+        const order: Candidate[] = [];
+        const seen = new Set<string>();
+        for (const r of ranking) {
+          const c = ids.get(r.id);
+          if (c && !seen.has(c.key)) {
+            seen.add(c.key);
+            order.push({ ...c, score: Math.round(r.score) });
+          }
+        }
+        // The ranker leaves out clips that repeat another; an answer naming none of ours is ignored
+        if (order.length) ranked = order;
+      } catch (error) {
+        if (error instanceof RunStopped) throw error;
+        // The window scores still order the clips; the run does not fail over the ranking
+        logger.warn('[ShortsSuggest] Rank pass failed; keeping the window scores', { runId: run.id, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    await work.release();
+  } catch (error) {
+    // Books what was spent; what could not be booked is in the file, for the next run
+    const booked = await work.release().then(
+      () => true,
+      (e: unknown) => {
+        logger.warn('[ShortsSuggest] Run not booked', { runId: run.id, error: e instanceof Error ? e.message : String(e) });
+        return false;
+      },
+    );
+    if (!(error instanceof RunStopped)) throw error;
+    lastError ||= 'the run used up its time';
+    // A run that got nowhere because its calls failed has the queue's own retries instead
+    if (booked && work.resumable && (work.progressed || !failedWindows) && (await queueNextRun())) return { status: 'continued' };
+    if (!opts.lastAttempt) return retryLater('ai_failed', lastError);
+    logger.error('[ShortsSuggest] Analysis not finished on the last attempt', { alert: 'shorts_suggest_failed', runId: run.id, continuation: payload.continuation ?? 0, error: lastError });
+    return fail('ai_failed', work.neurons);
   }
   if (failedWindows) await logRun(db, run.id, round, attempt, 'windows_failed', `${failedWindows}/${windows.length}`, now, logger);
   if (windows.length && failedWindows === windows.length) {
-    await settle();
     if (!opts.lastAttempt) {
       logger.warn('[ShortsSuggest] Every window failed; will retry', { runId: run.id, error: lastError });
       return retryLater('ai_failed', lastError);
     }
     logger.error('[ShortsSuggest] Every window failed on the last attempt', { alert: 'shorts_suggest_failed', runId: run.id, error: lastError });
-    return fail('ai_failed', ctx.spent);
-  }
-
-  // ---- dedupe and rank ----
-  let ranked = dedupeCandidates(found);
-  if (ranked.length > 1) {
-    const ids = new Map(ranked.map((c, i) => [`c${i + 1}`, c]));
-    const listing = [...ids].map(([id, c]) => `${id} [${formatTimestamp(c.startSec)}–${formatTimestamp(c.endSec)}] (${c.score}) ${c.hookQuote} | ${c.reason}`).join('\n');
-    try {
-      const result = await runModel(
-        ctx,
-        model,
-        {
-          messages: [
-            { role: 'system', content: RANK_SYSTEM_PROMPT },
-            { role: 'user', content: `<content>${escapeAngles(listing)}</content>` },
-          ],
-          max_tokens: RANK_MAX_OUTPUT,
-          temperature: 0,
-          chat_template_kwargs: { enable_thinking: false },
-        },
-        estimateTokens(RANK_SYSTEM_PROMPT) + estimateTokens(listing),
-        answerTokens,
-      );
-      const parsed = shortSuggestionRankSchema.parse(jsonFromAnswer(chatContent(result)));
-      const order: Candidate[] = [];
-      const seen = new Set<string>();
-      for (const r of parsed.ranking) {
-        const c = ids.get(r.id);
-        if (c && !seen.has(c.key)) {
-          seen.add(c.key);
-          order.push({ ...c, score: Math.round(r.score) });
-        }
-      }
-      // The ranker leaves out clips that repeat another; an answer naming none of ours is ignored
-      if (order.length) ranked = order;
-    } catch (error) {
-      // The window scores still order the clips; the run does not fail over the ranking
-      logger.warn('[ShortsSuggest] Rank pass failed; keeping the window scores', { runId: run.id, error: error instanceof Error ? error.message : String(error) });
-    }
+    return fail('ai_failed', work.neurons);
   }
   const best = ranked.slice(0, SHORT_SUGGEST_MAX_RESULTS);
-  await settle();
 
   // ---- write ----
   const at = new Date(now).toISOString();
@@ -434,12 +488,27 @@ export async function handleShortsSuggest(
            suggestions_made = ?, completed_at = ?, updated_at = ?
          WHERE id = ? AND status = 'analyzing'`,
       )
-      .bind(model, ctx.spent, shortSuggestMinutes(durationSec), shortsMonthKey(new Date(run.created_at)), best.length, at, at, run.id),
+      .bind(model, work.neurons, shortSuggestMinutes(durationSec), shortsMonthKey(new Date(run.created_at)), best.length, at, at, run.id),
   ];
   await db.batch(statements);
+  await dropProgress();
   await logRun(db, run.id, round, attempt, 'ready', String(best.length), now, logger);
   // A run that failed before and now succeeded: its Errors page item is fixed
   if (round > 1) resolveNeedsAction(env, opts.ctx, shortSuggestRunNeedsActionKey(run.id));
-  logger.info('[ShortsSuggest] Suggestions ready', { runId: run.id, videoId: run.video_id, windows: windows.length, candidates: found.length, kept: best.length, neurons: Math.round(ctx.spent * 1000) / 1000 });
+  logger.info('[ShortsSuggest] Suggestions ready', { runId: run.id, videoId: run.video_id, windows: windows.length, candidates: found.length, kept: best.length, neurons: Math.round(work.neurons * 1000) / 1000 });
   return { status: 'done', result: 'ready', suggestions: best.length };
+
+  async function queueNextRun(): Promise<boolean> {
+    const continuation = (payload.continuation ?? 0) + 1;
+    if (continuation > SHORTS_MAX_CONTINUATIONS) return false;
+    try {
+      if (!env.MESSAGE_QUEUE) throw new Error('MESSAGE_QUEUE binding missing');
+      await env.MESSAGE_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.ShortsSuggest, payload: { ...payload, continuation }, timestamp: Date.now() });
+    } catch (error) {
+      logger.warn('[ShortsSuggest] Next run not queued', { runId: payload.runId, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+    await logRun(db, payload.runId, round, attempt, 'queued', 'continued', now, logger);
+    return true;
+  }
 }

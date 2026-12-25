@@ -14,7 +14,7 @@ import {
 } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
 import { readManifest, runReviewPipeline, splitByQuran, type QuranMatcher, type ReviewMediaBucket } from '../review/pipeline';
-import { ReviewRun } from '../review/progress';
+import { SavedRun, reviewRunSpec } from '../review/progress';
 import type { ModerationProvider, TranscriptSegment } from '../review/provider';
 import { clearQuranIndexCache, createReviewQuranMatcher, segmentWords } from '../quran/review-matcher';
 import { miniQuranRows } from './fixtures/quran-mini';
@@ -71,7 +71,7 @@ beforeEach(() => clearQuranIndexCache());
 
 /** The pipeline in one run that is never stopped */
 async function check(provider: ModerationProvider, media: ReviewMediaBucket, matcher: QuranMatcher) {
-  const run = await ReviewRun.open(payload, { db: null as never, media, logger: null as never, now: Date.now(), shouldStop: () => false }, false);
+  const run = await SavedRun.open(reviewRunSpec(payload), { db: null as never, media, logger: null as never, now: Date.now(), shouldStop: () => false }, false);
   return runReviewPipeline(payload, { brand: brandOf('default'), provider, media, run, manifest: await readManifest(media, payload) }, matcher);
 }
 

@@ -4364,7 +4364,7 @@ const en = {
       byCreator: 'by the creator',
       captionJob: 'a captions job is making them',
       windowsFailed: '{failed} of {total, plural, one {# part} other {# parts}} could not be read',
-      queuedWith: { audio_profile: 'with the sound and subtitles', subtitles_only: 'with subtitles only' },
+      queuedWith: { audio_profile: 'with the sound and subtitles', subtitles_only: 'with subtitles only', continued: 'goes on where it stopped' },
       earlier: '{count, plural, one {Earlier attempts (# line)} other {Earlier attempts (# lines)}}',
       historyTitle: 'Every attempt',
       close: 'Close',

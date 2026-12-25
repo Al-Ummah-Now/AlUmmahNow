@@ -350,7 +350,7 @@ function logDetail(t: Translator, locale: Loc, entry: ShortsJobLogEntry): string
       return d === 'manual' || d === 'auto' ? t(`shortsJobs.triggers.${d}`) : d === 'from_suggestion' ? t('shortsJobs.fromSuggestion') : null;
     case 'queued':
     case 'audio_failed':
-      return d === 'audio_profile' || d === 'subtitles_only' ? t(`shortsJobs.log.queuedWith.${d}`) : null;
+      return d === 'audio_profile' || d === 'subtitles_only' || d === 'continued' ? t(`shortsJobs.log.queuedWith.${d}`) : null;
     case 'waiting_captions':
       return t('shortsJobs.log.captionJob');
     case 'processing':

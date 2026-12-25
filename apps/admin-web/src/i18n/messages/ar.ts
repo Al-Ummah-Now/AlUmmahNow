@@ -4356,7 +4356,7 @@ const ar: Messages = {
       byCreator: 'بواسطة صانع المحتوى',
       captionJob: 'مهمة ترجمة نصية تصنعها',
       windowsFailed: 'تعذّرت قراءة {failed} من {total, plural, one {جزء واحد} two {جزأين} few {# أجزاء} many {# جزءًا} other {# جزء}}',
-      queuedWith: { audio_profile: 'مع الصوت والترجمة النصية', subtitles_only: 'مع الترجمة النصية وحدها' },
+      queuedWith: { audio_profile: 'مع الصوت والترجمة النصية', subtitles_only: 'مع الترجمة النصية وحدها', continued: 'تُستكمل من حيث توقفت' },
       earlier: '{count, plural, zero {المحاولات السابقة (لا أسطر)} one {المحاولات السابقة (سطر واحد)} two {المحاولات السابقة (سطران)} few {المحاولات السابقة (# أسطر)} many {المحاولات السابقة (# سطرًا)} other {المحاولات السابقة (# سطر)}}',
       historyTitle: 'كل المحاولات',
       close: 'إغلاق',

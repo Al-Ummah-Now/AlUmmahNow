@@ -31,7 +31,7 @@ import { FixtureModerationProvider, IMAGE_TOKENS, ProviderError, WorkersAiModera
 import { queueReviewAlert } from '../review-alerts/internal';
 import type { QueueEnvironment } from '../types';
 import { fetchReviewImage, readManifest, runReviewPipeline, workLeft } from './pipeline';
-import { REVIEW_FEATURE, REVIEW_RUN_MS, ReviewRun, RunStopped, within, type ProgressBucket } from './progress';
+import { REVIEW_FEATURE, REVIEW_RUN_MS, RunStopped, SavedRun, reviewRunSpec, within, type ProgressBucket } from './progress';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, recordOnly, startReviewRow } from './store';
 
 export { REVIEW_FEATURE };
@@ -206,7 +206,7 @@ export async function handleVideoReviewScan(
   const runEndsAt = (opts.runStartedAt ?? Date.now()) + REVIEW_RUN_MS;
   const shouldStop = opts.shouldStop ?? (() => Date.now() >= runEndsAt);
   await startReviewRow(db, p, new Date(now).toISOString(), p.subject === 'livestream' || p.subject === 'audio_track' ? p.subject : 'video');
-  const run = await ReviewRun.open(p, { db, media: env.REVIEW_MEDIA, logger, now, shouldStop }, opts.lastAttempt);
+  const run = await SavedRun.open(reviewRunSpec(p), { db, media: env.REVIEW_MEDIA, logger, now, shouldStop }, opts.lastAttempt);
   /** Books what was spent and gives the rest of the reservation back; false when that did not work. */
   const release = () =>
     run.release().then(
