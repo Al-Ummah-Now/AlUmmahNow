@@ -178,6 +178,11 @@ const moderation = {
       tip: 'The parts of the speech the check flagged, each with its time, category and score.',
       body: 'Each flagged passage shows its time (click it to jump the player there), its category, its score and the words. A Quran recitation is named by its reference instead of its text.',
     },
+    'review-not-started': {
+      label: 'Checks that did not start',
+      tip: 'The checks you just asked for that were not started, each with the reason. Nothing changed on them.',
+      body: 'A check is not started again while the last one is still going, once a person has decided, while someone is working on it, or when a newer review has replaced it. Open one to see where it stands. The list is gone when you leave the page.',
+    },
     'review-metadata': {
       label: 'Title and description',
       tip: 'The title and description the creator gave, as the check read them.',

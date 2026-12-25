@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import Link from '@/components/AppLink';
 import { ConfirmDialog, useContentAction } from '@/components/content/actions';
+import { HelpCard } from '@/components/help/HelpCard';
 import { cardClass, linkClass, secondaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -82,7 +83,7 @@ export function CheckAgain({ review }: { review?: { id: string } }) {
       </div>
       {error && <p role="alert" className="text-sm text-danger-fg" data-testid="review-check-again-error">{error}</p>}
       {outcome && !review && outcome.refused.length > 0 && (
-        <div className={`${cardClass} space-y-2`} data-testid="review-check-again-refused" data-help-exempt="The outcome of the action above, shown once">
+        <HelpCard help="moderation.review-not-started" className={`${cardClass} space-y-2`} data-testid="review-check-again-refused">
           <h2 className="font-semibold text-fg">{t('review.checkAgain.notStarted', { count: outcome.refused.length })}</h2>
           <ul className="space-y-2 text-sm">
             {outcome.refused.map((r) => (
@@ -92,7 +93,7 @@ export function CheckAgain({ review }: { review?: { id: string } }) {
               </li>
             ))}
           </ul>
-        </div>
+        </HelpCard>
       )}
       {preview && (
         <ConfirmDialog

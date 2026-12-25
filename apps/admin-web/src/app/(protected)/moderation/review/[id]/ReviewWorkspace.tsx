@@ -58,7 +58,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [conflict, setConflict] = useState<ReviewConflict | null>(null);
-  const title = subject?.title || reviewName(review, 'title', locale) || review.subject_id;
+  const title = reviewName(review, 'title', locale) ?? (subject?.title || review.subject_id);
 
   const timed = useMemo(() => findings.filter((f) => f.at_ms !== null).sort((a, b) => (a.at_ms ?? 0) - (b.at_ms ?? 0)), [findings]);
   const frames = findings.filter((f) => (f.source === 'frame' || f.source === 'thumbnail' || f.source === 'image') && f.media_key);
@@ -234,7 +234,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
               <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={null} title={title} />
             </div>
           ) : (
-            <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-surface-2" data-testid="review-player-blurred">
+            <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-bg" data-testid="review-player-blurred">
               <p className="text-fg-muted">{t('review.blurred')}</p>
               <button type="button" className={secondaryButtonClass} onClick={() => { void revealAfterAudit('player', () => setPlayerShown(true)); }}>{t('review.reveal')}</button>
             </div>
