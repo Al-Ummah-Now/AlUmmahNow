@@ -244,7 +244,7 @@ async function hideComment(env: ContainEnv, caseId: string, r: CsamResolution): 
 			found = !!comment;
 			return !!comment && takeCommentDown(comment, caseId);
 		});
-		if (found) await queue.send(MessageType.CommentDelete, { commentId, videoId: parentId, reason: 'admin' } as never).catch(() => undefined);
+		if (found) await queue.send(MessageType.CommentDelete, { commentId, videoId: parentId, userId: CSAM_ACTOR, reason: 'admin' } as never).catch(() => undefined);
 		return found;
 	}
 	const located = await locatePostComment(env.community_posts, parentId, commentId);

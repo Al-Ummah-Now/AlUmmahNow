@@ -2157,7 +2157,7 @@ export async function deleteComment(env: AdminServiceEnv, videoId: string, comme
 		reason: mark.reason,
 		deletedAt: at,
 	});
-	await send(env, MessageType.CommentDelete, { commentId, videoId, reason: 'admin' });
+	await send(env, MessageType.CommentDelete, { commentId, videoId, userId: actorId, reason: 'admin' });
 	return { deletion };
 }
 
