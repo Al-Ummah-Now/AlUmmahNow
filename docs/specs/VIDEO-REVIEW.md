@@ -49,6 +49,7 @@ reviewer (admin-web or native) → admin-api decide → api-videos POST /interna
 | Queue the scan when the transcode is ready (or at once with no manifest when R2 delivery is off or the job failed: `partial`) | `lib/media/r2-delivery.ts` job-event handler → `lib/review/scan.ts` |
 | `POST /internal/review/:videoId/outcome` (processor, X-API-Key) | apply `ReviewOutcomeRequest`: CAS update of `review`; approve → `markPublished` + `announceNewVideo` + search sync + creator notice; hold → `in_review` with `holdCause` |
 | `POST /internal/review/:videoId/decision` (admin-api, X-API-Key) | apply `ReviewDecisionRequest`, including undo within `REVIEW_UNDO_MINUTES` |
+| `POST /internal/review/:videoId/scan` (admin-api, X-API-Key; also under `livestream/:id` and `audio-track/:videoId/:trackId`) | runs the check again under the same review (`lib/review/recheck.ts`). An item held as `check_failed` goes back to `checking`; a public one stays public. 409 when a person has decided, the review is not the current one, it is held for another reason, or the check is still going: queued within the hour, or its progress file is younger than 30 minutes |
 | `POST /api/videos/:id/review/appeal` (owner) | once per rejection (`appealUsed`), status → `appealed`. Admin-api assigns a reviewer other than the one who decided (VR10) |
 | `POST /api/videos/:id/review/resubmit` (owner) | rejected → checking with a new review |
 | Owner-facing fields | the owner and members with `video.view_private` get `review.{status, etaAt, reasonCode, decidedAt, appealUsed}` plus `reviewQueueMinutes` (live queue time, from admin-api stats, cached 1 min). Everyone else never gets `review`. `holdCause` is admins only |
@@ -100,6 +101,8 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 | `POST /api/review/:id/decision` | (optional `version`: the review as the reviewer saw it) approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
 | `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
 | `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |
+| `GET /api/review/check-again?hours=2` | checks to run again (the same people as the settings): `stopped`, still `checking` after `hours`, and `failed`, held as `check_failed`; up to 50 of each, `more` when there are others. Changes nothing |
+| `POST /api/review/check-again` | `{ids, hours?}`, 1 to 25 reviews: an answer for each, `queued` or `why` (`still_going`, `decided`, `claimed`, `not_current`, `other_reason`, `review_off`, `not_found`, `not_queued`). Audited `review_check_again` |
 | `GET /api/review/stats` | queue size, median and live queue time, shadow agreement; the mode, whether the checks may run here, the state of the text checks; today's checks (videos, passed, held, failed, when the last one ended, when the day starts again) and their cost |
 | `POST /api/review/devices` | register a reviewer's push device (native), or reuse the existing push registration |
 | `GET /api/me` | the signed-in staff member: `userId`, `displayName`, `displayNameLocalized`, `roles`, `permissions`. Someone who is not staff gets 403 `staff_only` |
@@ -112,6 +115,11 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 - **Two reviewers on one review (#1297):** the database decides, in one conditional write, who gets a claim and whose decision counts.
   - Claiming or deciding a review another reviewer holds answers 409 `claimed` with `assignedTo`, `assignedToName` and `claimExpiresAt`. There is no take-over: a claim that is not renewed runs out by itself.
   - A decision on an older `version`, or on a review that is already decided, answers 409 `already_decided` with `status`, `decision`, `decidedBy`, `decidedByName`, `decidedAt` and the current `version`. A client that sends no `version` is still refused once the review is decided. The version goes up on every change of the review, never on a claim.
+- **Checking again:** the review keeps its id, so a check that stopped goes on from its saved steps.
+  - The row goes back to `checking` with its old result cleared, in one conditional write; of two requests one goes on. When api-videos refuses, the row is put back as it was.
+  - A review a person decided, holds or escalated is left alone. A decision made while the new check runs stands.
+  - Nothing is approved by asking: only a finished check or a person ends `checking`.
+  - `updated_at` of a row in `checking` is when its check was last queued; the `hours` count from it. The Jobs page shows the new check as another run of the same job.
 - **Names:** reviews carry `title`, `channel_name`, `assigned_to_name` and `decided_by_name`, each also as `_en` and `_ar` (null when there is none), so clients never show ids. The names in a 409 end in `En` and `Ar`.
 
 - **Roles:** `content_reviewer` (reviews `status in (in_review, appealed)`, never escalations) and `senior_reviewer` (everything, including minors and escalations, and appeals of their own team). The owner is the first senior reviewer (VR7).
