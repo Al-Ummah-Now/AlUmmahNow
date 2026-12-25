@@ -62,11 +62,11 @@ describe('structured data (wiki AUN-SEO)', () => {
     expect(videoObjectLd({ ...v, isLive: true }, 'en', O, [{ startTime: 0, title: 'A' }, { startTime: 60, title: 'B' }]).hasPart).toBeUndefined();
   });
 
-  it('the home page is self-canonical per language with x-default, and keeps the site title and image', () => {
-    expect(homeMetadata('ar')).toEqual({ alternates: { canonical: '/ar', languages: { en: '/en', ar: '/ar', 'x-default': '/en' } } });
+  it('the home page is self-canonical per language with x-default, says what the site is, and keeps the site image', () => {
+    expect(homeMetadata('ar')).toEqual({ title: { absolute: 'الأمة الآن: مرئيات ومقاطع قصيرة وبث مباشر' }, alternates: { canonical: '/ar', languages: { en: '/en', ar: '/ar', 'x-default': '/en' } } });
     expect(homeMetadata('en').alternates?.canonical).toBe('/en');
     expect(homeMetadata('en')).not.toHaveProperty('openGraph');
-    expect(homeMetadata('en')).not.toHaveProperty('title');
+    expect(homeMetadata('en').title).toEqual({ absolute: 'Al Ummah Now: videos, Shorts and live' });
   });
 
   it('isoDuration', () => {

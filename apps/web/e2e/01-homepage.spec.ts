@@ -29,7 +29,7 @@ test.describe('Homepage - English', () => {
     const response = await page.goto('/en/');
     expect(response?.status()).toBe(200);
 
-    await expect(page).toHaveTitle(/Al Ummah Now/i);
+    await expect(page).toHaveTitle('Al Ummah Now: videos, Shorts and live');
     await expect(page.getByRole('heading', { level: 1, name: 'Videos' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
@@ -72,7 +72,7 @@ test.describe('Homepage - Arabic (RTL)', () => {
     await page.goto('/ar/');
 
     // The site name in the page's language (the /ar home used to be titled in English)
-    await expect(page).toHaveTitle('الأمة الآن');
+    await expect(page).toHaveTitle('الأمة الآن: مرئيات ومقاطع قصيرة وبث مباشر');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('المرئيات');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   });
