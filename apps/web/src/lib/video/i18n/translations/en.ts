@@ -156,6 +156,8 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
 
   quality: {
     auto: 'Auto',
+    height: '{n}p',
+    autoHeight: 'Auto ({n}p)',
     high: 'High',
     medium: 'Medium',
     low: 'Low',

@@ -157,6 +157,8 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
 
   quality: {
     auto: 'تلقائي',
+    height: '{n} بكسل',
+    autoHeight: 'تلقائي، {n} بكسل',
     high: 'عالية',
     medium: 'متوسطة',
     low: 'منخفضة',

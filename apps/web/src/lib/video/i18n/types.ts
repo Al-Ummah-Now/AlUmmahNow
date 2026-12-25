@@ -204,6 +204,10 @@ export interface VideoPlayerTranslations {
    */
   quality: {
     auto: string;
+    /** One rendition: "720p". `{n}` is its height in the language's digits */
+    height: string;
+    /** Auto, and the height it is playing now: "Auto (720p)" */
+    autoHeight: string;
     high: string;
     medium: string;
     low: string;
