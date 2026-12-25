@@ -590,12 +590,14 @@ describe('review of a track (MA8)', () => {
 		const scan = t.env.MODERATION_QUEUE.sent.at(-1) as { payload: { trigger: string; reviewId: string; metadataText: string; manifestKey?: string } };
 		assert.equal(t.env.MODERATION_QUEUE.sent.length, before + 1);
 		assert.equal(scan.payload.trigger, 'metadata_edit');
-		assert.equal(scan.payload.reviewId, reviewId);
+		assert.notEqual(scan.payload.reviewId, reviewId, 'a check of its own');
+		assert.deepEqual([t.read().audioTracks![1]!.review!.edit!.reviewId, t.read().audioTracks![1]!.review!.edit!.of], [scan.payload.reviewId, reviewId]);
 		assert.match(scan.payload.metadataText, /Another name/);
 		assert.equal(scan.payload.manifestKey, undefined, 'text only');
 		// A hit pulls it back to a person: it leaves the package
-		await applyAudioTrackOutcome(t.asEnv as never, 'v1', track.id, { reviewId, mode: 'enforce', routing: { route: 'hold', escalate: true, reasons: [] } } as never);
+		await applyAudioTrackOutcome(t.asEnv as never, 'v1', track.id, { reviewId: scan.payload.reviewId, mode: 'enforce', routing: { route: 'hold', escalate: true, reasons: [] } } as never);
 		assert.equal(t.read().audioTracks![1]!.review!.status, 'in_review');
+		assert.equal(t.read().audioTracks![1]!.review!.reviewId, scan.payload.reviewId);
 	});
 });
 

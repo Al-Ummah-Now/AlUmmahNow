@@ -99,6 +99,11 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
   await db.batch(statements);
 }
 
+/** A held result nobody has to decide: kept as a record, out of the queue. */
+export async function recordOnly(db: D1Database, id: string, now: Date): Promise<void> {
+  await db.prepare("UPDATE content_reviews SET status = 'shadow', sla_due_at = NULL, updated_at = ? WHERE id = ? AND status = 'in_review' AND decided_at IS NULL").bind(now.toISOString(), id).run();
+}
+
 /** The creator's appeal: a new row pointing at the rejected one (VR10) and handled as it was. Says whether it is for seniors. */
 export async function openAppealRow(db: D1Database, a: VideoReviewAppealPayload): Promise<{ escalated: boolean }> {
   await db

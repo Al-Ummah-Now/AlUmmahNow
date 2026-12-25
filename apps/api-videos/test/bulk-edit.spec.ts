@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { VideoBulkUndo, VideoBulkUpdate } from '../src/endpoints/video/videoBulkUpdate';
+import { VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache } from '@al-ummah/shared-types';
 import { applyBulkChanges, revertFields } from '../src/lib/bulkEdit';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 
@@ -36,6 +37,8 @@ interface World {
 	playlists: MemoryBucket;
 	queue: MemoryQueue;
 	kv: MemoryKV;
+	/** What the check of new texts needs: production's review, on */
+	review?: { MODERATION_QUEUE: MemoryQueue; global_settings: MemoryBucket; VIDEO_REVIEW_ALLOWED: string };
 }
 
 function world(videos: Record<string, unknown>, extra: Partial<World> = {}): World {
@@ -56,7 +59,7 @@ function call(w: World, userId: string | null, path: string, method: string, bod
 	return buildApp(routes, userId ? { userId } : null).request(
 		path,
 		{ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-		{ videos: w.videos, channels: w.channels, playlists: w.playlists, queue: w.queue, TUS_SESSIONS: w.kv },
+		{ videos: w.videos, channels: w.channels, playlists: w.playlists, queue: w.queue, TUS_SESSIONS: w.kv, ...w.review },
 	);
 }
 
@@ -359,5 +362,30 @@ describe('POST /api/videos/bulk/undo', () => {
 		const res = (await (await undo(w, 'ed', { operationId: 'op-mine-01', ids: ['a'] })).json()) as any;
 		assert.equal(res.results[0].code, 'nothing_to_undo');
 		assert.equal(w.videos.read('a').category, 'dawah');
+	});
+});
+
+describe('the review of new texts', () => {
+	it('a bulk edit of a cleared video and its undo have the text checked; other fields do not', async () => {
+		clearVideoReviewSettingsCache();
+		const review = { status: 'approved', reviewId: 'r1', timing: 'pre', since: 'x' };
+		const w = world({ a: videoFixture({ id: 'a', userId: 'owner', title: 'Old', review }) }, {
+			review: { MODERATION_QUEUE: new MemoryQueue(), global_settings: new MemoryBucket({ [VIDEO_REVIEW_SETTINGS_KEY]: { mode: 'enforce' } }), VIDEO_REVIEW_ALLOWED: 'true' },
+		});
+		const checks = () => w.review!.MODERATION_QUEUE.messages.filter((m) => m.payload.trigger === 'metadata_edit').map((m) => m.payload);
+		const settled = () => new Promise((done) => setTimeout(done, 20));
+		assert.equal((await patch(w, 'owner', { ids: ['a'], changes: { isPublic: false } })).status, 200);
+		await settled();
+		assert.equal(checks().length, 0);
+		assert.equal((await patch(w, 'owner', { ids: ['a'], operationId: 'op-review-01', perVideo: { a: { title: { en: 'New' } } } })).status, 200);
+		await settled();
+		assert.equal(w.videos.read('a').title, 'New');
+		assert.equal(checks().length, 1);
+		assert.match(checks()[0].metadataText, /New/);
+		assert.equal((await undo(w, 'owner', { operationId: 'op-review-01', ids: ['a'] })).status, 200);
+		await settled();
+		assert.equal(checks().length, 2);
+		assert.match(checks()[1].metadataText, /Old/);
+		assert.deepEqual([w.videos.read('a').review.reviewId, w.videos.read('a').review.edit.reviewId], ['r1', checks()[1].reviewId]);
 	});
 });

@@ -13,6 +13,7 @@
  */
 import {
 	REVIEW_UNDO_MINUTES,
+	isReviewCleared,
 	isReviewReasonCode,
 	isVideoPubliclyVisible,
 	type NotificationCreatePayload,
@@ -28,7 +29,7 @@ import { markPublished } from '../published';
 import { announceNewVideo } from '../notification-events';
 import { bumpVideoListGenerationNow } from '../videoListCache';
 import { enqueueNotification, type NotificationsEnv } from '../notifications';
-import { queueReviewScan, type ReviewScanEnv } from './scan';
+import { queueEditCheck, queueReviewScan, type ReviewScanEnv } from './scan';
 
 export type ReviewApplyEnv = ReviewScanEnv & NotificationsEnv & { channels: R2Bucket };
 
@@ -116,15 +117,21 @@ function notice(video: ReviewedVideo, key: 'reviewApproved' | 'reviewRejected', 
 
 type Transition = { ok: true } | { ok: false; status: 404 | 409 | 400; why: string };
 
+/** The item's other review: the check of its edited text, or its own review while that one holds it. */
+const isOther = (review: VideoReviewState, reviewId: string) => review.reviewId !== reviewId && (review.edit?.reviewId === reviewId || review.edit?.of === reviewId);
+
 /**
  * The automated result on a review state (videos and live stream recordings): approve clears a
  * `checking` review; a hold moves `checking` to a person, and pulls a public one (`post_review`,
- * `approved`) back only on an NSFW hit or an escalation (VR1, VR2, VR9). Mutates `review`.
+ * `approved`) back only on an NSFW hit or an escalation (VR1, VR2, VR9), whichever of the item's two
+ * reviews (`review.edit`) it is from: that one then is the one a person decides. Mutates `review`.
  */
 export function outcomeTransition(review: VideoReviewState | undefined, req: ReviewOutcomeRequest): Transition {
-	if (!review || review.reviewId !== req.reviewId) return { ok: false, status: 409, why: 'not the current review' };
+	const other = !!review && isOther(review, req.reviewId);
+	if (!review || (review.reviewId !== req.reviewId && !other)) return { ok: false, status: 409, why: 'not the current review' };
 	const now = new Date().toISOString();
 	if (req.routing.route === 'approve') {
+		if (other) return { ok: true };
 		// Only the automated check's own state moves: a person's decision is never overridden
 		if (review.status === 'checking') Object.assign(review, { status: 'approved', since: now });
 		delete review.etaAt;
@@ -132,6 +139,12 @@ export function outcomeTransition(review: VideoReviewState | undefined, req: Rev
 	}
 	// hold
 	const pullBack = req.routing.nsfw || req.routing.escalate;
+	if (other) {
+		if (!pullBack || !isReviewCleared(review)) return { ok: true };
+		review.reviewId = req.reviewId;
+		// What was decided was about the other review; a rejection of this one may be appealed
+		for (const key of ['decidedAt', 'previousStatus', 'previousReviewId', 'reasonCode', 'appealUsed'] as const) delete review[key];
+	}
 	if (review.status === 'checking' || (review.status === 'post_review' && pullBack) || (review.status === 'approved' && pullBack)) {
 		Object.assign(review, { status: 'in_review', since: now, holdCause: req.routing.holdCause ?? 'risk' });
 		delete review.etaAt;
@@ -140,20 +153,34 @@ export function outcomeTransition(review: VideoReviewState | undefined, req: Rev
 	return { ok: true };
 }
 
-/** A person's decision on a review state, including undo within REVIEW_UNDO_MINUTES. Mutates `review`. */
+/**
+ * A person's decision on a review state, including undo within REVIEW_UNDO_MINUTES. On the item's other
+ * review (`review.edit`) an approval changes nothing, and a rejection takes the item down. Mutates `review`.
+ */
 export function decisionTransition(review: VideoReviewState | undefined, req: ReviewDecisionRequest): Transition {
-	if (!review || review.reviewId !== req.reviewId) return { ok: false, status: 409, why: 'not the current review' };
+	const other = !!review && isOther(review, req.reviewId);
+	if (!review || (review.reviewId !== req.reviewId && !other)) return { ok: false, status: 409, why: 'not the current review' };
+	// Taking back an approval that changed nothing changes nothing either; a rejection is undone on its own review
+	if (other && (req.decision === 'approve' || (req.decision === 'undo' && isReviewCleared(review)))) return { ok: true };
+	if (other && req.decision === 'undo') return { ok: false, status: 409, why: 'not the current review' };
 	const now = new Date().toISOString();
 	if (req.decision === 'undo') {
 		if (!review.decidedAt || !review.previousStatus) return { ok: false, status: 409, why: 'nothing to undo' };
 		if (Date.now() - Date.parse(review.decidedAt) > REVIEW_UNDO_MINUTES * 60_000) return { ok: false, status: 409, why: 'the undo window has passed' };
 		Object.assign(review, { status: review.previousStatus, since: now });
+		if (review.previousReviewId) review.reviewId = review.previousReviewId;
+		delete review.previousReviewId;
 		delete review.previousStatus;
 		delete review.decidedAt;
 		delete review.reasonCode;
 		return { ok: true };
 	}
-	if (!['in_review', 'appealed', 'post_review', 'checking'].includes(review.status)) return { ok: false, status: 409, why: `already ${review.status}` };
+	if (!['in_review', 'appealed', 'post_review', 'checking', ...(other ? ['approved'] : [])].includes(review.status)) return { ok: false, status: 409, why: `already ${review.status}` };
+	if (other) {
+		review.previousReviewId = review.reviewId;
+		review.reviewId = req.reviewId;
+		delete review.appealUsed;
+	} else delete review.previousReviewId;
 	review.previousStatus = review.status;
 	review.decidedAt = req.decidedAt || now;
 	review.since = now;
@@ -176,6 +203,7 @@ export async function applyReviewOutcome(env: ReviewApplyEnv, videoId: string, r
 	if ('error' in res) return { applied: false, ...(res as { error: { status: 404 | 409 | 400; why: string } }).error };
 	await afterVisibilityChange(env, res.before, res.after);
 	logger.info('[Review] Automated outcome applied', { videoId, reviewId: req.reviewId, route: req.routing.route, status: res.after.review?.status });
+	if (res.after.review?.editPending) await queueEditCheck(env, videoId);
 	return { applied: true, review: res.after.review as VideoReviewState };
 }
 
@@ -185,10 +213,13 @@ export async function applyReviewDecision(env: ReviewApplyEnv, videoId: string, 
 	const res = await write(env, videoId, (video) => decisionTransition(video.review, req));
 	if ('error' in res) return { applied: false, ...(res as { error: { status: 404 | 409 | 400; why: string } }).error };
 	await afterVisibilityChange(env, res.before, res.after);
-	if (req.decision !== 'undo') {
+	// An approval of the item's other review changed nothing the creator would be told
+	if (req.decision !== 'undo' && res.after.review?.reviewId === req.reviewId) {
 		const payload = notice(res.after, req.decision === 'approve' ? 'reviewApproved' : 'reviewRejected', req.decision === 'reject' ? { reason: req.reasonCode ?? 'other' } : {});
 		if (payload) await enqueueNotification(env, payload);
 	}
+	// Decided before the check ended: the text that waited for it is checked now
+	if (res.after.review?.editPending) await queueEditCheck(env, videoId);
 	logger.info('[Review] Decision applied', { videoId, reviewId: req.reviewId, decision: req.decision, reviewerId: req.reviewerId });
 	return { applied: true, review: res.after.review as VideoReviewState };
 }

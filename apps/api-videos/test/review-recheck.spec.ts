@@ -103,6 +103,58 @@ describe('checking a review again', () => {
 		assert.equal(sent(held)[0].trigger, 'upload', 'a held video is cleared by a whole check only');
 	});
 
+	it('the check of an edited text runs again under its own id, and the video stays as it is', async () => {
+		const edited = (extra: Record<string, unknown> = {}) => state('approved', { decidedAt: ago(9), edit: { reviewId: 'e1', of: 'r1', queuedAt: ago(5) }, ...extra });
+		const e = env(edited());
+		assert.equal(await ask(e, { reviewId: 'e1', textOnly: true }), 'queued');
+		const [p] = sent(e);
+		assert.deepEqual([p.reviewId, p.trigger, p.manifestKey, p.mode], ['e1', 'metadata_edit', undefined, 'enforce']);
+		assert.match(p.metadataText, /Talk/);
+		const { review } = e.videos.read('v1');
+		assert.deepEqual([review.status, review.reviewId, review.edit.reviewId, review.edit.of, review.scanQueuedAt === review.edit.queuedAt], ['approved', 'r1', 'e1', 'r1', false]);
+		assert.equal(await ask(e, { reviewId: 'e1', textOnly: true }), 'still_going');
+		assert.equal(sent(e).length, 1);
+		// One that failed is over, however short ago it was queued
+		const failed = env(edited({ edit: { reviewId: 'e1', of: 'r1', queuedAt: ago(0.1) } }));
+		assert.equal(await ask(failed, { reviewId: 'e1', textOnly: true, finished: true }), 'queued');
+	});
+
+	it('a replaced, taken over or taken down edited text is not checked again; a queue that refuses changes nothing', async () => {
+		const edit = { reviewId: 'e2', of: 'r1', queuedAt: ago(5) };
+		const cases: Array<[Env, string, string]> = [
+			[env(state('approved', { edit })), 'e1', 'not_current'],
+			[env(state('approved', { edit }), { csamTakedown: { at: ago(1) } }), 'e2', 'not_current'],
+			// It holds the video: a person decides, on this one and not on the video's own
+			[env(state('in_review', { reviewId: 'e2', holdCause: 'nsfw', edit })), 'e2', 'other_reason'],
+			[env(state('in_review', { reviewId: 'e2', holdCause: 'nsfw', edit })), 'r1', 'not_current'],
+			[env(state('rejected', { reviewId: 'e2', edit })), 'e2', 'decided'],
+		];
+		for (const [e, reviewId, why] of cases) {
+			const before = e.videos.store.get('v1');
+			assert.equal(await ask(e, { reviewId, textOnly: true, finished: true }), why);
+			assert.equal(e.videos.store.get('v1'), before);
+			assert.equal(sent(e).length, 0);
+		}
+		const down = env(state('approved', { edit }));
+		const before = down.videos.read('v1').review;
+		down.MODERATION_QUEUE = { send: async () => { throw new Error('down'); } };
+		assert.equal(await ask(down, { reviewId: 'e2', textOnly: true }), 'not_queued');
+		assert.deepEqual(down.videos.read('v1').review, before);
+	});
+
+	it('the changed name of an audio track: the same', async () => {
+		const e = env(state('approved', { edit: { reviewId: 'e2', of: 'r1', queuedAt: ago(5) } }));
+		const path = '/audio-track/v2/tabc123/scan';
+		assert.equal(await ask(e, { reviewId: 'e1', textOnly: true }, path), 'not_current');
+		assert.equal(await ask(e, { reviewId: 'e2', textOnly: true }, path), 'queued');
+		const [p] = sent(e);
+		assert.deepEqual([p.subject, p.trackId, p.reviewId, p.trigger, p.manifestKey], ['audio_track', 'tabc123', 'e2', 'metadata_edit', undefined]);
+		assert.match(p.metadataText, /English/);
+		const { review } = e.videos.read('v2').audioTracks[0];
+		assert.deepEqual([review.status, review.reviewId, review.edit.reviewId], ['approved', 'r1', 'e2']);
+		assert.equal(await ask(e, { reviewId: 'e2', textOnly: true }, path), 'still_going');
+	});
+
 	it('the queue refuses: the review is as before', async () => {
 		const review = state('in_review', { holdCause: 'check_failed' });
 		const e = env(review);

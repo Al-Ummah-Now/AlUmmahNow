@@ -64,6 +64,15 @@ export interface VideoReviewState {
   manifestKey?: string;
   /** Before a person decided: the status to restore on undo */
   previousStatus?: VideoReviewStatus;
+  /** Before a person rejected it through its other review (`edit`): the review to restore on undo */
+  previousReviewId?: string;
+  /**
+   * The newest check of an edited title or description: a review of its own, about the text alone.
+   * `of`: the review of the video itself. Either may take the item down; neither writes over the other.
+   */
+  edit?: { reviewId: string; of: string; queuedAt: string };
+  /** The text changed while the check was reading the old one: it is checked when that check has ended */
+  editPending?: boolean;
 }
 
 /** A shadow-mode scan was queued for this video (shadow never writes `review`). */

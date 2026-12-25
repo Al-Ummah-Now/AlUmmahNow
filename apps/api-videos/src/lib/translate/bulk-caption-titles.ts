@@ -10,6 +10,7 @@ import { canOnVideo, loadChannelRecord, memoChannels, ownerOfRecord, type Access
 import { type JobEnv, type JobOutcome } from '../admin/jobs';
 import Queue, { MessageType } from '../queue';
 import { buildScanMessages, videoScanText } from '../moderation-scan';
+import { queueEditCheck } from '../review/scan';
 import { logger } from '../logger';
 import { readCaptionTitleReviewPair } from './title-suggestion';
 import { sha256Hex } from './inline';
@@ -122,6 +123,7 @@ function setTitles(video: RecordVideo, titles: TitleFields) {
 async function afterTitleWrite(env: BulkCaptionTitleEnv, video: RecordVideo, actorId: string) {
 	await new Queue(env.queue).send(MessageType.VideoEdit, { videoId: video.id, userId: video.userId, channelId: video.channelId });
 	if (!env.MODERATION_QUEUE) return;
+	await queueEditCheck(env as never, video.id);
 	try {
 		for (const message of buildScanMessages({ surface: 'video_metadata', event: 'edit', subjectId: video.id, authorId: actorId, channelId: video.channelId, text: videoScanText(video) })) {
 			await env.MODERATION_QUEUE.send(message);

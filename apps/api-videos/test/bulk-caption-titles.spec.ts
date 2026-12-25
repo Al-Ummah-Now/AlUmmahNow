@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache } from '@al-ummah/shared-types';
 import type { BulkCaptionTitleChoice, BulkCaptionTitleRequest, BulkCaptionTitleResponse } from '@al-ummah/shared-types';
 import { BulkCaptionTitles } from '../src/endpoints/video/bulkCaptionTitles';
 import { JobsQueue, MemoryBucket, MemoryQueue, buildApp, drainJobs } from './helpers';
@@ -138,4 +139,20 @@ test('delivers large batches in steps and retries only transiently failed items'
 	assert.equal((await finalJob(retry.id)).items.filter((row) => row.status === 'replaced').length, 13);
 	assert.equal(read(ids[12]).captionTitleReplacement.jobId, job.id);
 	assert.equal((await call({ action: 'undo', channelId: CHANNEL, jobId: retry.id, videoId: ids[0] })).undone, true);
+});
+
+test('a title replaced on a cleared video is checked by the review of uploads', async () => {
+	clearVideoReviewSettingsCache();
+	const { env, call, put, read, preview } = await harness();
+	const queue = new MemoryQueue();
+	Object.assign(env, { MODERATION_QUEUE: queue, VIDEO_REVIEW_ALLOWED: 'true', global_settings: new MemoryBucket({ [VIDEO_REVIEW_SETTINGS_KEY]: { mode: 'enforce' } }) });
+	await put('p', 'Untitled', PAIR);
+	await env.videos.put('p', JSON.stringify({ ...read('p'), titleLocalized: undefined, review: { status: 'approved', reviewId: 'r1', timing: 'pre', since: 'x' } }));
+	const [row] = await preview(['p']);
+	assert(row.status === 'ready');
+	await call({ action: 'apply', channelId: CHANNEL, operationId: crypto.randomUUID(), items: [{ videoId: 'p', review: row.review }] });
+	await drainJobs(env);
+	const [check] = queue.messages.filter((m) => m.payload.trigger === 'metadata_edit');
+	assert(check.payload.metadataText.includes(PAIR.en));
+	assert.deepEqual([read('p').review.reviewId, read('p').review.edit.reviewId], ['r1', check.payload.reviewId]);
 });

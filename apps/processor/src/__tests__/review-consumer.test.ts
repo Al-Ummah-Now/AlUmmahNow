@@ -384,7 +384,39 @@ describe('a check longer than one queue run', () => {
     expect([t.row().status, t.outcomes.length, t.files()]).toEqual(['approved', 0, []]);
   });
 
-  it("a trusted channel's title edit in between does not end the check of the video itself", async () => {
+  it('an edited title is a row of its own: the full check goes on and keeps its result', async () => {
+    const t = setup();
+    const edit = { reviewId: 'e1', trigger: 'metadata_edit' as const, manifestKey: undefined };
+    await t.run(t.payload('Clip [review-fixture:nsfw_frame@42000]'), 3);
+    expect(await t.run(t.payload('New title', edit), 100)).toEqual({ status: 'done', route: 'approve' });
+    expect(await t.run(t.queued.shift().payload, 100)).toEqual({ status: 'done', route: 'hold' });
+    expect([t.row().status, t.row().nsfw]).toEqual(['in_review', 1]);
+    expect(t.outcomes.map((o) => [o.body.reviewId, o.body.routing.route])).toEqual([['e1', 'approve'], ['r1', 'hold']]);
+  });
+
+  it('an edited title is checked although a person approved the video', async () => {
+    const t = setup();
+    await handleVideoReviewScan(t.payload('A talk'), t.env, logger, { lastAttempt: false, now: NOW });
+    t.db.raw.prepare("UPDATE content_reviews SET status = 'approved', decision = 'approve', decided_at = 'x' WHERE id = 'r1'").run();
+    const before = t.row();
+    const edited = t.payload('New title [review-fixture:high_risk_metadata]', { reviewId: 'e1', trigger: 'metadata_edit', manifestKey: undefined });
+    expect((await handleVideoReviewScan(edited, t.env, logger, { lastAttempt: false, now: NOW })).route).toBe('hold');
+    expect(t.outcomes.at(-1)!.body.reviewId).toBe('e1');
+    expect(t.row()).toEqual(before);
+  });
+
+  it('a held text that was edited again waits for nobody, also when its result is delivered twice', async () => {
+    const t = setup({ videosStatus: 409 });
+    const edited = t.payload('New title [review-fixture:high_risk_metadata]', { reviewId: 'e1', trigger: 'metadata_edit', manifestKey: undefined });
+    const status = () => t.db.raw.prepare("SELECT status, sla_due_at FROM content_reviews WHERE id = 'e1'").get();
+    await handleVideoReviewScan(edited, t.env, logger, { lastAttempt: false, now: NOW });
+    expect(status()).toEqual({ status: 'shadow', sla_due_at: null });
+    t.db.raw.prepare("UPDATE content_reviews SET status = 'in_review', sla_due_at = 'x' WHERE id = 'e1'").run();
+    await handleVideoReviewScan(edited, t.env, logger, { lastAttempt: false, now: NOW });
+    expect(status()).toEqual({ status: 'shadow', sla_due_at: null });
+  });
+
+  it('a title edit queued before edits had rows of their own does not end the check of the video itself', async () => {
     const t = setup();
     const post = { timing: 'post' as const };
     await t.run(t.payload('Clip [review-fixture:nsfw_frame@42000]', post), 3);

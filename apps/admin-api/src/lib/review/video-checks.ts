@@ -107,8 +107,10 @@ async function mediaCheck(env: ReviewEnv, reviewer: Reviewer, videoId: string, m
   )
     .bind(videoId)
     .all<MediaRow>();
-  // A check of the text alone counts only while it holds the video or a person decided on it
-  const row = (results ?? []).find((r) => !PARTIAL_TRIGGERS.includes(r.trigger ?? '') || r.decided_at || ['in_review', 'appealed', 'rejected'].includes(r.status));
+  // A check of the text alone counts only while it holds the video or a person decided on it; of an edited
+  // text, only these causes hold a video
+  const holds = (r: MediaRow) => ['in_review', 'appealed', 'rejected'].includes(r.status) && (r.status !== 'in_review' || r.trigger !== 'metadata_edit' || !!r.escalate || r.hold_cause === 'nsfw' || r.hold_cause === 'escalation');
+  const row = (results ?? []).find((r) => !PARTIAL_TRIGGERS.includes(r.trigger ?? '') || r.decided_at || holds(r));
   const none = { why: null, at: null, holdCause: null, categories: [], reasonCode: null, reviewId: null, ...nobody };
   if (!row) return { ...none, state: 'not_checked', why: mode === 'off' ? 'off' : 'before' };
   if (row.escalate && !isSeniorReviewer(reviewer.roles)) return { ...none, state: 'senior' };
