@@ -296,7 +296,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
 
         <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
           <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
-          <p dir="auto" className="whitespace-pre-wrap text-fg">{subject?.description}</p>
+          <p dir="auto" className="whitespace-pre-wrap text-start text-fg [unicode-bidi:plaintext]">{subject?.description}</p>
           {metadata.length > 0 && (
             <ul className="mt-3 space-y-1 text-sm text-fg-muted">
               {metadata.map((f) => <li key={f.id}>{findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.rationale ? <><Sep />{f.rationale}</> : null}</li>)}
