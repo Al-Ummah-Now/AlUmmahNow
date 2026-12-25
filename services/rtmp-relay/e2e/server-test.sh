@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prepare-server.sh and deploy.sh against a throwaway server: a container with systemd, SSH and password sign-in on, as
+# prepare-server.sh, allow-ci.sh and deploy.sh against a throwaway server: a container with systemd, SSH and password sign-in on, as
 # a hosting company hands it over. Linux with Docker (CI). Usage: server-test.sh <debian:13|ubuntu:24.04|…> <relay image>
 set -euo pipefail
 cd "$(dirname "$0")/../deploy"
@@ -98,7 +98,16 @@ if passwords; then fail 'password sign-in came back although a key was confirmed
 ssh -o BatchMode=yes "$host" true || fail 'the key does not sign in after the restart'
 
 step 'images'
-docker save "$image" | docker exec -i server docker load -q >/dev/null
+# A relay that always says one stream is on air
+docker build -q -t relay:busy - >/dev/null <<D
+FROM golang:1.26.12-alpine AS build
+RUN printf '%s' 'package main; import ("fmt"; "os"; "syscall"); func main() { if len(os.Args) > 1 { fmt.Println("{\\"version\\":\\"busy\\",\\"streams\\":1}"); return }; panic(syscall.Exec("/relay", []string{"/relay"}, os.Environ())) }' >/w.go && CGO_ENABLED=0 go build -o /w /w.go
+FROM $image AS relay
+FROM $image
+COPY --from=relay /rtmp-relay /relay
+COPY --from=build /w /rtmp-relay
+D
+docker save "$image" relay:busy | docker exec -i server docker load -q >/dev/null
 on docker run -d --name registry -p 5000:5000 registry:3 >/dev/null
 for _ in $(seq 20); do ! on curl -sf -o /dev/null http://localhost:5000/v2/ || break; sleep 1; done
 publish() { # tag, Dockerfile on stdin → name@digest. Two good images and one that cannot start, with digests
@@ -109,32 +118,144 @@ publish() { # tag, Dockerfile on stdin → name@digest. Two good images and one 
 one=$(printf 'FROM %s\nLABEL v=1\n' "$image" | publish one)
 two=$(printf 'FROM %s\nLABEL v=2\n' "$image" | publish two)
 broken=$(printf 'FROM %s\nENTRYPOINT ["/rtmp-relay", "status"]\n' "$image" | publish broken)
+busy=$(printf 'FROM relay:busy\n' | publish busy)
 
-# A certificate of our own: no Let's Encrypt from a test. The volume is the one compose uses.
+# A certificate of our own, trusted on the server: no Let's Encrypt from a test. The volume is the one compose uses.
 # shellcheck disable=SC2016
-on sh -c 'openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=relay.test -addext subjectAltName=DNS:relay.test -keyout /root/key.pem -out /root/cert.pem 2>/dev/null
+on sh -c 'openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=relay.ours.test -addext subjectAltName=DNS:relay.ours.test,DNS:moved.ours.test -keyout /root/key.pem -out /root/cert.pem 2>/dev/null
+  cp /root/cert.pem /usr/local/share/ca-certificates/relay-test.crt && update-ca-certificates >/dev/null 2>&1
   docker volume create --label com.docker.compose.project=rtmp-relay --label com.docker.compose.volume=certs rtmp-relay_certs >/dev/null
-  d=$(docker volume inspect -f "{{.Mountpoint}}" rtmp-relay_certs) && cp /root/*.pem "$d/" && chown -R 65532:65532 "$d"'
+  d=$(docker volume inspect -f "{{.Mountpoint}}" rtmp-relay_certs) && cp /root/*.pem "$d/" && touch "$d/relay.ours.test" "$d/relay.ours.test+rsa" && chown -R 65532:65532 "$d"'
 docker cp -q server:/root/cert.pem "$work/cert.pem"
-cat >relay.env <<ENV
-RELAY_TLS_HOST=relay.test
-RELAY_EDGES=live=https://edge.test
-RELAY_CERT_FILE=/certs/cert.pem
-RELAY_KEY_FILE=/certs/key.pem
-RELAY_MEMORY=300m
-ENV
+# The live edge: something on the server that answers /time
+edge() {
+  on sh -c 'mkdir -p /root/edge && touch /root/edge/time && nft insert rule inet rtmp_relay input iifname "br-*" tcp dport 8080 accept && systemd-run -q python3 -m http.server -d /root/edge 8080'
+}
+edge
+# shellcheck disable=SC2016
+on sh -c 'printf "RELAY_CERT_FILE=/certs/cert.pem\nRELAY_KEY_FILE=/certs/key.pem\nRELAY_ALLOW_HTTP_EDGE=local-tests-only\nRELAY_EDGES=live=http://$(ip -4 -o addr show docker0 | grep -oE "[0-9.]+/" | tr -d /):8080\n" >/opt/rtmp-relay/local.env'
+settings_for() { # name [memory]
+  printf '# a comment\nRELAY_TLS_HOST=%s\nRELAY_EDGES=live=https://edge.ours.test\nRELAY_MAX_STREAMS=25\nRELAY_MAX_BUFFERED_MB=100\n\nRELAY_MEMORY=%s\nGOMEMLIMIT=250MiB\n' "$1" "${2:-300m}" >"$work/$1.env"
+  export RELAY_SETTINGS="$work/$1.env"
+}
 
 running() { on docker inspect -f '{{.Config.Image}}' rtmp-relay; }
-health() { curl -s --cacert "$work/cert.pem" --resolve "relay.test:443:$ip" --max-time 5 https://relay.test/healthz; }
-step 'deploy, update, roll back'
-if ./deploy.sh "$host" deploy localhost:5000/relay:one 2>/dev/null; then fail 'a tag was taken'; fi
-./deploy.sh "$host" deploy "$one" 2>/dev/null
+started() { on docker inspect -f '{{.Id}} {{.State.StartedAt}}' rtmp-relay; }
+serves() { on sed -n 's/^RELAY_TLS_HOST=//p' /opt/rtmp-relay/relay.env; }
+health() { curl -s --cacert "$work/cert.pem" --resolve "relay.ours.test:443:$ip" --max-time 5 https://relay.ours.test/healthz; }
+ends() { # expected exit code, command…
+  local want=$1 code=0; shift
+  "$@" >"$work/out" 2>&1 || code=$?
+  [ "$code" = "$want" ] || { cat "$work/out" >&2; fail "exit $code instead of $want: $*"; }
+}
+settings_for relay.ours.test
+step 'by hand: deploy, update, roll back'
+ends 2 ./deploy.sh "$host" deploy localhost:5000/relay:one
+ends 0 ./deploy.sh "$host" deploy "$one"
 [ "$(running)" = "$one" ] || fail 'first deploy'
 [ "$(on docker inspect -f '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.Memory}}' rtmp-relay)" = '65532:65532 true [ALL] 314572800' ] || fail 'the container is not locked down'
-./deploy.sh "$host" deploy "$two" 2>/dev/null
+ends 0 ./deploy.sh "$host" deploy "$two"
 [ "$(running)" = "$two" ] || fail update
-./deploy.sh "$host" rollback 2>/dev/null
+ends 0 ./deploy.sh "$host" rollback
 [ "$(running)" = "$one" ] || fail rollback
+
+step 'CI gets access, twice; the relay does not notice'
+ssh-keygen -q -t ed25519 -N '' -f "$work/ci"
+ssh-keygen -q -t ed25519 -N '' -f "$work/old"
+ci=relay-deploy@$ip
+printf 'Match host %s user relay-deploy\n  IdentityFile %s\n' "$ip" "$work/ci" >"$work/ssh" && cat ~/.ssh/config >>"$work/ssh" && cp "$work/ssh" ~/.ssh/config
+before=$(started)
+ends 2 ./allow-ci.sh "$host" "$work/ci" ours.test
+export RELAY_IMAGES=localhost:5000/relay
+ends 0 ./allow-ci.sh "$host" "$work/old.pub" ours.test
+ends 255 ./deploy.sh "$ci" status
+ends 0 ./allow-ci.sh "$host" "$work/ci.pub" ours.test
+cat "$work/out"
+[ "$(started)" = "$before" ] || fail 'the relay was restarted'
+ends 0 ./deploy.sh "$ci" status
+ends 255 ssh -o IdentitiesOnly=yes -i "$work/old" -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$ci" true
+ends 0 ssh -o BatchMode=yes "$host" 'test -w /etc/shadow'
+
+step "CI's key does nothing else"
+status=$(printf 'action=status\nend=yes\n')
+for command in '' id 'cat /etc/shadow' '/usr/local/sbin/rtmp-relay-deploy; id' 'sudo -n id' bash; do
+  # shellcheck disable=SC2029
+  said=$(ssh "$ci" "$command" 2>&1 <<<id || true)
+  [ "$said" = 'refused: a line of the request is not name=value' ] || fail "'$command' gave: $said"
+  # shellcheck disable=SC2029
+  [[ $(ssh "$ci" "$command" 2>&1 <<<"$status") == *'"streams": 0'* ]] || fail "'$command' is not simply the deploy program"
+done
+said=$(ssh -tt -o LogLevel=INFO "$ci" 2>&1 <<<"$status" || true)
+[[ $said == *'PTY allocation request failed'* ]] || fail "a terminal: $said"
+if scp -q "$work/key.pub" "$ci:/tmp/x" 2>/dev/null || sftp -q -b /dev/null "$ci" 2>/dev/null; then fail 'files can be copied'; fi
+if on test -e /tmp/x; then fail 'a file was copied'; fi
+if ssh -W localhost:5000 "$ci" </dev/null >/dev/null 2>&1; then fail 'local forwarding'; fi
+if ssh -o ExitOnForwardFailure=yes -R 7777:localhost:22 "$ci" <<<"$status" >/dev/null 2>&1; then fail 'remote forwarding'; fi
+if on su relay-deploy -c 'docker ps' >/dev/null 2>&1; then fail 'the user can use Docker'; fi
+if on su relay-deploy -c 'sudo -n id' >/dev/null 2>&1; then fail 'the user can be root'; fi
+if on su relay-deploy -c 'sudo -n /usr/local/sbin/rtmp-relay-deploy x' >/dev/null 2>&1; then fail 'arguments are taken'; fi
+if on su relay-deploy -c 'test -w /etc/ssh/relay-deploy.keys || test -w /usr/local/sbin/rtmp-relay-deploy || test -w /opt/rtmp-relay || test -w /etc/rtmp-relay-deploy.conf || test -w /usr/local/share/rtmp-relay'; then fail 'the user can change what root runs'; fi
+
+step 'requests that are refused'
+request() { { echo action=deploy; echo "image=$two"; grep "=" "$RELAY_SETTINGS"; } | sed -E "$1"; echo "${2-end=yes}"; }
+refused() { request "$@" >"$work/request"; ends 2 ssh "$ci" <"$work/request"; grep -q '^refused' "$work/out" || fail "$(cat "$work/out")"; }
+refused 's#^image=.*@#image=ghcr.io/somebody/relay@#'
+refused 's#@sha256.*#:two#'
+refused 's#^(RELAY_TLS_HOST)=.*#\1=relay.other.test#'
+refused 's#^(RELAY_TLS_HOST)=.*#\1=relay.other-ours.test#'
+refused 's#edge.ours.test#edge.other.test#'
+refused 's#edge.ours.test#edge.ours.test,more=https://edge.other.test#'
+refused 's#https:#http:#'
+refused 's#^RELAY_MEMORY=.*#RELAY_MEMORY=300m;id#'
+# shellcheck disable=SC2016
+refused 's#^RELAY_MEMORY=.*#RELAY_MEMORY=$(id)#'
+refused 's#^GOMEMLIMIT=.*#RELAY_CERT_FILE=/x#'
+refused 's#^GOMEMLIMIT=.*##'
+refused 's#^action=.*#action=shell#'
+refused '' now=yes
+refused '' $'image=x\nend=yes'
+refused '' "$(head -c 5000 /dev/zero | tr '\0' a)"
+[ "$(started)" = "$before" ] || fail 'a refused request changed something'
+
+step 'CI: update, nothing to change, new settings, roll back'
+ends 0 ./deploy.sh "$ci" deploy "$two"
+[ "$(running)" = "$two" ] || fail 'update by CI'
+before=$(started)
+ends 0 ./deploy.sh "$ci" deploy "$two"
+[ "$(started)" = "$before" ] || fail 'restarted without a reason'
+settings_for relay.ours.test 310m
+ends 0 ./deploy.sh "$ci" deploy "$two"
+[ "$(on docker inspect -f '{{.HostConfig.Memory}}' rtmp-relay)" = 325058560 ] || fail 'the new settings do not count'
+ends 0 ./deploy.sh "$ci" rollback
+[ "$(on docker inspect -f '{{.HostConfig.Memory}}' rtmp-relay)" = 314572800 ] || fail 'the settings did not go back'
+
+step 'CI: somebody is live'
+settings_for relay.ours.test
+ends 0 ./deploy.sh "$ci" deploy "$busy"
+before=$(started)
+ends 3 ./deploy.sh "$ci" deploy "$one"
+ends 3 ./deploy.sh "$ci" rollback
+[ "$(started)" = "$before" ] || fail 'a live stream was cut off'
+ends 0 ./deploy.sh "$ci" deploy "$one" --now
+[ "$(running)" = "$one" ] || fail '--now did not go on'
+
+step 'CI: the server moves to another name'
+settings_for moved.ours.test
+before=$(started)
+ends 4 ./deploy.sh "$ci" deploy "$one"
+[ "$(started)" = "$before" ] || fail 'moved without --move'
+ends 0 ./deploy.sh "$ci" deploy "$one" --move
+[ "$(serves)" = moved.ours.test ] || fail 'not moved'
+certs=$(on docker volume inspect -f '{{.Mountpoint}}' rtmp-relay_certs)
+if on test -e "$certs/relay.ours.test" || on test -e "$certs/relay.ours.test+rsa"; then fail 'the old certificate is still there'; fi
+on test -e "$certs/cert.pem" || fail 'too much was deleted'
+# A name without a valid certificate: all of the old settings come back
+settings_for absent.ours.test
+ends 1 ./deploy.sh "$ci" deploy "$two" --move
+grep -q 'has no valid certificate' "$work/out" || fail "$(cat "$work/out")"
+[ "$(serves) $(running)" = "moved.ours.test $one" ] || fail 'not back on the name before'
+settings_for relay.ours.test
+ends 0 ./deploy.sh "$ci" deploy "$one" --move
 
 step 'firewall'
 on systemd-run -q python3 -m http.server 9999
@@ -157,8 +278,9 @@ on curl -sf -o /dev/null --retry 10 --retry-connrefused http://localhost:5000/v2
 firewall
 
 step 'an image that does not work'
-if ./deploy.sh "$host" deploy "$broken" 2>/dev/null; then fail 'a broken image was accepted'; fi
+edge
+ends 1 ./deploy.sh "$ci" deploy "$broken"
 [ "$(running)" = "$one" ] || fail 'not back on the image before the broken one'
-./deploy.sh "$host" status
-rm relay.env
+ends 0 ./deploy.sh "$ci" status
+cat "$work/out"
 echo "$base: ok"

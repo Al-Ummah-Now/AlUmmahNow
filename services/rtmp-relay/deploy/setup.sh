@@ -36,7 +36,7 @@ put() { # path [mode], content on stdin. True when the file changed. What was th
 # The firewall comes first, so that Docker never runs without it
 apt=(apt-get -q -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold)
 "${apt[@]}" update
-"${apt[@]}" install nftables unattended-upgrades jq
+"${apt[@]}" install nftables unattended-upgrades jq curl sudo
 
 put /etc/rtmp-relay.nft <<'F' || true
 # A table of its own: Docker's rules stay as they are.
