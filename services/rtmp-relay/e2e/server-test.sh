@@ -118,7 +118,10 @@ publish() { # tag, Dockerfile on stdin → name@digest. Two good images and one 
 one=$(printf 'FROM %s\nLABEL v=1\n' "$image" | publish one)
 two=$(printf 'FROM %s\nLABEL v=2\n' "$image" | publish two)
 broken=$(printf 'FROM %s\nENTRYPOINT ["/rtmp-relay", "status"]\n' "$image" | publish broken)
-busy=$(printf 'FROM relay:busy\n' | publish busy)
+# The label makes it an image of its own; without one Docker may give the name relay@… first
+busy=$(printf 'FROM relay:busy\nLABEL v=busy\n' | publish busy)
+for name in "$one" "$two" "$broken" "$busy"; do [[ $name == localhost:5000/relay@sha256:* ]] || fail "an image is called $name"; done
+[ "$(printf '%s\n' "$one" "$two" "$broken" "$busy" | sort -u | wc -l)" = 4 ] || fail 'two of the images are the same'
 
 # A certificate of our own, trusted on the server: no Let's Encrypt from a test. The volume is the one compose uses.
 # shellcheck disable=SC2016
@@ -300,6 +303,7 @@ on curl -sf -o /dev/null --retry 10 --retry-connrefused http://localhost:5000/v2
 firewall
 
 step 'an image that does not work'
+for _ in $(seq 30); do ! ssh -o BatchMode=yes "$host" true 2>/dev/null || break; sleep 1; done
 edge
 ends 1 ./deploy.sh "$ci" deploy "$broken"
 [ "$(running)" = "$one" ] || fail 'not back on the image before the broken one'
