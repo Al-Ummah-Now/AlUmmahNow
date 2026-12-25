@@ -524,7 +524,7 @@ export function videosReviewPath(row: Pick<ReviewRow, 'subject_type' | 'subject_
 }
 
 /** api-videos applies the decision to the video (or the live stream's recording, VR9) first (single writer). */
-async function applyOnVideo(env: ReviewEnv, row: Pick<ReviewRow, 'subject_type' | 'subject_id'>, body: ReviewDecisionRequest): Promise<void> {
+async function applyOnVideo(env: ReviewEnv, row: Pick<ReviewRow, 'subject_type' | 'subject_id' | 'trigger'>, body: ReviewDecisionRequest): Promise<void> {
   if (!env.VIDEOS) throw new ReviewError(502, 'not_configured', 'The VIDEOS service binding is not configured');
   const path = videosReviewPath(row);
   if (!path) throw new ReviewError(400, 'bad_subject', 'Not an audio track review');
@@ -533,7 +533,8 @@ async function applyOnVideo(env: ReviewEnv, row: Pick<ReviewRow, 'subject_type' 
     headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
     body: JSON.stringify(body),
   });
-  if (res.ok) return;
+  // An edited text that was changed again holds nothing any more: approving it only closes the review
+  if (res.ok || (res.status === 409 && row.trigger === 'metadata_edit' && body.decision === 'approve')) return;
   const payload = (await res.json().catch(() => null)) as { error?: string } | null;
   throw new ReviewError(res.status === 409 ? 409 : res.status === 400 ? 400 : 502, 'videos_refused', payload?.error ?? `api-videos answered ${res.status}`);
 }
@@ -766,7 +767,7 @@ export async function reviewStats(db: D1Database, reviewer?: Reviewer, now = new
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
   const cost = await db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM ai_usage_daily WHERE day = ? AND feature = 'video_review'`).bind(day).first<{ usd: number }>();
   const shadow = await db
-    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' THEN 1 ELSE 0 END) AS held, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND created_at >= ?${listed}`)
+    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' THEN 1 ELSE 0 END) AS held, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND mode = 'shadow' AND created_at >= ?${listed}`)
     .bind(since)
     .first<{ n: number; held: number | null; nsfw: number | null }>();
   return {
@@ -802,10 +803,11 @@ export async function checksToday(db: D1Database, reviewer: Reviewer, now = new 
 /** Retention (VR12): media and finding text 30 days after the decision; rows' findings after 12 months. */
 export async function purgeReviewMedia(env: ReviewEnv, now = new Date(), limit = 50): Promise<{ purged: number }> {
   const iso = now.toISOString();
-  const due = await env.REPORTS_DB.prepare(`SELECT id, subject_type, subject_id FROM content_reviews WHERE media_purge_after IS NOT NULL AND media_purge_after <= ? LIMIT ?`).bind(iso, limit).all<{ id: string; subject_type: string; subject_id: string }>();
+  const due = await env.REPORTS_DB.prepare(`SELECT id, subject_type, subject_id, trigger FROM content_reviews WHERE media_purge_after IS NOT NULL AND media_purge_after <= ? LIMIT ?`).bind(iso, limit).all<{ id: string; subject_type: string; subject_id: string; trigger: string | null }>();
   let purged = 0;
   for (const row of due.results ?? []) {
-    const mediaPrefix = reviewMediaPrefixOf(row);
+    // A check of an edited text has no media: what lies there is for the video's own review, which may still wait
+    const mediaPrefix = row.trigger === 'metadata_edit' ? null : reviewMediaPrefixOf(row);
     if (VIDEO_LIKE.includes(row.subject_type) && env.REVIEW_MEDIA && mediaPrefix) {
       // The video's (or recording's, or audio track's) review media; a later review re-extracts them
       let cursor: string | undefined;

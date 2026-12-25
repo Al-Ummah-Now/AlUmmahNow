@@ -268,6 +268,11 @@ describe('the two checks of one video', () => {
     // Nor does a check of the new title by the review of uploads
     await t.insert('edit', { subject_id: 'v1', status: 'approved', route: 'approve', checked_at: at('08:00'), trigger: 'metadata_edit' });
     assert.deepEqual(await states(t), ['passed', null, 'not_checked', 'off']);
+    // Held for its risk alone it leaves the video public; with a nudity hit it holds the video
+    await t.db.prepare("UPDATE content_reviews SET status = 'in_review', route = 'hold', hold_cause = 'risk' WHERE id = 'edit'").run();
+    assert.equal((await states(t))[2], 'not_checked');
+    await t.db.prepare("UPDATE content_reviews SET hold_cause = 'nsfw' WHERE id = 'edit'").run();
+    assert.equal((await states(t))[2], 'held');
   });
 
   it('flagged: with the reason, whether it waits, and who looked at it; a text checked in parts is as bad as its worst part', async () => {

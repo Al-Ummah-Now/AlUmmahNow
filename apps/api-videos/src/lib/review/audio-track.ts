@@ -25,7 +25,7 @@ import R2Repository from '../r2Repo';
 import { logger } from '../logger';
 import { TAKEN, decisionTransition, outcomeTransition } from './apply';
 import { reviewGateFor } from './gate';
-import type { ReviewScanEnv } from './scan';
+import { openEditCheck, type ReviewScanEnv } from './scan';
 import type { AudioTracksEnv } from '../audio-tracks/service';
 
 type Video = VideoObject & { audioTracks?: AudioTrack[] };
@@ -39,16 +39,18 @@ export async function queueAudioTrackScan(
 	env: AudioTrackReviewEnv,
 	video: Video,
 	track: AudioTrack,
-	opts: { reviewId: string; mode: 'shadow' | 'enforce' | 'enforce_nsfw'; manifestKey?: string; now?: Date; trigger?: 'upload' | 'metadata_edit' },
+	opts: { reviewId: string; mode: 'shadow' | 'enforce' | 'enforce_nsfw'; manifestKey?: string; now?: Date; trigger?: 'upload' | 'metadata_edit'; /** The check of a name runs again under the id it has (recheck.ts) */ again?: boolean },
 ): Promise<{ queued: boolean; why?: string }> {
 	try {
 		if (!env.MODERATION_QUEUE) return { queued: false, why: 'moderation queue not bound' };
 		const settings = await readVideoReviewSettings(env.global_settings as ReviewSettingsBucket | undefined);
 		const now = opts.now ?? new Date();
+		// A new name has a check of its own beside the track's, as an edited video title has
+		const edited = opts.trigger === 'metadata_edit' && !opts.again;
 		const payload: VideoReviewScanPayload = {
 			videoId: video.id,
 			trackId: track.id,
-			reviewId: opts.reviewId,
+			reviewId: edited ? crypto.randomUUID() : opts.reviewId,
 			channelId: video.channelId ?? undefined,
 			ownerId: video.userId,
 			timing: track.review?.timing ?? 'pre',
@@ -62,11 +64,12 @@ export async function queueAudioTrackScan(
 			settings,
 			queuedAt: now.toISOString(),
 		};
-		if (opts.mode !== 'shadow') {
+		if (opts.mode !== 'shadow' && !opts.again) {
 			await repo(env).updateObject(video.id, (fresh) => {
 				const t = (fresh.audioTracks ?? []).find((x) => x.id === track.id);
 				if (!t?.review || t.review.reviewId !== opts.reviewId) return false;
-				t.review.scanQueuedAt = now.toISOString();
+				if (edited) payload.reviewId = openEditCheck(t.review, now);
+				else t.review.scanQueuedAt = now.toISOString();
 				return true;
 			});
 		}
@@ -179,6 +182,7 @@ export async function applyAudioTrackDecision(env: AudioTrackReviewEnv, videoId:
 	if (res.applied) {
 		logger.info('[Review] Audio track decision applied', { videoId, trackId, reviewId: req.reviewId, decision: req.decision, reviewerId: req.reviewerId });
 		await repackageIfChanged(env, videoId, trackId, res);
+		await recheckPendingLabel(env, videoId, trackId);
 	}
 	return strip(res);
 }

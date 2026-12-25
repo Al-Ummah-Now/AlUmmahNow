@@ -32,7 +32,7 @@ import { queueReviewAlert } from '../review-alerts/internal';
 import type { QueueEnvironment } from '../types';
 import { fetchReviewImage, readManifest, runReviewPipeline, workLeft } from './pipeline';
 import { REVIEW_FEATURE, REVIEW_RUN_MS, ReviewRun, RunStopped, within, type ProgressBucket } from './progress';
-import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, startReviewRow } from './store';
+import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, recordOnly, startReviewRow } from './store';
 
 export { REVIEW_FEATURE };
 /** Runs a review may take after its first; then a person decides */
@@ -219,12 +219,13 @@ export async function handleVideoReviewScan(
 
   const existing = await getReviewRow(db, p.reviewId);
   if (existing?.decided_at) return decidedMeanwhile();
-  // Redelivery after the result was stored: only the outcome is sent again. (With steps kept, it is a
-  // title edit's result on a row whose own check is still going: that check goes on.)
+  // Redelivery after the result was stored: only the outcome is sent again. (With steps kept, it is the
+  // result of a title edit queued before edits had rows of their own: the row's own check goes on.)
   if (existing?.checked_at && existing.route && !run.resumed) {
     if (p.mode !== 'shadow') {
       try {
-        await sendOutcome(env, logger, p, { route: existing.route as 'approve' | 'hold', risk: existing.risk ?? 0, nsfw: !!existing.nsfw, escalate: !!existing.escalate, holdCause: (existing.hold_cause ?? undefined) as ReviewRouting['holdCause'] }, 0);
+        const applied = await sendOutcome(env, logger, p, { route: existing.route as 'approve' | 'hold', risk: existing.risk ?? 0, nsfw: !!existing.nsfw, escalate: !!existing.escalate, holdCause: (existing.hold_cause ?? undefined) as ReviewRouting['holdCause'] }, 0);
+        if (!applied) await closeSuperseded(!!existing.escalate);
       } catch (error) {
         return retryOutcome(error, ids, logger);
       }
@@ -306,8 +307,14 @@ export async function handleVideoReviewScan(
   } catch (error) {
     return retryOutcome(error, ids, logger);
   }
+  if (!applied) await closeSuperseded(routing.escalate);
   if (applied && routing.route === 'hold') await alertReviewers(env, p, routing, (p.metadataText.split('\n')[0] ?? '').slice(0, 120), logger);
   return { status: 'done', route: routing.route };
+
+  /** A text that was edited again holds nothing: nobody has to decide on it. An escalation stays with the seniors. */
+  async function closeSuperseded(escalated: boolean): Promise<void> {
+    if (p.trigger === 'metadata_edit' && !escalated) await recordOnly(db, p.reviewId, new Date(now));
+  }
 
   async function decidedMeanwhile(): Promise<ReviewScanOutcome> {
     await release();

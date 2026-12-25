@@ -7,7 +7,7 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { MessageType, VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, type VideoReviewMode } from '@al-ummah/shared-types';
-import { queueReviewScan } from '../src/lib/review/scan';
+import { queueEditCheck, queueReviewScan } from '../src/lib/review/scan';
 import { appealReview, applyReviewDecision, applyReviewOutcome, resubmitReview } from '../src/lib/review/apply';
 import { createReviewInternalRouter } from '../src/endpoints/review/reviewInternal';
 import { VideoReviewAppeal, VideoReviewResubmit } from '../src/endpoints/review/reviewOwner';
@@ -157,6 +157,113 @@ describe("a reviewer's decision", () => {
 		const e = env({ review: { status: 'rejected', reviewId: 'r1', timing: 'pre', since: 'x', previousStatus: 'in_review', decidedAt: new Date(Date.now() - 11 * 60_000).toISOString(), reasonCode: 'hate' } });
 		const r = await applyReviewDecision(e as never, 'v1', decision('undo') as never);
 		assert.equal('why' in r && r.why, 'the undo window has passed');
+	});
+});
+
+describe('an edited title of a cleared video', () => {
+	const cleared = (extra: Record<string, unknown> = {}) => checking({ status: 'approved', etaAt: undefined, scanQueuedAt: 'x', ...extra });
+	const review = (e: Env) => e.videos.read('v1').review;
+	const of = (reviewId: string, route: 'approve' | 'hold', extra: Record<string, unknown> = {}) => ({ ...outcome(route, extra), reviewId });
+	const decide = (reviewId: string, decision: 'approve' | 'reject' | 'undo') => ({ reviewId, decision, reviewerId: 'rev1', decidedAt: new Date().toISOString(), ...(decision === 'reject' ? { reasonCode: 'hate' } : {}) }) as never;
+	const NSFW = { nsfw: true, holdCause: 'nsfw' };
+	/** Edits the title and returns the id of the check it got */
+	const edit = async (e: Env, title: string) => {
+		e.videos.store.set('v1', JSON.stringify({ ...e.videos.read('v1'), title }));
+		assert.deepEqual(await queueEditCheck(e as never, 'v1'), { queued: true });
+		return e.MODERATION_QUEUE.messages.at(-1)!.payload.reviewId as string;
+	};
+
+	it('the new text is checked as a review of its own, text only; the decision on the video stays', async () => {
+		const e = env(cleared({ decidedAt: '2026-11-13T12:00:00.000Z' }));
+		const id = await edit(e, 'New title');
+		const { payload } = e.MODERATION_QUEUE.messages[0];
+		assert.notEqual(id, 'r1');
+		assert.deepEqual([payload.trigger, payload.manifestKey, payload.metadataText.includes('New title')], ['metadata_edit', undefined, true]);
+		assert.deepEqual([review(e).reviewId, review(e).status, review(e).decidedAt], ['r1', 'approved', '2026-11-13T12:00:00.000Z']);
+		assert.deepEqual([review(e).edit.reviewId, review(e).edit.of], [id, 'r1']);
+		for (const result of [of(id, 'approve'), of(id, 'hold', { holdCause: 'risk' })]) {
+			assert.equal((await applyReviewOutcome(e as never, 'v1', result)).applied, true);
+			assert.deepEqual([review(e).reviewId, review(e).status], ['r1', 'approved']);
+		}
+		assert.deepEqual([fanouts(e).length, notices(e)], [0, []]);
+	});
+
+	for (const hit of [NSFW, { escalate: true, holdCause: 'escalation' }]) {
+		it(`pulled back on ${hit.holdCause}: a person decides on the check of the text, and the video's own result changes nothing`, async () => {
+			const e = env(cleared({ decidedAt: 'x', appealUsed: true }));
+			const id = await edit(e, 'New title');
+			await applyReviewOutcome(e as never, 'v1', of(id, 'hold', hit));
+			assert.deepEqual([review(e).reviewId, review(e).status, review(e).holdCause, review(e).decidedAt, review(e).appealUsed], [id, 'in_review', hit.holdCause, undefined, undefined]);
+			// The full check's result, delivered again, does not publish it
+			await applyReviewOutcome(e as never, 'v1', outcome('approve'));
+			assert.equal(review(e).status, 'in_review');
+			await applyReviewDecision(e as never, 'v1', decide(id, 'approve'));
+			assert.equal(review(e).status, 'approved');
+			await edit(e, 'A third title');
+			assert.equal(review(e).edit.of, 'r1', 'still beside the review of the video itself');
+		});
+	}
+
+	it('edited again: the older result no longer counts', async () => {
+		const e = env(cleared());
+		const first = await edit(e, 'One');
+		const second = await edit(e, 'Two');
+		const late = await applyReviewOutcome(e as never, 'v1', of(first, 'hold', NSFW));
+		assert.equal('why' in late && late.status, 409);
+		assert.equal(review(e).status, 'approved');
+		await applyReviewOutcome(e as never, 'v1', of(second, 'hold', NSFW));
+		assert.equal(review(e).status, 'in_review');
+	});
+
+	it('edited while the video is checked: checked when that ended, or when a person decided first', async () => {
+		for (const end of [
+			(e: Env) => applyReviewOutcome(e as never, 'v1', outcome('approve')),
+			(e: Env) => applyReviewDecision(e as never, 'v1', decide('r1', 'approve')),
+		]) {
+			const e = env(cleared({ status: 'checking' }));
+			assert.equal((await queueEditCheck(e as never, 'v1')).queued, false);
+			assert.deepEqual([e.MODERATION_QUEUE.messages.length, review(e).editPending], [0, true]);
+			await end(e);
+			assert.deepEqual([review(e).status, review(e).editPending, e.MODERATION_QUEUE.messages.map((m) => m.payload.trigger)], ['approved', undefined, ['metadata_edit']]);
+		}
+		// Held: the reviewer reads the text as it is now
+		const held = env(cleared({ status: 'checking' }));
+		await queueEditCheck(held as never, 'v1');
+		await applyReviewOutcome(held as never, 'v1', outcome('hold', NSFW));
+		assert.deepEqual([review(held).status, review(held).editPending, held.MODERATION_QUEUE.messages.length], ['in_review', undefined, 0]);
+	});
+
+	it('nothing to check: no scan yet, held, rejected, never reviewed, or review off', async () => {
+		const videos = [cleared({ status: 'checking', scanQueuedAt: undefined }), cleared({ status: 'in_review' }), cleared({ status: 'rejected' }), {}];
+		for (const video of videos) {
+			const e = env(video);
+			assert.equal((await queueEditCheck(e as never, 'v1')).queued, false);
+			assert.deepEqual([e.MODERATION_QUEUE.messages.length, e.videos.read('v1').review?.edit, e.videos.read('v1').review?.editPending], [0, undefined, undefined]);
+		}
+		clearVideoReviewSettingsCache();
+		assert.equal((await queueEditCheck(env(cleared(), 'off') as never, 'v1')).queued, false);
+	});
+
+	it('shadow: recorded only, nothing written on the video', async () => {
+		const e = env(cleared(), 'shadow');
+		const id = await edit(e, 'New title');
+		assert.notEqual(id, 'r1');
+		assert.equal(e.MODERATION_QUEUE.messages[0].payload.mode, 'shadow');
+		assert.equal(review(e).edit, undefined);
+	});
+
+	it('a waiting text: approving it changes nothing, rejecting it takes the video down, and undo restores it', async () => {
+		const e = env(cleared());
+		const id = await edit(e, 'New title');
+		for (const d of ['approve', 'undo'] as const) assert.equal((await applyReviewDecision(e as never, 'v1', decide(id, d))).applied, true);
+		assert.deepEqual([review(e).reviewId, review(e).status, notices(e)], ['r1', 'approved', []]);
+		await applyReviewDecision(e as never, 'v1', decide(id, 'reject'));
+		assert.deepEqual([review(e).reviewId, review(e).status, notices(e)], [id, 'rejected', ['reviewRejected']]);
+		// The approval of the video itself cannot be taken back while its text is what was rejected
+		const other = await applyReviewDecision(e as never, 'v1', decide('r1', 'undo'));
+		assert.equal('why' in other && other.status, 409);
+		await applyReviewDecision(e as never, 'v1', decide(id, 'undo'));
+		assert.deepEqual([review(e).reviewId, review(e).status, review(e).previousReviewId], ['r1', 'approved', undefined]);
 	});
 });
 

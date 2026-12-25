@@ -129,6 +129,16 @@ describe('decisions', () => {
     assert.equal((await t.db.prepare('SELECT status FROM content_reviews WHERE id = ?').bind('r1').first<any>()).status, 'in_review');
   });
 
+  it('a held title that was changed again: approving closes it, rejecting is refused', async () => {
+    const t = setup();
+    for (const id of ['e1', 'e2']) t.insert(id, { trigger: 'metadata_edit' });
+    t.setVideosStatus(409);
+    assert.equal((await t.call('POST', '/api/review/e1/decision', { body: { decision: 'approve' } })).status, 200);
+    assert.equal((await t.call('POST', '/api/review/e2/decision', { body: { decision: 'reject', reasonCode: 'sexual' } })).status, 409);
+    const { results } = await t.db.prepare('SELECT status FROM content_reviews ORDER BY id').all<any>();
+    assert.deepEqual(results.map((r: any) => r.status), ['approved', 'in_review']);
+  });
+
   it('an appeal is decided by someone other than the person who rejected it (VR10)', async () => {
     const t = setup();
     t.insert('r1', { status: 'rejected', decided_by: 'rev1', decided_at: NOW, decision: 'reject' });
@@ -199,6 +209,14 @@ describe('alerts, settings, trust, stats, retention', () => {
     const stats = await t.call('GET', '/api/review/stats');
     assert.equal(stats.body.result.open.in_review, 1);
     assert.equal(stats.body.result.queueMinutes, null);
+  });
+
+  it('retention of an edited title’s check leaves the media of the video’s own review', async () => {
+    const t = setup();
+    t.insert('r1');
+    t.insert('e1', { status: 'approved', trigger: 'metadata_edit', media_purge_after: '2000-01-01T00:00:00.000Z' });
+    assert.equal((await purgeReviewMedia(t.env as never)).purged, 1);
+    assert.equal(t.env.REVIEW_MEDIA.files.has('review/v1/rev/frames/000001.jpg'), true);
   });
 
   it('retention deletes the video’s review media and the finding text after the purge date', async () => {
