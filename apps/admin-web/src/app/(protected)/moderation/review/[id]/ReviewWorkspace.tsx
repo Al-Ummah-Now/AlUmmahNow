@@ -25,6 +25,7 @@ import { Sep } from '@/components/Sep';
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { CheckAgain } from '../CheckAgain';
 /** A claim lasts 3 minutes (admin-api CLAIM_MINUTES) */
 const CLAIM_RENEW_MS = 60_000;
 const SPEEDS = [1, 1.5, 2, 3];
@@ -39,9 +40,11 @@ function clock(ms: number | null, locale: string): string {
 interface Props {
   detail: ReviewDetailView;
   media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null };
+  /** Admins: run the check again when it stopped or failed */
+  canCheckAgain?: boolean;
 }
 
-export function ReviewWorkspace({ detail, media }: Props) {
+export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { review, findings, subject } = detail;
@@ -347,6 +350,7 @@ export function ReviewWorkspace({ detail, media }: Props) {
               </div>
             </>
           )}
+          {canCheckAgain && !holder && !review.escalate && (review.status === 'checking' || (review.status === 'in_review' && review.hold_cause === 'check_failed')) && <CheckAgain review={review} />}
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}
         </HelpCard>
       </aside>

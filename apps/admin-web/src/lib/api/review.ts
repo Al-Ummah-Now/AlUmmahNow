@@ -158,6 +158,23 @@ export async function claimReview(id: string): Promise<ReviewResult> {
   return reviewResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/claim`, { method: 'POST', body: '{}' }));
 }
 
+export interface ChecksToRunAgain {
+  runMax: number;
+  /** Still checking long after it began, and held because the check gave no result */
+  stopped: { items: ReviewRowView[]; more: boolean };
+  failed: { items: ReviewRowView[]; more: boolean };
+}
+export type CheckAgainResult = { id: string; queued: true } | { id: string; queued: false; why: string };
+
+/** What could be checked again; changes nothing. */
+export async function getChecksToRunAgain(): Promise<ActionResult<ChecksToRunAgain>> {
+  return toResult(() => fetchAdmin<ChecksToRunAgain>('/api/review/check-again'));
+}
+
+export async function runChecksAgain(ids: string[]): Promise<ActionResult<{ results: CheckAgainResult[]; queued: number }>> {
+  return toResult(() => fetchAdmin<{ results: CheckAgainResult[]; queued: number }>('/api/review/check-again', { method: 'POST', body: JSON.stringify({ ids }) }));
+}
+
 export async function getReviewAlerts(): Promise<{ alerts: boolean }> {
   return fetchAdmin('/api/review/alerts');
 }

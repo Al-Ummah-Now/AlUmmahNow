@@ -5,7 +5,9 @@ import { getVideo } from '@/lib/api/content';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert, linkClass } from '@/components/ui';
+import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
+import { canManageReviewSettings } from '@/lib/roles';
 import { ReviewWorkspace } from './ReviewWorkspace';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +29,7 @@ export default async function ReviewPage({ params }: PageProps) {
     failed = true;
     logger.error('[review] Failed to load the review', { id, error: e instanceof Error ? e.message : String(e) });
   }
+  const role = (await getAdminSession().catch(() => null))?.user.role;
   // The admin preview: every ready copy, signed for admins (the same as the video page)
   let media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null } = { playUrl: null, videoUrl: null, poster: null };
   if (detail?.review.subject_type === 'video') {
@@ -46,7 +49,7 @@ export default async function ReviewPage({ params }: PageProps) {
         <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('review.back')}
       </Link>
       {failed && <ErrorAlert testId="review-detail-error">{t('review.failed')}</ErrorAlert>}
-      {detail && <ReviewWorkspace detail={detail} media={media} />}
+      {detail && <ReviewWorkspace detail={detail} media={media} canCheckAgain={canManageReviewSettings(role)} />}
     </div>
   );
 }
