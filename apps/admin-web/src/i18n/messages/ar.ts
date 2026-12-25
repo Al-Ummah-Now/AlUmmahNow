@@ -9789,6 +9789,7 @@ const ar: Messages = {
       review_capture_screenshot: 'التُقطت صورة للشاشة في قائمة المراجعة',
       review_capture_recording_started: 'بدأ تسجيل الشاشة في قائمة المراجعة',
       review_capture_recording_stopped: 'توقّف تسجيل الشاشة في قائمة المراجعة',
+      review_check_again: 'أُعيد الفحص',
       review_escalate: 'صُعِّد',
       webhook_secret_generated: 'أُنشئ سرّ الويب هوك',
       takedown_retried: 'أُعيدت محاولة الإزالة',

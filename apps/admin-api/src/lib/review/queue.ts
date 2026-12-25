@@ -285,7 +285,7 @@ interface VideoSummary {
 const withheldFrom = (reviewer: Reviewer): boolean => !isSuperAdmin(reviewer.roles);
 
 /** Conditions of every list, count and write of reviews (alias `a`): no escalations for those who are not senior, nothing under a takedown. */
-function shownTo(reviewer: Reviewer, a = 'r'): string[] {
+export function shownTo(reviewer: Reviewer, a = 'r'): string[] {
   return [...(isSeniorReviewer(reviewer.roles) ? [] : [`NOT ${escalatedReviewSql(a)}`]), ...(withheldFrom(reviewer) ? [noCaseAboutReviewSql(a)] : [])];
 }
 
@@ -449,7 +449,7 @@ export async function reviewAudio(env: ReviewEnv, reviewer: Reviewer, id: string
  * One write on a review, done only while the reviewer may open it: a takedown or an escalation after they opened
  * it stops it. `still`: what else must hold of the row. False when nothing was written (refusal says why).
  */
-async function change(db: D1Database, reviewer: Reviewer, id: string, write: { set: string; params: unknown[]; still: Condition[] }): Promise<boolean> {
+export async function change(db: D1Database, reviewer: Reviewer, id: string, write: { set: string; params: unknown[]; still: Condition[] }): Promise<boolean> {
   const res = await db
     .prepare(`UPDATE content_reviews SET ${write.set} WHERE id = ?${write.still.map((c) => ` AND ${c.sql}`).join('')}${shownTo(reviewer, 'content_reviews').map((c) => ` AND ${c}`).join('')}`)
     .bind(...write.params, id, ...write.still.flatMap((c) => c.params))
@@ -457,15 +457,15 @@ async function change(db: D1Database, reviewer: Reviewer, id: string, write: { s
   return ((res.meta as { changes?: number } | undefined)?.changes ?? 0) > 0;
 }
 
-interface Condition {
+export interface Condition {
   sql: string;
   params: unknown[];
 }
-const when = (sql: string, ...params: unknown[]): Condition => ({ sql, params });
+export const when = (sql: string, ...params: unknown[]): Condition => ({ sql, params });
 /** Nobody else holds it. */
-const notHeldByOthers = (reviewer: Reviewer, iso: string) => when('(assigned_to IS NULL OR assigned_to = ? OR claim_expires_at IS NULL OR claim_expires_at <= ?)', reviewer.id, iso);
+export const notHeldByOthers = (reviewer: Reviewer, iso: string) => when('(assigned_to IS NULL OR assigned_to = ? OR claim_expires_at IS NULL OR claim_expires_at <= ?)', reviewer.id, iso);
 /** No decision is being applied. */
-const notBeingDecided = (iso: string) => when('(deciding_until IS NULL OR deciding_until <= ?)', iso);
+export const notBeingDecided = (iso: string) => when('(deciding_until IS NULL OR deciding_until <= ?)', iso);
 /** It is still what the reviewer saw. A client that sends no version is held to the status alone. */
 const atVersion = (version: number | undefined): Condition[] => (version === undefined ? [] : [when('version = ?', version)]);
 
@@ -500,32 +500,35 @@ export async function reviewMedia(env: ReviewEnv, reviewer: Reviewer, id: string
 
 // ---------- decisions ----------
 
-async function audit(db: D1Database, input: { reviewId: string; subjectId: string; action: string; actorId: string; reason?: string | null; details?: unknown }, now: string) {
+export async function audit(db: D1Database, input: { reviewId: string; subjectId: string; action: string; actorId: string; reason?: string | null; details?: unknown }, now: string) {
   await db
     .prepare(`INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, reason, details_json, created_at) VALUES (?, NULL, 'video_review', ?, ?, 'user', ?, ?, ?, ?)`)
     .bind(crypto.randomUUID(), input.subjectId, input.action, input.actorId, input.reason ?? null, JSON.stringify({ reviewId: input.reviewId, ...((input.details as object) ?? {}) }), now)
     .run();
 }
 
-async function secret(value: ReviewEnv['INTERNAL_API_KEY']): Promise<string> {
+export async function secret(value: ReviewEnv['INTERNAL_API_KEY']): Promise<string> {
   return typeof value === 'string' ? value : ((await value?.get()) ?? '');
 }
 
 /** Subjects whose state api-videos keeps with the video review machine (decisions can be undone). */
-const VIDEO_LIKE = ['video', 'livestream', 'audio_track'];
+export const VIDEO_LIKE = ['video', 'livestream', 'audio_track'];
+
+/** Where api-videos keeps the review of a video-like subject; null for a malformed audio track id. */
+export function videosReviewPath(row: Pick<ReviewRow, 'subject_type' | 'subject_id'>): string | null {
+  const id = encodeURIComponent(row.subject_id);
+  if (row.subject_type === 'livestream') return `/internal/review/livestream/${id}`;
+  if (row.subject_type !== 'audio_track') return `/internal/review/${id}`;
+  const track = audioTrackSubjectParts(row.subject_id);
+  return track && `/internal/review/audio-track/${encodeURIComponent(track.videoId)}/${encodeURIComponent(track.trackId)}`;
+}
 
 /** api-videos applies the decision to the video (or the live stream's recording, VR9) first (single writer). */
 async function applyOnVideo(env: ReviewEnv, row: Pick<ReviewRow, 'subject_type' | 'subject_id'>, body: ReviewDecisionRequest): Promise<void> {
   if (!env.VIDEOS) throw new ReviewError(502, 'not_configured', 'The VIDEOS service binding is not configured');
-  const id = encodeURIComponent(row.subject_id);
-  const track = row.subject_type === 'audio_track' ? audioTrackSubjectParts(row.subject_id) : null;
-  if (row.subject_type === 'audio_track' && !track) throw new ReviewError(400, 'bad_subject', 'Not an audio track review');
-  const path = track
-    ? `/internal/review/audio-track/${encodeURIComponent(track.videoId)}/${encodeURIComponent(track.trackId)}/decision`
-    : row.subject_type === 'livestream'
-      ? `/internal/review/livestream/${id}/decision`
-      : `/internal/review/${id}/decision`;
-  const res = await env.VIDEOS.fetch(`https://videos.internal${path}`, {
+  const path = videosReviewPath(row);
+  if (!path) throw new ReviewError(400, 'bad_subject', 'Not an audio track review');
+  const res = await env.VIDEOS.fetch(`https://videos.internal${path}/decision`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'X-API-Key': await secret(env.INTERNAL_API_KEY) },
     body: JSON.stringify(body),

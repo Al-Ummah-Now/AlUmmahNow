@@ -3,7 +3,8 @@
  *
  * - POST /internal/review/:videoId/outcome   the processor's automated result (ReviewOutcomeRequest)
  * - POST /internal/review/:videoId/decision  a person's decision through admin-api (ReviewDecisionRequest)
- * - POST /internal/review/:videoId/scan      check again (admin "Run the check again"): a new scan of the current review
+ * - POST /internal/review/:videoId/scan      check again (admin-api; lib/review/recheck.ts), also under livestream/:id and
+ *   audio-track/:videoId/:trackId. 409 for a review a person decided or whose check is still going
  * - GET  /internal/review/livestream/:id  the recording for the admin review page (signed playlist)
  * - POST /internal/review/livestream/:id/{media,outcome,decision}  a live stream's recording (VR9):
  *   the media worker's extraction result, the processor's result and a person's decision
@@ -13,16 +14,15 @@
  *
  * api-videos is the only writer of a video's `review` field; these are the only ways in.
  */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { RecordId } from '../../validation/identifiers';
 import { ObjectKey } from '../../validation/legacy-request';
 import { applyLiveReviewDecision, applyLiveReviewMedia, applyLiveReviewOutcome, liveReviewSubject, type LiveReviewEnv } from '../../lib/review/live';
 import { applyImageResult } from '../../lib/review/images';
 import { applyDesignImageResult } from '../../lib/channel-design/images';
-import { logger } from '../../lib/logger';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
-import { queueReviewScan } from '../../lib/review/scan';
+import { recheckReview, type RecheckSubject } from '../../lib/review/recheck';
 import { applyAudioTrackDecision, applyAudioTrackOutcome, audioTrackReviewSubject } from '../../lib/review/audio-track';
 import { audioTrackFileKey, isAudioTrackId, isReviewReasonCode } from '@al-ummah/shared-types';
 
@@ -44,10 +44,19 @@ const ImageResult = z.object({
 	subjectId: RecordId, reviewId: RecordId, result: z.enum(['approve', 'hold', 'reject']),
 	reviewerId: RecordId.optional(), reasonCode: ReasonCode.optional(),
 });
+const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional() });
 const LiveMedia = z.object({ reviewId: RecordId, manifestKey: z.string().max(512).optional(), error: z.string().max(500).optional() });
 
 export function createReviewInternalRouter() {
 	const app = new Hono<{ Bindings: ReviewApplyEnv }>();
+
+	const scan = async (c: Context<{ Bindings: ReviewApplyEnv }>, subject: RecheckSubject) => {
+		const parsed = Recheck.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success || !RecordId.safeParse(subject.id).success) return c.json({ success: false, error: 'Invalid check request' }, 400);
+		const result = await recheckReview(c.env, subject, parsed.data);
+		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
+		return c.json({ success: true, result: { queued: true } });
+	};
 
 	// Images (VR16): posts, avatars, banners, profile pictures; outcome = processor, decision = admin-api
 	for (const kind of ['outcome', 'decision'] as const) {
@@ -118,6 +127,12 @@ export function createReviewInternalRouter() {
 		return c.json({ success: true, result: { review: result.review } });
 	});
 
+	app.post('/audio-track/:videoId/:trackId/scan', (c) => {
+		const trackId = c.req.param('trackId');
+		if (!isAudioTrackId(trackId)) return c.json({ success: false, error: 'Invalid check request' }, 400);
+		return scan(c, { kind: 'audio_track', id: c.req.param('videoId'), trackId });
+	});
+
 	// Live stream recordings (registered before /:videoId so "livestream" is never read as a video id)
 	// The reviewer's view of a recording (admin-api review page): what it says and a playable URL
 	app.get('/livestream/:id', async (c) => {
@@ -163,6 +178,8 @@ export function createReviewInternalRouter() {
 		return c.json({ success: true, result: { review: result.review } });
 	});
 
+	app.post('/livestream/:id/scan', (c) => scan(c, { kind: 'livestream', id: c.req.param('id') }));
+
 	app.post('/:videoId/outcome', async (c) => {
 		const parsed = Outcome.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success || !RecordId.safeParse(c.req.param('videoId')).success) {
@@ -185,13 +202,7 @@ export function createReviewInternalRouter() {
 		return c.json({ success: true, result: { review: result.review } });
 	});
 
-	app.post('/:videoId/scan', async (c) => {
-		const videoId = c.req.param('videoId');
-		const result = await queueReviewScan(c.env, videoId, { trigger: 'upload', force: true });
-		logger.info('[Review] Check queued again by an admin', { videoId, queued: result.queued, why: result.why });
-		if (!result.queued) return c.json({ success: false, error: result.why ?? 'not queued' }, 409);
-		return c.json({ success: true, result: { queued: true } });
-	});
+	app.post('/:videoId/scan', (c) => scan(c, { kind: 'video', id: c.req.param('videoId') }));
 
 	return app;
 }

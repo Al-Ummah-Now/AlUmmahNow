@@ -12,6 +12,8 @@
  *                                                   followed is decided (the same switches as `push` of /api/notifications,
  *                                                   which review-only roles cannot open)
  *   GET  /settings          PUT  /settings          review settings (admins; audited)
+ *   GET  /check-again?hours=2                        checks that stopped (still checking after `hours`) or failed; changes nothing (admins)
+ *   POST /check-again {ids, hours?}                  runs those checks again, up to 25, with an answer for each (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
  *   GET  /:id                                        one review: findings, history, subject
  *   GET  /:id/media?key=review/...                   a frame or manifest of the review (streamed)
@@ -34,6 +36,7 @@ import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSet
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
 import { pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { sendReviewEvent } from '../lib/review/alert-events';
+import { RUN_MAX, STOPPED_AFTER_HOURS, STOPPED_HOURS, checkAgain, checkAgainList } from '../lib/review/check-again';
 import { parseCapture, recordCapture } from '../lib/review/capture';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
@@ -54,7 +57,7 @@ function reviewerOf(c: C): Reviewer {
 
 function adminOf(c: C): Reviewer {
   const reviewer = reviewerOf(c);
-  if (!isAdmin(reviewer.roles)) throw new ReviewError(403, 'admin_only', 'Only admins change review settings');
+  if (!isAdmin(reviewer.roles)) throw new ReviewError(403, 'admin_only', 'Only admins do this');
   return reviewer;
 }
 
@@ -154,6 +157,26 @@ app.put('/settings', async (c) => {
     .run();
   logger.info('[Review] Settings changed', { actorId: admin.id, mode: settings.mode });
   return c.json({ success: true, result: { settings, effectiveMode: effectiveReviewMode(settings, c.env.VIDEO_REVIEW_ALLOWED) } });
+});
+
+function stoppedHours(value: unknown): number {
+  const hours = value === undefined ? STOPPED_AFTER_HOURS : Number(value);
+  if (!Number.isInteger(hours) || hours < STOPPED_HOURS.min || hours > STOPPED_HOURS.max) throw new ReviewError(400, 'invalid_request', `hours must be a whole number from ${STOPPED_HOURS.min} to ${STOPPED_HOURS.max}`);
+  return hours;
+}
+
+app.get('/check-again', async (c) => {
+  const admin = adminOf(c);
+  const hours = stoppedHours(c.req.query('hours'));
+  return c.json({ success: true, result: { hours, runMax: RUN_MAX, ...(await checkAgainList(c.env, admin, hours)) } });
+});
+
+app.post('/check-again', async (c) => {
+  const admin = adminOf(c);
+  const body = (await c.req.json().catch(() => null)) as { ids?: unknown; hours?: unknown } | null;
+  const ids = Array.isArray(body?.ids) ? [...new Set(body.ids)] : [];
+  if (!ids.length || ids.length > RUN_MAX || !ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 100)) throw new ReviewError(400, 'invalid_request', `ids must be 1 to ${RUN_MAX} review ids`);
+  return c.json({ success: true, result: await checkAgain(c.env, admin, ids as string[], stoppedHours(body?.hours)) });
 });
 
 app.put('/channels/:channelId/trust', async (c) => {

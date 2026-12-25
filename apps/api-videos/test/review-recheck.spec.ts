@@ -1,0 +1,125 @@
+/**
+ * Running a review's check again (lib/review/recheck.ts, docs/specs/VIDEO-REVIEW.md §3): which reviews are
+ * taken, that a check still going or a person's decision is left alone, and that nothing is approved by it.
+ */
+import { beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, type VideoReviewMode } from '@al-ummah/shared-types';
+import { createReviewInternalRouter } from '../src/endpoints/review/reviewInternal';
+import { MemoryBucket, MemoryQueue } from './helpers';
+
+const MANIFEST = 'review/v1/rev/manifest.json';
+const PROGRESS = 'review/v1/rev/progress-r1.json';
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const state = (status: string, extra: Record<string, unknown> = {}) => ({ status, reviewId: 'r1', timing: 'pre', since: ago(5), scanQueuedAt: ago(5), manifestKey: MANIFEST, ...extra });
+
+beforeEach(() => clearVideoReviewSettingsCache());
+
+function env(review: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}, mode: VideoReviewMode = 'enforce') {
+	const global_settings = new MemoryBucket();
+	global_settings.store.set(VIDEO_REVIEW_SETTINGS_KEY, JSON.stringify({ mode }));
+	return {
+		videos: new MemoryBucket({
+			v1: { id: 'v1', title: 'Talk', userId: 'u1', isPublic: true, uploadStatus: 'ready', review, ...extra },
+			'livestream:s1': { id: 's1', title: 'Live', userId: 'u1', review: { ...review, timing: 'post' } },
+			v2: { id: 'v2', title: 'Dubbed', userId: 'u1', audioTracks: [{ id: 'tabc123', label: 'English', review }] },
+		}),
+		global_settings,
+		MEDIA_PRIVATE: new MemoryBucket(),
+		MODERATION_QUEUE: new MemoryQueue() as MemoryQueue | { send(): Promise<never> },
+		VIDEO_REVIEW_ALLOWED: 'true',
+	};
+}
+type Env = ReturnType<typeof env>;
+const sent = (e: Env) => (e.MODERATION_QUEUE as MemoryQueue).messages.map((m) => m.payload);
+const ask = async (e: Env, body: Record<string, unknown> = {}, path = '/v1/scan') => {
+	const res = await createReviewInternalRouter().request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reviewId: 'r1', ...body }) }, e as never);
+	const json = (await res.json()) as { error?: string };
+	return res.ok ? 'queued' : json.error;
+};
+
+describe('checking a review again', () => {
+	it('a stopped check goes on under the same review, with its media', async () => {
+		const e = env(state('checking'));
+		assert.equal(await ask(e), 'queued');
+		const [p] = sent(e);
+		assert.deepEqual([p.reviewId, p.manifestKey, p.trigger, p.mode], ['r1', MANIFEST, 'upload', 'enforce']);
+		assert.equal(e.videos.read('v1').review.status, 'checking');
+		assert.equal(await ask(e), 'still_going', 'a second request finds it going');
+		assert.equal(sent(e).length, 1);
+	});
+
+	it('a failed check goes back to checking, never to approved', async () => {
+		const e = env(state('in_review', { holdCause: 'check_failed', scanQueuedAt: ago(0.2) }));
+		assert.equal(await ask(e, { finished: true }), 'queued');
+		const { review } = e.videos.read('v1');
+		assert.equal(review.status, 'checking');
+		assert.equal(review.reviewId, 'r1');
+		assert.equal(review.holdCause, undefined);
+		assert.equal(sent(e).length, 1);
+	});
+
+	it('is not started beside a check that is still going', async () => {
+		assert.equal(await ask(env(state('checking', { scanQueuedAt: ago(0.5) }))), 'still_going');
+		assert.equal(await ask(env(state('checking', { scanQueuedAt: ago(0.5) })), { finished: true }), 'still_going', 'its result has not arrived');
+		const e = env(state('checking'));
+		await e.MEDIA_PRIVATE.put(PROGRESS, '{}');
+		assert.equal(await ask(e), 'still_going', 'it has just saved its steps');
+		assert.equal(sent(e).length, 0);
+		e.MEDIA_PRIVATE.uploaded.set(PROGRESS, new Date(ago(1)));
+		assert.equal(await ask(e), 'queued');
+	});
+
+	it('leaves decided, newer, taken down and otherwise held reviews as they are', async () => {
+		const cases: Array<[Env, string]> = [
+			[env(state('approved', { decidedAt: ago(1) })), 'decided'],
+			[env(state('rejected')), 'decided'],
+			[env(state('appealed')), 'decided'],
+			[env(state('checking', { reviewId: 'r2' })), 'not_current'],
+			[env(state('checking'), { csamTakedown: { at: ago(1) } }), 'not_current'],
+			[env(undefined), 'not_current'],
+			[env(state('in_review', { holdCause: 'nsfw' })), 'other_reason'],
+			[env(state('checking'), {}, 'shadow'), 'review_off'],
+			[env(state('checking'), {}, 'off'), 'review_off'],
+		];
+		for (const [e, why] of cases) {
+			clearVideoReviewSettingsCache();
+			const before = e.videos.store.get('v1');
+			assert.equal(await ask(e, { finished: true }), why);
+			assert.equal(e.videos.store.get('v1'), before);
+			assert.equal(sent(e).length, 0);
+		}
+		clearVideoReviewSettingsCache();
+		assert.equal(await ask(env(state('checking')), {}, '/nope/scan'), 'not_found');
+	});
+
+	it('what is public stays public; an edited title is checked as text', async () => {
+		const e = env(state('post_review', { timing: 'post' }));
+		assert.equal(await ask(e, { textOnly: true }), 'queued');
+		assert.equal(e.videos.read('v1').review.status, 'post_review');
+		assert.equal(sent(e)[0].trigger, 'metadata_edit');
+		const held = env(state('in_review', { holdCause: 'check_failed' }));
+		assert.equal(await ask(held, { textOnly: true, finished: true }), 'queued');
+		assert.equal(sent(held)[0].trigger, 'upload', 'a held video is cleared by a whole check only');
+	});
+
+	it('the queue refuses: the review is as before', async () => {
+		const review = state('in_review', { holdCause: 'check_failed' });
+		const e = env(review);
+		e.MODERATION_QUEUE = { send: async () => { throw new Error('down'); } };
+		assert.equal(await ask(e, { finished: true }), 'not_queued');
+		assert.deepEqual(e.videos.read('v1').review, review);
+	});
+
+	it('recordings and audio tracks', async () => {
+		const e = env(state('checking'));
+		assert.equal(await ask(e, {}, '/livestream/s1/scan'), 'queued');
+		assert.equal(await ask(e, {}, '/audio-track/v2/tabc123/scan'), 'queued');
+		assert.deepEqual(sent(e).map((p) => [p.subject, p.videoId, p.trackId, p.reviewId, p.manifestKey]), [['livestream', 's1', undefined, 'r1', MANIFEST], ['audio_track', 'v2', 'tabc123', 'r1', MANIFEST]]);
+		assert.equal(await ask(e, {}, '/audio-track/v2/tabc123/scan'), 'still_going');
+	});
+
+	it('a request without a review is refused', async () => {
+		assert.equal(await ask(env(state('checking')), { reviewId: undefined }), 'Invalid check request');
+	});
+});
