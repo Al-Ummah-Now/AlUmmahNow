@@ -63,7 +63,7 @@ Filters that only exist on History (`actor`, `outcome`) do not change the Action
 | --- | --- | --- | --- |
 | AI moderation | Flags awaiting review (`review_status = 'pending'`) that no reviewer has acted on. | Flags a reviewer called right or wrong, hid or restored, and passed texts a reviewer said the AI missed. | `agree`, `disagree`, `hide`, `restore`, `missed` |
 | Appeals | `open` appeals. | Appeals a reviewer upheld (it stays hidden) or overturned (it is shown again). Nobody decides on their own appeal, or on one against their own hiding of the item. | `upheld`, `overturned` |
-| Contact | `new` and `open` messages (still waiting for a reply), plus any message whose delivery finally failed (`send_failed`), whatever its status. | `replied`, `closed` and `spam` messages with no failed delivery. | `replied`, `closed`, `spam` |
+| Contact | `new` and `open` messages (still waiting for a reply), plus `replied` ones with a delivery that finally failed (`send_failed`). | `closed` and `spam` messages, and `replied` ones with no failed delivery. | `replied`, `closed`, `spam` |
 | Errors | `new` and `acknowledged` groups, plus any group with an open needs-action item, whatever its status. | `resolved` and `ignored` groups with nothing open. | `resolved`, `ignored` |
 
 The Errors page's own badges count causes, not items (#2198): its Needs action tab lists one notice per cause (`GET /api/errors/causes`), and quiet groups leave the badge. See `docs/features/error-reporting.md`, "Needs action: one notice per cause".

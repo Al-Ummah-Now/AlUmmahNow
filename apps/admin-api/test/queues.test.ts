@@ -464,6 +464,17 @@ describe('contact queue', () => {
     assert.equal(closed.items[0].handled?.by?.id, 'usr_mod');
   });
 
+  it('a closed message is done, also when an email of it failed', async () => {
+    for (const status of ['closed', 'spam'] as const) {
+      await updateContactMessage(db, 'm-failed', { status, actor: mod }, new Date('2026-11-07T00:00:00.000Z'));
+      const action = await listContactQueue(db, search, filters());
+      assert.deepEqual([action.items.map((i) => i.id), action.counts], [['m-open', 'm-new'], { action: 2, history: 2 }]);
+      const history = await listContactQueue(db, search, filters({ tab: 'history', outcome: status }));
+      const item = history.items.find((i) => i.id === 'm-failed');
+      assert.deepEqual([item?.sendFailed, item?.handled?.outcome], [true, status]);
+    }
+  });
+
   it('searches sender name and email, message text and topic; filters by topic, assignee and actor', async () => {
     const ids = async (over: Partial<QueueFilters>) => (await listContactQueue(db, search, filters(over))).items.map((i) => i.id);
     assert.deepEqual(await ids({ q: 'yusuf' }), ['m-open']);
@@ -482,7 +493,7 @@ describe('contact queue', () => {
     const s = contactSearchCondition(' Amina ');
     assert.deepEqual(s.args, ['%amina%', '%amina%', '%amina%', 'amina', 'Amina']);
     const { action, history } = contactQueueWhere(filters({ outcome: 'spam', actor: 'u', from: '2026-11-01' }));
-    assert.ok(action.sql.includes("(m.status IN ('open', 'in_progress') OR m.send_failed_at IS NOT NULL)"));
+    assert.ok(action.sql.includes("(m.status IN ('open', 'in_progress') OR (m.status = 'replied' AND m.send_failed_at IS NOT NULL))"));
     assert.ok(action.sql.includes('m.created_at >= ?'));
     assert.ok(!action.sql.some((x) => x.includes('handled_by_id')));
     assert.ok(history.sql.includes('m.handled_at >= ?') && history.sql.includes('m.status = ?') && history.sql.includes('m.handled_by_id = ?'));

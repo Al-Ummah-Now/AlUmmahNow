@@ -1,10 +1,11 @@
 /**
  * Contact messages as a queue (docs/admin/QUEUES.md).
  *
- * Action needed: messages still awaiting a reply (open, in progress) and any message
- * with a delivery that finally failed (send_failed), whatever its status.
- * History: replied, closed and spam messages with nothing failed, with who
- * handled them and when (handled_* columns, migration 0019).
+ * Action needed: messages still awaiting a reply (open, in progress) and replied ones
+ * with a delivery that finally failed (send_failed).
+ * History: closed and spam messages, and replied ones with nothing failed, with who
+ * handled them and when (handled_* columns, migration 0019). Closing a message settles
+ * it, also when an email of it failed.
  */
 import type { AdminQueuePage, ContactQueueItem, ContactQueueOutcome } from '@al-ummah/shared-types';
 import type { D1Database } from '../types';
@@ -34,9 +35,9 @@ export function contactQueueWhere(f: QueueFilters): { action: Where; history: Wh
     }
     return w;
   };
-  const action = add(base(where()), "(m.status IN ('open', 'in_progress') OR m.send_failed_at IS NOT NULL)");
+  const action = add(base(where()), "(m.status IN ('open', 'in_progress') OR (m.status = 'replied' AND m.send_failed_at IS NOT NULL))");
   addDateRange(action, 'm.created_at', f.from, f.to);
-  const history = add(base(where()), "m.status IN ('replied', 'closed', 'spam') AND m.send_failed_at IS NULL");
+  const history = add(base(where()), "(m.status IN ('closed', 'spam') OR (m.status = 'replied' AND m.send_failed_at IS NULL))");
   addDateRange(history, 'm.handled_at', f.from, f.to);
   if (f.actor) add(history, 'm.handled_by_id = ?', f.actor);
   if (f.outcome) add(history, 'm.status = ?', f.outcome);
@@ -81,7 +82,7 @@ export async function listContactQueue(db: D1Database, search: D1Database | unde
   });
   const names = await resolveNames(search, { profiles: rows.flatMap((r) => [r.assignee_id, r.handled_by_id]) });
   const handled = (r: Row): ContactQueueItem['handled'] =>
-    r.handled_at && (r.status === 'replied' || r.status === 'closed' || r.status === 'spam') && !r.send_failed_at
+    r.handled_at && (r.status === 'closed' || r.status === 'spam' || (r.status === 'replied' && !r.send_failed_at))
       ? { outcome: r.status as ContactQueueOutcome, by: personOf(r.handled_by_id, names.profiles, r.handled_by_email), at: r.handled_at }
       : null;
   return {
