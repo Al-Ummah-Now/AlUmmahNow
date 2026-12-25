@@ -51,6 +51,7 @@ import { neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { reportJobCost } from './cost-report';
 import { loadQuranIndex } from '../quran/review-matcher';
+import { within } from '../review/progress';
 import { ProviderError, assertRealAiAllowed, type AiRunner, type TranscriptSegment, type Usage } from '../review/provider';
 import { writeKidsTranscript, writeTranscriptDraft, type DraftBucket } from './draft';
 
@@ -131,6 +132,9 @@ export interface CaptionAsr {
   transcribe(audio: { base64: string; startMs: number; durationMs: number }, language: string | undefined, prompt: string | undefined, usage: Usage[]): Promise<CaptionAsrResult>;
 }
 
+/** One chunk (at most 10 minutes of audio), as in the video review */
+const AUDIO_CALL_MS = 3 * 60_000;
+
 const DETECTED_LANGUAGE = /^[a-z]{2,3}$/;
 
 export class WhisperCaptionAsr implements CaptionAsr {
@@ -149,11 +153,11 @@ export class WhisperCaptionAsr implements CaptionAsr {
     try {
       // VAD off: it deleted whole recitations in the AUN-CAPTIONS measurements; no conditioning on
       // the previous text: it limits runaway repetition (§5.3)
-      result = (await this.ai.run(
+      result = (await within(this.ai.run(
         this.model,
         { audio: audio.base64, task: 'transcribe', vad_filter: false, condition_on_previous_text: false, ...(language ? { language } : {}), ...(prompt ? { initial_prompt: prompt } : {}) },
         this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined,
-      )) as typeof result;
+      ), AUDIO_CALL_MS, 'transcription')) as typeof result;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new ProviderError(`${this.model}: ${message}`, !/invalid|too large|unsupported|400/i.test(message));

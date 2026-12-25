@@ -81,6 +81,8 @@ export const CAPTION_TRANSLATE_PACE_SCOPE = 'caption-translate';
 export const RATE_LIMIT_MAX_WAITS = 8;
 /** Hard cap on total model calls in a single batch delivery (bounds latency and spend). */
 export const MAX_BATCH_MODEL_CALLS = 8;
+/** No call of a step starts after this long: eight slow ones would outlast the queue run */
+export const TRANSLATE_STEP_MS = 5 * 60_000;
 /** Minimum unresolved cues before a failed batch splits into smaller sub-batches / per-cue calls. */
 const SPLIT_BATCH_MIN_CUES = 3;
 /**
@@ -357,6 +359,7 @@ async function translateBatch(
   let calls = 0;
   // DeepL refused or failed (wrong key, characters used up, outage): flagged once, the rest goes to Workers AI
   let deeplDown = false;
+  const startedAt = Date.now();
 
   const canCallMore = () => calls < MAX_BATCH_MODEL_CALLS && usageNeurons(usage) < stepNeuronCap;
 
@@ -366,6 +369,8 @@ async function translateBatch(
     chunk: MaskedCue[],
     retry: boolean,
   ): Promise<{ pending: MaskedCue[]; pacedDelaySeconds?: number }> => {
+    // The cues that passed are kept; the queue's retry takes the rest
+    if (Date.now() - startedAt >= TRANSLATE_STEP_MS) throw new ProviderError('translation: the step used up its time', true);
     if (provider.provider === 'workers-ai') {
       const slot = await takeSlot();
       if (!slot.ok) return { pending: chunk, pacedDelaySeconds: slot.delaySeconds };

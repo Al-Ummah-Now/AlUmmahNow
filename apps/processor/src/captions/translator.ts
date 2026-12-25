@@ -35,6 +35,8 @@ import {
   tenantMap,
 } from '@al-ummah/shared-types';
 import type { Logger } from '@al-ummah/logger';
+import { MODEL_CALL_MS } from '../moderation/ai';
+import { within } from '../review/progress';
 import { ProviderError, assertRealAiAllowed, chatText, isRateLimitMessage, tokenUsage, type AiRunner, type Usage } from '../review/provider';
 
 export interface TranslateItem {
@@ -73,7 +75,7 @@ export class WorkersAiTranslator implements Translator {
     const outputTokens = Math.ceil(chars * 1.6) + jsonChars + 400;
     let result: unknown;
     try {
-      result = await this.ai.run(
+      result = await within(this.ai.run(
         model,
         {
           messages: [
@@ -86,7 +88,7 @@ export class WorkersAiTranslator implements Translator {
           temperature: 0.1,
         },
         this.gatewayId ? { gateway: { id: this.gatewayId } } : undefined,
-      );
+      ), MODEL_CALL_MS, 'translation');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (isRateLimitMessage(message)) throw new ProviderError(`${model}: ${message}`, true, true);
@@ -107,6 +109,9 @@ const deeplTarget = (lang: string) => {
   const base = lang.split('-')[0]!.toUpperCase();
   return base === 'EN' ? 'EN-US' : base === 'PT' ? 'PT-PT' : base;
 };
+
+/** One DeepL request; it answers in seconds */
+const DEEPL_CALL_MS = 30_000;
 
 /** DeepL answered with an error (the key is never in the message). */
 export class DeeplError extends ProviderError {
@@ -135,10 +140,8 @@ export class DeepLTranslator implements Translator {
     // DeepL takes at most 50 texts and 128 KiB per request: a batch of many short cues goes in groups
     const out: string[] = [];
     for (const group of deeplGroups(texts)) {
-      const res = await this.fetchImpl(`${deeplApiBase(this.key)}/v2/translate`, {
-        method: 'POST',
-        headers: { authorization: `DeepL-Auth-Key ${this.key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
+      const body = await within(
+        this.request({
           text: group,
           source_lang: from.split('-')[0]!.toUpperCase(),
           target_lang: deeplTarget(to),
@@ -146,14 +149,27 @@ export class DeepLTranslator implements Translator {
           ignore_tags: ['q'],
           ...context,
         }),
+        DEEPL_CALL_MS,
+        'deepl',
+      ).catch((error: unknown) => {
+        // No answer in time is an outage like any other: the caller goes on with Workers AI
+        throw error instanceof ProviderError && !(error instanceof DeeplError) ? new DeeplError(504) : error;
       });
-      if (!res.ok) throw new DeeplError(res.status);
-      const body = (await res.json().catch(() => null)) as { translations?: Array<{ text?: string }> } | null;
       usage.push({ model: 'deepl-pro', inputUnits: group.reduce((n, t) => n + t.length, 0), outputUnits: 0 });
       if (!body?.translations || body.translations.length !== group.length) return null;
       for (const t of body.translations) out.push(fromXml(t.text ?? ''));
     }
     return batch.items.map((item, i) => ({ id: item.id, text: out[i]! }));
+  }
+
+  private async request(body: Record<string, unknown>): Promise<{ translations?: Array<{ text?: string }> } | null> {
+    const res = await this.fetchImpl(`${deeplApiBase(this.key)}/v2/translate`, {
+      method: 'POST',
+      headers: { authorization: `DeepL-Auth-Key ${this.key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new DeeplError(res.status);
+    return (await res.json().catch(() => null)) as { translations?: Array<{ text?: string }> } | null;
   }
 }
 

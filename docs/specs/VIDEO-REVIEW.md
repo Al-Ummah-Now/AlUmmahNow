@@ -146,6 +146,7 @@ Everything is keyboard accessible and in en and ar.
 - **Community post with images:** the post is created held (`reviewHold: 'checking'`) while each image is checked with the frames pipeline (stage 1 then stage 2, `subject_type='post'`). If clean, the post is published. An NSFW hit holds the **whole post** for a person.
 - **Avatar, banner or profile picture:** there is no post to hold. The new image is served only once it is clean; until then, and on a hit, everyone else sees the default tile. The owner sees their own image with a "being checked" or "not approved" notice.
 - Mode off or outside production: nothing changes.
+- Each image or text call has 1 minute. A check that ends in the dead-letter queue is held for a person as `check_failed`, like a video's (§4). A person's decision made meanwhile stands.
 
 ## 9. Rollout
 

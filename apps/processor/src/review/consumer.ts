@@ -333,22 +333,31 @@ const DEAD_REVIEW_ATTEMPTS = 6;
 
 /**
  * Scans that ended in the dead-letter queue: the runtime ended the last attempt, or its result could not
- * be delivered. A person gets them, so no video stays on "checking". True: the message is waiting to be tried again.
+ * be delivered. A person gets them, so no video, post or picture stays on "checking". True: the message is waiting to be tried again.
  */
 export async function holdDeadReview(message: { body: unknown; attempts?: number; retry(options?: { delaySeconds?: number }): void }, env: ReviewConsumerEnv, logger: Logger): Promise<boolean> {
   const body = message.body as { type?: unknown; payload?: unknown } | null;
-  if (body?.type !== MessageType.VideoReviewScan || !isReviewScanPayload(body.payload)) return false;
-  const { videoId, reviewId } = body.payload;
+  const giveUp = { lastAttempt: true, giveUp: true };
+  const { type, payload } = body ?? {};
+  let hold: () => Promise<ReviewScanOutcome>;
+  let ids: Record<string, unknown>;
+  if (type === MessageType.VideoReviewScan && isReviewScanPayload(payload)) {
+    hold = () => handleVideoReviewScan(payload, env, logger, giveUp);
+    ids = { videoId: payload.videoId, reviewId: payload.reviewId };
+  } else if (type === MessageType.ImageReviewScan && isImageReviewPayload(payload)) {
+    hold = () => handleImageReviewScan(payload, env, logger, giveUp);
+    ids = { subject: payload.subject, subjectId: payload.subjectId, reviewId: payload.reviewId };
+  } else return false;
   let error: string;
   try {
-    const outcome = await handleVideoReviewScan(body.payload, env, logger, { lastAttempt: true, giveUp: true });
+    const outcome = await hold();
     if (outcome.status !== 'retry') return false;
     error = outcome.error;
   } catch (thrown) {
     error = thrown instanceof Error ? thrown.message : String(thrown);
   }
   const again = (message.attempts ?? 1) < DEAD_REVIEW_ATTEMPTS;
-  logger.error('[Review] Dead-lettered check could not be held for a person', { videoId, reviewId, again, error });
+  logger.error('[Review] Dead-lettered check could not be held for a person', { ...ids, again, error });
   if (again) message.retry({ delaySeconds: 300 });
   return again;
 }
@@ -378,7 +387,7 @@ export async function handleImageReviewScan(
   p: ImageReviewScanPayload,
   env: ReviewConsumerEnv,
   logger: Logger,
-  opts: { lastAttempt: boolean; now?: number; fetchImpl?: typeof fetch } = { lastAttempt: true },
+  opts: Pick<ReviewScanOptions, 'lastAttempt' | 'now' | 'fetchImpl' | 'giveUp'> = { lastAttempt: true },
 ): Promise<ReviewScanOutcome> {
   const db = env.REPORTS_DB;
   const now = opts.now ?? Date.now();
@@ -387,6 +396,7 @@ export async function handleImageReviewScan(
   const asVideo: VideoReviewScanPayload = { videoId: p.subjectId, reviewId: p.reviewId, ...(p.channelId ? { channelId: p.channelId } : {}), ...(p.ownerId ? { ownerId: p.ownerId } : {}), timing: 'pre', mode: p.mode, metadataText: p.text ?? '', trigger: 'thumbnail', settings: p.settings, queuedAt: p.queuedAt };
   await startReviewRow(db, asVideo, new Date(now).toISOString(), p.subject);
   const existing = await getReviewRow(db, p.reviewId);
+  if (existing?.decided_at) return decidedMeanwhile();
   const sendImageOutcome = async (route: 'approve' | 'hold') => {
     if (!env.VIDEOS) throw new ProviderError('VIDEOS service binding missing', true);
     const res = await env.VIDEOS.fetch('https://videos.internal/internal/review/images/outcome', {
@@ -408,11 +418,14 @@ export async function handleImageReviewScan(
   }
   const m = p.settings.models;
   const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) / 2, 300);
-  const reserved = await reserveBudget(db, p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE);
+  const reserved = !opts.giveUp && (await reserveBudget(db, p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE));
   const usage: Usage[] = [];
   const findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];
   let routing: ReviewRouting;
-  if (!reserved) {
+  if (opts.giveUp) {
+    routing = routeImageReview([], p.settings, { checkFailed: true });
+    logger.error('[Review] Image check never finished; held for a person', { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId });
+  } else if (!reserved) {
     routing = routeImageReview([], p.settings, { budgetStopped: true });
   } else {
     try {
@@ -444,6 +457,8 @@ export async function handleImageReviewScan(
   }
   const settled = await settle(db, logger, usage, now);
   if (reserved) await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
+  // The check gives a person time to decide first: theirs stands
+  if ((await getReviewRow(db, p.reviewId))?.decided_at) return decidedMeanwhile();
   await finishReviewRow(db, asVideo, { routing, findings, partial: false, models: settled.models, costUsd: usdFor(settled.neurons), mediaRetentionDays: p.settings.mediaRetentionDays }, new Date(now));
   logger.info('[Review] Image checked', { subject: p.subject, subjectId: p.subjectId, route: routing.route, nsfw: routing.nsfw, mode: p.mode });
   if (p.mode === 'shadow') return { status: 'done', route: routing.route };
@@ -455,4 +470,9 @@ export async function handleImageReviewScan(
   }
   if (applied && routing.route === 'hold') await alertReviewers(env, asVideo, routing, (p.text ?? p.subject).slice(0, 120), logger);
   return { status: 'done', route: routing.route };
+
+  function decidedMeanwhile(): ReviewScanOutcome {
+    logger.info('[Review] A person has decided; the image check ends', { subject: p.subject, subjectId: p.subjectId, reviewId: p.reviewId });
+    return { status: 'done' };
+  }
 }

@@ -8,6 +8,7 @@ import type { Logger } from '@al-ummah/logger';
 import type { D1Database } from '@al-ummah/shared-types';
 import { MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES } from '@al-ummah/shared-types';
 import { brandText, type Brand } from '@al-ummah/tenancy';
+import { within } from '../review/progress';
 import { MODELS } from './pricing';
 import { estimateTokens } from './text';
 import { recordUsage } from './usage';
@@ -36,9 +37,12 @@ interface UsageField {
   completion_tokens?: number | undefined;
 }
 
+/** A call without an answer after this long is an error, which each caller retries like any other */
+export const MODEL_CALL_MS = 2 * 60_000;
+
 export async function runModel(ctx: AiContext, model: string, input: Record<string, unknown>, estimateIn: number, estimateOut: (result: unknown) => number): Promise<unknown> {
   const options = ctx.gatewayId ? { gateway: { id: ctx.gatewayId } } : undefined;
-  const result = await ctx.ai.run(model, input, options);
+  const result = await within(ctx.ai.run(model, input, options), MODEL_CALL_MS, model);
   const usage = (result as { usage?: UsageField } | null)?.usage;
   const inputTokens = usage?.prompt_tokens ?? estimateIn;
   const outputTokens = usage?.completion_tokens ?? estimateOut(result);

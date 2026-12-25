@@ -519,6 +519,41 @@ describe('image review (VR16)', () => {
     expect(imageRow(t).status).toBe('shadow');
     expect(t.outcomes).toHaveLength(0);
   });
+
+  const dead = (payload: unknown, attempts = 1) => ({ body: { type: MessageType.ImageReviewScan, payload }, attempts, retry: jest.fn() });
+
+  it('in the dead-letter queue it is held for a person, without a model call', async () => {
+    const t = setup();
+    const look = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage');
+    expect(await holdDeadReview(dead(imagePayload(['https://images.alummahnow.net/a.jpg'])), t.env, logger)).toBe(false);
+    expect(look).not.toHaveBeenCalled();
+    look.mockRestore();
+    expect(imageRow(t)).toMatchObject({ status: 'in_review', route: 'hold', hold_cause: 'check_failed' });
+    expect(t.outcomes[0].body).toMatchObject({ subject: 'post', result: 'hold' });
+  });
+
+  it('in the dead-letter queue it waits while the videos API is down', async () => {
+    const t = setup({ videosStatus: 503 });
+    const m = dead(imagePayload(['https://images.alummahnow.net/a.jpg']));
+    expect(await holdDeadReview(m, t.env, logger)).toBe(true);
+    expect(m.retry).toHaveBeenCalledWith({ delaySeconds: 300 });
+  });
+
+  it("a person's decision stands, before the check, during it and from the dead-letter queue", async () => {
+    const t = setup();
+    const decide = () => t.db.raw.exec("UPDATE content_reviews SET status = 'approved', decided_at = '2026-11-13T00:00:00Z', decided_by = 'admin1' WHERE id = 'ir1'");
+    const p = imagePayload(['https://images.alummahnow.net/nsfw.jpg']);
+    const look = jest.spyOn(FixtureModerationProvider.prototype, 'reviewImage').mockImplementationOnce(async () => {
+      decide();
+      return { category: 'sexual', score: 0.99, minorPresent: 0, rationale: '' };
+    });
+    await handleImageReviewScan(p, t.env, logger, { lastAttempt: false, now: NOW });
+    look.mockRestore();
+    await handleImageReviewScan(p, t.env, logger, { lastAttempt: false, now: NOW });
+    await holdDeadReview(dead(p), t.env, logger);
+    expect(imageRow(t).status).toBe('approved');
+    expect(t.outcomes).toHaveLength(0);
+  });
 });
 
 describe('review text policy boundary', () => {

@@ -29,7 +29,7 @@ import { miniQuranRows } from './fixtures/quran-mini';
 import { isBudgetSpent, reserveBudget, settleBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import { BUDGET_RESET_SPREAD_SECONDS, CAPTIONS_FEATURE, CAPTION_JOB_LAST_ATTEMPT } from '../captions/job';
-import {
+import { TRANSLATE_STEP_MS,
   CAPTION_QUALITY_MAX_ATTEMPTS,
   CAPTION_TRANSLATE_STEPS_PER_MINUTE,
   MAX_BATCH_MODEL_CALLS,
@@ -618,6 +618,29 @@ describe('caption translate consumer', () => {
       batchesDone: 1,
       texts: { c1: expect.any(String), c2: expect.any(String) },
     });
+  });
+
+  it('starts no call after its share of the queue run; the retry asks only for what is missing', async () => {
+    const { env, media } = setup();
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+    const asked: string[][] = [];
+    const slow: Translator = {
+      provider: 'workers-ai',
+      translate: async (batch) => {
+        asked.push(batch.items.map((item) => item.id));
+        clock.mockReturnValue(start + TRANSLATE_STEP_MS);
+        return batch.items.map((item) => (item.id === 'c1' ? good([item])[0]! : { id: item.id, text: 'bad' }));
+      },
+    };
+    const first = message();
+    await processCaptionTranslateMessages([first], env, undefined, logger, { translator: slow });
+    clock.mockRestore();
+    expect(asked).toHaveLength(1);
+    expect(first.retry).toHaveBeenCalledTimes(1);
+    expect(media.read(captionTranslateWorkKey(JOB))).toMatchObject({ batchesDone: 0, texts: { c1: expect.any(String) } });
+    await processCaptionTranslateMessages([message(payload(), 2)], env, undefined, logger, { translator: slow });
+    expect(asked[1]).not.toContain('c1');
   });
 
   it('validates the rate-limit count in the payload', () => {
