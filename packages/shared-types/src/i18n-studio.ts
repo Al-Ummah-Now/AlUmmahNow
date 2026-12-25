@@ -968,7 +968,7 @@ export const STUDIO_EN = {
         rtmp: 'In OBS, open Settings, then Stream. Choose the service “Custom”, then paste the server URL and the stream key.',
         'https-hls': 'In OBS, open Settings, then Output. Choose the output mode “Advanced” and open the Recording tab. Fill it in with the values under “OBS recording settings” below.',
         srt: 'Paste the server URL and the stream key in your encoder’s SRT settings.',
-        keyframes: 'In OBS, open Settings, then Output. Set “Output Mode” to “Advanced” and “Keyframe Interval” to 2 s, so viewers see your stream sooner.',
+        keyframes: 'In OBS, open Settings, then Output. Set “Output Mode” to “Advanced” and “Keyframe Interval” to 2 s, so viewers see your stream sooner.',
         goLive: 'Press Go live here.',
         stream: 'In OBS, press Start Streaming.',
         record: 'In OBS, press Start Recording. That sends your stream here. Don’t press Start Streaming.',
