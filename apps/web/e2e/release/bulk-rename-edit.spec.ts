@@ -113,7 +113,7 @@ test.describe('Release: bulk rename and bulk edit', () => {
       await expect(enTitles.nth(0)).toHaveValue(`Bulk ${stamp} 01`);
       await expect(enTitles.nth(2)).toHaveValue(`Bulk ${stamp} 03`);
       await expect(arTitles.nth(1)).toHaveValue(`عنوان ${stamp}`);
-      await expect(arTitles.nth(0)).toHaveValue(`Bulk ${stamp} 01`);
+      await expect(arTitles.nth(0)).toHaveValue(`Bulk ${stamp} ٠١`);
 
       // Saved onto each row's video before the bytes go up
       await expect(page.getByTestId('batch-file-values-save').filter({ hasText: 'Saved' })).toHaveCount(3, { timeout: 30000 });

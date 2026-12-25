@@ -339,7 +339,7 @@ describe('BulkEditPanel (Studio "Edit selected")', () => {
       fireEvent.change(screen.getByTestId('rename-pattern-en'), { target: { value: 'Lesson {n}' } });
       fireEvent.change(screen.getByTestId('rename-pattern-ar'), { target: { value: 'الدرس {n}' } });
       fireEvent.change(screen.getByTestId('rename-start'), { target: { value: '10' } });
-      fireEvent.click(screen.getByTestId('rename-digits-arabic-indic'));
+      expect(screen.getByTestId('rename-digits-arabic-indic')).toBeChecked();
       expect(screen.getByTestId('rename-pattern-ar')).toHaveAttribute('dir', 'rtl');
       expect(screen.getByTestId('rename-pattern-ar')).toHaveAttribute('lang', 'ar');
       expect(screen.getByTestId('rename-pattern-en')).toHaveAttribute('dir', 'ltr');

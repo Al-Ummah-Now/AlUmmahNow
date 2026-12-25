@@ -117,7 +117,7 @@ export const EMPTY_RENAME: RenameState = {
   step: 1,
   pad: 1,
   languages: ['en'],
-  arabicDigits: 'latin',
+  arabicDigits: 'arabic-indic',
   excluded: [],
   swapExcluded: null,
   orderKey: 'list',
