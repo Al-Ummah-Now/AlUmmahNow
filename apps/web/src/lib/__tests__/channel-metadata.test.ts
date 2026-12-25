@@ -18,6 +18,13 @@ describe('buildChannelMetadata', () => {
     expect(String(meta.alternates?.canonical)).toMatch(/^http:\/\/localhost:3001\/en\//);
   });
 
+  it('the title is the channel name for the "| site" template; the site\'s own channel does not repeat the name', async () => {
+    expect((await buildChannelMetadata(channel(), 'en')).title).toBe('Test Channel');
+    const own = channel({ name: 'Al Ummah Now', nameLocalized: { en: 'Al Ummah Now', ar: 'الأمة الآن' } } as Partial<Channel>);
+    expect((await buildChannelMetadata(own, 'en')).title).toEqual({ absolute: 'Al Ummah Now' });
+    expect((await buildChannelMetadata(own, 'ar')).title).toEqual({ absolute: 'الأمة الآن' });
+  });
+
   it('no avatar or cover: the site\'s 1200x630 brand card, large preview', async () => {
     const meta = await buildChannelMetadata(channel(), 'en');
     expect(meta.openGraph?.images).toEqual([{ url: '/brand/og-mosque-night.jpg', width: 1200, height: 630, type: 'image/jpeg', alt: 'Test Channel' }]);

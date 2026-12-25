@@ -58,13 +58,14 @@ export function listPageMetadata(locale: string, path: string, name: string, des
 }
 
 /**
- * The home page: self-canonical per language with the en/ar pair and x-default (D-SEO-1). Only the
- * links: its title, description and share image are the root layout's site defaults (Next merges
- * metadata per key, so setting openGraph here would drop the root's image).
+ * The home page: its title says what the site is, and it is self-canonical per language with the en/ar
+ * pair and x-default (D-SEO-1). Its description and share image are the root layout's site defaults
+ * (Next merges metadata per key, so setting openGraph here would drop the root's image).
  */
 export function homeMetadata(locale: string): Metadata {
   const lang = locale === 'ar' ? 'ar' : 'en';
-  return { alternates: { canonical: `/${lang}`, languages: { en: '/en', ar: '/ar', 'x-default': '/en' } } };
+  const what = lang === 'ar' ? 'مرئيات ومقاطع قصيرة وبث مباشر' : 'videos, Shorts and live';
+  return { title: { absolute: `${siteName(lang)}: ${what}` }, alternates: { canonical: `/${lang}`, languages: { en: '/en', ar: '/ar', 'x-default': '/en' } } };
 }
 
 /** ISO 8601 duration (PT1H2M3S) for whole seconds; undefined when unknown. */

@@ -40,7 +40,8 @@ export async function buildChannelMetadata(channel: Channel | null, locale: stri
   // Its URL carries the pictures' version: a new avatar or banner is a new URL for link-preview caches.
   const image = origin && (channel.avatarUrl || channel.coverUrl) ? channelCardUrl(origin, channel.id, locale, channelPicturesVersion(channel.avatarUrl, channel.coverUrl)) : undefined;
   return {
-    title,
+    // The site's own channel: its name alone, not "site | site"
+    title: title.trim() === siteName(locale) ? { absolute: title } : title,
     description,
     alternates: origin
       ? {
