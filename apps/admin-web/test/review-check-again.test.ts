@@ -106,6 +106,27 @@ describe('Run failed checks again', () => {
     assert.equal(r.text('review-check-again-status'), 'بدأت ٥ فحوص.');
   });
 
+  it('while it sends, the button says what is happening', async () => {
+    for (const [locale, props, words] of [
+      ['en', {}, ['Starting checks: 0 of 3', 'Starting checks: 2 of 3']],
+      ['ar', {}, ['جارٍ بدء الفحوص: ٠ من ٣', 'جارٍ بدء الفحوص: ٢ من ٣']],
+      ['en', { review: { id: 'r9' } }, ['Starting the check…']],
+    ] as const) {
+      found = list(['a', 'b', 'c'], []);
+      const waiting: Array<() => void> = [];
+      answer = (ids) => new Promise((resolve) => waiting.push(() => resolve(all(ids))));
+      document.body.innerHTML = '';
+      const r = await mount(locale, props);
+      await r.press('review-check-again-button');
+      await r.confirm();
+      for (const [i, text] of words.entries()) {
+        assert.equal(r.text('review-check-again-button'), text);
+        await React.act(async () => waiting[i]());
+      }
+      assert.equal(r.text('review-check-again-button'), (locale === 'ar' ? ar : en).review.checkAgain['review' in props ? 'one' : 'button']);
+    }
+  });
+
   it('on a review’s own page: that one review, without counting', async () => {
     answer = (ids) => ({ ok: true, data: { queued: 0, results: [{ id: ids[0], queued: false, why: 'decided' }] } });
     const r = await mount('ar', { review: { id: 'r9' } });

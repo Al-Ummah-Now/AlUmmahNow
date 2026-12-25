@@ -56,6 +56,9 @@ test.describe('running failed checks again', () => {
       await page.goto(`/moderation/review/${failed}`);
       await expect(page.getByTestId('review-check-again-button')).toBeVisible();
       await expect(page.getByTestId('review-approve')).toBeEnabled();
+      await expect(page.getByTestId('review-speed-1.5')).toHaveText(locale === 'en' ? '1.5×' : '١٫٥×');
+      const [back, card] = await Promise.all([page.getByTestId('review-back').boundingBox(), page.getByTestId('review-player').boundingBox()]);
+      expect(card!.y - (back!.y + back!.height)).toBeGreaterThanOrEqual(16);
     });
   }
 });

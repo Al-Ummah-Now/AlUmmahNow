@@ -70,7 +70,7 @@ export function CheckAgain({ review }: { review?: { id: string } }) {
   };
 
   const working = busy !== null || progress !== null;
-  const label = progress ? t('review.checkAgain.progress', progress) : busy ? t('review.checkAgain.counting') : t(review ? 'review.checkAgain.one' : 'review.checkAgain.button');
+  const label = progress ? (review ? t('review.checkAgain.starting') : t('review.checkAgain.progress', progress)) : busy ? t('review.checkAgain.counting') : t(review ? 'review.checkAgain.one' : 'review.checkAgain.button');
   return (
     <div className="space-y-3" data-testid="review-check-again">
       <div className="flex flex-wrap items-center gap-3">

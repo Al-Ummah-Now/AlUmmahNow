@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatClock, formatFixed, REVIEW_REASON_CODES } from '@al-ummah/shared-types';
+import { formatClock, formatFixed, formatNumber, REVIEW_REASON_CODES } from '@al-ummah/shared-types';
 import { audioTrackLanguageName } from '@/lib/audio-track-line';
 import { VideoPlayer } from '../../../videos/[id]/VideoPlayer';
 import { claimReview, decideReview, revealReviewItem, type ReviewDetailView, type ReviewFindingView } from '@/lib/api/review';
@@ -219,7 +219,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
             <div className="flex items-center gap-1" role="group" aria-label={t('review.speed')}>
               {SPEEDS.map((s) => (
                 <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)} className={`rounded border px-2 py-1 text-sm ${speed === s ? 'border-accent bg-accent text-on-accent' : 'border-border text-fg'}`} data-testid={`review-speed-${s}`}>
-                  {s}×
+                  {formatNumber(locale, s)}×
                 </button>
               ))}
             </div>

@@ -45,9 +45,11 @@ export default async function ReviewPage({ params }: PageProps) {
   }
   return (
     <div className="space-y-6">
-      <Link href="/moderation/review" className={linkClass}>
-        <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('review.back')}
-      </Link>
+      <p>
+        <Link href="/moderation/review" className={linkClass} data-testid="review-back">
+          <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('review.back')}
+        </Link>
+      </p>
       {failed && <ErrorAlert testId="review-detail-error">{t('review.failed')}</ErrorAlert>}
       {detail && <ReviewWorkspace detail={detail} media={media} canCheckAgain={canManageReviewSettings(role)} />}
     </div>
