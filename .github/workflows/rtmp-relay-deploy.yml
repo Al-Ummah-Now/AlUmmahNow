@@ -1,0 +1,121 @@
+# Puts the relay (services/rtmp-relay) on its server, so that nobody has to sign in there: after a release that changed the
+# relay or its settings, and by hand (Actions → RTMP relay: deploy → Run workflow).
+#
+# The key it signs in with is in the GitHub environment "rtmp-relay", which only main and release tags may use, and can
+# only start the server's own deploy program (services/rtmp-relay/deploy/allow-ci.sh). Nothing here runs for a pull
+# request, and nothing from one is run: the scripts are main's, the image is what main published, taken by its checksum.
+name: 'RTMP relay: deploy'
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to do'
+        type: choice
+        options: [status, deploy, rollback]
+        default: status
+      settings:
+        description: 'Deploy: whose settings'
+        type: choice
+        options: [production, qa]
+        default: production
+      image:
+        description: 'Deploy: ghcr.io/al-ummah-now/rtmp-relay@sha256:… (empty: the newest on main)'
+        type: string
+      move:
+        description: 'The server changes from QA to production, or back (its name changes)'
+        type: boolean
+        default: false
+      now:
+        description: 'Although somebody is live: they are cut off for a few seconds'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: rtmp-relay-deploy
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/al-ummah-now/rtmp-relay
+jobs:
+  deploy:
+    name: ${{ inputs.action || 'deploy' }}
+    # A release: a tag of this repository whose run reached production
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    environment: rtmp-relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Which image, which settings
+        id: want
+        if: inputs.action != 'status' && inputs.action != 'rollback'
+        run: |
+          commit=$GITHUB_SHA
+          if [ -n "$RELEASED" ]; then git fetch -q --depth 1 origin "$RELEASED"; commit=$RELEASED; fi
+          if ! git show "$commit:services/rtmp-relay/deploy/$SETTINGS.env" > "$RUNNER_TEMP/relay.env"; then
+            echo '::notice::This release is older than the relay settings; nothing to deploy'; exit
+          fi
+          image=$CHOSEN
+          if [ -z "$image" ]; then
+            digest=$(docker buildx imagetools inspect "$IMAGE:src-$(services/rtmp-relay/deploy/source-id.sh "$commit")" --format '{{.Manifest.Digest}}')
+            image=$IMAGE@$digest
+          fi
+          [[ $image =~ ^$IMAGE@sha256:[0-9a-f]{64}$ ]] || { echo "::error::The image must be $IMAGE@sha256:…"; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+        env:
+          RELEASED: ${{ github.event.workflow_run.head_sha }}
+          SETTINGS: ${{ inputs.settings || 'production' }}
+          CHOSEN: ${{ inputs.image }}
+      - name: ${{ inputs.action || 'deploy' }}
+        if: steps.want.outcome == 'skipped' || steps.want.outputs.image
+        run: |
+          eval "$(ssh-agent -s)" >/dev/null
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add -q - <<<"$KEY"
+          unset KEY
+          # The server's own key is known beforehand; any other is refused
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "relay $HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          printf '%s\n' 'Host relay' "  HostName $SERVER" '  HostKeyAlias relay' '  StrictHostKeyChecking yes' "  UserKnownHostsFile $RUNNER_TEMP/known_hosts" '  GlobalKnownHostsFile /dev/null' \
+            '  HostKeyAlgorithms ssh-ed25519' '  BatchMode yes' '  ConnectTimeout 20' '  ServerAliveInterval 15' '  LogLevel ERROR' > ~/.ssh/config
+
+          args=("$ACTION")
+          [ "$ACTION" != deploy ] || args+=("$WANTED")
+          [ "$ACTION" = status ] || [ "$NOW" != true ] || args+=(--now)
+          [ "$ACTION" = status ] || [ "$MOVE" != true ] || args+=(--move)
+          lost=0
+          until [ "$SECONDS" -gt 10800 ]; do
+            code=0
+            RELAY_SETTINGS="$RUNNER_TEMP/relay.env" services/rtmp-relay/deploy/deploy.sh relay-deploy@relay "${args[@]}" 2>&1 | tee out.txt || code=$?
+            case $code in
+              0) { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit ;;
+              # Somebody is live: after a release wait for a quiet moment, by hand say so
+              3) [ -n "$RELEASED" ] || { echo '::error::Somebody is live. Run it again later, or with "now"'; exit 1; }
+                 sleep 300 ;;
+              4) if [ -n "$RELEASED" ]; then echo '::notice::The server is not production'"'"'s now; this release did not touch it'; exit; fi
+                 echo '::error::This changes whose server it is. Tick "move" if that is what you want'; exit 1 ;;
+              # The connection failed. A deploy that had begun goes on without it, and asking again changes nothing
+              255) lost=$((lost + 1)); [ "$lost" -lt 4 ] || { echo '::error::The server cannot be reached over SSH'; exit 1; }
+                 sleep 30 ;;
+              *) echo '::error::It did not work; see above for what the relay runs now'; exit 1 ;;
+            esac
+          done
+          echo '::error::Somebody was live for 3 hours. Run "deploy" by hand at a quiet moment'; exit 1
+        shell: bash
+        env:
+          KEY: ${{ secrets.RELAY_DEPLOY_KEY }}
+          SERVER: ${{ secrets.RELAY_SERVER }}
+          HOST_KEY: ${{ vars.RELAY_HOST_KEY }}
+          RELEASED: ${{ github.event.workflow_run.head_sha }}
+          ACTION: ${{ inputs.action || 'deploy' }}
+          WANTED: ${{ steps.want.outputs.image }}
+          NOW: ${{ inputs.now }}
+          MOVE: ${{ inputs.move }}

@@ -1,58 +1,45 @@
 #!/usr/bin/env bash
-# Runs, updates and rolls back the relay on its server, over SSH.
+# Runs, updates and rolls back the relay on its server. CI does this (.github/workflows/rtmp-relay-deploy.yml); by hand it
+# needs root's key.
 #
-#   ./deploy.sh <root@host> deploy <image@sha256:…> [--now]   relay.env next to this script is sent along
-#   ./deploy.sh <root@host> rollback [--now]                  back to the image before
-#   ./deploy.sh <root@host> status | logs
+#   ./deploy.sh <user@host> deploy <image@sha256:…> [--now] [--move]   with the settings in relay.env next to this script
+#   ./deploy.sh <user@host> rollback [--now] [--move]                  the image and settings before the last change
+#   ./deploy.sh <user@host> status
+#   ./deploy.sh <root@host> logs
 #
-# While somebody is live it stops and says so; --now goes on (encoders reconnect within seconds).
+# It checks the new relay from the certificate to the live edge, and goes back by itself when that fails. While somebody is
+# live it stops and says so; --now goes on (encoders reconnect within seconds). --move lets the relay's name change.
+# RELAY_SETTINGS names another settings file. The server does the work: server-deploy.sh.
 set -euo pipefail
-cd "$(dirname "$0")"
 host=${1:-} do=${2:-}
-usage() { sed -n '2,8p' "$0"; exit 2; }
-[[ $host =~ ^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+$ ]] || usage
+RELAY_SETTINGS=$(realpath "${RELAY_SETTINGS:-$(dirname "$0")/relay.env}" 2>/dev/null || true)
+cd "$(dirname "$0")"
+usage() { sed -n '2,12p' "$0"; exit 2; }
+[[ $host =~ ^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+$ && $do =~ ^(deploy|rollback|status|logs)$ ]] || usage
+shift 2
+if [ "$do" = logs ]; then exec ssh "$host" 'docker logs --tail 200 rtmp-relay'; fi
 
-case $do in
-  status) exec ssh "$host" 'docker exec rtmp-relay /rtmp-relay status | jq .; docker ps --filter name=rtmp-relay --format "{{.Status}}  {{.Image}}"; [ ! -e /run/reboot-required ] || echo "waiting for a quiet moment to restart for updates"' ;;
-  logs) exec ssh "$host" 'docker logs --tail 200 rtmp-relay' ;;
-  deploy)
-    image=${3:-} now=${4:-}
-    [[ $image =~ ^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || { echo "the image must be name@sha256:…, not a tag" >&2; exit 2; }
-    [ -f relay.env ] || { echo "make relay.env from relay.env.example first" >&2; exit 2; }
-    ssh "$host" 'test -e /opt/rtmp-relay/prepared' || { echo "the server is not prepared: run prepare-server.sh (a new server prepares itself in its first minutes)" >&2; exit 1; }
-    scp -q compose.yml relay.env "$host:/opt/rtmp-relay/"
-    ;;
-  rollback) image=previous now=${3:-} ;;
-  *) usage ;;
-esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+{
+  echo "action=$do"
+  if [ "$do" = deploy ]; then
+    [[ ${1:-} =~ ^[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}$ ]] || { echo 'the image must be name@sha256:…, not a tag' >&2; exit 2; }
+    [ -f "$RELAY_SETTINGS" ] || { echo 'make relay.env from relay.env.example first' >&2; exit 2; }
+    echo "image=$1"
+    grep -vE '^(#|$)' "$RELAY_SETTINGS"
+    shift
+  fi
+  for flag; do case $flag in --now) echo now=yes ;; --move) echo move=yes ;; *) usage >&2 ;; esac; done
+  echo end=yes
+} >"$work/request"
 
-ssh "$host" bash -s -- "$image" "${now:-}" <<'REMOTE'
-set -euo pipefail
-cd /opt/rtmp-relay
-image=$1 now=${2:-}
-current=$(sed -n 's/^RELAY_IMAGE=//p' .env 2>/dev/null || true)
-[ "$image" != previous ] || image=$(cat previous 2>/dev/null) || { echo "there is no image to go back to" >&2; exit 1; }
-live=$(docker exec rtmp-relay /rtmp-relay status 2>/dev/null | jq -r .streams || true)
-if [ "${live:-0}" != 0 ] && [ "$now" != --now ]; then echo "$live live now; wait, or add --now" >&2; exit 3; fi
-
-run() { # image: start it and wait until it is healthy
-  { printf 'RELAY_IMAGE=%s\n' "$1"; grep '^RELAY_MEMORY=' relay.env || true; } >.env
-  docker compose up -d --quiet-pull --remove-orphans || return 1
-  for _ in $(seq 45); do
-    [ "$(docker inspect -f '{{.State.Health.Status}}' rtmp-relay 2>/dev/null)" != healthy ] || return 0
-    sleep 2
-  done
-  return 1
-}
-RELAY_IMAGE=$image docker compose pull --quiet
-if run "$image"; then
-  if [ -n "$current" ] && [ "$current" != "$image" ]; then echo "$current" >previous; fi
-  docker image prune -af --filter until=720h >/dev/null
-  echo "running $image"
+if [[ $host == root@* && $do == deploy ]]; then
+  # Root also brings the server's part up to date
+  cp server-deploy.sh compose.yml "$work/"
+  COPYFILE_DISABLE=1 tar -C "$work" -czf - request server-deploy.sh compose.yml | ssh "$host" 'set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; tar -xzf - -C "$d" --no-same-owner
+    install -m 0755 "$d/server-deploy.sh" /usr/local/sbin/rtmp-relay-deploy; install -D -m 0644 "$d/compose.yml" /usr/local/share/rtmp-relay/compose.yml
+    /usr/local/sbin/rtmp-relay-deploy <"$d/request"'
 else
-  echo "$image did not become healthy:" >&2
-  docker logs --tail 20 rtmp-relay >&2 || true
-  if [ -n "$current" ]; then run "$current" && echo "back on $current" >&2; fi
-  exit 1
+  ssh "$host" /usr/local/sbin/rtmp-relay-deploy <"$work/request"
 fi
-REMOTE

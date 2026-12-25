@@ -55,10 +55,11 @@ You need an SSH key and a server at Hetzner with Debian 13, Ubuntu 24.04 or Ubun
      address. It gets the same setup, and Hetzner's own firewall as well. **Then delete the token** in the Hetzner console.
 2. In Cloudflare DNS add an **A** record for the relay's name with that address, **DNS only** (grey cloud), and no AAAA
    record. Do this before step 3, or the certificate cannot be issued.
-3. Copy `deploy/relay.env.example` (1 GB of memory) or `deploy/relay.env.4gb.example` to `deploy/relay.env`, fill it in, and
-   deploy as below.
-4. `https://<relay>/healthz` answers `{"ok":true,…}` once the certificate is there.
-5. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` in `apps/api-videos/wrangler.qa.jsonc`, try OBS on QA, then follow
+3. Its settings are `deploy/qa.env` and `deploy/production.env` (names and limits, nothing secret). For another server,
+   start from `deploy/relay.env.example` (1 GB of memory) or `deploy/relay.env.4gb.example`.
+4. Let CI deploy to it: [CI's access](#cis-access-to-the-server). Then run **RTMP relay: deploy** with `deploy`.
+5. `https://<relay>/healthz` answers `{"ok":true,…}` once the certificate is there.
+6. Set `LIVE_RTMP_URL` to `rtmps://<relay>/qa` in `apps/api-videos/wrangler.qa.jsonc`, try OBS on QA, then follow
    [Move the server from QA to production](#move-the-server-from-qa-to-production).
 
 The image is public code, but GitHub makes a new package private: after its first publish, an organization owner sets
@@ -66,67 +67,100 @@ The image is public code, but GitHub makes a new package private: after its firs
 
 ## Update and go back
 
-Every merge that touches this folder publishes an image; the workflow run's summary shows the exact command.
+Every merge that changes the relay publishes an image. **The next release puts it on the server**, together with
+`deploy/production.env`; a release that changed neither leaves the relay alone. By hand: Actions → **RTMP relay: deploy** → Run
+workflow, on `main`:
+
+| `action` | |
+|---|---|
+| `status` | what runs, how many streams are live, until when the certificate is valid. Changes nothing |
+| `deploy` | the settings you choose, with the newest image on main or the one you name |
+| `rollback` | the image and settings before the last change |
+
+- **Nobody is cut off.** While somebody is live the run stops and says so; after a release it waits up to 3 hours for a
+  quiet moment. `now` goes on all the same: encoders reconnect within seconds.
+- **It counts as done only when it works**: the program is healthy, its name has a valid certificate and the live edge
+  answers. Otherwise the image and settings from before come back by themselves, and the run fails.
+- The server updates its system by itself and restarts, when needed, at a moment with nobody live. Go and library fixes
+  arrive as Dependabot pull requests: merge, and the next release deploys them.
+
+Root can do the same without CI: `deploy/deploy.sh root@<server> deploy|rollback|status|logs`, with the settings in
+`deploy/relay.env` (git ignores it) or in the file `RELAY_SETTINGS` names.
+
+## CI's access to the server
+
+`deploy/allow-ci.sh root@<server> <CI's public key file> <our domain>` gives it, in one connection as root. The relay is not
+touched. CI then signs in as `relay-deploy`, and whatever its key asks for, the server starts one program,
+`deploy/server-deploy.sh`. That takes an image of ours by its checksum, names in our domain and a few numbers. There is no
+shell, no copying of files and no forwarding, and it prints no address, stream or log, because the run's log is public.
+
+The GitHub environment `rtmp-relay` holds what CI needs. Only `main` and release tags may use it, never a pull request.
+
+| | |
+|---|---|
+| secret `RELAY_DEPLOY_KEY` | the private half of a key made for this alone |
+| secret `RELAY_SERVER` | the server's address |
+| variable `RELAY_HOST_KEY` | the server's own key, `ssh-ed25519 …`. A server with another key is refused |
+
+**What still needs root**: `allow-ci.sh` again after a change to `server-deploy.sh` or `compose.yml` (CI cannot send them: who
+writes those is root), a new CI key, `setup.sh`, and `logs`.
+
+**A new key** (once a year, or when it may have leaked), in an empty private folder:
 
 ```
-deploy/deploy.sh root@<server> deploy ghcr.io/al-ummah-now/rtmp-relay@sha256:…
-deploy/deploy.sh root@<server> rollback
-deploy/deploy.sh root@<server> status
+ssh-keygen -q -t ed25519 -N '' -C ci@rtmp-relay -f key
+deploy/allow-ci.sh root@<server> key.pub <our domain>     # the old key stops working
+gh secret set RELAY_DEPLOY_KEY --env rtmp-relay < key
+rm key
 ```
-
-It refuses while somebody is live (`--now` overrides). An image that does not become healthy is replaced by the one before
-it. The server updates its system by itself and restarts, when needed, at a moment with nobody live. Go and library fixes
-arrive as Dependabot pull requests: merge, then deploy.
 
 ## Move the server from QA to production
 
 One server serves one environment: a shared one would give production every relay update at the same moment as QA. So the
-server is QA's until OBS has worked there, and then becomes production's. In the commands `<server>` is its address,
-`<qa>` the relay's QA name and `<prod>` its production name. Do the steps in this order; each one can wait.
+server is QA's until OBS has worked there, and then becomes production's. `<qa>` is the relay's QA name and `<prod>` its
+production name. Do the steps in this order; each one can wait.
 
 1. [ ] The **Live on QA** run (Actions → RTMP relay → Run workflow, tick `qa`) passed with the image that is on the server.
-       Keep that image's address: `ssh root@<server> cat /opt/rtmp-relay/.env`.
-2. [ ] Keep QA's settings for the way back: `cp deploy/relay.env deploy/relay.env.qa` (git ignores both).
-3. [ ] **QA off first**: remove `LIVE_RTMP_URL` from `apps/api-videos/wrangler.qa.jsonc`, merge, wait for the QA deploy.
+       Keep that image's address: the `status` run shows it.
+2. [ ] **QA off first**: remove `LIVE_RTMP_URL` from `apps/api-videos/wrangler.qa.jsonc`, merge, wait for the QA deploy.
        Studio on QA shows the HTTPS settings again.
-4. [ ] `deploy/deploy.sh root@<server> status` shows `"streams": 0`.
-5. [ ] Cloudflare DNS: an **A** record for `<prod>` with the server's address, **DNS only**, no AAAA. Wait until
+3. [ ] Cloudflare DNS: an **A** record for `<prod>` with the server's address, **DNS only**, no AAAA. Wait until
        `dig +short <prod>` answers it.
-6. [ ] In `deploy/relay.env`: `RELAY_TLS_HOST=<prod>` and `RELAY_EDGES=live=https://<production's LIVE_PUBLIC_HOST>`. Nothing
-       of QA stays in the file.
-7. [ ] `deploy/deploy.sh root@<server> deploy <the image of step 1>`, then `https://<prod>/healthz` answers `{"ok":true,…}`
-       and `status` shows `"edgeOk": true`.
-8. [ ] Remove QA's certificate and its key:
-       `ssh root@<server> 'rm -f "$(docker volume inspect -f "{{.Mountpoint}}" rtmp-relay_certs)"/<qa>*'`
-9. [ ] Delete the DNS record of `<qa>`. `https://<qa>/healthz` no longer answers.
-10. [ ] Production on: `LIVE_RTMP_URL` = `rtmps://<prod>/live` in `apps/api-videos/wrangler.jsonc`, merge, release.
-11. [ ] Go live once with OBS on a private stream, watch it, end it, delete it.
+4. [ ] Run **RTMP relay: deploy** with `deploy`, settings `production`, the image of step 1, and `move` ticked. It gets the
+       certificate for `<prod>`, checks the way to production's live edge, and deletes QA's certificate and its key. If any
+       of that fails, the server is QA's again. Its summary shows `"edgeOk": true`.
+5. [ ] `https://<prod>/healthz` answers `{"ok":true,…}`.
+6. [ ] Delete the DNS record of `<qa>`. `https://<qa>/healthz` no longer answers.
+7. [ ] Production on: `LIVE_RTMP_URL` = `rtmps://<prod>/live` in `apps/api-videos/wrangler.jsonc`, merge, release.
+8. [ ] Go live once with OBS on a private stream, watch it, end it, delete it.
 
 **The way back**
 
 - *Production has a problem with RTMP*: remove `LIVE_RTMP_URL` from `apps/api-videos/wrangler.jsonc` and release. Creators see
-  the HTTPS settings again. A bad relay update alone needs only `deploy/deploy.sh root@<server> rollback`.
-- *The server becomes QA's again*: first the point above, and `status` shows nobody live. Then steps 5 to 9 with the names
-  swapped, `deploy/relay.env.qa` as `deploy/relay.env`, and `LIVE_RTMP_URL` back in `apps/api-videos/wrangler.qa.jsonc`.
+  the HTTPS settings again. A bad relay update alone needs only the `rollback` run.
+- *The server becomes QA's again*: first the point above, and `status` shows nobody live. Then steps 3 to 6 with the names
+  swapped and settings `qa`, and `LIVE_RTMP_URL` back in `apps/api-videos/wrangler.qa.jsonc`. Releases leave the relay alone
+  while the server is QA's.
 
 After the move, relay updates are proven by the workflow's own jobs (encoder to player with ffmpeg and OBS, load, server
-setup) before you deploy them. A change those cannot cover needs a QA server for a while.
+setup) before a release deploys them. A change those cannot cover needs a QA server for a while.
 
 ## When something is wrong
 
 api-videos checks `https://<relay>/healthz` every minute. After three failures in a row the admin **Errors** page shows
 "The RTMP relay for live streams does not work"; it closes by itself when the relay is back.
 
-1. `deploy/deploy.sh root@<server> status`
-   - **No SSH answer**: look at the server in the Hetzner console; restart it there. If SSH alone fails, your address
-     changed: put the new one in Hetzner's firewall, if the server has one.
-   - **Container restarting**: `deploy.sh … logs`; after an update, `rollback`.
+1. Actions → **RTMP relay: deploy** → `status`
+   - **The server cannot be reached**: look at it in the Hetzner console; restart it there. If SSH alone fails, Hetzner's
+     firewall may keep CI out: CI has no fixed address, so port 22 must be open to all. Only keys sign in there.
+   - **`state` is not healthy**: `rollback` if it was updated; `deploy/deploy.sh root@<server> logs` says why.
    - **`edgeOk` is false**: the relay cannot reach the live edge. Check the live edge first; the relay recovers by itself.
-   - **`certificateEnds` is 0 or past**: the name does not point at the server, or its DNS record is not grey.
-2. One creator cannot go live: find the stream's session id in `logs`. The `reason` says what to change in OBS.
+   - **`certificateEnds` is null or past**: the name does not point at the server, or its DNS record is not grey.
+2. One creator cannot go live: find the stream's session id in `deploy/deploy.sh root@<server> logs`. The `reason` says what to change in OBS.
 3. **To switch RTMP off**: remove `LIVE_RTMP_URL` and deploy api-videos. Studio shows the HTTPS settings again; streams
    already on air go on.
-4. **Server lost**: nothing on it is worth saving. Create a new one, change the A record, deploy.
+4. **Server lost**: nothing on it is worth saving. Create a new one, change the A record, give CI access (with the new
+   server's address and key in the environment), deploy.
 
 Stream keys are never logged, and addresses only in part.
 
@@ -154,4 +188,4 @@ or ten streams day and night. Incoming traffic is free.
 
 `go test -race .` covers every case above against a stand-in edge. `e2e/run.ts` runs real ffmpeg against the real live edge
 code and plays the result with the site's player; real OBS too. `e2e/qa.ts` does it on the deployed QA, by hand only. `e2e/load.mjs` measures the load, `e2e/server-test.sh` the setup and deploy scripts on throwaway servers.
-All run in `.github/workflows/rtmp-relay.yml`.
+All run in `.github/workflows/rtmp-relay.yml`; deploying is `.github/workflows/rtmp-relay-deploy.yml`.
