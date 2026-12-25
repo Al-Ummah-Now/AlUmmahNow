@@ -132,7 +132,7 @@ test.describe('Release: bulk rename order', () => {
       const bilingual = await arPattern.isVisible().catch(() => false);
       if (bilingual) {
         await arPattern.fill('الدرس {n}');
-        await expect(page.locator('[data-testid="bulk-edit-preview-after"][data-language="ar"]')).toHaveText(['الدرس 1', 'الدرس 2', 'الدرس 3', 'الدرس 4']);
+        await expect(page.locator('[data-testid="bulk-edit-preview-after"][data-language="ar"]')).toHaveText(['الدرس ١', 'الدرس ٢', 'الدرس ٣', 'الدرس ٤']);
       } else {
         await page.getByTestId('rename-lang-ar').uncheck();
       }

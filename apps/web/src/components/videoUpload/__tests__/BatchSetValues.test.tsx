@@ -197,11 +197,11 @@ describe('upload queue "Set values"', () => {
     fireEvent.change(screen.getByTestId('rename-pattern-ar'), { target: { value: 'الدرس {n}' } });
     fireEvent.click(screen.getByTestId('batch-set-apply'));
     expect((screen.getAllByTestId('batch-file-title-en') as HTMLInputElement[]).map((i) => i.value)).toEqual(['Lesson 1', 'Lesson 2', 'Lesson 3']);
-    expect((screen.getAllByTestId('batch-file-title-ar') as HTMLInputElement[]).map((i) => i.value)).toEqual(['الدرس 1', 'الدرس 2', 'الدرس 3']);
+    expect((screen.getAllByTestId('batch-file-title-ar') as HTMLInputElement[]).map((i) => i.value)).toEqual(['الدرس ١', 'الدرس ٢', 'الدرس ٣']);
     await act(async () => {
       jest.advanceTimersByTime(800);
     });
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('vid-a', { titleLocalized: { en: 'Lesson 1', ar: 'الدرس 1' }, title: 'Lesson 1' }, { channelId: 'ch' }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith('vid-a', { titleLocalized: { en: 'Lesson 1', ar: 'الدرس ١' }, title: 'Lesson 1' }, { channelId: 'ch' }));
   });
 
   it('gives each row its own English and Arabic description', () => {

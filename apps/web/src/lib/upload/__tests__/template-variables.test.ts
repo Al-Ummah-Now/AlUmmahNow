@@ -39,6 +39,29 @@ function fillAll(text: string, context: VariableContext = {}) {
   }), context);
 }
 
+/** ٠–٩ for 0–9, as an Arabic title shows them. */
+const eastern = (text: string) => text.replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+
+describe('digits of the field', () => {
+  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(2026, 10, 20, 15, 4, 5)));
+  afterEach(() => jest.useRealTimers());
+
+  it('writes ٠–٩ in Arabic fields and 0–9 in English ones', () => {
+    const text = '{{date}} | {{datetime}} | {{time}} | {{year}}-{{month}}-{{day}} | {{hijri_date}} | {{hijri_year}} | {{upload_date}} | {{video_duration}}';
+    const out = fillAll(text, { uploadDate: '11/20/2026', videoDuration: '45:30' });
+    const english = out.titleLocalized!.en!.replace(' (en)', '');
+    expect(english).toMatch(/^11\/20\/2026 \| .*2026-11-20 \| 10\/6\/1448 \| 1448 \| 11\/20\/2026 \| 45:30$/);
+    expect(english).not.toMatch(/[٠-٩]/);
+    expect(out.titleLocalized!.ar).toBe(eastern(english));
+    expect(out.descriptionLocalized!.ar).toBe(eastern(english));
+  });
+
+  it('keeps what a person typed as typed', () => {
+    const out = fillAll('{{episode}} {{ayah}} {{video_title}}', { episode: '12', ayah: '1-7', videoTitle: 'Lesson 3' });
+    expect(out.titleLocalized!.ar).toBe('12 1-7 Lesson 3');
+  });
+});
+
 // The same names and outcomes as Studio for desktop (UploadParityTests.cs, AlUmmahNowDesktop#250).
 describe('values in the language of the field', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -131,7 +154,7 @@ describe('Hijri variables', () => {
       const out = fillAll(text);
       expect(out.titleLocalized).toEqual({
         en: `${date} ${year} ${english} ${english} (en)`,
-        ar: `${date} ${year} ${arabic} ${arabic}`,
+        ar: `${eastern(date)} ${eastern(year)} ${arabic} ${arabic}`,
       });
       // The Gregorian variables are of the same day
       expect(fillAll('{{year}}-{{month}}-{{day}}').title).toBe(day);

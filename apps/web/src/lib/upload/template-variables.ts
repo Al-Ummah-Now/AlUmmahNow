@@ -5,7 +5,7 @@
  * This file contains synchronous, client-side functions.
  */
 
-import { UploadTemplate, VideoCategory, formatDate, formatDateTime, formatTime } from '@al-ummah/shared-types';
+import { UploadTemplate, VideoCategory, formatDate, formatDateTime, formatTime, localizeDigits } from '@al-ummah/shared-types';
 import { getHijriMonthName, gregorianToHijri } from '@/components/calendar/utils/hijriConverter';
 import { channelLabel } from '@/lib/channel-name';
 import { englishOf } from '@/lib/localized-input';
@@ -48,8 +48,9 @@ export interface ProcessedMetadata {
 /**
  * Process template variables and return video metadata.
  *
- * Dates and numbers are in English with 0–9; a weekday, a month name and the channel's name are in
- * the language of the field they fill. The Hijri date is the Umm al-Qura one of the same day, from the
+ * Dates and numbers have the digits of the field they fill: ٠–٩ in an Arabic title or description, 0–9 in an
+ * English one. What a person typed (the episode, the video's title) stays as typed. A weekday, a month name and
+ * the channel's name are in the field's language too. The Hijri date is the Umm al-Qura one of the same day, from the
  * website's calendar: a browser's own table can be a day away from it. Studio for desktop fills templates the same way
  * (AlUmmahNowDesktop UploadTemplateFill.cs): change both together.
  */
@@ -62,20 +63,20 @@ export function processTemplateVariables(
   const input = (value: string | undefined) => value?.trim() ?? '';
 
   // Variable replacement map, for a field in `lang`
-  const variablesIn = (lang: 'en' | 'ar'): Record<string, string> => ({
+  const variablesIn = (lang: 'en' | 'ar', digits = (text: string) => localizeDigits(lang, text)): Record<string, string> => ({
     // Date/Time
     // The locale is explicit, so every browser agrees
-    '{{date}}': formatDate('en-US', now, {}),
-    '{{time}}': formatTime('en-US', now, { timeStyle: 'medium' }),
-    '{{datetime}}': formatDateTime('en-US', now, { dateStyle: 'short', timeStyle: 'medium' }),
-    '{{year}}': now.getFullYear().toString(),
-    '{{month}}': (now.getMonth() + 1).toString().padStart(2, '0'),
-    '{{day}}': now.getDate().toString().padStart(2, '0'),
+    '{{date}}': digits(formatDate('en-US', now, {})),
+    '{{time}}': digits(formatTime('en-US', now, { timeStyle: 'medium' })),
+    '{{datetime}}': digits(formatDateTime('en-US', now, { dateStyle: 'short', timeStyle: 'medium' })),
+    '{{year}}': digits(now.getFullYear().toString()),
+    '{{month}}': digits((now.getMonth() + 1).toString().padStart(2, '0')),
+    '{{day}}': digits(now.getDate().toString().padStart(2, '0')),
     '{{weekday}}': formatDate(lang === 'ar' ? 'ar' : 'en-US', now, { weekday: 'long' }),
 
     // Islamic dates
-    '{{hijri_date}}': hijri ? `${hijri.day}/${hijri.month}/${hijri.year}` : '',
-    '{{hijri_year}}': hijri ? hijri.year.toString() : '',
+    '{{hijri_date}}': hijri ? digits(`${hijri.day}/${hijri.month}/${hijri.year}`) : '',
+    '{{hijri_year}}': hijri ? digits(hijri.year.toString()) : '',
     '{{hijri_month}}': hijri ? getHijriMonthName(hijri.month, lang) : '',
     '{{islamic_month}}': hijri ? getHijriMonthName(hijri.month, lang) : '',
 
@@ -96,8 +97,8 @@ export function processTemplateVariables(
 
     // Video
     '{{video_title}}': context.videoTitle || '',
-    '{{video_duration}}': context.videoDuration || '',
-    '{{upload_date}}': context.uploadDate || formatDate('en-US', now, {}),
+    '{{video_duration}}': digits(context.videoDuration || ''),
+    '{{upload_date}}': digits(context.uploadDate || formatDate('en-US', now, {})),
   });
   const variables = { en: variablesIn('en'), ar: variablesIn('ar') };
 

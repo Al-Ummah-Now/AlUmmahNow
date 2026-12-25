@@ -102,7 +102,7 @@ export interface RenameOptions {
   rules?: Partial<Record<TitleLanguage, RenameRule>>;
   /** Which title fields change; the others are left alone */
   languages: TitleLanguage[];
-  /** Digits for {n} and {date} in the Arabic field. English always uses Latin digits. */
+  /** Digits for {n} and {date} in the Arabic field: ٠–٩ unless the creator picks 0–9. English always uses 0–9. */
   arabicDigits?: DigitStyle;
   /** Rows the user left out: unchanged and not numbered */
   excluded?: ReadonlySet<string> | readonly string[];
@@ -372,7 +372,7 @@ export function previewRename(subjects: readonly RenameSubject[], options: Renam
   const waiting = new Set<RenameRow>();
   for (const language of TITLE_LANGUAGES) {
     if (!options.languages.includes(language)) continue;
-    const digits: DigitStyle = language === 'ar' ? options.arabicDigits ?? 'latin' : 'latin';
+    const digits: DigitStyle = language === 'ar' ? options.arabicDigits ?? 'arabic-indic' : 'latin';
     const rule = options.rules?.[language] ?? options.rule;
     // Every language counts the same included videos in the same order: one {n} per video
     let index = 0;

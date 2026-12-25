@@ -91,7 +91,7 @@ describe('tokens', () => {
       'Noor 3: noext (clip-three)',
     ]);
     // {title} in the Arabic field is the Arabic title only: no Arabic title, the row is skipped (never borrowed)
-    expect(ar).toEqual(['', 'نور 2: Tafsir Al-Fatiha.part2 (درس)', '']);
+    expect(ar).toEqual(['', 'نور ٢: Tafsir Al-Fatiha.part2 (درس)', '']);
   });
 
   it('leaves unknown tokens as typed', () => {
@@ -133,10 +133,10 @@ describe('numbering', () => {
     ]);
   });
 
-  it('uses Arabic-Indic digits only in the Arabic field and only when picked', () => {
-    const plain = previewRename(files, { rule: { kind: 'pattern', pattern: 'درس {n}' }, languages: ['ar', 'en'] });
+  it('uses Arabic-Indic digits in the Arabic field, unless 0–9 is picked, and never in English', () => {
+    const plain = previewRename(files, { rule: { kind: 'pattern', pattern: 'درس {n}' }, languages: ['ar', 'en'], arabicDigits: 'latin' });
     expect(plain.find((r) => r.language === 'ar')?.after).toBe('درس 1');
-    const indic = previewRename(files, { rule: { kind: 'pattern', pattern: 'درس {n}', start: 10 }, languages: ['ar', 'en'], arabicDigits: 'arabic-indic' });
+    const indic = previewRename(files, { rule: { kind: 'pattern', pattern: 'درس {n}', start: 10 }, languages: ['ar', 'en'] });
     expect(indic.filter((r) => r.language === 'ar').map((r) => r.after)).toEqual(['درس ١٠', 'درس ١١', 'درس ١٢']);
     expect(indic.find((r) => r.language === 'en')?.after).toBe('درس 10');
   });
@@ -268,7 +268,7 @@ describe('English and Arabic in one pass, each with its own rule', () => {
   it('changes only the ticked language', () => {
     const rows = previewRename(pair, { rule: { kind: 'pattern', pattern: 'X' }, rules: { ar: { kind: 'pattern', pattern: 'الدرس {n}' } }, languages: ['ar'] });
     expect(rows.every((r) => r.language === 'ar')).toBe(true);
-    expect(renamedTitles(rows)).toEqual({ a: { ar: 'الدرس 1' }, b: { ar: 'الدرس 2' }, c: { ar: 'الدرس 3' } });
+    expect(renamedTitles(rows)).toEqual({ a: { ar: 'الدرس ١' }, b: { ar: 'الدرس ٢' }, c: { ar: 'الدرس ٣' } });
   });
 });
 
@@ -289,8 +289,8 @@ describe('empty source values', () => {
     expect(cell('b', 'ar')).toMatchObject({ skipped: 'no_title', changed: false, after: '', problems: [] });
     expect(cell('c', 'en')).toMatchObject({ skipped: 'no_title', changed: false });
     expect(cell('b', 'en').after).toBe('Series 2: Seerah');
-    expect(cell('c', 'ar').after).toBe('سلسلة 3: فقه');
-    expect(renamedTitles(rows)).toEqual({ a: { en: 'Series 1: Intro', ar: 'سلسلة 1: مقدمة' }, b: { en: 'Series 2: Seerah' }, c: { ar: 'سلسلة 3: فقه' } });
+    expect(cell('c', 'ar').after).toBe('سلسلة ٣: فقه');
+    expect(renamedTitles(rows)).toEqual({ a: { en: 'Series 1: Intro', ar: 'سلسلة ١: مقدمة' }, b: { en: 'Series 2: Seerah' }, c: { ar: 'سلسلة ٣: فقه' } });
     expect(renameSummary(rows)).toEqual({ applies: 4, blocked: 0, duplicates: 0, unchanged: 0, excluded: 0, skipped: 2 });
   });
 
