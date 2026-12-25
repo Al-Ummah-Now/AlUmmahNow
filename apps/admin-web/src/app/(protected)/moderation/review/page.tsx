@@ -7,9 +7,10 @@ import { formatDuration, translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { AlertsToggle } from './AlertsToggle';
+import { CheckAgain } from './CheckAgain';
 import { ReviewState } from './ReviewState';
 import { getAdminSession } from '@/lib/auth';
-import { hasAdminAccess } from '@/lib/roles';
+import { canManageReviewSettings, hasAdminAccess } from '@/lib/roles';
 import { findingCategoryLabel } from '@/lib/review-labels';
 import { sortHref } from '@/lib/list/sort';
 import { hrefWith } from '@/components/content/query';
@@ -68,7 +69,8 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
     logger.error('[review] Failed to load the queue', { tab, error: e instanceof Error ? e.message : String(e) });
   }
   // Review-only roles have no AI moderation page to go to
-  const opensAi = hasAdminAccess((await getAdminSession().catch(() => null))?.user.role);
+  const role = (await getAdminSession().catch(() => null))?.user.role;
+  const opensAi = hasAdminAccess(role);
   const query = { tab: tab === 'action_needed' ? undefined : tab, sort: sort === standard ? undefined : sort, pageSize: typeof raw.pageSize === 'string' ? String(pageSize) : undefined };
   const here = hrefWith('', query).slice(1);
   const orderName = (s: string) => translateDynamic(t, 'review.sorts', s);
@@ -93,6 +95,8 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
       <PageTabs area="/moderation/review" label="subPages.review.label" testId="review-area-tabs" />
 
       {stats && <ReviewState stats={stats} opensAi={opensAi} t={t} locale={locale} />}
+
+      {canManageReviewSettings(role) && <CheckAgain />}
 
       <PriorityTabs
         label={t('review.title')}
