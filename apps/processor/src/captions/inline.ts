@@ -48,6 +48,7 @@ import { reserveBudget, settleBudget, utcNextMonthStart } from '../moderation/bu
 import { USD_PER_NEURON, neuronsFor } from '../moderation/pricing';
 import { recordUsage } from '../moderation/usage';
 import { loadQuranIndex } from '../quran/review-matcher';
+import { within } from '../review/progress';
 import { assertRealAiAllowed, chatText, tokenUsage, ProviderError, type Usage } from '../review/provider';
 import { DeeplError, flagDeeplFailure, translatorFor, withoutDeepl, type Translator, type TranslatorEnv } from './translator';
 import { quranInText, translateAdminFieldsWithBudget } from './admin-fields';
@@ -275,6 +276,9 @@ const TITLE_PROMPT = [
 const TITLE_RETRY_PROMPT = `${TITLE_PROMPT}
 Start with { and end with }. Use exactly the keys "ar" and "en". Do not use Markdown, explanations, quotations, or placeholders. Keep each title under 90 characters.`;
 
+/** A person waits for this answer: a short title */
+const TITLE_CALL_MS = 60_000;
+
 class CaptionTitleError extends Error {
   constructor(readonly status: number, readonly code: string) { super(code); }
 }
@@ -330,12 +334,12 @@ async function suggestTitleWithBudget(
         spent = reserve;
         const gateway = env.AI_GATEWAY_ID;
         try {
-          result = await ai!.run(model, {
+          result = await within(ai!.run(model, {
             messages: [{ role: 'system', content: prompt }, { role: 'user', content }],
             max_tokens: outputTokens,
             chat_template_kwargs: { enable_thinking: false },
             temperature: attempt === 1 ? 0.1 : 0,
-          }, gateway ? { gateway: { id: gateway } } : undefined);
+          }, gateway ? { gateway: { id: gateway } } : undefined), TITLE_CALL_MS, 'title');
         } catch {
           fail('provider_error', attempt);
           throw new CaptionTitleError(502, 'translation_failed');

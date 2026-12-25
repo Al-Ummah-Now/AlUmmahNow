@@ -8,6 +8,7 @@ import type { createLogger } from '@al-ummah/logger';
 import { savedSettingsFromSearchDb, withTenancy } from '@al-ummah/tenancy/worker';
 import { loggerFor } from './lib/logger';
 import { purgeExpiredNotifications, trimNotificationInboxes } from './lib/notifications-store';
+import { whileInTime } from './model-time';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, holdDeadReview, isImageReviewPayload, isReviewAppealPayload, isReviewScanPayload, type ReviewConsumerEnv } from './review/consumer';
 import { handleModerationScan, isScanPayload } from './moderation/consumer';
 import { purgeExpiredModerationData } from './moderation/store';
@@ -519,6 +520,9 @@ export function jobSourcesOf(batch: { queue?: string; messages: readonly { body:
 
 async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnvironment, ctx?: ExecutionContextLike): Promise<void> {
   const logger = loggerFor(env);
+  const runStartedAt = Date.now();
+  const inTime = <M extends { body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }>(messages: unknown[], work: (one: M[]) => Promise<void>) =>
+    whileInTime(messages as M[], runStartedAt, env.MESSAGE_QUEUE as never, logger, (message) => work([message]));
   // Dead-letter queues: alert + store for replay (see src/dlq). Checked first:
   // a DLQ batch must never be processed (and fail) again as a normal message.
   if (isDeadLetterQueue(batch.queue)) {
@@ -537,14 +541,14 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   // videos queue (admin-api, DLQ replays): routed by message type, never by queue
   const categorize = batch.messages.filter(isCategorizeMessage);
   if (categorize.length) {
-    await processCategorizeMessages(categorize as unknown as CategorizeQueueMessage[], env as unknown as CategorizeEnv, logger);
+    await inTime<CategorizeQueueMessage>(categorize, (one) => processCategorizeMessages(one, env as unknown as CategorizeEnv, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isCategorizeMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // The kids check rides on both queues too
   const kids = batch.messages.filter(isKidsCheckMessage);
   if (kids.length) {
-    await processKidsCheckMessages(kids as unknown as KidsCheckQueueMessage[], env as unknown as KidsCheckEnv, ctx, logger);
+    await inTime<KidsCheckQueueMessage>(kids, (one) => processKidsCheckMessages(one, env as unknown as KidsCheckEnv, ctx, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isKidsCheckMessage(m)) };
     if (batch.messages.length === 0) return;
   }
@@ -586,7 +590,7 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   // On-demand transcription (AUN-CAPTIONS §5.1): one audio chunk per delivery, then the draft
   const captionJobs = batch.messages.filter(isCaptionJobMessage);
   if (captionJobs.length) {
-    await processCaptionJobMessages(captionJobs as unknown as CaptionJobQueueMessage[], env as unknown as CaptionJobEnv, ctx, logger);
+    await inTime<CaptionJobQueueMessage>(captionJobs, (one) => processCaptionJobMessages(one, env as unknown as CaptionJobEnv, ctx, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isCaptionJobMessage(m)) };
     if (batch.messages.length === 0) return;
   }
@@ -600,14 +604,14 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   // Transcript translation (AUN-CAPTIONS §5.7): one cue batch per delivery, then the draft
   const translateJobs = batch.messages.filter(isCaptionTranslateMessage);
   if (translateJobs.length) {
-    await processCaptionTranslateMessages(translateJobs as unknown as CaptionTranslateQueueMessage[], env as unknown as CaptionTranslateEnv, ctx, logger);
+    await inTime<CaptionTranslateQueueMessage>(translateJobs, (one) => processCaptionTranslateMessages(one, env as unknown as CaptionTranslateEnv, ctx, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isCaptionTranslateMessage(m)) };
     if (batch.messages.length === 0) return;
   }
   // Viewer-side translated titles (AUN-CAPTIONS §5.9): written back to api-videos
   const metadataJobs = batch.messages.filter(isMetadataTranslateMessage);
   if (metadataJobs.length) {
-    await processMetadataTranslateMessages(metadataJobs as unknown as MetadataTranslateQueueMessage[], env as unknown as InlineTranslateEnv, ctx, logger);
+    await inTime<MetadataTranslateQueueMessage>(metadataJobs, (one) => processMetadataTranslateMessages(one, env as unknown as InlineTranslateEnv, ctx, logger));
     batch = { ...batch, messages: batch.messages.filter((m) => !isMetadataTranslateMessage(m)) };
     if (batch.messages.length === 0) return;
   }

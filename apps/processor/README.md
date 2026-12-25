@@ -328,6 +328,22 @@ The worker implements comprehensive error handling:
 4. **Dead Letter Queue**: Failed messages after max retries are sent to DLQ for manual review
 5. **Unknown message types** are not retried (a retry cannot make them work).
 
+### Time limits of model calls
+
+The runtime ends a queue run after 15 minutes without a log line, so no model call may wait for ever.
+
+| Call | Limit |
+|---|---|
+| Text moderation, kids check, categories (`moderation/ai.ts` `runModel`) | 2 minutes |
+| Caption and title translation (Workers AI) | 2 minutes; no call of a step starts after 5 minutes |
+| DeepL | 30 seconds, then Workers AI takes over |
+| Title suggestion in Studio | 1 minute |
+| Transcription, one chunk of at most 10 minutes | 3 minutes |
+| Review of images and videos | `docs/specs/VIDEO-REVIEW.md` §4, §8 |
+
+A call that ran out of time is an error the job retries like any other. A batch of the videos queue shares
+one run: a message not started within 7 minutes goes back as a new message, at no retry (`src/model-time.ts`).
+
 ### Dead letters (`src/dlq`)
 
 The processor also consumes its environment's DLQ (`al-ummah-now-dlq`, `-stage`, `-qa`).
