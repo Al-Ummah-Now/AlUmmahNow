@@ -145,7 +145,7 @@ serves() { on sed -n 's/^RELAY_TLS_HOST=//p' /opt/rtmp-relay/relay.env; }
 health() { curl -s --cacert "$work/cert.pem" --resolve "relay.ours.test:443:$ip" --max-time 5 https://relay.ours.test/healthz; }
 ends() { # expected exit code, command…
   local want=$1 code=0; shift
-  "$@" >"$work/out" 2>&1 || code=$?
+  timeout 400 "$@" >"$work/out" 2>&1 || code=$?
   [ "$code" = "$want" ] || { cat "$work/out" >&2; fail "exit $code instead of $want: $*"; }
 }
 settings_for relay.ours.test
@@ -177,23 +177,34 @@ ends 255 ssh -o IdentitiesOnly=yes -i "$work/old" -F /dev/null -o BatchMode=yes 
 ends 0 ssh -o BatchMode=yes "$host" 'test -w /etc/shadow'
 
 step "CI's key does nothing else"
+denied() { # what, command…: it must fail, and soon
+  local what=$1 code=0; shift
+  timeout 40 "$@" >"$work/out" 2>&1 || code=$?
+  [ "$code" != 0 ] || fail "$what is possible"
+  [ "$code" != 124 ] || fail "$what: no answer within 40 seconds"
+}
+asked() { # command, request → what CI's user is told
+  local code=0
+  timeout 40 ssh "$ci" "$1" >"$work/out" 2>&1 <<<"$2" || code=$?
+  [ "$code" != 124 ] || fail "'$1': no answer within 40 seconds"
+  cat "$work/out"
+}
 status=$(printf 'action=status\nend=yes\n')
 for command in '' id 'cat /etc/shadow' '/usr/local/sbin/rtmp-relay-deploy; id' 'sudo -n id' bash; do
-  # shellcheck disable=SC2029
-  said=$(ssh "$ci" "$command" 2>&1 <<<id || true)
+  said=$(asked "$command" id)
   [ "$said" = 'refused: a line of the request is not name=value' ] || fail "'$command' gave: $said"
-  # shellcheck disable=SC2029
-  [[ $(ssh "$ci" "$command" 2>&1 <<<"$status") == *'"streams": 0'* ]] || fail "'$command' is not simply the deploy program"
+  [[ $(asked "$command" "$status") == *'"streams": 0'* ]] || fail "'$command' is not simply the deploy program"
 done
-said=$(ssh -tt -o LogLevel=INFO "$ci" 2>&1 <<<"$status" || true)
+said=$(timeout 40 ssh -tt -o LogLevel=INFO "$ci" 2>&1 <<<"$status" || true)
 [[ $said == *'PTY allocation request failed'* ]] || fail "a terminal: $said"
-if timeout 60 scp -q "$work/key.pub" "$ci:/tmp/x" 2>/dev/null || timeout 60 sftp -q -b /dev/null "$ci" 2>/dev/null; then fail 'files can be copied'; fi
+denied scp scp -q "$work/key.pub" "$ci:/tmp/x"
 if on test -e /tmp/x; then fail 'a file was copied'; fi
-if timeout 60 ssh -W localhost:5000 "$ci" </dev/null >/dev/null 2>&1; then fail 'local forwarding'; fi
-if timeout 60 ssh -o ExitOnForwardFailure=yes -R 7777:localhost:22 "$ci" <<<"$status" >/dev/null 2>&1; then fail 'remote forwarding'; fi
-if on su relay-deploy -c 'docker ps' >/dev/null 2>&1; then fail 'the user can use Docker'; fi
-if on su relay-deploy -c 'sudo -n id' >/dev/null 2>&1; then fail 'the user can be root'; fi
-if on su relay-deploy -c 'sudo -n /usr/local/sbin/rtmp-relay-deploy x' >/dev/null 2>&1; then fail 'arguments are taken'; fi
+denied sftp sftp -q -b /dev/null "$ci"
+denied 'local forwarding' ssh -W localhost:5000 "$ci" </dev/null
+denied 'remote forwarding' ssh -o ExitOnForwardFailure=yes -R 7777:localhost:22 "$ci" <<<"$status"
+denied 'Docker as the user' docker exec server su relay-deploy -c 'docker ps'
+denied 'sudo as the user' docker exec server su relay-deploy -c 'sudo -n id'
+denied 'sudo with arguments' docker exec server su relay-deploy -c 'sudo -n /usr/local/sbin/rtmp-relay-deploy x'
 if on su relay-deploy -c 'test -w /etc/ssh/relay-deploy.keys || test -w /usr/local/sbin/rtmp-relay-deploy || test -w /opt/rtmp-relay || test -w /etc/rtmp-relay-deploy.conf || test -w /usr/local/share/rtmp-relay'; then fail 'the user can change what root runs'; fi
 
 step 'requests that are refused'
@@ -215,12 +226,17 @@ refused 's#^action=.*#action=shell#'
 refused '' now=yes
 refused '' $'image=x\nend=yes'
 refused '' "$(head -c 5000 /dev/zero | tr '\0' a)"
-# One that never ends: it is dropped, and keeps nobody out meanwhile
-sleep 40 | ssh "$ci" >"$work/slow" 2>&1 &
+
+step 'clients that stay connected and never finish'
+sleep 60 | ssh "$ci" >"$work/silent" 2>&1 &
+{ echo action=status; sleep 60; } | ssh "$ci" >"$work/half" 2>&1 &
 sleep 2
-ends 0 timeout 8 ./deploy.sh "$ci" status
+# Others get in meanwhile, well before those two are given up
+ends 0 timeout 6 ./deploy.sh "$ci" status
 sleep 12
-grep -q 'refused: the request is not complete' "$work/slow" || fail 'an unfinished request is still waited for'
+for client in silent half; do
+  grep -q 'refused: the request is not complete' "$work/$client" || fail "the $client client is still waited for"
+done
 [ "$(started)" = "$before" ] || fail 'a refused request changed something'
 
 step 'CI: update, nothing to change, new settings, roll back'
