@@ -444,6 +444,34 @@ describe('needs-action sweep', () => {
     assert.equal((await statusOf('dlq:q-5')).status, 'open');
   });
 
+  it('closes the dead letter of a review check once the review has a result or a decision', async () => {
+    await ingestErrorEvents(db, [1, 2, 3, 4, 5].map((n) => deadLetter(n, 'The check did not end')), ctx());
+    const at = NOW.toISOString();
+    const rows: Array<[string, string, string | null, string | null, string | null]> = [
+      ['r1', 'approved', at, null, null], // checked again, and it finished
+      ['r2', 'checking', null, null, null],
+      ['r3', 'in_review', at, 'check_failed', null],
+      ['r4', 'rejected', null, 'check_failed', at],
+      ['r5', 'in_review', at, 'nsfw', null],
+    ];
+    for (const [id, status, checked, cause, decided] of rows) {
+      await db
+        .prepare("INSERT INTO content_reviews (id, subject_type, subject_id, status, mode, timing, checked_at, hold_cause, decided_at, created_at, updated_at) VALUES (?, 'video', 'v1', ?, 'enforce', 'pre', ?, ?, ?, ?, ?)")
+        .bind(id, status, checked, cause, decided, at, at)
+        .run();
+    }
+    const PROCESSOR = {
+      fetch: async (_url: string, init?: RequestInit) => {
+        const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+        return Response.json({ deadLetters: ids.map((id) => ({ id, source: 'videos', jobId: null, reviewId: id.replace('q-', 'r'), replayed: false })) });
+      },
+    };
+    assert.equal((await sweepNeedsAction({ REPORTS_DB: db, PROCESSOR, INTERNAL_API_KEY: 'k' }, NOW)).deadLetters, 3);
+    const statuses = [];
+    for (const n of [1, 2, 3, 4, 5]) statuses.push((await statusOf(`dlq:q-${n}`)).status);
+    assert.deepEqual(statuses, ['resolved', 'open', 'open', 'resolved', 'resolved']);
+  });
+
   it('closes the dead letters of a failed admin job once the job has its own item', async () => {
     const letter = (n: number) => scrubEvent({ ...deadLetter(n), action: { ...deadLetter(n).action!, itemType: 'admin-job', itemId: 'job-1' } })!;
     await ingestErrorEvents(db, [letter(1), letter(2)], ctx());

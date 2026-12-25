@@ -196,31 +196,37 @@ export interface DeadLetterFacts {
   source: DeadLetterRecord['source'];
   /** The admin job a dead-lettered AdminJob delivery belonged to (payload.jobId) */
   jobId: string | null;
+  /** The review a dead-lettered check was for (payload.reviewId): the item closes once that has a result */
+  reviewId?: string;
   replayed: boolean;
+}
+
+const REVIEW_SCANS: ReadonlyArray<number | null> = [MessageType.VideoReviewScan, MessageType.ImageReviewScan];
+
+/** An id in a stored message's payload; a truncated body is searched for it. */
+function payloadId(bodyJson: string, field: 'jobId' | 'reviewId'): string | null {
+  try {
+    const id = (JSON.parse(bodyJson) as { payload?: Record<string, unknown> } | null)?.payload?.[field];
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return bodyJson.match(new RegExp(`"${field}":"([^"]{1,100})"`))?.[1] ?? null;
+  }
 }
 
 /**
  * What the admin-api needs-action sweep needs to close an item by itself (#2198): the admin job of an
- * AdminJob dead letter (it closes once that job succeeds) and whether a message was replayed. Ids no
- * longer stored (expired) are left out.
+ * AdminJob dead letter (it closes once that job succeeds), the review of a dead-lettered check (it closes
+ * once that review has a result) and whether a message was replayed. Ids no longer stored (expired) are left out.
  */
 export async function describeDeadLetters(db: D1Database, ids: string[]): Promise<DeadLetterFacts[]> {
   if (!ids.length) return [];
   const rows = await db
-    .prepare(`SELECT id, source, body_json, replayed_at FROM dead_letters WHERE id IN (${ids.map(() => '?').join(', ')})`)
+    .prepare(`SELECT id, message_type, source, body_json, replayed_at FROM dead_letters WHERE id IN (${ids.map(() => '?').join(', ')})`)
     .bind(...ids)
-    .all<Pick<DeadLetterRecord, 'id' | 'source' | 'body_json' | 'replayed_at'>>();
+    .all<Pick<DeadLetterRecord, 'id' | 'message_type' | 'source' | 'body_json' | 'replayed_at'>>();
   return (rows.results ?? []).map((row) => {
-    let jobId: string | null = null;
-    if (row.source === 'admin-jobs') {
-      try {
-        const payload = (JSON.parse(row.body_json) as { payload?: { jobId?: unknown } } | null)?.payload;
-        jobId = typeof payload?.jobId === 'string' ? payload.jobId : null;
-      } catch {
-        // A truncated body: the job cannot be named, the item stays open
-        jobId = row.body_json.match(/"jobId":"([^"]{1,100})"/)?.[1] ?? null;
-      }
-    }
-    return { id: row.id, source: row.source, jobId, replayed: row.replayed_at !== null && row.replayed_at !== undefined };
+    const jobId = row.source === 'admin-jobs' ? payloadId(row.body_json, 'jobId') : null;
+    const reviewId = REVIEW_SCANS.includes(row.message_type) ? payloadId(row.body_json, 'reviewId') : null;
+    return { id: row.id, source: row.source, jobId, ...(reviewId ? { reviewId } : {}), replayed: row.replayed_at !== null && row.replayed_at !== undefined };
   });
 }
