@@ -148,7 +148,7 @@ test.describe('Release: bulk rename order', () => {
       for (const [n, title] of Object.entries(expected)) {
         await expect.poll(() => titleOf(user, channelId, ids[n]), { message: `"${n}" should be renamed "${title}"`, timeout: 30000 }).toBe(title);
         if (bilingual) {
-          const ar = title.replace('Lesson', 'الدرس');
+          const ar = title.replace('Lesson', 'الدرس').replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
           await expect.poll(() => titleOf(user, channelId, ids[n], 'ar'), { message: `"${n}" should be renamed "${ar}" in Arabic`, timeout: 30000 }).toBe(ar);
         }
       }
