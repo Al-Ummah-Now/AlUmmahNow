@@ -9,6 +9,8 @@
  * - admin job dead letters (`dlq:<id>` of an AdminJob): closed when the job later succeeded,
  *   dismissed when it was cancelled. The job id is the item's (processor flags admin-job dead
  *   letters with it) or, for older items, the processor reads it from the stored dead letter
+ * - dead letters of a review's check: closed once that review has a result or a person's decision,
+ *   for example after "Check again" (lib/review/check-again.ts)
  * - other dead letters: closed when the processor's row says it was replayed (the replay's own
  *   resolve was lost)
  * - R2 transcode items (`media-transcode:<video id>`): closed when the video's transcode is ready
@@ -95,6 +97,8 @@ export interface DeadLetterFacts {
   id: string;
   source: string;
   jobId: string | null;
+  /** The review a dead-lettered check was for */
+  reviewId?: string;
   replayed: boolean;
 }
 
@@ -118,7 +122,7 @@ async function describeDeadLetters(env: SweepEnv, ids: string[]): Promise<Map<st
 
 /**
  * Dead-letter items: an admin job that later succeeded (or was cancelled), one recorded failed whose own item is open
- * (it has the reason and the Retry), or a message already replayed.
+ * (it has the reason and the Retry), a check whose review has a result by now, or a message already replayed.
  */
 export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const items = await openItems(env.REPORTS_DB, 'dlq:*');
@@ -129,10 +133,25 @@ export async function deadLetterClosures(env: SweepEnv): Promise<Closure[]> {
   const jobOf = (it: OpenItem) => (it.item_type === 'admin-job' && it.item_id ? it.item_id : facts.get(it.item_key.slice('dlq:'.length))?.jobId ?? null);
   const out: Closure[] = [];
   const byJob = new Map<string, OpenItem[]>();
+  const byReview = new Map<string, OpenItem[]>();
   for (const it of items) {
     const job = jobOf(it);
+    const review = facts.get(it.item_key.slice('dlq:'.length))?.reviewId;
     if (job) byJob.set(job, [...(byJob.get(job) ?? []), it]);
     else if (facts.get(it.item_key.slice('dlq:'.length))?.replayed) out.push({ id: it.id, status: 'resolved', reason: 'The message was replayed' });
+    else if (review) byReview.set(review, [...(byReview.get(review) ?? []), it]);
+  }
+  const reviewIds = [...byReview.keys()];
+  for (let i = 0; i < reviewIds.length; i += 50) {
+    const part = reviewIds.slice(i, i + 50);
+    // Held because the check failed or the budget was used is no result: the item stays until there is one
+    const rows = await env.REPORTS_DB
+      .prepare(`SELECT id, decided_at FROM content_reviews WHERE id IN (${placeholders(part.length)}) AND (decided_at IS NOT NULL OR (checked_at IS NOT NULL AND COALESCE(hold_cause, '') NOT IN ('check_failed', 'budget')))`)
+      .bind(...part)
+      .all<{ id: string; decided_at: string | null }>();
+    for (const row of rows.results ?? []) {
+      for (const it of byReview.get(row.id) ?? []) out.push({ id: it.id, status: 'resolved', reason: row.decided_at ? 'A person decided on the review' : 'The check finished later' });
+    }
   }
   const jobIds = [...byJob.keys()];
   if (env.SEARCH_DB) {

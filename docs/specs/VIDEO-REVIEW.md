@@ -102,7 +102,7 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 | `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
 | `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |
 | `GET /api/review/check-again?hours=2` | checks to run again (the same people as the settings): `stopped`, still `checking` after `hours`, and `failed`, held as `check_failed`; up to 50 of each, `more` when there are others. Changes nothing |
-| `POST /api/review/check-again` | `{ids, hours?}`, 1 to 25 reviews: an answer for each, `queued` or `why` (`still_going`, `decided`, `claimed`, `not_current`, `other_reason`, `review_off`, `not_found`, `not_queued`). Audited `review_check_again` |
+| `POST /api/review/check-again` | `{ids, hours?}`, 1 to 25 reviews: an answer for each, `queued` or `why` (`still_going`, `decided`, `claimed`, `not_current`, `other_reason`, `review_off`, `not_found`, `not_queued`). Audited `review_check_again`. A check that ended in the dead-letter queue before it saved anything starts over; its item on the Errors page closes by itself once the review has a result (hourly sweep, `lib/errors-sweep.ts`) |
 | `GET /api/review/stats` | queue size, median and live queue time, shadow agreement; the mode, whether the checks may run here, the state of the text checks; today's checks (videos, passed, held, failed, when the last one ended, when the day starts again) and their cost |
 | `POST /api/review/devices` | register a reviewer's push device (native), or reuse the existing push registration |
 | `GET /api/me` | the signed-in staff member: `userId`, `displayName`, `displayNameLocalized`, `roles`, `permissions`. Someone who is not staff gets 403 `staff_only` |

@@ -304,7 +304,9 @@ when the cause is fixed or the work later succeeds.
   ready job; dead letters of admin jobs that later succeeded (or were
   cancelled; the job id is the item's, or the processor reads it from the
   stored dead letter, `POST /dlq/describe`), and of failed ones whose own
-  "Admin job failed" item is open; dead letters already replayed;
+  "Admin job failed" item is open; dead letters of a review's check once the
+  review has a result or a decision (for example after "Check again"); dead
+  letters already replayed;
   transcode items whose video was ready after the failure. Anything still
   failing stays open inside its cause. The sweep is also the one-time
   cleanup of older items: no hand-run script.

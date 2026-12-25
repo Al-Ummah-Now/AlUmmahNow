@@ -39,7 +39,7 @@ const ask = async (e: Env, body: Record<string, unknown> = {}, path = '/v1/scan'
 };
 
 describe('checking a review again', () => {
-	it('a stopped check goes on under the same review, with its media', async () => {
+	it('a stopped check, also one that saved no steps, goes on under the same review, with its media', async () => {
 		const e = env(state('checking'));
 		assert.equal(await ask(e), 'queued');
 		const [p] = sent(e);
