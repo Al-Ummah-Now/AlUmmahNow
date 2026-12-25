@@ -147,6 +147,8 @@ A video's page has a **Moderation check** card with one line for the title and d
 - the transcript, with flagged spans, click-to-seek, RTL Arabic and Quran reference chips
 - the metadata, with flagged words
 
+**Checking again:** admins and super admins have **Run failed checks again** above the tabs. It counts the checks that stopped or failed, asks in the in-app dialog, sends them a few at a time, and lists those that did not start with the reason. A review that is being checked or whose check failed has **Check again** in its Decision card.
+
 **NSFW handling:** thumbnails and frames are blurred by default and revealed one at a time with a button, and the player starts blurred on NSFW items.
 
 **Actions:** approve, reject with a reason, escalate, and undo. The settings page edits every threshold, the ETA and the budget.
