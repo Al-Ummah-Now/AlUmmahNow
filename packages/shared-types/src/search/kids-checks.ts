@@ -12,6 +12,7 @@ import type { SearchDb, SearchStatement } from './store';
 import { MessageType } from '../queue';
 import { isAudibleTrack, ORIGINAL_AUDIO_TRACK_ID, type AudioTrack } from '../audio-tracks';
 import { isAgeRestricted } from '../content-flags';
+import { MEDIA_THUMBNAIL } from '../media-delivery';
 import { CAPTION_JOB_TERMINAL, captionJobLostCutoffs, captionJobLostSql, editedMediaOf } from '../caption-jobs';
 import {
   KIDS_TEXT_LIMITS,
@@ -92,12 +93,19 @@ export function kidsDubs(video: unknown): AudioTrack[] {
 }
 
 /**
+ * A video's own frame is kept under pub/ or priv/ as the video is shown or hidden (media-delivery.ts), and follows a
+ * moment later. The same revision is the same picture, so its public address stands for both.
+ */
+const shownFrame = (url: unknown): unknown =>
+  typeof url === 'string' && url.endsWith(`/${MEDIA_THUMBNAIL}`) ? url.replace(/^(https?:\/\/[^/]+)\/priv\/[^/]+\//, '$1/pub/') : url;
+
+/**
  * What a result is about: title, description, tags, thumbnail, captions, added audio tracks, an age restriction and which Studio edit plays. Views, likes and other edits leave
  * it alone, so a person's decision stands until one of these changes.
  */
 export async function kidsContentKey(video: unknown): Promise<string> {
   const v = (video ?? {}) as Raw;
-  const thumbnail = v.thumbnailPending === true && v.thumbnailType !== 'custom' ? null : v.thumbnailUrl;
+  const thumbnail = v.thumbnailPending === true && v.thumbnailType !== 'custom' ? null : shownFrame(v.thumbnailUrl);
   const captions = (Array.isArray(v.subtitles) ? (v.subtitles as Raw[]) : [])
     .filter((t) => t?.status !== 'error' && t?.status !== 'processing')
     .map((t) => [t.language, t.storedAs ?? '', t.id, t.version ?? 0, t.uploadedAt, t.fileSize].map((x) => String(x ?? '')).join('|'))

@@ -401,6 +401,30 @@ describe('where a check stands', () => {
 		assert.equal((await getKidsCheck(d, 'k1'))?.state, 'waiting');
 	});
 
+	it('a person’s decision stands when the video was hidden and is shown again, wherever its own picture is kept meanwhile', async () => {
+		const frame = (path: string, rev = 'rev1') => ({ thumbnailUrl: `https://media.test/${path}/${rev}/thumb.jpg` });
+		for (const suitableNow of [true, false]) {
+			const d = db();
+			await sync(d, kidsVideo(frame('pub/k1')), 1);
+			const r = await run(d, kidsVideo(frame('pub/k1')), 1);
+			assert.equal(await decideKidsCheck(d, { videoId: 'k1', contentKey: r.contentKey, suitable: suitableNow, userId: 'a', now: NOW }), true);
+			const decided = async () => {
+				const row = (await getKidsCheck(d, 'k1'))!;
+				return [row.state, row.decided_by, row.needs_decision];
+			};
+			const before = await decided();
+			await sync(d, kidsVideo({ isHidden: true, ...frame('priv/-/k1') }), 2);
+			// Shown again first, and its files follow
+			await sync(d, kidsVideo(frame('priv/-/k1')), 3);
+			assert.deepEqual(await decided(), before);
+			await sync(d, kidsVideo(frame('pub/k1')), 4);
+			assert.deepEqual(await decided(), before);
+			assert.equal(kidsColumn(d), suitableNow ? 2 : 1);
+			await sync(d, kidsVideo(frame('priv/-/k1', 'rev2')), 5);
+			assert.equal((await getKidsCheck(d, 'k1'))?.state, 'waiting', 'another picture is new content');
+		}
+	});
+
 	it('after a person said "not suitable", an edit is checked again but only a person can say "suitable"', async () => {
 		const d = db();
 		await sync(d, kidsVideo(), 1);
