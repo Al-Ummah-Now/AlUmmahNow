@@ -50,7 +50,7 @@ interface Saved {
 
 export function progressKey(p: Pick<VideoReviewScanPayload, 'manifestKey' | 'reviewId' | 'trigger'>): string | null {
   if (!p.manifestKey || p.trigger === 'metadata_edit') return null;
-  return p.manifestKey.replace(/[^/]*$/, `progress-${p.reviewId}.json`);
+  return `${p.manifestKey.slice(0, p.manifestKey.lastIndexOf('/') + 1)}progress-${p.reviewId}.json`;
 }
 
 /** `work`, or a retryable error once `ms` have passed. */
