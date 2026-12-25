@@ -32,7 +32,7 @@ describe('set values for queued files', () => {
   it('sets titles from a pattern for all files, both languages on their own', () => {
     const result = applySetValues(rowsOf(), refs, patternForm('Tafsir {n}'), { overwrite: false });
     expect(refs.map((r) => result.rows[r.id].values.titleEn)).toEqual(['Tafsir 01', 'Tafsir 02', 'Tafsir 03']);
-    expect(refs.map((r) => result.rows[r.id].values.titleAr)).toEqual(['Tafsir 01', 'Tafsir 02', 'Tafsir 03']);
+    expect(refs.map((r) => result.rows[r.id].values.titleAr)).toEqual(['Tafsir ٠١', 'Tafsir ٠٢', 'Tafsir ٠٣']);
     expect(result.changed).toEqual(['r1', 'r2', 'r3']);
     // Setting is not typing: nothing is marked as the creator's own
     expect(result.rows.r1.touched).toEqual([]);
@@ -43,7 +43,7 @@ describe('set values for queued files', () => {
     rows.r2 = editRow(rows.r2, 'titleEn', { titleEn: 'My own title' });
     const kept = applySetValues(rows, refs, patternForm('Part {n}'), { overwrite: false });
     expect(kept.rows.r2.values.titleEn).toBe('My own title');
-    expect(kept.rows.r2.values.titleAr).toBe('Part 02');
+    expect(kept.rows.r2.values.titleAr).toBe('Part ٠٢');
     expect(kept.skipped).toBe(1);
 
     const overwritten = applySetValues(rows, refs, patternForm('Part {n}'), { overwrite: true });
