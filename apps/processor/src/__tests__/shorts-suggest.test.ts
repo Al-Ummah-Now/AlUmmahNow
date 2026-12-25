@@ -6,7 +6,7 @@
 import { join } from 'path';
 import { createLogger } from '@al-ummah/logger';
 import { MessageType, shortsAudioProfileKey, type AudioProfile, type CaptionCue, type CaptionDraft, type ShortsSuggestPayload } from '@al-ummah/shared-types';
-import { DEFAULT_SHORTS_SUGGEST_DAILY_NEURON_CAP, RANK_SYSTEM_PROMPT, SHORTS_SUGGEST_MODEL, handleShortsSuggest, runNeuronCap, windowPromptText, type ShortsSuggestEnv } from '../shorts/suggest';
+import { DEFAULT_SHORTS_SUGGEST_DAILY_NEURON_CAP, RANK_SYSTEM_PROMPT, SHORTS_MAX_CONTINUATIONS, SHORTS_SUGGEST_MODEL, handleShortsSuggest, shortsProgressKey, runNeuronCap, windowPromptText, type ShortsSuggestEnv } from '../shorts/suggest';
 import { isShortsSuggestMessage, processShortsSuggestMessages, type ShortsSuggestQueueMessage } from '../shorts/queue';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
@@ -52,16 +52,24 @@ class Bucket {
   async get(key: string) {
     return key in this.objects ? { text: async () => this.objects[key]! } : null;
   }
+  async put(key: string, value: string) {
+    this.objects[key] = value;
+  }
+  async delete(key: string) {
+    delete this.objects[key];
+  }
 }
 
 type AiCall = { model: string; input: { messages: Array<{ role: string; content: string }> } };
 
 /** Window prompts answer with clips around the sentences they see; the rank prompt flips them. */
-function mockAi(opts: { fail?: boolean; rank?: unknown } = {}) {
+function mockAi(opts: { fail?: boolean; rank?: unknown; answer?: (call: number) => Promise<unknown> | undefined } = {}) {
   const calls: AiCall[] = [];
   const ai = {
     async run(model: string, input: Record<string, unknown>) {
       calls.push({ model, input: input as AiCall['input'] });
+      const special = opts.answer?.(calls.length);
+      if (special) return special;
       if (opts.fail) throw new Error('3040: capacity');
       const messages = (input as AiCall['input']).messages;
       const content = messages[1]!.content;
@@ -93,7 +101,7 @@ const payload = (over: Partial<ShortsSuggestPayload> = {}): ShortsSuggestPayload
   profileKey: shortsAudioProfileKey('v1', 'r1'), durationSec: 1200, requestedAt: '2026-12-08T11:59:00Z', ...over,
 });
 
-function setup(opts: { fail?: boolean; status?: string; trigger?: 'manual' | 'auto'; cap?: string; rank?: unknown; noDraft?: boolean } = {}) {
+function setup(opts: { fail?: boolean; status?: string; trigger?: 'manual' | 'auto'; cap?: string; rank?: unknown; noDraft?: boolean; answer?: (call: number) => Promise<unknown> | undefined } = {}) {
   const reports = createSqliteD1(REPORTS_MIGRATIONS_DIR);
   const search = createSqliteD1(SEARCH_MIGRATIONS_DIR);
   search.raw.exec(`INSERT INTO short_suggestion_runs (id, channel_id, owner_id, video_id, requested_by, source_rev, caption_hash, transcript_source, transcript_language, transcript_key, trigger, status, audio_profile_key, duration_sec, counted_minutes, counted_month, created_at, updated_at)
@@ -105,12 +113,13 @@ function setup(opts: { fail?: boolean; status?: string; trigger?: 'manual' | 'au
   const { ai, calls } = mockAi(opts);
   const subtitles = new Bucket(opts.noDraft ? {} : { 'v1/drafts/ar.json': JSON.stringify(draft()) });
   const media = new Bucket({ [shortsAudioProfileKey('v1', 'r1')]: JSON.stringify(profile()) });
-  const env: ShortsSuggestEnv = { SEARCH_DB: search, REPORTS_DB: reports, AI: ai, subtitles, REVIEW_MEDIA: media, ...(opts.cap ? { SHORTS_SUGGEST_DAILY_NEURON_CAP: opts.cap } : {}) };
+  const sent: Array<{ type: number; payload: ShortsSuggestPayload }> = [];
+  const env: ShortsSuggestEnv = { MESSAGE_QUEUE: { send: async (m) => void sent.push(m as (typeof sent)[number]) }, SEARCH_DB: search, REPORTS_DB: reports, AI: ai, subtitles, REVIEW_MEDIA: media, ...(opts.cap ? { SHORTS_SUGGEST_DAILY_NEURON_CAP: opts.cap } : {}) };
   const run = () => search.raw.prepare('SELECT * FROM short_suggestion_runs WHERE id = ?').get(RUN) as Record<string, unknown>;
   const suggestions = () => search.raw.prepare('SELECT * FROM short_suggestions ORDER BY score DESC, id').all() as Array<Record<string, unknown>>;
   const budget = () => reports.raw.prepare("SELECT reserved FROM ai_budget_daily WHERE day = ? AND feature = 'shorts_suggest'").get(DAY) as { reserved: number } | undefined;
   const usage = () => reports.raw.prepare("SELECT SUM(neurons) AS neurons, SUM(calls) AS calls FROM ai_usage_daily WHERE day = ? AND feature = 'shorts_suggest'").get(DAY) as { neurons: number | null; calls: number | null };
-  return { env, calls, run, suggestions, budget, usage, reports, search };
+  return { env, sent, media, calls, run, suggestions, budget, usage, reports, search };
 }
 
 // ---------- the job ----------
@@ -324,5 +333,103 @@ describe('suggested Shorts job: attempts, log and the Errors page', () => {
     const t = setup({ status: 'failed' });
     expect(await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: true, now: NOW, attempt: 1 })).toEqual({ status: 'done', result: 'skipped' });
     expect(lines(t)).toEqual([]);
+  });
+});
+
+// ---------- a long video, over several queue runs ----------
+
+describe('suggested Shorts job: long videos', () => {
+  const FILE = shortsProgressKey({ videoId: 'v1', runId: RUN });
+  /** True from the `n`th question on */
+  const stopAfter = (n: number) => {
+    let asked = 0;
+    return () => ++asked > n;
+  };
+
+  it('goes on as a new message when its time is used up, and pays for no window twice', async () => {
+    const t = setup();
+    const first = await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW, shouldStop: stopAfter(1) });
+    expect(first).toEqual({ status: 'continued' });
+    expect(t.calls).toHaveLength(1);
+    expect(t.run().status).toBe('analyzing');
+    expect(t.sent).toEqual([expect.objectContaining({ type: MessageType.ShortsSuggest, payload: { ...payload(), continuation: 1 } })]);
+    expect(t.media.objects[FILE]).toBeDefined();
+    // Between the runs only what was spent stays reserved
+    expect(t.budget()!.reserved).toBeCloseTo(Number(t.usage().neurons), 6);
+
+    // The day's cap is for new analyses: this one has begun
+    t.reports.raw.exec(`UPDATE ai_budget_daily SET reserved = 1000000 WHERE feature = 'shorts_suggest'`);
+    const second = await handleShortsSuggest(t.sent[0]!.payload, t.env, logger, { lastAttempt: false, now: NOW });
+    expect(second).toEqual({ status: 'done', result: 'ready', suggestions: 2 });
+    // Two windows and the rank, each asked once over both runs
+    expect(t.calls).toHaveLength(3);
+    expect(new Set(t.calls.map((c) => c.input.messages[1]!.content)).size).toBe(3);
+    expect(Number(t.run().neurons_used)).toBeCloseTo(Number(t.usage().neurons), 6);
+    expect(t.media.objects[FILE]).toBeUndefined();
+  });
+
+  it('a call without an answer ends at its limit; the other windows still give suggestions', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'], now: NOW });
+    try {
+      const t = setup({ answer: (call) => (call === 1 ? new Promise(() => undefined) : undefined) });
+      let outcome: unknown;
+      const job = handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW }).then((o) => (outcome = o));
+      for (let i = 0; i < 200 && !outcome; i++) {
+        await new Promise((r) => setImmediate(r));
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+      await job;
+      expect(outcome).toMatchObject({ status: 'done', result: 'ready', suggestions: 1 });
+      expect(t.search.raw.prepare("SELECT detail FROM shorts_job_log WHERE event = 'windows_failed'").get()).toEqual({ detail: '1/2' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('starts over when the transcript was edited between the runs', async () => {
+    const t = setup();
+    await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW, shouldStop: stopAfter(1) });
+    const edited = draft();
+    edited.cues[0]!.segments = [{ type: 'speech', text: 'نص معدل' }];
+    (t.env.subtitles as Bucket).objects['v1/drafts/ar.json'] = JSON.stringify(edited);
+    await handleShortsSuggest(t.sent[0]!.payload, t.env, logger, { lastAttempt: false, now: NOW });
+    expect(t.calls).toHaveLength(4);
+    expect(t.run().status).toBe('ready');
+  });
+
+  it('gives back what a run the runtime ended had reserved', async () => {
+    const t = setup();
+    await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW, shouldStop: stopAfter(1) });
+    const kept = JSON.parse(t.media.objects[FILE]!);
+    t.media.objects[FILE] = JSON.stringify({ ...kept, reservation: { at: NOW, estimate: 500, spent: 0 } });
+    t.reports.raw.exec(`UPDATE ai_budget_daily SET reserved = reserved + 500 WHERE feature = 'shorts_suggest'`);
+    await handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW, attempt: 2 });
+    expect(t.budget()!.reserved).toBeCloseTo(Number(t.usage().neurons), 6);
+  });
+
+  it('is not continued for ever, and a cancelled run leaves no file', async () => {
+    const t = setup();
+    const last = payload({ continuation: SHORTS_MAX_CONTINUATIONS });
+    expect(await handleShortsSuggest(last, t.env, logger, { lastAttempt: false, now: NOW, shouldStop: stopAfter(1) })).toMatchObject({ status: 'retry' });
+    expect(t.media.objects[FILE]).toBeDefined();
+    expect(await handleShortsSuggest(last, t.env, logger, { lastAttempt: true, now: NOW, shouldStop: () => true })).toEqual({ status: 'done', result: 'failed', error: 'ai_failed' });
+    expect(t.sent).toHaveLength(0);
+    expect(t.media.objects[FILE]).toBeUndefined();
+
+    const c = setup();
+    await handleShortsSuggest(payload(), c.env, logger, { lastAttempt: false, now: NOW, shouldStop: stopAfter(1) });
+    c.search.raw.exec(`UPDATE short_suggestion_runs SET status = 'failed', error = 'cancelled' WHERE id = '${RUN}'`);
+    expect(await handleShortsSuggest(c.sent[0]!.payload, c.env, logger, { lastAttempt: false, now: NOW })).toEqual({ status: 'done', result: 'skipped' });
+    expect(c.media.objects[FILE]).toBeUndefined();
+  });
+
+  it('a message that had no time left in its batch goes on without using up a retry', async () => {
+    const t = setup();
+    const m = { body: { type: MessageType.ShortsSuggest, payload: payload() }, attempts: 1, ack: jest.fn(), retry: jest.fn() };
+    await processShortsSuggestMessages([m], t.env, logger, NOW, undefined, Date.now() - 6 * 60_000);
+    expect(m.ack).toHaveBeenCalledTimes(1);
+    expect(m.retry).not.toHaveBeenCalled();
+    expect(t.calls).toHaveLength(0);
+    expect(t.sent[0]!.payload.continuation).toBe(1);
   });
 });

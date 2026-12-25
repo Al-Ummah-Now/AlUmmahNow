@@ -555,7 +555,7 @@ async function handleQueue(batch: MessageBatch<AlUmmahMessage>, env: QueueEnviro
   // Suggested Shorts (AUN-SHORTS-SUGGEST) ride on the videos queue: the run row records the outcome
   const shorts = batch.messages.filter(isShortsSuggestMessage);
   if (shorts.length) {
-    await processShortsSuggestMessages(shorts as unknown as ShortsSuggestQueueMessage[], env as unknown as ShortsSuggestEnv, logger, undefined, ctx);
+    await processShortsSuggestMessages(shorts as unknown as ShortsSuggestQueueMessage[], env as unknown as ShortsSuggestEnv, logger, undefined, ctx, runStartedAt);
     batch = { ...batch, messages: batch.messages.filter((m) => !isShortsSuggestMessage(m)) };
     if (batch.messages.length === 0) return;
   }

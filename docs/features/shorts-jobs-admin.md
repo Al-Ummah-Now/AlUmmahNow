@@ -61,7 +61,18 @@ is a code (`created`, `waiting_captions`, `waiting_audio`, `audio_ready`, `audio
 `ready`, `failed`, `cancelled`, `retried`) and `detail` a reason code or a short fact, never a raw
 error or personal data. api-videos writes the lines it sees (create, captions, audio, Retry, Cancel,
 the export's state changes as Studio polls it); the processor writes the analysis attempts
-(`attempt_started`, `windows_failed`, `retry_scheduled`, `failed`, `ready`).
+(`attempt_started`, `windows_failed`, `retry_scheduled`, `failed`, `ready`, and `queued` with
+`continued` when a long analysis goes on in the next queue run).
+
+## Long videos
+
+The analysis makes one model call per 10 minutes of video, four side by side, each with a limit of
+2 minutes. The runtime ends a queue run after 15 minutes without a word, and other messages of the
+batch share that time, so no call starts after 5 minutes of a run: the analysis then goes on as a
+new message (at most 20 times). Finished parts are kept in MEDIA_PRIVATE at
+`shorts-audio/<videoId>/progress-<runId>.json` (`review/progress.ts`, shared with the video review),
+so no part is paid for twice, also after a retry. The file is deleted when the run ends. The day's
+cap applies to new analyses; one that has begun is finished.
 
 An export moves on only when Studio polls it (`getShortExtraction`): the hand-off to
 `publishRenderedDraft` needs the channel's context. The admin page reads the media worker's render

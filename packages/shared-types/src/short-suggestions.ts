@@ -88,6 +88,8 @@ export interface ShortsSuggestPayload {
   profileKey: string | null;
   durationSec: number;
   requestedAt: string;
+  /** How many queue runs the analysis has already taken (the processor's own messages) */
+  continuation?: number;
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -107,7 +109,8 @@ export function isShortsSuggestPayload(value: unknown): value is ShortsSuggestPa
     typeof t.key === 'string' && SAFE_KEY.test(t.key) && !t.key.includes('..') &&
     (p.profileKey === null || (typeof p.profileKey === 'string' && SAFE_KEY.test(p.profileKey) && !p.profileKey.includes('..'))) &&
     typeof p.durationSec === 'number' && Number.isFinite(p.durationSec) && p.durationSec > 0 &&
-    typeof p.requestedAt === 'string'
+    typeof p.requestedAt === 'string' &&
+    (p.continuation === undefined || (Number.isInteger(p.continuation) && p.continuation >= 0))
   );
 }
 

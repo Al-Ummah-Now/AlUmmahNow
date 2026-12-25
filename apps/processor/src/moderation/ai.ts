@@ -9,6 +9,7 @@ import type { D1Database } from '@al-ummah/shared-types';
 import { MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES } from '@al-ummah/shared-types';
 import { brandText, type Brand } from '@al-ummah/tenancy';
 import { within } from '../review/progress';
+import type { Usage } from '../review/provider';
 import { MODELS } from './pricing';
 import { estimateTokens } from './text';
 import { recordUsage } from './usage';
@@ -30,6 +31,8 @@ export interface AiContext {
   now?: number | undefined;
   /** Usage feature the calls are recorded under (default 'moderation'). */
   feature?: string | undefined;
+  /** Calls are listed here instead of booked: the caller books them (review/progress.ts) */
+  usage?: Usage[] | undefined;
 }
 
 interface UsageField {
@@ -46,7 +49,8 @@ export async function runModel(ctx: AiContext, model: string, input: Record<stri
   const usage = (result as { usage?: UsageField } | null)?.usage;
   const inputTokens = usage?.prompt_tokens ?? estimateIn;
   const outputTokens = usage?.completion_tokens ?? estimateOut(result);
-  ctx.spent += await recordUsage(ctx.db, ctx.logger, { model, inputTokens, outputTokens, surface: ctx.surface, feature: ctx.feature }, ctx.now);
+  if (ctx.usage) ctx.usage.push({ model, inputUnits: inputTokens, outputUnits: outputTokens });
+  else ctx.spent += await recordUsage(ctx.db, ctx.logger, { model, inputTokens, outputTokens, surface: ctx.surface, feature: ctx.feature }, ctx.now);
   return result;
 }
 

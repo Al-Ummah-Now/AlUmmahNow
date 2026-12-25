@@ -14,7 +14,7 @@ import type { ReviewFinding, ReviewMediaManifest, VideoReviewScanPayload, VideoR
 import { brandHostSet, type Brand } from '@al-ummah/tenancy';
 import type { ImageScores, ModerationProvider, ReviewImage, TranscriptSegment, Usage } from './provider';
 import { FixtureModerationProvider, ProviderError } from './provider';
-import { inParallel, type ReviewRun } from './progress';
+import { inParallel, type SavedRun } from './progress';
 
 /** The part of an R2 bucket the pipeline reads (MEDIA_PRIVATE). */
 export interface ReviewMediaBucket {
@@ -30,7 +30,7 @@ export interface PipelineDeps {
   /** Stage 2 calls at most this many frames (the highest scoring), per video */
   maxStage2?: number;
   /** Keeps every finished step, and books what the calls used */
-  run: ReviewRun;
+  run: SavedRun;
   /** The transcoder's manifest (readManifest); null: there is none */
   manifest: ReviewMediaManifest | null;
 }
@@ -201,7 +201,7 @@ export async function readManifest(media: ReviewMediaBucket | undefined, payload
 }
 
 /** What is left to look at and listen to; `speechSeconds` is all of it, since its text is checked last. */
-export function workLeft(manifest: ReviewMediaManifest | null, run: Pick<ReviewRun, 'has'>): { frames: number; audioSeconds: number; speechSeconds: number } {
+export function workLeft(manifest: ReviewMediaManifest | null, run: Pick<SavedRun, 'has'>): { frames: number; audioSeconds: number; speechSeconds: number } {
   const seconds = (chunks: ReviewMediaManifest['audio']) => chunks.reduce((sum, c) => sum + Math.max(0, c.endMs - c.startMs) / 1000, 0);
   const audio = manifest?.audio ?? [];
   return {

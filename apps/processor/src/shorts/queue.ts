@@ -5,7 +5,8 @@
  * every window failed stays `analyzing` until the last attempt, then it is marked `failed` (the
  * allowance is given back) and the message is acked: the run row is the record, Studio shows the
  * failure and the creator can ask again. A D1 or R2 error before the run could be updated is
- * retried, then goes to the DLQ (stored and alerted).
+ * retried, then goes to the DLQ (stored and alerted). An analysis that used up its share of the queue
+ * run goes on as a new message (`continued`), which has retries of its own.
  */
 import type { Logger } from '@al-ummah/logger';
 import { MessageType, isShortsSuggestPayload, type ExecutionContextLike } from '@al-ummah/shared-types';
@@ -29,7 +30,7 @@ export function isShortsSuggestMessage(message: { body?: { type?: unknown } | nu
   return message.body?.type === MessageType.ShortsSuggest;
 }
 
-export async function processShortsSuggestMessages(messages: ShortsSuggestQueueMessage[], env: ShortsSuggestEnv, logger: Logger, now?: number, ctx?: ExecutionContextLike): Promise<void> {
+export async function processShortsSuggestMessages(messages: ShortsSuggestQueueMessage[], env: ShortsSuggestEnv, logger: Logger, now?: number, ctx?: ExecutionContextLike, runStartedAt?: number): Promise<void> {
   for (const message of messages) {
     const payload = message.body?.payload;
     if (!isShortsSuggestPayload(payload)) {
@@ -39,7 +40,7 @@ export async function processShortsSuggestMessages(messages: ShortsSuggestQueueM
     }
     const attempts = message.attempts ?? 1;
     try {
-      const outcome = await handleShortsSuggest(payload, env, logger, { lastAttempt: attempts > SHORTS_SUGGEST_MAX_RETRIES, attempt: attempts, ...(ctx ? { ctx } : {}), ...(now !== undefined ? { now } : {}) });
+      const outcome = await handleShortsSuggest(payload, env, logger, { lastAttempt: attempts > SHORTS_SUGGEST_MAX_RETRIES, attempt: attempts, ...(ctx ? { ctx } : {}), ...(runStartedAt !== undefined ? { runStartedAt } : {}), ...(now !== undefined ? { now } : {}) });
       if (outcome.status === 'retry') message.retry({ delaySeconds: shortsSuggestRetryDelay(attempts) });
       else message.ack();
     } catch (error) {
