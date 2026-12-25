@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { HELP_AR, HELP_CLIP_IDS, HELP_EN, HELP_PICTURE_IDS, HELP_TOPIC_IDS, NO_FEATURES, type HelpBlock, type HelpTranslations } from '@al-ummah/shared-types';
+import { HELP_AR, HELP_CLIP_IDS, HELP_EN, HELP_PICTURE_IDS, HELP_TOPIC_IDS, NO_FEATURES, STUDIO_AR, STUDIO_EN, type HelpBlock, type HelpTranslations } from '@al-ummah/shared-types';
 import { helpClipSrc, helpPictureSrc, helpSearchEntries, parseInline, plainText, visibleHelpTopics } from '../content';
 import { helpTopicExists } from '../features-server';
 import { pageCopy } from '@/lib/brand';
@@ -80,6 +80,26 @@ describe('Help content', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe('going live with OBS', () => {
+  const steps = (help: HelpTranslations) => help.topics.creating.sections.find((s) => s.id === 'go-live')!.blocks.flatMap((b) => (b.type === 'steps' ? [b.items.map(plainText)] : []));
+
+  // The Go live page says "here" and "below"; Help names the page instead. Everything else is the same text
+  it.each([['en', HELP_EN, STUDIO_EN], ['ar', HELP_AR, STUDIO_AR]] as const)('gives the numbered steps of Studio’s Go live page (%s)', (_, help, studio) => {
+    const { steps: page, goLive, obs, keyWarning } = studio.live.goLive;
+    const [rtmp, https] = steps(help);
+    expect(rtmp).toEqual([page.rtmp, page.keyframes, expect.stringContaining(goLive), page.stream]);
+    expect(https).toEqual([expect.stringContaining(obs.title), rtmp[2], expect.stringContaining('Start Recording')]);
+    expect(https[0].slice(0, 90)).toBe(page['https-hls'].slice(0, 90));
+    expect(https[2].slice(0, 45)).toBe(page.record.slice(0, 45));
+    expect(JSON.stringify(help.topics.creating)).toContain(keyWarning);
+  });
+
+  it('is in no search while going live is off for the reader', () => {
+    const found = (live: boolean) => helpSearchEntries(HELP_EN, HELP_AR, { ...NO_FEATURES, live }).some((e) => e.id === 'creating#go-live');
+    expect([found(false), found(true)]).toEqual([false, true]);
   });
 });
 
