@@ -406,6 +406,28 @@ export const HELP_EN: HelpTranslations = {
           ],
         },
         {
+          id: 'go-live',
+          feature: 'live',
+          heading: 'Go live with OBS',
+          blocks: [
+            { type: 'p', text: 'In Studio, open **Content**, then **Live**, and select **New live stream**. The stream’s own page then shows its server URL, its stream key and your steps. Which steps are yours depends on how the server URL starts.' },
+            { type: 'p', text: '**If the server URL starts with rtmps:**' },
+            { type: 'steps', items: [
+              'In OBS, open Settings, then Stream. Choose the service “Custom”, then paste the server URL and the stream key.',
+              'In OBS, open Settings, then Output. Set “Output Mode” to “Advanced” and “Keyframe Interval” to 2 s, so viewers see your stream sooner.',
+              'On the stream’s page in Studio, press **Go live**.',
+              'In OBS, press Start Streaming.',
+            ] },
+            { type: 'p', text: '**If the server URL starts with https:**' },
+            { type: 'steps', items: [
+              'In OBS, open Settings, then Output. Choose the output mode “Advanced” and open the Recording tab. Fill it in with the values under “OBS recording settings” on the stream’s page.',
+              'On the stream’s page in Studio, press **Go live**.',
+              'In OBS, press Start Recording. That sends your stream to the site. Don’t press Start Streaming.',
+            ] },
+            { type: 'tip', text: 'Keep your stream key private: anyone with it can stream to your channel.' },
+          ],
+        },
+        {
           id: 'scheduling',
           heading: 'Scheduling',
           blocks: [
@@ -891,6 +913,28 @@ export const HELP_AR: HelpTranslations = {
           blocks: [
             { type: 'p', text: 'افتح قائمة الحساب واختر **الاستوديو**. يفتح على القناة التي تتصرّف باسمها: مرئياتها والمسودات والتعديل والإحصاءات. ولإدارة قناة أخرى بدّل القناة من القائمة.' },
             { type: 'figure', picture: 'creating-studio', alt: 'الاستوديو ومرئيات القناة', markers: ['مرئياتك', 'تعديل'] },
+          ],
+        },
+        {
+          id: 'go-live',
+          feature: 'live',
+          heading: 'البث المباشر عبر OBS',
+          blocks: [
+            { type: 'p', text: 'في الاستوديو افتح **المحتوى** ثم **البث المباشر**، واختر **بث مباشر جديد**. تعرض صفحة البث بعدها عنوان الخادم ومفتاح البث والخطوات. وتختلف الخطوات بحسب بداية عنوان الخادم.' },
+            { type: 'p', text: '**إذا كان عنوان الخادم يبدأ بـ rtmps:**' },
+            { type: 'steps', items: [
+              'في OBS افتح «الإعدادات» (Settings) ثم «البث» (Stream). اختر الخدمة «مخصّص» (Custom)، ثم الصق عنوان الخادم ومفتاح البث.',
+              'في OBS افتح «الإعدادات» (Settings) ثم «المخرجات» (Output). اجعل «وضع المخرجات» (Output Mode) «متقدم» (Advanced)، و«الفاصل بين الإطارات الرئيسية» (Keyframe Interval) ثانيتين، ليصل بثك إلى المشاهدين أسرع.',
+              'في صفحة البث في الاستوديو اضغط **ابدأ البث**.',
+              'في OBS اضغط «بدء البث» (Start Streaming).',
+            ] },
+            { type: 'p', text: '**إذا كان عنوان الخادم يبدأ بـ https:**' },
+            { type: 'steps', items: [
+              'في OBS افتح «الإعدادات» (Settings) ثم «المخرجات» (Output). اختر وضع المخرجات «متقدم» (Advanced) وافتح تبويب «التسجيل» (Recording)، ثم املأه بالقيم التي تحت «إعدادات التسجيل في OBS» في صفحة البث.',
+              'في صفحة البث في الاستوديو اضغط **ابدأ البث**.',
+              'في OBS اضغط «بدء التسجيل» (Start Recording)، فهو الذي يرسل بثك إلى الموقع. لا تضغط «بدء البث» (Start Streaming).',
+            ] },
+            { type: 'tip', text: 'احفظ مفتاح البث سرًّا: من يملكه يستطيع البث إلى قناتك.' },
           ],
         },
         {

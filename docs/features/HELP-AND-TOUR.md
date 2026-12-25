@@ -31,6 +31,7 @@ The videos site explains itself in two ways:
 - A topic has sections, and a section has blocks: `p`, `steps`, `list`, `tip`, `table`, `figure`, `clip` and `tour` (the "Show me" button). Inline text may use `**bold**` and `[link](/path)`. The path is under the page's locale.
 - English and Arabic must have the same shape: the same sections, pictures and list lengths. The jest test fails otherwise.
 - Use the words shown on screen in each language. Use «مرئي / مرئيات» for video, and «المقاطع القصيرة» for Shorts. Keep the tone of a general content-sharing site.
+- **Go live with OBS** (`creating#go-live`) repeats the numbered steps of Studio's Go live page (`t.studio.live.goLive.steps`). Change both together: a jest test compares them.
 - An admin can correct a sentence without a deploy through the translation store (`help.*` keys in `overrides`).
 
 ## The tour
