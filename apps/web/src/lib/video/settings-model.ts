@@ -51,11 +51,20 @@ export function qualityHeights(levels: ArrayLike<QualityLevelLike> | null | unde
   return [...heights].sort((a, b) => b - a);
 }
 
+/** The quality menu's words, from the player's dictionary */
+export interface QualityLabels {
+  auto: string;
+  height: string;
+  autoHeight: string;
+}
+
+const withHeight = (text: string, height: number | string, locale: FormatLocale) => text.replace('{n}', localizeDigits(locale, height));
+
 /** Menu options for quality, or none when the stream exposes no renditions (Safari native HLS). */
-export function qualityOptions(levels: ArrayLike<QualityLevelLike> | null | undefined, autoLabel: string, locale: FormatLocale = 'en'): MenuOption[] {
+export function qualityOptions(levels: ArrayLike<QualityLevelLike> | null | undefined, labels: QualityLabels, locale: FormatLocale = 'en'): MenuOption[] {
   const heights = qualityHeights(levels);
   if (heights.length === 0) return [];
-  return [{ id: AUTO, label: autoLabel }, ...heights.map((h) => ({ id: String(h), label: `${localizeDigits(locale, h)}p` }))];
+  return [{ id: AUTO, label: labels.auto }, ...heights.map((h) => ({ id: String(h), label: withHeight(labels.height, h, locale) }))];
 }
 
 /** "auto" while every rendition is enabled, otherwise the enabled height. */
@@ -70,10 +79,10 @@ export function selectQuality(levels: ArrayLike<QualityLevelLike> | null | undef
   for (const l of list(levels)) l.enabled = id === AUTO || String(l.height) === id;
 }
 
-/** The value shown on the Quality row: "Auto (720p)" while adapting, or the chosen height. */
-export function qualityValue(currentId: string, playingHeight: number | undefined, autoLabel: string, locale: FormatLocale = 'en'): string {
-  if (currentId !== AUTO) return `${localizeDigits(locale, currentId)}p`;
-  return playingHeight ? `${autoLabel} (${localizeDigits(locale, playingHeight)}p)` : autoLabel;
+/** The value shown on the Quality row: "Auto (720p)" while adapting («تلقائي، ٧٢٠ بكسل»), or the chosen height. */
+export function qualityValue(currentId: string, playingHeight: number | undefined, labels: QualityLabels, locale: FormatLocale = 'en'): string {
+  if (currentId !== AUTO) return withHeight(labels.height, currentId, locale);
+  return playingHeight ? withHeight(labels.autoHeight, playingHeight, locale) : labels.auto;
 }
 
 /** "1.5×" / «١٫٥×»; normal speed is the word. */

@@ -17,6 +17,8 @@ import {
   speedLabel,
   speedOptions,
 } from '../settings-model';
+import { AR_TRANSLATIONS as ar } from '../i18n/translations/ar';
+import { EN_TRANSLATIONS as en } from '../i18n/translations/en';
 
 const levels = () => [
   { height: 360, enabled: true },
@@ -27,7 +29,7 @@ const levels = () => [
 
 describe('quality (production behaviour)', () => {
   it('lists Auto then each distinct height, highest first', () => {
-    expect(qualityOptions(levels(), 'Auto')).toEqual([
+    expect(qualityOptions(levels(), en.quality)).toEqual([
       { id: AUTO, label: 'Auto' },
       { id: '1080', label: '1080p' },
       { id: '720', label: '720p' },
@@ -36,9 +38,9 @@ describe('quality (production behaviour)', () => {
   });
 
   it('offers no quality row without renditions (Safari native HLS)', () => {
-    expect(qualityOptions([], 'Auto')).toEqual([]);
-    expect(qualityOptions(undefined, 'Auto')).toEqual([]);
-    expect(qualityOptions([{ enabled: true }], 'Auto')).toEqual([]);
+    expect(qualityOptions([], en.quality)).toEqual([]);
+    expect(qualityOptions(undefined, en.quality)).toEqual([]);
+    expect(qualityOptions([{ enabled: true }], en.quality)).toEqual([]);
   });
 
   it('enables only the chosen height, and every rendition for Auto', () => {
@@ -52,11 +54,16 @@ describe('quality (production behaviour)', () => {
   });
 
   it('shows what Auto is playing', () => {
-    expect(qualityValue(AUTO, 720, 'Auto')).toBe('Auto (720p)');
-    expect(qualityValue(AUTO, undefined, 'Auto')).toBe('Auto');
-    expect(qualityValue('1080', 720, 'Auto')).toBe('1080p');
-    expect(qualityValue(AUTO, 360, 'تلقائي', 'ar')).toBe('تلقائي (٣٦٠p)');
-    expect(qualityValue('1080', 720, 'تلقائي', 'ar')).toBe('١٠٨٠p');
+    expect(qualityValue(AUTO, 720, en.quality)).toBe('Auto (720p)');
+    expect(qualityValue(AUTO, undefined, en.quality)).toBe('Auto');
+    expect(qualityValue('1080', 720, en.quality)).toBe('1080p');
+    expect(qualityValue(AUTO, 360, ar.quality, 'ar')).toBe('تلقائي، ٣٦٠ بكسل');
+    expect(qualityValue('1080', 720, ar.quality, 'ar')).toBe('١٠٨٠ بكسل');
+  });
+
+  it('mixes no Latin letter into the Arabic labels', () => {
+    const labels = [...qualityOptions(levels(), ar.quality, 'ar').map((o) => o.label), qualityValue(AUTO, 720, ar.quality, 'ar')];
+    expect(labels.filter((l) => /[A-Za-z0-9]/.test(l))).toEqual([]);
   });
 });
 
