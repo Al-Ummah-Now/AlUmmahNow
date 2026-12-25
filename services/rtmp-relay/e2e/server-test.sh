@@ -187,10 +187,10 @@ for command in '' id 'cat /etc/shadow' '/usr/local/sbin/rtmp-relay-deploy; id' '
 done
 said=$(ssh -tt -o LogLevel=INFO "$ci" 2>&1 <<<"$status" || true)
 [[ $said == *'PTY allocation request failed'* ]] || fail "a terminal: $said"
-if scp -q "$work/key.pub" "$ci:/tmp/x" 2>/dev/null || sftp -q -b /dev/null "$ci" 2>/dev/null; then fail 'files can be copied'; fi
+if timeout 60 scp -q "$work/key.pub" "$ci:/tmp/x" 2>/dev/null || timeout 60 sftp -q -b /dev/null "$ci" 2>/dev/null; then fail 'files can be copied'; fi
 if on test -e /tmp/x; then fail 'a file was copied'; fi
-if ssh -W localhost:5000 "$ci" </dev/null >/dev/null 2>&1; then fail 'local forwarding'; fi
-if ssh -o ExitOnForwardFailure=yes -R 7777:localhost:22 "$ci" <<<"$status" >/dev/null 2>&1; then fail 'remote forwarding'; fi
+if timeout 60 ssh -W localhost:5000 "$ci" </dev/null >/dev/null 2>&1; then fail 'local forwarding'; fi
+if timeout 60 ssh -o ExitOnForwardFailure=yes -R 7777:localhost:22 "$ci" <<<"$status" >/dev/null 2>&1; then fail 'remote forwarding'; fi
 if on su relay-deploy -c 'docker ps' >/dev/null 2>&1; then fail 'the user can use Docker'; fi
 if on su relay-deploy -c 'sudo -n id' >/dev/null 2>&1; then fail 'the user can be root'; fi
 if on su relay-deploy -c 'sudo -n /usr/local/sbin/rtmp-relay-deploy x' >/dev/null 2>&1; then fail 'arguments are taken'; fi
@@ -210,11 +210,17 @@ refused 's#^RELAY_MEMORY=.*#RELAY_MEMORY=300m;id#'
 # shellcheck disable=SC2016
 refused 's#^RELAY_MEMORY=.*#RELAY_MEMORY=$(id)#'
 refused 's#^GOMEMLIMIT=.*#RELAY_CERT_FILE=/x#'
-refused 's#^GOMEMLIMIT=.*##'
+refused '/^GOMEMLIMIT=/d'
 refused 's#^action=.*#action=shell#'
 refused '' now=yes
 refused '' $'image=x\nend=yes'
 refused '' "$(head -c 5000 /dev/zero | tr '\0' a)"
+# One that never ends: it is dropped, and keeps nobody out meanwhile
+sleep 40 | ssh "$ci" >"$work/slow" 2>&1 &
+sleep 2
+ends 0 timeout 8 ./deploy.sh "$ci" status
+sleep 12
+grep -q 'refused: the request is not complete' "$work/slow" || fail 'an unfinished request is still waited for'
 [ "$(started)" = "$before" ] || fail 'a refused request changed something'
 
 step 'CI: update, nothing to change, new settings, roll back'

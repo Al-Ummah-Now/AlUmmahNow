@@ -23,8 +23,6 @@ die() { echo "$1" >&2 || true; exit "$2"; }
 
 cd /opt/rtmp-relay
 [ -e prepared ] || die 'the server is not prepared: run prepare-server.sh (a new server prepares itself in its first minutes)' 2
-exec 9>/run/rtmp-relay-deploy.lock
-flock -w 10 9 || die 'another deploy is running' 1
 
 # Where images may come from and which names the relay may use. allow-ci.sh writes it; without it only root gets here.
 IMAGES='' DOMAIN=''
@@ -39,8 +37,12 @@ while IFS= read -r line || [ -n "$line" ]; do
   [[ " action image now move end ${settings[*]} " == *" $name "* ]] || die 'refused: the request has a name it may not have' 2
   [ -z "${q[$name]:-}" ] || die "refused: $name is there twice" 2
   q[$name]=$value
-done < <(head -c 4096)
+# Whoever does not finish a request is not waited for
+done < <(timeout 10 head -c 4096)
 [ "${q[end]:-}" = yes ] || die 'refused: the request is not complete' 2
+# Only now, so that an unfinished request keeps nobody out
+exec 9>/run/rtmp-relay-deploy.lock
+flock -w 10 9 || die 'another deploy is running' 1
 
 want() { [[ ${q[$1]:-} =~ ^($2)$ ]] || die "refused: $1 is missing or not allowed" 2; }
 ours() { [ -z "$DOMAIN" ] || [[ $1 == *".$DOMAIN" ]] || die 'refused: a name outside our domain' 2; }
