@@ -103,7 +103,7 @@ export class ContactQueue extends ContactRoute {
     tags: TAGS,
     summary: 'Contact messages as a queue: Action needed / History (docs/admin/QUEUES.md)',
     description:
-      'tab=action: new and open messages and any with a failed delivery, oldest first. tab=history: replied, closed and spam messages with who handled them and when, newest first. q searches sender name and email, message text and topic; category = topic, outcome = replied|closed|spam, actor = who handled it (id or me), assignee = me|unassigned|id. Assignees and handlers are names. counts holds both tabs under the same filters. Needs contact:read.',
+      'tab=action: new and open messages and replied ones with a failed delivery, oldest first. tab=history: closed and spam messages and the other replied ones, with who handled them and when, newest first. q searches sender name and email, message text and topic; category = topic, outcome = replied|closed|spam, actor = who handled it (id or me), assignee = me|unassigned|id. Assignees and handlers are names. counts holds both tabs under the same filters. Needs contact:read.',
     request: {
       query: queueQuery(CONTACT_QUEUE_SORTS, CONTACT_QUEUE_OUTCOMES).extend({ category: z.enum(CONTACT_TOPICS).optional(), assignee: assigneeParam }),
     },
