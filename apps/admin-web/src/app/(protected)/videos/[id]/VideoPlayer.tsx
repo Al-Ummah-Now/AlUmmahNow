@@ -108,7 +108,7 @@ export function VideoPlayer({ playUrl, videoUrl, sources, poster, title }: Props
 
   if (!playlists && !videoUrl) {
     return (
-      <div className="aspect-video w-full rounded bg-surface-2 flex items-center justify-center text-fg-muted text-sm" data-testid="video-no-preview">
+      <div className="aspect-video w-full rounded bg-bg flex items-center justify-center text-fg-muted text-sm" data-testid="video-no-preview">
         {t('videos.noPreview')}
       </div>
     );
@@ -121,7 +121,7 @@ export function VideoPlayer({ playUrl, videoUrl, sources, poster, title }: Props
       <div className="relative" data-testid="video-preview">
         <video ref={ref} controls={!failed} playsInline preload="metadata" poster={poster ?? undefined} aria-label={title} className="aspect-video w-full rounded bg-fg" data-testid="video-player" />
         {failed && (
-          <p role="status" className="absolute inset-0 flex items-center justify-center rounded bg-surface-2 text-sm text-fg-muted" data-testid="video-preview-failed">
+          <p role="status" className="absolute inset-0 flex items-center justify-center rounded bg-bg text-sm text-fg-muted" data-testid="video-preview-failed">
             {t('videos.noPreview')}
           </p>
         )}

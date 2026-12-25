@@ -177,6 +177,7 @@ export const HELP_REGISTRY = {
     'ai-category-code': badge,
     'review-queue': card,
     'review-state': card,
+    'review-not-started': card,
     'review-automatic': badge,
     'review-escalated': badge,
     'review-appeal': badge,
