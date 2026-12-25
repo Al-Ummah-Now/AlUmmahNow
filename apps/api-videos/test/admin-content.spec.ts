@@ -3363,7 +3363,7 @@ describe('video detail: does Bunny hold a copy', () => {
 
 describe('comments index', () => {
 	it('mirrors video comments for the global list, and admin deletes them', async () => {
-		const { env, call } = await setup();
+		const { env, raw, call } = await setup();
 		const withComments = videoFixture({
 			id: 'v1', userId: OWNER, channelId: 'ch1',
 			comments: [commentFixture('c1', { text: 'JazakAllah khair', userId: OTHER, replies: [commentFixture('r1', { text: 'Ameen', parentCommentId: 'c1' })] })],
@@ -3375,6 +3375,9 @@ describe('comments index', () => {
 		assert.equal((await call('DELETE', '/videos/v1/comments/r1')).status, 200);
 		assert.equal((await call('GET', '/comments?videoId=v1')).body.result.total, 1);
 		assert.equal((await call('DELETE', '/videos/v1/comments/r1')).status, 404);
+		const deleted = raw.queue.messages.filter((m: any) => m.type === MessageType.CommentDelete).map((m: any) => m.payload);
+		assert.equal(deleted.length, 1);
+		assert.ok(deleted[0].commentId === 'r1' && deleted[0].videoId === 'v1' && deleted[0].userId, 'the queue refuses an event without who deleted it');
 	});
 
 	it('signature changes only when comments change', () => {

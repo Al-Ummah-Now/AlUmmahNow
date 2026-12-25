@@ -25,6 +25,7 @@ import {
 	parseCsamUrl,
 	unwrapImageUrl,
 	validCsamRetentionDays,
+	MessageType,
 } from '@al-ummah/shared-types';
 import csamRouter from '../src/routers/csam.router';
 import { type JobMessage } from '../src/lib/admin/jobs';
@@ -618,6 +619,9 @@ describe('taking a comment down', () => {
 			assert.ok(!video.isHidden && !video.suspensionHolds && !video.csamTakedown);
 			assert.equal(video.comments[0].replies[0].text, 'a reply');
 			assert.equal(video.comments[1].text, 'another comment');
+			const told = t.env.queue.messages.filter((m) => m.type === MessageType.CommentDelete).map((m) => m.payload);
+			assert.equal(told.length > 0, on === 'video');
+			assert.ok(told.every((p) => p.commentId === 'cmt-synth-01' && p.videoId === 'vid-synth-02' && p.userId));
 			assert.equal(t.env.community_posts.read('posts/chan-synth-01/post-synth-01.json').status, 'published');
 			const banned = ((await t.db.prepare('SELECT user_id FROM videos_bans').bind().all()).results as Array<{ user_id: string }>).map((r) => r.user_id);
 			assert.deepEqual(banned, ['usr_commenter']);
