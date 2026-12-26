@@ -31,14 +31,16 @@ it('the field has the focus once its tab is shown, also when that is later than 
 
   await m.click('edit');
   await React.act(async () => void (await new Promise((r) => setTimeout(r, 20))));
-  assert.equal(m.q('app-config-version'), null, 'the tab is not there yet');
+  assert.ok(!m.q('app-config-version'), 'the tab is not there yet');
   await React.act(async () => arrive());
   assert.equal(m.q('app-config-version')?.dataset.target, 'tools/windows');
-  assert.equal(document.activeElement, m.q('app-config-version-minimumVersion'));
+  // True or false, never the elements: a failed comparison would print all of the page they belong to
+  const focused = () => document.activeElement === m.q('app-config-version-minimumVersion');
+  assert.ok(focused(), 'ready to type');
 
   // Once only: going on in another field is not taken back
   m.q('app-config-version-app')?.focus();
   await m.type('app-config-version-storeUrl', 'https://example.org/app');
-  assert.notEqual(document.activeElement, m.q('app-config-version-minimumVersion'));
+  assert.ok(!focused());
   await m.unmount();
 });
