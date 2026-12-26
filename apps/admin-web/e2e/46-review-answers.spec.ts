@@ -198,7 +198,7 @@ test.describe('answers about what the check found', () => {
     await page.goto('/moderation/review/settings');
     await waitForHydration(page.getByTestId('review-settings-save'));
     await expect(page.getByTestId('review-ready')).toHaveAttribute('data-ready', 'false');
-    await expect(page.getByTestId('review-need')).toHaveCount(7);
+    await expect(page.getByTestId('review-need')).toHaveCount(8);
     await expect(page.getByTestId('review-accuracy')).toBeVisible();
     await page.getByTestId('review-mode-enforce').check();
     await page.getByTestId('review-settings-save').click();
