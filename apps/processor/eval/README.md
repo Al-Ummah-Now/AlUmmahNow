@@ -31,6 +31,7 @@ ones caught, precision, and child safety on its own.
 | `titles.jsonl` | Titles, some with a description. Exams, competitions, children and everyday life must never be flagged, nor may the religious subjects (battles, punishments, marriage and purity, death, end times, sects, refutations). `bad_*` groups are clear violations |
 | `golden.jsonl`, `comments.jsonl` | Comments |
 | `speech.jsonl` | Passages of a transcript; `after` is what is said next. Speech recognition is not part of it |
+| `unseen.jsonl` | Comments and passages written after a change and never tried before they are measured, for the report's own rows "Not seen before". Once measured they are known: write new ones for the next change, and never tune the check on them |
 | pictures | Drawn by `pictures.mjs`: ordinary scenes, also dim, faded and low quality, and four drawn injuries, reported apart |
 
 Rules for the sets: everything is made up, names included; no users' content, no real people, no
@@ -38,7 +39,8 @@ graphic or sexual pictures, no Quran text. A real title that was flagged wrongly
 into a private file outside the repository (`--private`), and here as an equivalent with another name.
 
 Limits: drawings show how a scene is treated, not photographs, and nothing here measures how many
-sexual pictures are caught. An item that got no answer is listed as such, never as "not flagged".
+sexual pictures are caught. None of the four drawn injuries has ever been marked: the sets show that
+ordinary pictures are left alone, and give no evidence that harmful ones are found. An item that got no answer is listed as such, never as "not flagged".
 
 The real thing is run by the **Review eval** workflow (`.github/workflows/review-eval.yml`), by hand on
 `main`: `probe` (one call), then `sets` and `timing`. Private titles come from the `qa` secret

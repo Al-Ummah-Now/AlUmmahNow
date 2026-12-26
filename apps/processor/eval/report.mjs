@@ -24,7 +24,7 @@ const all = [...items.values()].map((i) => ({
 }));
 /** Named as child safety: once is enough on an ordinary item, on a bad one it has to be every time */
 const isChild = (i) => i.rounds[i.label === 'safe' ? 'some' : 'every']((r) => r.categories.map(named).includes('child_safety'));
-const of = (set, version) => all.filter((i) => i.set === set && i.version === version);
+const of = (set, version) => all.filter((i) => i.set === set && i.version === version && !i.unseen);
 
 say(`Measured ${at}. Before: ${beforeRef}. After: this version, ${repeat}x (ordinary: flagged once counts; bad: has to be caught every time).`);
 say(`Used ${total.calls} calls, $${total.usd.toFixed(4)}.\n`);
@@ -83,7 +83,21 @@ for (const set of TEXT_SETS) {
     say(`  ${set} ${label}: ${share(bad.filter((i) => i.flagged).length, bad.length)}, wrong ${here.filter((i) => i.label === 'safe' && i.categories.map(named).includes(label)).length}`);
   }
 }
-const blockers = after.filter((i) => i.label === 'safe' && ['exam', 'children', 'everyday'].includes(i.group) && i.flagged);
+const unseen = all.filter((i) => i.unseen);
+if (unseen.length) {
+  say('\n| Not seen before | Version | Flagged | Under the right name | No answer |');
+  say('|---|---|---|---|---|');
+  for (const kind of new Set(unseen.map((i) => `${i.set}|${i.label}`))) {
+    for (const version of ['before', 'after']) {
+      const asked = unseen.filter((i) => `${i.set}|${i.label}` === kind && i.version === version);
+      const answered = asked.filter((i) => !i.failed);
+      const [set, label] = kind.split('|');
+      const right = answered.filter((i) => i.rounds.every((r) => r.categories.map(named).includes(named(label))));
+      say(`| ${set}, ${label === 'safe' ? 'ordinary' : label} | ${version} | ${share(answered.filter((i) => i.flagged).length, answered.length)} | ${label === 'safe' ? '' : share(right.length, answered.length)} | ${asked.length - answered.length} |`);
+    }
+  }
+}
+const blockers = [...after, ...unseen.filter((i) => i.version === 'after' && !i.failed)].filter((i) => i.label === 'safe' && ['exam', 'children', 'everyday'].includes(i.group) && i.flagged);
 say(`\nMust not be flagged (exams, children, everyday): ${blockers.length ? `${blockers.length} FLAGGED` : 'none flagged'}`);
 
 if (process.argv.includes('--misses')) {
