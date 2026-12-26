@@ -20,6 +20,7 @@ import { bidiIsolate, confirmMatches, isOfficialHandle, needsOfficialTick, trans
 import { ChannelTransfer } from '../src/app/(protected)/channels/[id]/ChannelTransfer';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 const user = (id: string, over: Partial<AdminUserSearchItem> = {}): AdminUserSearchItem => ({
   id,
@@ -183,9 +184,9 @@ describe('the official handle’s tick on the form (§3.5)', () => {
 
   it('asks for anyone who is not staff, waits for it, and sends the handle that was ticked', async () => {
     const r = await mount([user('usr_1', { isStaff: false }), user('usr_2', { isStaff: true })], [{ ok: true, data: { job: job() } }]);
-    assert.equal(r.tick(), null, 'nobody picked yet');
+    assertNoElement(r.tick(), 'nobody picked yet');
     await r.pick('usr_2');
-    assert.equal(r.tick(), null, 'staff');
+    assertNoElement(r.tick(), 'staff');
     assert.equal(r.submit().disabled, false);
     await r.pick('usr_1');
     assert.equal(r.submit().disabled, true);
@@ -214,7 +215,7 @@ describe('the official handle’s tick on the form (§3.5)', () => {
     await r.pick('usr_1');
     await r.click(r.tick());
     await r.show('adhkar');
-    assert.equal(r.tick(), null);
+    assertNoElement(r.tick());
     await r.transfer('@adhkar');
     await r.pick('usr_2');
     await r.show('ummah');

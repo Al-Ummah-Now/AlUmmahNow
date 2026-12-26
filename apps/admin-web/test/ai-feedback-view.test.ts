@@ -16,6 +16,7 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { mount, openDom } from './support/dom';
 import { dropBubbles, renderStatic } from './support/render';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 const sent: { policies?: unknown }[] = [];
@@ -40,7 +41,7 @@ describe('how often the AI is right', () => {
     assert.equal(words(at(doc, 'ai-feedback-right')), 'Right 18 of 20 times');
     assert.equal(words(at(doc, 'ai-feedback-ar')), 'Arabic: 8 of 10');
     assert.equal(words(at(doc, 'ai-feedback-en')), 'English: 10 of 10');
-    assert.equal(at(doc, 'ai-feedback-other'), null);
+    assertNoElement(at(doc, 'ai-feedback-other'));
     assert.equal(words(at(doc, 'ai-feedback-missed')), 'Missed, as marked by people: 3');
     const arabic = page(card(v), 'ar');
     assert.equal(words(at(arabic, 'ai-feedback-right')), 'أصاب ١٨ من أصل ٢٠ مرة');
@@ -105,11 +106,11 @@ describe('how often the AI is right', () => {
         });
       }
       const m = await mount(React.createElement(Form));
-      assert.equal(m.q('ai-suggestion-applied'), null);
+      assertNoElement(m.q('ai-suggestion-applied'));
       await m.click('ai-suggestion-apply');
       assert.deepEqual(applied, [['harassment', 0.78]]);
       assert.equal(m.q('ai-suggestion-applied')!.textContent, en.ai.feedback.applied);
-      assert.equal(m.q('ai-suggestion-apply'), null);
+      assertNoElement(m.q('ai-suggestion-apply'));
       await m.unmount();
     });
 
@@ -138,7 +139,7 @@ describe('what an answer does, under the two buttons', () => {
       assert.equal(words(at(usual, 'ai-answer-hint')), m.ai.answerHint.replace('{limits}', m.ai.answerHintLimits));
       assert.match(usual.querySelector('a')!.getAttribute('href')!, /^\/moderation\/ai\/settings\?focus=ai-moderation-feedback#ai-moderation-feedback$/);
       assert.equal(words(at(hint('S4'), 'ai-answer-hint')), m.ai.answerHintChild);
-      assert.equal(hint('S4').querySelector('a'), null);
+      assertNoElement(hint('S4').querySelector('a'));
     });
   }
 });

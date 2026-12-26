@@ -7,6 +7,7 @@ import { shownViews } from '../src/lib/list/shown-views';
 import { fitItems, widthsForTabs } from '../src/components/PriorityTabs';
 import { SavedViews, type SavedViewTab } from '../src/components/list/SavedViews';
 import { I18nProvider } from '../src/i18n/I18nProvider';
+import { assertNoElement, assertSameElement } from './support/elements';
 
 (globalThis as { React?: unknown }).React = React;
 
@@ -146,7 +147,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     );
     const page = new JSDOM(html).window.document;
     assert.equal(page.querySelector('[data-testid="strip"]')!.hasAttribute('data-measuring'), true);
-    for (const id of ['all', 'failed']) assert.equal(page.querySelector(`[data-testid="saved-view-${id}"]`)!.closest('.invisible'), null, id);
+    for (const id of ['all', 'failed']) assertNoElement(page.querySelector(`[data-testid="saved-view-${id}"]`)!.closest('.invisible'), id);
     const more = page.querySelector('[data-testid="strip-more"]')!.closest('.invisible');
     assert.ok(more?.classList.contains('absolute'), 'More takes no room while it is hidden');
   });
@@ -173,7 +174,7 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     assert.ok(r.q('video-status-summary-menu'));
     // Focus the reported item to verify focus stays inside the menu when reported disappears
     r.q('video-status-summary-menu-reported')!.focus();
-    assert.equal(document.activeElement, r.q('video-status-summary-menu-reported'));
+    assertSameElement(document.activeElement, r.q('video-status-summary-menu-reported'));
 
     // Simulate a wider font / loaded-count width (150px: 150 + 150 + 70 > 340 so only 1 tab fits)
     // while the menu is open, as reported resolves to 0 and fonts finish loading.
@@ -197,14 +198,14 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     assert.ok(menu, 'menu stayed open after empty view disappeared');
     const items = Array.from(menu!.querySelectorAll('[role="menuitem"]')).map((el) => el.getAttribute('data-testid'));
     assert.deepEqual(items, ['video-status-summary-menu-failed', 'video-status-summary-menu-private']);
-    assert.equal(document.activeElement, r.q('video-status-summary-menu-failed'), 'focus moved to first surviving item');
+    assertSameElement(document.activeElement, r.q('video-status-summary-menu-failed'), 'focus moved to first surviving item');
     // Arrow keys cycle the remaining items cleanly
     await r.key(menu!, 'ArrowDown');
-    assert.equal(document.activeElement, r.q('video-status-summary-menu-private'));
+    assertSameElement(document.activeElement, r.q('video-status-summary-menu-private'));
     await r.key(menu!, 'ArrowDown');
-    assert.equal(document.activeElement, r.q('video-status-summary-menu-failed'));
+    assertSameElement(document.activeElement, r.q('video-status-summary-menu-failed'));
     await r.key(menu!, 'ArrowUp');
-    assert.equal(document.activeElement, r.q('video-status-summary-menu-private'));
+    assertSameElement(document.activeElement, r.q('video-status-summary-menu-private'));
 
     assert.equal(r.q('video-status-summary')!.getAttribute('aria-busy'), null);
     assert.equal(r.q('video-status-summary-more')!.getAttribute('aria-busy'), null);
@@ -213,10 +214,10 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
     // Closing with Escape restores focus to More and actually runs the deferred re-measurement
     // (at 150px per tab, saved-view-processing no longer fits in 340px and moves out of the row).
     await r.key(menu!, 'Escape');
-    assert.equal(r.q('video-status-summary-menu'), null);
+    assertNoElement(r.q('video-status-summary-menu'));
     assert.equal(r.q('video-status-summary')!.hasAttribute('data-measuring'), false);
     assert.deepEqual(r.rowIds(), ['saved-view-all'], 'deferred re-measure moved processing out of the row');
-    assert.equal(document.activeElement, r.q('video-status-summary-more'), 'Escape returned focus to More');
+    assertSameElement(document.activeElement, r.q('video-status-summary-more'), 'Escape returned focus to More');
     await r.unmount();
   });
 
@@ -237,9 +238,9 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
       { id: 'failed', label: 'Failed', count: 0 },
       { id: 'reported', label: 'Reported', count: 0 },
     ]);
-    assert.equal(r.q('video-status-summary-menu'), null);
-    assert.equal(r.q('video-status-summary-more'), null);
-    assert.equal(document.activeElement, r.q('saved-view-all'), 'focus restored to current tab instead of document.body');
+    assertNoElement(r.q('video-status-summary-menu'));
+    assertNoElement(r.q('video-status-summary-more'));
+    assertSameElement(document.activeElement, r.q('saved-view-all'), 'focus restored to current tab instead of document.body');
     await r.unmount();
   });
 
@@ -262,9 +263,9 @@ describe('SavedViews / PriorityTabs mobile More menu', () => {
       { id: 'reported', label: 'Reported', count: 3 },
       { id: 'private', label: 'Private', count: 1 },
     ]);
-    assert.equal(r.q('video-status-summary-menu'), null);
+    assertNoElement(r.q('video-status-summary-menu'));
     assert.equal(r.q('video-status-summary')!.hasAttribute('data-measuring'), false);
-    assert.equal(document.activeElement, r.q('video-status-summary-more'), 'focus restored to More instead of document.body');
+    assertSameElement(document.activeElement, r.q('video-status-summary-more'), 'focus restored to More instead of document.body');
     // Re-opening More now includes the newly measured tab
     await r.click('video-status-summary-more');
     assert.ok(r.q('video-status-summary-menu-reported'));

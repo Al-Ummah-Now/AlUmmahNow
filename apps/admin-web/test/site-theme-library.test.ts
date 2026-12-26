@@ -8,6 +8,7 @@ import { createTranslator } from '../src/i18n/translate';
 import { AdminApiError } from '../src/lib/api/errors';
 import { logger } from '../src/lib/logger';
 import type { ServerErrorDetails } from '@al-ummah/shared-types';
+import { assertNoElement } from './support/elements';
 
 const theme = {
   id: 'fawanees', name: { en: 'Fawanees', ar: 'فوانيس' }, builtIn: true, kind: 'built-in',
@@ -69,7 +70,7 @@ for (const locale of ['en', 'ar'] as const) {
 
     await React.act(() => retry.click());
     assert.equal(listThemes.mock.callCount(), 2);
-    assert.equal(library.querySelector('[role="alert"]'), null);
+    assertNoElement(library.querySelector('[role="alert"]'));
     assert.ok(library.querySelector('[data-testid="theme-row-fawanees"]')?.textContent?.includes(theme.name[locale]));
     assert.equal(report.mock.callCount(), 1);
   });

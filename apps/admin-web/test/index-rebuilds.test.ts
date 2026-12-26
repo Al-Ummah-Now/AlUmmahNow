@@ -20,6 +20,7 @@ import { createTranslator, type MessageKey } from '../src/i18n/translate';
 import { INDEX_REBUILD_KINDS, type IndexRebuildKind, type IndexRebuildState } from '../src/lib/api/types';
 import type { AdminJob } from '../src/lib/api/content-types';
 import { ADMIN_LISTS_PHASES, REBUILD_KIND_ABOUT, REBUILD_KIND_LABEL, flagLabel, isActiveRebuild, rebuildJobsHref, runSummary, startedBy, summaryParams } from '../src/app/(protected)/errors/index-rebuilds-model';
+import { assertNoElement, assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -195,7 +196,7 @@ describe('Index rebuilds section', () => {
     assert.equal(r.q('#errors-index-rebuilds')!.textContent, en.errorsPage.rebuildsTitle);
     // Flagged: the chip with its own tooltip; never run: says so; a past run: status, result and its job
     assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-flag"]')!.textContent, en.errorsPage.rebuildsFlagOutOfSync);
-    assert.equal(r.row('video').querySelector('[data-testid="index-rebuild-flag"]'), null);
+    assertNoElement(r.row('video').querySelector('[data-testid="index-rebuild-flag"]'));
     assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-never"]')!.textContent, en.errorsPage.rebuildsNever);
     const lists = r.row('admin-lists');
     assert.equal(lists.querySelector('[data-testid="index-rebuild-result"]')!.textContent, '33 people and 2 posts indexed, 8 visible videos counted');
@@ -234,7 +235,7 @@ describe('Index rebuilds section', () => {
     assert.ok((r.q('[data-testid="index-rebuilds-button-playlist"]') as HTMLButtonElement).disabled, 'no second run from this row while it goes');
     // Focus goes to the row's status (the button is disabled now), and the news is in its polite region
     const status = row.querySelector<HTMLElement>('[data-testid="index-rebuild-status"]')!;
-    assert.equal(document.activeElement, status);
+    assertSameElement(document.activeElement, status);
     assert.equal(status.getAttribute('role'), 'status');
     assert.ok(status.contains(row.querySelector('[data-testid="index-rebuild-message"]')));
 
@@ -248,7 +249,7 @@ describe('Index rebuilds section', () => {
     readAnswer = () => ({ ok: true, data: { items: state({ playlist: { job: ownershipJob('playlist', { result: { pages: 1, scanned: 2 } }) } }) } });
     await React.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 3200))));
     assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-result"]')!.textContent, '2 items checked in 1 page');
-    assert.equal(r.row('playlist').querySelector('[data-testid="index-rebuild-message"]'), null, '"Rebuild queued" goes once the run ends');
+    assertNoElement(r.row('playlist').querySelector('[data-testid="index-rebuild-message"]'), '"Rebuild queued" goes once the run ends');
     assert.ok(!(r.q('[data-testid="index-rebuilds-button-playlist"]') as HTMLButtonElement).disabled, 'and it can be rebuilt again');
     assert.equal(calls.reads, 2);
     assert.ok(routerCalls.includes('refresh'), 'the flags and counts above follow');
@@ -293,7 +294,7 @@ describe('Index rebuilds section', () => {
     const message = r.row('stream').querySelector('[data-testid="index-rebuild-message"]')!;
     assert.equal(message.textContent, en.errorsPage.rebuildFailed);
     assert.equal(message.closest('[role]')!.getAttribute('role'), 'alert');
-    assert.equal(document.activeElement, r.row('stream').querySelector('[data-testid="index-rebuild-alert"]'), 'focus goes to the row\'s alert');
+    assertSameElement(document.activeElement, r.row('stream').querySelector('[data-testid="index-rebuild-alert"]'), 'focus goes to the row\'s alert');
     assert.ok(r.row('video').querySelector('[data-testid="index-rebuild-error"]')!.textContent!.startsWith(en.errorsPage.rebuildsFailedWhy.split('{')[0]));
     // The chip names the state; Rebuild beside it is the action (a chip must not read like a button)
     assert.equal(r.row('video').querySelector('[data-testid="job-status"]')!.textContent, en.jobs.statuses.failed);

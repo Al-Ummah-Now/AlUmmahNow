@@ -35,6 +35,7 @@ import {
   tabsWithProblems,
   type CaptionTab,
 } from '../src/app/(protected)/captions-settings/tabs';
+import { assertNoElement, assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -258,12 +259,12 @@ describe('the draft the tabs share', () => {
       assert.equal(ui.q<HTMLInputElement>('transcription-auto')!.checked, !before);
       assert.match(ui.marks()!, /transcription:unsaved/);
       await ui.open('translation');
-      assert.equal(ui.q('transcription-auto'), null, 'Translation shows its own fields');
+      assertNoElement(ui.q('transcription-auto'), 'Translation shows its own fields');
       assert.ok(ui.q('caption-settings-saves-other-tabs'), 'Save on Translation says it saves the other tabs’ edits too');
       assert.equal(ui.q('caption-settings')!.getAttribute('data-unsaved-changes'), 'true');
       await ui.open('transcription');
       assert.equal(ui.q<HTMLInputElement>('transcription-auto')!.checked, !before, 'the edit is still there');
-      assert.equal(ui.q('caption-settings-saves-other-tabs'), null, 'nothing unsaved elsewhere');
+      assertNoElement(ui.q('caption-settings-saves-other-tabs'), 'nothing unsaved elsewhere');
       await ui.click(ui.q('transcription-auto')!);
       assert.equal(ui.marks(), 'budget: transcription: translation: deepl-key: titles: quran: history:', 'back to the saved value: no mark');
       await ui.unmount();
@@ -280,7 +281,7 @@ describe('the draft the tabs share', () => {
       // The navigation lands: the field is marked and takes the focus
       await ui.open('translation');
       assert.ok(ui.q('error-translation.maxLanguagesPerVideo'));
-      assert.equal(document.activeElement, ui.q('translation-language-cap'));
+      assertSameElement(document.activeElement, ui.q('translation-language-cap'));
       await ui.unmount();
     });
   });
