@@ -95,6 +95,12 @@ concurrency:
   group: player-e2e-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A fetch that receives nothing for a minute is given up, and actions/checkout tries again (3 times in all). Without
+# this git waits for ever, and the job ends at its time limit.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '60'
+
 jobs:
   player-e2e:
     name: Player E2E - ${{ matrix.project }}${{ matrix.half && format(' ({0}/2)', matrix.half) || '' }}
