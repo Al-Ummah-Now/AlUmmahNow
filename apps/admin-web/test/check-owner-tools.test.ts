@@ -101,6 +101,17 @@ describe('how long the words of answered flags are kept', () => {
   };
   const save = () => React.act(async () => void m.q('review-settings')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
 
+  it('nobody has chosen: kept as long as the item is on the site, and taking that off starts at 30 days', async () => {
+    await show();
+    assert.equal(m.q<HTMLInputElement>('review-examples-keep')!.checked, true);
+    assert.equal(m.q<HTMLInputElement>('review-example-days')!.disabled, true);
+    await save();
+    assert.equal(saved[0]!.exampleRetentionDays, null);
+    await m.click('review-examples-keep');
+    await save();
+    assert.equal(saved[1]!.exampleRetentionDays, 30);
+  });
+
   it('the days are shown and sent as they are', async () => {
     await show({ exampleRetentionDays: 45 });
     assert.equal(m.q<HTMLInputElement>('review-example-days')!.value, '45');

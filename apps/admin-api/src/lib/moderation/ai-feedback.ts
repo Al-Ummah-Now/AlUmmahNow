@@ -12,6 +12,7 @@ import {
   isChildSafetyCategory,
   LLAMA_GUARD_CATEGORIES,
   policyInForce,
+  REVIEW_LIMIT_SUGGESTED_MAX,
   type AiFeedbackCategory,
   type AiFeedbackCounts,
   type AiFeedbackLanguage,
@@ -41,7 +42,7 @@ const policyOf = (category: string, policies: Policies): ModerationCategoryPolic
 const flags = (policy: ModerationCategoryPolicy) => policy.enabled && policy.action !== 'none';
 
 /**
- * The higher limit that avoids the most false alarms and loses no flag a person confirmed; among equals the lowest.
+ * The higher limit, up to 0.90, that avoids the most false alarms and loses no flag a person confirmed; among equals the lowest.
  * A false alarm counts as avoided only when no other category would still flag the text. Limits have two decimals.
  */
 export function limitSuggestion(category: ModerationCategory, answered: readonly AnsweredFlag[], policies: Policies, minAnswers = AI_SUGGESTION_MIN_ANSWERS): { advice: AiLimitAdvice; suggestion: AiLimitSuggestion | null } {
@@ -63,9 +64,9 @@ export function limitSuggestion(category: ModerationCategory, answered: readonly
   const others = ALL_CATEGORIES.filter((c) => c !== category).map((c) => [c, policyOf(c, policies)] as const).filter(([, p]) => flags(p));
   const avoidable = wrong.filter((a) => !others.some(([c, p]) => (a.scores[c] ?? 0) >= p.threshold));
 
-  const lowestRight = Math.min(...right.map(score));
+  const highest = Math.min(REVIEW_LIMIT_SUGGESTED_MAX, ...right.map(score));
   let best: { limit: number; avoided: number } | null = null;
-  for (let hundredths = Math.floor(policy.threshold * 100 + 1e-9) + 1; hundredths <= 100 && hundredths / 100 <= lowestRight; hundredths++) {
+  for (let hundredths = Math.floor(policy.threshold * 100 + 1e-9) + 1; hundredths <= 100 && hundredths / 100 <= highest; hundredths++) {
     const limit = hundredths / 100;
     const avoided = avoidable.filter((a) => score(a) < limit).length;
     if (avoided > (best?.avoided ?? 0)) best = { limit, avoided };

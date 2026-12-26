@@ -62,7 +62,7 @@ export function SettingsForm({ initial, feedback }: { initial: AiConfigView; fee
       });
       if (!result.ok) {
         logger.warn('[ai-moderation] Config save failed', { status: result.status });
-        setError(result.status === 400 ? result.error : t('ai.actionFailed'));
+        setError(result.status === 400 ? result.error : t(result.status === 409 ? 'ai.limitTooHigh' : 'ai.actionFailed'));
         return;
       }
       setChanged({});
