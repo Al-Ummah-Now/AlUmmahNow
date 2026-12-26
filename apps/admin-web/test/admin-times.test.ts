@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { formatClock, formatDate, formatHour, formatMinute, formatUtc } from '../src/i18n/translate';
+import { formatClock, formatDate, formatHour, formatMinute, formatUtc, sameSeparators } from '../src/i18n/translate';
 import { formatExact } from '../src/lib/list/relative-time';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { LocalTime } from '../src/components/LocalTime';
@@ -40,6 +40,14 @@ describe('admin times: local with the zone, UTC on hover', () => {
   it('gives the UTC time for the hover title, with UTC in the text', () => {
     assert.equal(formatUtc(AT, 'en'), 'Nov 21, 2026, 2:41 PM UTC');
     assert.equal(formatUtc(AT, 'ar'), '٢١ نوفمبر ٢٠٢٦، ٢:٤١ م UTC');
+  });
+
+  it('reads the same in a browser that separates the parts in its own way', () => {
+    const parts = (text: string) => text.split('|').map((p) => ({ type: p.slice(0, p.indexOf(':')), value: p.slice(p.indexOf(':') + 1) }) as Intl.DateTimeFormatPart);
+    const joined = (text: string, arabic: boolean) => sameSeparators(parts(text), arabic).map((p) => p.value).join('');
+    // As Safari's engine gives them
+    assert.equal(joined('month:Nov|literal: |day:21|literal:, |year:2026|literal: at |hour:2|literal::|minute:41|literal: |dayPeriod:PM|literal: |timeZoneName:UTC', false), formatUtc(AT, 'en'));
+    assert.equal(joined('day:٢١|literal: |month:نوفمبر|literal:، |year:٢٠٢٦|literal:، |hour:٢|literal::|minute:٤١|literal:\u00A0|dayPeriod:م|literal: |timeZoneName:UTC', true), formatUtc(AT, 'ar'));
   });
 
   it('a date alone is the local day; a calendar day is never moved to the day before', () => {

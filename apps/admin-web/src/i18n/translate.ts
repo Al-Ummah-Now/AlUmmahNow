@@ -115,8 +115,26 @@ function wholeParts(parts: Intl.DateTimeFormatPart[]): string {
   return parts.map((p, i) => (i === between ? p.value : p.value.replace(/\s/g, NBSP))).join('');
 }
 
+/**
+ * The parts with one set of separators. Browsers put different ones between the same parts (Safari: "Dec 22, 2026 at
+ * 2:50 PM"), so a time the server wrote did not match the page and React drew it again.
+ */
+export function sameSeparators(parts: readonly Intl.DateTimeFormatPart[], arabic: boolean): Intl.DateTimeFormatPart[] {
+  const isDate = (type: string | undefined) => type === 'year' || type === 'month' || type === 'day';
+  return parts.map((part, i) => {
+    if (part.type !== 'literal') return part;
+    const before = parts[i - 1]?.type;
+    const next = parts[i + 1]?.type;
+    if (next === 'hour' && isDate(before)) return { ...part, value: arabic ? '، ' : ', ' };
+    if (next === 'dayPeriod') return { ...part, value: ' ' };
+    if (arabic && isDate(before) && isDate(next)) return { ...part, value: ' ' };
+    return part;
+  });
+}
+
 function render(format: Intl.DateTimeFormat, date: Date, display: TimeDisplay): string {
-  return display.whole ? wholeParts(format.formatToParts(date)) : format.format(date);
+  const parts = sameSeparators(format.formatToParts(date), format.resolvedOptions().locale.startsWith('ar'));
+  return display.whole ? wholeParts(parts) : parts.map((p) => p.value).join('');
 }
 
 /**
@@ -196,7 +214,7 @@ export function zoneLabel(at: Date, timeZone: string, locale: Locale): string {
 export function formatHourTick(value: DateValue, locale: Locale, timeZone?: string): string {
   const date = toDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return dateTimeFormat(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(date);
+  return render(dateTimeFormat(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }), date, {});
 }
 
 /**
@@ -229,7 +247,7 @@ export function hourDate(hour: string): Date {
 export function formatHour(hour: string, locale: Locale, timeZone?: string): string {
   const date = hourDate(hour);
   if (Number.isNaN(date.getTime())) return hour;
-  return dateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(date);
+  return render(dateTimeFormat(locale, { day: 'numeric', month: 'short', hour: 'numeric', ...(timeZone ? { timeZone } : {}) }), date, {});
 }
 
 const MONTH_KEY = /^(\d{4})-(\d{2})$/;
