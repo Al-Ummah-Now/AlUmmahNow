@@ -7,7 +7,7 @@
  * the same entity is harmless.
  */
 
-import { isShort, MessageType, newVideoFanout, type VideoFormatInput, type VideoObject } from '@al-ummah/shared-types';
+import { isShort, MessageType, newVideoFanout, type VideoFormatInput } from '@al-ummah/shared-types';
 import R2Repository from './r2Repo';
 import { logger } from './logger';
 import { bumpVideoListGenerationNow } from './videoListCache';
@@ -169,7 +169,7 @@ export async function announceAndRecordProcessingResult(
 		await bumpVideoListGenerationNow(env);
 	}
 	await announceProcessingResult(env, video, status);
-	await new R2Repository<AnnounceableRecord>(env.videos).updateObject(video.id, (fresh) => {
+	const current = await new R2Repository<AnnounceableRecord>(env.videos).updateObject(video.id, (fresh) => {
 		if (fresh.uploadStatus !== status || fresh.processingAnnounced === status) return false;
 		fresh.processingAnnounced = status;
 		return true;
@@ -178,7 +178,6 @@ export async function announceAndRecordProcessingResult(
 	if (status === 'ready') {
 		// Automatic transcription (admin › Captions & translation); never fails the announcement
 		const { autoTranscribe } = await import('./captions/auto');
-		const fresh = await new R2Repository<VideoObject>(env.videos).getObject(video.id).catch(() => null);
-		if (fresh) await autoTranscribe(env as never, fresh, undefined);
+		if (current) await autoTranscribe(env as never, current as never, undefined);
 	}
 }

@@ -1,0 +1,147 @@
+/**
+ * What a transcoder event costs in D1 round trips, with the env the Worker uses (withSearchSync) and the real search
+ * schema. Production 2026-12-26: 34 calls, about 90 ms each, for one `ready` event, while the transcoder waits.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { VIDEO_REVIEW_SETTINGS_KEY, clearVideoReviewSettingsCache, type TranscodeJobEvent, type TranscodeJobMessage } from '@al-ummah/shared-types';
+import { applyJobEvent, clearDeliverySettingsCache, enqueueTranscode } from '../src/lib/media/r2-delivery';
+import R2Repository from '../src/lib/r2Repo';
+import { withSearchSync } from '../src/lib/search/sync';
+import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
+import { SqliteD1 } from './search-sqlite-d1';
+
+const ID = '912859ed-e618-4d04-8438-874a74a251dd';
+const RESULT = {
+	rungs: [{ name: '360p', width: 640, height: 360, maxrate: 800000, bytes: 10, segments: 1 }], objects: 5, bytes: 100, durationSeconds: 30,
+	source: { width: 640, height: 360, durationSeconds: 30, bytes: 1000, hasAudio: true }, timings: { downloadMs: 1, transcodeMs: 2, uploadMs: 3, totalMs: 6 },
+	thumbnail: 'thumb.jpg', review: { manifestKey: `review/${ID}/rev1/manifest.json` },
+};
+
+/** Counts round trips as the request trail does: a statement run on its own is one, a batch is one. */
+function counted(db: SqliteD1) {
+	const calls: string[] = [];
+	const short = (sql: string) => sql.replace(/\s+/g, ' ').trim().slice(0, 110);
+	const wrap = (sql: string, stmt: any): any => ({
+		inner: stmt,
+		bind: (...v: unknown[]) => wrap(sql, stmt.bind(...v)),
+		first: (...a: unknown[]) => (calls.push(short(sql)), stmt.first(...a)),
+		all: () => (calls.push(short(sql)), stmt.all()),
+		run: () => (calls.push(short(sql)), stmt.run()),
+		sql,
+	});
+	return {
+		calls,
+		db: {
+			prepare: (sql: string) => wrap(sql, db.prepare(sql)),
+			batch: (list: any[]) => (calls.push(`BATCH(${list.length}) ${short(list[0]?.sql ?? '')}`), db.batch(list.map((s) => s.inner))),
+		},
+	};
+}
+
+async function transcoding(over: Record<string, unknown> = {}) {
+	clearDeliverySettingsCache();
+	clearVideoReviewSettingsCache();
+	const sqlite = new SqliteD1();
+	await sqlite.prepare("INSERT OR REPLACE INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('duplicates', 1, 1, 'test', ?)").bind(new Date().toISOString()).run();
+	const { calls, db } = counted(sqlite);
+	const pending: Promise<unknown>[] = [];
+	const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+	/** Everything after the response as well: production's figures include it */
+	const settle = async () => { while (pending.length) await pending.shift(); };
+	const raw = {
+		SEARCH_DB: db,
+		videos: new MemoryBucket({ [ID]: videoFixture({ id: ID, channelId: 'ch1', userId: 'u1', title: 'A talk', description: 'About it', tags: ['one'], visibility: 'public', uploadStatus: 'processing', ...over }) }),
+		channels: new MemoryBucket({ ch1: { id: 'ch1', userId: 'u1', name: 'Channel' } }),
+		global_settings: new MemoryBucket({ [VIDEO_REVIEW_SETTINGS_KEY]: { mode: 'shadow' } }),
+		MEDIA: new MemoryBucket(), MEDIA_PRIVATE: new MemoryBucket(),
+		TRANSCODE_QUEUE: new MemoryQueue(), PROCESSING_CHECK_QUEUE: new MemoryQueue(), MODERATION_QUEUE: new MemoryQueue(), ADMIN_JOBS_QUEUE: new MemoryQueue(), queue: new MemoryQueue(),
+		VIDEO_REVIEW_ALLOWED: 'true', MEDIA_SIGN_KEY: 'sign-key', MEDIA_PUBLIC_HOST: 'media.qa.alummahnow.net', bunny_hostname: 'vz-cb79844a-c5d.b-cdn.net',
+	};
+	const env = withSearchSync(raw, ctx as never) as never as Parameters<typeof applyJobEvent>[0];
+	await enqueueTranscode(env as never, ID, { reason: 'test' } as never);
+	await settle();
+	const job = raw.TRANSCODE_QUEUE.messages[0] as TranscodeJobMessage;
+	const event = async (over2: Partial<TranscodeJobEvent>) => {
+		calls.length = 0;
+		const result = await applyJobEvent(env, ctx as never, { videoId: ID, jobId: job.jobId, type: 'started', at: new Date().toISOString(), attempt: 1, ...over2 } as TranscodeJobEvent);
+		const waited = calls.length;
+		await settle();
+		return { result, waited, calls: [...calls] };
+	};
+	return { raw, env: env as unknown as { videos: R2Bucket }, sqlite, calls, settle, event };
+}
+
+const FIRST_COPY = { media: { providers: { r2: { ref: ID, status: 'processing' } }, primary: 'r2' } };
+const count = (calls: string[], what: RegExp) => calls.filter((sql) => what.test(sql)).length;
+
+describe('D1 round trips of a transcoder event', () => {
+	it('a first copy turning ready is indexed once, not once per write of its record', async () => {
+		const t = await transcoding(FIRST_COPY);
+		await t.event({ type: 'started' });
+		const ready = await t.event({ type: 'ready', result: RESULT as never });
+		assert.equal(ready.result.applied, true);
+		const video = JSON.parse(t.raw.videos.store.get(ID)!);
+		// All three writes happened
+		assert.deepEqual([video.uploadStatus, video.processingAnnounced, typeof video.reviewShadow?.reviewId], ['ready', 'ready', 'string']);
+		assert.equal(count(ready.calls, /INTO content_ownership/), 1);
+		assert.equal(count(ready.calls, /FROM duplicate_evidence/), 1);
+		// 44 before, 26 of them before the answer
+		assert.ok(ready.calls.length <= 20, `${ready.calls.length} round trips:\n${ready.calls.join('\n')}`);
+		// Who a write names is still recorded for every write (privacy)
+		assert.equal(count(ready.calls, /privacy_footprint_sigs/), 3);
+		// The indexes say what the record says
+		assert.equal((await t.sqlite.prepare('SELECT upload_status AS s FROM content_ownership WHERE id = ?').bind(ID).first<{ s: string }>())?.s, 'ready');
+		assert.equal((await t.sqlite.prepare('SELECT visible AS v FROM search_videos WHERE id = ?').bind(ID).first<{ v: number }>())?.v, 1);
+		assert.equal((t.raw.MODERATION_QUEUE as MemoryQueue).messages.length, 1);
+	});
+
+	it('beside a copy that plays: once too', async () => {
+		const t = await transcoding({ uploadStatus: 'ready' });
+		await t.event({ type: 'started' });
+		const ready = await t.event({ type: 'ready', result: RESULT as never });
+		assert.equal(count(ready.calls, /INTO content_ownership/), 1);
+		assert.ok(ready.calls.length <= 16, `${ready.calls.length} round trips`);
+	});
+});
+
+describe('a video written again in one request', () => {
+	const titleIn = async (t: Awaited<ReturnType<typeof transcoding>>) => (await t.sqlite.prepare('SELECT payload FROM search_videos WHERE id = ?').bind(ID).first<{ payload: string }>())?.payload ?? '';
+
+	it('is indexed again when anything the indexes read changed', async () => {
+		const t = await transcoding({ uploadStatus: 'ready' });
+		const videos = new R2Repository<Record<string, any>>(t.env.videos);
+		await videos.updateObject(ID, (v) => void (v.title = 'Second title'));
+		await videos.updateObject(ID, (v) => void Object.assign(v, { title: 'Third title', processingAnnounced: 'ready' }));
+		await t.settle();
+		assert.match(await titleIn(t), /Third title/);
+		await videos.updateObject(ID, (v) => void (v.review = { status: 'in_review', reviewId: 'r1', timing: 'pre', since: '2026-12-26T00:00:00Z' }));
+		await t.settle();
+		assert.equal((await t.sqlite.prepare('SELECT visible AS v FROM search_videos WHERE id = ?').bind(ID).first<{ v: number }>())?.v ?? 0, 0);
+	});
+
+	it('is indexed again when another request wrote it in between, whatever the change', async () => {
+		const t = await transcoding({ uploadStatus: 'ready' });
+		const mine = new R2Repository<Record<string, any>>(t.env.videos);
+		const other = new R2Repository<Record<string, any>>(t.raw.videos as never);
+		await mine.updateObject(ID, (v) => void (v.title = 'Mine'));
+		await t.settle();
+		// The other request's index write is lost, and the record comes back to what this request indexed
+		await other.updateObject(ID, (v) => void (v.title = 'Theirs'));
+		await other.updateObject(ID, (v) => void (v.title = 'Mine'));
+		t.calls.length = 0;
+		await mine.updateObject(ID, (v) => void (v.processingAnnounced = 'ready'));
+		await t.settle();
+		assert.equal(count(t.calls, /INTO content_ownership/), 1);
+	});
+
+	it('a write without a precondition is always indexed', async () => {
+		const t = await transcoding({ uploadStatus: 'ready' });
+		const body = t.raw.videos.store.get(ID)!;
+		t.calls.length = 0;
+		await t.env.videos.put(ID, body);
+		await t.env.videos.put(ID, body);
+		await t.settle();
+		assert.equal(count(t.calls, /INTO content_ownership/), 2);
+	});
+});
