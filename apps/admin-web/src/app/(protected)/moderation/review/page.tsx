@@ -102,7 +102,12 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
 
       {stats && <ReviewState stats={stats} opensAi={opensAi} t={t} locale={locale} />}
 
-      {canManageReviewSettings(role) && <CheckAgain />}
+      {canManageReviewSettings(role) && (
+        <div className="flex flex-wrap items-start gap-3">
+          <CheckAgain />
+          <CheckAgain older />
+        </div>
+      )}
 
       <PriorityTabs
         label={t('review.title')}

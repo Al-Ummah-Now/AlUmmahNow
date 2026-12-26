@@ -62,9 +62,9 @@ describe('whether the check is ready to hold videos', () => {
   it('what is met and what is missing, a share as a percentage', async () => {
     await show([]);
     assert.equal(m.q('review-ready')!.getAttribute('data-ready'), 'false');
-    assert.ok(need('checked').textContent!.endsWith('164 of 100 needed'));
+    assert.ok(need('checked').textContent!.endsWith('164 (at least 100)'));
     assert.equal(need('checked').getAttribute('data-ok'), 'true');
-    assert.ok(need('held_answered').textContent!.endsWith('6 of 9 needed'));
+    assert.ok(need('held_answered').textContent!.endsWith('6 of 9'));
     // Just over its limit does not read as the limit
     assert.ok(need('wrongly_held_share').textContent!.endsWith('3% (at most 2%)'), need('wrongly_held_share').textContent!);
     assert.equal(need('wrongly_held_share').getAttribute('data-ok'), 'false');

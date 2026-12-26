@@ -128,6 +128,51 @@ describe('Run failed checks again', () => {
     }
   });
 
+  it('results of an older version are apart, with about what they cost, and say that the videos stay as they are', async () => {
+    const both = list(['a'], ['b']);
+    found = { ...both, data: { ...both.data, older: { items: ['o1', 'o2', 'o3'].map((id) => row(id)), more: true, estimates: { o1: 0.06, o2: 0.1, o3: 0.084 } } } };
+    answer = (ids) => ({ ok: true, data: { queued: ids.filter((id) => id !== 'o2').length, results: ids.map((id) => (id === 'o2' ? { id, queued: false, why: 'media_gone' } : { id, queued: true })) } });
+    const r = await mount('en', { older: true });
+    await r.press('review-check-older-button');
+    const asked = r.text('review-check-older-dialog');
+    for (const part of ['3 recorded results are from an older version.', 'about $0.24', en.review.checkAgain.older.body, en.review.checkAgain.more, 'Run 3 checks']) assert.ok(asked.includes(part), `${part}: ${asked}`);
+    assert.ok(!asked.includes('stopped before') && !asked.includes('failed'));
+    assert.equal(sent.length, 0);
+    await r.press('review-check-older-confirm');
+    assert.deepEqual(sent, [['o1', 'o2'], ['o3']]);
+    assert.ok(r.text('review-check-older-refused').includes(en.review.checkAgain.why.media_gone));
+  });
+
+  it('the failed ones do not take the older ones with them', async () => {
+    const both = list(['a'], []);
+    found = { ...both, data: { ...both.data, older: { items: [row('o1')], more: true, estimates: { o1: 0.06 } } } };
+    const r = await mount();
+    await r.press('review-check-again-button');
+    assert.ok(!r.text('review-check-again-dialog').includes(en.review.checkAgain.more));
+    await r.confirm();
+    assert.deepEqual(sent, [['a']]);
+  });
+
+  it('older results: none left, an older admin-api, and a check that no longer only records', async () => {
+    const both = list(['a'], []);
+    for (const [older, line] of [[{ items: [], more: false, estimates: {} }, ar.review.checkAgain.older.none], [undefined, ar.review.checkAgain.older.notYet]] as const) {
+      found = { ...both, data: { ...both.data, older } };
+      document.body.innerHTML = '';
+      const r = await mount('ar', { older: true });
+      await r.press('review-check-older-button');
+      assert.equal(r.text('review-check-older-status'), line);
+      assert.equal(r.q('review-check-older-dialog'), null);
+    }
+    found = { ...both, data: { ...both.data, older: { items: [row('o1')], more: false, estimates: { o1: 0.002 } } } };
+    answer = (ids) => ({ ok: true, data: { queued: 0, results: [{ id: ids[0], queued: false, why: 'review_off' }] } });
+    document.body.innerHTML = '';
+    const r = await mount('en', { older: true });
+    await r.press('review-check-older-button');
+    assert.ok(r.text('review-check-older-dialog').includes('about $0.002'));
+    await r.press('review-check-older-confirm');
+    assert.ok(r.text('review-check-older-refused').includes(en.review.checkAgain.why.older_off));
+  });
+
   it('on a review’s own page: that one review, without counting', async () => {
     answer = (ids) => ({ ok: true, data: { queued: 0, results: [{ id: ids[0], queued: false, why: 'decided' }] } });
     const r = await mount('ar', { review: { id: 'r9' } });
