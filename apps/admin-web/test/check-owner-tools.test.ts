@@ -11,6 +11,7 @@ import ar from '../src/i18n/messages/ar';
 import en from '../src/i18n/messages/en';
 import { CloseOutdated, RUNS_MAX } from '../src/app/(protected)/moderation/ai/CloseOutdated';
 import { mount, openDom } from './support/dom';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 const saved: Array<Partial<VideoReviewSettings>> = [];
@@ -120,7 +121,7 @@ describe('how long the words of answered flags are kept', () => {
 
   it('an older admin-api: neither shown nor sent', async () => {
     await show({ exampleRetentionDays: undefined as never });
-    assert.equal(m.q('review-examples'), null);
+    assertNoElement(m.q('review-examples'));
     await save();
     assert.equal('exampleRetentionDays' in saved[0]!, false);
   });

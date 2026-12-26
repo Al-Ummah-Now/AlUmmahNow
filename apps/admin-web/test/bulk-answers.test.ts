@@ -8,6 +8,7 @@ import * as React from 'react';
 import { UndoToastProvider } from '../src/components/undo/UndoToast';
 import en from '../src/i18n/messages/en';
 import { mount, openDom } from './support/dom';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 type Reply = { ok: boolean; status?: number; error?: string; data?: unknown };
@@ -98,7 +99,7 @@ describe('several rows at once', () => {
     await m.click('bulk-all');
     await m.click('bulk-wrong');
     assert.equal(m.q('bulk-left-out')!.querySelector('li')!.textContent, en.bulkAnswers.why.not_found.replace('{count}', '1'));
-    assert.equal(m.q('undo-toast'), null, 'nothing to undo');
+    assertNoElement(m.q('undo-toast'), 'nothing to undo');
   });
 
   it('a failure keeps the selection; an admin-api that cannot do it yet says so', async () => {
@@ -115,6 +116,6 @@ describe('several rows at once', () => {
 
   it('with nothing that can be answered there is no box and no bar', async () => {
     await show('ai', []);
-    assert.equal(m.q('bulk-answers') ?? m.q('bulk-all-named'), null);
+    assertNoElement(m.q('bulk-answers') ?? m.q('bulk-all-named'));
   });
 });

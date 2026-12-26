@@ -121,7 +121,7 @@ describe('the AI moderation list: a row in plain words', () => {
       assert.ok(words(at(row, 'ai-row-where')).includes(m.ai.titleOnly));
       assert.equal(words(at(row, 'ai-row-place')), 'Morning walk by the sea');
       assert.equal(words(at(row, 'ai-row-reason')), m.ai.reasonPassed);
-      assert.equal(at(row, 'ai-row-sure'), null);
+      assertNoElement(at(row, 'ai-row-sure'));
     });
 
     it(`no state speaks in the words of the code (${locale})`, () => {

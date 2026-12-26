@@ -11,6 +11,7 @@ import ar from '../src/i18n/messages/ar';
 import en from '../src/i18n/messages/en';
 import { readinessOf } from '../src/lib/review-readiness';
 import { mount, openDom } from './support/dom';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 type Limit = [category: string, limit: number | null, from: number | null];
@@ -134,7 +135,7 @@ describe('the limit that the answers suggest', () => {
       await show([category({ advice: 'suggested', suggestion })]);
       await m.click('review-limit-accept');
       assert.equal(text(m, 'review-limit-failed'), line);
-      assert.equal(m.q('undo-toast-undo'), null);
+      assertNoElement(m.q('undo-toast-undo'));
       assert.equal(routerCalls.length, again);
       await m.unmount();
     }
@@ -145,7 +146,7 @@ describe('the limit that the answers suggest', () => {
     for (const locale of ['en', 'ar'] as const) {
       for (const advice of ['few', 'never_right', 'not_tested', 'nothing_to_gain', 'child_safety'] as const) {
         await show([category({ advice })], some, locale);
-        assert.equal(m.q('review-limit-accept'), null);
+        assertNoElement(m.q('review-limit-accept'));
         const line = text(m, 'review-accuracy-advice')!;
         assert.ok(line && !line.includes(advice) && !line.includes('{'), `${locale} ${advice}: ${line}`);
         await m.unmount();
@@ -171,7 +172,7 @@ describe('holding videos before the check is ready', () => {
     assert.ok(!list.includes(en.review.ready.need.missed_share), 'one that is met is not listed');
     await m.click('review-not-ready-cancel');
     assert.equal(saves.length, 1);
-    assert.equal(m.q('review-not-ready-dialog'), null);
+    assertNoElement(m.q('review-not-ready-dialog'));
   });
 
   it('going on sends the same again, as confirmed', async () => {
@@ -179,7 +180,7 @@ describe('holding videos before the check is ready', () => {
     await m.click('review-not-ready-confirm');
     assert.deepEqual(saves.map((s) => s.confirmed), [false, true]);
     assert.deepEqual(saves[1]!.patch, saves[0]!.patch);
-    assert.equal(m.q('review-not-ready-dialog'), null);
+    assertNoElement(m.q('review-not-ready-dialog'));
   });
 
   it('the answer of admin-api is read, and one without the list is not taken for one', () => {
