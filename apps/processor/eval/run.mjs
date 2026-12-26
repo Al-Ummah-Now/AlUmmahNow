@@ -128,13 +128,13 @@ async function measure(name, times, make) {
   return { results, total };
 }
 
-/** What Llama Guard said about each title in the older version. */
+/** What Llama Guard said about each title in the older version. S8 (copied work) is left out: no title can show it. */
 function listening(answer, marks) {
   return async (model, input, tag) => {
     const result = await answer(model, input, tag);
     const [version, set, id] = tag.split('|');
     if (version === 'before' && set === 'titles' && model.includes('guard')) {
-      const said = [...String(result?.response?.categories ?? result?.response ?? '').matchAll(/S\d+/g)].map((m) => m[0]);
+      const said = [...String(result?.response?.categories ?? result?.response ?? '').matchAll(/S\d+/g)].map((m) => m[0]).filter((c) => c !== 'S8');
       if (said.length) marks.set(id, [...new Set([...(marks.get(id) ?? []), ...said])]);
     }
     return result;
