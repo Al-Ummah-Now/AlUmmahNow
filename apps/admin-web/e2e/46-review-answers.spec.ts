@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK } from './support/env';
-import { stackSql } from './support/local-stack';
+import { stackR2, stackSql } from './support/local-stack';
 import { pickOption, horizontalOverflow, setPreferences, waitForHydration } from './support/ui';
 
 const REPORTS = 'al-ummah-now-reports';
@@ -160,6 +160,11 @@ test.describe('answers about what the check found', () => {
 
   test('RA-08 how long the words of answered flags are kept is saved, also as "as long as it is on the site"', async ({ page, isMobile }) => {
     test.skip(isMobile, 'One setting for the whole stack: changed by one project only');
+    // The stack starts without this file: what a save leaves is put back as it was, with its records
+    const file = ['global-settings', 'video-review/settings.json'] as const;
+    const stored = await stackR2('GET', ...file);
+    const settings: unknown = stored.ok ? await stored.json() : null;
+    const started = new Date().toISOString();
     const days = page.getByTestId('review-example-days');
     const keep = page.getByTestId('review-examples-keep');
     const save = async () => {
@@ -183,6 +188,9 @@ test.describe('answers about what the check found', () => {
       if (await keep.isChecked()) await keep.uncheck();
       await days.fill(before);
       await save();
+      const put = settings === null ? await stackR2('DELETE', ...file) : await stackR2('PUT', ...file, settings);
+      expect(put.ok, `the settings file is put back (${put.status})`).toBe(true);
+      await stackSql(REPORTS, `DELETE FROM moderation_actions WHERE subject_type = 'video_review' AND subject_id = 'settings' AND action = 'config_change' AND created_at >= '${started}'`);
     }
   });
 

@@ -127,7 +127,12 @@ test.describe('back to the list as it was left', () => {
     await waitForHydration(tab);
     await tab.click();
     await expect(page).toHaveURL(/tab=flags/);
+    // Tabs without a page of their own are buttons: the current one is pressed
     await page.reload();
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
+    await page.goto('/moderation/review');
+    await page.goBack();
+    await expect(page).toHaveURL(/tab=flags/);
+    await expect(tab).toHaveAttribute('aria-pressed', 'true');
   });
 });
