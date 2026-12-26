@@ -7,6 +7,7 @@ import { DEFAULT_MODERATION_POLICIES, MODERATION_EXTENSION_CATEGORIES, type Mode
 import { textHash } from '../moderation/answers';
 import { handleModerationScan } from '../moderation/consumer';
 import { eraseUserModerationData } from '../moderation/store';
+import { firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -26,8 +27,10 @@ function setup(scores: Record<string, number>, opts: { guard?: string; policies?
     AI_MODERATION_ENABLED: 'true',
     MESSAGE_QUEUE: { send: jest.fn(async () => undefined) },
     AI: {
-      run: jest.fn(async (model: string) =>
-        model === '@cf/meta/llama-guard-3-8b'
+      run: jest.fn(async (model: string, input?: unknown) =>
+        isSecondLook(input) ? { response: secondAnswer(input) }
+          : isFirstLook(input) ? { response: firstAnswer(current.scores) }
+          : model === '@cf/meta/llama-guard-3-8b'
           ? { response: current.guard }
           : { response: JSON.stringify({ scores: { ...Object.fromEntries(MODERATION_EXTENSION_CATEGORIES.map((c) => [c, 0])), ...current.scores } }) }
       ),
@@ -106,6 +109,16 @@ describe('a text a person already called fine', () => {
     expect(row(db, again.signalId!)).toMatchObject({ top_category: 'spam', answered_by_signal: null, review_status: 'pending' });
   });
 
+  it('what must not get through is left out only when it was answered by itself and under the rules in force', async () => {
+    for (const [change, decision] of [['', 'none'], ['review_bulk = 1', 'would_flag'], ["prompt_version = 'mod-v1'", 'would_flag']] as const) {
+      const { db, scan } = setup({ violent_extremism: 0.9 });
+      const { signalId } = await scan();
+      answer(db, signalId!, 'disagree');
+      if (change) db.raw.exec(`UPDATE moderation_signals SET ${change}`);
+      expect((await scan()).decision).toBe(decision);
+    }
+  });
+
   it('goes by the latest answer for the category', async () => {
     const { db, scan } = setup({ harassment: 0.9 });
     const first = await scan();
@@ -167,6 +180,7 @@ describe('a text a person already called fine', () => {
 
   it('is asked although someone called a check wrong that had passed the text', async () => {
     const { db, scan, current } = setup({ harassment: 0.1 });
+    current.scores = {};
     const passed = await scan();
     expect(passed.decision).toBe('none');
     db.raw.prepare("UPDATE moderation_signals SET top_category = 'harassment' WHERE id = ?").run(passed.signalId!);
@@ -373,17 +387,22 @@ describe('child safety, reports and items under a case', () => {
 });
 
 describe('what is kept', () => {
-  it('a hash that differs per item, never the text, and nothing after erasure', async () => {
-    const { db, scan } = setup({ harassment: 0.9 });
+  it('a hash that differs per item, the text with a flag only, and nothing after erasure', async () => {
+    const { db, scan, current } = setup({ harassment: 0.9 });
     const { signalId } = await scan();
     const stored = row(db, signalId!);
     expect(stored.text_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.stringify(stored)).not.toContain('never answer');
+    expect(stored.checked_text).toBe(TEXT);
+    current.scores = {};
+    current.scores = {};
+    const passed = await scan('Thank you for this', { subjectId: 'c-3' });
+    expect(row(db, passed.signalId!)).toMatchObject({ decision: 'none', checked_text: null });
+    current.scores = { harassment: 0.9 };
     expect(stored.text_at).toBe(new Date(NOW).toISOString());
     expect(await textHash({ surface: 'video_comment', subjectId: 'c-2' }, TEXT)).not.toBe(await textHash({ surface: 'video_comment', subjectId: 'c-1' }, TEXT));
     answer(db, signalId!, 'disagree');
     await eraseUserModerationData(db, 'u-1', 'deleted-user');
-    expect(row(db, signalId!)).toMatchObject({ text_hash: null, author_id: 'deleted-user' });
+    expect(row(db, signalId!)).toMatchObject({ text_hash: null, checked_text: null, found_json: null, author_id: 'deleted-user' });
     expect((await scan()).decision).toBe('would_flag');
   });
 });

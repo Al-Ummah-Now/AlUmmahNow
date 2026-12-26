@@ -17,6 +17,7 @@ import type { ModerationProvider, ReviewImage, TextExample, TranscriptSegment } 
 import { FixtureModerationProvider, ProviderError } from './provider';
 import { isBlankJpeg } from './blank';
 import { KEEP_SCORE, TEXT_LIMIT_MS, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
+import { plainText } from '../text-check/rules';
 import { passageOfText, passagesOf, wordsOf } from './words';
 import { filterTranscript } from '../speech/filter';
 import { inParallel, type SavedRun } from './progress';
@@ -40,6 +41,10 @@ export interface PipelineDeps {
   examples?: (categories: string[]) => TextExample[];
   /** The queue will not try again: what fails now is left to a person, and the rest is still checked */
   lastAttempt?: boolean;
+  /** What AI moderation already found in the same text (written.ts); null: it is checked here */
+  written?: ReviewFinding[] | null;
+  /** The channel's name, for the check of the text */
+  channel?: string | undefined;
   /** Keeps every finished step, and books what the calls used */
   run: SavedRun;
   /** The transcoder's manifest (readManifest); null: there is none */
@@ -240,8 +245,13 @@ export async function runReviewPipeline(
   const end = (rest: Partial<PipelineResult> = {}): PipelineResult => ({ partial: false, transcript: [], framesChecked: 0, framesSkipped: 0, ...rest, findings: [...findings, ...relevantMinors(minors, findings, payload.settings)], unfinished });
 
   // 1. Metadata (title, description, tags). The text is in the step's name: an edited one is checked anew
-  const { metadataText, thumbnail } = payload;
-  if (metadataText.trim()) findings.push(...(await checkPassage(looks, { name: `metadata:${metadataText}`, passage: passageOfText(metadataText), source: 'metadata' })));
+  const { thumbnail } = payload;
+  const metadataText = plainText(payload.metadataText);
+  if (deps.written) findings.push(...deps.written);
+  else if (metadataText.trim()) {
+    const about = { kind: 'title, description and tags of a video', category: payload.about?.category, channel: deps.channel, fields: payload.about?.fields?.map((f) => ({ ...f, text: plainText(f.text) })) };
+    findings.push(...(await checkPassage(looks, { name: `metadata:${metadataText}`, passage: passageOfText(metadataText), source: 'metadata', about })));
+  }
 
   // 2. Thumbnail (stage 2 directly: it is what everyone sees first)
   if (thumbnail) {

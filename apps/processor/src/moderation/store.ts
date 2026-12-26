@@ -1,6 +1,6 @@
 /** Writes moderation_signals and the moderation_actions audit log. */
-import type { D1Database, ModerationDecision, ModerationScanPayload, ModerationSkipReason } from '@al-ummah/shared-types';
-import { MODERATION_SURFACE_SUBJECT } from '@al-ummah/shared-types';
+import type { AiFound, D1Database, ModerationDecision, ModerationScanPayload, ModerationSkipReason, ModerationSubjectType } from '@al-ummah/shared-types';
+import { MODERATION_SURFACE_SUBJECT, OUTDATED_FLAG_SQL } from '@al-ummah/shared-types';
 
 export const TRANSLATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -22,6 +22,10 @@ export interface SignalInput {
   translation?: string | undefined;
   rationale?: string | undefined;
   note?: string | undefined;
+  /** What stands after the second look; none when there was no such look */
+  found?: AiFound[] | undefined;
+  /** The text it was made on, kept with a flag only */
+  checkedText?: string | undefined;
 }
 
 const REVIEWABLE: ModerationDecision[] = ['would_flag', 'would_hide', 'flag', 'hide'];
@@ -41,8 +45,8 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
       .prepare(
         `INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, author_id, channel_id, language,
            categories_json, top_category, top_score, models, prompt_version, decision, skip_reason, priority,
-           review_status, translation, translation_expires_at, text_hash, answered_by_signal, text_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           review_status, translation, translation_expires_at, text_hash, answered_by_signal, text_at, created_at, found_json, checked_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         id,
@@ -63,11 +67,13 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
         input.priority,
         needsReview ? 'pending' : 'n/a',
         translation,
-        translation ? new Date(now + TRANSLATION_TTL_MS).toISOString() : null,
+        reviewable ? new Date(now + TRANSLATION_TTL_MS).toISOString() : null,
         input.textHash,
         input.answeredBy ?? null,
         payload.timestamp || null,
-        createdAt
+        createdAt,
+        input.found ? JSON.stringify(input.found) : null,
+        reviewable ? (input.checkedText ?? null) : null
       ),
   ];
 
@@ -96,6 +102,15 @@ export async function writeSignal(db: D1Database, input: SignalInput, now: numbe
     );
   }
 
+  // The text was edited: nobody has to decide on flags about what it said before. Never one about a child
+  if (payload.timestamp && input.decision !== 'skipped') {
+    statements.push(
+      db
+        .prepare(`UPDATE moderation_signals SET review_status = 'n/a' WHERE subject_type = ? AND subject_id = ? AND id <> ? AND text_at < ? AND ${OUTDATED_FLAG_SQL}`)
+        .bind(MODERATION_SURFACE_SUBJECT[payload.surface], payload.subjectId, id, payload.timestamp)
+    );
+  }
+
   await db.batch(statements);
   return id;
 }
@@ -114,20 +129,44 @@ export async function eraseUserModerationData(db: D1Database, userId: string, to
       .prepare('UPDATE moderation_actions SET reason = NULL, details_json = NULL WHERE signal_id IN (SELECT id FROM moderation_signals WHERE author_id = ?)')
       .bind(userId),
     db
-      .prepare('UPDATE moderation_signals SET author_id = ?, translation = NULL, translation_expires_at = NULL, text_hash = NULL WHERE author_id = ?')
+      .prepare('UPDATE moderation_signals SET author_id = ?, translation = NULL, translation_expires_at = NULL, text_hash = NULL, found_json = NULL, checked_text = NULL WHERE author_id = ?')
       .bind(tombstone, userId),
     db.prepare('UPDATE moderation_appeals SET user_id = ?, message = NULL WHERE user_id = ?').bind(tombstone, userId),
   ]);
 }
 
-/** Daily: clear translations past their 30 days, delete signals and AI audit rows past 12 months. */
+/**
+ * The item is gone for good: its words are no example any more, and what nobody has decided on is not kept either.
+ * A flag about a child keeps its text.
+ */
+export async function forgetModerationTexts(db: D1Database, subjectType: ModerationSubjectType, subjectId: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE moderation_signals SET found_json = NULL, checked_text = CASE WHEN handled_at IS NULL THEN NULL ELSE checked_text END, translation = CASE WHEN handled_at IS NULL THEN NULL ELSE translation END
+       WHERE subject_type = ? AND subject_id = ? AND COALESCE(json_extract(categories_json, '$.S4'), 0) = 0`
+    )
+    .bind(subjectType, subjectId)
+    .run();
+}
+
+/**
+ * Daily: clear the texts of flags and their translations 30 days after the check, except where somebody still has to
+ * read them; delete signals and AI audit rows past 12 months. The words of answered ones are examples: admin-api
+ * deletes those, by the setting (lib/review/queue.ts purgeAnsweredExamples).
+ */
 export async function purgeExpiredModerationData(db: D1Database, now: number = Date.now()): Promise<void> {
   const nowIso = new Date(now).toISOString();
   const cutoff = new Date(now - SIGNAL_RETENTION_MS).toISOString();
   await db.batch([
     db
-      .prepare('UPDATE moderation_signals SET translation = NULL, translation_expires_at = NULL WHERE translation_expires_at IS NOT NULL AND translation_expires_at < ?')
+      .prepare('UPDATE moderation_signals SET translation = NULL, checked_text = NULL, translation_expires_at = NULL WHERE translation_expires_at IS NOT NULL AND translation_expires_at < ? AND review_status <> \'pending\'')
       .bind(nowIso),
+    // Only an answer makes an example; what nobody answered goes with the texts
+    db
+      .prepare(
+        "UPDATE moderation_signals SET found_json = NULL WHERE found_json IS NOT NULL AND review_status = 'n/a' AND created_at < ?"
+      )
+      .bind(new Date(now - TRANSLATION_TTL_MS).toISOString()),
     db.prepare("DELETE FROM moderation_actions WHERE actor_type = 'ai' AND created_at < ?").bind(cutoff),
     db.prepare('DELETE FROM moderation_signals WHERE created_at < ?').bind(cutoff),
   ]);

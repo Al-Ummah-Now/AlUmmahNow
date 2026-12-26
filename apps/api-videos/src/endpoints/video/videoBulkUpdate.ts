@@ -11,7 +11,7 @@ import { recordOwnerCategory, requestVideoSuggestion } from "../../lib/categoryS
 import { logger } from '../../lib/logger';
 import { inBackground } from "../../lib/websocket-notify";
 import { announceNewVideo } from "../../lib/notification-events";
-import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
+import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 import { queueEditCheck } from '../../lib/review/scan';
 import { canManagePlaylist, canOnVideo } from "../../lib/channelAccess";
 import { addVideosNow, removeVideos } from "../../lib/playlistBulk";
@@ -391,7 +391,7 @@ export class VideoBulkUpdate extends AuthenticatedRoute {
 		if (changes.category !== undefined) recordOwnerCategory(c, videoId, changes.category ?? null, userId);
 		const textChanged = videoScanText(video) !== videoScanText(previous);
 		if (textChanged) {
-			scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId, text: videoScanText(video) });
+			scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId, text: videoScanText(video), about: videoScanAbout(video) });
 			inBackground(c, 'review-metadata-scan', () => queueEditCheck(c.env as never, videoId));
 			const personChose = !!video.category && video.categorySource !== 'ai';
 			if (!personChose) requestVideoSuggestion(c, { videoId, userId, channelId: video.channelId, reason: 'edit' });
@@ -496,7 +496,7 @@ export class VideoBulkUndo extends AuthenticatedRoute {
 					inBackground(c, 'premiere-kids', () => premiereFollowsKids(env as never, video));
 					await new Queue(env.queue).send(MessageType.VideoEdit, { videoId, userId, channelId: video.channelId, timestamp: now });
 					if (previous && video.title !== (previous as VideoType).title) {
-						scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId: video.channelId, text: videoScanText(video) });
+						scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: videoId, authorId: userId, channelId: video.channelId, text: videoScanText(video), about: videoScanAbout(video) });
 						inBackground(c, 'review-metadata-scan', () => queueEditCheck(env as never, videoId));
 					}
 				}

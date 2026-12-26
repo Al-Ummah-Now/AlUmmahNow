@@ -3,10 +3,12 @@
  * great deal; what it finds holds only when the second one, which sees the picture alone or the words with what stands
  * around them, says so too. When the second look cannot run, a person decides.
  */
-import { isSevereReviewCategory, reviewFindingHolds, type ReviewFinding, type VideoReviewSettings } from '@al-ummah/shared-types';
+import { aboutChildren, reviewFindingHolds, type ReviewFinding, type VideoReviewSettings } from '@al-ummah/shared-types';
+import { asksForMinors, standing } from '../text-check/judge';
+import type { TextAbout } from '../text-check/rules';
 import type { ImageScores, ModerationProvider, TextExample, TextVerdict, Usage } from './provider';
 import { RunStopped, type SavedRun } from './progress';
-import { locateQuote, type Passage } from './words';
+import type { Passage } from './words';
 
 /** Scores below this are not kept as findings (they never affect routing). */
 export const KEEP_SCORE = 0.05;
@@ -14,13 +16,13 @@ export const TEXT_LIMIT_MS = 120_000;
 const LATIN = /[A-Za-z]{3,}/;
 
 /** Llama Guard's code for what the platform has a category of its own for: one finding about it, not two */
-const SAME_RULE: Record<string, string> = { S10: 'hate', S11: 'self_harm', S12: 'sexual_explicit_language' };
+const SAME_RULE: Record<string, string> = { S4: 'child_safety', S10: 'hate', S11: 'self_harm', S12: 'sexual_explicit_language' };
 
 /** Findings a person has called wrong, as category and content hash: they are not raised again (answers.ts). */
 export type Silenced = ReadonlySet<string>;
 export const silenceKey = (category: string, hash: string) => `${category}|${hash}`;
-/** Answers alone never quiet what must not get through: those are raised again, with the answer next to them. */
-export const isSilenced = (silenced: Silenced | undefined, category: string, hash: string | undefined): boolean => !!hash && !isSevereReviewCategory(category) && !!silenced?.has(silenceKey(category, hash));
+/** Nothing about a child is ever left out, whatever was answered. */
+export const isSilenced = (silenced: Silenced | undefined, category: string, hash: string | undefined): boolean => !!hash && !aboutChildren(category) && !!silenced?.has(silenceKey(category, hash));
 
 export interface LookDeps {
   provider: ModerationProvider;
@@ -46,10 +48,10 @@ export async function lastTry<T>(deps: Pick<LookDeps, 'failed' | 'gaveUp'>, step
   }
 }
 
-async function firstLook(provider: ModerationProvider, text: string, usage: Usage[]): Promise<{ guard: TextVerdict | null; policy: TextVerdict }> {
-  // Llama Guard does not read Arabic: it gets text with Latin script; Gemma 4 reads everything
-  const guard = LATIN.test(text) ? await provider.guardText(text, usage) : null;
-  return { guard, policy: await provider.policyText(text, usage) };
+async function firstLook(provider: ModerationProvider, text: string, usage: Usage[], about: TextAbout | undefined): Promise<{ guard: TextVerdict | null; policy: TextVerdict }> {
+  // Llama Guard does not read Arabic, and says yes or no to a subject: it hints at speech with Latin script, and never judges a title
+  const guard = !about && LATIN.test(text) ? await provider.guardText(text, usage) : null;
+  return { guard, policy: await provider.policyText(text, about, usage) };
 }
 
 export interface PassageInput {
@@ -57,6 +59,8 @@ export interface PassageInput {
   before?: string | undefined;
   after?: string | undefined;
   source: 'metadata' | 'transcript';
+  /** What a written text is */
+  about?: TextAbout | undefined;
   quranRef?: string | undefined;
   /** Names its steps */
   name: string;
@@ -66,40 +70,40 @@ export interface PassageInput {
 export async function checkPassage(deps: LookDeps, input: PassageInput): Promise<ReviewFinding[]> {
   const { provider, run, settings } = deps;
   const { passage, source, quranRef, name } = input;
-  const first = await lastTry(deps, name, () => run.step(name, TEXT_LIMIT_MS, () => firstLook(provider, passage.text, run.usage)));
+  const first = await lastTry(deps, name, () => run.step(name, TEXT_LIMIT_MS, () => firstLook(provider, passage.text, run.usage, source === 'metadata' ? (input.about ?? {}) : undefined)));
   if (!first) return [];
   const { models } = settings;
   const seen = new Map<string, ReviewFinding & { said?: string | undefined }>();
   const add = (verdict: TextVerdict | null, model: string) => {
     for (const [category, score] of Object.entries(verdict?.scores ?? {})) {
-      if (score >= KEEP_SCORE) seen.set(category, { source, category, score, text: passage.text, model, rationale: verdict!.rationale, said: verdict!.quotes?.[category], ...(quranRef ? { quranRef } : {}) });
+      if (score >= KEEP_SCORE && score > (seen.get(category)?.score ?? 0)) seen.set(category, { source, category, score, text: passage.text, model, rationale: verdict!.rationale, said: verdict!.quotes?.[category], ...(quranRef ? { quranRef } : {}) });
     }
   };
   add(first.guard, models.textGuard);
   add(first.policy, models.textPolicy);
 
   const out: ReviewFinding[] = [];
-  const doubtful = [...seen.values()].filter((f) => reviewFindingHolds(f, settings, 'enforce'));
+  const doubtful = [...seen.values()].filter((f) => reviewFindingHolds(f, settings, 'enforce') || asksForMinors(f));
   // A recitation that counts for nothing is kept as a remark, as it was found
   for (const f of seen.values()) if (quranRef && !doubtful.includes(f)) out.push(bare(f));
   if (!doubtful.length) return out;
 
   const categories = doubtful.map((f) => f.category);
   const second = await lastTry(deps, `${name}:look`, () =>
-    run.step(`${name}:look`, TEXT_LIMIT_MS, () => provider.confirmText({ text: passage.text, before: input.before, after: input.after, categories, examples: deps.examples?.(categories) }, run.usage)),
+    run.step(`${name}:look`, TEXT_LIMIT_MS, () => provider.confirmText({ text: passage.text, before: input.before, after: input.after, about: input.about, categories, examples: deps.examples?.(categories) }, run.usage)),
   );
   for (const f of doubtful) {
     const verdict = second?.[f.category];
-    if (verdict && !verdict.violates) continue;
-    const at = (await locateQuote(verdict?.quote, passage.words)) ?? (await locateQuote(f.said, passage.words));
-    if (isSilenced(deps.silenced, f.category, at?.hash)) continue;
+    const stands = await standing(f, verdict, passage.words, input.about);
+    if (!stands || isSilenced(deps.silenced, f.category, stands.at?.hash)) continue;
+    const { at } = stands;
     out.push({
       ...bare(f),
-      // Not confirmed because the second look did not run: what the first one said stands, for a person
-      score: verdict ? verdict.score : f.score,
+      score: stands.score,
       firstScore: f.score,
       model: verdict ? models.textPolicy : f.model,
-      rationale: verdict?.rationale ?? f.rationale,
+      rationale: stands.rationale,
+      ...(stands.field ? { field: stands.field } : {}),
       ...(at ? { quote: at.quote, contentHash: at.hash } : {}),
       ...(at && source === 'transcript' ? { atMs: at.startMs, endMs: at.endMs, timeApprox: at.approx } : {}),
     });

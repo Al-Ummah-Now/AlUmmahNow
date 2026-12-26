@@ -4,7 +4,7 @@
  */
 import { escalatedReviewSql, nsfwReviewSql, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload, type VideoReviewSettings } from '@al-ummah/shared-types';
 
-export const REVIEW_PROMPT_VERSION = 'video-review-v2';
+export const REVIEW_PROMPT_VERSION = 'video-review-v3';
 
 /** Only flagged findings are stored: what a reviewer looks at. */
 export const STORE_SCORE = 0.1;
@@ -77,10 +77,10 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
     ...kept.map((f) =>
       db
         .prepare(
-          `INSERT INTO content_review_findings (id, review_id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale, created_at, quote, time_approx, content_hash, decisive, first_score)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO content_review_findings (id, review_id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale, created_at, quote, time_approx, content_hash, decisive, first_score, field, signal_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), p.reviewId, f.source, f.category, f.score, f.atMs ?? null, f.endMs ?? null, f.mediaKey ?? null, f.text ?? null, f.quranRef ?? null, f.model, f.rationale ?? null, iso, f.quote ?? null, f.timeApprox ? 1 : 0, f.contentHash ?? null, input.routing.decisive.includes(f) ? 1 : 0, f.firstScore ?? null),
+        .bind(crypto.randomUUID(), p.reviewId, f.source, f.category, f.score, f.atMs ?? null, f.endMs ?? null, f.mediaKey ?? null, f.text ?? null, f.quranRef ?? null, f.model, f.rationale ?? null, iso, f.quote ?? null, f.timeApprox ? 1 : 0, f.contentHash ?? null, input.routing.decisive.includes(f) ? 1 : 0, f.firstScore ?? null, f.field ?? null, f.signalId ?? null),
     ),
     db
       .prepare(

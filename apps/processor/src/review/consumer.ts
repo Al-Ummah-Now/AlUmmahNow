@@ -36,6 +36,8 @@ import { REVIEW_FEATURE, REVIEW_RUN_MS, RunStopped, SavedRun, reviewRunSpec, wit
 import { answeredExamples, silencedFindings } from './answers';
 import { checkPassage, isSilenced, relevantMinors } from './looks';
 import { passageOfText } from './words';
+import { plainText } from '../text-check/rules';
+import { channelName, writtenResult } from './written';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, recordOnly, startReviewRow } from './store';
 
 export { REVIEW_FEATURE };
@@ -55,6 +57,9 @@ export interface ReviewConsumerEnv {
   MESSAGE_QUEUE?: { send(message: unknown): Promise<unknown> };
   /** The queue scans come from: a long check sends itself the next run's message */
   MODERATION_QUEUE?: { send(message: unknown, options?: { delaySeconds?: number }): Promise<unknown> };
+  /** Names of channels */
+  SEARCH_DB?: unknown;
+  AI_MODERATION_ENABLED?: string;
   /** Admin app alerts (src/review-alerts) */
   REVIEW_ALERTS_QUEUE?: QueueEnvironment['REVIEW_ALERTS_QUEUE'];
   WEBSOCKET_URL?: string;
@@ -267,8 +272,14 @@ export async function handleVideoReviewScan(
         const provider = providerFor(env, p);
         // Quran recitation is left out of violence and hate scoring (AUN-CAPTIONS matcher, #1271)
         const quranMatcher = createReviewQuranMatcher(env.REVIEW_MEDIA, (error) => logger.warn('[Review] Quran index unavailable; no spans excluded', { videoId: p.videoId, error: error instanceof Error ? error.message : String(error) }));
-        const [silenced, examples] = await Promise.all([silencedFindings(db, p), answeredExamples(db, p)]);
-        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest, lastAttempt: opts.lastAttempt, silenced, examples }, quranMatcher);
+        const [silenced, examples, channel] = await Promise.all([silencedFindings(db, p), answeredExamples(db, p), channelName(env, p.channelId)]);
+        const written = provider.kind === 'fixture' ? null : await writtenResult(env, p, silenced);
+        // The same text is with AI moderation at this moment: one result, one flag. Its check takes seconds
+        if (written === 'soon' && !opts.lastAttempt && !run.resumed) {
+          await release();
+          return { status: 'retry', error: 'the text is being checked', delaySeconds: 30 };
+        }
+        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest, lastAttempt: opts.lastAttempt, silenced, examples, channel, written: written === 'soon' ? null : written }, quranMatcher);
         findings = result.findings;
         partial = result.partial || result.unfinished.length > 0;
         frames = { checked: result.framesChecked, skipped: result.framesSkipped };
@@ -462,7 +473,7 @@ export async function handleImageReviewScan(
       }
       if (p.text?.trim()) {
         const step = <T>(name: string, _ms: number | null, work: () => Promise<T>) => within(work(), IMAGE_SCAN_CALL_MS, name);
-        findings.push(...(await checkPassage({ provider, run: { usage, step }, settings: p.settings, silenced, examples: await answeredExamples(db, asVideo, p.subject) }, { name: 'text', passage: passageOfText(p.text), source: 'metadata' })));
+        findings.push(...(await checkPassage({ provider, run: { usage, step }, settings: p.settings, silenced, examples: await answeredExamples(db, asVideo, p.subject) }, { name: 'text', passage: passageOfText(plainText(p.text)), source: 'metadata', about: { kind: p.subject.replace('_', ' ') } })));
       }
       findings.push(...relevantMinors(minors, findings, p.settings));
       routing = routeImageReview(findings, p.settings, {});

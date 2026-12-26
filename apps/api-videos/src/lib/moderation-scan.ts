@@ -5,7 +5,7 @@
  * queue, in the background. Fail safe: a missing binding or a failed send is logged and
  * the content is published as normal. The text travels only in the queue message.
  */
-import { MessageType, MODERATION_MAX_TEXT, type ModerationScanPayload } from '@al-ummah/shared-types';
+import { MessageType, MODERATION_MAX_TEXT, type ModerationScanPayload, type WrittenAbout } from '@al-ummah/shared-types';
 import { inBackground } from './websocket-notify';
 import { logger } from './logger';
 
@@ -66,6 +66,19 @@ export function videoScanText(video: {
 		(video.tags ?? []).join(' '),
 	];
 	return [...new Set(parts.filter((p): p is string => typeof p === 'string' && p.trim().length > 0))].join('\n');
+}
+
+/** The same text by the part it is, so that a flag can say whether it is about the title, the description or a tag. */
+export function videoScanAbout(video: Parameters<typeof videoScanText>[0] & { category?: string | null }): WrittenAbout {
+	const lines = (...values: unknown[]) => [...new Set(values.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))].join('\n');
+	const fields = [
+		{ field: 'title' as const, text: lines(video.title, ...Object.values(video.titleLocalized ?? {})) },
+		{ field: 'description' as const, text: lines(video.description, ...Object.values(video.descriptionLocalized ?? {})) },
+		{ field: 'tags' as const, text: (video.tags ?? []).join(', ') },
+	].filter((f) => f.text);
+	// A longer text is checked in pieces: the parts would say nothing about one, and make each message longer
+	const inOnePiece = fields.length > 0 && fields.reduce((n, f) => n + f.text.length + 1, 0) <= MODERATION_MAX_TEXT;
+	return { ...(video.category ? { category: video.category } : {}), ...(inOnePiece ? { fields } : {}) };
 }
 
 export function buildScanMessages(request: ScanRequest, now: Date = new Date()) {

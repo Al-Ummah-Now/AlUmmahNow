@@ -1,6 +1,10 @@
 /**
- * Moderation queue consumer (plan §1): kill switch → budget → normalise/detect →
- * (ar) translate → Llama Guard → (opt) extension classifier → decide → signal + audit.
+ * Moderation queue consumer (plan §1): kill switch → budget → normalise/detect → check → decide → signal + audit.
+ *
+ * The check: a video's title, description and tags are judged by the shared rules (../text-check) and nothing else.
+ * A comment, post or message goes through (ar) translate → Llama Guard → (opt) extension classifier first; what they
+ * mark is a hint, and counts only when the shared second look, which reads the original text, says so too.
+ * Child safety is never taken back.
  *
  * Fail safe: an AI failure never touches the content. Transient errors are retried by
  * the queue; on the last attempt the error is logged and the message acked. Live chat
@@ -14,14 +18,17 @@
  * (./answers.ts); child safety always is.
  */
 import type { Logger } from '@al-ummah/logger';
-import type { D1Database, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
+import type { D1Database, ModerationCategory, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
 import { AI_AUTO_HIDE_SURFACES, CHILD_SAFETY_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { answeredCategories, textHash } from './answers';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
+import { confirmMarks, judgeWritten, type Judged, type Written } from '../text-check/judge';
+import { plainText } from '../text-check/rules';
+import { aboutText, answeredTexts, askHere, FIRST_DOUBT, foundOf, scoresOf } from './written';
 import { loadConfig, PROMPT_VERSION } from './config';
 import { decide } from './decide';
-import { holdLevel, holdLiveChatMessage, type LiveChatHoldEnv } from './live-chat';
+import { holdLevel, holdLiveChatMessage, STRICT_MARGIN, type LiveChatHoldEnv } from './live-chat';
 import { MODELS } from './pricing';
 import { writeSignal } from './store';
 import { arabicLetterCount, detectLanguage, isThinText, latinLetterCount, normalizeText } from './text';
@@ -77,11 +84,15 @@ export async function handleModerationScan(
     return { status: 'done', decision: 'skipped:empty' };
   }
 
+  // The words as they were written: what is judged, quoted and shown next to a flag
+  const original = plainText(payload.text.slice(0, MODERATION_MAX_TEXT));
+  const title = payload.surface === 'video_metadata';
+
   // Reserve the scan's worst case before any AI call (PR-9): concurrent scans
   // cannot all pass a check that only counts finished ones.
   const arabic = arabicLetterCount(text);
   const latin = latinLetterCount(text);
-  const estimate = estimateScanNeurons(text, { arabic: arabic > 0, latin: latin > 0, extensions: config.extensionsEnabled });
+  const estimate = estimateScanNeurons(text, { arabic: arabic > 0, latin: latin > 0, extensions: config.extensionsEnabled, title });
   // Live chat draws on its own share first, so one busy stream cannot use up the site's day (wiki E17-D4)
   const chat = payload.surface === 'live_chat';
   const chatCap = chat && config.dailyNeuronCap !== null ? Math.floor(config.dailyNeuronCap * (config.liveChatShare ?? DEFAULT_LIVE_CHAT_SHARE)) : null;
@@ -104,31 +115,62 @@ export async function handleModerationScan(
   let rationale: string | undefined;
   const scores: Record<string, number> = {};
 
-  try {
-    // Llama Guard does not list Arabic, so any Arabic is translated (not only Arabic-majority
-    // text: otherwise a few English words could carry Arabic abuse past it). Mixed text is also
-    // checked as-is; the stricter verdict wins.
-    const guardInputs: string[] = [];
-    if (arabic > 0) {
-      translation = await translateToEnglish(ctx, text);
-      models.push(MODELS.translate);
-      guardInputs.push(translation);
-      if (latin > 0) guardInputs.push(text);
-    } else {
-      guardInputs.push(text);
-    }
-    for (const input of guardInputs) {
-      for (const [category, score] of Object.entries(await runGuard(ctx, input))) {
-        scores[category] = Math.max(scores[category] ?? 0, score);
-      }
-    }
-    models.push(MODELS.guard);
+  const unreadable = (what: string) => (error: unknown) => logger.warn(`[Moderation] ${what} unreadable, checked without`, { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) });
+  const written = async (): Promise<Written> => {
+    const [about, examples] = await Promise.all([aboutText(env, payload, unreadable('Names')), answeredTexts(db, payload).catch((error: unknown) => void unreadable('Earlier answers')(error))]);
+    return { text: original, about, examples };
+  };
+  let judged: Judged | undefined;
 
-    if (config.extensionsEnabled) {
-      const ext = await runExtensions(ctx, text, brandOfEnv(env));
-      Object.assign(scores, ext.scores);
-      rationale = ext.rationale;
+  try {
+    if (title) {
+      judged = await judgeWritten(askHere(ctx), await written(), () => FIRST_DOUBT);
+      Object.assign(scores, scoresOf(judged));
       models.push(MODELS.extensions);
+    } else {
+      // Llama Guard does not list Arabic, so any Arabic is translated (not only Arabic-majority
+      // text: otherwise a few English words could carry Arabic abuse past it). Mixed text is also
+      // checked as-is; the stricter verdict wins.
+      const guardInputs: string[] = [];
+      if (arabic > 0) {
+        translation = await translateToEnglish(ctx, text);
+        models.push(MODELS.translate);
+        guardInputs.push(translation);
+        if (latin > 0) guardInputs.push(text);
+      } else {
+        guardInputs.push(text);
+      }
+      for (const input of guardInputs) {
+        for (const [category, score] of Object.entries(await runGuard(ctx, input))) {
+          scores[category] = Math.max(scores[category] ?? 0, score);
+        }
+      }
+      models.push(MODELS.guard);
+
+      if (config.extensionsEnabled) {
+        const ext = await runExtensions(ctx, text, brandOfEnv(env));
+        Object.assign(scores, ext.scores);
+        rationale = ext.rationale;
+        models.push(MODELS.extensions);
+      }
+
+      const marks = Object.entries(scores).flatMap(([category, score]) => {
+        const policy = config.policies[category as ModerationCategory];
+        const counts = CHILD_SAFETY_CATEGORIES.some((c) => c === category) || (!!policy?.enabled && policy.action !== 'none' && score >= policy.threshold - STRICT_MARGIN);
+        return score > 0 && counts ? [{ category, score }] : [];
+      });
+      if (marks.length) {
+        try {
+          judged = await confirmMarks(askHere(ctx), await written(), marks);
+          if (!models.includes(MODELS.extensions)) models.push(MODELS.extensions);
+          for (const { category } of judged.cleared) scores[category] = 0;
+          Object.assign(scores, scoresOf(judged));
+        } catch (error) {
+          if (!opts.lastAttempt) throw error;
+          // Nobody took the hints back: they stand, as they did before there was a second look
+          logger.warn('[Moderation] Second look failed on last attempt, the first one stands', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
     }
   } catch (error) {
     await settle(ctx.spent);
@@ -142,8 +184,6 @@ export async function handleModerationScan(
     const signalId = await writeSignal(db, { ...base, models, decision: 'skipped', skipReason: 'error' }, now);
     return { status: 'done', signalId, decision: 'skipped:error' };
   }
-
-  await settle(ctx.spent);
 
   // The author's trust is read only when it decides something: a charity scam that would be hidden.
   const scam: ModerationCategoryPolicy | undefined = config.policies.charity_scam;
@@ -176,6 +216,17 @@ export async function handleModerationScan(
       }
     }
   }
+  const found = judged ? foundOf(judged) : undefined;
+  rationale = found?.find((f) => f.category === result.topCategory)?.rationale ?? rationale;
+  if (title && arabic > 0 && result.decision !== 'none') {
+    // Only for the person who reads it; the check read the original
+    translation = await translateToEnglish(ctx, text).catch((error: unknown) => {
+      logger.warn('[Moderation] Translation failed, the flag has none', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) });
+      return undefined;
+    });
+  }
+  await settle(ctx.spent);
+
   // An enforced hide takes the message off screen for everyone; no creator-configured hold on top of it
   const level = chat && payload.parentId && result.decision !== 'hide' ? holdLevel(open, config.policies) : null;
   // Keep an audit signal for strict hold candidates even below the policy's flag threshold.
@@ -194,6 +245,8 @@ export async function handleModerationScan(
           rationale,
           note: result.note,
           answeredBy,
+          found,
+          checkedText: original,
         },
         now
       )

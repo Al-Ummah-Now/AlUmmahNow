@@ -7,6 +7,8 @@
  * the one scan that starts below it, however many consumers run at once.
  */
 import type { D1Database } from '@al-ummah/shared-types';
+import { LOOK_TOKENS, lookTokens } from '../text-check/judge';
+import { TEXT_LOOK, TEXT_POLICY } from '../text-check/rules';
 import { MODELS, neuronsFor } from './pricing';
 import { estimateTokens } from './text';
 import { USAGE_FEATURE, utcDay } from './usage';
@@ -17,10 +19,19 @@ const EXTENSIONS_PROMPT_TOKENS = 700;
 const EXTENSIONS_MAX_OUTPUT = 300;
 const GUARD_MAX_OUTPUT = 20;
 
-/** Most a scan of this text can cost, in neurons (translation, up to two guard runs, extensions). */
-export function estimateScanNeurons(text: string, opts: { arabic: boolean; latin: boolean; extensions: boolean }): number {
+/** Categories a second look is asked about at most, and what it is told besides the text (names, rules, answered examples) */
+const LOOK_CATEGORIES = 6;
+const LOOK_EXTRA_TOKENS = 1200;
+
+/** Most a scan of this text can cost, in neurons (translation, up to two guard runs, extensions, the shared looks). */
+export function estimateScanNeurons(text: string, opts: { arabic: boolean; latin: boolean; extensions: boolean; title?: boolean }): number {
 	const t = estimateTokens(text);
-	let neurons = 0;
+	const look = neuronsFor(MODELS.extensions, t + estimateTokens(TEXT_LOOK) + LOOK_EXTRA_TOKENS, lookTokens(LOOK_CATEGORIES));
+	if (opts.title) {
+		const first = neuronsFor(MODELS.extensions, t + estimateTokens(TEXT_POLICY) + 100, LOOK_TOKENS.policy);
+		return (first + look + (opts.arabic ? neuronsFor(MODELS.translate, t, t * 2) : 0)) * 1.25;
+	}
+	let neurons = look;
 	let guardRuns = 1;
 	if (opts.arabic) {
 		neurons += neuronsFor(MODELS.translate, t, t * 2);

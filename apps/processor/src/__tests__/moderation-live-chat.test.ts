@@ -1,4 +1,5 @@
 /** Live chat scans (wiki E17-D4): accepted, within their own share of the daily cap, never starving the rest. No AI is called. */
+import { isSecondLook, secondAnswer } from './text-check-answers';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -78,7 +79,7 @@ test('a share of zero scans nothing', async () => {
 });
 
 describe('holding what the AI flags (E17-D4)', () => {
-  const UNSAFE = { run: async () => ({ response: 'unsafe\nS10', usage: { prompt_tokens: 450, completion_tokens: 5 } }) };
+  const UNSAFE = { run: async (_model: string, input: unknown) => (isSecondLook(input) ? { response: secondAnswer(input) } : { response: 'unsafe\nS10', usage: { prompt_tokens: 450, completion_tokens: 5 } }) };
   const search = (over: { fail?: boolean } = {}) => {
     const runs: unknown[][] = [];
     return { runs, prepare: () => ({ bind: (...args: unknown[]) => ({ run: async () => { if (over.fail) throw new Error('D1 is down'); runs.push(args); return { meta: { changes: 1 } }; } }) }) };

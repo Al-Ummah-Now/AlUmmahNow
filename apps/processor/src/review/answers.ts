@@ -4,16 +4,22 @@
  * - The same words or picture of the same item that a person called wrong are not raised again for that category.
  * - The second look at a text is shown a few answered findings, right and wrong.
  *
- * Neither makes the check quieter about what must not get through (shared-types REVIEW_SEVERE_CATEGORIES): those are
- * raised again with the answer next to them, and only "right" is shown for them. Answers about an item under a case
+ * Nothing about a child is ever left out. What else must not get through (shared-types REVIEW_SEVERE_CATEGORIES) is left
+ * out only when it was answered by itself, not with several others, and under the rules in force; as an example only
+ * "right" is shown for it. Answers about an item under a case
  * are marked unusable by the database, so nothing about a case is read here.
  */
-import { isSevereReviewCategory, reviewSubjectId, type D1Database, type VideoReviewScanPayload } from '@al-ummah/shared-types';
+import { isSevereReviewCategory, REVIEW_CHILD_CATEGORIES, REVIEW_SEVERE_CATEGORIES, reviewSubjectId, type D1Database, type VideoReviewScanPayload } from '@al-ummah/shared-types';
 import { silenceKey, type Silenced } from './looks';
 import type { TextExample } from './provider';
+import { REVIEW_PROMPT_VERSION } from './store';
 
 type Subject = Pick<VideoReviewScanPayload, 'videoId' | 'subject' | 'trackId'>;
 const typeOf = (p: Subject, subjectType?: string) => subjectType ?? p.subject ?? 'video';
+
+const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
+const NEVER = sqlList(REVIEW_CHILD_CATEGORIES);
+const SEVERE = sqlList(REVIEW_SEVERE_CATEGORIES);
 
 /**
  * Nothing is left out for an item a person rejected last, or that has a report which was not dismissed or is about
@@ -26,12 +32,13 @@ export async function silencedFindings(db: D1Database, p: Subject, subjectType?:
     .prepare(
       `SELECT category, flag_key FROM content_review_answers
        WHERE subject_type = ? AND subject_id = ? AND answer = 'wrong' AND usable = 1
+         AND category NOT IN (${NEVER}) AND (category NOT IN (${SEVERE}) OR (bulk = 0 AND prompt_version = ?))
          AND COALESCE((SELECT c.status FROM content_reviews c WHERE c.subject_type = ? AND c.subject_id = ? AND c.decided_at IS NOT NULL ORDER BY c.decided_at DESC LIMIT 1), '') <> 'rejected'
          AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.entity_id IN (?, ?) AND (r.status <> 'dismissed' OR r.reason = 'child_safety'))
        LIMIT 1000`,
     )
     // A review names a post as <channel>/<post>, a report by its own id
-    .bind(type, id, type, id, p.videoId, id.slice(id.indexOf('/') + 1))
+    .bind(type, id, REVIEW_PROMPT_VERSION, type, id, p.videoId, id.slice(id.indexOf('/') + 1))
     .all<{ category: string; flag_key: string }>();
   return new Set((results ?? []).map((r) => silenceKey(r.category, r.flag_key)));
 }
@@ -40,18 +47,14 @@ export async function silencedFindings(db: D1Database, p: Subject, subjectType?:
 const EACH = 2;
 const IN_ALL = 8;
 const EXAMPLE_CHARS = 160;
-const NEVER = "'child_safety', 'minor_present', 'S3', 'S4'";
 
-/** The latest answers whose words are still kept (they go with the review's media), by category. */
+/** The latest answers whose words are still kept, by category; those given one by one before those given for several at once. */
 export async function answeredExamples(db: D1Database, p: Subject, subjectType?: string): Promise<(categories: string[]) => TextExample[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.category AS category, a.answer AS answer, f.quote AS quote
-       FROM (SELECT * FROM content_review_answers ORDER BY updated_at DESC LIMIT 400) a
-       JOIN content_review_findings f ON f.review_id = a.review_id AND (f.id = a.finding_id OR f.content_hash = a.flag_key) AND f.category = a.category
-       WHERE a.usable = 1 AND a.answer IN ('right', 'wrong') AND a.source IN ('metadata', 'transcript') AND a.category NOT IN (${NEVER})
-         AND f.quote IS NOT NULL AND NOT (a.subject_type = ? AND a.subject_id = ?)
-       ORDER BY a.updated_at DESC LIMIT 200`,
+      `SELECT category, answer, quote FROM (SELECT * FROM content_review_answers ORDER BY updated_at DESC LIMIT 400)
+       WHERE usable = 1 AND answer IN ('right', 'wrong') AND quote IS NOT NULL AND category NOT IN (${NEVER}) AND NOT (subject_type = ? AND subject_id = ?)
+       ORDER BY bulk, updated_at DESC LIMIT 200`,
     )
     // Its own answers would tell the check what to say
     .bind(typeOf(p, subjectType), reviewSubjectId(p))
@@ -66,7 +69,7 @@ export async function answeredExamples(db: D1Database, p: Subject, subjectType?:
 /** The video is gone for good: its answers teach nothing any more. */
 export async function forgetReviewAnswers(db: D1Database, videoId: string): Promise<void> {
   await db
-    .prepare("UPDATE content_review_answers SET usable = 0 WHERE usable = 1 AND ((subject_type IN ('video', 'livestream') AND subject_id = ?) OR (subject_type = 'audio_track' AND subject_id >= ? AND subject_id < ?))")
+    .prepare("UPDATE content_review_answers SET usable = 0, reason = NULL, quote = NULL WHERE usable = 1 AND ((subject_type IN ('video', 'livestream') AND subject_id = ?) OR (subject_type = 'audio_track' AND subject_id >= ? AND subject_id < ?))")
     .bind(videoId, `${videoId}:`, `${videoId};`)
     .run();
 }

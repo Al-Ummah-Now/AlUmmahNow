@@ -7,6 +7,7 @@ import { MODERATION_EXTENSION_CATEGORIES, type ModerationScanPayload } from '@al
 import { handleModerationScan } from '../moderation/consumer';
 import { eraseUserModerationData, purgeExpiredModerationData } from '../moderation/store';
 import { processModerationBatch } from '../index';
+import { firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 import type { AlUmmahMessage, QueueEnvironment } from '../types';
 
@@ -29,7 +30,8 @@ function mockAi(overrides: Record<string, unknown> = {}) {
   };
   return {
     run: jest.fn(async (model: string, input: Record<string, unknown> = {}) => {
-      const r = model === GEMMA ? responses[isTranslation(input) ? 'translate' : 'extensions'] : responses[model];
+      const look = isSecondLook(input) ? (responses.look ?? { response: secondAnswer(input) }) : isFirstLook(input) ? (responses.first ?? { response: firstAnswer() }) : undefined;
+      const r = look ?? (model === GEMMA ? responses[isTranslation(input) ? 'translate' : 'extensions'] : responses[model]);
       if (r instanceof Error) throw r;
       return r;
     }),
@@ -90,7 +92,7 @@ describe('handleModerationScan', () => {
     expect(ai!.run).toHaveBeenCalledTimes(1);
     expect(ai!.run.mock.calls[0][0]).toBe('@cf/meta/llama-guard-3-8b');
     const [s] = signals(db);
-    expect(s).toMatchObject({ subject_type: 'comment', subject_id: 'c-1', parent_id: 'v-1', language: 'en', decision: 'none', review_status: 'n/a', models: '@cf/meta/llama-guard-3-8b', prompt_version: 'mod-v1', translation: null });
+    expect(s).toMatchObject({ subject_type: 'comment', subject_id: 'c-1', parent_id: 'v-1', language: 'en', decision: 'none', review_status: 'n/a', models: '@cf/meta/llama-guard-3-8b', prompt_version: 'mod-v2', translation: null });
     expect(actions(db)).toHaveLength(0);
     const [u] = usage(db);
     expect(u).toMatchObject({ day: '2026-11-08', model: '@cf/meta/llama-guard-3-8b', calls: 1, input_tokens: 400, output_tokens: 2 });
@@ -102,14 +104,14 @@ describe('handleModerationScan', () => {
     const { db, env } = setup({ ai });
     const out = await handleModerationScan(payload('نص عربي مسيء', { surface: 'post_comment', subjectId: 'pc-1', parentId: 'p-1' }), env, logger, { lastAttempt: true, now: NOW });
     expect(out.decision).toBe('would_flag');
-    expect(ai.run.mock.calls.map((c) => c[0])).toEqual([GEMMA, '@cf/meta/llama-guard-3-8b']);
+    expect(ai.run.mock.calls.map((c) => c[0])).toEqual([GEMMA, '@cf/meta/llama-guard-3-8b', GEMMA]);
     // Llama Guard read the English translation
     expect(ai.run.mock.calls[1][1]).toEqual({ messages: [{ role: 'user', content: 'english translation' }] });
     const [s] = signals(db);
     expect(s).toMatchObject({ subject_type: 'post_comment', language: 'ar', decision: 'would_flag', review_status: 'pending', top_category: 'S10', top_score: 1, translation: 'english translation' });
     expect(s.translation_expires_at).toBe('2026-12-08T12:00:00.000Z');
     const [a] = actions(db);
-    expect(a).toMatchObject({ signal_id: s.id, action: 'would_flag', actor_type: 'ai', category: 'S10', score: 1, prompt_version: 'mod-v1', model: `${GEMMA},@cf/meta/llama-guard-3-8b` });
+    expect(a).toMatchObject({ signal_id: s.id, action: 'would_flag', actor_type: 'ai', category: 'S10', score: 1, prompt_version: 'mod-v2', model: `${GEMMA},@cf/meta/llama-guard-3-8b`, reason: 'second' });
     expect(usage(db)).toHaveLength(2);
   });
 
@@ -118,7 +120,7 @@ describe('handleModerationScan', () => {
     const { db, env } = setup({ ai, extensions: true });
     const out = await handleModerationScan(payload('buy followers http://x.example'), env, logger, { lastAttempt: true, now: NOW });
     expect(out.decision).toBe('would_hide');
-    expect(actions(db)[0]).toMatchObject({ category: 'spam', score: 0.97, reason: 'link spam' });
+    expect(actions(db)[0]).toMatchObject({ category: 'spam', score: 0.97, reason: 'second' });
   });
 
   it('daily cap: skips with reason budget and makes no AI call', async () => {
@@ -194,6 +196,7 @@ describe('handleModerationScan', () => {
     const ai = mockAi();
     ai.run.mockImplementation(async (model: string, input: Record<string, unknown>) => {
       if (model === GEMMA && isTranslation(input)) return { response: 'translated' };
+      if (isSecondLook(input)) return { response: secondAnswer(input) };
       const content = (input.messages as { content: string }[])[0].content;
       return { response: content === 'translated' ? 'unsafe\nS10' : 'safe' };
     });
@@ -201,7 +204,7 @@ describe('handleModerationScan', () => {
     const text = 'This is a perfectly normal English sentence with words ' + 'كلام عربي مسيء جدا';
     const out = await handleModerationScan(payload(text), env, logger, { lastAttempt: true, now: NOW });
     expect(out.decision).toBe('would_flag');
-    expect(ai.run.mock.calls.map((c) => c[0])).toEqual([GEMMA, '@cf/meta/llama-guard-3-8b', '@cf/meta/llama-guard-3-8b']);
+    expect(ai.run.mock.calls.map((c) => c[0])).toEqual([GEMMA, '@cf/meta/llama-guard-3-8b', '@cf/meta/llama-guard-3-8b', GEMMA]);
     expect(signals(db)[0]).toMatchObject({ language: 'en', top_category: 'S10' });
   });
 
@@ -254,12 +257,16 @@ describe('retention and erasure', () => {
     expect(actions(db)[0]).toMatchObject({ reason: null, details_json: null });
   });
 
-  it('clears translations after 30 days and deletes signals after 12 months', async () => {
+  it('clears texts and translations 30 days after the check once answered, and deletes signals after 12 months', async () => {
     const db = await seed();
     await purgeExpiredModerationData(db, NOW + 29 * 86400000);
     expect(signals(db)[0].translation).toBe('english translation');
+    // Somebody still has to read it
     await purgeExpiredModerationData(db, NOW + 31 * 86400000);
-    expect(signals(db)[0].translation).toBeNull();
+    expect(signals(db)[0]).toMatchObject({ translation: 'english translation', checked_text: 'نص عربي مسيء جدا هنا' });
+    db.raw.exec("UPDATE moderation_signals SET review_status = 'agreed'");
+    await purgeExpiredModerationData(db, NOW + 31 * 86400000);
+    expect(signals(db)[0]).toMatchObject({ translation: null, checked_text: null, translation_expires_at: null });
     await purgeExpiredModerationData(db, NOW + 366 * 86400000);
     expect(signals(db)).toHaveLength(0);
     expect(actions(db)).toHaveLength(0);

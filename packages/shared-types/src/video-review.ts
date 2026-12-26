@@ -13,6 +13,7 @@
 
 import { withStorageRetry } from './storage-retry';
 import { perTenant } from './per-tenant.ts';
+import type { WrittenAbout, WrittenField } from './ai-moderation';
 
 // ---------------------------------------------------------------------------
 // State on the video record
@@ -173,6 +174,11 @@ export interface VideoReviewSettings {
   categoryLimits?: Record<string, number>;
   /** Media (frames, audio, transcript) kept this many days after the decision or appeal (VR12) */
   mediaRetentionDays: number;
+  /**
+   * The words of answered findings, which the second look is shown as examples, are kept this many days; null: as long
+   * as what they are from is on the site. They are deleted with it in either case.
+   */
+  exampleRetentionDays: number | null;
   /** Model ids (Workers AI, open weights only; VR3). Changeable without a deploy. */
   models: {
     frames: string;
@@ -194,6 +200,7 @@ export const DEFAULT_VIDEO_REVIEW_SETTINGS: VideoReviewSettings = {
   maxFrames: 1200,
   dailyBudgetUsd: 10,
   mediaRetentionDays: 30,
+  exampleRetentionDays: 30,
   models: {
     frames: '@cf/cloudflare/clef-flash',
     imageReview: '@cf/google/gemma-4-26b-a4b-it',
@@ -231,6 +238,7 @@ export function normaliseVideoReviewSettings(input: unknown): VideoReviewSetting
     maxFrames: Math.round(clamp(raw.maxFrames, 10, 5000, d.maxFrames)),
     dailyBudgetUsd: clamp(raw.dailyBudgetUsd, 0, 1000, d.dailyBudgetUsd),
     mediaRetentionDays: Math.round(clamp(raw.mediaRetentionDays, 1, 365, d.mediaRetentionDays)),
+    exampleRetentionDays: raw.exampleRetentionDays === null ? null : Math.round(clamp(raw.exampleRetentionDays, 1, 365, d.exampleRetentionDays ?? 30)),
     models: {
       frames: modelId(m.frames, d.models.frames),
       imageReview: modelId(m.imageReview, d.models.imageReview),
@@ -294,6 +302,10 @@ export interface ReviewFinding {
   text?: string | undefined;
   /** transcript / metadata: the words of it that the finding is about; atMs and endMs are theirs */
   quote?: string | undefined;
+  /** metadata: which part of the text they are in */
+  field?: WrittenField | undefined;
+  /** metadata: the check of the same text by AI moderation that this is from (moderation_signals) */
+  signalId?: string | undefined;
   /** The time is only near the words: the transcript has no time for each word */
   timeApprox?: boolean | undefined;
   /** Hash of the words with what is around them, or of the picture (review-answers.ts) */
@@ -440,6 +452,8 @@ export interface VideoReviewScanPayload {
   mode: Exclude<VideoReviewMode, 'off'>;
   /** Title + description + tags, capped like the Epic 28 scan */
   metadataText: string;
+  /** What that text is made of */
+  about?: WrittenAbout;
   /** Thumbnail to check (R2 key in MEDIA_PRIVATE or an https URL the processor may fetch) */
   thumbnail?: { key?: string; url?: string };
   /** The transcoder's manifest key; absent when extraction failed (the check is "partial") */

@@ -14,7 +14,7 @@ import { logger } from '../../lib/logger';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { planIngest } from "../../lib/media/ingest";
 import { markUploadCreated } from "../../lib/uploads/reaper";
-import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
+import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 
 export class VideoCreate extends AuthenticatedRoute {
 	schema = {
@@ -145,7 +145,7 @@ export class VideoCreate extends AuthenticatedRoute {
 			timestamp: new Date().toISOString(),
 		});
 
-		scanInBackground(c, { surface: 'video_metadata', event: 'create', subjectId: video.id, authorId: effectiveUserId, channelId, text: videoScanText(video) });
+		scanInBackground(c, { surface: 'video_metadata', event: 'create', subjectId: video.id, authorId: effectiveUserId, channelId, text: videoScanText(video), about: videoScanAbout(video) });
 
 		// Transform to view model for response
 		const videoView = transformVideoToView(video as VideoType);

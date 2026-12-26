@@ -547,7 +547,7 @@ describe('upload initiate sends the video_metadata moderation scan (#1239)', () 
 		assert.equal(scans(moderation).length, 1);
 		assert.deepEqual(
 			{ ...scans(moderation)[0].payload, timestamp: undefined },
-			{ surface: 'video_metadata', event: 'create', subjectId: videoId, authorId: 'alice', channelId: 'ch1', text: 'Lecture محاضرة Part 1 quran tafsir', timestamp: undefined },
+			{ surface: 'video_metadata', event: 'create', subjectId: videoId, authorId: 'alice', channelId: 'ch1', text: 'Lecture محاضرة Part 1 quran tafsir', about: { fields: [{ field: 'title', text: 'Lecture\nمحاضرة' }, { field: 'description', text: 'Part 1' }, { field: 'tags', text: 'quran, tafsir' }] }, timestamp: undefined },
 		);
 
 		const replay = await h.initiate({ fingerprint: FP, description: 'Part 1', tags: 'quran, tafsir', titleLocalized: { ar: 'محاضرة' } });
