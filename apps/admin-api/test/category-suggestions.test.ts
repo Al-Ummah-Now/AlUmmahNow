@@ -25,6 +25,7 @@ import {
   applyAdminCategory,
   backfillPage,
   isVideoKey,
+  lastBackfill,
   listSuggestions,
   readCategorizeConfig,
   retrySuggestions,
@@ -157,6 +158,48 @@ describe('category suggestion review', () => {
     assert.deepEqual((await retrySuggestions({ db, reports, queue }, [key], 'admin-1', NOW)).map((r) => [r.ok, r.error]), [[false, 'video_missing']]);
     assert.equal(queue.messages.length, 0);
     assert.deepEqual(videos.read(key), { id: 's1', title: 'stream' });
+  });
+
+  it('the last backfill run is known afterwards: its totals over every page, and where to continue', async () => {
+    const { db, reports, videos, queue } = await setup();
+    const env = { db, reports, videos, queue };
+    const page = (dryRun: boolean, minute: number, cursor?: string | null) => backfillPage(env, { dryRun, limit: 3, cursor: cursor ?? undefined }, 'admin-1', NOW + minute * 60_000);
+    assert.equal(await lastBackfill(reports, NOW), null);
+
+    // A run given up half way, then a dry run in between: neither is counted in the next one
+    await page(false, 0);
+    const dry = await page(true, 1);
+    assert.deepEqual(await lastBackfill(reports, NOW), { page: dry, totals: { scanned: dry.scanned, queued: 0 }, at: new Date(NOW + 60_000).toISOString() });
+
+    const first = await page(false, 2);
+    assert.ok(first.nextCursor);
+    assert.equal((await lastBackfill(reports, NOW))!.page.nextCursor, first.nextCursor);
+    let last = first;
+    let minute = 3;
+    const all = { scanned: first.scanned, queued: first.queued };
+    while (last.nextCursor) {
+      last = await page(false, minute++, last.nextCursor);
+      all.scanned += last.scanned;
+      all.queued += last.queued;
+    }
+    const known = (await lastBackfill(reports, NOW))!;
+    assert.deepEqual([known.totals, known.page.done, known.totals.scanned], [all, true, 6]);
+    assert.equal(await lastBackfill(reports, NOW + 31 * 86_400_000), null, 'an old run is not offered');
+  });
+
+  it('only who may run the backfill gets the last one', async () => {
+    const { db, reports, videos, queue } = await setup();
+    await backfillPage({ db, reports, videos, queue }, { dryRun: true }, 'admin-1');
+    for (const [role, seen] of [['moderator', false], ['admin', true]] as const) {
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        c.set('auth' as never, { userId: 'staff-1', roles: [role] } as never);
+        return next();
+      });
+      app.route('/', categorySuggestionsRouter as never);
+      const res = (await (await app.request('/stats', {}, { SEARCH_DB: db, REPORTS_DB: reports, videos } as never)).json()) as { result: { backfill: unknown } };
+      assert.equal(!!res.result.backfill, seen, role);
+    }
   });
 
   it('backfill: dry run only counts; the real run queues each uncategorised video once; a re-run queues nothing', async () => {

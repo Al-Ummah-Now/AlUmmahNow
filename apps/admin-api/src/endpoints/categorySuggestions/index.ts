@@ -20,6 +20,7 @@ import {
   SUGGESTION_VIEWS,
   applyAdminCategory,
   backfillPage,
+  lastBackfill,
   listSuggestions,
   readCategorizeConfig,
   readCategorizeUsage,
@@ -85,16 +86,18 @@ export class CategorySuggestionsList extends AdminRoute {
 }
 
 export class CategorySuggestionsStats extends AdminRoute {
-  schema = addAuthToSchema({ tags: ['Category suggestions'], summary: 'Queue counts, Explore categories, settings and today\'s AI usage', responses: ok('Stats') });
+  schema = addAuthToSchema({ tags: ['Category suggestions'], summary: 'Queue counts, Explore categories, settings, today\'s AI usage and (for who may run it) the last backfill', responses: ok('Stats') });
 
   async handle(c: AppContext) {
     const hide = await hiddenVideoIds(c.env.REPORTS_DB as never, this.getRoles(c));
-    const [stats, config, usage] = await Promise.all([
+    const canEdit = this.isAdmin(c);
+    const [stats, config, usage, backfill] = await Promise.all([
       suggestionStats(searchDb(c), Date.now(), hide),
       readCategorizeConfig(reports(c)),
       readCategorizeUsage(reports(c)),
+      canEdit ? lastBackfill(reports(c)) : null,
     ]);
-    return { success: true, result: { ...stats, config, usage, canEdit: this.isAdmin(c) } };
+    return { success: true, result: { ...stats, config, usage, backfill, canEdit } };
   }
 }
 

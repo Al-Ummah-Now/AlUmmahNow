@@ -4,7 +4,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { runCategoryBackfill, updateCategorizeConfig } from '@/lib/api/admin';
-import type { CategoryBackfillPage, CategorizeConfigView } from '@/lib/api/types';
+import { LocalTime } from '@/components/LocalTime';
+import { fillNodes } from '@/components/audit/fill';
+import type { CategoryBackfillPage, CategoryBackfillRun, CategorizeConfigView } from '@/lib/api/types';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
@@ -81,12 +83,14 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
   );
 }
 
-export function CategoryBackfill() {
+/** `last`: the last run, from the server, so one that was left can go on. */
+export function CategoryBackfill({ last }: { last: CategoryBackfillRun | null }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
-  const [dryRun, setDryRun] = useState(true);
-  const [page, setPage] = useState<CategoryBackfillPage | null>(null);
-  const [totals, setTotals] = useState({ scanned: 0, queued: 0 });
+  // Continue goes on in the mode the run was in; a new one starts as a dry run
+  const [dryRun, setDryRun] = useState(last?.page.nextCursor ? last.page.dryRun : true);
+  const [page, setPage] = useState<CategoryBackfillPage | null>(last?.page ?? null);
+  const [totals, setTotals] = useState(last?.totals ?? { scanned: 0, queued: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const n = (v: number) => formatNumber(v, locale);
@@ -135,6 +139,11 @@ export function CategoryBackfill() {
       </div>
       {page && (
         <div role="status" className="text-sm space-y-1" data-testid="category-backfill-result" data-dry-run={String(page.dryRun)} data-queued={page.queued} data-done={String(page.done)}>
+          {last && page === last.page && (
+            <p className="text-fg-muted" data-testid="category-backfill-last">
+              {fillNodes(t(page.dryRun ? 'categorySuggestions.lastDryRun' : 'categorySuggestions.lastRun'), { date: <LocalTime value={last.at} withTime /> })}
+            </p>
+          )}
           <p className="text-fg">
             {t('categorySuggestions.backfillResult', {
               scanned: n(page.scanned),

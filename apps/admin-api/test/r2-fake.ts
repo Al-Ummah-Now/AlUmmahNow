@@ -48,7 +48,10 @@ export class MemoryR2 {
     this.etags.delete(key);
   }
 
-  async list() {
-    return { objects: [...this.data.keys()].map((key) => ({ key })), truncated: false };
+  async list({ cursor, limit = 1000 }: { cursor?: string; limit?: number } = {}) {
+    const keys = [...this.data.keys()];
+    const from = cursor ? Number(cursor) : 0;
+    const next = from + limit;
+    return { objects: keys.slice(from, next).map((key) => ({ key })), ...(next < keys.length ? { truncated: true, cursor: String(next) } : { truncated: false }) };
   }
 }
