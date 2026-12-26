@@ -175,6 +175,17 @@ describe('holding videos before the check is ready', () => {
     assertNoElement(m.q('review-not-ready-dialog'));
   });
 
+  it('with only the picture check missing, it lists that alone and blames no answers', async () => {
+    missing = reviewReadiness({ ...some, checked: 300, held: 0, heldAnswered: 0, heldWrong: 0, looked: 60 }, false);
+    m = await mount(h(ReviewSettingsForm, { initial: { ...DEFAULT_VIDEO_REVIEW_SETTINGS, mode: 'enforce' }, canEdit: true }));
+    await submit();
+    assert.equal(document.querySelectorAll('[data-testid="review-not-ready-bullets"] li').length, 1);
+    assert.equal(text(m, 'review-not-ready-bullets'), `${en.review.ready.need.pictures_measured}: ${en.review.ready.noIs}`);
+    const dialog = text(m, 'review-not-ready-dialog')!;
+    assert.ok(dialog.includes(en.review.ready.askBody));
+    assert.doesNotMatch(dialog, /answers/i);
+  });
+
   it('going on sends the same again, as confirmed', async () => {
     await form();
     await m.click('review-not-ready-confirm');
