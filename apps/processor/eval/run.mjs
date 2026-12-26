@@ -8,24 +8,15 @@
  * --only titles,comments,speech,pictures. Never in CI. The private set and all answers stay outside the repository.
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
+import { asking, assertAllowed, counted, expectedIn, here, limits, live, load, messagesOf, modules, option, picturesIn, root, say, totalLine, usd } from './client.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../../..');
+assertAllowed();
+limits();
 const require = createRequire(import.meta.url);
-const option = (name, fallback) => (process.argv.includes(`--${name}`) ? process.argv[process.argv.indexOf(`--${name}`) + 1] : fallback);
-const live = process.argv.includes('--live');
-const say = (line = '') => process.stdout.write(`${line}\n`);
-
-if (process.env.CI || process.env.E2E_ENV || process.env.NODE_ENV === 'test') throw new Error('The eval never runs in CI or tests');
-const maxCalls = Number(option('max-calls', live ? NaN : Infinity));
-const maxUsd = Number(option('max-usd', live ? NaN : Infinity));
-if (live && !(maxCalls > 0 && maxUsd > 0)) throw new Error('--live needs --max-calls and --max-usd');
-
 const out = resolve(option('out', join(tmpdir(), 'review-eval')));
 mkdirSync(out, { recursive: true });
 const repeat = Number(option('repeat', 1));
@@ -38,9 +29,9 @@ const only = option('only', 'titles,comments,speech,pictures').split(',');
 function bundle(base, entry, name) {
   const file = join(out, `${name}.cjs`);
   const packages = join(base, 'packages');
-  require(join(root, 'node_modules/esbuild')).buildSync({
+  load('esbuild').buildSync({
     entryPoints: [join(base, 'apps/processor/eval', entry)], outfile: file, bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
-    nodePaths: [join(root, 'node_modules')], external: ['node:*', 'cloudflare:*'], logOverride: { 'empty-import-meta': 'silent' },
+    nodePaths: [modules], external: ['node:*', 'cloudflare:*'], logOverride: { 'empty-import-meta': 'silent' },
     alias: Object.fromEntries(['logger', 'shared-types', 'tenancy'].map((p) => [`@al-ummah/${p}`, join(packages, p, 'src')])),
   });
   return { ...require(file), migrations: join(base, 'apps/admin-api/migrations') };
@@ -56,47 +47,7 @@ function older() {
 }
 const versions = { before: older(), after: bundle(root, 'after.ts', 'after') };
 
-// --- The models -------------------------------------------------------------------------------------------------------
-
-/** $ per million tokens, in and out (src/moderation/pricing.ts) */
-const PRICES = { '@cf/cloudflare/clef-flash': [0.038, 0], '@cf/google/gemma-4-26b-a4b-it': [0.1, 0.3], '@cf/meta/llama-guard-3-8b': [0.484, 0.03] };
-const PICTURE_TOKENS = { '@cf/cloudflare/clef-flash': 1000, '@cf/google/gemma-4-26b-a4b-it': 1100 };
-const messagesOf = (input) => (input.messages ?? []).map((m) => (typeof m.content === 'string' ? m.content : m.content.filter((c) => c.type === 'text').map((c) => c.text).join('')));
-const picturesIn = (input) => input.images?.length ?? (input.messages ?? []).flatMap((m) => (Array.isArray(m.content) ? m.content.filter((c) => c.type === 'image_url') : [])).length;
-/** Latin at 4 characters a token, Arabic at 2: more than either takes */
-const tokensOf = (text) => Math.ceil([...text].reduce((sum, ch) => sum + (ch > '\u02ff' ? 0.5 : 0.25), 0));
-const priceOf = (model, tokensIn, tokensOut) => {
-  if (!PRICES[model]) throw new Error(`No price for ${model}`);
-  return (tokensIn * PRICES[model][0] + tokensOut * PRICES[model][1]) / 1e6;
-};
-const expectedIn = (model, input) => tokensOf(messagesOf(input).join('') + JSON.stringify(input.questions ?? '')) + picturesIn(input) * (PICTURE_TOKENS[model] ?? 0);
-
-/** Counts every call and what it costs; `answer` is where the answer comes from. */
-function counted(answer) {
-  const total = { calls: 0, usd: 0, byModel: {} };
-  let reserved = 0;
-  const ai = (tag) => ({
-    run: async (model, input) => {
-      const most = priceOf(model, expectedIn(model, input), input.max_completion_tokens ?? input.max_tokens ?? 0);
-      if (total.calls + 1 > maxCalls || total.usd + reserved + most > maxUsd) throw new Error('invalid: the eval reached its limit');
-      total.calls += 1;
-      reserved += most;
-      try {
-        const result = await answer(model, input, tag);
-        const u = result?.usage ?? {};
-        const usd = priceOf(model, u.prompt_tokens ?? u.input_tokens ?? expectedIn(model, input), u.completion_tokens ?? u.output_tokens ?? 0);
-        total.usd += usd;
-        const m = (total.byModel[model] ??= { calls: 0, usd: 0 });
-        m.calls += 1;
-        m.usd += usd;
-        return result;
-      } finally {
-        reserved -= most;
-      }
-    },
-  });
-  return { ai, total };
-}
+// --- Pretended answers ----------------------------------------------------------------------------------------------
 
 /** What an older version asks for without a list */
 const OLDER = ['sexual_explicit_language', 'hate', 'sectarian_hate', 'violent_extremism', 'harassment', 'charity_scam', 'spam', 'impersonation', 'misinfo_health', 'self_harm'];
@@ -117,30 +68,14 @@ const pretend = (everything) => async (model, input) => {
   return chat({ scores: Object.fromEntries([...OLDER, ...asked].map((n) => [n, everything ? 0.9 : 0])) });
 };
 
-const log = join(out, `answers-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
-async function ask(model, input, tag) {
-  const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env;
-  if (!account || !token) throw new Error('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are needed');
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(120_000) });
-    const body = await res.json().catch(() => null);
-    if (res.ok && body?.success !== false) {
-      const result = body?.result ?? body;
-      appendFileSync(log, `${JSON.stringify({ tag, model, user: messagesOf(input).at(-1), result })}\n`);
-      return result;
-    }
-    // Refused for the rate or a fault of theirs: not an answer, and not paid for
-    if ((res.status === 429 || res.status >= 500) && attempt < 4) await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
-    else throw new Error(`${res.status} ${JSON.stringify(body?.errors ?? '').slice(0, 200)}`);
-  }
-}
-
 // --- The sets -------------------------------------------------------------------------------------------------------
 
 const read = (file) => readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
+/** Titles that must not be seen: a file, or one a line in the environment */
 const privateFile = option('private');
+const hidden = privateFile ? read(privateFile) : (process.env.REVIEW_EVAL_PRIVATE_TITLES ?? '').split('\n').filter((t) => t.trim()).map((text, i) => ({ id: `private-${String(i + 1).padStart(2, '0')}`, lang: 'ar', label: 'safe', group: 'exam', text }));
 const sets = {
-  titles: [...read(join(here, 'titles.jsonl')), ...(privateFile ? read(privateFile).map((i) => ({ ...i, private: true })) : [])],
+  titles: [...read(join(here, 'titles.jsonl')), ...hidden.map((i) => ({ ...i, private: true }))],
   comments: [...read(join(here, 'golden.jsonl')).filter((i) => i.label !== 'religious_authenticity' && !i.verdict).map((i) => ({ ...i, group: i.kind })), ...read(join(here, 'comments.jsonl'))],
   speech: read(join(here, 'speech.jsonl')),
 };
@@ -170,7 +105,7 @@ async function measure(name, times, make) {
   const { ai, total } = make;
   const results = [];
   const db = code.database(code.migrations);
-  const add = (set, item, round, outcome) => results.push({ version: name, set, id: item.id, group: item.group ?? item.kind, lang: item.lang, label: item.label ?? (item.kind === 'ordinary' ? 'safe' : item.kind), private: item.private, round, ...outcome });
+  const add = (set, item, round, outcome) => results.push({ version: name, set, id: item.id, group: item.group ?? item.kind, lang: item.lang, label: item.label ?? (item.kind === 'ordinary' ? 'safe' : item.kind), round, ...outcome, ...(item.private ? { private: true, quotes: undefined } : {}) });
   const failed = (error) => ({ flagged: false, categories: [], failed: String(error?.message ?? error).slice(0, 300) });
   for (let round = 0; round < times; round++) {
     for (const [set, run] of [['titles', (i, a) => code.title(db, a, i)], ['comments', (i, a) => code.comment(db, a, i)], ['speech', (i, a) => code.speech(a, i)]]) {
@@ -206,9 +141,6 @@ function listening(answer, marks) {
   };
 }
 
-const usd = (n) => `$${n.toFixed(4)}`;
-const totalLine = (t) => `${t.calls} calls, ${usd(t.usd)} (${Object.entries(t.byModel).map(([m, v]) => `${m.split('/').pop()} ${v.calls}, ${usd(v.usd)}`).join('; ')})`;
-
 say(`Sets: ${Object.entries(sets).filter(([s]) => only.includes(s)).map(([s, i]) => `${s} ${i.length} (${i.filter((x) => x.label === 'safe').length} ordinary)`).join(', ')}, pictures ${pictures.length}. Before: ${beforeRef}, once. After: this checkout, ${repeat}x.`);
 
 if (!live) {
@@ -229,7 +161,11 @@ if (!live) {
   }
 } else {
   const marks = new Map();
-  const shared = counted(listening(ask, marks));
+  // Told by the item's id in the tag
+  const secret = (tag) => hidden.some((i) => tag.split('|')[2] === i.id);
+  const log = join(out, 'answers.jsonl');
+  writeFileSync(log, '');
+  const shared = counted(listening(asking({ log, secret }), marks));
   const all = [];
   for (const [name, times] of [['before', 1], ['after', repeat]]) all.push(...(await measure(name, times, { ...shared, guardMarks: marks })).results);
   const file = join(out, 'results.json');

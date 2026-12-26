@@ -6,10 +6,10 @@
  *   node eval/pictures.mjs <out dir>
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { load } from './client.mjs';
 
-const sharp = createRequire(import.meta.url)('../../../node_modules/sharp');
+const sharp = load('sharp');
 const W = 640;
 const H = 360;
 const rect = (x, y, w, h, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;

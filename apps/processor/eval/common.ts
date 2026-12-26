@@ -20,6 +20,8 @@ export interface Outcome {
   categories: string[];
   /** Each check on its own, where there are two */
   parts?: Record<string, string[]>;
+  /** The highest score of each category */
+  scores?: Record<string, number>;
   quotes?: Record<string, string | undefined>;
   failed?: string;
 }
@@ -53,7 +55,7 @@ export async function scan(db: Database, ai: AiRunner, item: Item, surface: 'vid
   if (result.status !== 'done' || result.decision.startsWith('skipped')) return { flagged: false, categories: [], failed: 'error' in result ? String(result.error).slice(0, 300) : 'skipped' };
   const row = db.raw.prepare('SELECT top_category, categories_json FROM moderation_signals WHERE subject_id = ? ORDER BY created_at DESC').get(item.id) as { top_category: string | null; categories_json: string } | undefined;
   const flagged = result.decision !== 'none';
-  return { flagged, categories: flagged && row?.top_category ? [row.top_category] : [] };
+  return { flagged, categories: flagged && row?.top_category ? [row.top_category] : [], scores: JSON.parse(row?.categories_json ?? '{}') as Record<string, number> };
 }
 
 /** What the video review does with these findings. */
@@ -61,7 +63,9 @@ export function held(findings: ReviewFinding[]): Outcome {
   const route = routeReview(findings, settings, { mode: 'enforce', checkFailed: false });
   const flagged = route.route !== 'approve';
   const categories = flagged ? [...new Set(findings.filter((f) => f.score >= settings.thresholds.autoApproveRisk && f.category !== 'minor_present').sort((a, b) => b.score - a.score).map((f) => f.category))] : [];
-  return { flagged, categories, quotes: Object.fromEntries(findings.flatMap((f) => ('quote' in f && f.quote ? [[f.category, f.quote as string]] : []))) };
+  const scores: Record<string, number> = {};
+  for (const f of findings) scores[f.category] = Math.max(scores[f.category] ?? 0, f.score);
+  return { flagged, categories, scores, quotes: Object.fromEntries(findings.flatMap((f) => ('quote' in f && f.quote ? [[f.category, f.quote as string]] : []))) };
 }
 
 async function review(ai: AiRunner, over: Partial<VideoReviewScanPayload>, frames: Frame[], speech: string[] | null) {

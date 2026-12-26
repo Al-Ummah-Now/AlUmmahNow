@@ -40,6 +40,10 @@ into a private file outside the repository (`--private`), and here as an equival
 Limits: drawings show how a scene is treated, not photographs, and nothing here measures how many
 sexual pictures are caught. An item that got no answer is listed as such, never as "not flagged".
 
+The real thing is run by the **Review eval** workflow (`.github/workflows/review-eval.yml`), by hand on
+`main`: `probe` (one call), then `sets` and `timing`. Private titles come from the `qa` secret
+`REVIEW_EVAL_PRIVATE_TITLES`; only their number and result are printed. On your own machine:
+
 ```bash
 node eval/pictures.mjs <dir>/pictures
 node eval/run.mjs --plan --out <dir> --pictures <dir>/pictures      # counts calls and cost, asks nothing
@@ -48,5 +52,9 @@ CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... \
 node eval/report.mjs <dir>/results.json --misses
 ```
 
-A live run costs money: get the plan's numbers approved first. It stops at either limit, and refuses
-to start in CI or tests.
+A live run costs money: get the plan's numbers approved first. It stops at either limit, never goes
+over 3,500 calls and $1.00, and refuses to start in tests or in any other workflow.
+
+`timing.mjs` measures how far the reported second is from the true one: a made-up talk of 64 minutes whose
+sentences start at known times, and pictures that change at known times, through the transcoder's own
+extraction and the check's own code. The voice is a synthetic English one.
