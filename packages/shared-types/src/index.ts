@@ -11,6 +11,7 @@ export * from './content-flags';
 export * from './kids-categories.ts';
 export * from './kids-check';
 export * from './video-review';
+export * from './review-answers.ts';
 export * from './review-appeals';
 export * from './quran';
 export * from './captions';

@@ -15,7 +15,7 @@ import type { Reviewer, ReviewEnv, ReviewRow } from './queue';
 type Named<K extends string> = Record<K | `${K}_en` | `${K}_ar`, string | null>;
 
 /** A row without what only the server needs: a claim that lapsed is nobody's. */
-export type ReviewView = Omit<ReviewRow, 'deciding_id' | 'deciding_by' | 'deciding_until'> &
+export type ReviewView = Omit<ReviewRow, 'deciding_id' | 'deciding_by' | 'deciding_until' | 'thresholds'> &
   Named<'title' | 'channel_name' | 'assigned_to_name' | 'decided_by_name'> & { assigned_to_me: boolean };
 
 interface Text {
@@ -85,11 +85,12 @@ export async function viewsOf(env: ReviewEnv, viewer: Reviewer, rows: ReviewRow[
     delete rest.deciding_id;
     delete rest.deciding_by;
     delete rest.deciding_until;
+    delete rest.thresholds;
     const claimed = isClaimed(row, now);
     const subject = subjects[i];
     const title = !subject ? undefined : subject.type === 'profile' ? personText(lookup, subject.id) : textOf(subject.type, subject.id);
     return {
-      ...(rest as Omit<ReviewRow, 'deciding_id' | 'deciding_by' | 'deciding_until'>),
+      ...(rest as Omit<ReviewRow, 'deciding_id' | 'deciding_by' | 'deciding_until' | 'thresholds'>),
       assigned_to: claimed ? row.assigned_to : null,
       claim_expires_at: claimed ? row.claim_expires_at : null,
       assigned_to_me: claimed && row.assigned_to === viewer.id,

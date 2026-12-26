@@ -38,6 +38,7 @@ import {
 import type { AdminBindings } from '../../base/types';
 import { noCaseAboutReviewSql } from '../csam';
 import { isClaimed, personName, viewsOf, type ReviewView } from './names';
+import { answersOf, readAnswers, readFindings } from './answers';
 import { enqueueRejectionMail, flagRejectionMailFailure, rejectionMailJob } from './rejection-mail';
 
 /** How long a claim holds a review. Clients renew it every minute while the review is open in front of someone. */
@@ -101,6 +102,13 @@ export interface ReviewRow {
   appeal_of: string | null;
   appeal_message: string | null;
   media_purge_after: string | null;
+  /** The limits it was routed by (JSON; migration 0076) */
+  thresholds: string | null;
+  /** Pictures looked at, and those left out because nothing is on them */
+  frames_checked: number | null;
+  frames_skipped: number | null;
+  /** 1: it passed, and a person is asked to look at it as well */
+  sample: number;
   /** Goes up when the review changes (migration 0070); a decision names the one it was made on */
   version: number;
   /** Until when assigned_to holds it */
@@ -213,6 +221,8 @@ export interface QueueQuery {
   cursor?: string;
   limit?: number;
   escalatedOnly?: boolean;
+  /** Passed: only the few a person is asked to look at, and has not yet */
+  sampleOnly?: boolean;
 }
 
 /**
@@ -230,6 +240,7 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
   const where = [TAB_SQL[q.tab], ...shownTo(reviewer)];
   const params: unknown[] = [];
   if (q.escalatedOnly) where.push(escalatedReviewSql('r'));
+  if (q.sampleOnly) where.push("+sample = 1", "NOT EXISTS (SELECT 1 FROM content_review_answers a WHERE a.subject_type = r.subject_type AND a.subject_id = r.subject_id AND a.answer IN ('clean', 'missed'))");
   const cursor = decodeCursor(q.cursor, q.tab, sort, keys.length);
   if (cursor) {
     const after = afterCursor(keys, cursor);
@@ -257,16 +268,29 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
 
 export interface ReviewFindingRow {
   id: string;
+  review_id: string;
   source: string;
   category: string;
   score: number;
+  /** What the first look gave, when a second one followed */
+  first_score: number | null;
+  /** Where the quoted words or the picture are; null when that is not known */
   at_ms: number | null;
   end_ms: number | null;
+  /** 1: near the words, not exactly theirs */
+  time_approx: number | null;
+  /** The picture that was checked: a key of the review media, or an address on the image host */
   media_key: string | null;
+  /** Hash of the picture or the words that were checked: another one when a picture was replaced at the same address */
+  content_hash: string | null;
+  /** The words it is about; `text` is the whole passage */
+  quote: string | null;
   text: string | null;
   quran_ref: string | null;
   model: string;
   rationale: string | null;
+  /** 1: it held the review, or would have; null on checks from before this was kept */
+  decisive: number | null;
 }
 
 interface VideoSummary {
@@ -295,7 +319,7 @@ type StoredRow = ReviewRow & { line_escalate: number; line_nsfw: number };
 const asRow = ({ line_escalate, line_nsfw, ...row }: StoredRow): ReviewRow => ({ ...row, escalate: line_escalate, nsfw: line_nsfw });
 
 /** The review, if this reviewer may open it. */
-async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promise<ReviewRow> {
+export async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promise<ReviewRow> {
   const stored = await db
     .prepare(`SELECT ${ROW_SQL} FROM content_reviews r WHERE r.id = ?${withheldFrom(reviewer) ? ` AND ${noCaseAboutReviewSql('r')}` : ''}`)
     .bind(id)
@@ -308,22 +332,28 @@ async function openReview(db: D1Database, reviewer: Reviewer, id: string): Promi
 
 export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) {
   const row = await openReview(env.REPORTS_DB, reviewer, id);
-  // An appeal shows the findings of the review it appeals
-  const findings = await env.REPORTS_DB.prepare(`SELECT id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale FROM content_review_findings WHERE review_id IN ${reviewLineSql('?')} ORDER BY score DESC LIMIT 200`)
-    .bind(row.id)
-    .all<ReviewFindingRow>();
-  const past = await env.REPORTS_DB.prepare('SELECT id, status, decision, reason_code, decided_at, decided_by, created_at, appeal_of FROM content_reviews WHERE subject_type = ? AND subject_id = ? ORDER BY created_at DESC LIMIT 20')
-    .bind(row.subject_type, row.subject_id)
-    .all<{ decided_by: string | null }>();
-  const { views, decidedByName } = await viewsOf(env, reviewer, [row], new Date(), (past.results ?? []).map((h) => h.decided_by));
+  const [found, answered, past] = await Promise.all([
+    readFindings(env.REPORTS_DB, row.id),
+    readAnswers(env.REPORTS_DB, row),
+    env.REPORTS_DB.prepare(
+      `SELECT r.id, r.status, r.mode, r.route, r.decision, r.reason_code, r.note, r.checked_at, r.decided_at, r.decided_by, r.created_at, r.appeal_of
+       FROM content_reviews r WHERE r.subject_type = ? AND r.subject_id = ?${shownTo(reviewer).map((c) => ` AND ${c}`).join('')} ORDER BY r.created_at DESC LIMIT 20`,
+    )
+      .bind(row.subject_type, row.subject_id)
+      .all<{ decided_by: string | null }>(),
+  ]);
+  const people = [...(past.results ?? []).map((h) => h.decided_by), ...answered.map((a) => a.answered_by)];
+  const { views, decidedByName } = await viewsOf(env, reviewer, [row], new Date(), people);
   const review = views[0]!;
   const history = (past.results ?? []).map((h) => ({ ...h, ...decidedByName(h.decided_by) }));
+  const { findings, ...answers } = await answersOf(reviewer, found, answered, decidedByName);
   if (row.subject_type === 'livestream') {
     // A live stream's recording (VR9): api-videos reads the stream and signs its playlist
     const stream = await liveSubject(env, row.subject_id);
     return {
       review,
-      findings: findings.results ?? [],
+      findings,
+      ...answers,
       history,
       subject: stream ? { id: stream.id, title: stream.title, description: stream.description, tags: stream.tags, channelId: stream.channelId, ownerId: stream.ownerId, duration: stream.duration, currentStatus: stream.review?.status ?? null, playUrl: stream.playUrl, posterUrl: stream.thumbnailUrl } : null,
       manifestKey: stream?.review?.manifestKey ?? null,
@@ -334,7 +364,8 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
     const track = await audioTrackSubject(env, row.subject_id);
     return {
       review,
-      findings: findings.results ?? [],
+      findings,
+      ...answers,
       history,
       subject: track
         ? { id: track.videoId, trackId: track.trackId, title: track.title, description: '', tags: [], channelId: track.channelId, ownerId: track.ownerId, duration: track.duration, currentStatus: track.review?.status ?? null, track: { language: track.language, label: track.label, kind: track.kind }, audioUrl: `/api/review/${encodeURIComponent(row.id)}/audio` }
@@ -348,7 +379,8 @@ export async function getReview(env: ReviewEnv, reviewer: Reviewer, id: string) 
   }
   return {
     review,
-    findings: findings.results ?? [],
+    findings,
+    ...answers,
     history,
     subject: video ? { id: video.id, title: video.title ?? '', description: video.description ?? '', tags: video.tags ?? [], channelId: video.channelId, ownerId: video.userId, duration: video.duration, currentStatus: video.review?.status ?? null } : null,
     manifestKey: video?.review?.manifestKey ?? null,
@@ -818,7 +850,7 @@ export async function purgeReviewMedia(env: ReviewEnv, now = new Date(), limit =
       } while (cursor);
     }
     await env.REPORTS_DB.batch([
-      env.REPORTS_DB.prepare('UPDATE content_review_findings SET text = NULL, media_key = NULL WHERE review_id = ?').bind(row.id),
+      env.REPORTS_DB.prepare('UPDATE content_review_findings SET text = NULL, quote = NULL, media_key = NULL WHERE review_id = ?').bind(row.id),
       env.REPORTS_DB.prepare('UPDATE content_reviews SET media_purge_after = NULL, updated_at = ? WHERE id = ?').bind(iso, row.id),
     ]);
     purged++;
