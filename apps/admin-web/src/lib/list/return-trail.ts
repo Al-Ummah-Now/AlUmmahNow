@@ -43,6 +43,7 @@ export function returnAddress(list: string, addresses: readonly string[], { with
 }
 
 /** The trail when the browser refuses its storage: this page's life long. */
+// tenant-safe: set in the browser only, where there is one person on one site
 let kept: string[] = [];
 
 function readTrail(): string[] {
