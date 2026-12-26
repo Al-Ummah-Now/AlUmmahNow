@@ -14,11 +14,18 @@ export interface Word {
   approx: boolean;
 }
 
+/**
+ * The model starts the first word of a sentence in the pause before it. A word is not longer than this: measured on one
+ * synthetic English voice (eval/README.md), not on Arabic.
+ */
+const FIRST_WORD_MAX_MS = 800;
+const SENTENCE_END = /[.!?؟…]["'”’»)\]]*$/;
+
 /** The words of a segment, split on spaces. Its own word times are used when they are of these very words. */
 export function wordsOf(s: TranscriptSegment): Word[] {
   const parts = s.text.split(/\s+/).filter(Boolean);
   const timed = alignWords(parts, s.words ?? []);
-  if (timed) return timed;
+  if (timed) return timed.map((w, i) => (i === 0 || SENTENCE_END.test(timed[i - 1]!.text) ? { ...w, startMs: Math.max(w.startMs, w.endMs - FIRST_WORD_MAX_MS) } : w));
   const step = parts.length ? Math.max(0, s.endMs - s.startMs) / parts.length : 0;
   return parts.map((text, i) => ({ text, startMs: Math.round(s.startMs + i * step), endMs: Math.round(s.startMs + (i + 1) * step), approx: true }));
 }
