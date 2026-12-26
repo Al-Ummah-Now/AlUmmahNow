@@ -137,17 +137,19 @@ export const REVIEW_DAYS = 60;
 const RESERVED = "('minor_present', 'child_safety', 'S4')";
 const REVIEW_SHOWN = `${noCaseAboutReviewSql('r')}
  AND NOT (escalate = 1 AND EXISTS (SELECT 1 FROM content_review_findings m WHERE m.review_id = r.id AND m.category IN ${RESERVED}))`;
-export const REVIEW_CHECKS_SQL = `SELECT mode, route, hold_cause, escalate, COUNT(*) AS n FROM (SELECT mode, route, hold_cause, escalate FROM content_reviews r
- WHERE checked_at >= ?1 AND route IS NOT NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 2000) GROUP BY mode, route, hold_cause, escalate LIMIT 40`;
+export const REVIEW_CHECKS_SQL = `SELECT mode, video, route, hold_cause, escalate, COUNT(*) AS n FROM (SELECT mode, subject_type IN ('video', 'livestream') AS video, route, hold_cause, escalate FROM content_reviews r
+ WHERE checked_at >= ?1 AND route IS NOT NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 2000) GROUP BY mode, video, route, hold_cause, escalate LIMIT 80`;
 
 /**
  * The findings of what was held, by what a person said: per source, category and model, how many reviews had one
- * and how high its best score was. One statement per index: decided (idx_content_reviews_decided), and still
- * waiting (idx_content_reviews_queue). Each reads the newest 500 reviews and their findings (at most 200 a review).
+ * how high its best score was, and in how many it was the only one. One statement per index: decided
+ * (idx_content_reviews_decided), still waiting (idx_content_reviews_queue), and "recorded": what would have been
+ * held while the checks only record (idx_content_reviews_checked). Each reads the newest 500 reviews and their
+ * findings (at most 200 a review).
  */
 const reviewFindingsSql = (held: string) => `SELECT decision, escalate, source, category, model, COUNT(*) AS n,
- SUM(best < 0.2) AS low, SUM(best >= 0.2 AND best < 0.5) AS mid, SUM(best >= 0.5) AS high
- FROM (SELECT h.decision, h.escalate, f.source, f.category, f.model, MAX(f.score) AS best FROM (${held}) h
+ SUM(best < 0.2) AS low, SUM(best >= 0.2 AND best < 0.5) AS mid, SUM(best >= 0.5) AS high, SUM(kinds = 1) AS alone
+ FROM (SELECT h.decision, h.escalate, f.source, f.category, f.model, MAX(f.score) AS best, COUNT(*) OVER (PARTITION BY h.id) AS kinds FROM (${held}) h
  JOIN content_review_findings f ON f.review_id = h.id WHERE f.category NOT IN ${RESERVED}
  GROUP BY h.id, f.source, f.category, f.model) GROUP BY decision, escalate, source, category, model ORDER BY n DESC LIMIT 200`;
 export const REVIEW_DECIDED_SQL = reviewFindingsSql(`SELECT id, decision, escalate FROM content_reviews r WHERE decided_at >= ?1 AND route = 'hold'
@@ -155,8 +157,11 @@ export const REVIEW_DECIDED_SQL = reviewFindingsSql(`SELECT id, decision, escala
 export const REVIEW_WAITING_SQL = reviewFindingsSql(`SELECT id, 'waiting' AS decision, escalate FROM content_reviews r WHERE status = 'in_review' AND route = 'hold'
  AND ${REVIEW_SHOWN} LIMIT 500`);
 
+export const REVIEW_RECORDED_SQL = reviewFindingsSql(`SELECT id, 'recorded' AS decision, escalate FROM content_reviews r WHERE checked_at >= ?1 AND mode = 'shadow'
+ AND route = 'hold' AND decision IS NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 500`);
+
 /** Every statement this script sends: SELECT only. */
-export const ALL_SQL = [REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
+export const ALL_SQL = [REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, REVIEW_RECORDED_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
 
 function arg(name: string, fallback: string): string {
 	const i = process.argv.indexOf(`--${name}`);
@@ -327,20 +332,20 @@ async function costRuns(env: EnvName, since: Date): Promise<void> {
 /** The sealed part's lines on the automatic check of videos: with the model and how high the scores were. Pure. */
 export function reviewLines(checks: any[], findings: any[]): string[] {
 	return [
-		...checks.map((r) => `- checks: mode ${r.mode}, ${r.route}${r.hold_cause ? ` (${r.hold_cause})` : ''}${r.escalate ? ', escalated' : ''} ×${r.n}`),
-		...findings.map((r) => `- ${r.decision}: ${r.source} ${r.category} by ${r.model}${r.escalate ? ', escalated' : ''}, ${r.n} reviews; best score under 0.2: ${r.low}, 0.2 to 0.5: ${r.mid}, from 0.5: ${r.high}`),
+		...checks.map((r) => `- checks: mode ${r.mode}, ${r.video ? 'videos' : 'pictures and audio tracks'}, ${r.route}${r.hold_cause ? ` (${r.hold_cause})` : ''}${r.escalate ? ', escalated' : ''} ×${r.n}`),
+		...findings.map((r) => `- ${r.decision}: ${r.source} ${r.category} by ${r.model}${r.escalate ? ', escalated' : ''}, ${r.n} reviews; best score under 0.2: ${r.low}, 0.2 to 0.5: ${r.mid}, from 0.5: ${r.high}; the only reason in ${r.alone}`),
 	];
 }
 
 async function videoReviews(env: EnvName, until: Date): Promise<void> {
 	p(`## Video review: held by the check, and what people decided (${REVIEW_DAYS} days)`);
 	const since = new Date(until.getTime() - REVIEW_DAYS * 86_400_000).toISOString();
-	const read = await Promise.all([d1(env, REVIEW_CHECKS_SQL, [since]), d1(env, REVIEW_DECIDED_SQL, [since]), d1(env, REVIEW_WAITING_SQL, [])]);
+	const read = await Promise.all([d1(env, REVIEW_CHECKS_SQL, [since]), d1(env, REVIEW_DECIDED_SQL, [since]), d1(env, REVIEW_WAITING_SQL, []), d1(env, REVIEW_RECORDED_SQL, [since])]);
 	const failed = read.find((r) => !r.ok);
-	// All three or nothing: half a read is not "nothing was approved"
+	// All or nothing: half a read is not "nothing was approved"
 	if (failed) return p(`- not readable: ${failed.error}`), p();
-	const [checks, decided, waiting] = read.map((r) => r.rows) as [any[], any[], any[]];
-	const findings = [...decided, ...waiting];
+	const [checks, ...found] = read.map((r) => r.rows) as [any[], ...any[][]];
+	const findings = found.flat();
 	for (const line of reviewLines(checks, findings)) p(line);
 	const open = <T extends { escalate: unknown }>(rows: T[]) => rows.filter((r) => !r.escalate);
 	data.reviews = { checks: open(checks), findings: open(findings) as ReviewAgreementRow[] };

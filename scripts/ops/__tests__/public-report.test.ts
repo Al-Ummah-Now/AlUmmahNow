@@ -20,8 +20,9 @@ const LINE = [
 	/^- [a-z-]+ [a-z-]+ [a-z-]+ count \d+$/,
 	/^- (logs )?[a-z-]+ (warn (\d+|–) error (\d+|–)( dropped (\d+|–))?|not readable)$/,
 	/^- (deployments read|transcode queue backlog|transcode dead letters|container applications) (\d+|–|not readable)$/,
-	/^- checks passed \d+ held \d+$/,
-	/^- held [a-z]+ [a-z_]+ approved \d+ rejected \d+ waiting \d+$/,
+	/^- (videos|other items) (only recorded checked \d+ would hold|enforced checked \d+ held) \d+$/,
+	/^- nothing checked$/,
+	/^- found [a-z]+ [a-z_]+ only recorded \d+ waiting \d+ approved \d+ rejected \d+$/,
 	/^- transcode starts (\(30 days\) \d+, p50 \d+ ms, p95 \d+ ms|not readable)$/,
 ];
 const LEAK = /alice|SomePerson|private|lesson|usr_|%D8|شخص|@|12345678|203\.0|::|\\|eyJ|token|\bscript|evil|proto|constructor|undefined|NaN|object/i;
@@ -45,7 +46,7 @@ test('a nasty fixture prints nothing but the allow list', () => {
 				groups: [{ id: v, app: v, kind: v, name: v, route: v, status: v, http_status: v, occurrences: v, first_seen: v, last_seen: v, test: 0, message: v, culprit: v } as never],
 				actions: [{ app: v, source: v, item_type: v, updated_at: v, title: v, detail: v, item_id: v } as never],
 				collectorFailures: v,
-				reviews: { checks: [{ route: v, n: v }, { route: 'hold', n: v }], findings: [{ decision: v, source: v, category: v, n: v }, { decision: 'approve', source: v, category: v, n: v, model: v, high: v } as never] },
+				reviews: { checks: [{ mode: v, video: v, route: v, n: v }, { mode: v, video: v, route: 'hold', n: v }], findings: [{ decision: v, source: v, category: v, n: v }, { decision: 'approve', source: v, category: v, n: v, model: v, high: v } as never] },
 				logs: [{ app: v, warn: v, error: v, dropped: v, readable: true }, { app: v, warn: 0, error: 0, readable: false }],
 			}),
 		);
@@ -67,12 +68,12 @@ test('what triage needs is printed', () => {
 		actions: [{ app: 'api-videos', source: 'processing', item_type: 'video' }, { app: 'api-videos', source: 'processing', item_type: 'video' }],
 		collectorFailures: 0,
 		reviews: {
-			checks: [{ route: 'approve', n: 40 }, { route: 'hold', n: 3 }, { route: 'hold', n: 2 }],
+			checks: [{ mode: 'shadow', video: 1, route: 'approve', n: 40 }, { mode: 'shadow', video: 1, route: 'hold', n: 3 }, { mode: 'shadow', video: 1, route: 'hold', n: 2 }, { mode: 'enforce', video: 0, route: 'hold', n: 1 }],
 			findings: [
 				{ decision: 'approve', source: 'frame', category: 'disturbing', n: 3, model: 'first' } as never,
 				{ decision: 'approve', source: 'frame', category: 'disturbing', n: 1, model: 'second' } as never,
 				{ decision: 'reject', source: 'transcript', category: 'violent_extremism', n: 1 },
-				{ decision: 'waiting', source: 'frame', category: 'disturbing', n: 2 },
+				{ decision: 'recorded', source: 'frame', category: 'disturbing', n: 2 },
 			],
 		},
 		logs: [{ app: 'web', warn: 3, error: 1, readable: true }],
@@ -80,8 +81,10 @@ test('what triage needs is printed', () => {
 	assert.ok(lines.includes('- eg_705a58bdb8ca3d25 api-videos http other /api/watch-history/:id/progress status 500 count 192 first 2026-11-12T00:56Z last 2026-11-25T08:07Z test'));
 	assert.ok(lines.includes('- api-videos processing video count 2'));
 	assert.ok(lines.includes('- web warn 3 error 1'));
-	assert.ok(lines.includes('- checks passed 40 held 5'));
-	assert.ok(lines.includes('- held transcript violent_extremism approved 0 rejected 1 waiting 0'));
+	assert.ok(lines.includes('- videos only recorded checked 45 would hold 5'));
+	assert.ok(lines.includes('- other items enforced checked 1 held 1'));
+	assert.ok(lines.includes('- found frame disturbing only recorded 2 waiting 0 approved 4 rejected 0'));
+	assert.ok(lines.includes('- found transcript violent_extremism only recorded 0 waiting 0 approved 0 rejected 1'));
 	check(lines);
 });
 

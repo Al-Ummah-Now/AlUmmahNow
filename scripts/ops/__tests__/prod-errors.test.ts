@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, adminWebRefsLine, endedLines, errorRefLookupLine, originLine, reviewLines, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
+import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_RECORDED_SQL, REVIEW_WAITING_SQL, adminWebRefsLine, endedLines, errorRefLookupLine, originLine, reviewLines, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
 import { pathOf } from '../restricted.ts';
 
 test('every statement is a bounded SELECT on indexed columns, no LIKE', () => {
@@ -101,10 +101,10 @@ test('the video review figures: what was held, by what a person decided, and nev
 	try {
 		db.exec(readFileSync(new URL('../../../apps/admin-api/migrations.schema.snapshot.sql', import.meta.url), 'utf8'));
 		db.exec('PRAGMA foreign_keys = OFF');
-		const review = (id: string, o: { decision?: string; route?: string; escalate?: number; at?: string } = {}) => {
+		const review = (id: string, o: { decision?: string; route?: string; escalate?: number; at?: string; mode?: string } = {}) => {
 			const at = o.at ?? '2026-12-20T00:00:00Z';
 			db.prepare(`INSERT INTO content_reviews (id, subject_type, subject_id, status, mode, route, hold_cause, escalate, checked_at, decision, decided_at, created_at, updated_at)
-				VALUES (?, 'video', ?, ?, 'enforce', ?, 'risk', ?, ?, ?, ?, ?, ?)`).run(id, `v-${id}`, o.decision ? 'approved' : 'in_review', o.route ?? 'hold', o.escalate ?? 0, at, o.decision ?? null, o.decision ? at : null, at, at);
+				VALUES (?, 'video', ?, ?, ?, ?, 'risk', ?, ?, ?, ?, ?, ?)`).run(id, `v-${id}`, o.mode === 'shadow' ? 'shadow' : o.decision ? 'approved' : 'in_review', o.mode ?? 'enforce', o.route ?? 'hold', o.escalate ?? 0, at, o.decision ?? null, o.decision ? at : null, at, at);
 		};
 		let n = 0;
 		const finding = (review: string, source: string, category: string, score: number, model = 'first') =>
@@ -134,16 +134,21 @@ test('the video review figures: what was held, by what a person decided, and nev
 
 		const since = '2026-11-01T00:00:00Z';
 		const decided = db.prepare(REVIEW_DECIDED_SQL).all(since).map((r) => ({ ...r }));
-		assert.deepEqual(decided.find((r) => r.category === 'disturbing'), { decision: 'approve', escalate: 0, source: 'frame', category: 'disturbing', model: 'first', n: 2, low: 1, mid: 1, high: 0 });
+		assert.deepEqual(decided.find((r) => r.category === 'disturbing'), { decision: 'approve', escalate: 0, source: 'frame', category: 'disturbing', model: 'first', n: 2, low: 1, mid: 1, high: 0, alone: 1 });
 		assert.deepEqual(decided.map((r) => r.category).sort(), ['disturbing', 'gore', 'sexual_explicit_language', 'violent_extremism']);
 		assert.equal(decided.find((r) => r.category === 'violent_extremism')?.escalate, 1);
+		review('s1', { mode: 'shadow' });
+		finding('s1', 'frame', 'disturbing', 0.17);
+		review('s2', { mode: 'shadow', route: 'approve' });
+		const recorded = db.prepare(REVIEW_RECORDED_SQL).all(since).map((r) => ({ ...r }));
+		assert.deepEqual(recorded.map((r) => [r.decision, r.category, r.n, r.low, r.alone]), [['recorded', 'disturbing', 1, 1, 1]]);
 		const waiting = db.prepare(REVIEW_WAITING_SQL).all().map((r) => ({ ...r }));
 		assert.deepEqual(waiting.map((r) => [r.decision, r.category, r.n]), [['waiting', 'disturbing', 1]]);
 		const checks = db.prepare(REVIEW_CHECKS_SQL).all(since).map((r) => ({ ...r }));
-		assert.deepEqual(checks.map((r) => [r.route, r.n]).sort(), [['approve', 1], ['hold', 1], ['hold', 4]]);
-		assert.ok(reviewLines(checks, decided).includes('- approve: frame disturbing by first, 2 reviews; best score under 0.2: 1, 0.2 to 0.5: 1, from 0.5: 0'));
+		assert.deepEqual(checks.map((r) => [r.mode, r.route, r.n]).sort(), [['enforce', 'approve', 1], ['enforce', 'hold', 1], ['enforce', 'hold', 4], ['shadow', 'approve', 1], ['shadow', 'hold', 1]]);
+		assert.ok(reviewLines(checks, decided).includes('- approve: frame disturbing by first, 2 reviews; best score under 0.2: 1, 0.2 to 0.5: 1, from 0.5: 0; the only reason in 1'));
 
-		for (const [sql, index] of [[REVIEW_CHECKS_SQL, 'idx_content_reviews_checked'], [REVIEW_DECIDED_SQL, 'idx_content_reviews_decided'], [REVIEW_WAITING_SQL, 'idx_content_reviews_queue']] as const) {
+		for (const [sql, index] of [[REVIEW_CHECKS_SQL, 'idx_content_reviews_checked'], [REVIEW_DECIDED_SQL, 'idx_content_reviews_decided'], [REVIEW_RECORDED_SQL, 'idx_content_reviews_checked'], [REVIEW_WAITING_SQL, 'idx_content_reviews_queue']] as const) {
 			const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(sql.includes('?1') ? [since] : [])).map((r) => String(r.detail)).join('\n');
 			assert.match(plan, new RegExp(`SEARCH r USING INDEX ${index}`), plan);
 			assert.doesNotMatch(plan, /SCAN (r|f|m|tc)\b/, plan);
