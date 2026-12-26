@@ -107,7 +107,11 @@ export function personOf(id: string | null | undefined, names: Map<string, strin
 }
 
 /** One line of at most `max` characters. */
-export function clip(text: string | null | undefined, max = 140): string | null {
+const CLIP_AT = 140;
+/** Whether `clip` left something out. */
+export const isClipped = (label: string | null): boolean => label?.length === CLIP_AT && label.endsWith('…');
+
+export function clip(text: string | null | undefined, max = CLIP_AT): string | null {
   const flat = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!flat) return null;
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;

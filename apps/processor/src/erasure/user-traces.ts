@@ -7,6 +7,9 @@
  *   (the group's own `users` count stays, so trends survive).
  * - REPORTS_DB error_events: kept for grouping and trends (message, stack, counts), with the user id
  *   replaced by the erased marker and identifying keys removed from extra_json (email, name, ip...).
+ * - REPORTS_DB content_review_answers (what people said about the automatic check): about the user's own videos and
+ *   posts the words and reasons go and the answer counts for nothing; where the user answered as staff, the marker
+ *   takes the place of the user.
  * - SEARCH_DB category_suggestions: AI category suggestions keyed by the user. Deleted.
  * - SEARCH_DB upload_rate_windows / upload_rate_leases: the user's upload and channel-create rate
  *   counters and in-flight slots (api-videos middleware/rate-limit.ts, lib/creatorTiers.ts), keyed by
@@ -69,6 +72,8 @@ export interface UserTracesResult {
   adminJobs: number;
   /** Retry and Cancel asked for on the jobs dashboard and the Shorts jobs page */
   jobActions: number;
+  /** Answers about the automatic check of their videos, or given by them */
+  reviewAnswers: number;
   /** Dashboard jobs whose id named the user */
   jobs: number;
 }
@@ -87,7 +92,7 @@ export async function eraseUserTraces(
 ): Promise<UserTracesResult> {
   if (!userId) throw new Error('eraseUserTraces needs a user id');
   const removeKeys = IDENTIFYING_EXTRA_KEYS.map((k) => `'$.${k}'`).join(', ');
-  const [invites, errorUsers, errorEvents, errorRefs, errorDiagnostics, commands, bulks, jobs] = await reports.batch([
+  const [invites, errorUsers, errorEvents, errorRefs, errorDiagnostics, commands, bulks, jobs, answersAbout, answersBy] = await reports.batch([
     reports.prepare('DELETE FROM creator_invites WHERE user_id = ? RETURNING id').bind(userId),
     reports.prepare('DELETE FROM error_group_users WHERE user_key = ? RETURNING group_id').bind(userId),
     reports
@@ -102,6 +107,8 @@ export async function eraseUserTraces(
     reports.prepare('UPDATE job_command SET actor_id = ?, actor_email = NULL, idem_key = id WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
     reports.prepare('UPDATE job_bulk SET actor_id = ?, actor_email = NULL WHERE actor_id = ? RETURNING id').bind(erasedMarker, userId),
     reports.prepare("DELETE FROM job_head WHERE id >= 'cost_mail:' AND id < 'cost_mail;' AND substr(id, instr(id, '|') + 1) = ? RETURNING id").bind(userId),
+    reports.prepare('UPDATE content_review_answers SET owner_id = ?, usable = 0, reason = NULL, quote = NULL WHERE owner_id = ? RETURNING id').bind(erasedMarker, userId),
+    reports.prepare('UPDATE content_review_answers SET answered_by = ? WHERE answered_by = ? RETURNING id').bind(erasedMarker, userId),
   ]);
   const [suggestions, windows, leases, hits, tier, totals, terms, requests, decided, shortsActions, ...captions] = search
     ? await search.batch([
@@ -162,6 +169,7 @@ export async function eraseUserTraces(
     support: support.reduce((n, r) => n + count(r), 0),
     adminDeletions: history.deletions,
     adminJobs: history.jobs,
+    reviewAnswers: count(answersAbout) + count(answersBy),
     jobActions: count(commands) + count(bulks) + count(shortsActions),
     jobs: count(jobs),
   };

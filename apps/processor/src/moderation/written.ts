@@ -2,18 +2,12 @@
  * AI moderation's side of the shared text check (../text-check): the names of the categories here, what is known about a
  * text, and what people answered about earlier ones.
  */
-import { aboutChildren, aiFound, type AiFound, isSevereReviewCategory, MODERATION_SURFACE_SUBJECT, type D1Database, type ModerationScanPayload, type ModerationSurface } from '@al-ummah/shared-types';
+import { aboutChildren, aiCategoryOf, aiFound, type AiFound, isSevereReviewCategory, MODERATION_SURFACE_SUBJECT, reviewCategoryOf, type D1Database, type ModerationScanPayload, type ModerationSurface } from '@al-ummah/shared-types';
 import { plainText, type TextAbout, type TextExample } from '../text-check/rules';
 import { chatContent, runModel, type AiContext } from './ai';
 import type { Ask, Judged } from '../text-check/judge';
 import { MODELS } from './pricing';
 import { estimateTokens } from './text';
-
-/** The shared rules' categories as they are called in the policies and in the admin */
-const HERE: Record<string, string> = { sexual_explicit_language: 'sexual', hate: 'S10', self_harm: 'S11', child_safety: 'S4' };
-const THERE: Record<string, string> = { ...Object.fromEntries(Object.entries(HERE).map(([shared, own]) => [own, shared])), S12: 'sexual_explicit_language' };
-export const ownCategory = (shared: string): string => HERE[shared] ?? shared;
-export const sharedCategory = (own: string): string => THERE[own] ?? own;
 
 const KIND: Record<ModerationSurface, string> = {
   video_metadata: 'title, description and tags of a video',
@@ -27,7 +21,7 @@ const KIND: Record<ModerationSurface, string> = {
 export function scoresOf(judged: Judged): Record<string, number> {
   const scores: Record<string, number> = {};
   for (const f of judged.found) {
-    const category = ownCategory(f.category);
+    const category = aiCategoryOf(f.category);
     scores[category] = Math.max(scores[category] ?? 0, category === 'S4' ? 1 : f.confirmed ? Math.max(f.score, f.firstScore) : f.score);
   }
   return scores;
@@ -40,7 +34,7 @@ export const FIRST_DOUBT = 0.15;
 export function foundOf(judged: Judged): AiFound[] {
   const scores = scoresOf(judged);
   return judged.found.map((f) => {
-    const category = ownCategory(f.category);
+    const category = aiCategoryOf(f.category);
     return { category, score: scores[category]!, firstScore: f.firstScore, ...(f.at ? { quote: f.at.quote } : {}), ...(f.field ? { field: f.field } : {}), ...(f.rationale ? { rationale: f.rationale } : {}) };
   });
 }
@@ -102,8 +96,8 @@ export async function answeredTexts(db: D1Database, payload: ModerationScanPaylo
   const all = (results ?? [])
     // Its own answers would tell the check what to say
     .filter((r) => !(r.subject_type === type && r.subject_id === payload.subjectId))
-    .flatMap((r) => aiFound(r.found_json).filter((f) => f.quote && f.category === r.top_category).map((f): TextExample => ({ category: sharedCategory(f.category), answer: r.review_status === 'agreed' ? 'right' : 'wrong', quote: f.quote!.slice(0, EXAMPLE_CHARS) })))
+    .flatMap((r) => aiFound(r.found_json).filter((f) => f.quote && f.category === r.top_category).map((f): TextExample => ({ category: reviewCategoryOf(f.category), answer: r.review_status === 'agreed' ? 'right' : 'wrong', quote: f.quote!.slice(0, EXAMPLE_CHARS) })))
     .filter((e) => !aboutChildren(e.category) && (e.answer === 'right' || !isSevereReviewCategory(e.category)));
   return (categories) =>
-    categories.flatMap((category) => (['right', 'wrong'] as const).flatMap((answer) => all.filter((e) => e.category === sharedCategory(category) && e.answer === answer).slice(0, EACH))).slice(0, IN_ALL);
+    categories.flatMap((category) => (['right', 'wrong'] as const).flatMap((answer) => all.filter((e) => e.category === reviewCategoryOf(category) && e.answer === answer).slice(0, EACH))).slice(0, IN_ALL);
 }

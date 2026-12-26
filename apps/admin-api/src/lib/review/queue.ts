@@ -285,6 +285,10 @@ export interface ReviewFindingRow {
   content_hash: string | null;
   /** The words it is about; `text` is the whole passage */
   quote: string | null;
+  /** title, description or tags: where in the video's text they are */
+  field: string | null;
+  /** The check of AI moderation it is from (moderation_signals) */
+  signal_id: string | null;
   text: string | null;
   quran_ref: string | null;
   model: string;
@@ -832,6 +836,17 @@ export async function checksToday(db: D1Database, reviewer: Reviewer, now = new 
   return { day, resetsAt, checked: n('checked'), videos: n('videos'), passed: n('passed'), held: n('held'), failed: n('failed'), lastCheckedAt: last?.checked_at ?? null };
 }
 
+/** The words of answered findings and flags, which the second look is shown as examples: kept as long as the setting says. */
+async function purgeAnsweredExamples(env: ReviewEnv, now: Date): Promise<void> {
+  const { exampleRetentionDays: days } = await readVideoReviewSettings(env.global_settings as ReviewSettingsBucket | undefined, true);
+  if (days === null) return;
+  const before = new Date(now.getTime() - days * 86_400_000).toISOString();
+  await env.REPORTS_DB.batch([
+    env.REPORTS_DB.prepare('UPDATE content_review_answers SET quote = NULL WHERE quote IS NOT NULL AND updated_at < ?').bind(before),
+    env.REPORTS_DB.prepare('UPDATE moderation_signals SET found_json = NULL WHERE found_json IS NOT NULL AND handled_at < ?').bind(before),
+  ]);
+}
+
 /** Retention (VR12): media and finding text 30 days after the decision; rows' findings after 12 months. */
 export async function purgeReviewMedia(env: ReviewEnv, now = new Date(), limit = 50): Promise<{ purged: number }> {
   const iso = now.toISOString();
@@ -855,6 +870,7 @@ export async function purgeReviewMedia(env: ReviewEnv, now = new Date(), limit =
     ]);
     purged++;
   }
+  await purgeAnsweredExamples(env, now);
   const yearAgo = new Date(now.getTime() - 365 * 86_400_000).toISOString();
   await env.REPORTS_DB.prepare('DELETE FROM content_review_findings WHERE review_id IN (SELECT id FROM content_reviews WHERE created_at < ? LIMIT 500)').bind(yearAgo).run();
   return { purged };

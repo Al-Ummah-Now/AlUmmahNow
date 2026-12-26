@@ -66,6 +66,11 @@ export async function answeredExamples(db: D1Database, p: Subject, subjectType?:
       .slice(0, IN_ALL);
 }
 
+/** A post is gone for good (a review names it <channel>/<post>). */
+export async function forgetPostAnswers(db: D1Database, channelId: string, postId: string): Promise<void> {
+  await db.prepare("UPDATE content_review_answers SET usable = 0, reason = NULL, quote = NULL WHERE subject_type = 'post' AND subject_id = ?").bind(`${channelId}/${postId}`).run();
+}
+
 /** The video is gone for good: its answers teach nothing any more. */
 export async function forgetReviewAnswers(db: D1Database, videoId: string): Promise<void> {
   await db

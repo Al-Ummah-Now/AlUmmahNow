@@ -7,7 +7,7 @@
  * answer the same page shape, with the count of each tab for its badge.
  */
 import type { AdminSuggestKind } from './admin-content';
-import type { ModerationCategory, ModerationDecision, ModerationReviewStatus, ModerationSkipReason, ModerationSubjectType, ModerationSurface } from './ai-moderation';
+import type { ModerationCategory, ModerationDecision, ModerationReviewStatus, ModerationSkipReason, ModerationSubjectType, ModerationSurface, WrittenField } from './ai-moderation';
 
 export const ADMIN_QUEUE_TABS = ['action', 'history'] as const;
 export type AdminQueueTab = (typeof ADMIN_QUEUE_TABS)[number];
@@ -159,6 +159,14 @@ export interface AiQueueItem {
   subjectId: string;
   /** The checked item's title or text (clipped); null when it is gone or not indexed */
   subjectLabel: string | null;
+  /** `subjectLabel` is only the beginning of it */
+  subjectLabelClipped?: boolean;
+  /** The words the flag is about, which part of a video's text they are in, and why; null on older checks */
+  quote?: string | null;
+  field?: WrittenField | null;
+  rationale?: string | null;
+  /** The text the flag was made on; null once deleted, and on older checks */
+  checkedText?: string | null;
   link: AdminQueueLink | null;
   /** Where it was written; for a video's title and description, the video itself */
   place: AiQueuePlace | null;
