@@ -200,6 +200,8 @@ export const NODES: NodeDef[] = [
   // shared-types files the local stack's own scripts import
   { id: 'shared-types:stack', partOf: 'shared-types', globs: ['packages/shared-types/src/queue.ts', 'packages/shared-types/src/i18n-static/{en,ar}.ts'] },
   // scripts/release helpers the local stack and other script folders import
+  // How the container takes a video's sound and pictures for the review; the processor's eval measures its timing
+  { id: 'media:review', partOf: 'media', globs: ['apps/media/container/review.mjs'] },
   { id: 'scripts:release-shared', globs: ['scripts/release/{jsonc,cf-api,upload-budget}.ts'] },
 
   // ---- Whole units ----
@@ -274,6 +276,7 @@ export const EXTRA_EDGES: EdgeDef[] = [
   { from: 'web', to: 'admin-web', why: 'admin-web globals.css → apps/web/src/theme/site-themes.css and materials.css' },
   // cost-monitor's migrations are applied to admin-api's COSTS_DB
   { from: 'cost-monitor:migrations', to: 'global:local-stack', why: 'apps/admin-api/wrangler.jsonc (booted by the stack) migrations_dir → apps/cost-monitor/migrations' },
+  { from: 'media:review', to: 'processor', why: 'apps/processor/eval/timing.mjs → apps/media/container/review.mjs' },
   // The player code imports @al-ummah/shared-types; package.json declares it for apps/web as a whole
   { from: 'shared-types', to: 'web:player', why: 'apps/web/src/components/VideoPlayer and lib/video import @al-ummah/shared-types' },
   // Files the local stack scripts load
