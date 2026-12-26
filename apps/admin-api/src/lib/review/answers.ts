@@ -132,8 +132,8 @@ const changed = (result: unknown): number => ((result as { results?: unknown[] }
 
 /** An answer is written only while the reviewer may open the review: a takedown or an escalation in between stops it. */
 const insertSql = (reviewer: Reviewer, conflict: string) =>
-  `INSERT INTO content_review_answers (id, review_id, subject_type, subject_id, owner_id, finding_id, source, category, flag_key, score, model, prompt_version, at_ms, end_ms, answer, reason, quote, bulk, answered_by, created_at, updated_at)
-   SELECT ?, ?, r.subject_type, r.subject_id, r.owner_id, ?, ?, ?, ?, ?, ?, r.prompt_version, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM content_reviews r
+  `INSERT INTO content_review_answers (id, review_id, subject_type, subject_id, owner_id, finding_id, source, category, flag_key, score, first_score, model, prompt_version, at_ms, end_ms, answer, reason, quote, bulk, answered_by, created_at, updated_at)
+   SELECT ?, ?, r.subject_type, r.subject_id, r.owner_id, ?, ?, ?, ?, ?, ?, ?, r.prompt_version, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM content_reviews r
    WHERE r.id = ?${shownTo(reviewer).map((c) => ` AND ${c}`).join('')}
    ON CONFLICT(subject_type, subject_id, category, flag_key) ${conflict} RETURNING flag_key, category`;
 
@@ -149,7 +149,7 @@ export interface AnswerInput {
 
 /** What an answer keeps of the words, for the second look to learn from: nothing about a child, and no picture has any */
 const quoteOf = (f: Pick<ReviewFindingRow, 'category' | 'quote'>): string | null => (aboutChildren(f.category) ? null : f.quote);
-const REPLACE = 'DO UPDATE SET review_id = excluded.review_id, finding_id = excluded.finding_id, score = excluded.score, model = excluded.model, prompt_version = excluded.prompt_version, at_ms = excluded.at_ms, end_ms = excluded.end_ms, answer = excluded.answer, reason = excluded.reason, quote = excluded.quote, bulk = excluded.bulk, answered_by = excluded.answered_by, updated_at = excluded.updated_at';
+const REPLACE = 'DO UPDATE SET review_id = excluded.review_id, finding_id = excluded.finding_id, score = excluded.score, first_score = excluded.first_score, model = excluded.model, prompt_version = excluded.prompt_version, at_ms = excluded.at_ms, end_ms = excluded.end_ms, answer = excluded.answer, reason = excluded.reason, quote = excluded.quote, bulk = excluded.bulk, answered_by = excluded.answered_by, updated_at = excluded.updated_at';
 
 export async function answerFindings(env: ReviewEnv, reviewer: Reviewer, id: string, input: AnswerInput, now = new Date()): Promise<{ findings: Array<{ id: string; answer: ReviewFlagAnswer | null }>; answers: ReviewAnswerCounts }> {
   const db = env.REPORTS_DB;
@@ -175,7 +175,7 @@ export async function answerFindings(env: ReviewEnv, reviewer: Reviewer, id: str
         : db
             .prepare(insertSql(reviewer, all ? 'DO NOTHING' : REPLACE))
             // An answer kept under an older key is replaced under that key, never written a second time
-            .bind(crypto.randomUUID(), f.review_id, f.id, f.source, f.category, exact?.flag_key ?? key, f.score, f.model, f.at_ms, f.end_ms, answer, reason, quoteOf(f), bulk ? 1 : 0, reviewer.id, iso, iso, id),
+            .bind(crypto.randomUUID(), f.review_id, f.id, f.source, f.category, exact?.flag_key ?? key, f.score, f.first_score ?? null, f.model, f.at_ms, f.end_ms, answer, reason, quoteOf(f), bulk ? 1 : 0, reviewer.id, iso, iso, id),
     ),
   );
   // Two findings about the same words share one answer: the second write of 'all' does nothing, and both have it
@@ -194,14 +194,14 @@ export async function answerFindings(env: ReviewEnv, reviewer: Reviewer, id: str
 /** A flag of AI moderation was answered: the findings that are the same flag have that answer, where this person may open the review. */
 export async function mirrorToFindings(db: D1Database, reviewer: Reviewer, of: { signalId: string; category: string; answer: ReviewFlagAnswer | null; bulk: boolean }, now: Date): Promise<void> {
   const { results } = await db
-    .prepare('SELECT id, review_id, source, category, score, at_ms, end_ms, media_key, content_hash, quote, text, model FROM content_review_findings WHERE signal_id = ? AND category = ? LIMIT 20')
+    .prepare('SELECT id, review_id, source, category, score, first_score, at_ms, end_ms, media_key, content_hash, quote, text, model FROM content_review_findings WHERE signal_id = ? AND category = ? LIMIT 20')
     .bind(of.signalId, of.category)
     .all<ReviewFindingRow>();
   const iso = now.toISOString();
   for (const f of results ?? []) {
     const key = await reviewFlagKey(f);
     if (of.answer === null) await db.prepare(`DELETE FROM content_review_answers WHERE category = ? AND flag_key = ? AND (subject_type, subject_id) IN (SELECT r.subject_type, r.subject_id FROM content_reviews r WHERE r.id = ?${shownTo(reviewer).map((c) => ` AND ${c}`).join('')})`).bind(f.category, key, f.review_id).run();
-    else await db.prepare(insertSql(reviewer, of.bulk ? 'DO NOTHING' : REPLACE)).bind(crypto.randomUUID(), f.review_id, f.id, f.source, f.category, key, f.score, f.model, f.at_ms, f.end_ms, of.answer, null, quoteOf(f), of.bulk ? 1 : 0, reviewer.id, iso, iso, f.review_id).all();
+    else await db.prepare(insertSql(reviewer, of.bulk ? 'DO NOTHING' : REPLACE)).bind(crypto.randomUUID(), f.review_id, f.id, f.source, f.category, key, f.score, f.first_score ?? null, f.model, f.at_ms, f.end_ms, of.answer, null, quoteOf(f), of.bulk ? 1 : 0, reviewer.id, iso, iso, f.review_id).all();
   }
 }
 
@@ -261,7 +261,7 @@ export async function saveMissed(env: ReviewEnv, reviewer: Reviewer, id: string,
     const count = await db.prepare("SELECT COUNT(*) AS n FROM content_review_answers WHERE subject_type = ? AND subject_id = ? AND answer = 'missed'").bind(row.subject_type, row.subject_id).first<{ n: number }>();
     if (Number(count?.n ?? 0) >= MISSED_MAX) throw new ReviewError(409, 'too_many', `At most ${MISSED_MAX} entries for one review`);
     entryId = crypto.randomUUID();
-    await db.prepare(insertSql(reviewer, 'DO NOTHING')).bind(entryId, id, null, null, input.category, `missed:${entryId}`, null, null, atMs, null, 'missed', note, null, 0, reviewer.id, iso, iso, id).all();
+    await db.prepare(insertSql(reviewer, 'DO NOTHING')).bind(entryId, id, null, null, input.category, `missed:${entryId}`, null, null, null, atMs, null, 'missed', note, null, 0, reviewer.id, iso, iso, id).all();
     // Both cannot be true
     await db.prepare("DELETE FROM content_review_answers WHERE subject_type = ? AND subject_id = ? AND answer = 'clean'").bind(row.subject_type, row.subject_id).run();
   }
@@ -290,7 +290,7 @@ export async function markClean(env: ReviewEnv, reviewer: Reviewer, id: string, 
     if (row.route !== 'approve') throw new ReviewError(409, 'not_passed', 'Only for a video the check let through');
     const missed = await db.prepare("SELECT 1 AS x FROM content_review_answers WHERE subject_type = ? AND subject_id = ? AND answer = 'missed' LIMIT 1").bind(row.subject_type, row.subject_id).first();
     if (missed) throw new ReviewError(409, 'has_missed', 'Something was missed in this one');
-    await db.prepare(insertSql(reviewer, 'DO UPDATE SET review_id = excluded.review_id, answered_by = excluded.answered_by, updated_at = excluded.updated_at')).bind(crypto.randomUUID(), id, null, null, 'none', 'clean', null, null, null, null, 'clean', null, null, 0, reviewer.id, iso, iso, id).all();
+    await db.prepare(insertSql(reviewer, 'DO UPDATE SET review_id = excluded.review_id, answered_by = excluded.answered_by, updated_at = excluded.updated_at')).bind(crypto.randomUUID(), id, null, null, 'none', 'clean', null, null, null, null, null, 'clean', null, null, 0, reviewer.id, iso, iso, id).all();
   } else {
     await db.prepare("DELETE FROM content_review_answers WHERE subject_type = ? AND subject_id = ? AND answer = 'clean'").bind(row.subject_type, row.subject_id).run();
   }

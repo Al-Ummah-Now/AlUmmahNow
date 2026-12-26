@@ -20,7 +20,7 @@ export interface Outcome {
   categories: string[];
   /** Each check on its own, where there are two */
   parts?: Record<string, string[]>;
-  /** The highest score of each category */
+  /** The highest score of each category, by the lower of both looks: what a limit is compared with */
   scores?: Record<string, number>;
   quotes?: Record<string, string | undefined>;
   failed?: string;
@@ -64,7 +64,7 @@ export function held(findings: ReviewFinding[]): Outcome {
   const flagged = route.route !== 'approve';
   const categories = flagged ? [...new Set(findings.filter((f) => f.score >= settings.thresholds.autoApproveRisk && f.category !== 'minor_present').sort((a, b) => b.score - a.score).map((f) => f.category))] : [];
   const scores: Record<string, number> = {};
-  for (const f of findings) scores[f.category] = Math.max(scores[f.category] ?? 0, f.score);
+  for (const f of findings) scores[f.category] = Math.max(scores[f.category] ?? 0, Math.min(f.score, ('firstScore' in f ? f.firstScore : undefined) ?? f.score));
   return { flagged, categories, scores, quotes: Object.fromEntries(findings.flatMap((f) => ('quote' in f && f.quote ? [[f.category, f.quote as string]] : []))) };
 }
 

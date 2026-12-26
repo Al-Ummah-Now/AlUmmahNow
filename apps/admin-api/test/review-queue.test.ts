@@ -439,9 +439,9 @@ describe('an item under a takedown', () => {
     await taken(t, 'c1', 'reported', ['video', 'v1']);
     const stats = async (roles: string) => (await t.call('GET', '/api/review/stats', { roles })).body.result;
     const seen = await stats('admin');
-    assert.deepEqual([seen.open, seen.oldestWaitingSince, seen.queueMinutes, seen.shadow14d], [{ in_review: 1 }, '2026-11-02T10:00:00.000Z', 60, { checked: 1, wouldHold: 1, nsfw: 1 }]);
+    assert.deepEqual([seen.open, seen.oldestWaitingSince, seen.queueMinutes, seen.shadow14d], [{ in_review: 1 }, '2026-11-02T10:00:00.000Z', 60, { checked: 1, wouldHold: 1, noAnswer: 0, nsfw: 1 }]);
     const all = await stats('super_admin');
-    assert.deepEqual([all.open, all.oldestWaitingSince, all.queueMinutes, all.shadow14d], [{ in_review: 2 }, '2026-11-01T10:00:00.000Z', 600, { checked: 2, wouldHold: 2, nsfw: 2 }]);
+    assert.deepEqual([all.open, all.oldestWaitingSince, all.queueMinutes, all.shadow14d], [{ in_review: 2 }, '2026-11-01T10:00:00.000Z', 600, { checked: 2, wouldHold: 2, noAnswer: 0, nsfw: 2 }]);
   });
 
   describe('one that starts while a reviewer decides', () => {

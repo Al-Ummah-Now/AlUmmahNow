@@ -10,13 +10,13 @@
  *
  * Every model call is a step of the run (progress.ts): kept once done, with a time limit, a few at a time.
  */
-import { isBunnyMediaHost, sha256Hex } from '@al-ummah/shared-types';
+import { PICTURE_MIN_SCORE, isBunnyMediaHost, sha256Hex } from '@al-ummah/shared-types';
 import type { ReviewFinding, ReviewMediaManifest, VideoReviewScanPayload, VideoReviewThresholds } from '@al-ummah/shared-types';
 import { brandHostSet, type Brand } from '@al-ummah/tenancy';
 import type { ModerationProvider, ReviewImage, TextExample, TranscriptSegment } from './provider';
 import { FixtureModerationProvider, ProviderError } from './provider';
 import { isBlankJpeg } from './blank';
-import { KEEP_SCORE, TEXT_LIMIT_MS, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
+import { TEXT_LIMIT_MS, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
 import { plainText } from '../text-check/rules';
 import { passageOfText, passagesOf, wordsOf } from './words';
 import { filterTranscript } from '../speech/filter';
@@ -268,7 +268,7 @@ export async function runReviewPipeline(
     if (seen) {
       const { verdict, hash } = seen;
       const base = { source: 'thumbnail' as const, model: models.imageReview, mediaKey, contentHash: hash };
-      if (verdict.category !== 'none' && verdict.score >= KEEP_SCORE && !isSilenced(deps.silenced, verdict.category, hash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
+      if (verdict.category !== 'none' && verdict.score >= PICTURE_MIN_SCORE && !isSilenced(deps.silenced, verdict.category, hash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
       if (verdict.minorPresent > t.escalate) minors.push({ ...base, category: 'minor_present', score: verdict.minorPresent });
     }
   }
@@ -329,7 +329,7 @@ export async function runReviewPipeline(
     }
     const minor = Math.max(verdict.minorPresent, frame.scores.minor_present);
     if (minor > t.escalate) minors.push({ ...base, category: 'minor_present', score: minor, model: models.imageReview });
-    if (verdict.category === 'none' || verdict.score < KEEP_SCORE || isSilenced(deps.silenced, verdict.category, frame.hash)) return;
+    if (verdict.category === 'none' || verdict.score < PICTURE_MIN_SCORE || isSilenced(deps.silenced, verdict.category, frame.hash)) return;
     if (verdict.score >= t.nsfwHit) confirmed++;
     findings.push({ ...base, category: verdict.category, score: verdict.score, firstScore: frame.scores[verdict.category], model: models.imageReview, rationale: verdict.rationale });
   });

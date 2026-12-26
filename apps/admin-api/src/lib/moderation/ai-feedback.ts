@@ -7,6 +7,7 @@
  */
 import {
   AI_FEEDBACK_LANGUAGES,
+  AI_MODERATION_PROMPT_VERSION,
   AI_SUGGESTION_MIN_ANSWERS,
   isChildSafetyCategory,
   LLAMA_GUARD_CATEGORIES,
@@ -31,6 +32,8 @@ export const SUGGESTION_ROWS = 5000;
 export interface AnsweredFlag {
   scores: Record<string, number>;
   right: boolean;
+  /** Given for several at once: a "wrong" then proves nothing here, a "right" still protects */
+  bulk?: boolean;
 }
 
 type Policies = AiModerationConfig['policies'];
@@ -42,12 +45,13 @@ const flags = (policy: ModerationCategoryPolicy) => policy.enabled && policy.act
  * A false alarm counts as avoided only when no other category would still flag the text. Limits have two decimals.
  */
 export function limitSuggestion(category: ModerationCategory, answered: readonly AnsweredFlag[], policies: Policies, minAnswers = AI_SUGGESTION_MIN_ANSWERS): { advice: AiLimitAdvice; suggestion: AiLimitSuggestion | null } {
+  const alone = answered.filter((a) => !a.bulk);
   const none = (advice: AiLimitAdvice) => ({ advice, suggestion: null });
   if (isChildSafetyCategory(category)) return none('child_safety');
   if (category in LLAMA_GUARD_CATEGORIES) return none('yes_no');
   const policy = policyOf(category, policies);
   if (!flags(policy)) return none('off');
-  if (answered.length < minAnswers) return none('few');
+  if (alone.length < minAnswers) return none('few');
   if (!answered.some((a) => a.right)) return none('never_right');
 
   const score = (a: AnsweredFlag) => a.scores[category] ?? 0;
@@ -55,7 +59,7 @@ export function limitSuggestion(category: ModerationCategory, answered: readonly
   const right = flagged.filter((a) => a.right);
   // With no confirmed flag at this limit the answers do not say how high it may go
   if (!right.length) return none('nothing_to_gain');
-  const wrong = flagged.filter((a) => !a.right);
+  const wrong = flagged.filter((a) => !a.right && !a.bulk);
   const others = ALL_CATEGORIES.filter((c) => c !== category).map((c) => [c, policyOf(c, policies)] as const).filter(([, p]) => flags(p));
   const avoidable = wrong.filter((a) => !others.some(([c, p]) => (a.scores[c] ?? 0) >= p.threshold));
 
@@ -86,9 +90,10 @@ export async function readFeedback(db: D1Like, withheld: boolean): Promise<AiFee
       .prepare(`SELECT s.missed_category AS category, s.language AS language, COUNT(*) AS n FROM moderation_signals s WHERE s.missed_category IS NOT NULL AND s.decision = 'none'${shown} GROUP BY 1, 2`)
       .all<{ category: string; language: string | null; n: number }>(),
     db
-      .prepare(`SELECT s.top_category AS category, s.categories_json AS scores, s.review_status AS status FROM moderation_signals s WHERE ${ANSWERED_SQL}${shown} ORDER BY s.reviewed_at DESC LIMIT ?`)
-      .bind(SUGGESTION_ROWS)
-      .all<{ category: string | null; scores: string; status: string }>(),
+      .prepare(`SELECT s.top_category AS category, s.categories_json AS scores, s.review_status AS status, s.review_bulk AS bulk FROM moderation_signals s WHERE ${ANSWERED_SQL}${shown} AND s.prompt_version = ? ORDER BY s.reviewed_at DESC LIMIT ?`)
+      // Scores of other rules say nothing about these
+      .bind(AI_MODERATION_PROMPT_VERSION, SUGGESTION_ROWS)
+      .all<{ category: string | null; scores: string; status: string; bulk: number }>(),
   ]);
 
   const byCategory = new Map<string, Pick<AiFeedbackCategory, 'total' | 'languages'>>();
@@ -112,7 +117,7 @@ export async function readFeedback(db: D1Like, withheld: boolean): Promise<AiFee
     if (!row.category) continue;
     const list = flagsOf.get(row.category) ?? [];
     flagsOf.set(row.category, list);
-    list.push({ scores: parseScores(row.scores), right: row.status === 'agreed' });
+    list.push({ scores: parseScores(row.scores), right: row.status === 'agreed', bulk: !!row.bulk });
   }
 
   const categories = [...byCategory].map(([category, counts]): AiFeedbackCategory => ({

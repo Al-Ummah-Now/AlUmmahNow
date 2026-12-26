@@ -11,9 +11,9 @@ import type {
   ModerationCategoryPolicy,
   D1Database,
 } from '@al-ummah/shared-types';
-import { policyInForce, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_POLICIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
+import { AI_MODERATION_PROMPT_VERSION, policyInForce, DEFAULT_LIVE_CHAT_SHARE, DEFAULT_MODERATION_POLICIES, DEFAULT_MODERATION_DAILY_NEURON_CAP, storedNeuronCap } from '@al-ummah/shared-types';
 
-export const PROMPT_VERSION = 'mod-v2';
+export const PROMPT_VERSION = AI_MODERATION_PROMPT_VERSION;
 /** Until an admin saves a cap (#1427: one source, no deploy-time copy). */
 export const DEFAULT_DAILY_NEURON_CAP = DEFAULT_MODERATION_DAILY_NEURON_CAP;
 

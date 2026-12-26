@@ -12,6 +12,9 @@
  *                                                   followed is decided (the same switches as `push` of /api/notifications,
  *                                                   which review-only roles cannot open)
  *   GET  /settings          PUT  /settings          review settings (admins; audited)
+ *   GET  /accuracy                                  how often the check is right by people's answers, limits they suggest, and
+ *                                                   whether it is ready to hold videos (admins)
+ *   PUT  /limits {category, limit, from}            accepts the suggested limit, or goes back to a lower one or none (null) (admins; audited)
  *   GET  /check-again?hours=2                        checks that stopped (still checking after `hours`) or failed; changes nothing (admins)
  *   POST /check-again {ids, hours?}                  runs those checks again, up to 25, with an answer for each (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
@@ -39,7 +42,7 @@
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
-import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
+import { aiModerationState, aboutChildren, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, PAGE_MAX, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
 import { FINDINGS_MAX, REASON_MAX, answerFindings, answerReviews, markClean, removeMissed, saveMissed } from '../lib/review/answers';
 import { personName } from '../lib/review/names';
@@ -47,6 +50,7 @@ import { pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { sendReviewEvent } from '../lib/review/alert-events';
 import { RUN_MAX, STOPPED_AFTER_HOURS, STOPPED_HOURS, checkAgain, checkAgainList } from '../lib/review/check-again';
 import { parseCapture, recordCapture } from '../lib/review/capture';
+import { readAccuracy } from '../lib/review/accuracy';
 import { videoChecks } from '../lib/review/video-checks';
 import { readConfig, type D1Like } from '../lib/aiModeration';
 import { apiError } from '../lib/api-error';
@@ -154,18 +158,61 @@ app.get('/settings', async (c) => {
   return c.json({ success: true, result: { settings, effectiveMode: effectiveReviewMode(settings, c.env.VIDEO_REVIEW_ALLOWED), allowedHere: c.env.VIDEO_REVIEW_ALLOWED === 'true' } });
 });
 
+const holds = (mode: unknown) => mode === 'enforce' || mode === 'enforce_nsfw';
+
 app.put('/settings', async (c) => {
   const admin = adminOf(c);
   if (!c.env.global_settings) throw new ReviewError(502, 'not_configured', 'global_settings is not bound');
   const patch = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!patch || typeof patch !== 'object') throw new ReviewError(400, 'invalid_request', 'A JSON object is required');
+  // A limit of one category is changed by PUT /limits only, which looks at what it would lose
+  delete patch.categoryLimits;
+  const { confirmNotReady } = patch;
+  delete patch.confirmNotReady;
   const before = await readVideoReviewSettings(c.env.global_settings as ReviewSettingsBucket, true);
+  if (holds(patch.mode) && !holds(before.mode) && confirmNotReady !== true) {
+    const { readiness } = await readAccuracy(c.env.REPORTS_DB, before);
+    if (!readiness.ready) throw new ReviewError(409, 'not_ready', 'The answers do not show yet that the check is right often enough', { readiness });
+  }
   const settings = await writeVideoReviewSettings(c.env.global_settings as ReviewSettingsBucket, patch as never, admin.id);
   await c.env.REPORTS_DB.prepare(`INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, reason, details_json, created_at) VALUES (?, NULL, 'video_review', 'settings', 'config_change', 'user', ?, NULL, ?, ?)`)
-    .bind(crypto.randomUUID(), admin.id, JSON.stringify({ before: { mode: before.mode, thresholds: before.thresholds }, patch }), new Date().toISOString())
+    .bind(crypto.randomUUID(), admin.id, JSON.stringify({ before: { mode: before.mode, thresholds: before.thresholds }, patch, ...(confirmNotReady === true ? { confirmNotReady } : {}) }), new Date().toISOString())
     .run();
   logger.info('[Review] Settings changed', { actorId: admin.id, mode: settings.mode });
   return c.json({ success: true, result: { settings, effectiveMode: effectiveReviewMode(settings, c.env.VIDEO_REVIEW_ALLOWED) } });
+});
+
+app.get('/accuracy', async (c) => {
+  adminOf(c);
+  const settings = await readVideoReviewSettings(c.env.global_settings as ReviewSettingsBucket | undefined, true);
+  return c.json({ success: true, result: await readAccuracy(c.env.REPORTS_DB, settings) });
+});
+
+app.put('/limits', async (c) => {
+  const admin = adminOf(c);
+  if (!c.env.global_settings) throw new ReviewError(502, 'not_configured', 'global_settings is not bound');
+  const body = (await c.req.json().catch(() => null)) as { category?: unknown; limit?: unknown; from?: unknown } | null;
+  const { category, limit, from } = body ?? {};
+  const isLimit = (value: unknown): value is number | null => value === null || (typeof value === 'number' && value > 0 && value <= 1);
+  if (typeof category !== 'string' || !/^[A-Za-z0-9_]{1,40}$/.test(category) || !isLimit(limit) || !isLimit(from)) throw new ReviewError(400, 'invalid_request', 'category, limit and from (0 to 1, or null) are required');
+  const bucket = c.env.global_settings as ReviewSettingsBucket;
+  const before = await readVideoReviewSettings(bucket, true);
+  const now = before.categoryLimits?.[category] ?? null;
+  if (now !== from) throw new ReviewError(409, 'changed', 'The limit was changed in between', { limit: now });
+  // Lower or none makes the check stricter: always allowed. Higher only as far as the answers and the test set go
+  if (limit !== null && limit > (now ?? 0)) {
+    const found = aboutChildren(category) ? undefined : (await readAccuracy(c.env.REPORTS_DB, before)).categories.find((x) => x.category === category);
+    if (!found?.suggestion || limit > found.suggestion.suggested) throw new ReviewError(409, 'not_suggested', 'The answers do not allow this limit', { advice: found?.advice ?? 'few' });
+  }
+  const categoryLimits = { ...before.categoryLimits };
+  if (limit === null) delete categoryLimits[category];
+  else categoryLimits[category] = limit;
+  await writeVideoReviewSettings(bucket, { categoryLimits }, admin.id);
+  await c.env.REPORTS_DB.prepare(`INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, reason, details_json, created_at) VALUES (?, NULL, 'video_review', 'settings', 'config_change', 'user', ?, NULL, ?, ?)`)
+    .bind(crypto.randomUUID(), admin.id, JSON.stringify({ limit: { category, from: now, to: limit } }), new Date().toISOString())
+    .run();
+  logger.info('[Review] Limit of a category changed', { actorId: admin.id, category, from: now, to: limit });
+  return c.json({ success: true, result: { category, limit, previous: now } });
 });
 
 function stoppedHours(value: unknown): number {
