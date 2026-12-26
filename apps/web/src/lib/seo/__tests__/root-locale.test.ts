@@ -42,6 +42,14 @@ describe('root locale redirect (Field RUM: the / hop)', () => {
     expect(res.headers.get('vary')).toBe('Cookie, Accept-Language');
   });
 
+  it('sends a server action posted to / to the locale page: at / Next cannot run it and answers {}', () => {
+    const res = rootLocaleRedirect(req('/?category=x', { 'next-action': '40ab', cookie: 'preferred-language=ar' }, 'POST'))!;
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('/ar?category=x');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(rootLocaleRedirect(req('/en', { 'next-action': '40ab' }, 'POST'))).toBeNull();
+  });
+
   it('leaves every other request alone', () => {
     expect(rootLocaleRedirect(req('/en'))).toBeNull();
     expect(rootLocaleRedirect(req('/', {}, 'POST'))).toBeNull();

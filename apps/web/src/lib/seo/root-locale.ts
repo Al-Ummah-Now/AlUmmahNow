@@ -60,15 +60,25 @@ export function rootLocale(request: Request): Locale {
   return acceptedLocale(request.headers.get('accept-language')) ?? 'en';
 }
 
-/** The redirect for `/` (GET/HEAD only), the query kept; null for every other request. */
+/**
+ * The redirect for `/`, the query kept; null for every other request.
+ *
+ * Next posts a server action to the page's address. For a page still showing `/`, Next forwards the action to the
+ * route that has it, by its literal path (`/[locale]`), which the middleware redirects like any path without a
+ * locale; Next then answers `{}` and the page throws "An unexpected response was received from the server".
+ * A 307 keeps method, headers and body, so the browser sends the action to the locale's own page.
+ */
 export function rootLocaleRedirect(request: Request): Response | null {
   const url = new URL(request.url);
-  if (url.pathname !== '/' || (request.method !== 'GET' && request.method !== 'HEAD')) return null;
+  if (url.pathname !== '/') return null;
+  const isAction = request.method === 'POST' && request.headers.has('next-action');
+  if (!isAction && request.method !== 'GET' && request.method !== 'HEAD') return null;
   return new Response(null, {
     status: 307,
     headers: {
       Location: `/${rootLocale(request)}${url.search}`,
       ...LOCALE_REDIRECT_HEADERS,
+      ...(isAction ? { 'Cache-Control': 'no-store' } : {}),
     },
   });
 }
