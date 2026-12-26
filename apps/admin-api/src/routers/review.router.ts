@@ -2,7 +2,7 @@
  * /api/review/* — the video review queue for people, web (admin-web) and native (the native admin
  * app) alike: JSON, cursor paging, the same auth (docs/specs/VIDEO-REVIEW.md §6).
  *
- *   GET  /queue?tab=action_needed|checking|passed|history|shadow&sort=&cursor=&escalated=1   the queue; a cursor
+ *   GET  /queue?tab=action_needed|checking|passed|history|shadow&sort=&cursor=&escalated=1&sample=1   the queue; a cursor
  *                                                   belongs to its tab and sort, with another one the list starts again
  *   GET  /stats                                     queue size, live queue time, what the check did today and what the
  *                                                   checks cost, whether the checks are on, shadow report
@@ -15,7 +15,12 @@
  *   GET  /check-again?hours=2                        checks that stopped (still checking after `hours`) or failed; changes nothing (admins)
  *   POST /check-again {ids, hours?}                  runs those checks again, up to 25, with an answer for each (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
- *   GET  /:id                                        one review: findings, history, subject
+ *   GET  /:id                                        one review: findings with their answers, history, subject
+ *   PUT  /:id/answers {findings: [ids] | 'all', answer: right|wrong|null, reason?}  whether findings are right ('all': those
+ *                                                   without an answer; null takes them back); in every state, changes no decision
+ *   POST /:id/missed {category, atMs?, note?}        something the check did not find
+ *   PUT  /:id/missed/:missedId   DELETE /:id/missed/:missedId
+ *   PUT  /:id/clean {clean}                          a video that passed: a person found nothing in it either
  *   GET  /:id/media?key=review/...                   a frame or manifest of the review (streamed)
  *   POST /audit/capture {event, installId, reviewId?} a screenshot or screen recording in a native app (audited; lib/review/capture.ts)
  *   POST /:id/reveal {target}                        audited reveal of a blurred NSFW item
@@ -34,6 +39,8 @@
 import { Hono, type Context } from 'hono';
 import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { FINDINGS_MAX, REASON_MAX, answerFindings, markClean, removeMissed, saveMissed } from '../lib/review/answers';
+import { personName } from '../lib/review/names';
 import { pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { sendReviewEvent } from '../lib/review/alert-events';
 import { RUN_MAX, STOPPED_AFTER_HOURS, STOPPED_HOURS, checkAgain, checkAgainList } from '../lib/review/check-again';
@@ -93,7 +100,7 @@ app.get('/queue', async (c) => {
   if (!(REVIEW_QUEUE_TABS as readonly string[]).includes(tab)) throw new ReviewError(400, 'invalid_request', `tab must be one of ${REVIEW_QUEUE_TABS.join(', ')}`);
   const sort = c.req.query('sort') as ReviewQueueSort | undefined;
   if (sort && !(REVIEW_QUEUE_SORTS as readonly string[]).includes(sort)) throw new ReviewError(400, 'invalid_request', `sort must be one of ${REVIEW_QUEUE_SORTS.join(', ')}`);
-  const result = await listQueue(c.env, reviewer, { tab, sort, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1' });
+  const result = await listQueue(c.env, reviewer, { tab, sort, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1', sampleOnly: tab === 'passed' && c.req.query('sample') === '1' });
   return c.json({ success: true, result });
 });
 
@@ -239,6 +246,53 @@ app.post('/:id/reveal', async (c) => {
   const reviewer = reviewerOf(c);
   const body = (await c.req.json().catch(() => ({}))) as { target?: unknown };
   return c.json({ success: true, result: await recordReveal(c.env.REPORTS_DB, reviewer, c.req.param('id'), String(body.target ?? 'item')) });
+});
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 100;
+/** An optional text; anything else than a text is refused, a long one too. */
+function optionalText(value: unknown, field: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || value.length > REASON_MAX) throw new ReviewError(400, 'invalid_request', `${field} must be a text of at most ${REASON_MAX} characters`);
+  return value;
+}
+
+app.put('/:id/answers', async (c) => {
+  const reviewer = reviewerOf(c);
+  const body = (await c.req.json().catch(() => null)) as { findings?: unknown; answer?: unknown; reason?: unknown } | null;
+  const findings = body?.findings === 'all' ? 'all' : Array.isArray(body?.findings) ? [...new Set(body.findings)] : [];
+  if (findings !== 'all' && (!findings.length || findings.length > FINDINGS_MAX || !findings.every(isId))) throw new ReviewError(400, 'invalid_request', `findings must be 'all' or 1 to ${FINDINGS_MAX} ids`);
+  const answer = body?.answer;
+  if (answer !== 'right' && answer !== 'wrong' && answer !== null) throw new ReviewError(400, 'invalid_request', 'answer must be right, wrong or null');
+  return c.json({ success: true, result: await answerFindings(c.env, reviewer, c.req.param('id'), { findings: findings as string[] | 'all', answer: answer as 'right' | 'wrong' | null, reason: optionalText(body?.reason, 'reason') }) });
+});
+
+async function missedOf(c: C) {
+  const body = (await c.req.json().catch(() => null)) as { category?: unknown; atMs?: unknown; note?: unknown } | null;
+  const atMs = body?.atMs ?? null;
+  if (atMs !== null && !(Number.isInteger(atMs) && (atMs as number) >= 0 && (atMs as number) <= 86_400_000 * 2)) throw new ReviewError(400, 'invalid_request', 'atMs must be a time in the video, in milliseconds');
+  return { category: String(body?.category ?? ''), atMs: atMs as number | null, note: optionalText(body?.note, 'note') };
+}
+
+app.post('/:id/missed', async (c) => {
+  const reviewer = reviewerOf(c);
+  return c.json({ success: true, result: await saveMissed(c.env, reviewer, c.req.param('id'), await missedOf(c), null, await personName(c.env, reviewer.id)) });
+});
+
+app.put('/:id/missed/:missedId', async (c) => {
+  const reviewer = reviewerOf(c);
+  return c.json({ success: true, result: await saveMissed(c.env, reviewer, c.req.param('id'), await missedOf(c), c.req.param('missedId'), await personName(c.env, reviewer.id)) });
+});
+
+app.delete('/:id/missed/:missedId', async (c) => {
+  const reviewer = reviewerOf(c);
+  return c.json({ success: true, result: await removeMissed(c.env, reviewer, c.req.param('id'), c.req.param('missedId')) });
+});
+
+app.put('/:id/clean', async (c) => {
+  const reviewer = reviewerOf(c);
+  const body = (await c.req.json().catch(() => null)) as { clean?: unknown } | null;
+  if (typeof body?.clean !== 'boolean') throw new ReviewError(400, 'invalid_request', 'clean must be true or false');
+  return c.json({ success: true, result: await markClean(c.env, reviewer, c.req.param('id'), body.clean) });
 });
 
 app.post('/:id/claim', async (c) => {
