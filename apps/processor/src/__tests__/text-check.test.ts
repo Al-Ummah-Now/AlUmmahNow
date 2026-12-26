@@ -84,6 +84,16 @@ describe('titles', () => {
     expect(JSON.parse(t.rows()[0]!.found_json)).toEqual([{ category: 'S10', score: 0.9, firstScore: 0.8, quote: 'Those people are vermin,', field: 'description', rationale: 'second' }]);
   });
 
+  it('while the platform categories are off they flag no title, and the video review still gets what was found', async () => {
+    const t = setup({ first: { harassment: 0.9 } });
+    t.db.raw.prepare("UPDATE moderation_config SET value = 'false' WHERE key = 'extensions_enabled'").run();
+    expect((await t.scan('A title')).decision).toBe('none');
+    expect(JSON.parse(t.rows()[0]!.found_json)).toMatchObject([{ category: 'harassment' }]);
+    const other = setup({ first: { hate: 0.9 } });
+    other.db.raw.prepare("UPDATE moderation_config SET value = 'false' WHERE key = 'extensions_enabled'").run();
+    expect((await other.scan('A title')).decision).toBe('would_flag');
+  });
+
   it('about a child, a clear mark goes to a person whatever the second look says, and so does a check that cannot run', async () => {
     const t = setup({ first: { child_safety: 0.7 }, second: (input) => secondAnswer(input, false) });
     expect((await t.scan('some text')).decision).toBe('would_flag');

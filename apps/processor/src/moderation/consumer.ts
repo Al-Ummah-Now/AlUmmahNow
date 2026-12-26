@@ -133,7 +133,8 @@ export async function handleModerationScan(
   try {
     if (title) {
       judged = await judgeWritten(askHere(ctx), await written(), () => FIRST_DOUBT);
-      Object.assign(scores, scoresOf(judged));
+      // The platform's own categories flag nothing here while they are off; what was found stays for the video review, which has limits of its own
+      for (const [category, score] of Object.entries(scoresOf(judged))) if (config.extensionsEnabled || !EXTENSIONS.has(category)) scores[category] = score;
       models.push(MODELS.extensions);
     } else {
       // Llama Guard does not list Arabic, so any Arabic is translated (not only Arabic-majority
