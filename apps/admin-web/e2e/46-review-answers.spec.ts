@@ -185,4 +185,19 @@ test.describe('answers about what the check found', () => {
       await save();
     }
   });
+
+  test('RA-09 the settings say how often the check is right, and ask before it holds videos too early', async ({ page }) => {
+    await page.goto('/moderation/review/settings');
+    await waitForHydration(page.getByTestId('review-settings-save'));
+    await expect(page.getByTestId('review-ready')).toHaveAttribute('data-ready', 'false');
+    await expect(page.getByTestId('review-need')).toHaveCount(7);
+    await expect(page.getByTestId('review-accuracy')).toBeVisible();
+    await page.getByTestId('review-mode-enforce').check();
+    await page.getByTestId('review-settings-save').click();
+    await expect(page.getByTestId('review-not-ready-bullets').locator('li').first()).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    await page.getByTestId('review-not-ready-cancel').click();
+    await page.reload();
+    await expect(page.getByTestId('review-mode-enforce')).not.toBeChecked();
+  });
 });

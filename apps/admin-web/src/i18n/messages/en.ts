@@ -1279,7 +1279,7 @@ const en = {
     ready: {
       title: 'Is the check ready to hold videos?',
       yes: 'Yes. Everything below is met. It still holds nothing until an admin chooses it in the settings below.',
-      no: 'Not yet. This is what is missing:',
+      no: 'Not yet. Some of these are not met:',
       met: 'Met',
       notMet: 'Not yet',
       note: 'This counts only what the current version checked. It never turns holding on by itself.',
@@ -1287,7 +1287,8 @@ const en = {
       noneHeld: 'No video was held',
       noneAllowed: '{have} (none allowed)',
       atMost: '{have} (at most {need})',
-      atLeast: '{have} of {need} needed',
+      atLeast: '{have} (at least {need})',
+      of: '{have} of {need}',
       need: {
         checked: 'Videos checked',
         held_answered: 'Held videos that a person has settled',
@@ -1493,6 +1494,15 @@ const en = {
       failed: '{count, plural, one {# check failed, and a person was asked instead.} other {# checks failed, and a person was asked instead.}}',
       more: 'There are more. Do this again when these are done.',
       budget: 'New checks count towards the day’s limit for checks.',
+      older: {
+        button: 'Check older results again',
+        none: 'No result of an older version can be checked again.',
+        notYet: 'This does not work yet. Try again after the next update.',
+        title: 'Check older results again?',
+        body: 'The check has a newer version. The videos do not change: this only replaces the old result with a new one.',
+        count: '{count, plural, one {# recorded result is from an older version.} other {# recorded results are from an older version.}}',
+        cost: 'All together this will cost about {usd}.',
+      },
       confirm: '{count, plural, one {Run # check} other {Run # checks}}',
       started: '{count, plural, one {# check has started.} other {# checks have started.}}',
       notStarted: '{count, plural, one {# check did not start} other {# checks did not start}}',
@@ -1505,6 +1515,8 @@ const en = {
         review_off: 'The automatic check is off.',
         not_found: 'It no longer exists.',
         not_queued: 'It could not be started. Try again.',
+        media_gone: 'Its pictures and sound are no longer kept.',
+        older_off: 'This works only while the check records and holds nothing.',
       },
     },
     state: {

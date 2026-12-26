@@ -12,11 +12,12 @@ export function readinessOf(body: Record<string, unknown> | undefined): ReviewRe
   return Array.isArray(found?.needs) ? found : undefined;
 }
 
-/** "64 of 100 needed", "3.1% (at most 2%)", "Nothing to measure yet" */
+/** "64 (at least 100)", "3.1% (at most 2%)", "Nothing to measure yet" */
 export function needValue(t: Translator, locale: Locale, need: Need): string {
   if (need.have === null) return t('review.ready.nothingYet');
   if (need.key === 'held_answered' && need.need === 0) return t('review.ready.noneHeld');
   if (need.key === 'missed_severe') return t('review.ready.noneAllowed', { have: need.have });
+  if (need.key === 'held_answered') return t('review.ready.of', { have: need.have, need: need.need });
   // One decimal: a share just over its limit must not read the same as the limit
   const say = (n: number) => (need.key.endsWith('_share') ? formatPercent(locale, n, { maximumFractionDigits: 1 }) : n);
   return t(need.atMost ? 'review.ready.atMost' : 'review.ready.atLeast', { have: say(need.have), need: say(need.need) });

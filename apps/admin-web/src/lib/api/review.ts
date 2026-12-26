@@ -247,6 +247,8 @@ export interface ChecksToRunAgain {
   /** Still checking long after it began, and held because the check gave no result */
   stopped: { items: ReviewRowView[]; more: boolean };
   failed: { items: ReviewRowView[]; more: boolean };
+  /** Recorded by an older version of the check, with about what each will cost in USD, by review id. Absent from an older admin-api */
+  older?: { items: ReviewRowView[]; more: boolean; estimates?: Record<string, number> };
 }
 export type CheckAgainResult = { id: string; queued: true } | { id: string; queued: false; why: string };
 
