@@ -6,9 +6,11 @@ import { getI18n } from '@/i18n/server';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
-import { canManageReviewSettings } from '@/lib/roles';
+import { canManageReviewSettings, isSuperAdmin } from '@/lib/roles';
 import { ReviewWorkspace } from './ReviewWorkspace';
 import { ReturnLink } from '@/components/ReturnLink';
+import { brandHostSet } from '@al-ummah/tenancy';
+import { pageBrand } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,11 +33,11 @@ export default async function ReviewPage({ params }: PageProps) {
   }
   const role = (await getAdminSession().catch(() => null))?.user.role;
   // The admin preview: every ready copy, signed for admins (the same as the video page)
-  let media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null } = { playUrl: null, videoUrl: null, poster: null };
+  let media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null; processing?: boolean } = { playUrl: null, videoUrl: null, poster: null };
   if (detail?.review.subject_type === 'video') {
     try {
-      const v = (await getVideo(detail.review.subject_id)) as unknown as { playUrl?: string | null; videoUrl?: string | null; sources?: ReadonlyArray<{ src: string }>; thumbnailUrl?: string | null };
-      media = { playUrl: v.playUrl ?? null, videoUrl: v.videoUrl ?? null, sources: v.sources, poster: v.thumbnailUrl ?? null };
+      const v = (await getVideo(detail.review.subject_id)) as unknown as { playUrl?: string | null; videoUrl?: string | null; sources?: ReadonlyArray<{ src: string }>; thumbnailUrl?: string | null; status?: string };
+      media = { playUrl: v.playUrl ?? null, videoUrl: v.videoUrl ?? null, sources: v.sources, poster: v.thumbnailUrl ?? null, processing: v.status === 'processing' };
     } catch (e) {
       logger.warn('[review] Preview unavailable', { id, error: e instanceof Error ? e.message : String(e) });
     }
@@ -43,6 +45,9 @@ export default async function ReviewPage({ params }: PageProps) {
     // A live stream's recording: its HLS playlist, already signed by api-videos
     media = { playUrl: detail.subject?.playUrl ?? null, videoUrl: null, poster: detail.subject?.posterUrl ?? null };
   }
+  const brand = pageBrand();
+  const page = detail?.subject && detail.review.subject_type !== 'livestream' ? `https://${brand.site}/video/${encodeURIComponent(detail.subject.id)}` : null;
+  const childSafetyHref = isSuperAdmin(role) ? `/moderation/csam${page ? `?${new URLSearchParams({ prefill: page })}` : ''}` : null;
   return (
     <div className="space-y-6">
       <p>
@@ -51,7 +56,7 @@ export default async function ReviewPage({ params }: PageProps) {
         </ReturnLink>
       </p>
       {failed && <ErrorAlert testId="review-detail-error">{t('review.failed')}</ErrorAlert>}
-      {detail && <ReviewWorkspace detail={detail} media={media} canCheckAgain={canManageReviewSettings(role)} />}
+      {detail && <ReviewWorkspace detail={detail} media={media} pictureHosts={[...brandHostSet(brand, 'images', 'media')]} childSafetyHref={childSafetyHref} canCheckAgain={canManageReviewSettings(role)} />}
     </div>
   );
 }

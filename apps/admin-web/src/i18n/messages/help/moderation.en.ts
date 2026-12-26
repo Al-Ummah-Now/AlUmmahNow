@@ -168,15 +168,15 @@ const moderation = {
       tip: 'Checked after the stream ended. It stays public unless you reject it or the check pulled it back.',
       body: 'Live stream recordings are checked after the stream ends, while they are already public. Rejecting one hides it.',
     },
-    'review-frames': {
-      label: 'Flagged frames',
-      tip: 'The frames the check flagged, each with what it found and how sure it was. Click a frame’s time to jump the player there.',
-      body: 'Every frame here was flagged, so each has a red border. Under it: the category, the score ({#0} to {#1}) and its time, which moves the player there. NSFW frames are blurred until you press “Show”.',
+    'review-flags': {
+      label: 'What the check found',
+      tip: 'Everything the check found, with the picture or the words, the time, and how sure it was. Say for each one whether it is right.',
+      body: 'Each one shows what it is about: the picture that was checked, or the words that were said. Play starts a few seconds before. For an older check only the start of a longer passage was kept, and its time is the whole passage. Sensitive pictures are blurred until you press “Show”.\n\nPress “Right” or “Wrong” to correct the check. You can change an answer or take it back at any time, also after a decision, and nothing changes on the video. “All wrong” answers everything that has no answer yet. Use “Something was missed” for what the check did not find.',
     },
-    'review-transcript': {
-      label: 'Transcript',
-      tip: 'The parts of the speech the check flagged, each with its time, category and score.',
-      body: 'Each flagged passage shows its time (click it to jump the player there), its category, its score and the words. A Quran recitation is named by its reference instead of its text.',
+    'review-decisions': {
+      label: 'Decisions',
+      tip: 'Every decision on this item, newest first: what was decided, by whom, when and why.',
+      body: 'It lists what people decided and when the automatic check let it through, with the reason and the note to the creator. Open an earlier review to see what was found then. A decision that was undone is not listed.',
     },
     'review-not-started': {
       label: 'Checks that did not start',
@@ -186,17 +186,17 @@ const moderation = {
     'review-metadata': {
       label: 'Title and description',
       tip: 'The title and description the creator gave, as the check read them.',
-      body: 'Titles and descriptions are checked as well as the video. Findings in them are listed under “Why it was held”.',
+      body: 'Titles and descriptions are checked as well as the video. Findings in them are listed under “What the check found”.',
     },
     'review-reasons': {
       label: 'Why it was held',
-      tip: 'Every finding that held the upload, with where it was found and how sure the check was.',
-      body: 'Each finding names its category, where it came from (frame, thumbnail, transcript, title and description) and its score. With no findings, the upload was held because the check could not run fully. For an appeal, the creator’s message is here too.',
+      tip: 'What the check found, what held it first. Press one to see it with its picture or words.',
+      body: 'Each line names what was found, where (frame, thumbnail, transcript, title and description) and when, and opens it under “What the check found”. The one in bold is what held it. With no findings, it was held because the check could not run fully. For an appeal, the creator’s message is here too.',
     },
     'review-decision': {
       label: 'Decision',
       tip: 'Approve, or reject with a reason; the creator is told. You can undo a decision for {#10} minutes.',
-      body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. Assign to me keeps other reviewers from deciding it while you have it open; it is free again a few minutes after you leave. For {#10} minutes after deciding you can undo it.',
+      body: 'Approving publishes the upload. Rejecting needs a reason and can carry a note to the creator. Escalating hands it to a senior reviewer. Assign to me keeps other reviewers from deciding it while you have it open; it is free again a few minutes after you leave. For {#10} minutes after deciding you can undo it.\n\nAfter a decision this shows who decided, when, the reason and the note. For a check that only recorded, it says what the check would have done: nothing was held, so there is nothing to decide.',
     },
     'kids-list': {
       label: 'Kids check',
