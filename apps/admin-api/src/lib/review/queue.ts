@@ -37,7 +37,7 @@ import {
 } from '@al-ummah/shared-types';
 import type { AdminBindings } from '../../base/types';
 import { noCaseAboutReviewSql } from '../csam';
-import { isClaimed, personName, viewsOf, type ReviewView } from './names';
+import { SEARCH_BATCH, isClaimed, matchingRows, personName, viewsOf, type ReviewView } from './names';
 import { answersOf, readAnswers, readFindings } from './answers';
 import { enqueueRejectionMail, flagRejectionMailFailure, rejectionMailJob } from './rejection-mail';
 
@@ -47,7 +47,7 @@ export const CLAIM_MINUTES = 3;
 const DECIDING_MINUTES = 2;
 
 export class ReviewError extends Error {
-  constructor(readonly status: 400 | 403 | 404 | 409 | 429 | 502, readonly code: string, message: string, readonly extra?: Record<string, unknown>) {
+  constructor(readonly status: 400 | 403 | 404 | 409 | 429 | 502 | 503, readonly code: string, message: string, readonly extra?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -223,6 +223,30 @@ export interface QueueQuery {
   escalatedOnly?: boolean;
   /** Passed: only the few a person is asked to look at, and has not yet */
   sampleOnly?: boolean;
+  /** Words of the title or the channel name, over the newest SEARCH_ROWS of the tab */
+  search?: string;
+}
+
+/** A search looks at this many rows of a tab, the newest. */
+export const SEARCH_ROWS = 500;
+const SEARCH_TEXT_MAX = 200;
+
+/**
+ * The newest rows of a tab for a search, each part read in the order of an index and stopped there, so a tab of any
+ * size costs the same: by status and escalation (idx_content_reviews_queue), history by when it was decided. A row the
+ * check let through never waited for a person, so it has no sla_due_at; that part of the index is in the order the rows
+ * came in. Whatever else the tab and the reviewer ask of a row is asked of these rows afterwards.
+ */
+export function searchWindowSql(tab: ReviewQueueTab, senior: boolean): string {
+  if (tab === 'history') return `SELECT rowid AS row FROM content_reviews WHERE decided_at IS NOT NULL ORDER BY decided_at DESC LIMIT ?1`;
+  const statuses = { action_needed: ACTION_STATUSES, checking: ['checking'], passed: ['approved', 'post_review'], shadow: ['shadow'] }[tab];
+  const parts = statuses.flatMap((status) =>
+    (senior ? [0, 1] : [0]).map(
+      (escalate) =>
+        `SELECT * FROM (SELECT rowid AS row, COALESCE(sla_due_at, created_at) AS at FROM content_reviews WHERE status = '${status}' AND escalate = ${escalate}${tab === 'passed' ? ' AND sla_due_at IS NULL' : ''} ORDER BY ${tab === 'passed' ? '' : 'sla_due_at DESC, '}rowid DESC LIMIT ?1)`,
+    ),
+  );
+  return `SELECT row FROM (${parts.join(' UNION ALL ')}) ORDER BY at DESC, row DESC LIMIT ?1`;
 }
 
 /**
@@ -231,8 +255,11 @@ export interface QueueQuery {
  * - passed: what the automated check let through by itself
  * - history: decided by a person
  * - shadow: what recording only would have done (rollout report)
+ *
+ * With `search`: the newest SEARCH_ROWS of the tab, by title and channel name, in the same order and pages.
+ * `searchLimited` says that the tab holds more. Names are looked up SEARCH_BATCH rows at a time until the page is full.
  */
-export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuery, now = new Date()): Promise<{ items: ReviewView[]; nextCursor: string | null; sort: ReviewQueueSort }> {
+export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuery, now = new Date()): Promise<{ items: ReviewView[]; nextCursor: string | null; sort: ReviewQueueSort; searchLimited?: boolean }> {
   const db = env.REPORTS_DB;
   const limit = Math.min(Math.max(Number(q.limit) || 20, 1), PAGE_MAX);
   const sort = q.sort && reviewSortsOf(q.tab).includes(q.sort) ? q.sort : defaultReviewSort(q.tab);
@@ -247,11 +274,27 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
     where.push(after.sql);
     params.push(...after.params);
   }
-  const rows = await db
-    .prepare(`SELECT ${ROW_SQL}, ${keys.map((k, i) => `${k.sql} AS sort_${i}`).join(', ')} FROM content_reviews r WHERE ${where.join(' AND ')} ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')}, r.id ASC LIMIT ?`)
-    .bind(...params, limit + 1)
-    .all<StoredRow & Record<`sort_${number}`, KeyValue>>();
-  const found = rows.results ?? [];
+  type SortedRow = StoredRow & Record<`sort_${number}`, KeyValue>;
+  const read = async (from: string, bound: unknown[], most: number) =>
+    (await db
+      .prepare(`SELECT ${ROW_SQL}, ${keys.map((k, i) => `${k.sql} AS sort_${i}`).join(', ')} FROM ${from} WHERE ${where.join(' AND ')} ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')}, r.id ASC LIMIT ?`)
+      .bind(...bound, ...params, most)
+      .all<SortedRow>()).results ?? [];
+  const search = q.search?.trim().slice(0, SEARCH_TEXT_MAX);
+  let found: SortedRow[] = [];
+  let searchLimited: boolean | undefined;
+  if (!search) found = await read('content_reviews r', [], limit + 1);
+  else {
+    const newest = (await db.prepare(searchWindowSql(q.tab, isSeniorReviewer(reviewer.roles))).bind(SEARCH_ROWS + 1).all<{ row: number }>()).results ?? [];
+    searchLimited = newest.length > SEARCH_ROWS;
+    const rows = newest.length ? await read('json_each(?) j CROSS JOIN content_reviews r ON r.rowid = j.value', [JSON.stringify(newest.slice(0, SEARCH_ROWS).map((n) => n.row))], SEARCH_ROWS) : [];
+    for (let i = 0; i < rows.length && found.length <= limit; i += SEARCH_BATCH) {
+      const matching = await matchingRows(env, reviewer, rows.slice(i, i + SEARCH_BATCH), search);
+      // An empty list would say that nothing matches
+      if (!matching) throw new ReviewError(503, 'search_unavailable', 'The names cannot be read now', {});
+      found.push(...(matching as SortedRow[]));
+    }
+  }
   const page = found.slice(0, limit);
   const last = page[page.length - 1];
   const nextCursor = found.length > limit && last ? encodeCursor({ tab: q.tab, sort, values: keys.map((_, i) => last[`sort_${i}`]!), id: last.id }) : null;
@@ -261,7 +304,7 @@ export async function listQueue(env: ReviewEnv, reviewer: Reviewer, q: QueueQuer
     return asRow(rest as StoredRow);
   });
   const { views } = await viewsOf(env, reviewer, items, now);
-  return { items: views, nextCursor, sort };
+  return { items: views, nextCursor, sort, ...(searchLimited === undefined ? {} : { searchLimited }) };
 }
 
 // ---------- one item ----------

@@ -2,8 +2,10 @@
  * /api/review/* — the video review queue for people, web (admin-web) and native (the native admin
  * app) alike: JSON, cursor paging, the same auth (docs/specs/VIDEO-REVIEW.md §6).
  *
- *   GET  /queue?tab=action_needed|checking|passed|history|shadow&sort=&cursor=&escalated=1&sample=1   the queue; a cursor
- *                                                   belongs to its tab and sort, with another one the list starts again
+ *   GET  /queue?tab=action_needed|checking|passed|history|shadow&sort=&cursor=&escalated=1&sample=1&q=   the queue; a cursor
+ *                                                   belongs to its tab and sort, with another one the list starts again.
+ *                                                   q: words of the title or channel, over the newest 500 of the tab
+ *                                                   (`searchLimited`: it holds more)
  *   GET  /stats                                     queue size, live queue time, what the check did today and what the
  *                                                   checks cost, whether the checks are on, shadow report
  *   GET  /video/:videoId                             what the checks of its text and of its picture and sound said (moderators, admins)
@@ -106,7 +108,7 @@ app.get('/queue', async (c) => {
   if (!(REVIEW_QUEUE_TABS as readonly string[]).includes(tab)) throw new ReviewError(400, 'invalid_request', `tab must be one of ${REVIEW_QUEUE_TABS.join(', ')}`);
   const sort = c.req.query('sort') as ReviewQueueSort | undefined;
   if (sort && !(REVIEW_QUEUE_SORTS as readonly string[]).includes(sort)) throw new ReviewError(400, 'invalid_request', `sort must be one of ${REVIEW_QUEUE_SORTS.join(', ')}`);
-  const result = await listQueue(c.env, reviewer, { tab, sort, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1', sampleOnly: tab === 'passed' && c.req.query('sample') === '1' });
+  const result = await listQueue(c.env, reviewer, { tab, sort, cursor: c.req.query('cursor'), limit: Number(c.req.query('limit')) || undefined, escalatedOnly: c.req.query('escalated') === '1', sampleOnly: tab === 'passed' && c.req.query('sample') === '1', search: c.req.query('q') });
   return c.json({ success: true, result });
 });
 

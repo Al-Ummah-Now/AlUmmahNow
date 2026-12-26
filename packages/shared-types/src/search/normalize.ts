@@ -157,6 +157,21 @@ export function buildFtsQuery(
   return options.column ? `${options.column} : (${joined})` : joined;
 }
 
+/**
+ * Whether texts already in memory match what someone typed, as the full-text index would (buildFtsQuery over
+ * buildIndexText): every word starts a word of the texts, Arabic folded, with or without its article. False when the
+ * input has no searchable words.
+ */
+export function matchesSearchText(input: string | null | undefined, ...texts: Array<string | null | undefined>): boolean {
+  const tokens = [...new Set(tokenizeSearchText(input))].slice(0, MAX_QUERY_TOKENS);
+  if (tokens.length === 0) return false;
+  const words = buildIndexText(...texts).split(' ');
+  return tokens.every(token => {
+    const stripped = stripArabicArticle(token);
+    return words.some(word => word.startsWith(token) || word.startsWith(stripped));
+  });
+}
+
 const ARABIC_LETTER = /[؀-ۿݐ-ݿࢠ-ࣿ]/g;
 const LATIN_LETTER = /[A-Za-zÀ-ɏ]/g;
 
