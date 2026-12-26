@@ -39,6 +39,9 @@ export interface ReviewRowView {
   undo_until: string | null;
   appeal_of: string | null;
   appeal_message: string | null;
+  /** Pictures of the video that were looked at, and blank ones that were left out; null before they were counted */
+  frames_checked?: number | null;
+  frames_skipped?: number | null;
   // Absent from an admin-api before #1297 (both versions are up during a release)
   /** Goes up when the review changes: a decision sends the one it was made on */
   version?: number;

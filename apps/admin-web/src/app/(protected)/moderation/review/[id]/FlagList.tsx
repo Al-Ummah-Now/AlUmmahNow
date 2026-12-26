@@ -93,6 +93,9 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
     }
   };
 
+  // Null before they were counted; a check of words alone looks at none
+  const skipped = review.frames_skipped ?? 0;
+  const seen = (review.frames_checked ?? 0) + skipped;
   const unfinished = review.hold_cause === 'check_failed' || review.hold_cause === 'budget';
   const none = !review.checked_at && !unfinished ? 'review.flags.notYet' : unfinished ? 'review.noFindings' : 'review.flags.none';
 
@@ -100,6 +103,11 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
     <HelpCard help="moderation.review-flags" className={`${cardClass} space-y-4`} data-testid="review-flags">
       <h2 className="font-semibold text-fg">{t('review.flags.title')}</h2>
       {flags.length === 0 && <p className="text-fg-muted" data-testid="review-flags-none">{t(none)}</p>}
+      {seen > 0 && (
+        <p className="text-sm text-fg-muted" data-testid="review-frames">
+          {t(skipped ? 'review.flags.framesSkipped' : 'review.flags.frames', { count: review.frames_checked ?? 0, skipped })}
+        </p>
+      )}
       {flags.length > 0 && answers && (
           <div className="max-w-prose space-y-1 text-sm">
             <p className="text-fg">{t('review.answer.intro')}</p>

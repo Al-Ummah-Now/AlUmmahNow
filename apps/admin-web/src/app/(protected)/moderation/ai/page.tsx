@@ -9,7 +9,7 @@ import { ErrorAlert, linkClass } from '@/components/ui';
 import type { Locale } from '@/i18n/config';
 import { getI18n } from '@/i18n/server';
 import { formatNumber, translateDynamic } from '@/i18n/translate';
-import { getAiConfig, getAiSummary, getAiUsage, listAiQueue } from '@/lib/api/admin';
+import { closeAiOutdated, getAiConfig, getAiSummary, getAiUsage, listAiQueue } from '@/lib/api/admin';
 import { getReviewSettings } from '@/lib/api/review';
 import { sortHref } from '@/lib/list/sort';
 import { tablePageSize } from '@/lib/list/page-size-server';
@@ -18,9 +18,11 @@ import { AI_CATEGORIES, AI_LANGUAGES, aiListQuery, aiSortsOf, defaultAiSort } fr
 import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES, type AiQueuePage, type AiQueueTab } from '@al-ummah/shared-types';
 import { AllBox, BulkAnswers, RowBox } from '@/components/moderation/BulkAnswers';
 import { getAdminSession } from '@/lib/auth';
+import { canManageReviewSettings } from '@/lib/roles';
 import { answersChange } from '@/lib/moderation/evidence';
 import { AnswerHint } from './AnswerHint';
 import { ChecksState } from './ChecksState';
+import { CloseOutdated } from './CloseOutdated';
 import { ResultsTable } from './ResultsTable';
 import { RowActionsApi } from './RowActionsApi';
 
@@ -72,6 +74,8 @@ export default async function AiModerationPage({ searchParams }: { searchParams:
       </div>
 
       <ChecksState config={config} usage={usage} summary={summary} media={review?.effectiveMode ?? null} t={t} locale={locale} />
+
+      {canManageReviewSettings(session?.user.role) && <div className="mb-6"><CloseOutdated close={closeAiOutdated} /></div>}
 
       <PriorityTabs
         label={t('ai.title')}
