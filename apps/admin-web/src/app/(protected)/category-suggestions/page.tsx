@@ -172,7 +172,7 @@ export default async function CategorySuggestionsPage({ searchParams }: PageProp
 
       {stats?.canEdit && (
         <>
-          <CategoryBackfill />
+          <CategoryBackfill last={stats.backfill ?? null} />
           <CategorizeSettings initial={stats.config} feature={features.aiCategorySuggest} />
         </>
       )}

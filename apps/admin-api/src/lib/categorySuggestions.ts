@@ -400,8 +400,41 @@ export async function backfillPage(
   }
   if (toQueue.length) await sendAll(env.queue, toQueue, now);
   page.queued = toQueue.length;
-  await audit(env.reports, opts.dryRun ? 'category_backfill_dry_run' : 'category_backfill', actorId, null, { ...page, cursor: opts.cursor ?? null }, now);
+  await audit(env.reports, opts.dryRun ? BACKFILL_ACTIONS.dry : BACKFILL_ACTIONS.real, actorId, null, { ...page, cursor: opts.cursor ?? null }, now);
   return page;
+}
+
+export interface LastBackfill {
+  /** The last page it ran: its counts and where to continue */
+  page: BackfillPage;
+  /** Every page of that run together */
+  totals: { scanned: number; queued: number };
+  at: string;
+}
+
+const BACKFILL_ACTIONS = { dry: 'category_backfill_dry_run', real: 'category_backfill' } as const;
+/** An older run is not offered again */
+const LAST_BACKFILL_MS = 30 * 86_400_000;
+
+/** The last backfill run, read from the audit rows its pages leave: from the newest page back to the one it began with. */
+export async function lastBackfill(reports: D1Like, now: number = Date.now()): Promise<LastBackfill | null> {
+  const { results } = await reports
+    .prepare('SELECT details_json, created_at FROM moderation_actions WHERE created_at >= ? AND action IN (?, ?) ORDER BY created_at DESC LIMIT 1000')
+    .bind(new Date(now - LAST_BACKFILL_MS).toISOString(), BACKFILL_ACTIONS.dry, BACKFILL_ACTIONS.real)
+    .all<{ details_json: string; created_at: string }>();
+  let last: LastBackfill | null = null;
+  let from: string | null = null;
+  for (const row of results ?? []) {
+    const { cursor, ...page } = JSON.parse(row.details_json) as BackfillPage & { cursor: string | null };
+    if (!last) last = { page, totals: { scanned: page.scanned, queued: page.queued }, at: row.created_at };
+    else if (page.dryRun === last.page.dryRun && page.nextCursor === from) {
+      last.totals.scanned += page.scanned;
+      last.totals.queued += page.queued;
+    } else continue;
+    if (!cursor) break;
+    from = cursor;
+  }
+  return last;
 }
 
 // ---------- config + usage ----------

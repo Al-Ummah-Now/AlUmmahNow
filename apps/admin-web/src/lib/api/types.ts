@@ -480,6 +480,8 @@ export interface CategorySuggestionStats {
   publicUncategorized: number;
   config: CategorizeConfigView;
   usage: { day: string; calls: number; neurons: number; usd: number };
+  /** The last backfill run, for who may run it; not there from an older admin-api */
+  backfill?: CategoryBackfillRun | null;
   canEdit: boolean;
 }
 
@@ -499,6 +501,13 @@ export interface CategoryBackfillPage {
   withCategory: number;
   nextCursor: string | null;
   done: boolean;
+}
+
+/** The last page of a backfill run, the run's totals so far and when it ran. */
+export interface CategoryBackfillRun {
+  page: CategoryBackfillPage;
+  totals: { scanned: number; queued: number };
+  at: string;
 }
 
 /** A Short/video format backfill run (admin-api /api/video-format/runs/latest). */

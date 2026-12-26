@@ -1069,6 +1069,8 @@ const ar: Messages = {
     continueBackfill: 'الصفحة التالية',
     backfillResult: 'فُحص {scanned}: {candidates} بلا تصنيف، {withCategory} لها تصنيف، {alreadyHandled} عولجت سابقًا، {queued} أُضيفت للطابور.',
     backfillDone: 'اكتملت كل الصفحات.',
+    lastRun: 'آخر تشغيل: {date}',
+    lastDryRun: 'آخر تجربة دون تنفيذ: {date}',
     backfillTotals: 'المجموع حتى الآن: فُحص {scanned}، أُضيف {queued}.',
   },
   kidsCheck: {

@@ -1072,6 +1072,8 @@ const en = {
     continueBackfill: 'Next page',
     backfillResult: 'Scanned {scanned}: {candidates} without a category, {withCategory} with one, {alreadyHandled} already handled, {queued} queued.',
     backfillDone: 'All pages done.',
+    lastRun: 'Last run: {date}',
+    lastDryRun: 'Last dry run: {date}',
     backfillTotals: 'Totals so far: scanned {scanned}, queued {queued}.',
   },
   kidsCheck: {
