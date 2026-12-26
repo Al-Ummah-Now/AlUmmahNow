@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { DEFAULT_VIDEO_REVIEW_SETTINGS, parseDigits, VIDEO_REVIEW_MODES, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
+import { DEFAULT_VIDEO_REVIEW_SETTINGS, parseDigits, VIDEO_REVIEW_MODES, type ReviewReadiness, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
 import { updateReviewSettings } from '@/lib/api/review';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { ErrorAlert, cardClass, fieldClass, primaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
+import { ConfirmDialog } from '@/components/content/actions';
+import { needLine } from '@/lib/review-readiness';
 import { NumberField } from '@/components/forms/NumberField';
 import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 
@@ -15,10 +17,12 @@ import { HelpCard } from '@/components/help/HelpCard';
 const THRESHOLDS: Array<keyof VideoReviewThresholds> = ['autoApproveRisk', 'nsfwClear', 'nsfwScreen', 'nsfwHit', 'escalate', 'textFlag'];
 
 export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewSettings; canEdit: boolean }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
+  /** Holding was chosen before the check has shown that it is right often enough */
+  const [notReady, setNotReady] = useState<ReviewReadiness | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // An older admin-api does not know it: then it is neither shown nor sent
   const keepsExamples = initial.exampleRetentionDays !== undefined;
@@ -26,12 +30,14 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
   const [exampleDays, setExampleDays] = useState(initial.exampleRetentionDays ?? DEFAULT_VIDEO_REVIEW_SETTINGS.exampleRetentionDays ?? 30);
   const num = (v: string) => (v === '' ? NaN : Number(parseDigits(v)));
 
-  const save = async () => {
+  const save = async (confirmNotReady = false) => {
     if (!canEdit) return;
     setBusy(true);
     setMessage(null);
-    const r = await updateReviewSettings({ mode: s.mode, etaMinutes: s.etaMinutes, dailyBudgetUsd: s.dailyBudgetUsd, mediaRetentionDays: s.mediaRetentionDays, thresholds: s.thresholds, ...(keepsExamples && !Number.isNaN(s.exampleRetentionDays) ? { exampleRetentionDays: s.exampleRetentionDays } : {}) });
+    setNotReady(null);
+    const r = await updateReviewSettings({ mode: s.mode, etaMinutes: s.etaMinutes, dailyBudgetUsd: s.dailyBudgetUsd, mediaRetentionDays: s.mediaRetentionDays, thresholds: s.thresholds, ...(keepsExamples && !Number.isNaN(s.exampleRetentionDays) ? { exampleRetentionDays: s.exampleRetentionDays } : {}) }, confirmNotReady);
     setBusy(false);
+    if (!r.ok && r.notReady) return setNotReady(r.notReady);
     if (!r.ok) {
       logger.warn('[review] Settings not saved', { status: r.status });
       setMessage({ ok: false, text: t('review.settings.failed') });
@@ -43,6 +49,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
   };
 
   return (
+    <>
     <HelpCard as="form" help="moderation.review-settings" id={settingAnchorId('review-settings')} className={`${cardClass} ${SETTING_SECTION_CLASS} max-w-2xl space-y-5`} onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid="review-settings">
       {/* Read-only for moderators and reviewers: a disabled fieldset disables every control in it */}
       <fieldset disabled={!canEdit} className="min-w-0 space-y-5">
@@ -103,5 +110,18 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
         </PageSave>
       )}
     </HelpCard>
+    {notReady && (
+      <ConfirmDialog
+        open
+        testId="review-not-ready"
+        title={t('review.ready.askTitle')}
+        body={t('review.ready.askBody')}
+        bullets={notReady.needs.filter((n) => !n.ok).map((n) => needLine(t, locale, n))}
+        confirmLabel={t('review.ready.askConfirm')}
+        onCancel={() => setNotReady(null)}
+        onConfirm={() => void save(true)}
+      />
+    )}
+    </>
   );
 }

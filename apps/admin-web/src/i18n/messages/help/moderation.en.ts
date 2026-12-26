@@ -148,6 +148,16 @@ const moderation = {
       tip: 'How uploads are checked and held: the mode, the creators’ wait, the daily AI budget, how long media is kept and the thresholds.',
       body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The words of answered flags are examples the check learns from, here and in AI moderation, and are kept as long as you set. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
     },
+    'review-accuracy': {
+      label: 'How often the check is right',
+      tip: 'What people answered about the flags on videos, per category, and limits those answers suggest.',
+      body: 'Each “Right” or “Wrong” counts for the category of the flag, for the current version of the check only. A higher limit is suggested only if it avoids wrong flags, loses no flag that someone confirmed, and still flags every clear violation in the test set. “Use this limit” counts for new checks from then on; you can undo it or take it back. Child safety never gets a higher limit. Answers given for several at once count less: a “Wrong” among them never leads to a suggestion.',
+    },
+    'review-ready': {
+      label: 'Ready to hold videos',
+      tip: 'What has to be true before the check should hold videos, and how far it is.',
+      body: 'It looks at the videos the current version checked: how many there were, how many would have been held wrongly, what it missed in passed videos, and how often it ended without an answer. A held video is settled when one flag that holds it is right, or when all of them are wrong. An admin can still turn holding on earlier, after a question. A new version starts the count again.',
+    },
     'review-alerts': {
       label: 'Review alerts',
       tip: 'Get an in-app and push notice the moment a video is held for review.',

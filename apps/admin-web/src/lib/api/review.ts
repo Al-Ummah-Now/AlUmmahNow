@@ -4,7 +4,8 @@
  * The video review queue (admin-api /api/review/*; docs/specs/VIDEO-REVIEW.md §6-7). The native
  * admin app calls the same API directly.
  */
-import type { AiModerationState, ReviewAnswerCounts, ReviewAnswerView, ReviewChecksToday, ReviewFlagAnswer, ReviewMissedView, ReviewQueueSort, ReviewQueueTab, VideoChecks, VideoReviewSettings } from '@al-ummah/shared-types';
+import type { AiModerationState, ReviewAccuracyView, ReviewReadiness, ReviewAnswerCounts, ReviewAnswerView, ReviewChecksToday, ReviewFlagAnswer, ReviewMissedView, ReviewQueueSort, ReviewQueueTab, VideoChecks, VideoReviewSettings } from '@al-ummah/shared-types';
+import { readinessOf } from '@/lib/review-readiness';
 import { reviewConflictOf, type ReviewConflict } from '@/lib/review-names';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
@@ -116,7 +117,8 @@ export interface ReviewStatsView {
   oldestWaitingSince: string | null;
   queueMinutes: number | null;
   todayCostUsd: number;
-  shadow14d: { checked: number; wouldHold: number; nsfw: number };
+  /** `noAnswer`: checks that failed or stopped at the budget, no part of `wouldHold`; absent from an older admin-api */
+  shadow14d: { checked: number; wouldHold: number; noAnswer?: number; nsfw: number };
   // Absent from an older admin-api (both versions are up during a release)
   /** What the automatic checks did today */
   today?: ReviewChecksToday;
@@ -155,8 +157,31 @@ export async function getReviewSettings(): Promise<ReviewSettingsView> {
   return fetchAdmin('/api/review/settings');
 }
 
-export async function updateReviewSettings(patch: Partial<VideoReviewSettings>): Promise<ActionResult<ReviewSettingsView>> {
-  return toResult(() => fetchAdmin<ReviewSettingsView>('/api/review/settings', { method: 'PUT', body: JSON.stringify(patch) }));
+/** `notReady`: holding was asked for before the answers show that the check is right often enough. Nothing was saved. */
+export type ReviewSettingsResult = ActionResult<ReviewSettingsView> & { notReady?: ReviewReadiness };
+
+/** `confirmNotReady`: the admin has seen what is missing and goes on (admin-api records it). */
+export async function updateReviewSettings(patch: Partial<VideoReviewSettings>, confirmNotReady = false): Promise<ReviewSettingsResult> {
+  const missing: { needs?: ReviewReadiness } = {};
+  const result = await toResult(async () => {
+    try {
+      return await fetchAdmin<ReviewSettingsView>('/api/review/settings', { method: 'PUT', body: JSON.stringify({ ...patch, ...(confirmNotReady ? { confirmNotReady } : {}) }) });
+    } catch (error) {
+      if (error instanceof AdminApiError && error.code === 'not_ready') missing.needs = readinessOf(error.body);
+      throw error;
+    }
+  });
+  return missing.needs ? { ...result, notReady: missing.needs } : result;
+}
+
+/** How often the check is right by people's answers, the limits they suggest, and whether it may hold videos. Admins. */
+export async function getReviewAccuracy(): Promise<ReviewAccuracyView> {
+  return fetchAdmin('/api/review/accuracy');
+}
+
+/** The score a flag of this category has to reach; null: the general limits alone. `from`: the one that was shown. */
+export async function setReviewLimit(category: string, limit: number | null, from: number | null): Promise<ActionResult<{ category: string; limit: number | null; previous: number | null }>> {
+  return toResult(() => fetchAdmin('/api/review/limits', { method: 'PUT', body: JSON.stringify({ category, limit, from }) }));
 }
 
 async function reviewResult(run: () => Promise<unknown>): Promise<ReviewResult> {

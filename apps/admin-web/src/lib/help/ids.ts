@@ -185,6 +185,8 @@ export const HELP_REGISTRY = {
     'review-partial': badge,
     'review-not-here': card,
     'review-settings': card,
+    'review-accuracy': card,
+    'review-ready': card,
     'review-alerts': icon,
     'review-player': card,
     'review-audio-track': badge,
