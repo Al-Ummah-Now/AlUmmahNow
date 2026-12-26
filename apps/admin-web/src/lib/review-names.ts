@@ -7,7 +7,7 @@ import type { Locale } from '@/i18n/config';
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 /** The name in the page's language, else the plain one; null when the review carries none. */
-export function reviewName(row: object, field: 'title' | 'channel_name' | 'assigned_to_name', locale: Locale): string | null {
+export function reviewName(row: object, field: 'title' | 'channel_name' | 'assigned_to_name' | 'decided_by_name' | 'answered_by_name', locale: Locale): string | null {
   const names = row as Record<string, unknown>;
   return text(names[`${field}_${locale}`]) ?? text(names[field]);
 }
