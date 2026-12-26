@@ -206,13 +206,13 @@ export async function suggestionStats(db: SearchDb, now: number = Date.now(), hi
 
 // ---------- audit ----------
 
-function audit(reports: D1Like, action: string, actorId: string, subjectId: string | null, details: unknown, now: number) {
+function audit(reports: D1Like, action: string, actorId: string, subjectId: string | null, details: unknown, now: number, subjectType = 'video') {
   return reports
     .prepare(
       `INSERT INTO moderation_actions (id, signal_id, subject_type, subject_id, action, actor_type, actor_id, category, details_json, created_at)
        VALUES (?, NULL, ?, ?, ?, 'user', ?, ?, ?, ?)`,
     )
-    .bind(crypto.randomUUID(), subjectId ? 'video' : null, subjectId, action, actorId, (details as { category?: string } | null)?.category ?? null, JSON.stringify(details), new Date(now).toISOString())
+    .bind(crypto.randomUUID(), subjectId ? subjectType : null, subjectId, action, actorId, (details as { category?: string } | null)?.category ?? null, JSON.stringify(details), new Date(now).toISOString())
     .run();
 }
 
@@ -400,7 +400,11 @@ export async function backfillPage(
   }
   if (toQueue.length) await sendAll(env.queue, toQueue, now);
   page.queued = toQueue.length;
-  await audit(env.reports, opts.dryRun ? BACKFILL_ACTIONS.dry : BACKFILL_ACTIONS.real, actorId, null, { ...page, cursor: opts.cursor ?? null }, now);
+  // The run's totals so far: those of the page it continues, and this one
+  const before = opts.cursor ? await newestBackfill(env.reports, opts.dryRun) : null;
+  const run = before?.page.nextCursor === opts.cursor ? before?.totals : undefined;
+  const totals = { scanned: (run?.scanned ?? 0) + page.scanned, queued: (run?.queued ?? 0) + page.queued };
+  await audit(env.reports, backfillAction(opts.dryRun), actorId, backfillAction(opts.dryRun), { ...page, cursor: opts.cursor ?? null, totals }, now, BACKFILL_SUBJECT);
   return page;
 }
 
@@ -413,28 +417,31 @@ export interface LastBackfill {
 }
 
 const BACKFILL_ACTIONS = { dry: 'category_backfill_dry_run', real: 'category_backfill' } as const;
+const backfillAction = (dryRun: boolean) => (dryRun ? BACKFILL_ACTIONS.dry : BACKFILL_ACTIONS.real);
+/** What a page's audit row is about: the backfill itself, by its action, so the newest one is found by the subject index */
+const BACKFILL_SUBJECT = 'category_backfill';
 /** An older run is not offered again */
 const LAST_BACKFILL_MS = 30 * 86_400_000;
 
-/** The last backfill run, read from the audit rows its pages leave: from the newest page back to the one it began with. */
+/**
+ * The newest page of a dry or a real run: one row read, however long the log is (idx_modact_subject keeps rows of one
+ * subject in the order they were written). Each row carries its run's totals, so the pages before it are not read.
+ */
+async function newestBackfill(reports: D1Like, dryRun: boolean): Promise<LastBackfill | null> {
+  const row = await reports
+    .prepare('SELECT details_json, created_at FROM moderation_actions WHERE subject_type = ? AND subject_id = ? ORDER BY rowid DESC LIMIT 1')
+    .bind(BACKFILL_SUBJECT, backfillAction(dryRun))
+    .first<{ details_json: string; created_at: string }>();
+  if (!row) return null;
+  const { totals, dryRun: dry, scanned, candidates, queued, alreadyHandled, withCategory, nextCursor, done } = JSON.parse(row.details_json) as BackfillPage & { totals: LastBackfill['totals'] };
+  return { page: { dryRun: dry, scanned, candidates, queued, alreadyHandled, withCategory, nextCursor, done }, totals, at: row.created_at };
+}
+
+/** The last backfill run, dry or real, from the audit rows its pages leave: two rows read at most. */
 export async function lastBackfill(reports: D1Like, now: number = Date.now()): Promise<LastBackfill | null> {
-  const { results } = await reports
-    .prepare('SELECT details_json, created_at FROM moderation_actions WHERE created_at >= ? AND action IN (?, ?) ORDER BY created_at DESC LIMIT 1000')
-    .bind(new Date(now - LAST_BACKFILL_MS).toISOString(), BACKFILL_ACTIONS.dry, BACKFILL_ACTIONS.real)
-    .all<{ details_json: string; created_at: string }>();
-  let last: LastBackfill | null = null;
-  let from: string | null = null;
-  for (const row of results ?? []) {
-    const { cursor, ...page } = JSON.parse(row.details_json) as BackfillPage & { cursor: string | null };
-    if (!last) last = { page, totals: { scanned: page.scanned, queued: page.queued }, at: row.created_at };
-    else if (page.dryRun === last.page.dryRun && page.nextCursor === from) {
-      last.totals.scanned += page.scanned;
-      last.totals.queued += page.queued;
-    } else continue;
-    if (!cursor) break;
-    from = cursor;
-  }
-  return last;
+  const runs = await Promise.all([newestBackfill(reports, true), newestBackfill(reports, false)]);
+  const recent = runs.filter((r): r is LastBackfill => !!r && Date.parse(r.at) >= now - LAST_BACKFILL_MS);
+  return recent.sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
 }
 
 // ---------- config + usage ----------

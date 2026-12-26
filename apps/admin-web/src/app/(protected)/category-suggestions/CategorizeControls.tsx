@@ -87,15 +87,15 @@ export function CategorizeSettings({ initial, feature }: { initial: CategorizeCo
 export function CategoryBackfill({ last }: { last: CategoryBackfillRun | null }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
-  // Continue goes on in the mode the run was in; a new one starts as a dry run
-  const [dryRun, setDryRun] = useState(last?.page.nextCursor ? last.page.dryRun : true);
+  // For a new run only: "Next page" goes on in the mode of the run on screen, and says which
+  const [dryRun, setDryRun] = useState(true);
   const [page, setPage] = useState<CategoryBackfillPage | null>(last?.page ?? null);
   const [totals, setTotals] = useState(last?.totals ?? { scanned: 0, queued: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const n = (v: number) => formatNumber(v, locale);
 
-  async function run(cursor?: string) {
+  async function run(dryRun: boolean, cursor?: string) {
     setBusy(true);
     setError(null);
     try {
@@ -124,16 +124,16 @@ export function CategoryBackfill({ last }: { last: CategoryBackfillRun | null })
       </div>
       {error && <ErrorAlert testId="category-backfill-error">{error}</ErrorAlert>}
       <label htmlFor="category-backfill-dry" className="flex items-center gap-3 text-sm text-fg">
-        <input id="category-backfill-dry" type="checkbox" checked={dryRun} onChange={(e) => { setDryRun(e.target.checked); setPage(null); }} className="h-4 w-4" data-testid="category-backfill-dry" />
+        <input id="category-backfill-dry" type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} className="h-4 w-4" data-testid="category-backfill-dry" />
         {t('categorySuggestions.dryRun')}
       </label>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => run()} data-testid="category-backfill-run">
+        <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => run(dryRun)} data-testid="category-backfill-run">
           {busy ? t('categorySuggestions.working') : dryRun ? t('categorySuggestions.dryRun') : t('categorySuggestions.runBackfill')}
         </button>
         {page?.nextCursor && (
-          <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => run(page.nextCursor ?? undefined)} data-testid="category-backfill-next">
-            {t('categorySuggestions.continueBackfill')}
+          <button type="button" className={secondaryButtonClass} disabled={busy} onClick={() => run(page.dryRun, page.nextCursor ?? undefined)} data-testid="category-backfill-next">
+            {t(page.dryRun ? 'categorySuggestions.continueDryRun' : 'categorySuggestions.continueBackfill')}
           </button>
         )}
       </div>

@@ -166,7 +166,7 @@ describe('category suggestion review', () => {
     const page = (dryRun: boolean, minute: number, cursor?: string | null) => backfillPage(env, { dryRun, limit: 3, cursor: cursor ?? undefined }, 'admin-1', NOW + minute * 60_000);
     assert.equal(await lastBackfill(reports, NOW), null);
 
-    // A run given up half way, then a dry run in between: neither is counted in the next one
+    // A run given up half way, then a dry run: neither is counted in the next one
     await page(false, 0);
     const dry = await page(true, 1);
     assert.deepEqual(await lastBackfill(reports, NOW), { page: dry, totals: { scanned: dry.scanned, queued: 0 }, at: new Date(NOW + 60_000).toISOString() });
@@ -177,6 +177,9 @@ describe('category suggestion review', () => {
     let last = first;
     let minute = 3;
     const all = { scanned: first.scanned, queued: first.queued };
+    // A dry run in between is the last one until the real one goes on, and changes nothing in its totals
+    await page(true, minute++);
+    assert.equal((await lastBackfill(reports, NOW))!.page.dryRun, true);
     while (last.nextCursor) {
       last = await page(false, minute++, last.nextCursor);
       all.scanned += last.scanned;
@@ -185,6 +188,20 @@ describe('category suggestion review', () => {
     const known = (await lastBackfill(reports, NOW))!;
     assert.deepEqual([known.totals, known.page.done, known.totals.scanned], [all, true, 6]);
     assert.equal(await lastBackfill(reports, NOW + 31 * 86_400_000), null, 'an old run is not offered');
+  });
+
+  it('finding the last run reads two rows at most, never the log', async () => {
+    const { db, reports, videos, queue } = await setup();
+    await backfillPage({ db, reports, videos, queue }, { dryRun: true }, 'admin-1', NOW);
+    const asked: string[] = [];
+    const watched = { prepare: (sql: string) => { asked.push(sql); return reports.prepare(sql); } } as unknown as D1Like;
+    assert.ok(await lastBackfill(watched, NOW));
+    assert.equal(asked.length, 2);
+    for (const sql of asked) {
+      assert.match(sql, /LIMIT 1$/);
+      const { results } = await reports.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind('category_backfill', 'category_backfill').all<{ detail: string }>();
+      assert.deepEqual(results!.map((r) => r.detail), ['SEARCH moderation_actions USING INDEX idx_modact_subject (subject_type=? AND subject_id=?)'], 'by the index, without sorting');
+    }
   });
 
   it('only who may run the backfill gets the last one', async () => {
