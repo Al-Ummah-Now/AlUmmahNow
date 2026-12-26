@@ -1,6 +1,6 @@
 /**
  * How often the video review is right, by what people answered, and what follows from it (docs/specs/VIDEO-REVIEW.md
- * §12): limits an admin may accept, and whether there is enough to let it hold videos. Items under a case are left out.
+ * §10): limits an admin may accept, and whether there is enough to let it hold videos. Items under a case are left out.
  */
 import {
   isSevereReviewCategory,

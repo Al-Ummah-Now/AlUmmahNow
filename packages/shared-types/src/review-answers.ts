@@ -1,5 +1,5 @@
 /**
- * What people answer about the findings of a video review (docs/specs/VIDEO-REVIEW.md §12): the contract of admin-api
+ * What people answer about the findings of a video review (docs/specs/VIDEO-REVIEW.md §10): the contract of admin-api
  * (writes and shows the answers) and the processor (does not raise the same finding twice). Pure.
  */
 import { normalizeArabic } from './search/normalize.ts';

@@ -62,6 +62,8 @@ with a custom policy prompt (section 4):
 
 Admins can tune the limit and action per category (section 7).
 
+A title cannot show that work is copied, so S8 is never asked about titles, descriptions and tags.
+
 ---
 
 ## 4. Models & pipeline (Workers AI)
@@ -92,6 +94,13 @@ content write (api-videos)
         → action: none | hold | hide | escalate | notify creator/site moderator
         → admin queue (priority = severity × confidence × reach)
 ```
+
+**As built (`apps/processor/src/text-check`):** titles, descriptions and tags are judged by the same rules as the video
+review (docs/specs/VIDEO-REVIEW.md §4). A first look marks categories; a second one sees the text with the kind of text it
+is and has to confirm each one and quote the words. Llama Guard is not asked about titles. Comments, posts and chat still
+go through it first; what it marks flags nothing until the second look confirms it.
+Child safety is an explicit question of its own; a yes, or no answer to it, goes to a person. The text is
+normalised for the check only (full-width letters, for example); the stored one is not changed.
 
 - All Workers AI calls go through **AI Gateway** (logging, caching of identical inputs, rate limits,
   per-model spend dashboards, fallback model routing).
@@ -124,7 +133,8 @@ content write (api-videos)
   2. **Suggested limits:** from 20 answers for a category (`AI_SUGGESTION_MIN_ANSWERS`), the lowest higher limit
      that would have avoided the most false alarms **and lost no flag a person confirmed**. A false alarm counts as
      avoided only if no other category would still flag the text. An admin presses Apply, then the page's Save;
-     nothing changes by itself, and a lower limit is never suggested. Never for child safety (S4). S1 to S14 answer
+     nothing changes by itself, and a lower limit is never suggested. Never for child safety (S4). Only answers about the
+     current version of the rules count, and a "wrong" given for several at once does not. S1 to S14 answer
      only yes or no, so a limit changes nothing for them and none is suggested. The newest 5,000 answers are used.
   3. **Not asked twice:** when the same text of the same item is checked again and a person had said that the AI
      was wrong about it, that category does not flag it again. The check is recorded as passed with

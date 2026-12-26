@@ -1,5 +1,5 @@
 /**
- * What the check learns from people's answers (docs/specs/VIDEO-REVIEW.md §12, admin-api migration 0076).
+ * What the check learns from people's answers (docs/specs/VIDEO-REVIEW.md §10, admin-api migration 0076).
  *
  * - The same words or picture of the same item that a person called wrong are not raised again for that category.
  * - The second look at a text is shown a few answered findings, right and wrong.

@@ -1,5 +1,5 @@
 /**
- * Answers about the findings of a review (docs/specs/VIDEO-REVIEW.md §12) on the real reports schema: who may give
+ * Answers about the findings of a review (docs/specs/VIDEO-REVIEW.md §10) on the real reports schema: who may give
  * them and when, that they decide nothing, what they are kept by, and what is left of them after another check.
  */
 import { beforeEach, describe, it } from 'node:test';

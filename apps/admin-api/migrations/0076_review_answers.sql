@@ -1,4 +1,4 @@
--- What people answer about the findings of a video review, and what a better check keeps (docs/specs/VIDEO-REVIEW.md §12).
+-- What people answer about the findings of a video review, and what a better check keeps (docs/specs/VIDEO-REVIEW.md §10).
 --
 -- content_review_answers: one row per answered finding, by what it is about and not by the finding's id, because a check
 --   that runs again writes its findings anew. `flag_key` is a hash.
