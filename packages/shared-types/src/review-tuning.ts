@@ -79,6 +79,12 @@ export function suggestReviewLimit(
  */
 export const REVIEW_READY = { checked: 100, wronglyHeldShare: 0.02, looked: 50, missedShare: 0.05, noAnswerShare: 0.05 } as const;
 
+/**
+ * The version with which it was measured, on photographs, how many harmful pictures the check finds and how many ordinary
+ * ones it flags. Empty: never. Drawings do not count (apps/processor/eval/README.md).
+ */
+export const REVIEW_PICTURES_MEASURED: string = '';
+
 /** Numbers of videos. */
 export interface ReviewEvidence {
   checked: number;
@@ -95,14 +101,14 @@ export interface ReviewEvidence {
   /** Those whose last check ended without an answer */
   noAnswer: number;
 }
-export type ReviewReadyKey = 'checked' | 'held_answered' | 'wrongly_held_share' | 'looked' | 'missed_severe' | 'missed_share' | 'no_answer_share';
+export type ReviewReadyKey = 'checked' | 'held_answered' | 'wrongly_held_share' | 'looked' | 'missed_severe' | 'missed_share' | 'no_answer_share' | 'pictures_measured';
 export interface ReviewReadiness {
   ready: boolean;
-  /** `have` and `need` are numbers of videos, or for a `_share` 0 to 1; `have` is null while there is nothing to measure */
+  /** `have` and `need` are numbers of videos, or for a `_share` 0 to 1; for `pictures_measured` 1 is yes and 0 is no. `have` is null while there is nothing to measure */
   needs: Array<{ key: ReviewReadyKey; have: number | null; need: number; atMost: boolean; ok: boolean }>;
 }
 
-export function reviewReadiness(e: ReviewEvidence): ReviewReadiness {
+export function reviewReadiness(e: ReviewEvidence, picturesMeasured = REVIEW_PICTURES_MEASURED === REVIEW_PROMPT_VERSION): ReviewReadiness {
   const share = (n: number, of: number) => (of ? n / of : null);
   const least = (key: ReviewReadyKey, have: number | null, need: number) => ({ key, have, need, atMost: false, ok: have !== null && have >= need });
   const most = (key: ReviewReadyKey, have: number | null, need: number) => ({ key, have, need, atMost: true, ok: have !== null && have <= need });
@@ -114,6 +120,7 @@ export function reviewReadiness(e: ReviewEvidence): ReviewReadiness {
     most('missed_severe', e.looked ? e.missedSevere : null, 0),
     most('missed_share', share(e.missed, e.looked), REVIEW_READY.missedShare),
     most('no_answer_share', share(e.noAnswer, e.checked), REVIEW_READY.noAnswerShare),
+    least('pictures_measured', picturesMeasured ? 1 : 0, 1),
   ];
   return { ready: needs.every((n) => n.ok), needs };
 }
