@@ -51,8 +51,8 @@ const none: ReviewEvidence = { checked: 0, held: 0, heldAnswered: 0, heldWrong: 
 const some: ReviewEvidence = { checked: 164, held: 9, heldAnswered: 6, heldWrong: 5, looked: 38, missed: 1, missedSevere: 0, noAnswer: 2 };
 const category = (extra: Partial<ReviewAccuracyCategory> = {}): ReviewAccuracyCategory => ({ category: 'spam', right: 3, wrong: 24, bulk: 0, missed: 0, weeks: [], limit: null, advice: 'few', suggestion: null, ...extra });
 const suggestion = { current: 0.5, suggested: 0.63, avoided: 17, of: 24, kept: 3, testSet: 0.7 };
-const show = async (categories: ReviewAccuracyCategory[], evidence = some, locale: 'en' | 'ar' = 'en') => {
-  const view: ReviewAccuracyView = { version: 'v', min: { answers: 20, videos: 5 }, categories, evidence, readiness: reviewReadiness(evidence) };
+const show = async (categories: ReviewAccuracyCategory[], evidence = some, locale: 'en' | 'ar' = 'en', picturesMeasured?: boolean) => {
+  const view: ReviewAccuracyView = { version: 'v', min: { answers: 20, videos: 5 }, categories, evidence, readiness: reviewReadiness(evidence, picturesMeasured) };
   m = await mount(h(UndoToastProvider, null, h(ReviewAccuracy, { view })), locale);
 };
 
@@ -82,9 +82,25 @@ describe('whether the check is ready to hold videos', () => {
   });
 
   it('nothing held leaves nothing to settle', async () => {
-    await show([], { ...some, checked: 300, held: 0, heldAnswered: 0, heldWrong: 0, looked: 60 });
+    await show([], { ...some, checked: 300, held: 0, heldAnswered: 0, heldWrong: 0, looked: 60 }, 'en', true);
     assert.ok(need('held_answered').textContent!.endsWith(en.review.ready.noneHeld));
     assert.equal(m.q('review-ready')!.getAttribute('data-ready'), 'true');
+  });
+
+  it('is not ready before the picture check was measured, which reads as yes or no', async () => {
+    const enough = { ...some, checked: 300, held: 0, heldAnswered: 0, heldWrong: 0, looked: 60 };
+    for (const [locale, words] of [['en', en], ['ar', ar]] as const) {
+      const { pictures_measured: label } = words.review.ready.need;
+      await show([], enough, locale, false);
+      assert.equal(m.q('review-ready')!.getAttribute('data-ready'), 'false');
+      assert.equal(need('pictures_measured').getAttribute('data-ok'), 'false');
+      assert.ok(need('pictures_measured').textContent!.endsWith(`${label}${words.review.ready.noIs}`), locale);
+      await m.unmount();
+      await show([], enough, locale, true);
+      assert.equal(need('pictures_measured').getAttribute('data-ok'), 'true');
+      assert.ok(need('pictures_measured').textContent!.endsWith(`${label}${words.review.ready.yesIs}`), locale);
+      if (locale === 'en') await m.unmount();
+    }
   });
 });
 
@@ -151,6 +167,7 @@ describe('holding videos before the check is ready', () => {
     await form();
     const list = text(m, 'review-not-ready-bullets')!;
     assert.ok(list.includes(en.review.ready.need.held_answered) && list.includes(en.review.ready.need.looked));
+    assert.ok(list.includes(`${en.review.ready.need.pictures_measured}: ${en.review.ready.noIs}`));
     assert.ok(!list.includes(en.review.ready.need.missed_share), 'one that is met is not listed');
     await m.click('review-not-ready-cancel');
     assert.equal(saves.length, 1);

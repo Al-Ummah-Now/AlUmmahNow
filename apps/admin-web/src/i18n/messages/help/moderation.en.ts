@@ -156,7 +156,7 @@ const moderation = {
     'review-ready': {
       label: 'Ready to hold videos',
       tip: 'What has to be true before the check should hold videos, and how far it is.',
-      body: 'It looks at the videos the current version checked: how many there were, how many would have been held wrongly, what it missed in passed videos, and how often it ended without an answer. A held video is settled when one flag that holds it is right, or when all of them are wrong. An admin can still turn holding on earlier, after a question. A new version starts the count again.',
+      body: 'It looks at the videos the current version checked: how many there were, how many would have been held wrongly, what it missed in passed videos, and how often it ended without an answer. The picture check must also have been measured on photographs. A held video is settled when one flag that holds it is right, or when all of them are wrong. An admin can still turn holding on earlier, after a question. A new version starts the count again.',
     },
     'review-alerts': {
       label: 'Review alerts',

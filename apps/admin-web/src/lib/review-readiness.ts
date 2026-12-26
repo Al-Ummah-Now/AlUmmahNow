@@ -15,6 +15,7 @@ export function readinessOf(body: Record<string, unknown> | undefined): ReviewRe
 /** "64 (at least 100)", "3.1% (at most 2%)", "Nothing to measure yet" */
 export function needValue(t: Translator, locale: Locale, need: Need): string {
   if (need.have === null) return t('review.ready.nothingYet');
+  if (need.key === 'pictures_measured') return t(need.have ? 'review.ready.yesIs' : 'review.ready.noIs');
   if (need.key === 'held_answered' && need.need === 0) return t('review.ready.noneHeld');
   if (need.key === 'missed_severe') return t('review.ready.noneAllowed', { have: need.have });
   if (need.key === 'held_answered') return t('review.ready.of', { have: need.have, need: need.need });
