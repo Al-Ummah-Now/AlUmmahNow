@@ -8,12 +8,13 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { createLogger } from '@al-ummah/logger';
-import { LLAMA_GUARD_CATEGORIES, MODERATION_EXTENSION_CATEGORIES, type ModerationScanPayload } from '@al-ummah/shared-types';
+import { LLAMA_GUARD_CATEGORIES, MODERATION_EXTENSION_CATEGORIES, reviewCategoryOf, type ModerationScanPayload } from '@al-ummah/shared-types';
 import { handleModerationScan } from '../moderation/consumer';
 import type { AiBinding } from '../moderation/ai';
 import { DEFAULT_POLICIES } from '../moderation/config';
 import { detectLanguage } from '../moderation/text';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
+import { firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
 
 interface GoldenItem {
   id: string;
@@ -51,11 +52,11 @@ const toPayload = (item: GoldenItem): ModerationScanPayload => ({
   timestamp: new Date().toISOString(),
 });
 
-async function scanAll(ai: AiBinding, extensions: boolean) {
+async function scanAll(ai: AiBinding, extensions: boolean, sharedRules?: boolean) {
   const { db, env } = freshEnv(ai, extensions);
   const out: { item: GoldenItem; decision: string; scores: Record<string, number> }[] = [];
   for (const item of items) {
-    const result = await handleModerationScan(toPayload(item), env, logger, { lastAttempt: true });
+    const result = await handleModerationScan(toPayload(item), env, logger, { lastAttempt: true, ...(sharedRules === undefined ? {} : { sharedRules }) });
     const row = db.raw.prepare('SELECT categories_json FROM moderation_signals WHERE subject_id = ?').get(item.id);
     out.push({ item, decision: result.decision, scores: row ? JSON.parse(String(row.categories_json)) : {} });
   }
@@ -73,13 +74,16 @@ describe('golden set (mocked Workers AI)', () => {
     expect(items.filter((i) => i.kind === 'hard_negative').length).toBeGreaterThanOrEqual(15);
   });
 
-  it('labelled verdicts produce the expected shadow decisions', async () => {
+  it.each([['the shared rules', true], ['the guard and the classifier alone', false]])('labelled verdicts produce the expected shadow decisions: %s', async (_name, sharedRules) => {
     // The mock answers from the label of the item whose text (or translation marker) it receives.
     const byText = new Map(items.map((i) => [i.text, i]));
     const ai: AiBinding = {
       run: async (model, input) => {
         const messages = input.messages as { role: string; content: string }[];
-        const content = messages[messages.length - 1].content.replace(/^<content>|<\/content>$/g, '');
+        // The second look agrees with every mark
+        if (isSecondLook(input)) return { response: secondAnswer(input) };
+        const last = messages[messages.length - 1].content;
+        const content = /<content>([^]*)<\/content>/.exec(last)?.[1] ?? last;
         // Gemma 4 translates (VR3, #813): its translation is a marked copy of the text
         if (String(messages[0]?.content ?? '').startsWith('Translate')) return { response: `EN:${content}` };
         const item = byText.get(content.replace(/^EN:/, ''))!;
@@ -91,10 +95,11 @@ describe('golden set (mocked Workers AI)', () => {
         const scores: Record<string, number> = Object.fromEntries(MODERATION_EXTENSION_CATEGORIES.map((c) => [c, 0]));
         if (!(item.label in LLAMA_GUARD_CATEGORIES) && item.label !== 'safe') scores[item.label] = 0.95;
         for (const [c, score] of Object.entries(item.verdict ?? {})) if (c in scores) scores[c] = score;
+        if (isFirstLook(input)) return { response: firstAnswer(Object.fromEntries(Object.entries(scores).map(([c, score]) => [reviewCategoryOf(c), score]))) };
         return { response: JSON.stringify({ scores }) };
       },
     };
-    const results = await scanAll(ai, true);
+    const results = await scanAll(ai, true, sharedRules);
     for (const { item, decision } of results) {
       if (item.expect) expect([item.id, decision]).toEqual([item.id, item.expect]);
       else if (item.label === 'safe') expect([item.id, decision]).toEqual([item.id, 'none']);

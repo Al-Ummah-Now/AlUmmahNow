@@ -3,7 +3,7 @@
  * says so too and the words are quoted. The video review and AI moderation both decide here.
  */
 import { locateQuote, passageOfText, type Located } from '../review/words';
-import { parseTextLook, parseTextPolicy, plainText, readable, TEXT_LOOK, TEXT_POLICY, textLookInput, textPolicyInput, type TextAbout, type TextExample, type TextField, type TextLookVerdict } from './rules';
+import { MESSAGE_LOOK, MESSAGE_POLICY, parseTextLook, parseTextPolicy, plainText, readable, TEXT_LOOK, TEXT_POLICY, textLookInput, textPolicyInput, type TextAbout, type TextExample, type TextField, type TextLookVerdict } from './rules';
 
 /** One question to the text model: its instructions, the input, and how long the answer may be. */
 export type Ask = (system: string, user: string, maxTokens: number) => Promise<unknown>;
@@ -39,15 +39,16 @@ async function fieldOf(quote: string, about: TextAbout | undefined): Promise<Tex
 /** Whether a mark stands after the second look (`undefined`: it did not run); null when it does not. */
 export async function standing(mark: Marked, verdict: TextLookVerdict[string] | undefined, words: ReturnType<typeof passageOfText>['words'], about?: TextAbout): Promise<Standing | null> {
   const sure = CHILD.includes(mark.category) && mark.score >= CHILD_SURE;
-  if (verdict && !verdict.violates && !sure) return null;
+  // Not sure about a child: never taken back in silence
+  if (verdict && !verdict.violates && !verdict.unsure && !sure) return null;
   const at = (await locateQuote(verdict?.quote, words)) ?? (await locateQuote(mark.said, words)) ?? undefined;
   const confirmed = !!verdict?.violates;
-  const score = confirmed ? verdict!.score : mark.score;
+  const score = confirmed ? verdict!.score : verdict?.unsure ? Math.max(mark.score, CHILD_SURE) : mark.score;
   return {
     // Not confirmed: what the first look said stands, for a person
     score: confirmed && CHILD.includes(mark.category) ? Math.max(score, CHILD_SURE) : score,
     confirmed,
-    rationale: (confirmed ? verdict!.rationale : undefined) ?? mark.rationale,
+    rationale: (confirmed || verdict?.unsure ? verdict!.rationale : undefined) ?? mark.rationale,
     ...(at ? { at, field: await fieldOf(at.quote, about) } : {}),
   };
 }
@@ -62,6 +63,8 @@ export interface Judged {
 export interface Written {
   /** Already plain text (rules.ts plainText) */
   text: string;
+  /** A comment, post or chat message: a doubt about a child counts */
+  message?: boolean | undefined;
   about?: TextAbout | undefined;
   examples?: ((categories: string[]) => TextExample[]) | undefined;
 }
@@ -72,7 +75,7 @@ export async function confirmMarks(ask: Ask, input: Written, marks: Marked[]): P
   if (!marks.length) return out;
   const categories = marks.map((m) => m.category);
   const look = { text: input.text, about: input.about, categories, examples: input.examples?.(categories) };
-  const verdicts = await readable(async () => parseTextLook(await ask(TEXT_LOOK, textLookInput(look), lookTokens(categories.length)), categories));
+  const verdicts = await readable(async () => parseTextLook(await ask(input.message ? MESSAGE_LOOK : TEXT_LOOK, textLookInput(look), lookTokens(categories.length)), categories, input.message));
   const { words } = passageOfText(input.text);
   for (const mark of marks) {
     const stands = await standing(mark, verdicts[mark.category], words, input.about);
@@ -82,33 +85,45 @@ export async function confirmMarks(ask: Ask, input: Written, marks: Marked[]): P
   return out;
 }
 
-/**
- * What a mark can really be about when the check that made it has no question of that name (comments, posts and chat):
- * talk to a child is marked as sexual, contempt for a whole group as an insult.
- */
-const RELATED: Record<string, string> = { sexual: 'S4', S12: 'S4', harassment: 'S10', sectarian_hate: 'S10' };
+/** What a mark can also be about: contempt for a whole group is marked as an insult. */
+const RELATED: Record<string, string> = { harassment: 'hate', sectarian_hate: 'hate' };
 
-/** As confirmMarks, and the same second look is also asked what else a mark can be about. It starts low about a child, so that it can say no. */
+/**
+ * As confirmMarks, for a message: the same second look is also asked what else a mark can be about, and always about a
+ * child. That question starts low, so that the answer can be no.
+ */
 export async function confirmHints(ask: Ask, input: Written, marks: Marked[]): Promise<Judged> {
-  const from = (category: string) => marks.filter((m) => RELATED[m.category] === category);
-  const added = [...new Set(marks.map((m) => RELATED[m.category]))]
-    .filter((c): c is string => !!c && !marks.some((m) => m.category === c))
-    .map((category): Marked => ({ category, score: CHILD.includes(category) ? CHILD_ASK : Math.max(...from(category).map((m) => m.score)) }));
-  const { found, cleared } = await confirmMarks(ask, input, [...marks, ...added]);
+  if (!marks.length) return { found: [], cleared: [] };
+  const has = (category: string) => marks.some((m) => m.category === category);
+  const wider = marks.filter((m) => RELATED[m.category] === 'hate').map((m) => m.score);
+  const added: Marked[] = [
+    ...(wider.length && !has('hate') ? [{ category: 'hate', score: Math.max(...wider) }] : []),
+    ...(marks.some((m) => CHILD.includes(m.category)) ? [] : [{ category: 'child_safety', score: CHILD_ASK }]),
+  ];
+  const { found, cleared } = await confirmMarks(ask, { ...input, message: true }, [...marks, ...added]);
   const extra = (category: string) => added.some((a) => a.category === category);
   // Found under the narrower name already: the wider one says nothing new. About a child it always does
-  const known = (category: string) => !CHILD.includes(category) && found.some((f) => RELATED[f.category] === category);
+  const known = (category: string) => found.some((f) => RELATED[f.category] === category);
   return { found: found.filter((f) => !extra(f.category) || !known(f.category)), cleared: cleared.filter((c) => !extra(c.category)) };
 }
 
 export const LOOK_TOKENS = { policy: 700, base: 200, each: 150 } as const;
 export const lookTokens = (categories: number): number => LOOK_TOKENS.base + categories * LOOK_TOKENS.each;
 
-/** Both looks at a title with its description, or any other written text. `doubt`: the first score a second look is asked from. */
-export async function judgeWritten(ask: Ask, input: Written, doubt: (category: string) => number): Promise<Judged> {
-  const first = await readable(async () => parseTextPolicy(await ask(TEXT_POLICY, textPolicyInput(input.text, input.about), LOOK_TOKENS.policy)));
+/**
+ * Both looks at a title with its description, or any other written text. `doubt`: the first score a second look is asked
+ * from; `hints`: what another check marked in a message, asked about as well.
+ */
+export async function judgeWritten(ask: Ask, input: Written, doubt: (category: string) => number, hints: Marked[] = []): Promise<Judged> {
+  const first = await readable(async () => parseTextPolicy(await ask(input.message ? MESSAGE_POLICY : TEXT_POLICY, textPolicyInput(input.text, input.about), LOOK_TOKENS.policy)));
   const marks = Object.entries(first.scores)
     .map(([category, score]): Marked => ({ category, score, said: first.quotes?.[category], rationale: first.rationale }))
     .filter((m) => m.score >= doubt(m.category) || asksForMinors(m));
-  return confirmMarks(ask, input, marks);
+  if (!input.message) return confirmMarks(ask, input, marks);
+  for (const hint of hints) {
+    const same = marks.find((m) => m.category === hint.category);
+    if (same) same.score = Math.max(same.score, hint.score);
+    else marks.push(hint);
+  }
+  return confirmHints(ask, input, marks);
 }

@@ -9,7 +9,7 @@ import { forgetModerationTexts } from '../moderation/store';
 import { writtenResult } from '../review/written';
 import { silenceKey } from '../review/looks';
 import { confirmHints, confirmMarks, judgeWritten } from '../text-check/judge';
-import { plainText, textLookInput, textPolicyInput } from '../text-check/rules';
+import { parseTextLook, plainText, textLookInput, textPolicyInput } from '../text-check/rules';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 import { askedAbout, firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
 
@@ -32,7 +32,7 @@ interface Answers {
 }
 function setup(answers: Answers = {}) {
   const db = createSqliteD1(REPORTS_MIGRATIONS_DIR);
-  db.raw.prepare("INSERT INTO moderation_config (key, value, updated_at) VALUES ('enabled', 'true', 'now')").run();
+  db.raw.prepare("INSERT INTO moderation_config (key, value, updated_at) VALUES ('enabled', 'true', 'now'), ('extensions_enabled', 'true', 'now')").run();
   const calls: Array<{ model: string; user: string; second: boolean }> = [];
   const ai = {
     run: async (model: string, input: Record<string, unknown>) => {
@@ -137,13 +137,31 @@ describe('comments', () => {
       return { asked: asked[0], found: judged.found.map((f) => f.category), cleared: judged.cleared.map((c) => c.category) };
     };
     // An insult to a group nobody named is no insult to a person, and is hate
-    expect(await look([{ category: 'harassment', score: 1 }, { category: 'sectarian_hate', score: 1 }], ['hate'])).toEqual({ asked: ['harassment', 'sectarian_hate', 'hate'], found: ['S10'], cleared: ['harassment', 'sectarian_hate'] });
+    expect(await look([{ category: 'harassment', score: 1 }, { category: 'sectarian_hate', score: 1 }], ['hate'])).toEqual({ asked: ['harassment', 'sectarian_hate', 'hate', 'child_safety'], found: ['hate'], cleared: ['harassment', 'sectarian_hate'] });
     // One name is enough, except about a child
     expect((await look([{ category: 'harassment', score: 1 }], ['harassment', 'hate'])).found).toEqual(['harassment']);
-    expect((await look([{ category: 'sexual', score: 1 }], ['sexual_explicit_language', 'child_safety'])).found).toEqual(['sexual', 'S4']);
-    // Asking raises nothing by itself, and nothing else is asked about more
+    expect((await look([{ category: 'sexual', score: 1 }], ['sexual_explicit_language', 'child_safety'])).found).toEqual(['sexual', 'child_safety']);
+    // Asking raises nothing by itself, and about a child everything is asked
     expect(await look([{ category: 'sexual', score: 1 }], [])).toEqual({ asked: ['sexual_explicit_language', 'child_safety'], found: [], cleared: ['sexual'] });
-    expect((await look([{ category: 'spam', score: 1 }], [])).asked).toEqual(['spam']);
+    expect(await look([{ category: 'spam', score: 1 }], [])).toEqual({ asked: ['spam', 'child_safety'], found: [], cleared: ['spam'] });
+  });
+  it('a doubt about a child goes to a person, whichever check marked what', async () => {
+    const unsure = (input: unknown) => ({ verdicts: Object.fromEntries(askedAbout(input).map((name) => [name, name === 'child_safety' ? { violates: 'unsure', score: 0.3, quote: 'text', rationale: 'no age' } : { violates: false, score: 0 }])) });
+    for (const answers of [{ guard: 'unsafe\nS1' }, { first: { child_safety: 0.2 } }, { first: { spam: 0.5 } }]) {
+      const t = setup({ ...answers, second: unsure });
+      expect((await t.scan('text', comment)).decision).toBe('would_flag');
+      expect(t.rows()[0]).toMatchObject({ top_category: 'S4', top_score: 1, review_status: 'pending' });
+      expect(JSON.parse(t.rows()[0]!.found_json)).toMatchObject([{ category: 'S4', quote: 'text', rationale: 'no age' }]);
+    }
+    // Only about a child, and only in a message: anywhere else it is no answer
+    expect(() => parseTextLook({ verdicts: { spam: { violates: 'unsure', score: 0.3 } } }, ['spam'], true)).toThrow();
+    expect(() => parseTextLook({ verdicts: { child_safety: { violates: 'unsure', score: 0.3 } } }, ['child_safety'])).toThrow();
+  });
+  it('the first questions are those of a title, the guard only adds to them', async () => {
+    const t = setup({ guard: 'unsafe\nS10', first: { hate: 0.4, spam: 0.9 } });
+    expect((await t.scan('text', comment)).decision).toBe('would_flag');
+    expect(t.calls.filter((c) => c.second)).toHaveLength(1);
+    expect(JSON.parse(t.rows()[0]!.categories_json)).toMatchObject({ S10: 1, spam: 0.9 });
   });
   it('a second look that cannot run is tried again, and on the last attempt the hint stands', async () => {
     const t = setup({ guard: 'unsafe\nS1', second: () => 'no answer' });

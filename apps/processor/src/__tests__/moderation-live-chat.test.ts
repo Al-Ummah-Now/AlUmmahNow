@@ -1,5 +1,5 @@
 /** Live chat scans (wiki E17-D4): accepted, within their own share of the daily cap, never starving the rest. No AI is called. */
-import { isSecondLook, secondAnswer } from './text-check-answers';
+import { firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -29,7 +29,7 @@ const logger = { debug() {}, info() {}, warn() {}, error() {} } as never;
 const scan = (over: Partial<ModerationScanPayload> = {}): ModerationScanPayload => ({ surface: 'live_chat', subjectId: `m${Math.random()}`, parentId: 's1', authorId: 'u1', event: 'create', text: 'hello there', timestamp: '2026-11-23T00:00:00Z', ...over });
 
 let guardCalls = 0;
-const AI = { run: async () => { guardCalls++; return { response: 'safe', usage: { prompt_tokens: 450, completion_tokens: 5 } }; } };
+const AI = { run: async (_model: string, input: unknown) => { if (isFirstLook(input)) return { response: firstAnswer(), usage: { prompt_tokens: 900, completion_tokens: 200 } }; guardCalls++; return { response: 'safe', usage: { prompt_tokens: 450, completion_tokens: 5 } }; } };
 const reserved = (db: ReturnType<typeof reportsDb>, feature: string) => Number((db.raw.prepare('SELECT reserved FROM ai_budget_daily WHERE feature = ?').get(feature) as { reserved: number } | undefined)?.reserved ?? 0);
 
 beforeEach(() => { guardCalls = 0; });
@@ -79,7 +79,7 @@ test('a share of zero scans nothing', async () => {
 });
 
 describe('holding what the AI flags (E17-D4)', () => {
-  const UNSAFE = { run: async (_model: string, input: unknown) => (isSecondLook(input) ? { response: secondAnswer(input) } : { response: 'unsafe\nS10', usage: { prompt_tokens: 450, completion_tokens: 5 } }) };
+  const UNSAFE = { run: async (_model: string, input: unknown) => (isSecondLook(input) ? { response: secondAnswer(input) } : isFirstLook(input) ? { response: firstAnswer() } : { response: 'unsafe\nS10', usage: { prompt_tokens: 450, completion_tokens: 5 } }) };
   const search = (over: { fail?: boolean } = {}) => {
     const runs: unknown[][] = [];
     return { runs, prepare: () => ({ bind: (...args: unknown[]) => ({ run: async () => { if (over.fail) throw new Error('D1 is down'); runs.push(args); return { meta: { changes: 1 } }; } }) }) };

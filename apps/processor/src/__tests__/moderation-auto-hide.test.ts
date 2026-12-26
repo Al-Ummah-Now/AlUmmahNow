@@ -5,7 +5,7 @@
  */
 import { join } from 'path';
 import { createLogger } from '@al-ummah/logger';
-import { applyModerationHold, DEFAULT_MODERATION_POLICIES, MODERATION_EXTENSION_CATEGORIES, type ModerationScanPayload } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_POLICIES, type ModerationScanPayload } from '@al-ummah/shared-types';
 import { handleModerationScan } from '../moderation/consumer';
 import { decide } from '../moderation/decide';
 import { applyAutoHide, autoHideMessage, isAutoHidePayload } from '../moderation/auto-hide';
@@ -13,6 +13,7 @@ import { isLowTrust, LOW_TRUST_ACCOUNT_AGE_MS, readAuthorFacts } from '../modera
 import { MessageProcessor } from '../messageProcessor';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 import { MessageType, type AlUmmahMessage, type QueueEnvironment } from '../types';
+import { firstAnswer, isSecondLook, secondAnswer } from './text-check-answers';
 
 const SEARCH_MIGRATIONS_DIR = join(__dirname, '..', '..', '..', 'api-videos', 'migrations', 'search');
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -20,11 +21,11 @@ const NOW = Date.parse('2026-12-15T12:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
 const GEMMA = '@cf/google/gemma-4-26b-a4b-it';
 
-const extJson = (over: Record<string, number>) => JSON.stringify({ scores: { ...Object.fromEntries(MODERATION_EXTENSION_CATEGORIES.map((c) => [c, 0])), ...over }, rationale: 'r' });
+/** The first look gives these scores, and the second one agrees. */
 function mockAi(ext: Record<string, number>) {
   return {
-    run: jest.fn(async (model: string) =>
-      model === GEMMA ? { response: extJson(ext), usage: { prompt_tokens: 500, completion_tokens: 30 } } : { response: { safe: true, categories: [] }, usage: { prompt_tokens: 400, completion_tokens: 2 } }
+    run: jest.fn(async (model: string, input?: unknown) =>
+      model === GEMMA ? { response: isSecondLook(input) ? secondAnswer(input) : firstAnswer(ext), usage: { prompt_tokens: 500, completion_tokens: 30 } } : { response: { safe: true, categories: [] }, usage: { prompt_tokens: 400, completion_tokens: 2 } }
     ),
   };
 }
