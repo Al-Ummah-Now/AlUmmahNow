@@ -212,7 +212,7 @@ describe('/api/admin/import batches and items (TA-5)', () => {
   const SHA = 'f'.repeat(64);
   const FILE = { sha256: SHA, fileName: 'lesson-01.mp4', fileSize: 4096, mimeType: 'video/mp4', title: 'Lesson 1', fingerprint: { name: 'lesson-01.mp4', size: 4096, lastModified: 1, hash: 'c'.repeat(64) } };
 
-  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; otherVideo?: boolean; alreadyFinished?: boolean; sidecarError?: string } = {}) {
+  function importSetup(opts: { refuseInitiate?: boolean; noChannel?: boolean; statusDown?: boolean; reupload?: boolean; deleted?: boolean; gone?: boolean; unreadable?: boolean; otherVideo?: boolean; alreadyFinished?: boolean; sidecarError?: string } = {}) {
     const calls: { path: string; method: string; body: any; actor: string | null }[] = [];
     let n = 0;
     const videos = new Map<string, string>();
@@ -232,7 +232,7 @@ describe('/api/admin/import batches and items (TA-5)', () => {
           }
           if (url.pathname === '/internal/admin/import/status') {
             if (opts.statusDown) return json(500, { success: false, code: 'internal_error', error: 'down' });
-            return json(200, { success: true, result: { items: body.items.map((i: any) => ({ videoId: i.videoId, video: { title: `T ${i.videoId}`, processingStatus: 'completed', isDeleted: false, ...(opts.reupload ? { needsReupload: true } : {}) }, attach: null, captions: [] })) } });
+            return json(200, { success: true, result: { items: body.items.map((i: any) => ({ videoId: i.videoId, video: opts.gone || opts.unreadable ? null : { title: `T ${i.videoId}`, processingStatus: 'completed', isDeleted: !!opts.deleted, ...(opts.reupload ? { needsReupload: true } : {}) }, ...(opts.unreadable ? { unreadable: true } : {}), attach: null, captions: [] })) } });
           }
           if (url.pathname.endsWith('/sidecars')) return json(202, { success: true, result: { jobId: 'job-1', status: 'queued' } });
           if (url.pathname.endsWith('/audio-tracks')) {
@@ -380,6 +380,42 @@ describe('/api/admin/import batches and items (TA-5)', () => {
     const sent = h.calls.filter((x) => x.path === '/internal/admin/import/initiate');
     assert.deepEqual(sent.map((x) => x.body.sha256), [SHA, SHA]);
     assert.deepEqual(sent.map((x) => x.body.videoId), [undefined, first.body.result.item.videoId]);
+  });
+
+  for (const how of ['deleted', 'gone'] as const) {
+    it(`a file whose video is ${how} is imported again as a new video, once`, async () => {
+      const opts: Parameters<typeof importSetup>[0] = {};
+      const h = importSetup(opts);
+      const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+      const items = `/api/admin/import/batches/${batch}/items`;
+      const first = (await h.req(items, post(FILE))).body.result.item;
+      await h.req(`/api/admin/import/items/${first.id}/uploaded`, post({}));
+      assert.equal((await h.req(items, post(FILE))).body.code, 'already_imported', 'the video is there');
+      Object.assign(opts, { [how]: true, otherVideo: true });
+      const again = await h.req(items, post(FILE));
+      assert.equal(again.status, 200);
+      assert.deepEqual([again.body.result.item.id, again.body.result.item.state, again.body.result.item.videoId], [first.id, 'initiated', 'vid-2']);
+      // The new video is there: the file is protected again
+      Object.assign(opts, { [how]: false, otherVideo: false });
+      await h.req(`/api/admin/import/items/${first.id}/uploaded`, post({}));
+      const dup = await h.req(items, post(FILE));
+      assert.deepEqual([dup.status, dup.body.code, dup.body.item.videoId], [409, 'already_imported', 'vid-2']);
+    });
+  }
+
+  it('a file whose video cannot be read is not imported again: retry', async () => {
+    const opts: Parameters<typeof importSetup>[0] = {};
+    const h = importSetup(opts);
+    const batch = (await h.req('/api/admin/import/batches', post({ channelId: 'ch1' }))).body.result.batch.id;
+    const items = `/api/admin/import/batches/${batch}/items`;
+    const first = (await h.req(items, post(FILE))).body.result.item;
+    await h.req(`/api/admin/import/items/${first.id}/uploaded`, post({}));
+    opts.unreadable = true;
+    const again = await h.req(items, post(FILE));
+    assert.deepEqual([again.status, again.body.code], [503, 'busy']);
+    assert.equal(h.calls.filter((x) => x.path === '/internal/admin/import/initiate').length, 1);
+    opts.unreadable = false;
+    assert.equal((await h.req(items, post(FILE))).body.code, 'already_imported');
   });
 
   it('can attach one part only after the existing upload is confirmed, including after a lost uploaded response', async () => {

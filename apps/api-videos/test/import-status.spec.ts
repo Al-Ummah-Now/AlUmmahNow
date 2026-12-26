@@ -99,6 +99,14 @@ describe('import status (Imports view)', () => {
 		}
 	});
 
+	it('a video that cannot be read is not reported as gone', async () => {
+		const { env: e } = env();
+		e.videos.get = async () => {
+			throw new Error('R2 is down');
+		};
+		assert.deepEqual(await importStatus(e as never, [{ videoId: 'v1' }]), [{ videoId: 'v1', video: null, unreadable: true, attach: null, captions: [] }]);
+	});
+
 	it('an attach job from before TA-8 has no list of what came: only what is done is known', async () => {
 		const { env: e } = env();
 		const job = await createJob(e as never, { kind: 'import.attach', targetKind: 'video', targetId: 'v1', params: { videoId: 'v1', key: 'k', done: ['playlist'], waits: 0, warnings: [] }, actorId: ADMIN });
