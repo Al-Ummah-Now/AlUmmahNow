@@ -2,7 +2,8 @@
  * The release index (wiki AUN-APP-UPDATES §3.2, §3.5, §3.6): which app version is out, per app,
  * platform and channel, built from the signed `app-release.json` each app repo publishes.
  *
- * Runs on the hourly cron and on the admin's Refresh now. Sources:
+ * Runs hourly, on the first 10-minute tick after a repo's release feed changed (checkReleaseFeeds, run.ts), and on
+ * the admin's Refresh now. Sources:
  * - each public repo's published GitHub releases, including prereleases; manifests are release assets;
  * - staff-only admin releases: the private release bucket (ADMIN_RELEASES, read-only), never public.
  *
@@ -21,6 +22,11 @@
  * Every read is anonymous. The GitHub REST release list supplies tags and prerelease flags in one request per
  * repo. If the API refuses, the public Releases page still lists published releases. If neither list can be
  * read, the `releases/latest` redirect can still confirm the latest stable release.
+ *
+ * GitHub requests an hour: one run reads 4 release lists (the REST API: 60 an hour per shared IP) and up to 4 key
+ * lists (2 files each, each redirected), about 20 requests. The five ticks between two hourly runs ask each repo's
+ * public Atom feed whether it changed: 20 conditional requests to github.com, none to the REST API, answered 304
+ * with no body while nothing was released. A changed feed adds one run.
  *
  * Each run writes a small health record (`releases:health`): when each GitHub repo was last read in full and
  * why it wasn't. "In full" also means nothing newer is missing: a refused key list, or a tag newer than every
@@ -53,6 +59,8 @@ export const RELEASES_KEY = 'releases';
 const RUNNING_KEY = 'releases:running';
 /** The index's health record (ReleasesHealth): written once a run, apart from the index so it stays small */
 export const HEALTH_KEY = 'releases:health';
+/** What each repo's release feed looked like when the index last followed it (FeedMarks): written only on a change */
+export const FEEDS_KEY = 'releases:feeds';
 /** A GitHub repo not read in full for this long makes the index stale (six hourly runs in a row) */
 export const STALE_AFTER_MS = 6 * 3600_000;
 /** Tags remembered per source, so a tag is fetched once */
@@ -393,11 +401,11 @@ function tagsFromReleasesPage(html: string, repo: AppReleaseRepo): string[] {
 	return [...tags];
 }
 
-async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, redirect: 'follow' | 'manual' = 'follow'): Promise<Response> {
+async function fetchWithTimeout(fetchImpl: typeof fetch, url: string, redirect: 'follow' | 'manual' = 'follow', extra: Record<string, string> = {}): Promise<Response> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 	try {
-		return await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'AlUmmahNow-release-index', Accept: '*/*' }, redirect });
+		return await fetchImpl(url, { signal: controller.signal, headers: { 'User-Agent': 'AlUmmahNow-release-index', Accept: '*/*', ...extra }, redirect });
 	} finally {
 		clearTimeout(timer);
 	}
@@ -479,6 +487,64 @@ export class GithubRateLimitedError extends Error {
 
 function rateLimited(res: Response): boolean {
 	return res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
+}
+
+/** A repo's release feed as last followed: its ETag for the conditional request, and a hash of the text for an ETag that changes on its own */
+export interface FeedMark {
+	etag: string | null;
+	hash: string;
+}
+export type FeedMarks = Partial<Record<AppReleaseRepo, FeedMark>>;
+
+export interface FeedCheck {
+	/** Repos whose feed differs from the mark (or has none yet) */
+	changed: AppReleaseRepo[];
+	/** The marks to save once a run has followed the change (saveFeedMarks) */
+	marks: FeedMarks;
+}
+
+async function readFeedMarks(kv: KVNamespace): Promise<FeedMarks> {
+	const raw = (await kv.get(FEEDS_KEY, { type: 'json' })) as Record<string, Partial<FeedMark>> | null;
+	const marks: FeedMarks = {};
+	for (const repo of APP_RELEASE_REPOS) {
+		const m = raw?.[repo];
+		if (typeof m?.hash === 'string') marks[repo] = { hash: m.hash, etag: typeof m.etag === 'string' ? m.etag : null };
+	}
+	return marks;
+}
+
+export const saveFeedMarks = (kv: KVNamespace, marks: FeedMarks): Promise<void> => kv.put(FEEDS_KEY, JSON.stringify(marks));
+
+/**
+ * Whether anything was released since the marks: one conditional request per repo to its public Atom feed on
+ * github.com (stable and beta releases; not the REST API), 304 with no body while it is unchanged. The feed only
+ * says that something changed: it lists bare git tags too, so what is released, and every key and signature check,
+ * stays with indexReleases. Writes nothing. A feed that can't be read counts as unchanged (the hourly run still
+ * comes). Null after a rate limit: the check stops at once and nothing is followed until the next tick.
+ */
+export async function checkReleaseFeeds(kv: KVNamespace, fetchImpl: typeof fetch = fetch): Promise<FeedCheck | null> {
+	const marks = await readFeedMarks(kv);
+	const changed: AppReleaseRepo[] = [];
+	for (const repo of APP_RELEASE_REPOS) {
+		const mark = marks[repo];
+		try {
+			const res = await fetchWithTimeout(fetchImpl, `https://github.com/Al-Ummah-Now/${repo}/releases.atom`, 'follow', mark?.etag ? { 'If-None-Match': mark.etag } : {});
+			if (rateLimited(res)) {
+				logger.info('[AppUpdates] GitHub rate-limited the release feed check; the next tick asks again', { repo, status: res.status });
+				return null;
+			}
+			if (!res.ok) continue;
+			const text = await body(res, FEED_MAX_BYTES);
+			if (text === 'too_large') continue;
+			const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', text))].map((b) => b.toString(16).padStart(2, '0')).join('');
+			if (mark?.hash === hash) continue;
+			marks[repo] = { etag: res.headers.get('etag'), hash };
+			changed.push(repo);
+		} catch (error) {
+			logger.debug('[AppUpdates] Release feed check failed; the next tick asks again', { repo, error: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	return { changed, marks };
 }
 
 function githubSource(fetchImpl: typeof fetch, repo: AppReleaseRepo): Source {

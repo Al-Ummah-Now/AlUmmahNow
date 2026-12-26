@@ -22,6 +22,7 @@ import {
 	releaseRepoFor,
 	rootKeys,
 	tagFromLatestRedirect,
+	FEEDS_KEY,
 	HEALTH_KEY,
 	INDEX_REV,
 	RELEASES_KEY,
@@ -1167,6 +1168,122 @@ describe('release index', () => {
 		kv2.values.set(HEALTH_KEY, JSON.stringify({ runAt: new Date(T0).toISOString(), sources: { [TOOLS]: { failedAt: new Date(T0).toISOString(), reason: 'key_list_not_accepted', failingSince: new Date(T0).toISOString() } } }));
 		assert.equal(await runReleaseIndexIfDue(env(kv2) as never, undefined, { fetchImpl: fakeFetch(ok), now: min(30) }), null);
 		assert.ok(await runReleaseIndexIfDue(env(kv2) as never, undefined, { fetchImpl: fakeFetch(ok), now: min(60) }));
+	});
+
+	describe('the release feed check between hourly runs', () => {
+		const T0 = Date.parse('2026-12-26T08:00:00Z');
+		const min = (m: number) => () => new Date(T0 + m * 60_000);
+		const REPOS = ['AlUmmahNowDesktop', TOOLS, 'AlUmmahNowApple', 'AlUmmahNowAndroid'];
+		/** GitHub's Atom feeds: an ETag per text, 304 for the one that was sent; `status` replaces a repo's answer */
+		function github(routes: Routes, feeds: Record<string, string[]>, status: Record<string, number> = {}, etag = (text: string) => `W/"${text.length}-${text.slice(-60)}"`) {
+			const calls: string[] = [];
+			const inner = fakeFetch(routes, calls);
+			const answers: number[] = [];
+			const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const repo = REPOS.find((r) => String(input) === atomFeed(r));
+				if (!repo) return inner(input, init);
+				calls.push(String(input));
+				const text = atom(repo, feeds[repo] ?? []);
+				const tag = etag(text);
+				const code = status[repo] ?? ((init?.headers as Record<string, string>)['If-None-Match'] === tag ? 304 : 200);
+				answers.push(code);
+				return new Response(code === 200 ? text : null, { status: code, headers: { etag: tag } });
+			}) as typeof fetch;
+			return { fetchImpl, calls, answers };
+		}
+		const toolsVersion = async (kv: MemoryKV) => (await readReleases(kv as unknown as KVNamespace)).entries[entryKey('tools', 'windows', 'stable')]?.version;
+		/** An index that ran at T0 and followed every feed at T0 + 10 minutes, with v2026.12.25 out */
+		async function settled() {
+			const kv = new MemoryKV();
+			const routes: Routes = { ...others, [feed()]: { status: 200, body: releaseList('v2026.12.25') }, ...(await keyRoutes(1, [release])), ...(await signedRoutes('v2026.12.25', '2026.12.25', release)) };
+			const feeds: Record<string, string[]> = { [TOOLS]: ['v2026.12.25'] };
+			const gh = github(routes, feeds);
+			assert.ok(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: gh.fetchImpl, now: min(0) }));
+			assert.equal(gh.answers.length, 0, 'the hourly run does not check the feeds');
+			assert.ok(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: gh.fetchImpl, now: min(10) }), 'no marks yet: followed once');
+			assert.deepEqual(gh.answers, [200, 200, 200, 200]);
+			const publish = async (tag: string) => {
+				feeds[TOOLS] = [tag, ...feeds[TOOLS]];
+				routes[feed()] = { status: 200, body: releaseList(...feeds[TOOLS]) };
+				Object.assign(routes, await signedRoutes(tag, tag.slice(1), release));
+			};
+			return { kv, routes, feeds, publish };
+		}
+
+		it('offers a new release on the next tick, once', async () => {
+			const { kv, routes, feeds, publish } = await settled();
+			await publish('v2026.12.26');
+			const r = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds).fetchImpl, now: min(20) });
+			assert.deepEqual(r?.added.map((a) => [a.tag, a.signed]), [['v2026.12.26', true]]);
+			assert.equal(await toolsVersion(kv), '2026.12.26');
+			assert.equal(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds).fetchImpl, now: min(30) }), null);
+		});
+
+		it('unchanged feeds cost four conditional requests: no manifest, key list or REST API read, and no write', async () => {
+			const { kv, routes, feeds } = await settled();
+			kv.ops.length = 0;
+			const gh = github(routes, feeds);
+			for (const m of [20, 30, 40, 50, 60]) assert.equal(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: gh.fetchImpl, now: min(m) }), null);
+			assert.deepEqual(gh.answers, Array(20).fill(304));
+			assert.deepEqual([...new Set(gh.calls)], REPOS.map(atomFeed));
+			assert.deepEqual(kv.ops, []);
+			// An ETag that changes on its own, with the same text, is no change
+			const drift = github(routes, feeds, {}, () => `W/"${crypto.randomUUID()}"`);
+			assert.equal(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: drift.fetchImpl, now: min(64) }), null);
+			assert.deepEqual(drift.answers, [200, 200, 200, 200]);
+			assert.deepEqual(kv.ops, []);
+		});
+
+		it('a rate limit stops the check at once and is asked again on the next tick; the hourly run is not held up', async () => {
+			const { kv, routes, feeds, publish } = await settled();
+			await publish('v2026.12.26');
+			const marks = kv.values.get(FEEDS_KEY);
+			// Desktop's feed changed too, before the limit: nothing is followed into it
+			const changed = { ...feeds, AlUmmahNowDesktop: ['v9.9.9'] };
+			for (const [i, code] of [429, 429, 429, 429].entries()) {
+				const gh = github(routes, changed, { [TOOLS]: code });
+				assert.equal(await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: gh.fetchImpl, now: min(20 + i * 10) }), null);
+				assert.deepEqual(gh.calls, [atomFeed('AlUmmahNowDesktop'), atomFeed(TOOLS)]);
+			}
+			assert.equal(kv.values.get(FEEDS_KEY), marks);
+			assert.equal((await readReleasesHealth(kv as unknown as KVNamespace))?.sources[TOOLS]?.reason, undefined);
+			const hourly = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds, { [TOOLS]: 429 }).fetchImpl, now: min(70) });
+			assert.deepEqual(hourly?.added.map((a) => a.tag), ['v2026.12.26']);
+		});
+
+		it('a rate limit in the run a change started: the 10-minute catch-up reads it, as after any run', async () => {
+			const { kv, routes, feeds, publish } = await settled();
+			await publish('v2026.12.26');
+			const limited: Routes = { ...routes, [feed()]: { status: 429 }, [latest()]: { status: 429 } };
+			assert.deepEqual((await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(limited, feeds).fetchImpl, now: min(20) }))?.added, []);
+			const r = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds).fetchImpl, now: min(30) });
+			assert.deepEqual(r?.added.map((a) => a.tag), ['v2026.12.26']);
+		});
+
+		it('a feed that cannot be read hides no other repo; a run that was skipped is followed again', async () => {
+			const { kv, routes, feeds, publish } = await settled();
+			await publish('v2026.12.26');
+			const marks = kv.values.get(FEEDS_KEY);
+			kv.values.set('releases:running', 'another-run');
+			const skipped = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds, { AlUmmahNowDesktop: 502 }).fetchImpl, now: min(20) });
+			assert.equal(skipped?.skipped, 'running');
+			assert.equal(kv.values.get(FEEDS_KEY), marks);
+			kv.values.delete('releases:running');
+			const r = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds, { AlUmmahNowDesktop: 502 }).fetchImpl, now: min(30) });
+			assert.deepEqual(r?.added.map((a) => a.tag), ['v2026.12.26']);
+		});
+
+		it('a changed feed does not loosen the checks: a badly signed release is quarantined, a bare tag is not indexed', async () => {
+			const { kv, routes, feeds, publish } = await settled();
+			await publish('v2026.12.26');
+			Object.assign(routes, await signedRoutes('v2026.12.26', '2026.12.26', next));
+			const r = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds).fetchImpl, now: min(20) });
+			assert.deepEqual(r?.problems.map((p) => p.reason), ['unknown_key']);
+			feeds[TOOLS] = ['v2026.12.27', ...feeds[TOOLS]];
+			const bare = await runReleaseIndexIfDue(env(kv) as never, undefined, { fetchImpl: github(routes, feeds).fetchImpl, now: min(30) });
+			assert.deepEqual(bare?.added, []);
+			assert.equal(await toolsVersion(kv), '2026.12.25');
+		});
 	});
 
 	it('a key list that cannot be read, or is refused, stops the repo: a new tag is neither indexed nor marked seen', async () => {

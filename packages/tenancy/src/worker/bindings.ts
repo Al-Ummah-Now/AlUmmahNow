@@ -117,6 +117,7 @@ export const PLATFORM_KEYS: Readonly<Record<string, Readonly<Record<string, stri
     releases: 'releases are one for all tenants (spec 3.6)',
     'releases:running': 'the one release index',
     'releases:health': 'the one release index',
+    'releases:feeds': 'the one release index',
   },
   global_settings: SETTINGS_KEYS,
   GLOBAL_SETTINGS: SETTINGS_KEYS,

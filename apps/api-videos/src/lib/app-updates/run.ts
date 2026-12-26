@@ -8,7 +8,7 @@
 import { emitJob, jobReason, reportNeedsAction, resolveNeedsAction, type ErrorReporterEnv, type JobsQueueEnv } from '@al-ummah/shared-types';
 import { loadMobileAppsSettings, type AttestationEnv } from '../attestation/service';
 import { logger } from '../logger';
-import { CRON_SLACK_MS, STALE_AFTER_MS, indexReleases, indexStaleness, readReleasesHealth, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
+import { CRON_SLACK_MS, STALE_AFTER_MS, checkReleaseFeeds, indexReleases, indexStaleness, readReleasesHealth, saveFeedMarks, type ChannelHealth, type IndexResult, type ReleasesEnv, type ReleasesHealth } from './releases';
 
 export const STALE_ITEM_KEY = 'app-release-index:stale';
 
@@ -106,8 +106,11 @@ const passing = (s: ChannelHealth | undefined): boolean => Boolean(s?.reason && 
  * the first one ever), and sooner when the last run left a GitHub repo unread for a reason the next run may clear (a
  * rate limit, a feed, release file or key list download that failed, more tags than one run reads, the feed read
  * only through `releases/latest`), 9 minutes after it. A refused key list, a quarantined release or a waiting tag
- * don't hurry it: another run doesn't change them. One small KV read otherwise. A run still going is skipped
- * (indexReleases' running marker).
+ * don't hurry it: another run doesn't change them. A run still going is skipped (indexReleases' running marker).
+ *
+ * Every other tick asks whether a repo's release feed changed (checkReleaseFeeds: 4 conditional requests, two small
+ * KV reads) and runs the index when one did, so a release is offered about 10 minutes after it is published. The
+ * new marks are saved only after that run, so one that was skipped or broke off is followed again by the next tick.
  */
 export async function runReleaseIndexIfDue(env: RunEnv, ctx: ExecutionContext | undefined, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {}): Promise<IndexResult | null> {
 	const now = (opts.now ?? (() => new Date()))();
@@ -116,6 +119,13 @@ export async function runReleaseIndexIfDue(env: RunEnv, ctx: ExecutionContext | 
 	const runAt = health ? Date.parse(health.runAt) : NaN;
 	const since = Number.isFinite(runAt) ? now.getTime() - runAt : Infinity;
 	const behind = Boolean(health && Object.values(health.sources).some((s) => passing(s) || passing(s?.beta)));
-	if (!(since >= HOURLY_AFTER_MS || (behind && since >= CATCH_UP_AFTER_MS))) return null;
-	return runReleaseIndex(env, ctx, opts);
+	if (since >= HOURLY_AFTER_MS || (behind && since >= CATCH_UP_AFTER_MS)) return runReleaseIndex(env, ctx, opts);
+	const kv = env.APP_CONFIG;
+	// Too soon after the last run (a retried tick), or a passing failure waiting for its catch-up
+	if (!kv || behind || since < CATCH_UP_AFTER_MS) return null;
+	const feeds = await checkReleaseFeeds(kv, opts.fetchImpl);
+	if (!feeds?.changed.length) return null;
+	const result = await runReleaseIndex(env, ctx, opts);
+	if (!result.skipped) await saveFeedMarks(kv, feeds.marks);
+	return result;
 }

@@ -857,9 +857,10 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 		return;
 	}
 	if (controller?.cron === PROCESSING_SWEEP_CRON) {
-		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, and 10 minutes after a run that left a GitHub repo
-		// unread for a reason that passes (lib/app-updates/run.ts). Here, not in the hourly invocation: the subscription
-		// import there may spend 900 of its 1000 subrequests. One KV read when not due.
+		// The app release index (wiki AUN-APP-UPDATES §3.2): hourly, when a repo's release feed changed, and 10 minutes
+		// after a run that left a GitHub repo unread for a reason that passes (lib/app-updates/run.ts). Here, not in the
+		// hourly invocation: the subscription import there may spend 900 of its 1000 subrequests. When not due: two KV
+		// reads and 4 conditional feed requests.
 		// Releases are one for all tenants: indexed once
 		if (tenantIdOf(rawEnv) === DEFAULT_TENANT_ID) ctx.waitUntil(
 			runReleaseIndexIfDue(rawEnv as never, ctx)
