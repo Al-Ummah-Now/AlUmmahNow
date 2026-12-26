@@ -25,7 +25,7 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { publicErrors, publicSummary, type ErrorsData, type ReviewAgreementRow, type TextCheckRow } from './public-report.ts';
+import { publicErrors, publicSummary, type ErrorsData, type ReviewAgreementRow, type ReviewFailureRow, type TextCheckRow } from './public-report.ts';
 import { type LeftOut, leftOutLine, messageTemplate, placed, placeLog, requestPath, restrictedPath, unrestricted } from './restricted.ts';
 import { clip, scrub } from './scrub.ts';
 import { safeReleaseReason } from '../../apps/admin-api/src/lib/release-notes-reason.ts';
@@ -137,27 +137,27 @@ export const REVIEW_DAYS = 60;
 const RESERVED = "('minor_present', 'child_safety', 'S4')";
 const REVIEW_SHOWN = `${noCaseAboutReviewSql('r')}
  AND NOT (escalate = 1 AND EXISTS (SELECT 1 FROM content_review_findings m WHERE m.review_id = r.id AND m.category IN ${RESERVED}))`;
-export const REVIEW_CHECKS_SQL = `SELECT mode, video, route, hold_cause, escalate, COUNT(*) AS n FROM (SELECT mode, subject_type IN ('video', 'livestream') AS video, route, hold_cause, escalate FROM content_reviews r
- WHERE checked_at >= ?1 AND route IS NOT NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 2000) GROUP BY mode, video, route, hold_cause, escalate LIMIT 80`;
+export const REVIEW_CHECKS_SQL = `SELECT mode, video, route, hold_cause, escalate, version, COUNT(*) AS n FROM (SELECT mode, subject_type IN ('video', 'livestream') AS video, route, hold_cause, escalate, prompt_version AS version FROM content_reviews r
+ WHERE checked_at >= ?1 AND route IS NOT NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 2000) GROUP BY mode, video, route, hold_cause, escalate, version LIMIT 200`;
 
 /**
- * The findings of what was held, by what a person said: per source, category and model, how many reviews had one
+ * The findings of what was held, by what a person said: per version of the check, source, category and model, how many reviews had one
  * how high its best score was, and in how many it was the only one. One statement per index: decided
  * (idx_content_reviews_decided), still waiting (idx_content_reviews_queue), and "recorded": what would have been
  * held while the checks only record (idx_content_reviews_checked). Each reads the newest 500 reviews and their
  * findings (at most 200 a review).
  */
-const reviewFindingsSql = (held: string) => `SELECT decision, escalate, source, category, model, COUNT(*) AS n,
+const reviewFindingsSql = (held: string) => `SELECT decision, escalate, version, source, category, model, COUNT(*) AS n,
  SUM(best < 0.2) AS low, SUM(best >= 0.2 AND best < 0.5) AS mid, SUM(best >= 0.5) AS high, SUM(kinds = 1) AS alone
- FROM (SELECT h.decision, h.escalate, f.source, f.category, f.model, MAX(f.score) AS best, COUNT(*) OVER (PARTITION BY h.id) AS kinds FROM (${held}) h
+ FROM (SELECT h.decision, h.escalate, h.version, f.source, f.category, f.model, MAX(f.score) AS best, COUNT(*) OVER (PARTITION BY h.id) AS kinds FROM (${held}) h
  JOIN content_review_findings f ON f.review_id = h.id WHERE f.category NOT IN ${RESERVED}
- GROUP BY h.id, f.source, f.category, f.model) GROUP BY decision, escalate, source, category, model ORDER BY n DESC LIMIT 200`;
-export const REVIEW_DECIDED_SQL = reviewFindingsSql(`SELECT id, decision, escalate FROM content_reviews r WHERE decided_at >= ?1 AND route = 'hold'
+ GROUP BY h.id, f.source, f.category, f.model) GROUP BY decision, escalate, version, source, category, model ORDER BY n DESC LIMIT 400`;
+export const REVIEW_DECIDED_SQL = reviewFindingsSql(`SELECT id, decision, escalate, prompt_version AS version FROM content_reviews r WHERE decided_at >= ?1 AND route = 'hold'
  AND decision IN ('approve', 'reject') AND ${REVIEW_SHOWN} ORDER BY decided_at DESC LIMIT 500`);
-export const REVIEW_WAITING_SQL = reviewFindingsSql(`SELECT id, 'waiting' AS decision, escalate FROM content_reviews r WHERE status = 'in_review' AND route = 'hold'
+export const REVIEW_WAITING_SQL = reviewFindingsSql(`SELECT id, 'waiting' AS decision, escalate, prompt_version AS version FROM content_reviews r WHERE status = 'in_review' AND route = 'hold'
  AND ${REVIEW_SHOWN} LIMIT 500`);
 
-export const REVIEW_RECORDED_SQL = reviewFindingsSql(`SELECT id, 'recorded' AS decision, escalate FROM content_reviews r WHERE checked_at >= ?1 AND mode = 'shadow'
+export const REVIEW_RECORDED_SQL = reviewFindingsSql(`SELECT id, 'recorded' AS decision, escalate, prompt_version AS version FROM content_reviews r WHERE checked_at >= ?1 AND mode = 'shadow'
  AND route = 'hold' AND decision IS NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 500`);
 
 /**
@@ -165,13 +165,13 @@ export const REVIEW_RECORDED_SQL = reviewFindingsSql(`SELECT id, 'recorded' AS d
  * category and what people answered. Nothing with a child-safety score or under a takedown is in it. A passed text
  * has no category here, whatever small score it got.
  */
-export const TEXT_CHECKS_SQL = `SELECT surface, language, outcome, category, answer, mode, COUNT(*) AS n, SUM(missed) AS missed FROM (
+export const TEXT_CHECKS_SQL = `SELECT surface, language, outcome, category, answer, mode, version, COUNT(*) AS n, SUM(missed) AS missed FROM (
  SELECT surface, language, CASE WHEN decision = 'none' THEN 'passed' WHEN decision = 'skipped' THEN 'not_checked' ELSE 'flagged' END AS outcome,
  CASE WHEN decision IN ('none', 'skipped') THEN NULL ELSE top_category END AS category,
  CASE WHEN decision IN ('none', 'skipped') THEN NULL WHEN review_status = 'agreed' THEN 'right' WHEN review_status = 'disagreed' THEN 'wrong' ELSE 'waiting' END AS answer,
- CASE WHEN decision IN ('would_flag', 'would_hide') THEN 'recorded' ELSE 'acting' END AS mode, missed_category IS NOT NULL AS missed
+ CASE WHEN decision IN ('would_flag', 'would_hide') THEN 'recorded' ELSE 'acting' END AS mode, missed_category IS NOT NULL AS missed, prompt_version AS version
  FROM moderation_signals s WHERE created_at >= ?1 AND COALESCE(json_extract(categories_json, '$.S4'), 0) = 0 AND ${noCaseAboutSignalSql('s')}
- ORDER BY created_at DESC LIMIT 5000) GROUP BY surface, language, outcome, category, answer, mode ORDER BY n DESC LIMIT 400`;
+ ORDER BY created_at DESC LIMIT 5000) GROUP BY surface, language, outcome, category, answer, mode, version ORDER BY n DESC LIMIT 800`;
 
 /** Every statement this script sends: SELECT only. */
 export const ALL_SQL = [TEXT_CHECKS_SQL, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, REVIEW_RECORDED_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
@@ -218,7 +218,7 @@ export function topFrames(stack: string | null | undefined, n = 4): string[] {
 
 const out: string[] = [];
 /** What the public part is made of */
-const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs' | 'reviews' | 'texts'> = { groups: null, actions: null, collectorFailures: null, logs: [], reviews: null, texts: null };
+const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs' | 'reviews' | 'texts' | 'reviewFailures'> = { groups: null, actions: null, collectorFailures: null, logs: [], reviews: null, texts: null, reviewFailures: null };
 const p = (s = '') => out.push(scrub(s));
 
 const left: LeftOut = { lines: 0, groups: null, items: null };
@@ -345,8 +345,8 @@ async function costRuns(env: EnvName, since: Date): Promise<void> {
 /** The sealed part's lines on the automatic check of videos: with the model and how high the scores were. Pure. */
 export function reviewLines(checks: any[], findings: any[]): string[] {
 	return [
-		...checks.map((r) => `- checks: mode ${r.mode}, ${r.video ? 'videos' : 'pictures and audio tracks'}, ${r.route}${r.hold_cause ? ` (${r.hold_cause})` : ''}${r.escalate ? ', escalated' : ''} ×${r.n}`),
-		...findings.map((r) => `- ${r.decision}: ${r.source} ${r.category} by ${r.model}${r.escalate ? ', escalated' : ''}, ${r.n} reviews; best score under 0.2: ${r.low}, 0.2 to 0.5: ${r.mid}, from 0.5: ${r.high}; the only reason in ${r.alone}`),
+		...checks.map((r) => `- checks: mode ${r.mode}, ${r.video ? 'videos' : 'pictures and audio tracks'}, ${r.route}${r.hold_cause ? ` (${r.hold_cause})` : ''}${r.escalate ? ', escalated' : ''}, version ${r.version ?? '–'} ×${r.n}`),
+		...findings.map((r) => `- ${r.decision}: ${r.source} ${r.category} by ${r.model}${r.escalate ? ', escalated' : ''}, version ${r.version ?? '–'}, ${r.n} reviews; best score under 0.2: ${r.low}, 0.2 to 0.5: ${r.mid}, from 0.5: ${r.high}; the only reason in ${r.alone}`),
 	];
 }
 
@@ -367,7 +367,7 @@ async function videoReviews(env: EnvName, until: Date): Promise<void> {
 
 /** The sealed part's lines on the checks of written text, with the language. Pure. */
 export function textLines(rows: any[]): string[] {
-	return rows.map((r) => `- ${r.surface} ${r.language ?? '–'}: ${r.outcome}${r.category ? ` ${r.category} (${r.mode}, ${r.answer})` : ''} ×${r.n}${r.missed ? `, a person found something in ${r.missed}` : ''}`);
+	return rows.map((r) => `- ${r.surface} ${r.language ?? '–'}: ${r.outcome}${r.category ? ` ${r.category} (${r.mode}, ${r.answer})` : ''}, version ${r.version ?? '–'} ×${r.n}${r.missed ? `, a person found something in ${r.missed}` : ''}`);
 }
 
 async function textChecks(env: EnvName, until: Date): Promise<void> {
@@ -376,6 +376,61 @@ async function textChecks(env: EnvName, until: Date): Promise<void> {
 	if (!r.ok) return p(`- not readable: ${r.error}`), p();
 	for (const line of textLines(r.rows)) p(line);
 	data.texts = r.rows as TextCheckRow[];
+	p();
+}
+
+/** What a failed step of the video review says about why, in words that can be public. */
+export function failureKind(error: unknown): ReviewFailureRow['kind'] {
+	const text = typeof error === 'string' ? error : JSON.stringify(error ?? '');
+	if (/rate.?limit|too many requests|capacity|\b(429|3036|3040)\b/i.test(text)) return 'rate_limit';
+	if (/no answer within|time[d ]*out|\b(408|504|524|3046)\b/i.test(text)) return 'timeout';
+	if (/unreadable|incomplete|no answers|left pictures out/i.test(text)) return 'unreadable_answer';
+	if (/could not be read|chunk missing/i.test(text)) return 'media';
+	if (/\b5\d\d\b|internal (server )?error|unavailable|upstream|network/i.test(text)) return 'server_error';
+	return 'other';
+}
+
+const REVIEW_STOPS: Array<[string, ReviewFailureRow['then']]> = [
+	['[Review] Check interrupted, will go on', 'went_on'],
+	['[Review] Check failed, will retry', 'retried'],
+	['[Review] Check failed for good', 'gave_up'],
+];
+
+/** The failures of the video review, by why and what followed. Pure. */
+export function reviewFailures(all: any[]): ReviewFailureRow[] {
+	const rows = new Map<string, ReviewFailureRow>();
+	for (const e of all) {
+		const source = typeof e.source === 'object' && e.source ? e.source : {};
+		const text = String(source.msg ?? source.message ?? e.$metadata?.message ?? '');
+		const then = REVIEW_STOPS.find(([start]) => text.includes(start))?.[1];
+		if (!then) continue;
+		const kind = failureKind(source.error);
+		const row = rows.get(`${then} ${kind}`) ?? { then, kind, n: 0 };
+		row.n++;
+		rows.set(`${then} ${kind}`, row);
+	}
+	return [...rows.values()].sort((a, b) => b.n - a.n);
+}
+
+/** Its own query, so that a busy day's cap on the log lines never hides them. */
+async function reviewStops(scripts: string[], since: Date, until: Date): Promise<void> {
+	p('## Video review: steps that failed (from the logs)');
+	const read = await Promise.all(
+		scripts.map((script) =>
+			post(`/accounts/${account}/workers/observability/telemetry/query`, {
+				queryId: `prod-errors-review-${script}`,
+				timeframe: { from: since.getTime(), to: until.getTime() },
+				view: 'events',
+				limit: 1000,
+				parameters: { datasets: ['cloudflare-workers'], filters: [{ key: '$workers.scriptName', operation: 'eq', type: 'string', value: script }], filterCombination: 'and', needle: { value: '[Review] Check', isRegex: false, matchCase: true } },
+			}),
+		),
+	);
+	const failed = read.find((r) => !r.ok);
+	if (failed) return p(`- not readable: ${errs(failed)}`), p();
+	data.reviewFailures = reviewFailures(read.flatMap((r) => r.body.result?.events?.events ?? []));
+	for (const row of data.reviewFailures) p(`- ${row.then}: ${row.kind} ×${row.n}`);
+	if (!data.reviewFailures.length) p('- none');
 	p();
 }
 
@@ -581,6 +636,7 @@ async function main(): Promise<void> {
 	// Observability keeps 7 days at most; the query window is capped at 72 h to bound the read
 	const logSince = new Date(Math.max(since.getTime(), until.getTime() - 72 * 3600_000));
 	for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await logs(app, s, logSince, until);
+	await reviewStops(scriptsFor(env).processor ?? [], logSince, until);
 	await endedRuns(Object.values(scriptsFor(env)).flat(), logSince, until);
 	const needles = arg('paths', '').split(',').map((n) => n.trim()).filter((n) => n.startsWith('/') && !restrictedPath(n)).slice(0, 10);
 	if (needles.length) for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await pathTrace(app, s, needles, logSince, until);
