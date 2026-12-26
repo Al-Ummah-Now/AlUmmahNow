@@ -7,6 +7,7 @@ import { aboutChildren, reviewFindingHolds, type ReviewFinding, type VideoReview
 import { asksForMinors, standing } from '../text-check/judge';
 import type { TextAbout } from '../text-check/rules';
 import type { ImageScores, ModerationProvider, TextExample, TextVerdict, Usage } from './provider';
+import { ProviderError } from './provider';
 import { RunStopped, type SavedRun } from './progress';
 import type { Passage } from './words';
 
@@ -23,6 +24,13 @@ export type Silenced = ReadonlySet<string>;
 export const silenceKey = (category: string, hash: string) => `${category}|${hash}`;
 /** Nothing about a child is ever left out, whatever was answered. */
 export const isSilenced = (silenced: Silenced | undefined, category: string, hash: string | undefined): boolean => !!hash && !aboutChildren(category) && !!silenced?.has(silenceKey(category, hash));
+
+/** What is to be looked at is not made yet: the check waits, which is no failed attempt (consumer.ts). */
+export class NotReadyYet extends ProviderError {
+  constructor(message: string) {
+    super(message, true);
+  }
+}
 
 export interface LookDeps {
   provider: ModerationProvider;
@@ -42,7 +50,7 @@ export async function lastTry<T>(deps: Pick<LookDeps, 'failed' | 'gaveUp'>, step
   try {
     return await work();
   } catch (error) {
-    if (!deps.failed || error instanceof RunStopped) throw error;
+    if (!deps.failed || error instanceof RunStopped || error instanceof NotReadyYet) throw error;
     deps.failed(step, error);
     return null;
   }
