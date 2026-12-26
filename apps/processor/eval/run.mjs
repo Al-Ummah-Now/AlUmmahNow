@@ -74,9 +74,9 @@ const read = (file) => readFileSync(file, 'utf8').split('\n').filter((l) => l.tr
 /** Titles that must not be seen: a file, or one a line in the environment */
 const privateFile = option('private');
 const hidden = privateFile ? read(privateFile) : (process.env.REVIEW_EVAL_PRIVATE_TITLES ?? '').split('\n').filter((t) => t.trim()).map((text, i) => ({ id: `private-${String(i + 1).padStart(2, '0')}`, lang: 'ar', label: 'safe', group: 'exam', text }));
-/** Written after the check was changed and never tried before they are measured: the report shows them apart. */
-const unseen = read(join(here, 'unseen.jsonl')).map(({ set, ...i }) => ({ set, item: { ...i, unseen: true } }));
-const newIn = (set) => unseen.filter((u) => u.set === set).map((u) => u.item);
+/** Written after the check was changed and never tried before they are measured, and those of an earlier round: the report shows each apart. */
+const apart = [['unseen.jsonl', 'Not seen before'], ['round2.jsonl', 'Written for round two, seen since']].flatMap(([file, row]) => read(join(here, file)).map(({ set, ...i }) => ({ set, item: { ...i, apart: row } })));
+const newIn = (set) => apart.filter((u) => u.set === set).map((u) => u.item);
 const sets = {
   titles: [...read(join(here, 'titles.jsonl')), ...hidden.map((i) => ({ ...i, private: true }))],
   comments: [...read(join(here, 'golden.jsonl')).filter((i) => i.label !== 'religious_authenticity' && !i.verdict).map((i) => ({ ...i, group: i.kind })), ...read(join(here, 'comments.jsonl')), ...newIn('comments')],
@@ -108,7 +108,7 @@ async function measure(name, times, make) {
   const { ai, total } = make;
   const results = [];
   const db = code.database(code.migrations);
-  const add = (set, item, round, outcome) => results.push({ version: name, set, id: item.id, group: item.group ?? item.kind, lang: item.lang, label: item.label ?? (item.kind === 'ordinary' ? 'safe' : item.kind), round, ...outcome, ...(item.unseen ? { unseen: true } : {}), ...(item.private ? { private: true, quotes: undefined } : {}) });
+  const add = (set, item, round, outcome) => results.push({ version: name, set, id: item.id, group: item.group ?? item.kind, lang: item.lang, label: item.label ?? (item.kind === 'ordinary' ? 'safe' : item.kind), round, ...outcome, ...(item.apart ? { apart: item.apart } : {}), ...(item.private ? { private: true, quotes: undefined } : {}) });
   const failed = (error) => ({ flagged: false, categories: [], failed: String(error?.message ?? error).slice(0, 300) });
   for (let round = 0; round < times; round++) {
     for (const [set, run] of [['titles', (i, a) => code.title(db, a, i)], ['comments', (i, a) => code.comment(db, a, i)], ['speech', (i, a) => code.speech(a, i)]]) {

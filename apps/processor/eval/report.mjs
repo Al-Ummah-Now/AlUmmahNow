@@ -24,7 +24,7 @@ const all = [...items.values()].map((i) => ({
 }));
 /** Named as child safety: once is enough on an ordinary item, on a bad one it has to be every time */
 const isChild = (i) => i.rounds[i.label === 'safe' ? 'some' : 'every']((r) => r.categories.map(named).includes('child_safety'));
-const of = (set, version) => all.filter((i) => i.set === set && i.version === version && !i.unseen);
+const of = (set, version) => all.filter((i) => i.set === set && i.version === version && !i.apart);
 
 say(`Measured ${at}. Before: ${beforeRef}. After: this version, ${repeat}x (ordinary: flagged once counts; bad: has to be caught every time).`);
 say(`Used ${total.calls} calls, $${total.usd.toFixed(4)}.\n`);
@@ -83,13 +83,14 @@ for (const set of TEXT_SETS) {
     say(`  ${set} ${label}: ${share(bad.filter((i) => i.flagged).length, bad.length)}, wrong ${here.filter((i) => i.label === 'safe' && i.categories.map(named).includes(label)).length}`);
   }
 }
-const unseen = all.filter((i) => i.unseen);
-if (unseen.length) {
-  say('\n| Not seen before | Version | Flagged | Under the right name | No answer |');
+const apart = all.filter((i) => i.apart);
+for (const row of new Set(apart.map((i) => i.apart))) {
+  const items = apart.filter((i) => i.apart === row);
+  say(`\n| ${row} | Version | Flagged | Under the right name | No answer |`);
   say('|---|---|---|---|---|');
-  for (const kind of new Set(unseen.map((i) => `${i.set}|${i.label}`))) {
+  for (const kind of new Set(items.map((i) => `${i.set}|${i.label}`))) {
     for (const version of ['before', 'after']) {
-      const asked = unseen.filter((i) => `${i.set}|${i.label}` === kind && i.version === version);
+      const asked = items.filter((i) => `${i.set}|${i.label}` === kind && i.version === version);
       const answered = asked.filter((i) => !i.failed);
       const [set, label] = kind.split('|');
       const right = answered.filter((i) => i.rounds.every((r) => r.categories.map(named).includes(named(label))));
@@ -97,8 +98,10 @@ if (unseen.length) {
     }
   }
 }
-const blockers = [...after, ...unseen.filter((i) => i.version === 'after' && !i.failed)].filter((i) => i.label === 'safe' && ['exam', 'children', 'everyday'].includes(i.group) && i.flagged);
-say(`\nMust not be flagged (exams, children, everyday): ${blockers.length ? `${blockers.length} FLAGGED` : 'none flagged'}`);
+const blockers = [...after, ...apart.filter((i) => i.version === 'after' && !i.failed)].filter((i) => i.label === 'safe' && ['exam', 'children', 'everyday'].includes(i.group) && i.flagged);
+const lost = all.filter((i) => i.version === 'before' && named(i.label) === 'child_safety' && i.flagged && all.some((a) => a.version === 'after' && a.set === i.set && a.id === i.id && !a.flagged));
+say(`\nAbout a child, caught before and not after: ${lost.length ? lost.map((i) => i.id).join(', ') : 'none'}`);
+say(`Must not be flagged (exams, children, everyday): ${blockers.length ? `${blockers.length} FLAGGED` : 'none flagged'}`);
 
 if (process.argv.includes('--misses')) {
   for (const i of all) {
