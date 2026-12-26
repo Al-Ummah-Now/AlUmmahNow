@@ -1437,7 +1437,7 @@ const en = {
       label: 'Which passed videos',
       all: 'All that passed',
       only: 'Asked to look at',
-      hint: 'A few passed videos, picked for a person to look at too. Open one and say whether anything was missed. It then leaves this list.',
+      hint: 'About half of the passed videos, picked for a person to look at too. Open one and say whether anything was missed. It then leaves this list.',
       empty: 'There is nothing to look at right now.',
     },
     wouldHoldTitle: 'Why it would have been held',
