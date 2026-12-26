@@ -16,7 +16,7 @@ export function BulkBar({ count, label, selectedText, onClear, children, extra, 
       role="region"
       aria-label={label}
       hidden={count === 0}
-      className="sticky bottom-4 z-20 mt-4 bg-surface border border-border rounded-lg shadow-lg p-3 flex flex-col gap-3"
+      className="sticky bottom-4 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 mt-4 bg-surface border border-border rounded-lg shadow-lg p-3 flex flex-col gap-3"
       data-testid={testId}
       data-count={count}
     >

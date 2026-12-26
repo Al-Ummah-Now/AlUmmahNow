@@ -47,8 +47,8 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions, s
             <SortHeader {...head} label={t('ai.columns.reason')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} className="md:w-[12%]" testId="ai-sort-reason" />
             <SortHeader {...head} label={t('ai.columns.sure')} column={{ asc: 'confidence_asc', desc: 'confidence_desc', first: 'desc' }} className="md:w-[10%]" testId="ai-sort-sure" />
             <SortHeader {...head} label={t('ai.columns.outcome')} column={{ asc: 'state_asc', desc: 'state_desc', first: 'asc' }} className="md:w-[14%]" testId="ai-sort-outcome" />
-            <SortHeader {...head} label={dateLabel} column={{ asc: 'oldest', desc: 'newest', first: 'desc' }} className="md:w-[8%]" testId="ai-sort-date" />
-            <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted md:w-[18%]">{t('ai.columns.actions')}</th>
+            <SortHeader {...head} label={dateLabel} column={{ asc: 'oldest', desc: 'newest', first: 'desc' }} className="md:w-[10%]" testId="ai-sort-date" />
+            <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted md:w-[16%]">{t('ai.columns.actions')}</th>
           </tr>
         </thead>
         <tbody {...stackTable.rowgroup} className="divide-y divide-border">
