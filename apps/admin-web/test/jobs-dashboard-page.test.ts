@@ -318,7 +318,8 @@ describe('the jobs dashboard', () => {
     await page.choose('jobs-filter-pipeline', 'media');
     assert.deepEqual([button().disabled, page.text('jobs-bulk-why')], [true, 'Retry is off for this pipeline.']);
     await page.choose('jobs-filter-pipeline', 'captions');
-    assert.deepEqual([button().disabled, page.q('jobs-bulk-why')], [false, null]);
+    assert.equal(button().disabled, false);
+    assertNoElement(page.q('jobs-bulk-why'));
     await page.click(button());
     assert.deepEqual(asked('retry-failed/preview')[0]!.body, { pipeline: 'captions' });
     assert.equal(asked('retry-failed').length, 0);
@@ -331,7 +332,8 @@ describe('the jobs dashboard', () => {
   it('actions off: read only; the pipelines that have them are a super admin’s to choose', async () => {
     answers['GET actions'] = () => ({ on: false, pipelines: [], canManage: false });
     let page = await opened();
-    assert.deepEqual([page.q('jobs-bulk'), page.q('jobs-action-settings')], [null, null]);
+    assertNoElement(page.q('jobs-bulk'));
+    assertNoElement(page.q('jobs-action-settings'));
     await unmount();
     answers['GET actions'] = () => ({ on: true, pipelines: ['captions'], canManage: true });
     answers['PUT actions'] = (c) => ({ on: true, pipelines: (c.body as { pipelines: string[] }).pipelines, canManage: true });

@@ -256,7 +256,8 @@ describe('the official handle’s tick on the form (§3.5)', () => {
       const staff = await mount([user('usr_1', { isStaff: true })], [answer]);
       await staff.pick('usr_1');
       await staff.transfer('@ummah');
-      assert.deepEqual([staff.tick(), staff.submit().disabled, staff.sent.length], [null, false, 1]);
+      assertNoElement(staff.tick());
+      assert.deepEqual([staff.submit().disabled, staff.sent.length], [false, 1]);
       await staff.unmount();
       const ticked = await mount([user('usr_1', { isStaff: false })], [answer]);
       await ticked.pick('usr_1');
