@@ -151,7 +151,7 @@ const moderation = {
     'review-accuracy': {
       label: 'How often the check is right',
       tip: 'What people answered about the flags on videos, per category, and limits those answers suggest.',
-      body: 'Each “Right” or “Wrong” counts for the category of the flag, for the current version of the check only. A higher limit is suggested only if it avoids wrong flags, loses no flag that someone confirmed, and still flags every clear violation in the test set. “Use this limit” counts for new checks from then on; you can undo it or take it back. Child safety never gets a higher limit. Answers given for several at once count less: a “Wrong” among them never leads to a suggestion.',
+      body: 'Each “Right” or “Wrong” counts for the category of the flag, for the current version of the check only. A higher limit is suggested only if it avoids wrong flags, loses no flag that someone confirmed, and still flags every clear violation that the check finds in the test set. “Use this limit” counts for new checks from then on; you can undo it or take it back. Child safety never gets a higher limit. Answers given for several at once count less: a “Wrong” among them never leads to a suggestion.',
     },
     'review-ready': {
       label: 'Ready to hold videos',
