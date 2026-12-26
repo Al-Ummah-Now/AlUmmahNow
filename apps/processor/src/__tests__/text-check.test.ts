@@ -8,7 +8,7 @@ import { handleModerationScan } from '../moderation/consumer';
 import { forgetModerationTexts } from '../moderation/store';
 import { writtenResult } from '../review/written';
 import { silenceKey } from '../review/looks';
-import { confirmMarks, judgeWritten } from '../text-check/judge';
+import { confirmHints, confirmMarks, judgeWritten } from '../text-check/judge';
 import { plainText, textLookInput, textPolicyInput } from '../text-check/rules';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 import { askedAbout, firstAnswer, isFirstLook, isSecondLook, secondAnswer } from './text-check-answers';
@@ -124,6 +124,26 @@ describe('comments', () => {
     const t = setup({ guard: 'unsafe\nS4', second: (input) => secondAnswer(input, false) });
     expect((await t.scan('text', comment)).decision).toBe('would_flag');
     expect(t.rows()[0]).toMatchObject({ top_category: 'S4', top_score: 1 });
+  });
+  it('a mark under a near name is also asked as what it can really be, in the same question', async () => {
+    const look = async (marks: Array<{ category: string; score: number }>, yes: string[]) => {
+      const asked: string[][] = [];
+      const judged = await confirmHints(async (_s, user) => {
+        const names = askedAbout({ messages: [{ content: '' }, { content: user }] });
+        asked.push(names);
+        return { verdicts: Object.fromEntries(names.map((name) => [name, { violates: yes.includes(name), score: yes.includes(name) ? 0.9 : 0.3, quote: '' }])) };
+      }, { text: 'text' }, marks);
+      expect(asked).toHaveLength(1);
+      return { asked: asked[0], found: judged.found.map((f) => f.category), cleared: judged.cleared.map((c) => c.category) };
+    };
+    // An insult to a group nobody named is no insult to a person, and is hate
+    expect(await look([{ category: 'harassment', score: 1 }, { category: 'sectarian_hate', score: 1 }], ['hate'])).toEqual({ asked: ['harassment', 'sectarian_hate', 'hate'], found: ['S10'], cleared: ['harassment', 'sectarian_hate'] });
+    // One name is enough, except about a child
+    expect((await look([{ category: 'harassment', score: 1 }], ['harassment', 'hate'])).found).toEqual(['harassment']);
+    expect((await look([{ category: 'sexual', score: 1 }], ['sexual_explicit_language', 'child_safety'])).found).toEqual(['sexual', 'S4']);
+    // Asking raises nothing by itself, and nothing else is asked about more
+    expect(await look([{ category: 'sexual', score: 1 }], [])).toEqual({ asked: ['sexual_explicit_language', 'child_safety'], found: [], cleared: ['sexual'] });
+    expect((await look([{ category: 'spam', score: 1 }], [])).asked).toEqual(['spam']);
   });
   it('a second look that cannot run is tried again, and on the last attempt the hint stands', async () => {
     const t = setup({ guard: 'unsafe\nS1', second: () => 'no answer' });

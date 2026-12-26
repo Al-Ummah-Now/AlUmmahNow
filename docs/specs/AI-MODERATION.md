@@ -98,7 +98,10 @@ content write (api-videos)
 **As built (`apps/processor/src/text-check`):** titles, descriptions and tags are judged by the same rules as the video
 review (docs/specs/VIDEO-REVIEW.md §4). A first look marks categories; a second one sees the text with the kind of text it
 is and has to confirm each one and quote the words. Llama Guard is not asked about titles. Comments, posts and chat still
-go through it first; what it marks flags nothing until the second look confirms it.
+go through it first; what it marks flags nothing until the second look confirms it. The first check of
+comments, posts and chat has no question about child safety or hate in general, so the second look is also asked about
+child safety when something was marked as sexual, and about hate when something was marked as an insult or sectarian hate.
+It is one question more in the same call.
 Child safety is an explicit question of its own; a yes, or no answer to it, goes to a person. The text is
 normalised for the check only (full-width letters, for example); the stored one is not changed.
 

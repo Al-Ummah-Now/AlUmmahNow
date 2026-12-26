@@ -10,13 +10,19 @@ export async function transcribe(ai: AiRunner, chunks: Array<{ base64: string; s
   return filterTranscript(heard.flat());
 }
 
-/** Where each phrase is found, in the passages the check reads; `words` false: as when the model gives no word times. */
-export async function locate(transcript: TranscriptSegment[], phrases: string[], words: boolean): Promise<Array<{ startMs: number; endMs: number; approx: boolean } | null>> {
+/** How far the transcript's own times may be off before a phrase counts as not found in its passage */
+const NEAR_MS = 15_000;
+
+/**
+ * Where each phrase is found. As in the check, a quote is looked for in the passage it is from and nowhere else;
+ * `words` false: as when the model gives no word times.
+ */
+export async function locate(transcript: TranscriptSegment[], phrases: Array<{ text: string; startMs: number; endMs: number }>, words: boolean): Promise<Array<{ startMs: number; endMs: number; approx: boolean } | null>> {
   const passages = passagesOf(words ? transcript : transcript.map(({ startMs, endMs, text }) => ({ startMs, endMs, text })), 1500);
   return Promise.all(
     phrases.map(async (phrase) => {
-      for (const passage of passages) {
-        const at = await locateQuote(phrase, passage.words);
+      for (const passage of passages.filter((p) => p.startMs <= phrase.endMs + NEAR_MS && p.endMs >= phrase.startMs - NEAR_MS)) {
+        const at = await locateQuote(phrase.text, passage.words);
         if (at) return { startMs: at.startMs, endMs: at.endMs, approx: at.approx };
       }
       return null;
