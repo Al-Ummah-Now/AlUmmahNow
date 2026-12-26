@@ -19,3 +19,34 @@ that must follow).
 
   Prints precision and recall per category × language, with and without the extension classifier.
   Enforcement gate (plan §7): precision ≥ 0.90 for `hide`, recall ≥ 0.80 for `flag`, both languages.
+
+# Before and after a change (titles, comments, speech, pictures)
+
+`run.mjs` sends the test sets through the real code of two versions, this checkout and an older one
+(`--before`, `origin/main` by default), and `report.mjs` prints the table: ordinary items flagged, bad
+ones caught, precision, and child safety on its own.
+
+| Set | What is in it |
+|---|---|
+| `titles.jsonl` | Titles, some with a description. Exams, competitions, children and everyday life must never be flagged, nor may the religious subjects (battles, punishments, marriage and purity, death, end times, sects, refutations). `bad_*` groups are clear violations |
+| `golden.jsonl`, `comments.jsonl` | Comments |
+| `speech.jsonl` | Passages of a transcript; `after` is what is said next. Speech recognition is not part of it |
+| pictures | Drawn by `pictures.mjs`: ordinary scenes, also dim, faded and low quality, and four drawn injuries, reported apart |
+
+Rules for the sets: everything is made up, names included; no users' content, no real people, no
+graphic or sexual pictures, no Quran text. A real title that was flagged wrongly goes, unchanged, only
+into a private file outside the repository (`--private`), and here as an equivalent with another name.
+
+Limits: drawings show how a scene is treated, not photographs, and nothing here measures how many
+sexual pictures are caught. An item that got no answer is listed as such, never as "not flagged".
+
+```bash
+node eval/pictures.mjs <dir>/pictures
+node eval/run.mjs --plan --out <dir> --pictures <dir>/pictures      # counts calls and cost, asks nothing
+CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... \
+  node eval/run.mjs --live --max-calls N --max-usd X --out <dir> --pictures <dir>/pictures
+node eval/report.mjs <dir>/results.json --misses
+```
+
+A live run costs money: get the plan's numbers approved first. It stops at either limit, and refuses
+to start in CI or tests.
