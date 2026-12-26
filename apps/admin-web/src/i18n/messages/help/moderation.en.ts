@@ -76,7 +76,7 @@ const moderation = {
     'ai-caps': {
       label: 'AI moderation switches and budget',
       tip: 'Turn the checks on or off, add the platform categories, and set the daily limit and live chat’s share of it.',
-      body: 'Off stops the checks from the next message on; content stays as it is. The platform categories classifier adds categories such as spam and charity scams and uses more neurons. The daily budget caps neurons per day. Live chat’s share caps how much of it live chat checks may use; {#0} turns those checks off.',
+      body: 'Off stops the checks from the next message on; content stays as it is. The platform categories classifier decides whether categories such as spam and charity scams count in titles, comments, posts and chat; the questions about a child’s safety are asked either way. The daily budget caps neurons per day. Live chat’s share caps how much of it live chat checks may use; {#0} turns those checks off.',
     },
     'ai-policies': {
       label: 'Categories',
