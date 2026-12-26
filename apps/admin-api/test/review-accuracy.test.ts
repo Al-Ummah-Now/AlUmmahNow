@@ -45,11 +45,12 @@ describe('a suggested limit', () => {
 });
 
 describe('ready to hold videos', () => {
-  const good: ReviewEvidence = { answered: 30, right: 24, looked: 30, missed: 3, missedSevere: 0, checks: 100, noAnswer: 5 };
+  const good: ReviewEvidence = { checked: 100, held: 3, heldAnswered: 3, heldWrong: 2, looked: 50, missed: 2, missedSevere: 0, noAnswer: 5 };
 
-  it('needs every one of the six', () => {
+  it('needs every one of them', () => {
     assert.equal(reviewReadiness(good).ready, true);
-    const bad: Array<[Partial<ReviewEvidence>, string]> = [[{ answered: 29, right: 29 }, 'answered'], [{ right: 23 }, 'right_share'], [{ looked: 29, missed: 0 }, 'looked'], [{ missedSevere: 1 }, 'missed_severe'], [{ missed: 4 }, 'missed_share'], [{ noAnswer: 6 }, 'no_answer_share']];
+    assert.equal(reviewReadiness({ ...good, held: 0, heldAnswered: 0, heldWrong: 0 }).ready, true);
+    const bad: Array<[Partial<ReviewEvidence>, string]> = [[{ checked: 99, heldWrong: 1, noAnswer: 0 }, 'checked'], [{ heldAnswered: 2 }, 'held_answered'], [{ heldWrong: 3 }, 'wrongly_held_share'], [{ looked: 49 }, 'looked'], [{ missedSevere: 1 }, 'missed_severe'], [{ missed: 3 }, 'missed_share'], [{ noAnswer: 6 }, 'no_answer_share']];
     for (const [change, key] of bad) {
       const { ready, needs } = reviewReadiness({ ...good, ...change });
       assert.deepEqual([ready, needs.filter((n) => !n.ok).map((n) => n.key)], [false, [key]]);
@@ -57,7 +58,7 @@ describe('ready to hold videos', () => {
   });
 
   it('is not reached by nothing', () => {
-    const { needs } = reviewReadiness({ answered: 0, right: 0, looked: 0, missed: 0, missedSevere: 0, checks: 0, noAnswer: 0 });
+    const { needs } = reviewReadiness({ checked: 0, held: 0, heldAnswered: 0, heldWrong: 0, looked: 0, missed: 0, missedSevere: 0, noAnswer: 0 });
     assert.equal(needs.some((n) => n.ok), false);
   });
 });
@@ -114,17 +115,68 @@ describe('GET /accuracy', () => {
     assert.deepEqual([of.hate!.right, of.hate!.wrong, of.hate!.bulk, of.hate!.missed], [1, 2, 1, 0]);
     assert.deepEqual(of.hate!.weeks, [{ week: '2026-12-14', right: 0, wrong: 1 }, { week: '2026-12-21', right: 1, wrong: 1 }]);
     assert.deepEqual([of.gore!.missed, of.none], [1, undefined]);
-    assert.deepEqual([r.evidence.answered, r.evidence.right, r.evidence.looked, r.evidence.missed, r.evidence.missedSevere], [2, 1, 2, 1, 1]);
     assert.equal(r.readiness.ready, false);
   });
 
-  it('a check without an answer is counted as that', async () => {
-    const row = (id: string, route: string, cause: string | null) => t.put('content_reviews', { id, subject_type: 'video', subject_id: id, status: 'shadow', mode: 'shadow', route, hold_cause: cause, prompt_version: REVIEW_PROMPT_VERSION, created_at: 'x', updated_at: 'x', checked_at: '2026-12-24T00:00:00Z' });
-    await row('a', 'approve', null);
-    await row('b', 'hold', 'check_failed');
-    await row('c', 'hold', 'risk');
-    const { evidence } = await readAccuracy(t.db as never, normaliseVideoReviewSettings({}), new Date('2026-12-25T12:00:00Z'));
-    assert.deepEqual([evidence.checks, evidence.noAnswer], [3, 1]);
+  const check = async (id: string, route = 'approve', extra: Record<string, unknown> = {}) =>
+    t.put('content_reviews', { id, subject_type: 'video', subject_id: `s-${id}`, status: 'shadow', mode: 'shadow', route, hold_cause: route === 'hold' ? 'risk' : null, prompt_version: REVIEW_PROMPT_VERSION, created_at: 'x', updated_at: 'x', checked_at: '2026-12-24T00:00:00Z', ...extra });
+  const flag = (review: string, id: string, extra: Record<string, unknown> = {}) =>
+    t.put('content_review_findings', { id, review_id: review, source: 'transcript', category: 'hate', score: 0.6, content_hash: `h-${id}`, decisive: 1, model: 'm', created_at: 'x', ...extra });
+  const say = (review: string, id: string | null, answer: string, extra: Record<string, unknown> = {}) => t.answer({ review_id: review, subject_id: `s-${review}`, finding_id: id, ...(id ? { flag_key: `h-${id}` } : {}), answer, ...extra });
+  const evidence = async () => (await readAccuracy(t.db as never, normaliseVideoReviewSettings({}), new Date('2026-12-25T12:00:00Z'))).evidence;
+
+  it('a held video is settled by one right flag, or by every flag that holds it being wrong', async () => {
+    for (const id of ['right', 'wrong', 'half', 'bulk-right', 'bulk-wrong', 'open']) {
+      await check(id, 'hold');
+      await flag(id, `${id}-1`);
+      await flag(id, `${id}-2`);
+      await flag(id, `${id}-3`, { decisive: 0 });
+    }
+    await say('right', 'right-1', 'right');
+    for (const n of [1, 2]) await say('wrong', `wrong-${n}`, 'wrong');
+    await say('half', 'half-1', 'wrong');
+    for (const n of [1, 2]) await say('bulk-right', `bulk-right-${n}`, 'right', { bulk: 1 });
+    // The flag was written anew by a second check: the same words, another id
+    for (const n of [1, 2]) await say('bulk-wrong', `bulk-wrong-${n}`, 'wrong', { bulk: 1, finding_id: 'older' });
+    await say('open', 'open-3', 'wrong');
+    assert.deepEqual(await evidence(), { checked: 6, held: 6, heldAnswered: 3, heldWrong: 2, looked: 0, missed: 0, missedSevere: 0, noAnswer: 0 });
+    await t.db.prepare("UPDATE content_reviews SET decision = 'approve' WHERE id = 'open'").run();
+    await t.db.prepare("UPDATE content_reviews SET decision = 'reject' WHERE id = 'half'").run();
+    assert.deepEqual([(await evidence()).heldAnswered, (await evidence()).heldWrong], [5, 3]);
+  });
+
+  it('a video that passes only since its flag was called wrong still counts as held wrongly', async () => {
+    await check('again');
+    await say('again', 'gone', 'wrong');
+    await check('weak');
+    await say('weak', 'gone-2', 'wrong', { score: 0.05 });
+    assert.deepEqual([(await evidence()).held, (await evidence()).heldWrong], [1, 1]);
+  });
+
+  it('counts each video once, by this version only, and a check without an answer as that', async () => {
+    await check('a', 'hold', { hold_cause: 'check_failed' });
+    await check('a2', 'approve', { subject_id: 's-a', checked_at: '2026-12-25T00:00:00Z' });
+    await check('b', 'hold', { hold_cause: 'budget' });
+    await check('old', 'hold', { prompt_version: 'older' });
+    await check('post', 'approve', { subject_type: 'post' });
+    const got = await evidence();
+    assert.deepEqual([got.checked, got.held, got.noAnswer], [2, 0, 1]);
+  });
+
+  it('looked at: passed videos only; something severe that was missed counts anywhere', async () => {
+    for (const id of ['clean', 'missed', 'unseen']) await check(id);
+    await check('held', 'hold');
+    await say('clean', null, 'clean', { category: 'none' });
+    await say('missed', null, 'missed', { category: 'spam' });
+    await say('held', null, 'missed', { category: 'gore' });
+    const got = await evidence();
+    assert.deepEqual([got.looked, got.missed, got.missedSevere], [2, 1, 1]);
+  });
+
+  it('nothing under a takedown is counted', async () => {
+    await check('case', 'hold');
+    await t.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('c', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 's-case')").run();
+    assert.equal((await evidence()).checked, 0);
   });
 
   it('is for admins', async () => {
