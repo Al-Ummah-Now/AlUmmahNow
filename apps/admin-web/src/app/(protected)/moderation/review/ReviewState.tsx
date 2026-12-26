@@ -53,7 +53,7 @@ export function ReviewState({ stats, opensAi, t, locale }: { stats: ReviewStatsV
         {today && today.checked > 0 && <span data-testid="review-resets">{fillNodes(t('review.resets'), { time: <LocalTime value={today.resetsAt} timeOnly /> })}</span>}
       </p>
       {stats.shadow14d.checked > 0 && mode === 'shadow' && (
-        <p className="text-sm text-fg-muted">{t('review.statsShadow', { checked: stats.shadow14d.checked, held: stats.shadow14d.wouldHold, nsfw: stats.shadow14d.nsfw })}</p>
+        <p className="text-sm text-fg-muted">{t('review.statsShadow', { checked: stats.shadow14d.checked, held: stats.shadow14d.wouldHold, nsfw: stats.shadow14d.nsfw })}{!!stats.shadow14d.noAnswer && <span data-testid="review-no-answer">{t('common.sep')}{t('review.statsNoAnswer', { count: stats.shadow14d.noAnswer })}</span>}</p>
       )}
       <p className="text-sm"><Link href="/moderation/review/settings" className={linkClass} data-testid="review-settings-link">{t('review.changeState')}</Link></p>
     </HelpCard>
