@@ -10,6 +10,7 @@ import { logger } from '../logger';
 import R2Repository from '../r2Repo';
 import { eligibleDuplicateVideo, indexDuplicateEvidence, removeDuplicateEvidence, type EvidenceVideo } from './index-evidence';
 import { scanDuplicateEvidencePage } from './scan-evidence';
+import { MediaServiceBusy } from './media-evidence';
 import { MediaReadPending, mediaProgressFor, SlicedMedia } from './scan-media';
 
 export const DUPLICATE_SCAN = 'duplicates.scan';
@@ -63,6 +64,11 @@ export async function queueDuplicateScanForVideo(env: DuplicateScanEnv, raw: unk
     logger.warn('[Duplicates] Could not queue a video scan', { videoId: video.id, error });
   }
 }
+
+/** A busy media service (it reads one video at a time per object) is waited for this often, then counts as a failure. */
+export const MEDIA_BUSY_WAITS = 20;
+const MEDIA_BUSY_SECONDS = 30;
+export const MEDIA_BUSY_NOTE = 'Waiting for the media service, which is busy';
 
 /** Why a video's own scan job retries: the delivery before it was cut off while reading the media. */
 export const MEDIA_CUT_OFF = 'Reading the video\'s media was cut off (a CPU, memory or time limit); trying again';
@@ -129,6 +135,8 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
   const active = typeof params.active === 'string' ? params.active : undefined;
   const videoId = active ?? requestedVideo ?? await nextVideoId(env.SEARCH_DB, after, channelId);
   let processed = Number(job.result?.processed ?? 0);
+  // The reason shown for a wait goes with the wait
+  let waited: { note?: null } = {};
   if (!videoId) {
     if (channelId) await recordDuplicateScan(env.SEARCH_DB, channelId);
     if (allManaged) return { done: false, params: { ...job.params, activeChannel: undefined, after: undefined, active: undefined, candidate: undefined, media: undefined, afterChannel: channelId }, result: { processed } };
@@ -155,6 +163,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
       logger.warn('[Duplicates] Reading the video\'s media was cut off; trying again', { jobId: job.id, videoId, claimedAt: job.updatedAt, attempt: job.attempts, offset: progress.original?.offset ?? progress.renditionHash?.offset ?? 0 });
       return { retryError: MEDIA_CUT_OFF, params: { ...params, media: progress }, result: job.result ?? {} };
     }
+    if (progress.waits) waited = { note: null };
     let skipMedia = false;
     if (cutOff) {
       const cutOffs = (progress.cutOffs ?? 0) + 1;
@@ -175,9 +184,14 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
       try {
         evidence = await indexDuplicateEvidence(env, video, inputRevision, skipMedia ? null : new SlicedMedia(env, video, progress));
       } catch (error) {
+        if (error instanceof MediaServiceBusy) {
+          const media = { ...progress, cutOffs: 0, waits: (progress.waits ?? 0) + 1 };
+          if (media.waits > MEDIA_BUSY_WAITS) return { retryError: error.message, params: { ...params, media }, result: { processed } };
+          return { done: false, params: { ...params, media }, result: { processed }, delaySeconds: MEDIA_BUSY_SECONDS, note: MEDIA_BUSY_NOTE };
+        }
         if (!(error instanceof MediaReadPending)) throw error;
         // This delivery's read is done; the next one continues it
-        return { done: false, params: { ...params, media: { ...error.progress, cutOffs: 0 } }, result: { processed } };
+        return { done: false, params: { ...params, media: { ...error.progress, cutOffs: 0 } }, result: { processed }, ...waited };
       }
       delete params.media;
     }
@@ -185,7 +199,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
       const cursor = typeof params.candidate === 'string' ? params.candidate : '';
       const page = await scanDuplicateEvidencePage(env.SEARCH_DB, videoId, cursor);
       if (page.nextCursor) return {
-        done: false, params: { ...params, active: videoId, candidate: page.nextCursor }, result: { processed },
+        done: false, params: { ...params, active: videoId, candidate: page.nextCursor }, result: { processed }, ...waited,
       };
     }
   }
@@ -197,7 +211,7 @@ export async function runDuplicateScanStep(env: DuplicateScanEnv, job: AdminJob)
   delete params.active;
   delete params.candidate;
   delete params.media;
-  return { done: false, params: { ...params, after: videoId }, result: { processed } };
+  return { done: false, params: { ...params, after: videoId }, result: { processed }, ...waited };
 }
 
 
