@@ -1302,7 +1302,7 @@ const en = {
         pictures_measured: 'The picture check has been measured on photographs',
       },
       askTitle: 'Hold videos before the check is ready?',
-      askBody: 'The answers do not show yet that the check is right often enough. It may hold videos that are fine. Still missing:',
+      askBody: 'The check is not ready yet. It may hold videos that are fine, or miss some that are not. Still missing:',
       askConfirm: 'Hold videos anyway',
     },
     columns: { video: 'Video', why: 'Why', since: 'Waiting since', status: 'Status', came: 'Came in', checked: 'Checked', decided: 'Decided', waited: 'Waited' },
