@@ -1,7 +1,8 @@
 name: Prod errors
 
 # Read-only: the errors one environment recorded (scripts/ops/prod-errors.ts): admin Errors page
-# groups and their latest sample, open needs-action items, and warn/error lines from Workers
+# groups and their latest sample, open needs-action items, what the video review held and people
+# decided about it (counts), and warn/error lines from Workers
 # Observability for web, admin-web, api-videos, admin-api, media, processor, websocket, scheduler and
 # Auth. D1 is read with bounded SELECTs on indexed columns through the Cloudflare API; the
 # Observability query only reads. No app endpoint is called and nothing is changed.
@@ -32,6 +33,7 @@ on:
   pull_request:
     paths:
       - apps/admin-api/src/lib/release-notes-reason.ts
+      - packages/shared-types/src/csam.ts
       - scripts/ops/prod-errors.ts
       - scripts/ops/public-report.ts
       - scripts/ops/seal.ts

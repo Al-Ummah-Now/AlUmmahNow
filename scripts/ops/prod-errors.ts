@@ -17,17 +17,19 @@
  *    runs, and warn/error lines from Workers Observability; credentials, emails and addresses are scrubbed.
  *
  * D1 is read through the Cloudflare API with SELECT-only statements on indexed columns
- * (error_groups.last_seen, error_events (group_id, occurred_at), error_actions (status, updated_at)),
+ * (error_groups.last_seen, error_events (group_id, occurred_at), error_actions (status, updated_at),
+ * content_reviews.checked_at, .decided_at and .status, content_review_findings.review_id),
  * each bounded by LIMIT. No app endpoint is called and nothing is changed.
  */
 
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { publicErrors, publicSummary, type ErrorsData } from './public-report.ts';
+import { publicErrors, publicSummary, type ErrorsData, type ReviewAgreementRow } from './public-report.ts';
 import { type LeftOut, leftOutLine, messageTemplate, placed, placeLog, requestPath, restrictedPath, unrestricted } from './restricted.ts';
 import { clip, scrub } from './scrub.ts';
 import { safeReleaseReason } from '../../apps/admin-api/src/lib/release-notes-reason.ts';
+import { noCaseAboutReviewSql } from '../../packages/shared-types/src/csam.ts';
 import { seal } from './seal.ts';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -124,8 +126,37 @@ export const GROUPS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_groups g WHE
  AND EXISTS (SELECT 1 FROM error_actions cs WHERE cs.group_id = g.id AND (${SUPER_ADMINS_ONLY})) LIMIT 1`;
 export const ACTIONS_LEFT_OUT_SQL = `SELECT COUNT(*) AS n FROM error_actions cs WHERE status = 'open' AND updated_at >= ?1 AND environment = ?2 AND (${SUPER_ADMINS_ONLY}) LIMIT 1`;
 
+/** How far back the video review figures go: a week of decisions is too few to judge a category by. */
+export const REVIEW_DAYS = 60;
+
+/**
+ * What the automatic check of videos and pictures decided (idx_content_reviews_checked), newest 2,000 checks.
+ * Items under a takedown, and escalations about a minor, are in none of the review figures. Other escalations
+ * (extremism) are in the sealed part only.
+ */
+const RESERVED = "('minor_present', 'child_safety', 'S4')";
+const REVIEW_SHOWN = `${noCaseAboutReviewSql('r')}
+ AND NOT (escalate = 1 AND EXISTS (SELECT 1 FROM content_review_findings m WHERE m.review_id = r.id AND m.category IN ${RESERVED}))`;
+export const REVIEW_CHECKS_SQL = `SELECT mode, route, hold_cause, escalate, COUNT(*) AS n FROM (SELECT mode, route, hold_cause, escalate FROM content_reviews r
+ WHERE checked_at >= ?1 AND route IS NOT NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 2000) GROUP BY mode, route, hold_cause, escalate LIMIT 40`;
+
+/**
+ * The findings of what was held, by what a person said: per source, category and model, how many reviews had one
+ * and how high its best score was. One statement per index: decided (idx_content_reviews_decided), and still
+ * waiting (idx_content_reviews_queue). Each reads the newest 500 reviews and their findings (at most 200 a review).
+ */
+const reviewFindingsSql = (held: string) => `SELECT decision, escalate, source, category, model, COUNT(*) AS n,
+ SUM(best < 0.2) AS low, SUM(best >= 0.2 AND best < 0.5) AS mid, SUM(best >= 0.5) AS high
+ FROM (SELECT h.decision, h.escalate, f.source, f.category, f.model, MAX(f.score) AS best FROM (${held}) h
+ JOIN content_review_findings f ON f.review_id = h.id WHERE f.category NOT IN ${RESERVED}
+ GROUP BY h.id, f.source, f.category, f.model) GROUP BY decision, escalate, source, category, model ORDER BY n DESC LIMIT 200`;
+export const REVIEW_DECIDED_SQL = reviewFindingsSql(`SELECT id, decision, escalate FROM content_reviews r WHERE decided_at >= ?1 AND route = 'hold'
+ AND decision IN ('approve', 'reject') AND ${REVIEW_SHOWN} ORDER BY decided_at DESC LIMIT 500`);
+export const REVIEW_WAITING_SQL = reviewFindingsSql(`SELECT id, 'waiting' AS decision, escalate FROM content_reviews r WHERE status = 'in_review' AND route = 'hold'
+ AND ${REVIEW_SHOWN} LIMIT 500`);
+
 /** Every statement this script sends: SELECT only. */
-export const ALL_SQL = [GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
+export const ALL_SQL = [REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
 
 function arg(name: string, fallback: string): string {
 	const i = process.argv.indexOf(`--${name}`);
@@ -169,7 +200,7 @@ export function topFrames(stack: string | null | undefined, n = 4): string[] {
 
 const out: string[] = [];
 /** What the public part is made of */
-const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs'> = { groups: null, actions: null, collectorFailures: null, logs: [] };
+const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs' | 'reviews'> = { groups: null, actions: null, collectorFailures: null, logs: [], reviews: null };
 const p = (s = '') => out.push(scrub(s));
 
 const left: LeftOut = { lines: 0, groups: null, items: null };
@@ -290,6 +321,29 @@ async function costRuns(env: EnvName, since: Date): Promise<void> {
 		for (const row of r.rows) p(`- ${JSON.stringify(row)}`);
 	}
 	data.collectorFailures = failures;
+	p();
+}
+
+/** The sealed part's lines on the automatic check of videos: with the model and how high the scores were. Pure. */
+export function reviewLines(checks: any[], findings: any[]): string[] {
+	return [
+		...checks.map((r) => `- checks: mode ${r.mode}, ${r.route}${r.hold_cause ? ` (${r.hold_cause})` : ''}${r.escalate ? ', escalated' : ''} ×${r.n}`),
+		...findings.map((r) => `- ${r.decision}: ${r.source} ${r.category} by ${r.model}${r.escalate ? ', escalated' : ''}, ${r.n} reviews; best score under 0.2: ${r.low}, 0.2 to 0.5: ${r.mid}, from 0.5: ${r.high}`),
+	];
+}
+
+async function videoReviews(env: EnvName, until: Date): Promise<void> {
+	p(`## Video review: held by the check, and what people decided (${REVIEW_DAYS} days)`);
+	const since = new Date(until.getTime() - REVIEW_DAYS * 86_400_000).toISOString();
+	const read = await Promise.all([d1(env, REVIEW_CHECKS_SQL, [since]), d1(env, REVIEW_DECIDED_SQL, [since]), d1(env, REVIEW_WAITING_SQL, [])]);
+	const failed = read.find((r) => !r.ok);
+	// All three or nothing: half a read is not "nothing was approved"
+	if (failed) return p(`- not readable: ${failed.error}`), p();
+	const [checks, decided, waiting] = read.map((r) => r.rows) as [any[], any[], any[]];
+	const findings = [...decided, ...waiting];
+	for (const line of reviewLines(checks, findings)) p(line);
+	const open = <T extends { escalate: unknown }>(rows: T[]) => rows.filter((r) => !r.escalate);
+	data.reviews = { checks: open(checks), findings: open(findings) as ReviewAgreementRow[] };
 	p();
 }
 
@@ -490,6 +544,7 @@ async function main(): Promise<void> {
 	await groups(env, since);
 	await actions(env, since);
 	await costRuns(env, since);
+	await videoReviews(env, until);
 	// Observability keeps 7 days at most; the query window is capped at 72 h to bound the read
 	const logSince = new Date(Math.max(since.getTime(), until.getTime() - 72 * 3600_000));
 	for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await logs(app, s, logSince, until);
