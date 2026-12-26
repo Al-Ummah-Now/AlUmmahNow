@@ -237,6 +237,13 @@ export interface AiModerationConfig {
   policies: Partial<Record<ModerationCategory, ModerationCategoryPolicy>>;
 }
 
+/** The rules both checks share (processor text-check), by the names AI moderation's policies have for them. */
+const SHARED_RULES: Record<string, string> = { sexual_explicit_language: 'sexual', hate: 'S10', self_harm: 'S11', child_safety: 'S4' };
+const REVIEW_NAMES: Record<string, string> = { ...Object.fromEntries(Object.entries(SHARED_RULES).map(([review, ai]) => [ai, review])), S12: 'sexual_explicit_language' };
+/** A video review's category as AI moderation calls it, and the other way round. */
+export const aiCategoryOf = (review: string): string => SHARED_RULES[review] ?? review;
+export const reviewCategoryOf = (ai: string): string => REVIEW_NAMES[ai] ?? ai;
+
 /** Something a check found: which rule, the words, and in which part of a video's text they are. */
 export interface AiFound {
   category: string;

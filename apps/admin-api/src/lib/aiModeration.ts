@@ -53,7 +53,7 @@ export interface SignalFilters {
   offset?: number | undefined;
 }
 
-type SignalRow = Omit<ModerationSignal, 'categories'> & { categories_json: string; text_hash?: string | null };
+type SignalRow = Omit<ModerationSignal, 'categories'> & { categories_json: string; text_hash?: string | null; found_json?: string | null; checked_text?: string | null; review_bulk?: number };
 
 export function parseScores(json: string | null): Record<string, number> {
   try {
@@ -64,8 +64,8 @@ export function parseScores(json: string | null): Record<string, number> {
 }
 
 function toSignal(row: SignalRow): ModerationSignal {
-  // The hash is for the repeat check only (processor moderation/answers.ts); it leaves with no answer
-  const { categories_json, text_hash: _hash, ...rest } = row;
+  // The hash is for the repeat check only (processor moderation/answers.ts); it leaves with no answer. The words are in the row (AiQueueItem)
+  const { categories_json, text_hash: _hash, found_json: _found, checked_text: _text, review_bulk: _bulk, ...rest } = row;
   return { ...rest, categories: parseScores(categories_json) };
 }
 
@@ -159,7 +159,7 @@ export type AiVerdict = 'agree' | 'disagree';
  * Whether a check takes this answer. One that passed said nothing that could be right or wrong (what it missed has its own
  * way, markMissed), and one that did not run can only be marked as looked at.
  */
-const takesAnswer = (decision: string, verdict: AiVerdict) => decision !== 'none' && (decision !== 'skipped' || verdict === 'agree');
+export const takesAnswer = (decision: string, verdict: AiVerdict) => decision !== 'none' && (decision !== 'skipped' || verdict === 'agree');
 
 /** Why this answer cannot be given, before anything is changed for it. */
 export async function answerProblem(db: D1Like, id: string, verdict: AiVerdict): Promise<'not_found' | 'not_flagged' | null> {
@@ -168,20 +168,41 @@ export async function answerProblem(db: D1Like, id: string, verdict: AiVerdict):
   return takesAnswer(row.decision, verdict) ? null : 'not_flagged';
 }
 
-/** Feedback label (spec §6): the reviewer agrees or disagrees with the AI. Null when there is no such check to answer (answerProblem). */
-export async function reviewSignal(db: D1Like, id: string, verdict: AiVerdict, reviewer: Reviewer, note?: string, now = new Date()) {
+/** What a person or the AI last did to the item itself: whether it stays shown or hidden when an answer is taken back; null: nothing was done */
+const STAYS_SQL = `(SELECT CASE a.action WHEN 'hide' THEN 'hidden' ELSE 'shown' END FROM moderation_actions a WHERE a.subject_type = s.subject_type AND a.subject_id = s.subject_id AND a.action IN ('hide', 'restore') ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)`;
+
+/**
+ * Feedback label (spec §6): the reviewer agrees or disagrees with the AI; `null` takes the answer back, and changes nothing
+ * about the item. `bulk`: given for several at once, which says less. Null when there is no such check to answer (answerProblem).
+ */
+export async function reviewSignal(db: D1Like, id: string, verdict: AiVerdict | null, reviewer: Reviewer, note?: string, now = new Date(), bulk = false) {
   const reviewerId = reviewerOf(reviewer).id;
-  const row = await db.prepare('SELECT subject_type, subject_id, decision FROM moderation_signals WHERE id = ?').bind(id).first<{ subject_type: string; subject_id: string; decision: string }>();
-  if (!row || !takesAnswer(row.decision, verdict)) return null;
+  const row = await db
+    .prepare(`SELECT s.subject_type, s.subject_id, s.decision, s.top_category, s.reviewer_decision, ${STAYS_SQL} AS stays FROM moderation_signals s WHERE s.id = ?`)
+    .bind(id)
+    .first<{ subject_type: string; subject_id: string; decision: string; top_category: string | null; reviewer_decision: string | null; stays: 'shown' | 'hidden' | null }>();
+  if (!row || !takesAnswer(row.decision, verdict ?? 'agree')) return null;
   const iso = now.toISOString();
+  const action = (name: string, details?: unknown) => actionStatement(db, { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: name, actorId: reviewerId, reason: note, details }, iso);
+  if (verdict === null) {
+    if (!row.reviewer_decision) return { id, review_status: 'pending', stays: row.stays, category: row.top_category };
+    await db.batch([
+      db
+        .prepare("UPDATE moderation_signals SET review_status = 'pending', reviewer_id = NULL, reviewer_decision = NULL, reviewed_at = NULL, review_bulk = 0, handled_action = NULL, handled_by_id = NULL, handled_by_email = NULL, handled_at = NULL WHERE id = ?")
+        .bind(id),
+      action('answer_undone', { was: row.reviewer_decision }),
+    ]);
+    return { id, review_status: 'pending', stays: row.stays, category: row.top_category };
+  }
+  const status = verdict === 'agree' ? 'agreed' : 'disagreed';
   await db.batch([
     db
-      .prepare('UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ? WHERE id = ?')
-      .bind(verdict === 'agree' ? 'agreed' : 'disagreed', reviewerId, verdict, iso, id),
-    actionStatement(db, { signalId: id, subjectType: row.subject_type, subjectId: row.subject_id, action: verdict, actorId: reviewerId, reason: note }, iso),
+      .prepare('UPDATE moderation_signals SET review_status = ?, reviewer_id = ?, reviewer_decision = ?, reviewed_at = ?, review_bulk = ? WHERE id = ?')
+      .bind(status, reviewerId, verdict, iso, bulk ? 1 : 0, id),
+    action(verdict, bulk ? { bulk } : undefined),
     handledStatement(db, id, verdict, reviewer, iso),
   ]);
-  return { id, review_status: verdict === 'agree' ? 'agreed' : 'disagreed' };
+  return { id, review_status: status, stays: row.stays, category: row.top_category };
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   AI_WHERE_ORDER,
   LLAMA_GUARD_CATEGORIES,
   MODERATION_EXTENSION_CATEGORIES,
+  aiFound,
   type AdminQueueLink,
   type AiCheckResult,
   type AiItemState,
@@ -35,7 +36,7 @@ import {
 import { noCaseAboutSignalSql } from '../csam';
 import { logger } from '../logger';
 import type { D1Database } from '../types';
-import { add, addDateRange, clip, pageAndCounts, personOf, where, type QueueFilters, type Where } from './common';
+import { add, addDateRange, clip, isClipped, pageAndCounts, personOf, where, type QueueFilters, type Where } from './common';
 import { matchIds, resolveNames, type IdMatches } from './names';
 
 export interface AiQueueFilters extends Omit<QueueFilters, 'tab'> {
@@ -152,9 +153,13 @@ const STATE_RANK_SQL = `CASE
   WHEN s.decision = 'none' THEN ${AI_ITEM_STATES.indexOf('passed')}
   WHEN s.decision = 'skipped' THEN ${AI_ITEM_STATES.indexOf('not_checked')}
   WHEN s.decision IN ('would_flag', 'would_hide') THEN ${AI_ITEM_STATES.indexOf('recorded')}
+  WHEN s.handled_at IS NULL AND s.review_status = 'n/a' THEN ${AI_ITEM_STATES.indexOf('recorded')}
   WHEN s.handled_at IS NULL THEN ${AI_ITEM_STATES.indexOf('waiting')}
   ELSE ${AI_ITEM_STATES.indexOf('left_up')}
 END`;
+
+/** Whether the item is hidden now (signals alias s). */
+export const hiddenSignalSql = `(${STATE_RANK_SQL} = ${AI_ITEM_STATES.indexOf('hidden')})`;
 
 /** ORDER BY of a tab. Always ends with the id, so a page never repeats or skips a row of another. */
 export function aiQueueOrder(f: Pick<AiQueueFilters, 'tab' | 'sort'>): string {
@@ -206,9 +211,13 @@ interface Row {
   missed_category: string | null;
   state_rank: number;
   visibility_by: 'ai' | 'user' | null;
+  found_json: string | null;
+  checked_text: string | null;
+  ai_reason: string | null;
 }
 
-const ROW_SQL = `SELECT s.id, s.subject_type, s.subject_id, s.parent_id, s.surface, s.author_id, s.channel_id, s.language, s.top_category, s.top_score, s.decision, s.skip_reason, s.review_status, s.priority, s.created_at, s.handled_action, s.handled_by_id, s.handled_by_email, s.handled_at, s.answered_by_signal, s.missed_category,
+const ROW_SQL = `SELECT s.id, s.subject_type, s.subject_id, s.parent_id, s.surface, s.author_id, s.channel_id, s.language, s.top_category, s.top_score, s.decision, s.skip_reason, s.review_status, s.priority, s.created_at, s.handled_action, s.handled_by_id, s.handled_by_email, s.handled_at, s.answered_by_signal, s.missed_category, s.found_json, s.checked_text,
+  (SELECT a.reason FROM moderation_actions a WHERE a.signal_id = s.id AND a.actor_type = 'ai' AND a.reason IS NOT NULL LIMIT 1) AS ai_reason,
   ${STATE_RANK_SQL} AS state_rank, ${VISIBILITY_SQL('actor_type')} AS visibility_by`;
 
 /** Where a signal's row leads in the admin. */
@@ -275,12 +284,19 @@ async function toItems(search: D1Database | undefined, rows: Row[], postComment?
   const labels: Record<ModerationSubjectType, Map<string, string>> = { video: names.videos, comment: names.comments, post: names.posts, live_chat: names.chats, post_comment: postComments };
   return rows.map((r): AiQueueItem => {
     const state: AiItemState = AI_ITEM_STATES[r.state_rank] ?? 'waiting';
+    const label = labels[r.subject_type]?.get(r.subject_id) ?? null;
+    const found = aiFound(r.found_json).find((f) => f.category === r.top_category);
     return {
       id: r.id,
       surface: r.surface,
       subjectType: r.subject_type,
       subjectId: r.subject_id,
-      subjectLabel: labels[r.subject_type]?.get(r.subject_id) ?? null,
+      subjectLabel: label,
+      subjectLabelClipped: isClipped(label),
+      quote: found?.quote ?? null,
+      field: found?.field ?? null,
+      rationale: found?.rationale ?? r.ai_reason,
+      checkedText: r.checked_text,
       link: aiLink(r),
       place: placeOf(r, names),
       author: personOf(r.author_id, names.profiles),

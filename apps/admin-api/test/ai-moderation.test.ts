@@ -79,7 +79,7 @@ describe('AI moderation review (admin-api)', () => {
 
   it('agree/disagree sets the label and writes an audit row with the reviewer', async () => {
     insertSignal(db, {});
-    assert.deepEqual(await reviewSignal(db, 's1', 'disagree', 'mod-1', 'scripture quote'), { id: 's1', review_status: 'disagreed' });
+    assert.deepEqual(await reviewSignal(db, 's1', 'disagree', 'mod-1', 'scripture quote'), { id: 's1', review_status: 'disagreed', stays: null, category: 'S10' });
     const found = await getSignal(db, 's1');
     assert.equal(found!.signal.review_status, 'disagreed');
     assert.equal(found!.signal.reviewer_id, 'mod-1');

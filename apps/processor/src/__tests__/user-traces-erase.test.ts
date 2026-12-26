@@ -132,7 +132,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('deletes invites, error-group membership and category suggestions; anonymises error events, keeping the errors', async () => {
     const { reports, search } = seed();
     const result = await eraseUserTraces(reports, search, USER, ERASED);
-    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, jobActions: 3, jobs: 1 });
+    expect(result).toEqual({ invites: 1, errorUsers: 1, errorEvents: 2, errorRefs: 1, errorDiagnostics: 1, categorySuggestions: 1, rateLimits: 3, creatorTier: 1, creatorTotals: 1, creatorTerms: 1, captionMinutes: 5, tierRequests: 2, billing: 6, support: 5, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 3, jobs: 1 });
 
     expect(reports.raw.prepare('SELECT id FROM creator_invites ORDER BY id').all()).toEqual([{ id: 'inv_2' }]);
     // The admin Creators index keeps no row of the erased user; the other user's row and the counts stay right
@@ -198,7 +198,7 @@ describe('eraseUserTraces (#1059)', () => {
   it('is idempotent and works without the search database', async () => {
     const { reports, search } = seed();
     await eraseUserTraces(reports, search, USER, ERASED);
-    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0, jobActions: 0, jobs: 0 });
+    expect(await eraseUserTraces(reports, search, USER, ERASED)).toEqual({ invites: 0, errorUsers: 0, errorEvents: 0, errorRefs: 0, errorDiagnostics: 0, categorySuggestions: 0, rateLimits: 0, creatorTier: 0, creatorTotals: 0, creatorTerms: 0, captionMinutes: 0, tierRequests: 0, billing: 0, support: 0, adminDeletions: 0, adminJobs: 0, reviewAnswers: 0, jobActions: 0, jobs: 0 });
     expect((await eraseUserTraces(reports, undefined, OTHER, ERASED)).categorySuggestions).toBe(0);
   });
 

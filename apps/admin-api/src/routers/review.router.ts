@@ -15,6 +15,8 @@
  *   GET  /check-again?hours=2                        checks that stopped (still checking after `hours`) or failed; changes nothing (admins)
  *   POST /check-again {ids, hours?}                  runs those checks again, up to 25, with an answer for each (admins; audited)
  *   PUT  /channels/:channelId/trust {trusted}        post-hoc review for a channel (admins; audited)
+ *   PUT  /answers {reviews: [ids], answer: right|wrong|null, findings?: [ids]}  one answer for all open findings of up to a page
+ *                                                   of reviews; null takes back those of `findings` that were given so
  *   GET  /:id                                        one review: findings with their answers, history, subject
  *   PUT  /:id/answers {findings: [ids] | 'all', answer: right|wrong|null, reason?}  whether findings are right ('all': those
  *                                                   without an answer; null takes them back); in every state, changes no decision
@@ -38,8 +40,8 @@
  */
 import { Hono, type Context } from 'hono';
 import { aiModerationState, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
-import { alertsOn, checksToday, claimReview, decideReview, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
-import { FINDINGS_MAX, REASON_MAX, answerFindings, markClean, removeMissed, saveMissed } from '../lib/review/answers';
+import { alertsOn, checksToday, claimReview, decideReview, PAGE_MAX, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
+import { FINDINGS_MAX, REASON_MAX, answerFindings, answerReviews, markClean, removeMissed, saveMissed } from '../lib/review/answers';
 import { personName } from '../lib/review/names';
 import { pushAlertSwitches, setPushAlert } from '../lib/admin-push-alerts';
 import { sendReviewEvent } from '../lib/review/alert-events';
@@ -215,6 +217,19 @@ app.post('/audit/capture', async (c) => {
   return c.json({ success: true, result: await recordCapture(c.env.REPORTS_DB, reviewer, input) });
 });
 
+app.put('/answers', async (c) => {
+  const reviewer = reviewerOf(c);
+  const body = (await c.req.json().catch(() => null)) as { reviews?: unknown; answer?: unknown; findings?: unknown } | null;
+  const idsOf = (value: unknown, max: number, name: string): string[] => {
+    const ids = Array.isArray(value) ? [...new Set(value)] : [];
+    if (!ids.length || ids.length > max || !ids.every(isId)) throw new ReviewError(400, 'invalid_request', `${name} must be 1 to ${max} ids`);
+    return ids as string[];
+  };
+  const reviews = idsOf(body?.reviews, PAGE_MAX, 'reviews');
+  const findings = body?.findings === undefined ? undefined : idsOf(body.findings, PAGE_MAX * FINDINGS_MAX, 'findings');
+  return c.json({ success: true, result: await answerReviews(c.env, reviewer, { reviews, answer: answerOf(body?.answer), findings }) });
+});
+
 app.get('/:id', async (c) => {
   const reviewer = reviewerOf(c);
   const id = c.req.param('id');
@@ -249,6 +264,12 @@ app.post('/:id/reveal', async (c) => {
 });
 
 const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 100;
+function answerOf(value: unknown): 'right' | 'wrong' | null {
+  if (value === null) return null;
+  if (value === 'right') return 'right';
+  if (value === 'wrong') return 'wrong';
+  throw new ReviewError(400, 'invalid_request', 'answer must be right, wrong or null');
+}
 /** An optional text; anything else than a text is refused, a long one too. */
 function optionalText(value: unknown, field: string): string | null {
   if (value === undefined || value === null) return null;
@@ -261,9 +282,7 @@ app.put('/:id/answers', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { findings?: unknown; answer?: unknown; reason?: unknown } | null;
   const findings = body?.findings === 'all' ? 'all' : Array.isArray(body?.findings) ? [...new Set(body.findings)] : [];
   if (findings !== 'all' && (!findings.length || findings.length > FINDINGS_MAX || !findings.every(isId))) throw new ReviewError(400, 'invalid_request', `findings must be 'all' or 1 to ${FINDINGS_MAX} ids`);
-  const answer = body?.answer;
-  if (answer !== 'right' && answer !== 'wrong' && answer !== null) throw new ReviewError(400, 'invalid_request', 'answer must be right, wrong or null');
-  return c.json({ success: true, result: await answerFindings(c.env, reviewer, c.req.param('id'), { findings: findings as string[] | 'all', answer: answer as 'right' | 'wrong' | null, reason: optionalText(body?.reason, 'reason') }) });
+  return c.json({ success: true, result: await answerFindings(c.env, reviewer, c.req.param('id'), { findings: findings as string[] | 'all', answer: answerOf(body?.answer), reason: optionalText(body?.reason, 'reason') }) });
 });
 
 async function missedOf(c: C) {

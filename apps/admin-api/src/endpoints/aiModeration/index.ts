@@ -21,7 +21,6 @@ import {
   maySeeSignal,
   readConfig,
   readUsage,
-  reviewSignal,
   setCommentHidden,
   validateConfigPatch,
   writeConfig,
@@ -31,6 +30,8 @@ import {
 import { AI_DAILY_NEURON_CAP_RANGE, AI_MISSED_CATEGORIES, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
 import { aiQueueItem, aiQueueSummary, listAiQueue } from '../../lib/queue/ai-queue';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
+import { answerSignal, answerSignals, closeOutdated } from '../../lib/moderation/ai-answers';
+import { PAGE_LIMIT_MAX } from '../../middleware/page-limit';
 import { readFeedback } from '../../lib/moderation/ai-feedback';
 
 const ok = (description: string) => ({ '200': { description } });
@@ -146,10 +147,10 @@ export class AiSignalReview extends AdminRoute {
     tags: ['AI Moderation'],
     summary: 'Say whether the AI is right (docs/specs/AI-MODERATION.md §6)',
     description:
-      'The answer takes the item off Needs you, counts towards how often the AI is right and the suggested limits, and with verdict=disagree the same text of the same item is not flagged again for that category (never for child safety). A check that passed takes no answer (409): say what it missed instead. restore=true with disagree also shows the item again; when that fails, nothing is recorded.',
+      'The answer takes the item off Needs you, counts towards how often the AI is right and the suggested limits, and with verdict=disagree the same text of the same item is not flagged again for that category (never for child safety). A check that passed takes no answer (409): say what it missed instead. verdict=null takes the answer back: the item waits again, and stays as it is (`stays`). restore=true with disagree also shows the item again; when that fails, nothing is recorded.',
     request: {
       params: z.object({ id: Str() }),
-      body: { content: { 'application/json': { schema: z.object({ verdict: z.enum(['agree', 'disagree']), restore: z.boolean().optional(), note: z.string().max(500).optional() }) } } },
+      body: { content: { 'application/json': { schema: z.object({ verdict: z.enum(['agree', 'disagree']).nullable(), restore: z.boolean().optional(), note: z.string().max(500).optional() }) } } },
     },
     responses: ok('Reviewed'),
   });
@@ -157,16 +158,53 @@ export class AiSignalReview extends AdminRoute {
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
-    const problem = await answerProblem(db(c), params.id, body.verdict);
+    const problem = await answerProblem(db(c), params.id, body.verdict ?? 'agree');
     if (problem) return problem === 'not_found' ? apiError(c, 404, 'not_found') : apiError(c, 409, 'conflict');
     if (body.restore && body.verdict === 'disagree') {
       // First: an answer that is recorded while the item stays hidden would take it off the list unseen
       const shown = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, false, reviewerOf(this.getAuth(c)), body.note, undefined, chatVisibility(c, this.getUserId(c)));
       if ('error' in shown) return shown.error === 'unsupported' ? apiError(c, 409, 'conflict') : apiError(c, 404, 'not_found');
     }
-    const result = await reviewSignal(db(c), params.id, body.verdict, reviewerOf(this.getAuth(c)), body.note);
-    if (!result) return c.json({ success: false, error: 'not_found' }, 404);
+    const answered = await answerSignal(c.env.REPORTS_DB, params.id, body.verdict, { ...reviewerOf(this.getAuth(c)), roles: this.getRoles(c) }, { note: body.note });
+    if (!answered) return c.json({ success: false, error: 'not_found' }, 404);
+    const { category: _category, ...result } = answered;
     logger.info('[AiModeration] Signal reviewed', { id: params.id, verdict: body.verdict, restored: !!body.restore, reviewerId: this.getUserId(c) });
+    return { success: true, result };
+  }
+}
+
+export class AiAnswersPut extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'One answer for several flags (up to a page); it only records, and hides or shows nothing',
+    description:
+      'Fills only flags without an answer. Left out, with the reason: child_safety; changes_item (the item is hidden, and "wrong" would have to show it again); not_flagged; not_found. verdict=null takes back answers that were given this way.',
+    request: { body: { content: { 'application/json': { schema: z.object({ signals: z.array(z.string().min(1).max(100)).min(1).max(PAGE_LIMIT_MAX), verdict: z.enum(['agree', 'disagree']).nullable() }) } } } },
+    responses: ok('Which were answered and which were left out'),
+  });
+
+  async handle(c: AppContext) {
+    const { body } = await this.getValidatedData<typeof this.schema>();
+    const result = await answerSignals(c.env.REPORTS_DB, [...new Set<string>(body.signals as string[])], body.verdict, { ...reviewerOf(this.getAuth(c)), roles: this.getRoles(c) }, isSuperAdmin(this.getRoles(c)));
+    logger.info('[AiModeration] Several flags answered', { verdict: body.verdict, answered: result.signals.length, skipped: result.skipped.length, reviewerId: this.getUserId(c) });
+    return { success: true, result };
+  }
+}
+
+export class AiCloseOutdated extends AdminRoute {
+  schema = addAuthToSchema({
+    tags: ['AI Moderation'],
+    summary: 'Close flags on texts that were edited and checked again since (Super Admin / Admin)',
+    description: 'Up to 500 a run, oldest first; never one about a child. apply=false only counts. Closed flags stay under All. New ones are closed by the next check of the item.',
+    request: { body: { content: { 'application/json': { schema: z.object({ apply: z.boolean() }) } } } },
+    responses: ok('{ found, closed, more }'),
+  });
+
+  async handle(c: AppContext) {
+    if (!this.isAdmin(c)) throw new HTTPException(403, { message: 'Admin role required' });
+    const { body } = await this.getValidatedData<typeof this.schema>();
+    const result = await closeOutdated(c.env.REPORTS_DB, body.apply, this.getUserId(c));
+    logger.info('[AiModeration] Outdated flags', { ...result, apply: body.apply, actorId: this.getUserId(c) });
     return { success: true, result };
   }
 }

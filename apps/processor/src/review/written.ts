@@ -3,11 +3,10 @@
  * The video review takes that result over instead of asking again, and its findings carry the signal they are from, so
  * a flag is shown and answered once.
  */
-import { aiFound, type D1Database, type ReviewFinding, type VideoReviewScanPayload } from '@al-ummah/shared-types';
+import { aiFound, reviewCategoryOf, type D1Database, type ReviewFinding, type VideoReviewScanPayload } from '@al-ummah/shared-types';
 import { textHash } from '../moderation/answers';
 import { loadConfig, PROMPT_VERSION } from '../moderation/config';
 import { normalizeText } from '../moderation/text';
-import { sharedCategory } from '../moderation/written';
 import { plainText } from '../text-check/rules';
 import { isSilenced, type Silenced } from './looks';
 import { locateQuote, passageOfText } from './words';
@@ -38,7 +37,7 @@ export async function writtenResult(env: Env, p: VideoReviewScanPayload, silence
   const { words } = passageOfText(text);
   const findings: ReviewFinding[] = [];
   for (const f of aiFound(signal.found_json)) {
-    const category = sharedCategory(f.category);
+    const category = reviewCategoryOf(f.category);
     const at = await locateQuote(f.quote, words);
     if (isSilenced(silenced, category, at?.hash)) continue;
     findings.push({ source: 'metadata', category, score: f.score, firstScore: f.firstScore, text, model: signal.models ?? 'unknown', rationale: f.rationale, field: f.field, signalId: signal.id, ...(at ? { quote: at.quote, contentHash: at.hash } : {}) });

@@ -29,7 +29,7 @@ import {
 } from './lib/notifications-store';
 import { reminderMaySend } from './lib/live-reminders';
 import { eraseUserModerationData, forgetModerationTexts } from './moderation/store';
-import { forgetReviewAnswers } from './review/answers';
+import { forgetPostAnswers, forgetReviewAnswers } from './review/answers';
 import { eraseUserContactData } from './contact/erase';
 import { eraseUserTraces } from './erasure/user-traces';
 import { eraseArchiveSubject } from './erasure/archive-subjects';
@@ -286,7 +286,11 @@ export class MessageProcessor {
       case MessageType.CommunityPostUpdated:
       case MessageType.CommunityPostDeleted:
         await this.processCommunityPostMessage(message, env);
-        if (message.type === MessageType.CommunityPostDeleted) await forgetModerationTexts(env.REPORTS_DB, 'post', (message.payload as { postId: string }).postId);
+        if (message.type === MessageType.CommunityPostDeleted) {
+          const { postId, channelId } = message.payload as { postId: string; channelId: string };
+          await forgetModerationTexts(env.REPORTS_DB, 'post', postId);
+          await forgetPostAnswers(env.REPORTS_DB, channelId, postId);
+        }
         break;
 
       // Post like/unlike events - handled separately for like count calculation
