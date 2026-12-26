@@ -9,11 +9,13 @@ import type { ContentReport } from '@/lib/api/content-types';
 import { cardClass, linkClass } from '@/components/ui';
 
 import { LocalTime } from '@/components/LocalTime';
+import { ReturnLink } from '@/components/ReturnLink';
 import { Sep } from '@/components/Sep';
 import { metaMark } from '@al-ummah/shared-types';
 import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
 import type { HelpId } from '@/lib/help/ids';
+import type { ReturnRule } from '@/lib/list/return-trail';
 export type ChipTone = 'neutral' | 'good' | 'info' | 'warn' | 'bad';
 
 const toneClasses: Record<ChipTone, string> = {
@@ -220,16 +222,16 @@ function TranslatedValue({ t, prefix, value }: { t: Translator; prefix: string; 
   return <>{text === key ? value : text}</>;
 }
 
-/** The link back to a detail page's list, the same on every page; on a street plate (no lantern behind it). */
-export function BackLink({ href, label, testId }: { href: string; label: string; testId?: string }) {
+/** The link back to a detail page's list, as it was left (ReturnLink), the same on every page; on a street plate (no lantern behind it). */
+export function BackLink({ href, label, testId, defaults }: { href: string; label: string; testId?: string } & Pick<ReturnRule, 'defaults'>) {
   return (
     <div className="mb-6">
-      <Link href={href} className={`${linkClass} street-plate inline-block`} data-testid={testId}>
+      <ReturnLink list={href} defaults={defaults} className={`${linkClass} street-plate inline-block`} data-testid={testId}>
         <span aria-hidden="true" className="inline-block rtl:rotate-180">
           &larr;
         </span>{' '}
         {label}
-      </Link>
+      </ReturnLink>
     </div>
   );
 }

@@ -46,7 +46,7 @@ export default async function ContactMessagePage({ params }: PageProps) {
     logger.error('[contact] Failed to load message', { id, error: e instanceof Error ? e.message : String(e) });
   }
 
-  const back = <BackLink href="/contact" label={t('contact.backToInbox')} />;
+  const back = <BackLink href="/contact" label={t('contact.backToInbox')} testId="contact-back" />;
   if (!data) {
     return (
       <div>

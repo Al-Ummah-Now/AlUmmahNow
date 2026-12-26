@@ -27,6 +27,8 @@ import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
 import { NavAccessContext } from './nav-access';
 import { SettingAnchorFocus } from '@/components/settings/SettingAnchorFocus';
 import { HelpButton, HelpHeaderButton, HelpPanel, toggleHelpForPage } from '@/components/help/HelpPanel';
+import { ReturnTrail } from '@/components/shell/ReturnTrail';
+import { useReturnTo } from '@/hooks/useReturnTo';
 
 interface AdminShellProps {
   userEmail?: string;
@@ -55,6 +57,7 @@ const focusRing = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-fo
 export function AdminShell({ userEmail, userName, userRoles, authIssuer, environment, access, badges, initialRail, children }: AdminShellProps) {
   const { t, locale } = useLanguage();
   const pathname = usePathname();
+  const returnTo = useReturnTo();
   const [rail, setRail] = useState(initialRail);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -159,6 +162,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
 
   const shell = (
     <div ref={background} className="min-h-screen" data-rail={rail}>
+      <ReturnTrail />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-[70] rounded bg-accent px-4 py-2 text-on-accent"
@@ -191,7 +195,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
                   return (
                     <li key={crumb.label} className={`flex min-w-0 items-center gap-1.5 ${last ? '' : 'max-md:hidden'}`}>
                       {crumb.href ? (
-                        <Link href={crumb.href} className={`truncate rounded text-nav-search-placeholder hover:text-nav-text hover:underline ${focusRing}`}>
+                        <Link href={returnTo(crumb.href)} className={`truncate rounded text-nav-search-placeholder hover:text-nav-text hover:underline ${focusRing}`}>
                           {t(crumb.label)}
                         </Link>
                       ) : (

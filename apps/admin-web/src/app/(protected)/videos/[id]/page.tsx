@@ -20,7 +20,6 @@ import { VideoPlayer } from './VideoPlayer';
 import { ProcessingCard } from './ProcessingCard';
 import { VideoChecksCard } from './VideoChecksCard';
 import { VideoProvidersPanel } from './VideoProvidersPanel';
-import { LIST_RETURN_PARAM, videosBackHref } from '../list-spec';
 import { formatBytes, intlLocale, localizeDigits } from '@al-ummah/shared-types';
 import type { Locale } from '@/i18n/config';
 import { categoryLabel } from '@/lib/category-label';
@@ -73,11 +72,10 @@ async function ErasedVideo({ id, back }: { id: string; back: React.ReactNode }) 
   );
 }
 
-export default async function VideoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function VideoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { t, locale } = await getI18n();
-  // Back returns to the list as it was filtered (the row's link carries its query)
-  const back = <BackLink href={videosBackHref((await searchParams)[LIST_RETURN_PARAM])} label={t('content.back', { section: t('videos.title') })} />;
+  const back = <BackLink href="/videos" label={t('content.back', { section: t('videos.title') })} />;
 
   let video: VideoDetailView | null = null;
   let permissions: AdminContentPermission[] = [];

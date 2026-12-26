@@ -34,7 +34,10 @@ import { Tip } from '@/components/help/Tip';
 import { HelpCard } from '@/components/help/HelpCard';
 import { CellValue } from '@/components/list/Cell';
 import { FormDialog, PageSave } from '@/components/settings';
+import { useUrlState } from '@/hooks/useUrlState';
 const POLL_MS = 5000;
+
+const URL_STATE = { items: ITEM_STATES };
 
 export function RunPanel({ initial }: { initial: BackfillRun }) {
   const { t } = useLanguage();
@@ -46,7 +49,8 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState<BackfillItemState | ''>('');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const filter = (url.items as BackfillItemState | undefined) ?? '';
   const [items, setItems] = useState<BackfillItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -294,7 +298,7 @@ export function RunPanel({ initial }: { initial: BackfillRun }) {
             )}
             <label htmlFor={ids.filter} className="flex flex-col gap-1 text-sm text-fg-muted">
               {t('mediaBackfill.filter')}
-              <Select id={ids.filter} value={filter} onChange={(e) => setFilter(e.target.value as BackfillItemState | '')} className={fieldClass} data-testid="backfill-filter">
+              <Select id={ids.filter} value={filter} onChange={(e) => setUrl({ items: e.target.value })} className={fieldClass} data-testid="backfill-filter">
                 <option value="">{t('mediaBackfill.filterAll')}</option>
                 {ITEM_STATES.map((s) => <option key={s} value={s}>{t(ITEM_STATE_LABEL[s])}</option>)}
               </Select>

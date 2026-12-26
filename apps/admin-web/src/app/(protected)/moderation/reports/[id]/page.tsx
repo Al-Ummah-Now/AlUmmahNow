@@ -1,5 +1,4 @@
 import { notFound } from 'next/navigation';
-import Link from '@/components/AppLink';
 import { getReport, setReportReview } from '@/lib/api/admin';
 import type { ReportDetail } from '@/lib/api/types';
 import { AdminApiError } from '@/lib/api/errors';
@@ -17,6 +16,7 @@ import { ReportReview } from './ReportReview';
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { HelpCard } from '@/components/help/HelpCard';
+import { ReturnLink } from '@/components/ReturnLink';
 export const dynamic = 'force-dynamic';
 
 interface PageProps {
@@ -53,9 +53,9 @@ export default async function ReportDetailPage({ params }: PageProps) {
   return (
     <div>
       <div className="mb-6">
-        <Link href="/moderation" className={linkClass}>
+        <ReturnLink list="/moderation" className={linkClass}>
           <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('report.backToQueue')}
-        </Link>
+        </ReturnLink>
       </div>
 
       {failed && <ErrorAlert testId="report-error">{t('errors.loadReport')}</ErrorAlert>}

@@ -18,6 +18,7 @@ import { AssigneePicker } from '../AssigneePicker';
 import { Select } from '@/components/select/Select';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { returnTo } from '@/lib/list/return-trail';
 interface Props {
   id: string;
   name: string;
@@ -227,7 +228,7 @@ export function ContactActions({ id, name, locale, assignedToMe, hasAssignee }: 
                   message: t('contact.deletedNamed', { name }),
                   undoneMessage: t('contact.restored'),
                 });
-                router.push('/contact');
+                router.push(returnTo('/contact'));
               } catch (e) {
                 logger.warn('[contact] Delete failed', { id, error: e instanceof Error ? e.message : String(e) });
                 setError(t('contact.failed'));

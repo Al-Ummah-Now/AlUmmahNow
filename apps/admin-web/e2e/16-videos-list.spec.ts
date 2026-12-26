@@ -118,7 +118,7 @@ test.describe('videos list', () => {
 
     // The detail page's Back link returns to the filtered list
     await row(page).getByTestId('video-link').click();
-    await expect(page).toHaveURL(new RegExp(`/videos/${videoId}\\?list=`));
+    await expect(page).toHaveURL(new RegExp(`/videos/${videoId}$`));
     await page.getByRole('link', { name: /Back to Videos/ }).click();
     await expect(page).toHaveURL(new RegExp(`/videos\\?q=${videoId}&visibility=public$`));
     await expect(row(page)).toBeVisible();

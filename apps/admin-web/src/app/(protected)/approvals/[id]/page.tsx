@@ -13,6 +13,7 @@ import { WORKFLOW_STATUS_CHIP, fieldChanges, statusLabel, workflowPeople, workfl
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { ReturnLink } from '@/components/ReturnLink';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -156,9 +157,9 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
 function BackLink({ label }: { label: string }) {
   return (
     <p className="mb-4 text-sm">
-      <Link href="/approvals" className={linkClass} data-testid="approval-back">
+      <ReturnLink list="/approvals" className={linkClass} data-testid="approval-back">
         <span aria-hidden="true" className="inline-block rtl:-scale-x-100">←</span> {label}
-      </Link>
+      </ReturnLink>
     </p>
   );
 }

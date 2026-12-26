@@ -1,4 +1,3 @@
-import Link from '@/components/AppLink';
 import { getAiConfig, getAiFeedback } from '@/lib/api/admin';
 import type { AiConfigView } from '@/lib/api/types';
 import type { AiFeedbackView } from '@al-ummah/shared-types';
@@ -9,6 +8,7 @@ import { SettingsForm } from './SettingsForm';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
+import { ReturnLink } from '@/components/ReturnLink';
 export const dynamic = 'force-dynamic';
 
 export default async function AiSettingsPage() {
@@ -24,9 +24,9 @@ export default async function AiSettingsPage() {
   return (
     <div>
       <div className="mb-6">
-        <Link href="/moderation/ai" className={linkClass}>
+        <ReturnLink list="/moderation/ai" className={linkClass}>
           <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('ai.backToSignals')}
-        </Link>
+        </ReturnLink>
       </div>
       <h1 className="text-3xl font-bold text-fg mb-2">{t('ai.settingsTitle')}</h1>
       {config?.updatedAt && <p className="text-fg-muted mb-6">{fillNodes(t('ai.lastChanged'), { date: <LocalTime value={config.updatedAt} withTime /> })}</p>}

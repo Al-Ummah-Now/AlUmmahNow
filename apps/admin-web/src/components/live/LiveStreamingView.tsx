@@ -67,13 +67,18 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CellTime, CellValue } from '@/components/list/Cell';
 import { TablePager, type PagerChanges } from '@/components/list/TablePager';
-import { DEFAULT_PAGE_SIZE, parsePageSize, type PageSize } from '@/lib/list/page-size';
+import { useUrlState } from '@/hooks/useUrlState';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_VALUES, parsePageSize, type PageSize } from '@/lib/list/page-size';
+
+/** Sessions: which ones, and the page of the recent ones */
+const SESSIONS_URL = { show: ['active', 'recent'], offset: 'page', pageSize: PAGE_SIZE_VALUES } as const;
+
 interface Initial {
   view: LiveSettingsView | null;
   active: LiveSessionItem[];
   recent: LiveSessionItem[];
   /** The recent sessions' page: rows per page and whether another page follows */
-  recentPage?: { pageSize: PageSize; more: boolean };
+  recentPage?: { offset: number; pageSize: PageSize; more: boolean };
   comparison: LiveComparison | null;
   audit: LiveAuditEntry[];
 }
@@ -97,8 +102,9 @@ export function LiveStreamingView({ tab, initial, loadFailed, range, canManage }
   const [view, setView] = useState<LiveSettingsView | null>(initial.view);
   const [active, setActive] = useState(initial.active);
   const [recent, setRecent] = useState(initial.recent);
-  const [recentPage, setRecentPage] = useState({ offset: 0, pageSize: initial.recentPage?.pageSize ?? DEFAULT_PAGE_SIZE, more: initial.recentPage?.more ?? false });
+  const [recentPage, setRecentPage] = useState({ offset: initial.recentPage?.offset ?? 0, pageSize: initial.recentPage?.pageSize ?? DEFAULT_PAGE_SIZE, more: initial.recentPage?.more ?? false });
   const [audit, setAudit] = useState(initial.audit);
+  const [, setUrl] = useUrlState(SESSIONS_URL);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -141,15 +147,16 @@ export function LiveStreamingView({ tab, initial, loadFailed, range, canManage }
     setActive(a.items);
   }, [loadRecent, recentPage.offset, recentPage.pageSize]);
 
-  /** The recent sessions pager moves inside this view (its rows are client state, not the URL). */
+  /** The recent sessions pager moves inside this view and says so in the URL. */
   const pageRecent = useCallback(
     (changes: PagerChanges) => {
       const pageSize = parsePageSize(changes.pageSize) ?? recentPage.pageSize;
       const offset = 'offset' in changes ? Math.max(0, Number(changes.offset ?? 0) || 0) : recentPage.offset;
+      setUrl({ offset: offset ? String(offset) : undefined, pageSize: String(pageSize) });
       void loadRecent(offset, pageSize).catch(fail);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fail is stable for the view's life
-    [loadRecent, recentPage.offset, recentPage.pageSize],
+    [loadRecent, recentPage.offset, recentPage.pageSize, setUrl],
   );
 
   /** Runs one change: one at a time, its error shown in the admin's words, the history refreshed after. */
@@ -745,7 +752,9 @@ function SessionsSection({
 }) {
   const { t } = useLanguage();
   const id = useId();
-  const [show, setShow] = useState<'active' | 'recent'>(active.length ? 'active' : 'recent');
+  const [url, setUrl] = useUrlState(SESSIONS_URL);
+  const [first] = useState(active.length ? 'active' : 'recent');
+  const show = url.show ?? first;
   const rows = show === 'active' ? active : recent;
   const now = Date.now();
   const locked = !canManage || busy !== null;
@@ -783,7 +792,7 @@ function SessionsSection({
         <div className="flex items-center gap-2">
           <div role="group" aria-label={t('live.sessions.filter')} className="inline-flex overflow-hidden rounded border border-border">
             {(['active', 'recent'] as const).map((k) => (
-              <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)} className={`px-3 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${show === k ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`} data-testid={`live-sessions-${k}`}>
+              <button key={k} type="button" aria-pressed={show === k} onClick={() => setUrl({ show: k })} className={`px-3 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${show === k ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`} data-testid={`live-sessions-${k}`}>
                 {t(`live.sessions.${k}` as MessageKey)} ({(k === 'active' ? active : recent).length})
               </button>
             ))}

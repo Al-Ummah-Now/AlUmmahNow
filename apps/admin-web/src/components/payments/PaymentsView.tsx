@@ -26,9 +26,11 @@ interface Props {
   can: { manage: boolean; providers: boolean };
   /** Subscriptions per page (the admin's remembered size). */
   pageSize: number;
+  /** The subscriptions page in the URL; undefined on the first */
+  cursor?: string;
 }
 
-export function PaymentsView({ tab, overview: initial, tiers, subscriptions, filter, can, pageSize }: Props) {
+export function PaymentsView({ tab, overview: initial, tiers, subscriptions, filter, can, pageSize, cursor }: Props) {
   const router = useRouter();
   const [overview, setOverview] = useState(initial);
 
@@ -46,5 +48,5 @@ export function PaymentsView({ tab, overview: initial, tiers, subscriptions, fil
   if (tab === 'providers') return <ProvidersPanel providers={overview.providers} credentialStorage={overview.credentialStorage} canManage={can.providers} onRefresh={refresh} />;
   if (tab === 'prices') return <PricesPanel prices={overview.prices} tiers={tiers} providers={overview.providers} canManage={can.manage} canSync={can.providers} onRefresh={refresh} />;
   if (tab === 'tax') return <TaxPanel tax={overview.tax} canManage={can.manage} onRefresh={refresh} />;
-  return <SubscriptionsPanel initial={subscriptions} initialFilter={filter} initialPageSize={pageSize} tiers={tiers} canManage={can.manage} />;
+  return <SubscriptionsPanel initial={subscriptions} initialFilter={filter} initialCursor={cursor} initialPageSize={pageSize} tiers={tiers} canManage={can.manage} />;
 }

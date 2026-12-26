@@ -1,5 +1,4 @@
 import { notFound } from 'next/navigation';
-import Link from '@/components/AppLink';
 import { getAiSignal } from '@/lib/api/admin';
 import { AdminApiError } from '@/lib/api/errors';
 import type { AiSignalDetail } from '@/lib/api/types';
@@ -8,6 +7,7 @@ import { ErrorAlert, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
 import { SignalActions } from './actions';
 import { SignalView } from './SignalView';
+import { ReturnLink } from '@/components/ReturnLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,9 +30,9 @@ export default async function AiSignalPage({ params }: PageProps) {
   return (
     <div>
       <div className="mb-6">
-        <Link href="/moderation/ai" className={linkClass}>
+        <ReturnLink list="/moderation/ai" className={linkClass}>
           <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('ai.backToSignals')}
-        </Link>
+        </ReturnLink>
       </div>
       {!detail && <ErrorAlert testId="ai-signal-error">{t('errors.loadReport')}</ErrorAlert>}
       {detail && (

@@ -11,6 +11,7 @@ import { buildNestedUpdate } from '@/lib/translation-update';
 import { PageSave } from '@/components/settings';
 import { Select } from '@/components/select/Select';
 import { CellValue } from '@/components/list/Cell';
+import { useUrlState } from '@/hooks/useUrlState';
 
 interface TranslationEditorProps {
   availableLocales: string[];
@@ -44,12 +45,14 @@ function flattenSection(node: unknown, prefix: string[] = []): FlatEntry[] {
 }
 
 const SUPPORTED: SupportedLanguage[] = ['en', 'ar'];
+const URL_STATE = { locale: SUPPORTED, section: 'text' } as const;
 
 export function TranslationEditor({ availableLocales }: TranslationEditorProps) {
   const { t } = useLanguage();
   const locales = availableLocales.filter((l): l is SupportedLanguage => SUPPORTED.includes(l as SupportedLanguage));
-  const [selectedLocale, setSelectedLocale] = useState<SupportedLanguage>('en');
-  const [selectedSection, setSelectedSection] = useState<string>('common');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const selectedLocale = (url.locale as SupportedLanguage | undefined) ?? 'en';
+  const selectedSection = url.section ?? 'common';
   const [searchTerm, setSearchTerm] = useState('');
   // The strings being edited, by key; the page's one Save writes every changed one
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -159,7 +162,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             data-testid="translation-locale"
             value={selectedLocale}
             onChange={(e) => {
-              setSelectedLocale(e.target.value as SupportedLanguage);
+              setUrl({ locale: e.target.value });
               setDrafts({});
             }}
             className={fieldClass}
@@ -181,7 +184,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             data-testid="translation-section"
             value={activeSection}
             onChange={(e) => {
-              setSelectedSection(e.target.value);
+              setUrl({ section: e.target.value });
               setDrafts({});
             }}
             className={fieldClass}

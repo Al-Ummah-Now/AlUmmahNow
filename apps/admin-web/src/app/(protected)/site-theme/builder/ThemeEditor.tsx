@@ -2,7 +2,6 @@
 // The theme builder's editor for one custom theme: every token and component section, files,
 // inline validation, save draft, publish and use as the site theme.
 import { useCallback, useMemo, useRef, useState, useTransition } from 'react';
-import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import {
   BASE, BRAND_NAMES, COMPONENT_PARTS, ELEVATION_NAMES, MATERIAL_VARS, OPTIONAL_MATERIAL_VARS, PLAYER_TOKENS, RADIUS_NAMES, brandUsage, linkBrandColors, unlinkedBrandColors, validatePackage,
@@ -25,11 +24,14 @@ import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
 
 import { PageSave } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
+import { ReturnLink } from '@/components/ReturnLink';
+import { useUrlState } from '@/hooks/useUrlState';
 type Section = 'general' | 'colours' | 'components' | 'materials' | 'typography' | 'imagery' | 'assets';
 const SECTIONS: [Section, MessageKey][] = [
   ['general', 'themeBuilder.sectionGeneral'], ['colours', 'themeBuilder.sectionColours'], ['components', 'themeBuilder.sectionComponents'],
   ['materials', 'themeBuilder.sectionMaterials'], ['typography', 'themeBuilder.sectionTypography'], ['imagery', 'themeBuilder.sectionImagery'], ['assets', 'themeBuilder.sectionAssets'],
 ];
+const URL_STATE = { section: SECTIONS.map(([id]) => id) };
 const FONT_FAMILIES = ['Inter', 'IBM Plex Sans', 'IBM Plex Sans Arabic', 'Noto Kufi Arabic', 'Amiri', 'Source Serif 4', 'Georgia', 'system-ui', 'sans-serif', 'serif'];
 const IMAGE_SLOTS: { slot: string; modes?: boolean; accept: string }[] = [
   { slot: 'logo', modes: true, accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
@@ -76,7 +78,8 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
   const [theme, setTheme] = useState<ThemePackage>(initial);
   const [saved, setSaved] = useState<ThemePackage>(initial);
   const [assets, setAssets] = useState(initialAssets);
-  const [section, setSection] = useState<Section>('colours');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const section = (url.section as Section | undefined) ?? 'colours';
   const [mode, setMode] = useState<Mode>('dark');
   const [component, setComponent] = useState('header');
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
@@ -215,7 +218,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
       <input ref={fileInput} type="file" className="hidden" data-testid="asset-file-input" onChange={(e) => onFile(e.target.files?.[0])} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <Link href="/site-theme" className="text-sm text-link underline">{t('themeBuilder.back')}</Link>
+          <ReturnLink list="/site-theme" className="text-sm text-link underline">{t('themeBuilder.back')}</ReturnLink>
           <h1 className="text-2xl font-bold text-fg">{theme.name?.[locale] || theme.id} <span className="text-sm font-normal text-fg-muted" dir="ltr">{theme.id}</span></h1>
           <p className="text-sm text-fg-muted" data-testid="theme-editor-status">
             {latest ? t('themeBuilder.published', { version: latest }) : t('themeBuilder.notPublished')}
@@ -246,7 +249,7 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
         <HelpCard as="div" help="site-theme.builder" className={`${cardClass} !p-4 max-h-[calc(100vh-8rem)] overflow-y-auto`}>
           <nav className="flex flex-wrap gap-1 mb-4" aria-label={t('themeBuilder.title')}>
             {SECTIONS.map(([id, key]) => (
-              <button key={id} type="button" onClick={() => setSection(id)} aria-pressed={section === id} data-testid={`section-${id}`} className={`text-xs px-2.5 py-1 rounded border border-border ${section === id ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`}>{t(key)}</button>
+              <button key={id} type="button" onClick={() => setUrl({ section: id })} aria-pressed={section === id} data-testid={`section-${id}`} className={`text-xs px-2.5 py-1 rounded border border-border ${section === id ? 'bg-accent text-on-accent' : 'bg-surface-2 text-fg'}`}>{t(key)}</button>
             ))}
           </nav>
           {(section === 'colours' || section === 'components') && (

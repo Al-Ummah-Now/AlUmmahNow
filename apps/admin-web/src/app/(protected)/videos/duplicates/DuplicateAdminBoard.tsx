@@ -13,6 +13,7 @@ import { Chip, dangerButtonClass, primarySmallButtonClass, smallButtonClass } fr
 import { HelpCard } from '@/components/help/HelpCard';
 import { Autocomplete } from '@/components/search/Autocomplete';
 import { Select } from '@/components/select/Select';
+import { useUrlState } from '@/hooks/useUrlState';
 import { duplicateStrings } from './strings';
 
 interface Page<T> { items: T[]; nextCursor: string | null; activeJobs: DuplicateJob[] }
@@ -24,6 +25,7 @@ const active = (job: DuplicateJob) => ['queued', 'running', 'retrying'].includes
 const titleFor = (video: { title: string; titleEn: string | null; titleAr: string | null }, language: 'en' | 'ar') =>
   (language === 'ar' ? video.titleAr : video.titleEn) ?? video.title;
 const labels = ['exact', 'likely', 'possible'] as const;
+const URL_STATE = { tab: ['trash'], confidence: labels, cross: ['1'], channelId: 'text' } as const;
 
 function captionNames(codes: string[], language: 'en' | 'ar'): string {
   const names = new Intl.DisplayNames(language, { type: 'language', fallback: 'none' });
@@ -48,13 +50,14 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
   const jobLink = ar ? 'تفاصيل المهمة' : 'Job details';
   const { confirm, dialog } = useConfirm();
   const router = useRouter();
-  const [tab, setTab] = useState<'groups' | 'trash'>('groups');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const tab = url.tab === 'trash' ? 'trash' : 'groups';
+  const cross = url.cross === '1';
+  const channel = url.channelId ?? '';
+  const confidence = url.confidence ?? '';
   const [group, setGroup] = useState<DuplicateGroup | null>(null);
   const [groups, setGroups] = useState<GroupsPage | null>(null);
   const [trash, setTrash] = useState<Page<DuplicateTrashItem> | null>(null);
-  const [cross, setCross] = useState(false);
-  const [channel, setChannel] = useState('');
-  const [confidence, setConfidence] = useState('');
   const [checked, setChecked] = useState<string[]>([]);
   const [job, setJob] = useState<DuplicateJob | null>(null);
   const [error, setError] = useState('');
@@ -152,8 +155,8 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       })}>{t.scan}</button>}
     </header>
     <div className="flex flex-wrap gap-2 border-b border-border pb-2">
-      <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setTab('groups'); }}>{t.title}</button>
-      <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setTab('trash'); }}>{t.trash}</button>
+      <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setUrl({ tab: undefined }); }}>{t.title}</button>
+      <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setUrl({ tab: 'trash' }); }}>{t.trash}</button>
     </div>
     {job && <div role="status" className={card}>
       {jobId ? job.kind === 'scan' ? t.scanActive : t.jobActive : job.error?.message ?? (job.status === 'succeeded' ? t.jobDone : t.jobFailed)}
@@ -211,13 +214,13 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       </div>
     </div> : <>
       <HelpCard as="div" help="videos.duplicate-filters" className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4 pe-12">
-        <Autocomplete kind="channel" mode="pick" label={t.channel} onChange={setChannel} allowIds={false} />
+        <Autocomplete kind="channel" mode="pick" label={t.channel} defaultValue={channel} onChange={(channelId) => setUrl({ channelId })} allowIds={false} />
         {tab === 'groups' && <>
           <div className="space-y-1"><span className="block text-sm text-fg-muted">{t.confidence}</span>
-            <Select aria-label={t.confidence} className="min-h-11" value={confidence} onChange={(event) => setConfidence(event.target.value)}>
+            <Select aria-label={t.confidence} className="min-h-11" value={confidence} onChange={(event) => setUrl({ confidence: event.target.value })}>
               <option value="">{t.anyConfidence}</option>{labels.map((label) => <option key={label} value={label}>{t[label]}</option>)}
             </Select></div>
-          <button type="button" className={button} aria-pressed={cross} onClick={() => setCross((value) => !value)}>{cross ? sameLabel : crossLabel}</button>
+          <button type="button" className={button} aria-pressed={cross} onClick={() => setUrl({ cross: cross ? undefined : '1' })}>{cross ? sameLabel : crossLabel}</button>
           {canDelete && groups?.canBulkRemove && !cross && <button type="button" disabled={busy || !!jobId} className={button} onClick={() => void perform(async () => {
             const preview = await call<{ previewId: string | null; groupCount: number; videoCount: number }>('/bulk/preview', channel ? { channelId: channel } : {});
             const description = t.bulkGroups + ' ' + formatInteger(language, preview.groupCount) + ' · ' + t.bulkExplanation + ' ' + formatInteger(language, preview.videoCount);

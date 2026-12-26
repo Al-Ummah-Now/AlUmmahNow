@@ -18,6 +18,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { ReturnLink } from '@/components/ReturnLink';
 export const dynamic = 'force-dynamic';
 
 const DOWNLOAD_ERRORS = new Set(['evidence_deleted', 'evidence_key_missing', 'not_found']);
@@ -46,7 +47,7 @@ export default async function CsamCasePage({ params, searchParams }: { params: P
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/moderation/csam" className={linkClass}>{t('csamPage.back')}</Link>
+        <ReturnLink list="/moderation/csam" className={linkClass}>{t('csamPage.back')}</ReturnLink>
         <h1 className="text-3xl font-bold text-fg mt-2">{t('csamPage.caseTitle')}</h1>
         <p className="text-fg-muted break-all mt-1" data-testid="csam-case-url"><bdi dir="ltr">{c.matchedUrl}</bdi></p>
         <p className="mt-2 flex flex-wrap items-center gap-2">

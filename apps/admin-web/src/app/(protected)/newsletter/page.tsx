@@ -18,9 +18,11 @@ import { LocalTime } from '@/components/LocalTime';
 import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { Sep } from '@/components/Sep';
 import { NewsletterCounts, one, pageOf } from './shared';
+import { ISSUE_OPEN } from './issue-open';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 import { CellTime } from '@/components/list/Cell';
+import { ReturnLink } from '@/components/ReturnLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +78,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
 
       {!issueId && writing && issues && (
         <>
-          <p className="mb-4"><Link className={linkClass} href="/newsletter" data-testid="newsletter-back">{t('newsletter.back')}</Link></p>
+          <p className="mb-4"><ReturnLink className={linkClass} list="/newsletter" without={ISSUE_OPEN} data-testid="newsletter-back">{t('newsletter.back')}</ReturnLink></p>
           <IssueEditor issue={null} confirmed={issues.subscribers.confirmed} />
         </>
       )}
@@ -124,7 +126,7 @@ export default async function NewsletterPage({ searchParams }: PageProps) {
 
       {issueId && issue && (
         <>
-          <p className="mb-4"><Link className={linkClass} href="/newsletter" data-testid="newsletter-back">{t('newsletter.back')}</Link></p>
+          <p className="mb-4"><ReturnLink className={linkClass} list="/newsletter" without={ISSUE_OPEN} data-testid="newsletter-back">{t('newsletter.back')}</ReturnLink></p>
           {issue.status === 'draft' ? (
             <IssueEditor issue={issue} confirmed={issue.subscribers.confirmed} />
           ) : (

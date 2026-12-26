@@ -15,6 +15,8 @@ import { HelpCard } from '@/components/help/HelpCard';
 import { createNewsletterIssue, deleteNewsletterIssue, deleteNewsletterSubscriber, saveNewsletterIssue, sendNewsletterIssue } from '@/lib/api/newsletter';
 import type { NewsletterIssueContent } from '@/lib/api/newsletter-types';
 import { LocalizedFieldPair } from '@/components/localized/LocalizedFieldPair';
+import { returnTo } from '@/lib/list/return-trail';
+import { ISSUE_OPEN } from './issue-open';
 
 /** The same limits as admin-api lib/newsletter.ts NEWSLETTER_LIMITS. */
 const SUBJECT_MAX = 150;
@@ -101,7 +103,7 @@ export function IssueEditor({ issue, confirmed }: { issue: (NewsletterIssueConte
               disabled={busy !== null}
               onConfirm={async () => {
                 // DELETE answers no data: success is anything but run()'s null
-                if ((await run('delete', () => deleteNewsletterIssue(issue.id), { refresh: false })) !== null) router.push('/newsletter');
+                if ((await run('delete', () => deleteNewsletterIssue(issue.id), { refresh: false })) !== null) router.push(returnTo('/newsletter', { without: ISSUE_OPEN }));
               }}
               testId="newsletter-delete"
             />

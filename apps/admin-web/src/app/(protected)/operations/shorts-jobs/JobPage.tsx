@@ -33,7 +33,7 @@ export async function ShortsJobPage({ kind, id }: { kind: AdminShortsJobKind; id
   const title = t(kind === 'suggest' ? 'shortsJobs.detail.runTitle' : 'shortsJobs.detail.extractTitle');
   return (
     <div>
-      <BackLink href={`/operations/shorts-jobs?kind=${kind}`} label={t('shortsJobs.back')} testId="shorts-job-back" />
+      <BackLink href={`/operations/shorts-jobs?kind=${kind}`} defaults={{ kind: 'suggest' }} label={t('shortsJobs.back')} testId="shorts-job-back" />
       <PageHeader locale={locale} title={title} subtitle={t('shortsJobs.detail.subtitle')} t={t} inArea />
       {!detail && <ErrorAlert testId="shorts-job-error">{t('content.loadFailed')}</ErrorAlert>}
       {detail && <ShortsJobDetailView detail={detail} canManage={permissions.includes('creators:manage')} />}

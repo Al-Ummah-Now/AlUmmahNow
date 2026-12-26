@@ -68,7 +68,6 @@ export function NewRun() {
       return;
     }
     router.push(`/media/backfill?run=${encodeURIComponent(res.data.run.id)}`);
-    router.refresh();
   };
 
   return (

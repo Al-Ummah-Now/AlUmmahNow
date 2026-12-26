@@ -28,11 +28,12 @@ export async function LiveTabPage({ tab, params = {} }: { tab: LiveTab; params?:
   const tests = params.tests === '1';
   const sessions = tab === 'sessions';
   const needsSettings = tab !== 'comparison' && tab !== 'history';
-  const recentSize = sessions ? await tablePageSize('live.recent', {}) : undefined;
+  const recentSize = sessions ? await tablePageSize('live.recent', params) : undefined;
+  const offset = Math.max(0, Math.trunc(Number(params.offset)) || 0);
   const [view, active, recentPage, comparison, audit] = await Promise.all([
     needsSettings ? read('settings', getLiveSettings) : null,
     sessions ? read('active sessions', () => getLiveSessions('active', 100)) : [],
-    sessions && recentSize ? read('recent sessions', () => getLiveSessionsPage('recent', recentSize)) : null,
+    sessions && recentSize ? read('recent sessions', () => getLiveSessionsPage('recent', recentSize, offset)) : null,
     tab === 'comparison' ? read('comparison', () => getLiveComparison(from, to, tests)) : null,
     tab === 'history' ? read('audit', getLiveAudit) : [],
   ]);
@@ -43,7 +44,7 @@ export async function LiveTabPage({ tab, params = {} }: { tab: LiveTab; params?:
         view,
         active: active ?? [],
         recent: recentPage?.items ?? [],
-        ...(recentSize ? { recentPage: { pageSize: recentSize, more: recentPage?.more ?? false } } : {}),
+        ...(recentSize ? { recentPage: { offset, pageSize: recentSize, more: recentPage?.more ?? false } } : {}),
         comparison,
         audit: audit ?? [],
       }}

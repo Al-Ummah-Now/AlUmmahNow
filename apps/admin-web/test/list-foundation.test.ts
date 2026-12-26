@@ -12,7 +12,7 @@ import { addOverride, applyOverrides, confirmOverride, narrowOverride, pruneOver
 import { MAX_TOASTS, UNDO_WINDOW_MS, UNDONE_LINGER_MS, latestUndoable, nextExpiry, undoReducer, type UndoToast } from '../src/lib/list/undo';
 import { formatRelative, relativeParts } from '../src/lib/list/relative-time';
 import { isAllowedContentPath, upstreamContentPath } from '../src/lib/api/content-proxy';
-import { VIDEO_LIST_SPEC, VIDEO_VIEWS, videosBackHref } from '../src/app/(protected)/videos/list-spec';
+import { VIDEO_LIST_SPEC, VIDEO_VIEWS } from '../src/app/(protected)/videos/list-spec';
 
 const SPEC: ListSpec = { q: 'text', status: ['processing', 'failed', 'ready'], reported: ['yes'], from: 'date', sort: ['newest', 'oldest'], page: 'page', cursor: 'cursor' };
 const VIEWS: SavedView[] = [
@@ -69,13 +69,8 @@ describe('list URL params', () => {
     assert.deepEqual(selectView(SPEC, VIEWS, { status: 'failed' }, 'unknown'), { status: 'failed' });
   });
 
-  it('the Videos spec: every saved view is valid and the Back link keeps only list filters', () => {
+  it('the Videos spec: every saved view is valid', () => {
     for (const view of VIDEO_VIEWS) assert.deepEqual(parseListParams(VIDEO_LIST_SPEC, view.params), view.params, view.id);
-    assert.equal(videosBackHref(undefined), '/videos');
-    assert.equal(videosBackHref('status=failed&page=2'), '/videos?status=failed&page=2');
-    assert.equal(videosBackHref('status=failed&next=https://evil.example'), '/videos?status=failed');
-    assert.equal(videosBackHref(['reported=yes', 'x']), '/videos?reported=yes');
-    assert.equal(videosBackHref('//evil.example'), '/videos');
   });
 });
 

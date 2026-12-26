@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger-client';
 import { actionDescription, actionErrorKey, outcomeReasonKey } from './outcomes';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { returnTo } from '@/lib/list/return-trail';
 interface ReportActionsProps {
   reportId: string;
   entityType: ReportableEntityType;
@@ -104,7 +105,7 @@ export function ReportActions({ reportId, entityType, outcomes }: ReportActionsP
     // re-renders the current (report) URL and cancels the navigation, which
     // left the button stuck on "Processing...". /moderation is dynamic, so
     // the push already fetches fresh data.
-    router.push('/moderation');
+    router.push(returnTo('/moderation'));
   };
 
   return (
