@@ -72,12 +72,12 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
           {s.translation && (
             <>
               <h2 className="mt-4 mb-2 font-semibold text-fg">{t('ai.translation')}</h2>
-              <p className="whitespace-pre-wrap break-words rounded bg-surface-2 p-4 text-fg" dir="ltr" lang="en" data-testid="ai-translation">{s.translation}</p>
+              <p className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-4 text-fg" dir="ltr" lang="en" data-testid="ai-translation" data-help-exempt="the translated text; the card has its own help">{s.translation}</p>
             </>
           )}
 
           <dl className="mt-5 space-y-3">
-            {row(t('ai.detail.who'), s.author_id ? <UserName id={s.author_id} showEmail={false} testId="ai-signal-author" /> : t('ai.unknownPerson'), 'ai-signal-who')}
+            {row(t('ai.detail.who'), s.author_id ? <UserName id={s.author_id} showEmail={false} testId="ai-signal-author" /> : item?.author?.name ? <bdi>{item.author.name}</bdi> : t('ai.unknownPerson'), 'ai-signal-who')}
             {row(t('ai.detail.where'), (
               <>
                 {whereText(t, s)}
@@ -90,7 +90,7 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
             {row(t('ai.detail.when'), <LocalTime value={s.created_at} withTime />, 'ai-signal-when')}
           </dl>
           {s.surface === 'video_metadata' && (
-            <p className="mt-4 rounded bg-surface-2 p-3 text-fg" data-testid="ai-title-only">
+            <p className="mt-4 rounded border border-border bg-surface-2 p-3 text-fg" data-testid="ai-title-only" data-help-exempt="a note that says where the rest is checked">
               {fillNodes(t('ai.detail.titleHint'), { link: <Link href="/moderation/review" className={`${linkClass} underline`}>{t('review.title')}</Link> })}
             </p>
           )}

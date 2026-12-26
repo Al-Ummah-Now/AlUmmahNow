@@ -48,7 +48,7 @@ interface Props {
   canCheckAgain?: boolean;
 }
 
-/** Beside a long list the decision stays in view, and scrolls in itself when it is taller than the window. */
+/** Beside a long list the decision stays in view, and scrolls in itself when it is taller than the window. Around the card: a card with help is placed for its button. */
 const STAYS = 'lg:sticky lg:top-[calc(var(--app-header-height,4rem)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height,4rem)-2rem)] lg:overflow-y-auto';
 
 const NO_HOSTS: readonly string[] = [];
@@ -307,7 +307,8 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
           )}
         </HelpCard>}
 
-        <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3 ${STAYS}`} data-testid="review-decision">
+        <div className={STAYS}>
+        <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3`} data-testid="review-decision">
           <h2 className="font-semibold text-fg">{t('review.decisionTitle')}</h2>
           {message && (message.kind === 'error' ? <ErrorAlert testId="review-decision-error">{message.text}</ErrorAlert> : <p role="status" className="text-sm text-fg">{message.text}</p>)}
           {conflict?.code === 'already_decided' && <ErrorAlert testId="review-already-decided">{alreadyText(conflict)}</ErrorAlert>}
@@ -336,6 +337,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
           {canCheckAgain && !holder && !review.escalate && (review.status === 'checking' || (review.status === 'in_review' && review.hold_cause === 'check_failed')) && <CheckAgain review={review} />}
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}
         </HelpCard>
+        </div>
       </aside>
 
       <div className="min-w-0 space-y-6 lg:col-span-2">
