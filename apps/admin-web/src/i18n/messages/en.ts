@@ -1603,7 +1603,7 @@ const en = {
     dailyCapRange: 'From {min} to {max, plural, one {# neuron} other {# neurons}} a\u00a0day; default {default}.',
     dailyCapHint: 'At the cap, remaining items that day are skipped and logged. {#10000} neurons/day are free (about {$0.011} per {#1000} after that).',
     extensions: 'Platform categories classifier',
-    extensionsHint: 'Adds spam, charity scam, sectarian hate and other platform categories (more neurons per item).',
+    extensionsHint: 'When on, spam, charity scam, sectarian hate and the other platform categories count in titles, comments, posts and chat. The questions about a child’s safety are asked either way.',
     policiesTitle: 'Categories',
     colMode: 'Mode',
     colThreshold: 'Limit',
