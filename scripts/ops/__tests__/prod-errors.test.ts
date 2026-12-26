@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_RECORDED_SQL, REVIEW_WAITING_SQL, adminWebRefsLine, endedLines, errorRefLookupLine, originLine, reviewLines, scriptsFor, topFrames, uaFamily } from '../prod-errors.ts';
+import { ALL_SQL, LATEST_EVENT_SQL, ERROR_REF_SQL, RECENT_REFS_SQL, REPORTS_D1, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_RECORDED_SQL, REVIEW_WAITING_SQL, TEXT_CHECKS_SQL, adminWebRefsLine, endedLines, errorRefLookupLine, originLine, reviewLines, scriptsFor, textLines, topFrames, uaFamily } from '../prod-errors.ts';
 import { pathOf } from '../restricted.ts';
 
 test('every statement is a bounded SELECT on indexed columns, no LIKE', () => {
@@ -153,6 +153,34 @@ test('the video review figures: what was held, by what a person decided, and nev
 			assert.match(plan, new RegExp(`SEARCH r USING INDEX ${index}`), plan);
 			assert.doesNotMatch(plan, /SCAN (r|f|m|tc)\b/, plan);
 		}
+	} finally {
+		db.close();
+	}
+});
+
+test('the figures of titles and comments: by category and answer, nothing about a child or under a takedown', () => {
+	const db = new DatabaseSync(':memory:');
+	try {
+		db.exec(readFileSync(new URL('../../../apps/admin-api/migrations.schema.snapshot.sql', import.meta.url), 'utf8'));
+		db.exec('PRAGMA foreign_keys = OFF');
+		let n = 0;
+		const signal = (decision: string, scores: Record<string, number>, o: { status?: string; subject?: string; at?: string } = {}) =>
+			db.prepare(`INSERT INTO moderation_signals (id, subject_type, subject_id, surface, language, categories_json, top_category, decision, review_status, created_at) VALUES (?, 'video', ?, 'video_metadata', 'ar', ?, ?, ?, ?, ?)`)
+				.run(`s${n++}`, o.subject ?? `v${n}`, JSON.stringify(scores), Object.keys(scores)[0] ?? null, decision, o.status ?? 'pending', o.at ?? '2026-12-20T00:00:00Z');
+		signal('would_flag', { S7: 1 }, { status: 'disagreed' });
+		signal('would_flag', { S7: 1 });
+		signal('none', { spam: 0.1 }, { status: 'n/a' });
+		// None of these count: about a child, too old, under a takedown
+		signal('would_flag', { S1: 1, S4: 1 });
+		signal('would_flag', { S1: 1 }, { at: '2026-01-01T00:00:00Z' });
+		signal('would_flag', { S1: 1 }, { subject: 'v-case' });
+		db.prepare(`INSERT INTO csam_cases (id, matched_url, url_key, source, status, item_type, item_id, detected_at, created_by, created_at, updated_at) VALUES ('t', 'u', 'u', 'paste', 'contained', 'video', 'v-case', 'x', 'x', 'x', 'x')`).run();
+		const since = '2026-11-01T00:00:00Z';
+		const rows = db.prepare(TEXT_CHECKS_SQL).all(since).map((r) => ({ ...r }));
+		assert.deepEqual(rows.map((r) => [r.outcome, r.category, r.answer, r.mode, r.n]).sort(), [['flagged', 'S7', 'waiting', 'recorded', 1], ['flagged', 'S7', 'wrong', 'recorded', 1], ['passed', null, null, 'acting', 1]]);
+		assert.ok(textLines(rows).includes('- video_metadata ar: flagged S7 (recorded, wrong) ×1'));
+		const plan = db.prepare(`EXPLAIN QUERY PLAN ${TEXT_CHECKS_SQL}`).all(since).map((r) => String(r.detail)).join('\n');
+		assert.match(plan, /SEARCH s USING INDEX idx_modsig_created/, plan);
 	} finally {
 		db.close();
 	}

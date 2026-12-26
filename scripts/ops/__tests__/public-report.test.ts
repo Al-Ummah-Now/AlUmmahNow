@@ -13,7 +13,7 @@ const NASTY = [
 const LINE = [
 	/^$/,
 	/^# (Errors|Media diagnostics): (production|stage|qa|other), (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–) to (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–)$/,
-	/^## (Error groups|Open needs-action items|Cost collector|Video review \(60 days\)|Logs \(events\))$/,
+	/^## (Error groups|Open needs-action items|Cost collector|Video review \(60 days\)|Titles and comments \(60 days\)|Logs \(events\))$/,
 	/^\d+ (groups|open|failed runs)$/,
 	/^(not readable|– failed runs)$/,
 	/^- (eg_[0-9a-f]{16}|–) [a-z-]+ [a-z]+ [A-Za-z0-9]+ (–|(\/(:other|:id|:locale|[a-z-]+))+) status (\d{3}|–) count (\d+|–) first (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–) last (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–)( test)?$/,
@@ -22,6 +22,8 @@ const LINE = [
 	/^- (deployments read|transcode queue backlog|transcode dead letters|container applications) (\d+|–|not readable)$/,
 	/^- (videos|other items) (only recorded checked \d+ would hold|enforced checked \d+ held) \d+$/,
 	/^- nothing checked$/,
+	/^- (titles|comments|posts|post comments|chat) checked \d+ flagged \d+ not checked \d+ missed \d+$/,
+	/^- flagged (titles|comments|posts|post comments|chat) [A-Za-z0-9_]+ \d+ right \d+ wrong \d+ not answered \d+$/,
 	/^- found [a-z]+ [a-z_]+ only recorded \d+ waiting \d+ approved \d+ rejected \d+$/,
 	/^- transcode starts (\(30 days\) \d+, p50 \d+ ms, p95 \d+ ms|not readable)$/,
 ];
@@ -47,6 +49,7 @@ test('a nasty fixture prints nothing but the allow list', () => {
 				actions: [{ app: v, source: v, item_type: v, updated_at: v, title: v, detail: v, item_id: v } as never],
 				collectorFailures: v,
 				reviews: { checks: [{ mode: v, video: v, route: v, n: v }, { mode: v, video: v, route: 'hold', n: v }], findings: [{ decision: v, source: v, category: v, n: v }, { decision: 'approve', source: v, category: v, n: v, model: v, high: v } as never] },
+				texts: [{ surface: v, outcome: v, category: v, answer: v, n: v }, { surface: 'video_metadata', outcome: 'flagged', category: v, answer: v, n: v, missed: v, language: v } as never],
 				logs: [{ app: v, warn: v, error: v, dropped: v, readable: true }, { app: v, warn: 0, error: 0, readable: false }],
 			}),
 		);
@@ -76,8 +79,17 @@ test('what triage needs is printed', () => {
 				{ decision: 'recorded', source: 'frame', category: 'disturbing', n: 2 },
 			],
 		},
+		texts: [
+			{ surface: 'video_metadata', outcome: 'passed', category: null, answer: null, n: 30, missed: 1 },
+			{ surface: 'video_metadata', outcome: 'flagged', category: 'S7', answer: 'wrong', n: 4, missed: 0 },
+			{ surface: 'video_metadata', outcome: 'flagged', category: 'S7', answer: 'waiting', n: 2, missed: 0 },
+			{ surface: 'video_comment', outcome: 'not_checked', category: null, answer: null, n: 1, missed: 0 },
+		],
 		logs: [{ app: 'web', warn: 3, error: 1, readable: true }],
 	});
+	assert.ok(lines.includes('- titles checked 36 flagged 6 not checked 0 missed 1'));
+	assert.ok(lines.includes('- flagged titles S7 6 right 0 wrong 4 not answered 2'));
+	assert.ok(lines.includes('- comments checked 1 flagged 0 not checked 1 missed 0'));
 	assert.ok(lines.includes('- eg_705a58bdb8ca3d25 api-videos http other /api/watch-history/:id/progress status 500 count 192 first 2026-11-12T00:56Z last 2026-11-25T08:07Z test'));
 	assert.ok(lines.includes('- api-videos processing video count 2'));
 	assert.ok(lines.includes('- web warn 3 error 1'));

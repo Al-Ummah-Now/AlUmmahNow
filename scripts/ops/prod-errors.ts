@@ -18,18 +18,18 @@
  *
  * D1 is read through the Cloudflare API with SELECT-only statements on indexed columns
  * (error_groups.last_seen, error_events (group_id, occurred_at), error_actions (status, updated_at),
- * content_reviews.checked_at, .decided_at and .status, content_review_findings.review_id),
+ * content_reviews.checked_at, .decided_at and .status, content_review_findings.review_id, moderation_signals.created_at),
  * each bounded by LIMIT. No app endpoint is called and nothing is changed.
  */
 
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { publicErrors, publicSummary, type ErrorsData, type ReviewAgreementRow } from './public-report.ts';
+import { publicErrors, publicSummary, type ErrorsData, type ReviewAgreementRow, type TextCheckRow } from './public-report.ts';
 import { type LeftOut, leftOutLine, messageTemplate, placed, placeLog, requestPath, restrictedPath, unrestricted } from './restricted.ts';
 import { clip, scrub } from './scrub.ts';
 import { safeReleaseReason } from '../../apps/admin-api/src/lib/release-notes-reason.ts';
-import { noCaseAboutReviewSql } from '../../packages/shared-types/src/csam.ts';
+import { noCaseAboutReviewSql, noCaseAboutSignalSql } from '../../packages/shared-types/src/csam.ts';
 import { seal } from './seal.ts';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -160,8 +160,21 @@ export const REVIEW_WAITING_SQL = reviewFindingsSql(`SELECT id, 'waiting' AS dec
 export const REVIEW_RECORDED_SQL = reviewFindingsSql(`SELECT id, 'recorded' AS decision, escalate FROM content_reviews r WHERE checked_at >= ?1 AND mode = 'shadow'
  AND route = 'hold' AND decision IS NULL AND ${REVIEW_SHOWN} ORDER BY checked_at DESC LIMIT 500`);
 
+/**
+ * The checks of written text (titles with their description, comments, posts, chat), newest 5,000: what was flagged per
+ * category and what people answered. Nothing with a child-safety score or under a takedown is in it. A passed text
+ * has no category here, whatever small score it got.
+ */
+export const TEXT_CHECKS_SQL = `SELECT surface, language, outcome, category, answer, mode, COUNT(*) AS n, SUM(missed) AS missed FROM (
+ SELECT surface, language, CASE WHEN decision = 'none' THEN 'passed' WHEN decision = 'skipped' THEN 'not_checked' ELSE 'flagged' END AS outcome,
+ CASE WHEN decision IN ('none', 'skipped') THEN NULL ELSE top_category END AS category,
+ CASE WHEN decision IN ('none', 'skipped') THEN NULL WHEN review_status = 'agreed' THEN 'right' WHEN review_status = 'disagreed' THEN 'wrong' ELSE 'waiting' END AS answer,
+ CASE WHEN decision IN ('would_flag', 'would_hide') THEN 'recorded' ELSE 'acting' END AS mode, missed_category IS NOT NULL AS missed
+ FROM moderation_signals s WHERE created_at >= ?1 AND COALESCE(json_extract(categories_json, '$.S4'), 0) = 0 AND ${noCaseAboutSignalSql('s')}
+ ORDER BY created_at DESC LIMIT 5000) GROUP BY surface, language, outcome, category, answer, mode ORDER BY n DESC LIMIT 400`;
+
 /** Every statement this script sends: SELECT only. */
-export const ALL_SQL = [REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, REVIEW_RECORDED_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
+export const ALL_SQL = [TEXT_CHECKS_SQL, REVIEW_CHECKS_SQL, REVIEW_DECIDED_SQL, REVIEW_WAITING_SQL, REVIEW_RECORDED_SQL, GROUPS_SQL, GROUPS_LEFT_OUT_SQL, ACTIONS_LEFT_OUT_SQL, LATEST_EVENT_SQL, RELEASE_ATTEMPTS_SQL, RECENT_REFS_SQL, ERROR_REF_SQL, ACTIONS_SQL, COLLECTOR_RUNS_SQL, COST_JOB_RUNS_SQL];
 
 function arg(name: string, fallback: string): string {
 	const i = process.argv.indexOf(`--${name}`);
@@ -205,7 +218,7 @@ export function topFrames(stack: string | null | undefined, n = 4): string[] {
 
 const out: string[] = [];
 /** What the public part is made of */
-const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs' | 'reviews'> = { groups: null, actions: null, collectorFailures: null, logs: [], reviews: null };
+const data: Pick<ErrorsData, 'groups' | 'actions' | 'collectorFailures' | 'logs' | 'reviews' | 'texts'> = { groups: null, actions: null, collectorFailures: null, logs: [], reviews: null, texts: null };
 const p = (s = '') => out.push(scrub(s));
 
 const left: LeftOut = { lines: 0, groups: null, items: null };
@@ -349,6 +362,20 @@ async function videoReviews(env: EnvName, until: Date): Promise<void> {
 	for (const line of reviewLines(checks, findings)) p(line);
 	const open = <T extends { escalate: unknown }>(rows: T[]) => rows.filter((r) => !r.escalate);
 	data.reviews = { checks: open(checks), findings: open(findings) as ReviewAgreementRow[] };
+	p();
+}
+
+/** The sealed part's lines on the checks of written text, with the language. Pure. */
+export function textLines(rows: any[]): string[] {
+	return rows.map((r) => `- ${r.surface} ${r.language ?? '–'}: ${r.outcome}${r.category ? ` ${r.category} (${r.mode}, ${r.answer})` : ''} ×${r.n}${r.missed ? `, a person found something in ${r.missed}` : ''}`);
+}
+
+async function textChecks(env: EnvName, until: Date): Promise<void> {
+	p(`## Titles, comments and posts: flagged, and what people answered (${REVIEW_DAYS} days)`);
+	const r = await d1(env, TEXT_CHECKS_SQL, [new Date(until.getTime() - REVIEW_DAYS * 86_400_000).toISOString()]);
+	if (!r.ok) return p(`- not readable: ${r.error}`), p();
+	for (const line of textLines(r.rows)) p(line);
+	data.texts = r.rows as TextCheckRow[];
 	p();
 }
 
@@ -550,6 +577,7 @@ async function main(): Promise<void> {
 	await actions(env, since);
 	await costRuns(env, since);
 	await videoReviews(env, until);
+	await textChecks(env, until);
 	// Observability keeps 7 days at most; the query window is capped at 72 h to bound the read
 	const logSince = new Date(Math.max(since.getTime(), until.getTime() - 72 * 3600_000));
 	for (const [app, scripts] of Object.entries(scriptsFor(env))) for (const s of scripts) await logs(app, s, logSince, until);
