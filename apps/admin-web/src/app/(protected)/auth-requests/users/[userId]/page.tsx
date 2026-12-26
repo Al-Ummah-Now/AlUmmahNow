@@ -1,4 +1,4 @@
-import Link from '@/components/AppLink';
+import { ReturnLink } from '@/components/ReturnLink';
 import { getI18n } from '@/i18n/server';
 import { getAdminSession } from '@/lib/auth';
 import { linkClass } from '@/components/ui';
@@ -17,7 +17,7 @@ export default async function UserAuthRequestsPage({ params }: { params: Promise
   const role = session?.user.role;
   return (
     <div>
-      <Link href="/auth-requests" className={`${linkClass} text-sm`}>{t('authRequests.title')}</Link>
+      <ReturnLink list="/auth-requests" className={`${linkClass} text-sm`} data-testid="auth-requests-back">{t('authRequests.title')}</ReturnLink>
       <div className="mt-2 mb-6">
         <h1 className="text-3xl font-bold text-fg">{t('authRequests.userTitle')}</h1>
         <p className="text-fg-muted mt-2" dir="ltr">{t('authRequests.userSubtitle', { id })}</p>

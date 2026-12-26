@@ -4,7 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { artSvgPaths, compilePackage, svgProblem, validatePackage, type ThemePackage } from '@al-ummah/theme-packages';
 import { useLanguage } from '@/i18n/I18nProvider';
+import { useUrlState } from '@/hooks/useUrlState';
 import { previewDocument, type PreviewPage } from './preview-document';
+
+const URL_STATE = { preview: ['watch', 'settings', 'components'], previewMode: ['light', 'dark'], previewLang: ['en', 'ar'], previewDevice: ['phone'] } as const;
 
 const seg = 'px-2.5 py-1 text-xs font-medium border border-border first:rounded-s last:rounded-e -ms-px first:ms-0';
 const on = 'bg-accent text-on-accent';
@@ -20,14 +23,16 @@ function Segmented<T extends string>({ value, options, onChange, label, testId }
   );
 }
 
-/** `followMode` is the mode being edited: the preview switches to it whenever it changes. */
+/** `followMode` is the mode being edited: the preview shows it until another one is chosen here. */
 export function Preview({ theme, assetUrl, followMode }: { theme: ThemePackage; assetUrl: (path: string) => string; followMode?: 'light' | 'dark' }) {
   const { t, locale } = useLanguage();
-  const [page, setPage] = useState<PreviewPage>('home');
-  const [mode, setMode] = useState<'light' | 'dark'>(followMode ?? 'dark');
-  useEffect(() => { if (followMode) setMode(followMode); }, [followMode]);
-  const [lang, setLang] = useState<'en' | 'ar'>(locale === 'ar' ? 'ar' : 'en');
-  const [device, setDevice] = useState<'desktop' | 'phone'>('desktop');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const ownMode = followMode ?? 'dark';
+  const ownLang = locale === 'ar' ? 'ar' : 'en';
+  const page = (url.preview as PreviewPage | undefined) ?? 'home';
+  const mode = (url.previewMode as 'light' | 'dark' | undefined) ?? ownMode;
+  const lang = (url.previewLang as 'en' | 'ar' | undefined) ?? ownLang;
+  const device = url.previewDevice === 'phone' ? 'phone' : 'desktop';
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
@@ -86,10 +91,10 @@ export function Preview({ theme, assetUrl, followMode }: { theme: ThemePackage; 
   return (
     <section aria-label={t('themeBuilder.preview')} className="flex flex-col gap-2" data-testid="theme-preview">
       <div className="flex flex-wrap gap-2 items-center">
-        <Segmented testId="preview-page" label={t('themeBuilder.preview')} value={page} onChange={setPage} options={[['home', t('themeBuilder.pageHome')], ['watch', t('themeBuilder.pageWatch')], ['settings', t('themeBuilder.pageSettings')], ['components', t('themeBuilder.pageComponents')]]} />
-        <Segmented testId="preview-mode" label="mode" value={mode} onChange={setMode} options={[['light', t('themeBuilder.modeLight')], ['dark', t('themeBuilder.modeDark')]]} />
-        <Segmented testId="preview-lang" label="lang" value={lang} onChange={setLang} options={[['en', 'English'], ['ar', 'العربية']]} />
-        <Segmented testId="preview-device" label="device" value={device} onChange={setDevice} options={[['desktop', t('themeBuilder.desktop')], ['phone', t('themeBuilder.phone')]]} />
+        <Segmented testId="preview-page" label={t('themeBuilder.preview')} value={page} onChange={(preview) => setUrl({ preview })} options={[['home', t('themeBuilder.pageHome')], ['watch', t('themeBuilder.pageWatch')], ['settings', t('themeBuilder.pageSettings')], ['components', t('themeBuilder.pageComponents')]]} />
+        <Segmented testId="preview-mode" label="mode" value={mode} onChange={(v) => setUrl({ previewMode: v === ownMode ? undefined : v })} options={[['light', t('themeBuilder.modeLight')], ['dark', t('themeBuilder.modeDark')]]} />
+        <Segmented testId="preview-lang" label="lang" value={lang} onChange={(v) => setUrl({ previewLang: v === ownLang ? undefined : v })} options={[['en', 'English'], ['ar', 'العربية']]} />
+        <Segmented testId="preview-device" label="device" value={device} onChange={(previewDevice) => setUrl({ previewDevice })} options={[['desktop', t('themeBuilder.desktop')], ['phone', t('themeBuilder.phone')]]} />
       </div>
       <div ref={box} className="w-full overflow-hidden rounded border border-border bg-surface-2" style={{ height: height * scale }}>
         <iframe

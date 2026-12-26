@@ -1,5 +1,6 @@
 import { helpItemSearch } from '@/lib/help/items';
 import Link from '@/components/AppLink';
+import { BackToPage } from '@/components/BackToPage';
 import { getI18n } from '@/i18n/server';
 import { HelpSearch } from '@/components/help/HelpSearch';
 import { matchHelp, type HelpSearchItem } from '@/lib/help/search';
@@ -51,6 +52,7 @@ export default async function AdminHelpPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="max-w-6xl" data-testid="admin-help" data-commit={copy.commit}>
+      <BackToPage area="/help">{t('adminHelp.back')}</BackToPage>
       <div className="mb-6 max-w-4xl">
         <h1 className="text-3xl font-bold text-fg">{t('adminHelp.title')}</h1>
         <p className="text-fg-muted mt-1">{t('adminHelp.guideSubtitle')}</p>

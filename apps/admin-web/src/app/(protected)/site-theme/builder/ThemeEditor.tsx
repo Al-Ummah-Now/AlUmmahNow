@@ -31,7 +31,7 @@ const SECTIONS: [Section, MessageKey][] = [
   ['general', 'themeBuilder.sectionGeneral'], ['colours', 'themeBuilder.sectionColours'], ['components', 'themeBuilder.sectionComponents'],
   ['materials', 'themeBuilder.sectionMaterials'], ['typography', 'themeBuilder.sectionTypography'], ['imagery', 'themeBuilder.sectionImagery'], ['assets', 'themeBuilder.sectionAssets'],
 ];
-const URL_STATE = { section: SECTIONS.map(([id]) => id) };
+const URL_STATE = { section: SECTIONS.map(([id]) => id), mode: ['light'] };
 const FONT_FAMILIES = ['Inter', 'IBM Plex Sans', 'IBM Plex Sans Arabic', 'Noto Kufi Arabic', 'Amiri', 'Source Serif 4', 'Georgia', 'system-ui', 'sans-serif', 'serif'];
 const IMAGE_SLOTS: { slot: string; modes?: boolean; accept: string }[] = [
   { slot: 'logo', modes: true, accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
@@ -80,7 +80,9 @@ export function ThemeEditor({ initial, assets: initialAssets, latestVersion: ini
   const [assets, setAssets] = useState(initialAssets);
   const [url, setUrl] = useUrlState(URL_STATE);
   const section = (url.section as Section | undefined) ?? 'colours';
-  const [mode, setMode] = useState<Mode>('dark');
+  const mode: Mode = url.mode === 'light' ? 'light' : 'dark';
+  // The preview follows the mode being edited
+  const setMode = (next: Mode) => setUrl({ mode: next === 'light' ? next : undefined, previewMode: undefined });
   const [component, setComponent] = useState('header');
   const [serverIssues, setServerIssues] = useState<Issue[]>([]);
   const [notice, setNotice] = useState<string | null>(null);

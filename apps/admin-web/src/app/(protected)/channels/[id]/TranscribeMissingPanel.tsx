@@ -20,6 +20,7 @@ import {
   type CaptionMinutesUsage,
 } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
+import { useUrlState } from '@/hooks/useUrlState';
 import { languageName } from '@/app/(protected)/errors/ui';
 import { ActionFeedback, ConfirmButton, useContentAction } from '@/components/content/actions';
 import { Chip, Notice, SectionCard, smallButtonClass, type ChipTone } from '@/components/content/parts';
@@ -31,6 +32,8 @@ import { formatNumber } from '@/i18n/translate';
 import type * as Calls from '@/lib/api/transcribe-missing';
 
 const PAGE = BULK_TRANSCRIBE_STATUS_PAGE;
+/** The page of the last run's videos; the run itself comes from the server */
+const URL_STATE = { transcribePage: 'page' } as const;
 const REFRESH_MS = 15_000;
 const TONE: Record<BulkTranscribeState, ChipTone> = {
   failed: 'bad', no_minutes: 'warn', running: 'info', waiting_budget: 'warn', queued: 'neutral', waiting: 'neutral',
@@ -68,6 +71,7 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
   const [checked, setChecked] = useState(0);
   const [skippedFrom, setSkippedFrom] = useState(0);
   const [language, setLanguage] = useState<string>(BULK_TRANSCRIBE_AUTO);
+  const [url, setUrl] = useUrlState(URL_STATE);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -91,15 +95,26 @@ export function TranscribeMissingPanel({ channelId, run: initial, api }: Props) 
     if (!runId) return;
     const data = await action.run('transcribe-page', () => api.read(channelId, runId, from), { refresh: false });
     if (data?.run) {
+      // A later run can be shorter
+      const at = from < data.run.total ? from : 0;
+      setUrl({ transcribePage: String(at / PAGE + 1) });
+      if (at !== from) return;
       setRun(data.run);
       setOffset(from);
     }
   };
+  const openPage = useRef(() => void move((Number(url.transcribePage) - 1) * PAGE));
+  useEffect(() => {
+    if (url.transcribePage && runId) openPage.current();
+    // Only the page the address opens with: after that it follows the list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const follow = (data: { run: BulkTranscribeRun } | null) => {
     if (!data) return;
     setRun(data.run);
     setOffset(0);
+    setUrl({ transcribePage: undefined });
     setCheck(null);
   };
 

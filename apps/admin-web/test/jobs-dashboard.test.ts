@@ -17,11 +17,11 @@ const view = (href: string) => {
 
 describe('the page’s address', () => {
   it('keeps the filters and the open job, and reads them back', () => {
-    const all = { pipeline: 'captions', state: 'failed', channel: 'ch_1', hours: 24, kind: 'transcribe', job: 'caption:a/b' } as const;
+    const all = { pipeline: 'captions', state: 'failed', channel: 'ch_1', hours: 24, kind: 'transcribe', job: 'caption:a/b', pageSize: 25 } as const;
     assert.deepEqual(view(jobsHref(all)), all);
     assert.equal(jobsHref({}), '/operations/jobs');
     assert.equal(listKey({ ...all, job: 'x' }), listKey({ ...all, job: undefined }));
-    assert.deepEqual([hasFilters({ job: 'x' }), hasFilters({ hours: 1 })], [false, true]);
+    assert.deepEqual([hasFilters({ job: 'x' }), hasFilters({ hours: 1 }), hasFilters({ pageSize: 50 })], [false, true, false]);
   });
   it('opens the earlier page’s links on the same jobs', () => {
     assert.deepEqual(view('/operations/jobs?status=failed'), { state: 'failed' });

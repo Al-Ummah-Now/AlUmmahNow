@@ -26,6 +26,8 @@ import { smallButtonClass } from '@/components/content/parts';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
 import { API_ERROR_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
+import { useUrlState } from '@/hooks/useUrlState';
+import type { ListChanges, ListValues } from '@/lib/list/params';
 import { Select } from '@/components/select/Select';
 import { Autocomplete } from '@/components/search/Autocomplete';
 
@@ -58,12 +60,13 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
   const [failures, setFailures] = useState(loadedFailures);
   const [stale, setStale] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [logsFilter, setLogsFilter] = useState(focusVideo ?? '');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const [logsFilter, setLogsFilter] = useState(url.logs ?? focusVideo ?? '');
   const [logsItem, setLogsItem] = useState<AdminSuggestion | null>(() => {
-    if (!focusVideo) return null;
-    const match = initial?.jobs?.items.find((j) => j.videoId === focusVideo);
-    const title = match?.title ?? loadedFailures?.[focusVideo]?.title;
-    return title ? { kind: 'video', id: focusVideo, label: title, secondary: null, imageUrl: null } : null;
+    if (!logsFilter) return null;
+    const match = initial?.jobs?.items.find((j) => j.videoId === logsFilter);
+    const title = match?.title ?? loadedFailures?.[logsFilter]?.title;
+    return title ? { kind: 'video', id: logsFilter, label: title, secondary: null, imageUrl: null } : null;
   });
   const [logsDraft, setLogsDraft] = useState('');
   const [logsPickerKey, setLogsPickerKey] = useState(0);
@@ -156,6 +159,9 @@ export function TranscodeTroubleshooting({ initial, canSetToken, focusVideo, fai
               setLogsFilter(id);
               setLogsItem(item);
             }}
+            focusVideo={focusVideo}
+            asked={url}
+            onAsk={setUrl}
             tokenState={data.status.token}
             t={t}
             locale={locale}
@@ -407,6 +413,9 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
 }
 
 type Source = 'all' | 'worker' | 'container';
+const DEFAULT_HOURS = 6;
+/** The last log search: written when it is loaded, and filled in again; the lines themselves load only when asked for */
+const URL_STATE = { logs: 'text', logsHours: TROUBLESHOOT_LOG_HOURS.map(String), logsSource: ['worker', 'container'] } as const;
 
 function LogsViewer({
   formRef,
@@ -416,6 +425,9 @@ function LogsViewer({
   filterItem,
   pickerKey,
   setFilter,
+  focusVideo,
+  asked,
+  onAsk,
   tokenState,
   t,
 }: {
@@ -426,12 +438,15 @@ function LogsViewer({
   filterItem: AdminSuggestion | null;
   pickerKey: number;
   setFilter: (v: string, item: AdminSuggestion | null) => void;
+  focusVideo: string | null;
+  asked: ListValues;
+  onAsk: (search: ListChanges) => void;
   tokenState: TroubleshootStatus['token'];
   t: Translator;
   locale: string;
 }) {
-  const [hours, setHours] = useState<number>(6);
-  const [source, setSource] = useState<Source>('all');
+  const [hours, setHours] = useState(Number(asked.logsHours ?? DEFAULT_HOURS));
+  const [source, setSource] = useState<Source>((asked.logsSource as Source | undefined) ?? 'all');
   const [logs, setLogs] = useState<TroubleshootLogs | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -444,8 +459,10 @@ function LogsViewer({
     if (loadDisabled) return;
     setLoading(true);
     setError(null);
+    const q = filter.trim();
+    onAsk({ logs: q === focusVideo ? undefined : q, logsHours: hours === DEFAULT_HOURS ? undefined : String(hours), logsSource: source });
     try {
-      const result = await getTranscodeLogs({ q: filter.trim() || undefined, hours, source });
+      const result = await getTranscodeLogs({ q: q || undefined, hours, source });
       if (!result.ok) {
         logger.warn('[delivery] Troubleshoot logs failed', { status: result.status });
         setError(t('transcodeTroubleshoot.logsFailed'));

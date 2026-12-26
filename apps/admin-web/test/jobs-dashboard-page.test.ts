@@ -92,14 +92,14 @@ describe('the jobs dashboard', () => {
   afterEach(() => unmount());
 
   const settle = async () => { for (let i = 0; i < 6; i++) await React.act(async () => new Promise((done) => setTimeout(done, 4))); };
-  async function mount(locale: 'en' | 'ar' = 'en', superAdmin = false) {
+  async function mount(locale: 'en' | 'ar' = 'en', superAdmin = false, pageSize?: number) {
     const { createRoot } = await import('react-dom/client');
     const { I18nProvider } = await import('../src/i18n/I18nProvider');
     const { JobsDashboard } = await import('../src/components/jobs-dashboard/JobsDashboard');
     const box = document.createElement('div');
     document.body.appendChild(box);
     const root = createRoot(box);
-    await React.act(async () => root.render(React.createElement(I18nProvider as unknown as React.FC<Record<string, unknown>>, { locale, theme: 'dark' }, React.createElement(JobsDashboard, { superAdmin }))));
+    await React.act(async () => root.render(React.createElement(I18nProvider as unknown as React.FC<Record<string, unknown>>, { locale, theme: 'dark' }, React.createElement(JobsDashboard, { superAdmin, pageSize }))));
     unmount = async () => { await React.act(async () => root.unmount()); box.remove(); unmount = async () => undefined; };
     const q = (id: string) => box.querySelector<HTMLElement>(`[data-testid="${id}"]`);
     const text = (id: string) => (q(id) ? textWithoutPopovers(q(id)!).replace(/\s+/g, ' ').trim() : null);
@@ -120,6 +120,26 @@ describe('the jobs dashboard', () => {
     return page;
   };
   const asked = (path: string) => calls.filter((c) => c.path === path);
+
+  for (const locale of ['en', 'ar'] as const) {
+    it(`the rows per read are in the address, so a link shows as many (${locale})`, async () => {
+      const limit = () => asked('list').at(-1)!.query.get('limit');
+      const page = await opened(locale);
+      assert.deepEqual([limit(), dom.window.location.search], ['10', '']);
+      await page.choose('jobs-page-size', '50');
+      assert.deepEqual([limit(), dom.window.location.search], ['50', '?pageSize=50']);
+      await page.choose('jobs-filter-state', 'failed');
+      assert.equal(dom.window.location.search, '?pageSize=50&state=failed', 'a filter keeps it');
+      await unmount();
+      await opened(locale);
+      assert.equal(limit(), '50');
+      await unmount();
+      // The size this admin chose before, from the server
+      dom.window.history.replaceState(null, '', '/operations/jobs');
+      await opened(locale, false, 25);
+      assert.deepEqual([limit(), dom.window.location.search], ['25', '?pageSize=25']);
+    });
+  }
 
   it('loading first, then the figures, the pipelines and the list', async () => {
     let ready = () => undefined as void;
