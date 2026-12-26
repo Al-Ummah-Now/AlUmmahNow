@@ -22,7 +22,7 @@ export const REVIEW_TEST_SET: { version: string; lowest: Readonly<Record<string,
 };
 
 /**
- * No suggestion goes higher. The scores of the test set and of confirmed flags are nearly all 1, and the set is small and
+ * No suggestion goes higher, here or for AI moderation, and nobody can raise a limit above it. The scores of the test set and of confirmed flags are nearly all 1, and the set is small and
  * made up: a limit up there would nearly switch the category off.
  */
 export const REVIEW_LIMIT_SUGGESTED_MAX = 0.9;

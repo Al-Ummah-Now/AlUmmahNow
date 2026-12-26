@@ -16,6 +16,7 @@ import {
   readUsage,
   reviewSignal,
   setCommentHidden,
+  raisedTooHigh,
   validateConfigPatch,
   writeConfig,
   type D1Like,
@@ -172,6 +173,16 @@ describe('AI moderation review (admin-api)', () => {
     assert.equal(config.updatedBy, 'admin-1');
     const audit = db.raw.prepare("SELECT COUNT(*) AS n FROM moderation_actions WHERE action = 'config_change'").get() as any;
     assert.equal(audit.n, 2);
+  });
+
+  it('config: no limit is raised above 0.90; a lower one, and one that is there already, stay allowed', async () => {
+    const spam = (threshold: number) => ({ policies: { spam: { threshold } } });
+    for (const threshold of [0.91, 1]) assert.equal(raisedTooHigh(spam(threshold), {}), 'spam');
+    for (const threshold of [0, 0.9]) assert.equal(raisedTooHigh(spam(threshold), {}), null);
+    const saved = { spam: { mode: 'shadow', threshold: 0.95, action: 'flag', enabled: true } } as const;
+    for (const threshold of [0.92, 0.95]) assert.equal(raisedTooHigh(spam(threshold), saved), null);
+    assert.equal(raisedTooHigh(spam(0.96), saved), 'spam');
+    assert.equal(raisedTooHigh({ enabled: true, policies: { spam: { mode: 'enforce' } } }, saved), null);
   });
 
   it('usage: per day × model and today total', async () => {

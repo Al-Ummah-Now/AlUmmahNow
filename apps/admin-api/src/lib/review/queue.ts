@@ -836,7 +836,7 @@ export async function checksToday(db: D1Database, reviewer: Reviewer, now = new 
   return { day, resetsAt, checked: n('checked'), videos: n('videos'), passed: n('passed'), held: n('held'), failed: n('failed'), lastCheckedAt: last?.checked_at ?? null };
 }
 
-/** The words of answered findings and flags, which the second look is shown as examples: kept as long as the setting says. */
+/** The words of answered findings and flags, which the second look is shown as examples: kept as long as the item, unless an admin set a number of days. */
 async function purgeAnsweredExamples(env: ReviewEnv, now: Date): Promise<void> {
   const { exampleRetentionDays: days } = await readVideoReviewSettings(env.global_settings as ReviewSettingsBucket | undefined, true);
   if (days === null) return;

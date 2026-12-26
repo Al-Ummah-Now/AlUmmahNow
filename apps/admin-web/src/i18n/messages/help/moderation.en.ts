@@ -146,7 +146,7 @@ const moderation = {
     'review-settings': {
       label: 'Review settings',
       tip: 'How uploads are checked and held: the mode, the creators’ wait, the daily AI budget, how long media is kept and the thresholds.',
-      body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The words of answered flags are examples the check learns from, here and in AI moderation, and are kept as long as you set. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
+      body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The words of answered flags are examples the check learns from, here and in AI moderation, and are kept as long as the item is on the site, or for the number of days you set. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
     },
     'review-accuracy': {
       label: 'How often the check is right',

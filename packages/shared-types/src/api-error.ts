@@ -206,6 +206,7 @@ export const API_ERROR_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Obj
   propose_not_allowed: { action: 'none', en: 'You can’t propose this change.', ar: 'لا يمكنك اقتراح هذا التغيير.' },
   request_closed: { action: 'none', en: 'This request is already closed.', ar: 'هذا الطلب مُغلق بالفعل.' },
   request_stale: { action: 'none', en: 'This changed since the request was made. Propose it again with the current values.', ar: 'تغيّر هذا منذ تقديم الطلب. اقترحه مرة أخرى بالقيم الحالية.' },
+  limit_too_high: { action: 'none', en: 'A limit cannot be raised that far. Choose a lower one.', ar: 'لا يمكن رفع الحد إلى هذه القيمة. اختر حدًا أقل.' },
   version_conflict: { action: 'retry', en: 'Someone else acted on this request a moment ago. It has been refreshed.', ar: 'تصرّف شخص آخر في هذا الطلب قبل لحظات. جرى تحديثه.' },
   rule_below_floor: { action: 'none', en: 'This rule can’t be set lower than its minimum.', ar: 'لا يمكن ضبط هذه القاعدة أقل من حدّها الأدنى.' },
   rule_invalid: { action: 'none', en: 'Check the rule’s values.', ar: 'راجِع قيم القاعدة.' },

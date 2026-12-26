@@ -84,8 +84,8 @@ function setup() {
     await next();
   });
   app.route('/', moderationRouter as never);
-  const call = async (path: string, body?: unknown, roles = 'moderator') => {
-    const res = await app.request(path, { headers: { 'x-test-roles': roles, 'content-type': 'application/json' }, ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }) }, env);
+  const call = async (path: string, body?: unknown, roles = 'moderator', method = 'POST') => {
+    const res = await app.request(path, { headers: { 'x-test-roles': roles, 'content-type': 'application/json' }, ...(body === undefined ? {} : { method, body: JSON.stringify(body) }) }, env);
     return { status: res.status, body: (await res.json()) as { result?: any; error?: unknown } };
   };
   const signal = (over: Record<string, unknown>) => {
@@ -111,6 +111,16 @@ describe('GET /ai/feedback', () => {
     s = setup();
   });
   const feedback = async (roles?: string) => (await s.call('/ai/feedback', undefined, roles)).body.result as AiFeedbackView;
+
+  it('the server raises no limit above 0.90, whoever asks, and leaves what was saved as it was', async () => {
+    const save = async (threshold: number) => s.call('/ai/config', { policies: { spam: { threshold } } }, 'admin', 'PUT');
+    const saved = async () => (await s.call('/ai/config', undefined, 'admin')).body.result.policies.spam?.threshold;
+    assert.equal((await save(0.5)).status, 200);
+    const refused = await save(0.95);
+    assert.deepEqual([refused.status, (refused.body as any).code, await saved()], [409, 'limit_too_high', 0.5], JSON.stringify(refused.body));
+    assert.deepEqual([(await save(0.9)).status, await saved()], [200, 0.9]);
+    assert.deepEqual([(await save(0.3)).status, await saved()], [200, 0.3]);
+  });
 
   it('counts answered flags per category and language, and what was marked as missed apart from them', async () => {
     await s.signal({ id: 'a', review_status: 'agreed', language: 'ar' });

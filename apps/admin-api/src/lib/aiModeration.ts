@@ -19,7 +19,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
-import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, storedNeuronCap } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, policyInForce, REVIEW_LIMIT_SUGGESTED_MAX, storedNeuronCap } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
 
 export interface D1StatementLike {
@@ -420,6 +420,14 @@ export function validateConfigPatch(patch: ConfigPatch): string | null {
     if (policy.action !== undefined && !['none', 'flag', 'hide'].includes(policy.action)) return `${category}: action must be none, flag or hide`;
     if (policy.action === 'hide' && !AI_HIDEABLE_CATEGORIES.includes(category as ModerationCategory)) return `${category}: only spam and charity_scam may be hidden automatically`;
     if (category === 'religious_authenticity' && policy.action === 'hide') return 'religious_authenticity is flag-only';
+  }
+  return null;
+}
+
+/** The first category whose limit this would raise above 0.90; null: none. A lower limit, and one that is already there, are always allowed. */
+export function raisedTooHigh(patch: ConfigPatch, policies: AiModerationConfig['policies']): string | null {
+  for (const [category, { threshold }] of Object.entries(patch.policies ?? {})) {
+    if (threshold !== undefined && threshold > REVIEW_LIMIT_SUGGESTED_MAX && threshold > policyInForce(category as ModerationCategory, policies).threshold) return category;
   }
   return null;
 }

@@ -22,6 +22,7 @@ import {
   readConfig,
   readUsage,
   setCommentHidden,
+  raisedTooHigh,
   validateConfigPatch,
   writeConfig,
   type D1Like,
@@ -310,6 +311,8 @@ export class AiConfigUpdate extends AdminRoute {
     const { body } = await this.getValidatedData<typeof this.schema>();
     const error = validateConfigPatch(body);
     if (error) return c.json({ success: false, error }, 400);
+    const tooHigh = raisedTooHigh(body, (await readConfig(db(c))).policies);
+    if (tooHigh) return apiError(c, 409, 'limit_too_high', { category: tooHigh });
     await writeConfig(db(c), body, this.getUserId(c));
     logger.info('[AiModeration] Config changed', { actorId: this.getUserId(c), keys: Object.keys(body) });
     return { success: true, result: await readConfig(db(c)) };

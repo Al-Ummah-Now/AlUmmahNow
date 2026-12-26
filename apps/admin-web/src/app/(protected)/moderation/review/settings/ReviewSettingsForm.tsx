@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { DEFAULT_VIDEO_REVIEW_SETTINGS, parseDigits, VIDEO_REVIEW_MODES, type ReviewReadiness, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
+import { parseDigits, VIDEO_REVIEW_MODES, type ReviewReadiness, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
 import { updateReviewSettings } from '@/lib/api/review';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -27,7 +27,7 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
   // An older admin-api does not know it: then it is neither shown nor sent
   const keepsExamples = initial.exampleRetentionDays !== undefined;
   /** The number to go back to from "as long as it is on the site" */
-  const [exampleDays, setExampleDays] = useState(initial.exampleRetentionDays ?? DEFAULT_VIDEO_REVIEW_SETTINGS.exampleRetentionDays ?? 30);
+  const [exampleDays, setExampleDays] = useState(initial.exampleRetentionDays ?? 30);
   const num = (v: string) => (v === '' ? NaN : Number(parseDigits(v)));
 
   const save = async (confirmNotReady = false) => {

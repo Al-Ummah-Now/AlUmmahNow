@@ -175,8 +175,11 @@ test.describe('answers about what the check found', () => {
     };
     await page.goto('/moderation/review/settings');
     await waitForHydration(keep);
-    const before = await days.inputValue();
+    // Nobody has chosen on a fresh stack: as long as the item is on the site
+    await expect(keep).toBeChecked();
+    await expect(days).toBeDisabled();
     try {
+      await keep.uncheck();
       await days.fill('45');
       await save();
       await expect(days).toHaveValue('45');
@@ -185,8 +188,7 @@ test.describe('answers about what the check found', () => {
       await expect(keep).toBeChecked();
       await expect(days).toBeDisabled();
     } finally {
-      if (await keep.isChecked()) await keep.uncheck();
-      await days.fill(before);
+      await keep.check();
       await save();
       const put = settings === null ? await stackR2('DELETE', ...file) : await stackR2('PUT', ...file, settings);
       expect(put.ok, `the settings file is put back (${put.status})`).toBe(true);
