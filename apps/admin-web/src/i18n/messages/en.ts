@@ -1271,7 +1271,7 @@ const en = {
       undone: 'The limit for {category} is as it was.',
       few: 'A limit can be suggested from {answers} answers given one by one, about at least {videos} videos.',
       never_right: 'Nobody has said yet that the check is right here, so no limit can be suggested.',
-      not_tested: 'A limit can be suggested once this version of the check has been measured with the test set.',
+      not_tested: 'No limit can be suggested: the test set does not show enough about this category for this version of the check.',
       changed: 'Someone changed this limit meanwhile. It is shown as it is now.',
       not_suggested: 'The answers do not suggest this limit any more. It is shown as it is now.',
       failed: 'The limit was not saved. Try again.',
