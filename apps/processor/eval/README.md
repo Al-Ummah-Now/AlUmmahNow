@@ -32,6 +32,7 @@ ones caught, precision, and child safety on its own.
 | `golden.jsonl`, `comments.jsonl` | Comments |
 | `speech.jsonl` | Passages of a transcript; `after` is what is said next. Speech recognition is not part of it |
 | `unseen.jsonl` | Comments and passages written after a change and never tried before they are measured, for the report's own rows "Not seen before". Once measured they are known: write new ones for the next change, and never tune the check on them |
+| `round2.jsonl` | The unseen ones of the second round, in a row of their own |
 | pictures | Drawn by `pictures.mjs`: ordinary scenes, also dim, faded and low quality, and four drawn injuries, reported apart |
 
 Rules for the sets: everything is made up, names included; no users' content, no real people, no
@@ -59,4 +60,6 @@ over 3,500 calls and $1.00, and refuses to start in tests or in any other workfl
 
 `timing.mjs` measures how far the reported second is from the true one: a made-up talk of 64 minutes whose
 sentences start at known times, and pictures that change at known times, through the transcoder's own
-extraction and the check's own code. The voice is a synthetic English one.
+extraction and the check's own code. The voice is one synthetic English one: Arabic is not measured, nor is a real
+speaker. The model starts the first word of a sentence in the pause before it, so that word counts as at most 0.8 s long
+(`src/review/words.ts`).
