@@ -92,7 +92,38 @@ function reviewFigures(r: ReviewFigures): string[] {
 	];
 }
 
+/** The checks of one kind of text with one outcome; the language is for the sealed part. */
+export interface TextCheckRow { surface?: unknown; outcome?: unknown; category?: unknown; answer?: unknown; n?: unknown; missed?: unknown }
+
+const TEXTS: Record<string, string> = { video_metadata: 'titles', video_comment: 'comments', community_post: 'posts', post_comment: 'post comments', live_chat: 'chat' };
+const TEXT_CATEGORIES = [
+	'S1', 'S2', 'S3', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14',
+	'sectarian_hate', 'violent_extremism', 'charity_scam', 'impersonation', 'harassment', 'spam', 'sexual', 'misinfo_health', 'religious_authenticity',
+];
+
+/** Counts only: how many texts of each kind were checked and flagged, for what, and what people answered. */
+function textFigures(rows: TextCheckRow[]): string[] {
+	const count = (v: unknown) => Number(publicCount(v)) || 0;
+	const sum = (of: TextCheckRow[], field: 'n' | 'missed' = 'n') => of.reduce((total, r) => total + count(r[field]), 0);
+	const out: string[] = [];
+	for (const [surface, name] of Object.entries(TEXTS)) {
+		const mine = rows.filter((r) => r.surface === surface);
+		if (!mine.length) continue;
+		const flagged = mine.filter((r) => r.outcome === 'flagged');
+		out.push(`- ${name} checked ${sum(mine)} flagged ${sum(flagged)} not checked ${sum(mine.filter((r) => r.outcome === 'not_checked'))} missed ${sum(mine, 'missed')}`);
+		const category = (r: TextCheckRow) => ONE_OF(TEXT_CATEGORIES)(r.category);
+		for (const c of [...new Set(flagged.map(category))].sort()) {
+			const of = flagged.filter((r) => category(r) === c);
+			const [right, wrong] = ['right', 'wrong'].map((a) => sum(of.filter((r) => r.answer === a))) as [number, number];
+			out.push(`- flagged ${name} ${c} ${sum(of)} right ${right} wrong ${wrong} not answered ${sum(of) - right - wrong}`);
+		}
+	}
+	return out.length ? out : ['- nothing checked'];
+}
+
 export interface ErrorsData {
+	/** Null: not readable */
+	texts: TextCheckRow[] | null;
 	/** Null: not readable */
 	reviews: ReviewFigures | null;
 	env: unknown;
@@ -148,6 +179,7 @@ export function publicErrors(d: ErrorsData): string[] {
 	}
 	out.push('', '## Cost collector', d.collectorFailures === null ? 'not readable' : `${publicCount(d.collectorFailures)} failed runs`);
 	out.push('', '## Video review (60 days)', ...(d.reviews ? reviewFigures(d.reviews) : ['not readable']));
+	out.push('', '## Titles and comments (60 days)', ...(d.texts ? textFigures(d.texts) : ['not readable']));
 	out.push('', '## Logs (events)');
 	for (const l of d.logs) out.push(l.readable ? `- ${publicApp(l.app)} warn ${publicCount(l.warn)} error ${publicCount(l.error)}${l.dropped ? ` dropped ${publicCount(l.dropped)}` : ''}` : `- ${publicApp(l.app)} not readable`);
 	return out;
