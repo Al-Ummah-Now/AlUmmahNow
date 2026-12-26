@@ -92,6 +92,17 @@ test('a line with neither tag nor path prints only the template of its message',
 	assert.equal(placeLog(line('x'), ''), 'template');
 });
 
+test('an Auth line without a path (its schedule) keeps its fields: they say why', () => {
+	// Production 2026-12-26: only "# [ADMIN] [WARN] Release notes indexing failed | #" was in the report
+	const auth = (message: string) => ({ timestamp: Date.parse('2026-12-26T10:10:08Z'), source: { level: 'warn', message }, $metadata: { message, level: 'warn' }, $workers: { eventType: 'scheduled' } });
+	const why = '{"jobKind":"feed","attempt":1,"category":"timeout","httpStatus":null,"willRetry":true}';
+	const text = logLines([auth(`[2026-12-26T10:10:08.375Z] [ADMIN] [WARN] Release notes indexing failed | ${why}`)]).lines.join('\n');
+	assert.ok(text.includes(why), text);
+	// The restricted areas stay out, and a time alone is no tag
+	assert.equal(logLines([auth('[2026-12-26T10:10:08.375Z] [ADMIN] [WARN] Report removed | {"kind":"csam"}')]).leftOut, 1);
+	assert.equal(placeLog(auth('[2026-12-26T10:10:08.375Z] Job failed'), ''), 'template');
+});
+
 test('groups and items: any key or value of these areas, their latest sample included', () => {
 	const rows = [{ row: { id: 'eg_1', message: 'R2TranscodeFailed', name: 'x' }, ev: { extra: JSON.stringify({ videoId: ID }) } }, { row: { id: 'eg_2', message: 'x' }, ev: { stack: 'at f (src/lib/moderation/takedown.ts:1)' } }, { row: { id: 'eg_3', route: '/internal/guest-reports' }, ev: null }, { row: { id: 'eg_4', message: 'x', alert: 'child-safety-mail' }, ev: undefined }, { row: { id: 'eg_5' }, ev: { extra: '{"key":"csam:1"}' } }];
 	const { rows: kept, leftOut } = unrestricted(rows);

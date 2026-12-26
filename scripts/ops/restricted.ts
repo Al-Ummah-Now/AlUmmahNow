@@ -44,7 +44,8 @@ export interface LogEvent {
 	$workers?: { event?: { request?: { url?: unknown; path?: unknown } }; scriptName?: unknown; requestId?: unknown };
 }
 
-const TAG = /^\s*\[[A-Za-z][A-Za-z0-9 _.:-]{0,60}\]/;
+/** "[Media] …", or the Auth apps' form "[2026-12-26T10:10:08.375Z] [ADMIN] [WARN] …" */
+const TAG = /^\s*(?:\[\d{4}-\d{2}-\d{2}T[\d:.]{5,15}Z\]\s*)?\[[A-Za-z][A-Za-z0-9 _.:-]{0,60}\]/;
 
 /** What of a log line may be in the report. `path` is the request's path, '' without one. */
 export function placeLog(e: LogEvent, path: string): 'restricted' | 'template' | 'full' {
