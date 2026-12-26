@@ -1,5 +1,9 @@
-/** Review media extraction helpers (docs/specs/VIDEO-REVIEW.md §5). Pure: no ffmpeg here. */
+/** Review media extraction helpers (docs/specs/VIDEO-REVIEW.md §5). One test runs ffmpeg, where it is installed. */
 import { describe, it } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { AUDIO_CHUNK_SECONDS, audioArgs, frameInterval, frameTimes, framesArgs, manifestFor, thinFrames } from '../container/review.mjs';
 
@@ -26,6 +30,25 @@ describe('ffmpeg arguments', () => {
 		const args = audioArgs({ input: 'src', out: 'out' });
 		assert.deepEqual(args.slice(args.indexOf('-ac'), args.indexOf('-ac') + 4), ['-ac', '1', '-ar', '16000']);
 		assert.equal(args[args.indexOf('-segment_time') + 1], String(AUDIO_CHUNK_SECONDS));
+	});
+	it('audio: late sound and holes in it become silence, so a time in a chunk is the time in the video', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 }, () => {
+		const dir = mkdtempSync(join(tmpdir(), 'review-audio-'));
+		const ffmpeg = (args: string[]) => {
+			const r = spawnSync('ffmpeg', args, { encoding: 'utf8' });
+			assert.equal(r.status, 0, r.stderr);
+			return r.stderr;
+		};
+		try {
+			// Sound from 3 s on, none from 18 to 23 s, and beeps at 10 and 30 s of the video
+			const sound = "aevalsrc='if(between(t,7,7.5)+between(t,27,27.5),0.8*sin(6283*t),0)':s=48000:d=37,aselect='not(between(t,15,20))'";
+			ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=gray:s=64x36:r=10:d=40', '-itsoffset', '3', '-f', 'lavfi', '-i', sound, '-map', '0:v', '-map', '1:a', '-c:v', 'mpeg4', '-c:a', 'aac', join(dir, 'src.mkv')]);
+			ffmpeg(audioArgs({ input: join(dir, 'src.mkv'), out: dir }));
+			const heard = ffmpeg(['-hide_banner', '-i', join(dir, '000.mp3'), '-af', 'silencedetect=n=-30dB:d=0.3', '-f', 'null', '-']);
+			const beeps = [...heard.matchAll(/silence_end: ([0-9.]+)/g)].map((m) => Number(m[1])).slice(0, 2);
+			assert.ok(Math.abs(beeps[0] - 10) < 0.1 && Math.abs(beeps[1] - 30) < 0.1, `beeps at ${beeps.join(', ')} s`);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

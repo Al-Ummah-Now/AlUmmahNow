@@ -53,6 +53,8 @@ export function frameTimes(lines) {
  * 16 kHz mono MP3 chunks of ≤ 10 minutes. With `fromChunk`/`chunks` only that window of the source:
  * an input seek to chunk `fromChunk` (decoded from there, so the chunk starts exactly on time), at
  * most `chunks` chunks, numbered from `fromChunk` so the files of every window line up.
+ * MP3 keeps no timestamps, so sound that starts after the picture, or has a hole in it, would make every
+ * later word early: aresample fills both with silence, and a time in a chunk is the time in the video.
  */
 export function audioArgs(o) {
 	const from = Number.isSafeInteger(o.fromChunk) && o.fromChunk > 0 ? o.fromChunk : 0;
@@ -62,7 +64,7 @@ export function audioArgs(o) {
 		...(from ? ['-ss', String(from * AUDIO_CHUNK_SECONDS)] : []),
 		'-i', o.input,
 		...(chunks ? ['-t', String(chunks * AUDIO_CHUNK_SECONDS)] : []),
-		'-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k',
+		'-vn', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k',
 		'-f', 'segment', '-segment_time', String(AUDIO_CHUNK_SECONDS), '-reset_timestamps', '1',
 		...(from ? ['-segment_start_number', String(from)] : []),
 		`${o.out}/%03d.mp3`,
