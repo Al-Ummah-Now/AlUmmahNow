@@ -17,6 +17,7 @@ import { reserveBudget, settleBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import type { ReviewMediaBucket } from './pipeline';
 import { ProviderError, type Usage } from './provider';
+import { REVIEW_PROMPT_VERSION } from './store';
 
 export const REVIEW_FEATURE = 'video_review';
 /** No step starts after this much of a run: the longest one (3 minutes) still ends well inside the 15 */
@@ -95,7 +96,7 @@ export interface RunSpec {
 export const reviewRunSpec = (p: VideoReviewScanPayload): RunSpec => ({
   id: p.reviewId,
   key: progressKey(p),
-  about: JSON.stringify([p.manifestKey, p.settings.models]),
+  about: JSON.stringify([p.manifestKey, p.settings.models, REVIEW_PROMPT_VERSION]),
   feature: REVIEW_FEATURE,
 });
 

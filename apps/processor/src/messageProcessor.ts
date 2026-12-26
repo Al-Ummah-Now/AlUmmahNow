@@ -29,6 +29,7 @@ import {
 } from './lib/notifications-store';
 import { reminderMaySend } from './lib/live-reminders';
 import { eraseUserModerationData } from './moderation/store';
+import { forgetReviewAnswers } from './review/answers';
 import { eraseUserContactData } from './contact/erase';
 import { eraseUserTraces } from './erasure/user-traces';
 import { eraseArchiveSubject } from './erasure/archive-subjects';
@@ -238,7 +239,7 @@ export class MessageProcessor {
       case MessageType.VideoUnlike:
       case MessageType.VideoDislike:
       case MessageType.VideoUndislike:
-        await this.processVideoMessage(message);
+        await this.processVideoMessage(message, env);
         break;
 
       // Comment-related messages
@@ -496,7 +497,7 @@ export class MessageProcessor {
     }
   }
 
-  private async processVideoMessage(message: AlUmmahMessage): Promise<void> {
+  private async processVideoMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
     this.logger.debug(`Processing video message: ${MessageType[message.type]}`, message.payload);
 
     // VideoView uses viewerId, other video messages use userId
@@ -518,6 +519,7 @@ export class MessageProcessor {
         break;
       case MessageType.VideoDelete:
         this.logger.debug(`Video ${videoId} deleted by user ${actualUserId || 'unknown'}`);
+        await forgetReviewAnswers(env.REPORTS_DB, videoId);
         break;
       case MessageType.VideoView:
         this.logger.debug(`Video ${videoId} viewed by user ${actualUserId || 'anonymous'}`);
@@ -540,8 +542,8 @@ export class MessageProcessor {
     }
   }
 
-  private async processVideoViewMessage(message: AlUmmahMessage, _env: QueueEnvironment): Promise<void> {
-    await this.processVideoMessage(message);
+  private async processVideoViewMessage(message: AlUmmahMessage, env: QueueEnvironment): Promise<void> {
+    await this.processVideoMessage(message, env);
 
     const increments = viewIncrements(message.payload, message.timestamp);
     if (increments && this.recordMessageCounters(message.id, increments, message.timestamp)) {

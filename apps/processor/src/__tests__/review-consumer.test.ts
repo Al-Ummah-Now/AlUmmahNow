@@ -350,12 +350,22 @@ describe('a check longer than one queue run', () => {
   });
 
   it('a call that never answers ends after its time limit', async () => {
+    const tick = setImmediate;
     jest.useFakeTimers();
     try {
       const t = setup();
       jest.spyOn(FixtureModerationProvider.prototype, 'policyText').mockImplementation(() => new Promise(() => undefined));
       const scan = handleVideoReviewScan(t.payload('A talk'), t.env, logger, { lastAttempt: true });
-      await jest.advanceTimersByTimeAsync(121_000);
+      // The title, then the speech: what one step could not do does not keep the others from being done
+      let ended = false;
+      void scan.finally(() => (ended = true));
+      let minutes = 0;
+      for (; !ended && minutes < 10; minutes++) {
+        await jest.advanceTimersByTimeAsync(60_000);
+        // Hashing a picture takes real time
+        await new Promise((r) => tick(() => tick(r)));
+      }
+      expect(minutes).toBeLessThan(8);
       expect(await scan).toEqual({ status: 'done', route: 'hold' });
       expect(t.row().hold_cause).toBe('check_failed');
     } finally {
