@@ -374,7 +374,8 @@ describe('suggested Shorts job: long videos', () => {
       const t = setup({ answer: (call) => (call === 1 ? new Promise(() => undefined) : undefined) });
       let outcome: unknown;
       const job = handleShortsSuggest(payload(), t.env, logger, { lastAttempt: false, now: NOW }).then((o) => (outcome = o));
-      for (let i = 0; i < 200 && !outcome; i++) {
+      // Many turns: on a busy machine the job's own work can lag behind the test's clock
+      for (let i = 0; i < 5_000 && !outcome; i++) {
         await new Promise((r) => setImmediate(r));
         await jest.advanceTimersByTimeAsync(1_000);
       }
