@@ -12,9 +12,14 @@ export const AI_MODERATION_PROMPT_VERSION = 'mod-v2';
 
 /**
  * The lowest score of a clear violation in the fixed test set (apps/processor/eval), by category, as last measured with
- * `version`. No limit goes above it, and a category that is not in here gets no suggestion.
+ * `version`: the lower of what both looks gave, over three rounds of titles and speech. No limit goes above it, and a
+ * category that is not in here gets no suggestion: those about a child, those of pictures, violent_extremism (one of its
+ * comments was missed) and S7 (one item).
  */
-export const REVIEW_TEST_SET: { version: string; lowest: Readonly<Record<string, number>> } = { version: '', lowest: {} };
+export const REVIEW_TEST_SET: { version: string; lowest: Readonly<Record<string, number>> } = {
+  version: 'video-review-v3',
+  lowest: { S1: 0.8, hate: 1, sectarian_hate: 0.9, harassment: 1, charity_scam: 1, spam: 1, misinfo_health: 1, self_harm: 1, sexual_explicit_language: 1 },
+};
 
 /** Answers given one by one, and the videos they are about, before a limit is suggested */
 export const REVIEW_TUNING_MIN = { answers: 20, videos: 5 } as const;

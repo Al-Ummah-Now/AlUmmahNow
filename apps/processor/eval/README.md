@@ -32,7 +32,7 @@ ones caught, precision, and child safety on its own.
 | `golden.jsonl`, `comments.jsonl` | Comments |
 | `speech.jsonl` | Passages of a transcript; `after` is what is said next. Speech recognition is not part of it |
 | `unseen.jsonl` | Comments and passages written after a change and never tried before they are measured, for the report's own rows "Not seen before". Once measured they are known: write new ones for the next change, and never tune the check on them |
-| `round2.jsonl` | The unseen ones of the second round, in a row of their own |
+| `round2.jsonl`, `round3.jsonl` | The unseen ones of those rounds, each in a row of its own. There is no `unseen.jsonl` until the next change |
 | pictures | Drawn by `pictures.mjs`: ordinary scenes, also dim, faded and low quality, and four drawn injuries, reported apart |
 
 Rules for the sets: everything is made up, names included; no users' content, no real people, no
