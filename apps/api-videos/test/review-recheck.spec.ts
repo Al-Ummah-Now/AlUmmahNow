@@ -15,6 +15,17 @@ const state = (status: string, extra: Record<string, unknown> = {}) => ({ status
 
 beforeEach(() => clearVideoReviewSettingsCache());
 
+/** R2 lists the folders under a prefix when asked with a delimiter. */
+class MediaBucket extends MemoryBucket {
+	override async list(opts: Parameters<MemoryBucket['list']>[0] & { delimiter?: string } = {}) {
+		const listed = await super.list(opts);
+		if (!opts.delimiter) return listed;
+		const from = opts.prefix?.length ?? 0;
+		const folders = listed.objects.filter((o) => o.key.includes(opts.delimiter!, from)).map((o) => o.key.slice(0, o.key.indexOf(opts.delimiter!, from) + 1));
+		return { ...listed, objects: [], delimitedPrefixes: [...new Set(folders)] };
+	}
+}
+
 function env(review: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}, mode: VideoReviewMode = 'enforce') {
 	const global_settings = new MemoryBucket();
 	global_settings.store.set(VIDEO_REVIEW_SETTINGS_KEY, JSON.stringify({ mode }));
@@ -25,7 +36,7 @@ function env(review: Record<string, unknown> | undefined, extra: Record<string, 
 			v2: { id: 'v2', title: 'Dubbed', userId: 'u1', audioTracks: [{ id: 'tabc123', label: 'English', review }] },
 		}),
 		global_settings,
-		MEDIA_PRIVATE: new MemoryBucket(),
+		MEDIA_PRIVATE: new MediaBucket(),
 		MODERATION_QUEUE: new MemoryQueue() as MemoryQueue | { send(): Promise<never> },
 		VIDEO_REVIEW_ALLOWED: 'true',
 	};
@@ -37,6 +48,46 @@ const ask = async (e: Env, body: Record<string, unknown> = {}, path = '/v1/scan'
 	const json = (await res.json()) as { code?: string; problem?: string };
 	return res.ok ? 'queued' : (json.problem ?? json.code);
 };
+
+describe('checking a recorded result again', () => {
+	const recorded = (extra: Record<string, unknown> = {}, mode: VideoReviewMode = 'shadow') => env(undefined, { reviewShadow: { reviewId: 'r1', queuedAt: ago(400) }, ...extra }, mode);
+
+	it('runs under the same id with the newest media, only records, and leaves the video alone', async () => {
+		const e = recorded();
+		await e.MEDIA_PRIVATE.put('review/v1/a/manifest.json', '{}');
+		await e.MEDIA_PRIVATE.put('review/v1/b/manifest.json', '{}');
+		await e.MEDIA_PRIVATE.put('review/v1/b/f1.jpg', 'x');
+		e.MEDIA_PRIVATE.uploaded.set('review/v1/a/manifest.json', new Date(ago(9)));
+		const { reviewShadow: _before, ...before } = e.videos.read('v1');
+		assert.equal(await ask(e, { older: true }), 'queued');
+		const [p] = sent(e);
+		assert.deepEqual([p.reviewId, p.manifestKey, p.mode, p.trigger], ['r1', 'review/v1/b/manifest.json', 'shadow', 'upload']);
+		const { reviewShadow, ...after } = e.videos.read('v1');
+		assert.equal(reviewShadow.reviewId, 'r1');
+		assert.deepEqual(after, before);
+		assert.equal(await ask(e, { older: true }), 'still_going');
+		assert.equal(sent(e).length, 1);
+	});
+
+	it('refuses what is not the current recorded result, has no media, or is no longer only recording', async () => {
+		const cases: Array<[Env, string]> = [
+			[recorded(), 'media_gone'],
+			[recorded({ reviewShadow: { reviewId: 'r2', queuedAt: ago(400) } }), 'not_current'],
+			[recorded({ review: state('approved') }), 'not_current'],
+			[recorded({ csamTakedown: { at: ago(1) } }), 'not_current'],
+			[recorded({}, 'enforce'), 'review_off'],
+			[recorded({}, 'off'), 'review_off'],
+		];
+		for (const [i, [e, why]] of cases.entries()) {
+			clearVideoReviewSettingsCache();
+			if (i) await e.MEDIA_PRIVATE.put(MANIFEST, '{}');
+			const before = e.videos.store.get('v1');
+			assert.equal(await ask(e, { older: true }), why);
+			assert.equal(e.videos.store.get('v1'), before);
+			assert.equal(sent(e).length, 0);
+		}
+	});
+});
 
 describe('checking a review again', () => {
 	it('a stopped check, also one that saved no steps, goes on under the same review, with its media', async () => {

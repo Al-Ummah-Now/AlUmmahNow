@@ -5,6 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
+import { REVIEW_PROMPT_VERSION } from '@al-ummah/shared-types';
 import reviewRouter from '../src/routers/review.router';
 import { listSql } from '../src/lib/review/check-again';
 import { adminMiddleware } from '../src/middleware/auth';
@@ -90,6 +91,34 @@ describe('what is listed', () => {
       assert.ok(plan.some((d) => d.startsWith('SEARCH r USING INDEX idx_content_reviews_queue (status=?')), plan.join('\n'));
       assert.ok(!plan.some((d) => /^SCAN r\b/.test(d)), plan.join('\n'));
     }
+  });
+
+  it('recorded results of an older version, while their pictures are kept, with about what each will cost', async () => {
+    const recorded = (id: string, extra: Record<string, unknown> = {}) => t.insert(id, { status: 'shadow', mode: 'shadow', route: 'hold', hold_cause: 'risk', checked_at: ago(400), updated_at: ago(400), prompt_version: 'video-review-v1', cost_usd: 0.03, media_purge_after: ago(-72), ...extra });
+    recorded('old');
+    recorded('tiny', { cost_usd: 0 });
+    recorded('new', { prompt_version: REVIEW_PROMPT_VERSION });
+    recorded('purged', { media_purge_after: ago(1) });
+    recorded('text', { trigger: 'metadata_edit' });
+    recorded('live', { subject_type: 'livestream' });
+    recorded('case', { subject_id: 'v-case' });
+    await t.db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES ('c', 'u', 'k', 'paste', 'contained', 'x', 'a', 'x', 'x', 'video', 'v-case')").run();
+    const before = await t.row('old');
+    const { older } = (await t.call('GET', '/check-again')).body.result;
+    assert.deepEqual(older.items.map((i: any) => i.id).sort(), ['old', 'tiny']);
+    assert.deepEqual([older.estimates, older.more], [{ old: 0.06, tiny: 0.001 }, false]);
+    assert.deepEqual(await t.row('old'), before);
+
+    t.api.answer = () => Response.json({ success: false, problem: 'media_gone' }, { status: 409 });
+    assert.deepEqual(await t.run('old'), [{ id: 'old', queued: false, why: 'media_gone' }]);
+    assert.deepEqual({ ...(await t.row('old')), version: 0 }, { ...before, version: 0 }, 'put back as it was');
+
+    t.api.answer = () => Response.json({ success: true });
+    assert.deepEqual(await t.run('old', 'new', 'purged'), [{ id: 'old', queued: true }, { id: 'new', queued: false, why: 'other_reason' }, { id: 'purged', queued: false, why: 'claimed' }]);
+    const row = await t.row('old');
+    assert.deepEqual([row.status, row.checked_at, row.route], ['shadow', null, null], 'it still only records');
+    assert.equal(t.scans.at(-1)!.body.older, true);
+    assert.deepEqual((await t.run('old'))[0].queued, false, 'not twice');
   });
 
   it('is for admins, like the settings; the request is checked', async () => {
