@@ -6,7 +6,8 @@
  * written on two items has two hashes and nobody can be matched by what they wrote.
  */
 import type { D1Database, ModerationScanPayload } from '@al-ummah/shared-types';
-import { CHILD_SAFETY_CATEGORIES, isChildSafetyCategory, MODERATION_SURFACE_SUBJECT } from '@al-ummah/shared-types';
+import { CHILD_SAFETY_CATEGORIES, isChildSafetyCategory, isSevereReviewCategory, MODERATION_SURFACE_SUBJECT } from '@al-ummah/shared-types';
+import { PROMPT_VERSION } from './config';
 
 /** SHA-256 (hex) of the item and its normalised text. Changed text has another hash, so it is checked afresh. */
 export async function textHash(payload: Pick<ModerationScanPayload, 'surface' | 'subjectId'>, normalised: string): Promise<string> {
@@ -20,6 +21,8 @@ interface AnswerRow {
   top_category: string | null;
   review_status: string;
   missed_category: string | null;
+  review_bulk: number;
+  prompt_version: string | null;
 }
 
 const CHILD_SAFETY_SCORED = CHILD_SAFETY_CATEGORIES.map((c) => `COALESCE(json_extract(s.categories_json, '$.${c}'), 0) > 0`).join(' OR ');
@@ -74,7 +77,7 @@ async function alwaysAsked(db: D1Database, payload: ModerationScanPayload, hash:
 export async function answeredCategories(db: D1Database, payload: ModerationScanPayload, hash: string): Promise<Map<string, string>> {
   const { results } = await db
     .prepare(
-      `SELECT id, top_category, review_status, missed_category FROM moderation_signals
+      `SELECT id, top_category, review_status, missed_category, review_bulk, prompt_version FROM moderation_signals
        WHERE subject_type = ? AND subject_id = ? AND text_hash = ? AND ((review_status IN ('agreed', 'disagreed') AND decision NOT IN ('none', 'skipped')) OR missed_category IS NOT NULL)
        ORDER BY COALESCE(reviewed_at, handled_at) DESC, rowid DESC LIMIT 50`
     )
@@ -86,7 +89,9 @@ export async function answeredCategories(db: D1Database, payload: ModerationScan
     if (row.missed_category) break;
     const category = row.top_category;
     if (!category || isChildSafetyCategory(category) || latest.has(category)) continue;
-    latest.set(category, row.review_status === 'disagreed' ? row.id : null);
+    // What must not get through is asked again when the rules have changed, or when it was answered with several others
+    const counts = !isSevereReviewCategory(category) || (!row.review_bulk && row.prompt_version === PROMPT_VERSION);
+    latest.set(category, row.review_status === 'disagreed' && counts ? row.id : null);
   }
   const answered = new Map([...latest].filter((entry): entry is [string, string] => entry[1] !== null));
   return answered.size && !(await alwaysAsked(db, payload, hash)) ? answered : new Map();

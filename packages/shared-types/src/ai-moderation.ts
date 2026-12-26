@@ -15,6 +15,16 @@ export const MODERATION_SURFACE_SUBJECT: Record<ModerationSurface, ModerationSub
   live_chat: 'live_chat',
 };
 
+export const WRITTEN_FIELDS = ['title', 'description', 'tags'] as const;
+export type WrittenField = (typeof WRITTEN_FIELDS)[number];
+/** What a checked text is made of, so that a flag can say where its words stand. */
+export interface WrittenAbout {
+  /** The video's category */
+  category?: string;
+  /** The parts of the text, when it is a video's and was sent in one piece */
+  fields?: Array<{ field: WrittenField; text: string }>;
+}
+
 /**
  * Payload of MessageType.ModerationScan. The text travels only in the queue
  * message; it is not stored in D1.
@@ -33,6 +43,7 @@ export interface ModerationScanPayload {
   /** 1-based part number when the text was split, and the number of parts. */
   part?: number;
   parts?: number;
+  about?: WrittenAbout;
   timestamp: string;
 }
 
@@ -86,6 +97,9 @@ export const AI_HIDEABLE_CATEGORIES: readonly ModerationCategory[] = ['spam', 'c
  */
 export const CHILD_SAFETY_CATEGORIES: readonly ModerationCategory[] = ['S4'];
 export const isChildSafetyCategory = (category: string): boolean => (CHILD_SAFETY_CATEGORIES as readonly string[]).includes(category);
+
+/** `moderation_signals` rows that wait although a later check of the same item has seen a newer text (the caller compares text_at). */
+export const OUTDATED_FLAG_SQL = `review_status = 'pending' AND handled_at IS NULL AND ${CHILD_SAFETY_CATEGORIES.map((c) => `COALESCE(json_extract(categories_json, '$.${c}'), 0) = 0`).join(' AND ')}`;
 
 /** What a person can say the AI missed in a text it let through. Child safety has its own way: a report. */
 export const AI_MISSED_CATEGORIES = [
@@ -221,6 +235,28 @@ export interface AiModerationConfig {
   liveChatShare?: number;
   extensionsEnabled: boolean;
   policies: Partial<Record<ModerationCategory, ModerationCategoryPolicy>>;
+}
+
+/** Something a check found: which rule, the words, and in which part of a video's text they are. */
+export interface AiFound {
+  category: string;
+  score: number;
+  /** What the first look gave, when a second one followed */
+  firstScore?: number;
+  quote?: string;
+  field?: WrittenField;
+  rationale?: string;
+}
+
+/** The found_json of a check; none on older ones and after the text was deleted. */
+export function aiFound(json: string | null | undefined): AiFound[] {
+  if (!json) return [];
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value) ? (value as AiFound[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** A moderation_signals row as returned by admin-api. */

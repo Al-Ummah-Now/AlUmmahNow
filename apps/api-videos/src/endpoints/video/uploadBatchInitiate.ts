@@ -22,7 +22,7 @@ import { bunnyRef } from "../../lib/media/providers";
 import { addAuthToSchema } from "../../lib/openapi-auth";
 import { requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { logger } from '../../lib/logger';
-import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
+import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 import { baseName, UPLOAD_BATCH_FILES_CEILING, VIDEO_VISIBILITIES } from '@al-ummah/shared-types';
 import { videoTitleText } from '../../lib/videoTitle';
 import { uploadVisibility } from '../../lib/visibility';
@@ -291,7 +291,7 @@ export class UploadBatchInitiateEndpoint extends AuthenticatedRoute {
 
 					// AI moderation of the metadata (queued, never fails the upload); once per
 					// created record, never for a reused one (initiateOnce does not call create)
-					scanInBackground(c, { surface: 'video_metadata', event: 'create', subjectId: videoId, authorId: userId, channelId, text: videoScanText(video) });
+					scanInBackground(c, { surface: 'video_metadata', event: 'create', subjectId: videoId, authorId: userId, channelId, text: videoScanText(video), about: videoScanAbout(video) });
 					return videoId;
 				};
 

@@ -19,6 +19,9 @@ export const isReviewMissedCategory = (value: unknown): value is ReviewMissedCat
 export const REVIEW_SEVERE_CATEGORIES = [
   'sexual', 'sexual_explicit_language', 'S12', 'gore', 'violent_extremism', 'S1', 'child_safety', 'S3', 'S4', 'minor_present',
 ] as const;
+/** About a child: no answer, and no limit, ever makes the check quieter. */
+export const REVIEW_CHILD_CATEGORIES = ['child_safety', 'minor_present', 'S3', 'S4'] as const;
+export const aboutChildren = (category: string): boolean => (REVIEW_CHILD_CATEGORIES as readonly string[]).includes(category);
 export const isSevereReviewCategory = (category: string): boolean => (REVIEW_SEVERE_CATEGORIES as readonly string[]).includes(category);
 
 interface PersonFields {

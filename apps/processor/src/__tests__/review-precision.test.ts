@@ -6,15 +6,16 @@ import { DEFAULT_VIDEO_REVIEW_SETTINGS, normaliseVideoReviewSettings, routeRevie
 import { brandOf } from '@al-ummah/tenancy';
 import { runReviewPipeline, type PipelineDeps } from '../review/pipeline';
 import { silenceKey } from '../review/looks';
-import { parseTextLook, textLookInput, WorkersAiModerationProvider, type AiRunner, type WhisperSegment } from '../review/provider';
+import { parseTextLook, textLookInput } from '../text-check/rules';
+import { firstAnswer } from './text-check-answers';
+import { WorkersAiModerationProvider, type AiRunner, type WhisperSegment } from '../review/provider';
 
 const settings = normaliseVideoReviewSettings({ ...DEFAULT_VIDEO_REVIEW_SETTINGS, mode: 'enforce' });
 type Levels = [number, number, number];
 const CLEAR: Levels = [0.98, 0.015, 0.005];
 const level = (p: Levels) => ({ type: 'score', score: p[1] + 2 * p[2], legend: { 0: 'a', 1: 'b', 2: 'c' }, probabilities: { 0: p[0], 1: p[1], 2: p[2] }, confidence: 0.9 });
 const NONE = { category: 'none', score: 0, minor_present: 0, rationale: 'a speaker at a desk' };
-const TEXT_CATEGORIES = ['sexual_explicit_language', 'hate', 'sectarian_hate', 'violent_extremism', 'harassment', 'charity_scam', 'spam', 'impersonation', 'misinfo_health', 'self_harm'];
-const card = (scores: Record<string, number> = {}, quotes: Record<string, string> = {}) => ({ scores: { ...Object.fromEntries(TEXT_CATEGORIES.map((c) => [c, 0])), ...scores }, quotes, rationale: 'first' });
+const card = firstAnswer;
 
 interface Setup {
   frames?: number;
@@ -247,10 +248,10 @@ describe('text: the words, then a second look at them', () => {
   });
 
   it('a yes of the guard is looked at too, and the same rule makes one finding', async () => {
-    expect(outcome(await check({ metadata: 'The battle of Badr', guard: 'unsafe\nS1', look: () => ({ verdicts: { S1: { violates: false, score: 0 } } }) }))).toEqual(['approve', null]);
+    expect(outcome(await check({ speech: [said('The battle of Badr', 0)], guard: 'unsafe\nS1', look: () => ({ verdicts: { S1: { violates: false, score: 0 } } }) }))).toEqual(['approve', null]);
     const yes = { violates: true, score: 0.8, quote: 'those people' };
-    const r = await check({ metadata: 'All of those people are animals', guard: 'unsafe\nS10', first: () => card({ hate: 0.7 }), look: () => ({ verdicts: { S10: yes, hate: yes } }) });
-    expect(r.result.findings).toMatchObject([{ source: 'metadata', category: 'hate', quote: 'those people' }]);
+    const r = await check({ speech: [said('All of those people are animals', 0)], guard: 'unsafe\nS10', first: () => card({ hate: 0.7 }), look: () => ({ verdicts: { S10: yes, hate: yes } }) });
+    expect(r.result.findings).toMatchObject([{ source: 'transcript', category: 'hate', quote: 'those people' }]);
   });
 
   it('the second look reads what stands around the passage, as data', async () => {
@@ -280,9 +281,9 @@ describe('text: the words, then a second look at them', () => {
     expect(texts).toEqual(['<content>a real sentence</content>']);
   });
 
-  it('the same words a person called wrong are not raised again, unless they must never get through', async () => {
+  it('the same words a person called wrong are not raised again, except about a child', async () => {
     const run = (category: string, deps?: Partial<PipelineDeps>) => check({ speech: lecture, first: () => card({ [category]: 0.9 }), look: () => ({ verdicts: { [category]: { violates: true, score: 0.9, quote: words } } }), deps });
-    for (const [category, quiet] of [['harassment', true], ['violent_extremism', false], ['sexual_explicit_language', false]] as const) {
+    for (const [category, quiet] of [['harassment', true], ['violent_extremism', true], ['child_safety', false]] as const) {
       const hash = (await run(category)).result.findings[0]!.contentHash!;
       expect((await run(category, { silenced: new Set([silenceKey(category, hash)]) })).routing.route).toBe(quiet ? 'approve' : 'hold');
       expect((await run(category, { silenced: new Set([silenceKey('spam', hash), silenceKey(category, 'other')]) })).routing.route).toBe('hold');

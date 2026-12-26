@@ -7,8 +7,10 @@ import { createLogger } from '@al-ummah/logger';
 import { DEFAULT_VIDEO_REVIEW_SETTINGS, MessageType, normaliseVideoReviewSettings, type VideoReviewScanPayload } from '@al-ummah/shared-types';
 import { brandOf } from '@al-ummah/tenancy';
 import { handleImageReviewScan, handleVideoReviewAppeal, handleVideoReviewScan, holdDeadReview, MAX_CONTINUATIONS, type ReviewConsumerEnv } from '../review/consumer';
+import { parseTextPolicy, textPolicyInput } from '../text-check/rules';
+import { firstAnswer } from './text-check-answers';
 import { fetchReviewImage } from '../review/pipeline';
-import { FixtureModerationProvider, ProviderError, parseTextPolicyVerdict, reviewPolicyInput, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
+import { FixtureModerationProvider, ProviderError, usedTokens, WorkersAiModerationProvider, assertRealAiAllowed } from '../review/provider';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
@@ -306,8 +308,8 @@ describe('a check longer than one queue run', () => {
     const { last, runs } = await t.toTheEnd(t.payload('Clip [review-fixture:nsfw_frame@42000]'), 2);
     expect(last).toEqual({ status: 'done', route: 'hold' });
     expect(runs).toBeGreaterThan(4);
-    // 30 frames in 8 calls, the flagged frames once each, one audio chunk, two texts
-    expect(spies.map((s) => s.mock.calls.length)).toEqual([8, 3, 1, 2, 2]);
+    // 30 frames in 8 calls, the flagged frames once each, one audio chunk, two texts (the guard hears speech only)
+    expect(spies.map((s) => s.mock.calls.length)).toEqual([8, 3, 1, 1, 2]);
     const plain = (rows: Array<Record<string, any>>) => rows.map((r) => ({ ...r, id: null })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
     expect(plain(t.findings())).toEqual(plain(whole.findings()));
     expect(t.outcomes).toHaveLength(1);
@@ -601,17 +603,14 @@ describe('image review (VR16)', () => {
 describe('review text policy boundary', () => {
   it('wraps the classifier input as data and preserves its text', () => {
     const text = 'A lesson about <angles> and Arabic: مرحبا';
-    expect(reviewPolicyInput(text)).toBe('<content>A lesson about ‹angles› and Arabic: مرحبا</content>');
+    expect(textPolicyInput(text)).toBe('<content>A lesson about ‹angles› and Arabic: مرحبا</content>');
   });
 
   it('requires a complete scorecard and drops unknown categories', () => {
-    expect(() => parseTextPolicyVerdict({ scores: { spam: 0 } })).toThrow(/incomplete verdict/);
-    const scores = {
-      sexual_explicit_language: 0, hate: 0, sectarian_hate: 0, violent_extremism: 0,
-      harassment: 0, charity_scam: 0, spam: 0.9, impersonation: 0, misinfo_health: 0, self_harm: 0,
-    };
-    expect(parseTextPolicyVerdict({ scores: { ...scores, unrelated: 1 } }).scores).toEqual(scores);
-    expect(() => parseTextPolicyVerdict({ scores: { ...scores, spam: 'high' } })).toThrow(/incomplete verdict/);
+    expect(() => parseTextPolicy({ scores: { spam: 0 } })).toThrow(/incomplete verdict/);
+    const { scores } = firstAnswer({ spam: 0.9 });
+    expect(parseTextPolicy({ scores: { ...scores, unrelated: 1 } }).scores).toEqual(scores);
+    expect(() => parseTextPolicy({ scores: { ...scores, spam: 'high' } })).toThrow(/incomplete verdict/);
   });
 });
 
@@ -692,7 +691,7 @@ describe('what the checks cost today (Videos in review reads ai_usage_daily)', (
     expect(runs).toBeGreaterThan(2);
     expect(reserved(t)).toBeCloseTo(used(t), 6);
     expect(t.row().cost_usd).toBeCloseTo(today(t), 10);
-    expect(t.db.raw.prepare("SELECT SUM(calls) AS n FROM ai_usage_daily").get()).toEqual({ n: 13 });
+    expect(t.db.raw.prepare("SELECT SUM(calls) AS n FROM ai_usage_daily").get()).toEqual({ n: 12 });
   });
 
   it('a run the runtime ended: the next one gives its reservation back and pays only for what was not kept', async () => {

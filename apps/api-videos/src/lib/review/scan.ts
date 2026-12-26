@@ -22,7 +22,7 @@ import {
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
-import { videoScanText } from '../moderation-scan';
+import { videoScanAbout, videoScanText } from '../moderation-scan';
 
 export interface ReviewScanEnv {
 	videos: R2Bucket;
@@ -37,6 +37,7 @@ interface ScannableVideo {
 	channelId?: string | null;
 	title?: string;
 	description?: string;
+	category?: string | null;
 	tags?: string[];
 	titleLocalized?: Record<string, string>;
 	descriptionLocalized?: Record<string, string>;
@@ -72,6 +73,7 @@ const textCheckPayload = (video: ScannableVideo, review: VideoReviewState, revie
 	timing: review.timing,
 	mode,
 	metadataText: videoScanText(video),
+	about: videoScanAbout(video),
 	trigger: 'metadata_edit',
 	settings,
 	queuedAt: now.toISOString(),
@@ -175,6 +177,7 @@ export async function queueReviewScan(
 				timing,
 				mode,
 				metadataText: videoScanText(video),
+				about: videoScanAbout(video),
 				...(video.thumbnailUrl ? { thumbnail: { url: video.thumbnailUrl } } : {}),
 				...(opts.manifestKey ?? video.review?.manifestKey ? { manifestKey: opts.manifestKey ?? video.review?.manifestKey } : {}),
 				trigger: opts.trigger,

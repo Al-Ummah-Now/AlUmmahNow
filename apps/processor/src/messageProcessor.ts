@@ -28,7 +28,7 @@ import {
   reconcileChannelSubscriber,
 } from './lib/notifications-store';
 import { reminderMaySend } from './lib/live-reminders';
-import { eraseUserModerationData } from './moderation/store';
+import { eraseUserModerationData, forgetModerationTexts } from './moderation/store';
 import { forgetReviewAnswers } from './review/answers';
 import { eraseUserContactData } from './contact/erase';
 import { eraseUserTraces } from './erasure/user-traces';
@@ -251,6 +251,7 @@ export class MessageProcessor {
       case MessageType.CommentUnlike:
       case MessageType.CommentUndislike:
         await this.processCommentMessage(message);
+        if (message.type === MessageType.CommentDelete) await forgetModerationTexts(env.REPORTS_DB, 'comment', (message.payload as { commentId: string }).commentId);
         break;
 
       // Playlist-related messages
@@ -277,6 +278,7 @@ export class MessageProcessor {
       case MessageType.PostCommentPinned:
       case MessageType.PostCommentHearted:
         await this.processPostCommentMessage(message);
+        if (message.type === MessageType.PostCommentDeleted) await forgetModerationTexts(env.REPORTS_DB, 'post_comment', (message.payload as { commentId: string }).commentId);
         break;
 
       // Community post events
@@ -284,6 +286,7 @@ export class MessageProcessor {
       case MessageType.CommunityPostUpdated:
       case MessageType.CommunityPostDeleted:
         await this.processCommunityPostMessage(message, env);
+        if (message.type === MessageType.CommunityPostDeleted) await forgetModerationTexts(env.REPORTS_DB, 'post', (message.payload as { postId: string }).postId);
         break;
 
       // Post like/unlike events - handled separately for like count calculation
@@ -520,6 +523,7 @@ export class MessageProcessor {
       case MessageType.VideoDelete:
         this.logger.debug(`Video ${videoId} deleted by user ${actualUserId || 'unknown'}`);
         await forgetReviewAnswers(env.REPORTS_DB, videoId);
+        await forgetModerationTexts(env.REPORTS_DB, 'video', videoId);
         break;
       case MessageType.VideoView:
         this.logger.debug(`Video ${videoId} viewed by user ${actualUserId || 'anonymous'}`);

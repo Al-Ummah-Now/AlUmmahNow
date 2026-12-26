@@ -24,7 +24,7 @@ import { logger } from '../../lib/logger';
 import { inBackground } from "../../lib/websocket-notify";
 import { announceNewVideo } from "../../lib/notification-events";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { scanInBackground, videoScanText } from '../../lib/moderation-scan';
+import { scanInBackground, videoScanAbout, videoScanText } from '../../lib/moderation-scan';
 import { queueEditCheck } from '../../lib/review/scan';
 import { recordOwnerCategory, requestVideoSuggestion } from '../../lib/categorySuggestions';
 import { markPublished } from "../../lib/published";
@@ -340,7 +340,7 @@ export class VideoUpdate extends AuthenticatedRoute {
 		// Re-scan only when the scanned text changed (title, description, tags, localized variants)
 		const textChanged = videoScanText(updatedVideo) !== videoScanText(previous);
 		if (textChanged) {
-			scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: id, authorId: effectiveUserId, channelId, text: videoScanText(updatedVideo) });
+			scanInBackground(c, { surface: 'video_metadata', event: 'edit', subjectId: id, authorId: effectiveUserId, channelId, text: videoScanText(updatedVideo), about: videoScanAbout(updatedVideo) });
 			// Pre-publication review: the new text is checked on its own (docs/specs/VIDEO-REVIEW.md §2)
 			inBackground(c, 'review-metadata-scan', () => queueEditCheck(c.env as never, id));
 		}
