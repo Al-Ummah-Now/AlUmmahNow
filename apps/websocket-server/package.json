@@ -20,14 +20,14 @@
     "@al-ummah/logger": "workspace:*",
     "@al-ummah/shared-types": "workspace:*",
     "@al-ummah/tenancy": "workspace:*",
-    "hono": "^4.13.26",
+    "hono": "^4.13.28",
     "jose": "6.2.19",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
-    "@types/node": "^22.10.5",
+    "@types/node": "^22.20.8",
     "typescript": "5.9.3",
     "wrangler": "^4.108.0",
     "ws": "^8.23.4"
