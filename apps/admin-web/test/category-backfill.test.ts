@@ -15,7 +15,7 @@ const page = (over: Partial<CategoryBackfillPage> = {}): CategoryBackfillPage =>
 stubModule('../../src/lib/api/admin', {
   runCategoryBackfill: async (body: unknown) => {
     asked.push(body);
-    return { ok: true, data: page({ scanned: 20, queued: 5, nextCursor: null, done: true }) };
+    return { ok: true, data: page({ dryRun: (body as { dryRun: boolean }).dryRun, scanned: 20, queued: 5, nextCursor: null, done: true }) };
   },
   updateCategorizeConfig: async () => ({ ok: true }),
 });
@@ -37,12 +37,32 @@ describe('the backfill card', () => {
       const text = () => card.q('category-backfill-result')!.textContent!;
       assert.ok(text().includes(totals(200, 70)), text());
       assert.ok(card.q('category-backfill-last')!.textContent!.startsWith(m.categorySuggestions.lastRun.replace('{date}', '')));
-      assert.equal(dry(card), false, 'in the mode it was in');
+      assert.equal(dry(card), true, 'always opens ticked');
+      assert.equal(card.q('category-backfill-next')!.textContent, m.categorySuggestions.continueBackfill);
       await card.click('category-backfill-next');
       assert.deepEqual(asked, [{ dryRun: false, cursor: 'c2' }]);
       assert.ok(text().includes(totals(220, 75)), text());
       assertNoElement(card.q('category-backfill-last'));
       assertNoElement(card.q('category-backfill-next'));
+      await card.unmount();
+      dom.window.close();
+    });
+
+    it(`"Next page" keeps the run's own mode and says it; a new run follows only the checkbox (${locale})`, async () => {
+      const dom = openDom();
+      asked = [];
+      let card = await open(run({ dryRun: true }));
+      assert.equal(card.q('category-backfill-next')!.textContent, m.categorySuggestions.continueDryRun);
+      await card.click('category-backfill-dry');
+      assert.equal(card.q('category-backfill-next')!.textContent, m.categorySuggestions.continueDryRun, 'the checkbox changes nothing here');
+      await card.click('category-backfill-next');
+      assert.equal(dry(card), false);
+      await card.unmount();
+      card = await open(run());
+      await card.click('category-backfill-run');
+      await card.click('category-backfill-dry');
+      await card.click('category-backfill-run');
+      assert.deepEqual(asked, [{ dryRun: true, cursor: 'c2' }, { dryRun: true }, { dryRun: false }]);
       await card.unmount();
       dom.window.close();
     });
