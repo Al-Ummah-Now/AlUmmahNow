@@ -70,7 +70,10 @@ export function RowBox({ id, label }: { id: string; label: string }) {
   return <input type="checkbox" className={`${boxClass} mt-1`} checked={s.selected.has(id)} onChange={() => s.toggle(id)} aria-label={t('bulkAnswers.selectRow', { title: label })} data-row-box="" data-testid="bulk-row" />;
 }
 
-/** `named`: with its text beside it, for a phone, where the table's head is not shown. */
+/**
+ * `named`: with its text beside it, for a phone. The table's head is only out of sight there, so its own box is taken
+ * out: a keyboard or a screen reader would find the same box twice, once with nothing to see.
+ */
 export function AllBox({ named = false }: { named?: boolean }) {
   const { t } = useLanguage();
   const s = useContext(SelectionContext);
@@ -79,7 +82,7 @@ export function AllBox({ named = false }: { named?: boolean }) {
   const box = (
     <input
       type="checkbox"
-      className={boxClass}
+      className={named ? boxClass : `${boxClass} max-md:hidden`}
       checked={all}
       ref={(el) => {
         if (el) el.indeterminate = !all && s.selected.size > 0;

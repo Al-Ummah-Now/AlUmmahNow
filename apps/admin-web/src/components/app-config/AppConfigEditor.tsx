@@ -8,7 +8,7 @@
  * someone else saved meanwhile is never overwritten: the save answers with a conflict and the
  * admin loads the latest.
  */
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { isAppConfigTypedKey, sameAppConfigDocument as sameDocument, type AppConfigDocumentKey, type AppConfigVersionsDocument } from '@al-ummah/shared-types';
 import { getAppConfigDocument, saveAppConfigDocument, type AppConfigHistoryEntry } from '@/lib/api/appConfig';
@@ -173,17 +173,25 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
     setNoticeFor(key, null);
   }
 
+  /** The id of the field that Edit on the Releases tab asked for, until it is on the page */
+  const toEdit = useRef<string | null>(null);
+
   /** The Releases tab's Edit: that row's entry, open and ready to type in */
   function editRow(row: { app: string; platform: string; channel: 'stable' | 'beta' }) {
     const { drafts, id } = entryForRow(versions, row);
     if (drafts !== versions) setVersions(drafts);
+    toEdit.current = `${id}-minimumVersion`;
     setUrl({ tab: 'versions' });
-    window.setTimeout(() => {
-      const field = document.getElementById(`${id}-minimumVersion`);
-      field?.scrollIntoView({ block: 'center' });
-      field?.focus();
-    }, 0);
   }
+
+  // The tab follows the address, which the router changes in its own time: the field is there once the tab is
+  useEffect(() => {
+    const field = tab === 'versions' && toEdit.current ? document.getElementById(toEdit.current) : null;
+    if (!field) return;
+    toEdit.current = null;
+    field.scrollIntoView({ block: 'center' });
+    field.focus();
+  }, [tab, versions]);
 
   // The drafts for "Try it": every document, or null when one still has problems (they are then shown)
   const dryRunDocuments = useCallback(() => {

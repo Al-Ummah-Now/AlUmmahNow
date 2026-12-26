@@ -207,7 +207,8 @@ test.describe('results of the automatic checks', () => {
       await page.goto(`/moderation/ai?q=${who}&tab=all`);
       await expect(page.locator(`[data-testid="ai-row"][data-signal-id="${who}-old"]`)).toHaveCount(1);
     } finally {
-      await stackSql(REPORTS, `DELETE FROM moderation_actions WHERE action = 'close_outdated' AND details_json LIKE '%${who}-old%'`);
+      // instr: D1 refuses a LIKE pattern of more than 50 bytes
+      await stackSql(REPORTS, `DELETE FROM moderation_actions WHERE action = 'close_outdated' AND instr(details_json, '${who}-old') > 0`);
       await stackSql(REPORTS, `DELETE FROM moderation_signals WHERE author_id = '${who}'`);
     }
   });
