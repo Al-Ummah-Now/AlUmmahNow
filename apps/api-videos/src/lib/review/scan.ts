@@ -44,6 +44,7 @@ interface ScannableVideo {
 	thumbnailUrl?: string;
 	review?: VideoReviewState;
 	reviewShadow?: VideoReviewShadowMarker;
+	csamTakedown?: unknown;
 }
 
 /** The transcode job's review options, or undefined when review is off here (no extraction). */
@@ -126,11 +127,12 @@ export async function queueEditCheck(env: ReviewScanEnv, videoId: string, now = 
 /**
  * Queue the scan for the video's current review (or, in shadow mode, a recorded-only one).
  * `force` re-queues even when this review was already scanned (resubmit uses a new review id).
+ * `recordedAs`: only that recorded result is checked again, under its own id.
  */
 export async function queueReviewScan(
 	env: ReviewScanEnv,
 	videoId: string,
-	opts: { trigger: ScanTrigger; manifestKey?: string; force?: boolean; now?: Date },
+	opts: { trigger: ScanTrigger; manifestKey?: string; force?: boolean; recordedAs?: string; now?: Date },
 ): Promise<{ queued: boolean; why?: string }> {
 	try {
 		if (!env.MODERATION_QUEUE) return { queued: false, why: 'moderation queue not bound' };
@@ -145,6 +147,10 @@ export async function queueReviewScan(
 			why = undefined;
 			let reviewId: string;
 			let timing: VideoReviewScanPayload['timing'];
+			if (opts.recordedAs && (mode !== 'shadow' || video.review || video.csamTakedown || video.reviewShadow?.reviewId !== opts.recordedAs)) {
+				why = 'not current';
+				return false;
+			}
 			if (video.review) {
 				if (video.review.scanQueuedAt && !opts.force) {
 					why = 'already queued';
@@ -159,7 +165,7 @@ export async function queueReviewScan(
 					why = 'already queued';
 					return false;
 				}
-				reviewId = crypto.randomUUID();
+				reviewId = opts.recordedAs ?? crypto.randomUUID();
 				timing = 'pre';
 				video.reviewShadow = { reviewId, queuedAt: now.toISOString() };
 			} else {

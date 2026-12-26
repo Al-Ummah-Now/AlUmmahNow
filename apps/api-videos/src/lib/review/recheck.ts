@@ -8,10 +8,14 @@
  * approved here: an item held for a person goes back to `checking`, which only a finished check or a
  * person ends; one that is public stays as it is, and the result may only pull it back.
  *
+ * `older`: a result that was only recorded, by an older version of the check. It is checked again under its id while
+ * the check still only records and the pictures and sound are still kept; the video never changes.
+ *
  * The newest check of an edited text (`review.edit`) is a review of its own: it runs again as text, whatever
  * was decided on the item itself, and the item stays as it is.
  */
 import {
+	REVIEW_MEDIA_PREFIX,
 	effectiveReviewMode,
 	readVideoReviewSettings,
 	type AudioTrack,
@@ -27,16 +31,23 @@ import { queueAudioTrackScan, type AudioTrackReviewEnv } from './audio-track';
 import { queueLiveReviewScan, type LiveReviewEnv, type ReviewedStream } from './live';
 import { queueReviewScan, requeueTextCheck, type ReviewScanEnv } from './scan';
 
-export type RecheckEnv = ReviewScanEnv & { MEDIA_PRIVATE?: { head(key: string): Promise<{ uploaded?: Date } | null> } };
+export type RecheckEnv = ReviewScanEnv & {
+	MEDIA_PRIVATE?: {
+		head(key: string): Promise<{ uploaded?: Date } | null>;
+		list(options: { prefix: string; delimiter: string }): Promise<{ delimitedPrefixes?: string[] }>;
+	};
+};
 export type RecheckSubject = { kind: 'video'; id: string } | { kind: 'livestream'; id: string } | { kind: 'audio_track'; id: string; trackId: string };
 /** Codes: admin-web says them in words. An item under a takedown answers like one with another review. */
-export type RecheckRefusal = 'not_found' | 'not_current' | 'decided' | 'still_going' | 'other_reason' | 'review_off' | 'not_queued';
+export type RecheckRefusal = 'not_found' | 'not_current' | 'decided' | 'still_going' | 'other_reason' | 'review_off' | 'not_queued' | 'media_gone';
 export type RecheckResult = { queued: true } | { queued: false; status: 404 | 409 | 503; why: RecheckRefusal };
 
 export interface RecheckRequest {
 	reviewId: string;
 	/** The check has stored a result (`check_failed`), so it is over */
 	finished?: boolean;
+	/** Only recorded, by an older version of the check */
+	older?: boolean;
 	/** The review was of an edited title only */
 	textOnly?: boolean;
 }
@@ -102,9 +113,34 @@ async function queueCheck(env: RecheckEnv, subject: RecheckSubject, saved: unkno
 	return queueAudioTrackScan(env as unknown as AudioTrackReviewEnv, video, trackOf(video, subject.trackId)!, { reviewId, mode, now, ...(textOnly ? { trigger: 'metadata_edit', again: true } : { trigger: 'upload', manifestKey }) });
 }
 
+/** The newest review media of a video; a result that was only recorded does not name it. */
+async function mediaOf(env: RecheckEnv, videoId: string): Promise<string | null> {
+	const { delimitedPrefixes = [] } = (await env.MEDIA_PRIVATE?.list({ prefix: `${REVIEW_MEDIA_PREFIX}${videoId}/`, delimiter: '/' })) ?? {};
+	const found = await Promise.all(delimitedPrefixes.map(async (folder) => ({ key: `${folder}manifest.json`, at: (await env.MEDIA_PRIVATE!.head(`${folder}manifest.json`))?.uploaded?.getTime() })));
+	return found.filter((f) => f.at !== undefined).sort((a, b) => b.at! - a.at!)[0]?.key ?? null;
+}
+
+async function recheckRecorded(env: RecheckEnv, subject: RecheckSubject, reviewId: string, now: Date): Promise<RecheckResult> {
+	if (subject.kind !== 'video') return { queued: false, status: 409, why: 'other_reason' };
+	const video = await new R2Repository<VideoObject & Item & { review?: unknown; reviewShadow?: { reviewId: string; queuedAt: string } }>(env.videos).getObject(subject.id);
+	if (!video) return { queued: false, status: 404, why: 'not_found' };
+	if (video.csamTakedown || video.review || video.reviewShadow?.reviewId !== reviewId) return { queued: false, status: 409, why: 'not_current' };
+	if (now.getTime() - Date.parse(video.reviewShadow.queuedAt) < CHECK_MAY_TAKE_MS) return { queued: false, ...GOING };
+	// Without them it would only be the title and the thumbnail, and end without an answer
+	const manifestKey = await mediaOf(env, subject.id);
+	if (!manifestKey) return { queued: false, status: 409, why: 'media_gone' };
+	const result = await queueReviewScan(env, subject.id, { trigger: 'upload', manifestKey, force: true, recordedAs: reviewId, now });
+	if (result.queued) return { queued: true };
+	return result.why === 'not current' ? { queued: false, status: 409, why: 'not_current' } : { queued: false, status: 503, why: 'not_queued' };
+}
+
 export async function recheckReview(env: RecheckEnv, subject: RecheckSubject, req: RecheckRequest, now = new Date()): Promise<RecheckResult> {
 	const settings = await readVideoReviewSettings(env.global_settings as ReviewSettingsBucket | undefined);
 	const mode = effectiveReviewMode(settings, env.VIDEO_REVIEW_ALLOWED);
+	if (req.older) {
+		if (mode !== 'shadow') return { queued: false, status: 409, why: 'review_off' };
+		return env.MODERATION_QUEUE ? recheckRecorded(env, subject, req.reviewId, now) : { queued: false, status: 503, why: 'not_queued' };
+	}
 	// A check that only records would never end what is `checking`
 	if (mode !== 'enforce' && mode !== 'enforce_nsfw') return { queued: false, status: 409, why: 'review_off' };
 	if (!env.MODERATION_QUEUE) return { queued: false, status: 503, why: 'not_queued' };

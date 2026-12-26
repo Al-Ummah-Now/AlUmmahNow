@@ -45,7 +45,7 @@ const ImageResult = z.object({
 	subjectId: RecordId, reviewId: RecordId, result: z.enum(['approve', 'hold', 'reject']),
 	reviewerId: RecordId.optional(), reasonCode: ReasonCode.optional(),
 });
-const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional() });
+const Recheck = z.object({ reviewId: RecordId, finished: z.boolean().optional(), textOnly: z.boolean().optional(), older: z.boolean().optional() });
 const RECHECK_REFUSED = { 404: 'not_found', 409: 'conflict', 503: 'busy' } as const;
 const LiveMedia = z.object({ reviewId: RecordId, manifestKey: z.string().max(512).optional(), error: z.string().max(500).optional() });
 
