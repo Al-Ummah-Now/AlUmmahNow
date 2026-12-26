@@ -482,6 +482,18 @@ export interface VideoReviewScanPayload {
   queuedAt: string;
   /** Set by the processor on a check that needs more than one queue run: the runs before this one */
   continuation?: number;
+  /** Set by the processor: how often the check waited for a thumbnail that is not there yet */
+  thumbnailWaits?: number;
+}
+
+/** api-videos `GET /internal/review/:videoId/thumbnail` (X-API-Key): the picture as it can be fetched now. */
+export interface ReviewThumbnail {
+  /** Signed where its host asks for it: never stored or logged. Null while `pending` */
+  url: string | null;
+  /** The URL on the record, which findings refer to */
+  stored: string | null;
+  /** The provider has not made it yet */
+  pending: boolean;
 }
 
 /** processor → api-videos `POST /internal/review/:videoId/outcome` (X-API-Key). */

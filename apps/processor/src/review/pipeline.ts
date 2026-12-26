@@ -11,12 +11,12 @@
  * Every model call is a step of the run (progress.ts): kept once done, with a time limit, a few at a time.
  */
 import { PICTURE_MIN_SCORE, isBunnyMediaHost, sha256Hex } from '@al-ummah/shared-types';
-import type { ReviewFinding, ReviewMediaManifest, VideoReviewScanPayload, VideoReviewThresholds } from '@al-ummah/shared-types';
+import type { ReviewFinding, ReviewMediaManifest, ReviewThumbnail, VideoReviewScanPayload, VideoReviewThresholds } from '@al-ummah/shared-types';
 import { brandHostSet, type Brand } from '@al-ummah/tenancy';
 import type { ModerationProvider, ReviewImage, TextExample, TranscriptSegment } from './provider';
 import { FixtureModerationProvider, ProviderError } from './provider';
 import { isBlankJpeg } from './blank';
-import { TEXT_LIMIT_MS, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
+import { TEXT_LIMIT_MS, NotReadyYet, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
 import { plainText } from '../text-check/rules';
 import { passageOfText, passagesOf, wordsOf } from './words';
 import { filterTranscript } from '../speech/filter';
@@ -39,6 +39,10 @@ export interface PipelineDeps {
   silenced?: Silenced;
   /** Earlier answers the second look at a text is shown */
   examples?: (categories: string[]) => TextExample[];
+  /** The video's thumbnail as it is now; null: the scan's own URL is used */
+  thumbnailNow?: (() => Promise<ReviewThumbnail | null>) | undefined;
+  /** The check may still wait for a thumbnail that is not there yet */
+  mayWait?: boolean;
   /** The queue will not try again: what fails now is left to a person, and the rest is still checked */
   lastAttempt?: boolean;
   /** What AI moderation already found in the same text (written.ts); null: it is checked here */
@@ -107,18 +111,29 @@ export async function fetchReviewImage(fetchImpl: typeof fetch, raw: string, bra
   return (await fetchPicture(fetchImpl, raw, brand))?.image ?? null;
 }
 
-export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: Brand): Promise<Picture | null> {
+/** `refused`: told why there is no picture (never with the URL, which may be signed). */
+export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: Brand, refused: (why: string, status?: number) => void = () => undefined): Promise<Picture | null> {
   let url: URL;
   try {
     url = new URL(raw.includes('://') ? raw : 'https://' + raw);
   } catch {
+    refused('not a URL');
     return null;
   }
-  if (url.protocol !== 'https:' || url.username || url.password || url.port || (!brandHostSet(brand, 'images', 'media').has(url.hostname) && !isBunnyMediaHost(url.hostname))) return null;
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || (!brandHostSet(brand, 'images', 'media').has(url.hostname) && !isBunnyMediaHost(url.hostname))) {
+    refused('not one of our hosts');
+    return null;
+  }
   const res = await fetchImpl(url.href, { headers: { Accept: 'image/*' }, redirect: 'manual' });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    refused(`HTTP ${res.status}`, res.status);
+    return null;
+  }
   const contentType = (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0] ?? 'image/jpeg';
-  if (!/^image\/(jpeg|png|webp)$/.test(contentType)) return null;
+  if (!/^image\/(jpeg|png|webp)$/.test(contentType)) {
+    refused(`type ${contentType.slice(0, 40)}`);
+    return null;
+  }
   return pictureOf(contentType, await res.arrayBuffer());
 }
 
@@ -245,7 +260,6 @@ export async function runReviewPipeline(
   const end = (rest: Partial<PipelineResult> = {}): PipelineResult => ({ partial: false, transcript: [], framesChecked: 0, framesSkipped: 0, ...rest, findings: [...findings, ...relevantMinors(minors, findings, payload.settings)], unfinished });
 
   // 1. Metadata (title, description, tags). The text is in the step's name: an edited one is checked anew
-  const { thumbnail } = payload;
   const metadataText = plainText(payload.metadataText);
   if (deps.written) findings.push(...deps.written);
   else if (metadataText.trim()) {
@@ -254,14 +268,31 @@ export async function runReviewPipeline(
   }
 
   // 2. Thumbnail (stage 2 directly: it is what everyone sees first)
-  if (thumbnail) {
-    const mediaKey = thumbnail.key ?? thumbnail.url;
+  const queued = payload.thumbnail;
+  if (queued) {
+    // Asked for at the time of the check: the stored URL is refused where its host wants a signature
+    const now = queued.url && !queued.key && !run.has(`thumbnail:${queued.url}`) ? await lastTry(looks, 'thumbnail', async () => (await deps.thumbnailNow?.()) ?? null) : null;
+    const thumbnail = now?.stored ? { url: now.stored } : queued;
+    const mediaKey = queued.key ?? thumbnail.url;
     const name = `thumbnail:${mediaKey}`;
     const seen = await lastTry(looks, name, () =>
       run.step(name, IMAGE_LIMIT_MS, async () => {
-        const picture = thumbnail.key ? await readPicture(deps.media, thumbnail.key) : thumbnail.url ? await fetchPicture(fetchImpl, thumbnail.url, deps.brand).catch(() => null) : null;
+        let why = '';
+        let missing = now?.pending === true;
+        const refused = (reason: string, status?: number) => {
+          why = reason;
+          missing = status === 404;
+        };
+        const url = now?.url ?? thumbnail.url;
+        let picture: Picture | null = null;
+        if (missing) why = 'not made yet';
+        else if (queued.key) picture = await readPicture(deps.media, queued.key);
+        else if (url) picture = await fetchPicture(fetchImpl, url, deps.brand, refused).catch((error: unknown) => (refused(error instanceof Error ? error.name : 'no answer'), null));
         // A picture nobody looked at is not a clean one
-        if (!picture) throw new ProviderError('thumbnail could not be read', true);
+        if (!picture) {
+          const message = `thumbnail could not be read${why ? ` (${why})` : ''}`;
+          throw missing && deps.mayWait ? new NotReadyYet(message) : new ProviderError(message, true);
+        }
         return { verdict: await provider.reviewImage(picture.image, usage), hash: await sha256Hex(picture.bytes) };
       }),
     );

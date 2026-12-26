@@ -22,6 +22,7 @@ import {
   type ReviewAlertPayload,
   type ReviewOutcomeRequest,
   type ReviewRouting,
+  type ReviewThumbnail,
   type VideoReviewAppealPayload,
   type VideoReviewScanPayload,
 } from '@al-ummah/shared-types';
@@ -35,7 +36,7 @@ import type { QueueEnvironment } from '../types';
 import { fetchPicture, readManifest, runReviewPipeline, workLeft } from './pipeline';
 import { REVIEW_FEATURE, REVIEW_RUN_MS, RunStopped, SavedRun, reviewRunSpec, within, type ProgressBucket } from './progress';
 import { answeredExamples, silencedFindings } from './answers';
-import { checkPassage, isSilenced, relevantMinors } from './looks';
+import { NotReadyYet, checkPassage, isSilenced, relevantMinors } from './looks';
 import { passageOfText } from './words';
 import { plainText } from '../text-check/rules';
 import { channelName, writtenResult } from './written';
@@ -46,6 +47,9 @@ export { REVIEW_FEATURE };
 export const MAX_CONTINUATIONS = 20;
 /** Wait before going on after a failed call: the models' limits are per minute */
 const AFTER_FAILURE_SECONDS = 60;
+/** A thumbnail that is not made yet is waited for this often (an hour in all), without using an attempt or a run */
+export const THUMBNAIL_WAITS = 12;
+const THUMBNAIL_WAIT_SECONDS = 300;
 
 export interface ReviewConsumerEnv {
   REPORTS_DB: D1Database;
@@ -102,6 +106,16 @@ export function outcomePath(p: Pick<VideoReviewScanPayload, 'videoId' | 'subject
   const id = encodeURIComponent(p.videoId);
   if (p.subject === 'audio_track' && p.trackId) return `/internal/review/audio-track/${id}/${encodeURIComponent(p.trackId)}/outcome`;
   return p.subject === 'livestream' ? `/internal/review/livestream/${id}/outcome` : `/internal/review/${id}/outcome`;
+}
+
+/** The video's thumbnail as it can be fetched now: only api-videos can sign it. Null: the scan's own URL is used. */
+async function thumbnailNow(env: ReviewConsumerEnv, p: VideoReviewScanPayload): Promise<ReviewThumbnail | null> {
+  if (!env.VIDEOS || p.subject) return null;
+  const res = await env.VIDEOS.fetch(`https://videos.internal/internal/review/${encodeURIComponent(p.videoId)}/thumbnail`, { headers: { 'X-API-Key': await secret(env.INTERNAL_API_KEY) } });
+  // The video is gone, or api-videos has no such answer yet (a release in progress)
+  if (res.status === 404) return null;
+  if (!res.ok) throw new ProviderError(`thumbnail not told by the videos API (${res.status})`, true);
+  return ((await res.json()) as { result?: ReviewThumbnail }).result ?? null;
 }
 
 /**
@@ -280,7 +294,7 @@ export async function handleVideoReviewScan(
           await release();
           return { status: 'retry', error: 'the text is being checked', delaySeconds: 30 };
         }
-        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest, lastAttempt: opts.lastAttempt, silenced, examples, channel, written: written === 'soon' ? null : written }, quranMatcher);
+        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest, thumbnailNow: () => thumbnailNow(env, p), mayWait: (p.thumbnailWaits ?? 0) < THUMBNAIL_WAITS, lastAttempt: opts.lastAttempt, silenced, examples, channel, written: written === 'soon' ? null : written }, quranMatcher);
         findings = result.findings;
         partial = result.partial || result.unfinished.length > 0;
         frames = { checked: result.framesChecked, skipped: result.framesSkipped };
@@ -297,10 +311,17 @@ export async function handleVideoReviewScan(
       const message = stopped ? 'the run used up its time' : error instanceof Error ? error.message : String(error);
       const retryable = !(error instanceof ProviderError) || error.retryable;
       const booked = await release();
+      if (error instanceof NotReadyYet) {
+        const thumbnailWaits = (p.thumbnailWaits ?? 0) + 1;
+        if (await queueNextRun({ thumbnailWaits }, THUMBNAIL_WAIT_SECONDS)) {
+          logger.debug('[Review] Waiting for the thumbnail', { ...ids, thumbnailWaits });
+          return { status: 'continued' };
+        }
+      }
       // A run that got further goes on as a new message, which has retries of its own
       if (retryable && booked && run.resumable && (stopped || run.progressed)) {
         const continuation = (p.continuation ?? 0) + 1;
-        if (continuation <= MAX_CONTINUATIONS && (await queueNextRun(continuation, stopped ? 0 : AFTER_FAILURE_SECONDS))) {
+        if (continuation <= MAX_CONTINUATIONS && (await queueNextRun({ continuation }, stopped ? 0 : AFTER_FAILURE_SECONDS))) {
           if (!stopped) logger.warn('[Review] Check interrupted, will go on', { ...ids, continuation, error: message });
           return { status: 'continued' };
         }
@@ -348,10 +369,10 @@ export async function handleVideoReviewScan(
     return { status: 'done' };
   }
 
-  async function queueNextRun(continuation: number, delaySeconds: number): Promise<boolean> {
+  async function queueNextRun(next: Pick<VideoReviewScanPayload, 'continuation' | 'thumbnailWaits'>, delaySeconds: number): Promise<boolean> {
     try {
       if (!env.MODERATION_QUEUE) throw new Error('MODERATION_QUEUE binding missing');
-      await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.VideoReviewScan, payload: { ...p, continuation }, timestamp: Date.now() }, { delaySeconds });
+      await env.MODERATION_QUEUE.send({ id: crypto.randomUUID(), type: MessageType.VideoReviewScan, payload: { ...p, ...next }, timestamp: Date.now() }, { delaySeconds });
       return true;
     } catch (error) {
       logger.warn('[Review] Next run not queued', { ...ids, error: error instanceof Error ? error.message : String(error) });

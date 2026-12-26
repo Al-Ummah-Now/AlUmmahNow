@@ -3,6 +3,7 @@
  *
  * - POST /internal/review/:videoId/outcome   the processor's automated result (ReviewOutcomeRequest)
  * - POST /internal/review/:videoId/decision  a person's decision through admin-api (ReviewDecisionRequest)
+ * - GET  /internal/review/:videoId/thumbnail the video's thumbnail as it can be fetched now, or that it is not made yet
  * - POST /internal/review/:videoId/scan      check again (admin-api; lib/review/recheck.ts), also under livestream/:id and
  *   audio-track/:videoId/:trackId. 409 for a review a person decided or whose check is still going
  * - GET  /internal/review/livestream/:id  the recording for the admin review page (signed playlist)
@@ -22,6 +23,7 @@ import { applyLiveReviewDecision, applyLiveReviewMedia, applyLiveReviewOutcome, 
 import { applyImageResult } from '../../lib/review/images';
 import { applyDesignImageResult } from '../../lib/channel-design/images';
 import { applyReviewDecision, applyReviewOutcome, type ReviewApplyEnv } from '../../lib/review/apply';
+import { reviewThumbnail } from '../../lib/kidsPictures';
 import { apiError } from '../../lib/api-error';
 import { recheckReview, type RecheckSubject } from '../../lib/review/recheck';
 import { applyAudioTrackDecision, applyAudioTrackOutcome, audioTrackReviewSubject } from '../../lib/review/audio-track';
@@ -202,6 +204,12 @@ export function createReviewInternalRouter() {
 		const result = await applyReviewDecision(c.env, c.req.param('videoId'), body);
 		if ('why' in result) return c.json({ success: false, error: result.why }, result.status);
 		return c.json({ success: true, result: { review: result.review } });
+	});
+
+	app.get('/:videoId/thumbnail', async (c) => {
+		const id = c.req.param('videoId');
+		const thumbnail = RecordId.safeParse(id).success ? await reviewThumbnail(c.env as never, id) : null;
+		return thumbnail ? c.json({ success: true, result: thumbnail }) : apiError(c, 404, 'not_found');
 	});
 
 	app.post('/:videoId/scan', (c) => scan(c, { kind: 'video', id: c.req.param('videoId') }));
