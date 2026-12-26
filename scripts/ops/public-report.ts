@@ -59,7 +59,7 @@ export interface LogCount { app: string; warn: number; error: number; dropped?: 
 
 /** One source and category of the video review, by what a person decided; `model` and the score bands are for the sealed part. */
 export interface ReviewAgreementRow { decision?: unknown; source?: unknown; category?: unknown; n?: unknown }
-export interface ReviewCheckRow { route?: unknown; n?: unknown }
+export interface ReviewCheckRow { mode?: unknown; video?: unknown; route?: unknown; n?: unknown }
 export interface ReviewFigures { checks: ReviewCheckRow[]; findings: ReviewAgreementRow[] }
 
 const REVIEW_SOURCES = ['metadata', 'thumbnail', 'frame', 'transcript', 'image'];
@@ -67,20 +67,28 @@ const REVIEW_CATEGORIES = [
 	'sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'hate', 'sectarian_hate', 'violent_extremism', 'harassment', 'charity_scam', 'spam', 'impersonation', 'misinfo_health', 'self_harm',
 ];
 
-/** Counts only: what the check held per source and category, and how much of it a person approved. */
+const ANSWERS = ['approve', 'reject', 'waiting', 'recorded'] as const;
+
+/** Counts only: what the check held (or, while it only records, would have held) per source and category, and what people said. */
 function reviewFigures(r: ReviewFigures): string[] {
-	const total = (route: string) => r.checks.filter((c) => c.route === route).reduce((sum, c) => sum + (Number(publicCount(c.n)) || 0), 0);
-	const rows = new Map<string, Record<'approve' | 'reject' | 'waiting', number>>();
+	const count = (v: unknown) => Number(publicCount(v)) || 0;
+	const checks = [false, true].flatMap((recorded) => [true, false].map((video) => {
+		const total = (route: string) => r.checks.filter((c) => (c.mode === 'shadow') === recorded && !!c.video === video && c.route === route).reduce((sum, c) => sum + count(c.n), 0);
+		const [passed, held] = [total('approve'), total('hold')];
+		return passed + held ? `- ${video ? 'videos' : 'other items'} ${recorded ? 'only recorded' : 'enforced'} checked ${passed + held} ${recorded ? 'would hold' : 'held'} ${held}` : '';
+	})).filter(Boolean);
+	const rows = new Map<string, Record<(typeof ANSWERS)[number], number>>();
 	for (const f of r.findings) {
-		if (f.decision !== 'approve' && f.decision !== 'reject' && f.decision !== 'waiting') continue;
+		const answer = ANSWERS.find((a) => a === f.decision);
+		if (!answer) continue;
 		const key = `${ONE_OF(REVIEW_SOURCES)(f.source)} ${ONE_OF(REVIEW_CATEGORIES)(f.category)}`;
-		const row = rows.get(key) ?? { approve: 0, reject: 0, waiting: 0 };
-		row[f.decision] += Number(publicCount(f.n)) || 0;
+		const row = rows.get(key) ?? { approve: 0, reject: 0, waiting: 0, recorded: 0 };
+		row[answer] += count(f.n);
 		rows.set(key, row);
 	}
 	return [
-		`- checks passed ${total('approve')} held ${total('hold')}`,
-		...[...rows].sort(([a], [b]) => a.localeCompare(b)).map(([key, n]) => `- held ${key} approved ${n.approve} rejected ${n.reject} waiting ${n.waiting}`),
+		...(checks.length ? checks : ['- nothing checked']),
+		...[...rows].sort(([a], [b]) => a.localeCompare(b)).map(([key, n]) => `- found ${key} only recorded ${n.recorded} waiting ${n.waiting} approved ${n.approve} rejected ${n.reject}`),
 	];
 }
 
