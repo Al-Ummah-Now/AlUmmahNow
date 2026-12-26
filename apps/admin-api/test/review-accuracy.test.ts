@@ -5,7 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { aboutChildren, REVIEW_PROMPT_VERSION, REVIEW_TEST_SET, reviewReadiness, suggestReviewLimit, normaliseVideoReviewSettings, type AnsweredFinding, type ReviewEvidence } from '@al-ummah/shared-types';
+import { aboutChildren, REVIEW_LIMIT_SUGGESTED_MAX, REVIEW_PROMPT_VERSION, REVIEW_TEST_SET, reviewReadiness, suggestReviewLimit, normaliseVideoReviewSettings, type AnsweredFinding, type ReviewEvidence } from '@al-ummah/shared-types';
 import reviewRouter from '../src/routers/review.router';
 import { limitInForce, readAccuracy, weekOf } from '../src/lib/review/accuracy';
 import { limitSuggestion } from '../src/lib/moderation/ai-feedback';
@@ -28,6 +28,15 @@ describe('a suggested limit', () => {
     assert.deepEqual(suggestReviewLimit('hate', given, 0.2, tested({ hate: 0.6 })), { advice: 'suggested', suggestion: { current: 0.2, suggested: 0.31, avoided: 20, of: 20, kept: 5, testSet: 0.6 } });
     assert.equal(suggestReviewLimit('hate', given, 0.2, tested({ hate: 0.3 })).advice, 'nothing_to_gain');
     assert.equal(suggestReviewLimit('hate', [...given, ...answers(1, 0.25, true)], 0.2, tested({ hate: 0.6 })).advice, 'nothing_to_gain');
+  });
+
+  it('goes no higher than 0.90, even when every confirmed flag and the test set score 1', () => {
+    const sure = answers(5, 1, true);
+    assert.equal(suggestReviewLimit('hate', [...answers(20, 0.89, false), ...sure], 0.2, tested({ hate: 1 })).suggestion?.suggested, REVIEW_LIMIT_SUGGESTED_MAX);
+    // Some are avoided up to there, the others are not
+    assert.deepEqual(suggestReviewLimit('hate', [...answers(10, 0.5, false), ...answers(10, 0.95, false), ...sure], 0.2, tested({ hate: 1 })).suggestion, { current: 0.2, suggested: 0.51, avoided: 10, of: 20, kept: 5, testSet: 1 });
+    assert.equal(suggestReviewLimit('hate', [...answers(20, 0.9, false), ...sure], 0.2, tested({ hate: 1 })).advice, 'nothing_to_gain');
+    assert.equal(suggestReviewLimit('hate', [...answers(20, 0.95, false), ...sure], 0.92, tested({ hate: 1 })).advice, 'nothing_to_gain');
   });
 
   it('is never made for child safety, from few answers, without a right one, or without a test set of this version', () => {
@@ -212,6 +221,17 @@ describe('PUT /limits', () => {
     assert.equal((await t.call('PUT', '/limits', { category: 'hate', limit: null, from: 0.4 })).status, 409);
     for (const body of [{}, { category: 'hate', limit: 2, from: null }, { category: 'a b', limit: null, from: null }, { category: 'hate', limit: 0, from: null }]) assert.equal((await t.call('PUT', '/limits', body)).status, 400);
     assert.equal(t.settings(), null);
+  });
+
+  it('accepts no limit above 0.90, and a lower one always', async () => {
+    for (let i = 0; i < 25; i++) await t.answer({ score: 0.89 });
+    for (let i = 0; i < 5; i++) await t.answer({ score: 1, answer: 'right' });
+    for (const limit of [0.91, 1]) assert.equal((await t.call('PUT', '/limits', { category: 'hate', limit, from: null })).status, 409);
+    assert.equal(t.settings(), null);
+    assert.equal((await t.call('PUT', '/limits', { category: 'hate', limit: REVIEW_LIMIT_SUGGESTED_MAX, from: null })).status, 200);
+    t = setup({ mode: 'shadow', categoryLimits: { hate: 0.97 } });
+    assert.equal((await t.call('PUT', '/limits', { category: 'hate', limit: 0.95, from: 0.97 })).status, 200);
+    assert.equal((await t.call('PUT', '/limits', { category: 'hate', limit: null, from: 0.95 })).status, 200);
   });
 
   it('takes a limit back at any time, with both values in the log', async () => {
