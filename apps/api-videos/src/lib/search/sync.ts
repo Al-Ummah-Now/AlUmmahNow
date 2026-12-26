@@ -277,6 +277,39 @@ async function syncStreamInline(ctx: RepairContext, id: string, key: string, obj
   }
 }
 
+/**
+ * What a video's indexes are made from: the record without the marks a request leaves on it when it has announced a
+ * result or queued a check. Nothing this file keeps in sync reads them.
+ */
+function indexedContent(video: unknown): string {
+  const { processingAnnounced: _announced, reviewShadow: _shadow, review, ...rest } = video as Record<string, unknown> & { review?: Record<string, unknown> };
+  if (!review || typeof review !== 'object') return JSON.stringify([rest, review]);
+  const { scanQueuedAt: _queued, manifestKey: _manifest, ...state } = review;
+  return JSON.stringify([rest, state]);
+}
+
+/**
+ * The last video this request wrote and handed to the indexes. A write that follows it directly (its precondition
+ * names that write's etag, so nobody wrote in between) and changes only such marks has nothing to index: a transcoder's
+ * `ready` event writes its video three times, and each write cost about ten D1 round trips (production 2026-12-26).
+ */
+class LastIndexed {
+  private last: { id: string; etag: string; content: string } | null = null;
+
+  /** True when the indexes already have this content. */
+  covers(id: string, video: unknown, written: R2Object, options: R2PutOptions | undefined): boolean {
+    const content = indexedContent(video);
+    const follows = (options?.onlyIf as R2Conditional | undefined)?.etagMatches;
+    const same = !!follows && this.last?.id === id && this.last.etag === follows && this.last.content === content;
+    this.last = written.etag ? { id, etag: written.etag, content } : null;
+    return same;
+  }
+
+  forget(): void {
+    this.last = null;
+  }
+}
+
 function wrapBucket(
   bucket: R2Bucket,
   type: SearchEntityType,
@@ -294,6 +327,7 @@ function wrapBucket(
   const tracksStreams = type === 'video';
   // Admin comment list (lib/admin/commentIndex.ts): video comments mirrored in D1, after the response
   const tracksComments = type === 'video';
+  const lastIndexed = type === 'video' ? new LastIndexed() : null;
   return new Proxy(bucket, {
     get(target, prop) {
       if (prop === 'put') {
@@ -325,6 +359,8 @@ function wrapBucket(
                 await repairLater(ctx, { entity: ownershipKindFor(type)!, id, key, reason: 'reread', error: error instanceof Error ? error.message : String(error) });
               }
             }
+            if (!decoded || typeof decoded !== 'object') lastIndexed?.forget();
+            else if (lastIndexed?.covers(id, decoded, result as R2Object, options)) return result;
             if (tracksOwnership && decoded !== undefined) await syncOwnershipInline(ctx, type, id, decoded, version);
             if (tracksComments && decoded !== undefined) waitUntil(syncCommentIndex(db, id, decoded));
             // Studio's channel comment rows (lib/channelComments): inline, so the next list sees the change
@@ -349,6 +385,7 @@ function wrapBucket(
       if (prop === 'delete') {
         return async (keys: string | string[]) => {
           await target.delete(keys);
+          lastIndexed?.forget();
           const version = Date.now();
           for (const key of Array.isArray(keys) ? keys : [keys]) {
             const streamId = tracksStreams ? streamIdForKey(key) : null;
