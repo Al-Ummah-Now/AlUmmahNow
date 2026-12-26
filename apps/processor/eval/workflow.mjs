@@ -17,7 +17,8 @@ if (what === 'probe') {
   say(`Workers AI answered: ${JSON.stringify(result?.choices?.[0]?.message?.content ?? result?.response ?? null)}`);
   say(`Used ${totalLine(total)}`);
 } else if (what === 'sets') {
-  say(run('run.mjs', '--live', '--max-calls', MAX_CALLS, '--max-usd', MAX_USD, '--repeat', '3', '--out', out, '--only', 'comments'));
+  say(run('pictures.mjs', join(out, 'pictures')));
+  say(run('run.mjs', '--live', '--max-calls', MAX_CALLS, '--max-usd', MAX_USD, '--repeat', '3', '--out', out, '--pictures', join(out, 'pictures')));
   const report = run('report.mjs', join(out, 'results.json'), '--misses');
   say(report);
   writeFileSync(join(share, 'report.md'), report);

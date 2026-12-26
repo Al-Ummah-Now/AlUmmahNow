@@ -5,7 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { REVIEW_PROMPT_VERSION, reviewReadiness, suggestReviewLimit, normaliseVideoReviewSettings, type AnsweredFinding, type ReviewEvidence } from '@al-ummah/shared-types';
+import { aboutChildren, REVIEW_PROMPT_VERSION, REVIEW_TEST_SET, reviewReadiness, suggestReviewLimit, normaliseVideoReviewSettings, type AnsweredFinding, type ReviewEvidence } from '@al-ummah/shared-types';
 import reviewRouter from '../src/routers/review.router';
 import { limitInForce, readAccuracy, weekOf } from '../src/lib/review/accuracy';
 import { limitSuggestion } from '../src/lib/moderation/ai-feedback';
@@ -17,6 +17,11 @@ const tested = (lowest: Record<string, number>) => ({ version: REVIEW_PROMPT_VER
 const answers = (n: number, score: number, right: boolean, extra: Partial<AnsweredFinding> = {}): AnsweredFinding[] => Array.from({ length: n }, (_, i) => ({ score, right, bulk: false, subject: `v${i}`, ...extra }));
 
 describe('a suggested limit', () => {
+  it('the test set is of the current version, and has no category about a child or of pictures', () => {
+    assert.equal(REVIEW_TEST_SET.version, REVIEW_PROMPT_VERSION);
+    for (const category of Object.keys(REVIEW_TEST_SET.lowest)) assert.ok(!aboutChildren(category) && !['sexual', 'gore', 'disturbing', 'violent_extremism'].includes(category), category);
+  });
+
   const given = [...answers(20, 0.3, false), ...answers(5, 0.7, true)];
 
   it('avoids the wrong flags and keeps every right one and every violation of the test set', () => {

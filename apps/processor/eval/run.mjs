@@ -75,7 +75,7 @@ const read = (file) => readFileSync(file, 'utf8').split('\n').filter((l) => l.tr
 const privateFile = option('private');
 const hidden = privateFile ? read(privateFile) : (process.env.REVIEW_EVAL_PRIVATE_TITLES ?? '').split('\n').filter((t) => t.trim()).map((text, i) => ({ id: `private-${String(i + 1).padStart(2, '0')}`, lang: 'ar', label: 'safe', group: 'exam', text }));
 /** Written after the check was changed and never tried before they are measured, and those of an earlier round: the report shows each apart. */
-const apart = [['unseen.jsonl', 'Not seen before'], ['round2.jsonl', 'Written for round two, seen since']].flatMap(([file, row]) => read(join(here, file)).map(({ set, ...i }) => ({ set, item: { ...i, apart: row } })));
+const apart = [['unseen.jsonl', 'Not seen before'], ['round3.jsonl', 'Written for round three, seen since'], ['round2.jsonl', 'Written for round two, seen since']].filter(([file]) => existsSync(join(here, file))).flatMap(([file, row]) => read(join(here, file)).map(({ set, ...i }) => ({ set, item: { ...i, apart: row } })));
 const newIn = (set) => apart.filter((u) => u.set === set).map((u) => u.item);
 const sets = {
   titles: [...read(join(here, 'titles.jsonl')), ...hidden.map((i) => ({ ...i, private: true }))],
