@@ -13,18 +13,20 @@ const NASTY = [
 const LINE = [
 	/^$/,
 	/^# (Errors|Media diagnostics): (production|stage|qa|other), (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–) to (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–)$/,
-	/^## (Error groups|Open needs-action items|Cost collector|Video review \(60 days\)|Titles and comments \(60 days\)|Logs \(events\))$/,
+	/^## (Error groups|Open needs-action items|Cost collector|Video review \(60 days\)|Video review: failed steps \(logs\)|Titles and comments \(60 days\)|Logs \(events\))$/,
 	/^\d+ (groups|open|failed runs)$/,
 	/^(not readable|– failed runs)$/,
 	/^- (eg_[0-9a-f]{16}|–) [a-z-]+ [a-z]+ [A-Za-z0-9]+ (–|(\/(:other|:id|:locale|[a-z-]+))+) status (\d{3}|–) count (\d+|–) first (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–) last (\d{4}-\d\d-\d\dT\d\d:\d\dZ|–)( test)?$/,
 	/^- [a-z-]+ [a-z-]+ [a-z-]+ count \d+$/,
 	/^- (logs )?[a-z-]+ (warn (\d+|–) error (\d+|–)( dropped (\d+|–))?|not readable)$/,
 	/^- (deployments read|transcode queue backlog|transcode dead letters|container applications) (\d+|–|not readable)$/,
-	/^- (videos|other items) (only recorded checked \d+ would hold|enforced checked \d+ held) \d+$/,
+	/^- (video-review-v\d+|other) (videos|other items) (only recorded checked \d+ would hold|enforced checked \d+ held) \d+ no answer \d+$/,
+	/^- (went_on|retried|gave_up|other) [a-z_]+ (\d+|–)$/,
+	/^- none$/,
 	/^- nothing checked$/,
-	/^- (titles|comments|posts|post comments|chat) checked \d+ flagged \d+ not checked \d+ missed \d+$/,
-	/^- flagged (titles|comments|posts|post comments|chat) [A-Za-z0-9_]+ \d+ right \d+ wrong \d+ not answered \d+$/,
-	/^- found [a-z]+ [a-z_]+ only recorded \d+ waiting \d+ approved \d+ rejected \d+$/,
+	/^- (mod-v\d+|other) (titles|comments|posts|post comments|chat) checked \d+ flagged \d+ not checked \d+ missed \d+$/,
+	/^- flagged (mod-v\d+|other) (titles|comments|posts|post comments|chat) [A-Za-z0-9_]+ \d+ right \d+ wrong \d+ not answered \d+$/,
+	/^- found (video-review-v\d+|other) [a-z]+ [a-z_]+ only recorded \d+ waiting \d+ approved \d+ rejected \d+$/,
 	/^- transcode starts (\(30 days\) \d+, p50 \d+ ms, p95 \d+ ms|not readable)$/,
 ];
 const LEAK = /alice|SomePerson|private|lesson|usr_|%D8|شخص|@|12345678|203\.0|::|\\|eyJ|token|\bscript|evil|proto|constructor|undefined|NaN|object/i;
@@ -48,8 +50,9 @@ test('a nasty fixture prints nothing but the allow list', () => {
 				groups: [{ id: v, app: v, kind: v, name: v, route: v, status: v, http_status: v, occurrences: v, first_seen: v, last_seen: v, test: 0, message: v, culprit: v } as never],
 				actions: [{ app: v, source: v, item_type: v, updated_at: v, title: v, detail: v, item_id: v } as never],
 				collectorFailures: v,
-				reviews: { checks: [{ mode: v, video: v, route: v, n: v }, { mode: v, video: v, route: 'hold', n: v }], findings: [{ decision: v, source: v, category: v, n: v }, { decision: 'approve', source: v, category: v, n: v, model: v, high: v } as never] },
-				texts: [{ surface: v, outcome: v, category: v, answer: v, n: v }, { surface: 'video_metadata', outcome: 'flagged', category: v, answer: v, n: v, missed: v, language: v } as never],
+				reviewFailures: [{ then: v, kind: v, n: v }, { then: 'went_on', kind: v, n: 1 }],
+				reviews: { checks: [{ mode: v, video: v, route: v, version: v, n: v }, { mode: v, video: v, route: 'hold', hold_cause: v, version: v, n: v }], findings: [{ version: v, decision: v, source: v, category: v, n: v }, { decision: 'approve', source: v, category: v, n: v, model: v, high: v } as never] },
+				texts: [{ version: v, surface: v, outcome: v, category: v, answer: v, n: v }, { surface: 'video_metadata', outcome: 'flagged', category: v, answer: v, n: v, missed: v, language: v } as never],
 				logs: [{ app: v, warn: v, error: v, dropped: v, readable: true }, { app: v, warn: 0, error: 0, readable: false }],
 			}),
 		);
@@ -71,32 +74,35 @@ test('what triage needs is printed', () => {
 		actions: [{ app: 'api-videos', source: 'processing', item_type: 'video' }, { app: 'api-videos', source: 'processing', item_type: 'video' }],
 		collectorFailures: 0,
 		reviews: {
-			checks: [{ mode: 'shadow', video: 1, route: 'approve', n: 40 }, { mode: 'shadow', video: 1, route: 'hold', n: 3 }, { mode: 'shadow', video: 1, route: 'hold', n: 2 }, { mode: 'enforce', video: 0, route: 'hold', n: 1 }],
+			checks: [{ mode: 'shadow', video: 1, route: 'approve', n: 40 }, { mode: 'shadow', video: 1, route: 'hold', n: 3 }, { mode: 'shadow', video: 1, route: 'hold', hold_cause: 'check_failed', n: 2 }, { mode: 'enforce', video: 0, route: 'hold', n: 1 }].map((c) => ({ ...c, version: 'video-review-v1' })).concat([{ mode: 'shadow', video: 1, route: 'approve', n: 7, version: 'video-review-v3' }]),
 			findings: [
 				{ decision: 'approve', source: 'frame', category: 'disturbing', n: 3, model: 'first' } as never,
 				{ decision: 'approve', source: 'frame', category: 'disturbing', n: 1, model: 'second' } as never,
 				{ decision: 'reject', source: 'transcript', category: 'violent_extremism', n: 1 },
 				{ decision: 'recorded', source: 'frame', category: 'disturbing', n: 2 },
-			],
+			].map((f) => ({ ...f, version: 'video-review-v1' })),
 		},
+		reviewFailures: [{ then: 'went_on', kind: 'timeout', n: 37 }],
 		texts: [
 			{ surface: 'video_metadata', outcome: 'passed', category: null, answer: null, n: 30, missed: 1 },
 			{ surface: 'video_metadata', outcome: 'flagged', category: 'S7', answer: 'wrong', n: 4, missed: 0 },
 			{ surface: 'video_metadata', outcome: 'flagged', category: 'S7', answer: 'waiting', n: 2, missed: 0 },
 			{ surface: 'video_comment', outcome: 'not_checked', category: null, answer: null, n: 1, missed: 0 },
-		],
+		].map((t) => ({ ...t, version: 'mod-v1' })),
 		logs: [{ app: 'web', warn: 3, error: 1, readable: true }],
 	});
-	assert.ok(lines.includes('- titles checked 36 flagged 6 not checked 0 missed 1'));
-	assert.ok(lines.includes('- flagged titles S7 6 right 0 wrong 4 not answered 2'));
-	assert.ok(lines.includes('- comments checked 1 flagged 0 not checked 1 missed 0'));
+	assert.ok(lines.includes('- mod-v1 titles checked 36 flagged 6 not checked 0 missed 1'));
+	assert.ok(lines.includes('- flagged mod-v1 titles S7 6 right 0 wrong 4 not answered 2'));
+	assert.ok(lines.includes('- mod-v1 comments checked 1 flagged 0 not checked 1 missed 0'));
 	assert.ok(lines.includes('- eg_705a58bdb8ca3d25 api-videos http other /api/watch-history/:id/progress status 500 count 192 first 2026-11-12T00:56Z last 2026-11-25T08:07Z test'));
 	assert.ok(lines.includes('- api-videos processing video count 2'));
 	assert.ok(lines.includes('- web warn 3 error 1'));
-	assert.ok(lines.includes('- videos only recorded checked 45 would hold 5'));
-	assert.ok(lines.includes('- other items enforced checked 1 held 1'));
-	assert.ok(lines.includes('- found frame disturbing only recorded 2 waiting 0 approved 4 rejected 0'));
-	assert.ok(lines.includes('- found transcript violent_extremism only recorded 0 waiting 0 approved 0 rejected 1'));
+	assert.ok(lines.includes('- video-review-v1 videos only recorded checked 45 would hold 3 no answer 2'));
+	assert.ok(lines.includes('- video-review-v3 videos only recorded checked 7 would hold 0 no answer 0'));
+	assert.ok(lines.includes('- went_on timeout 37'));
+	assert.ok(lines.includes('- video-review-v1 other items enforced checked 1 held 1 no answer 0'));
+	assert.ok(lines.includes('- found video-review-v1 frame disturbing only recorded 2 waiting 0 approved 4 rejected 0'));
+	assert.ok(lines.includes('- found video-review-v1 transcript violent_extremism only recorded 0 waiting 0 approved 0 rejected 1'));
 	check(lines);
 });
 
