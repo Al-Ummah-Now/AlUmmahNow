@@ -7,7 +7,7 @@
  * `<field>` is the plain name (always given when there is one), `<field>_en` and `<field>_ar` the ones the
  * creator or the person wrote per language.
  */
-import type { AdminLookupText, ReportableEntityType } from '@al-ummah/shared-types';
+import { ADMIN_LOOKUP_MAX_ITEMS, matchesSearchText, type AdminLookupText, type ReportableEntityType } from '@al-ummah/shared-types';
 import { hiddenFrom, isHiddenItem } from '../moderation/takedown';
 import { itemKey, lookupMany, type Lookup, type MetaEnv } from '../moderation/reportMeta';
 import type { Reviewer, ReviewEnv, ReviewRow } from './queue';
@@ -70,13 +70,37 @@ const read = (env: ReviewEnv, items: { type: ReportableEntityType; id: string }[
 export const isClaimed = (row: Pick<ReviewRow, 'assigned_to' | 'claim_expires_at'>, now: Date): boolean =>
   !!row.assigned_to && !!row.claim_expires_at && row.claim_expires_at > now.toISOString();
 
+/** What the rows' titles and channel names are looked up by. */
+const itemsOf = (rows: ReviewRow[]): { type: ReportableEntityType; id: string }[] => [
+  ...rows.map(subjectOf).flatMap((s) => (s && s.type !== 'profile' ? [{ type: s.type, id: s.id }] : [])),
+  ...rows.flatMap((r) => (r.channel_id ? [{ type: 'channel' as const, id: r.channel_id }] : [])),
+];
+
+/** Rows looked up in one call: each has at most a subject and a channel. */
+export const SEARCH_BATCH = ADMIN_LOOKUP_MAX_ITEMS / 2;
+
+/**
+ * The rows, in their order, whose title or channel name in either language matches `q` as the site search would. At most
+ * SEARCH_BATCH rows, one lookup. A name the viewer may not see finds nothing. Null when the names cannot be read.
+ */
+export async function matchingRows(env: ReviewEnv, viewer: Reviewer, rows: ReviewRow[], q: string): Promise<ReviewRow[] | null> {
+  const items = itemsOf(rows);
+  const people = rows.map(subjectOf).flatMap((s) => (s?.type === 'profile' ? [s.id] : []));
+  const [lookup, hidden] = await Promise.all([read(env, items, people), hiddenFrom(env.REPORTS_DB as never, viewer.roles, items)]);
+  if (!lookup) return null;
+  const words = (text: Text | undefined) => [text?.name, text?.localized?.en, text?.localized?.ar];
+  const wordsOf = (type: ReportableEntityType, id: string) => (isHiddenItem(hidden, type, id) ? [] : words(itemText(lookup, type, id)));
+  return rows.filter((row) => {
+    const subject = subjectOf(row);
+    const title = !subject ? [] : subject.type === 'profile' ? words(personText(lookup, subject.id)) : wordsOf(subject.type, subject.id);
+    return matchesSearchText(q, ...title, ...(row.channel_id ? wordsOf('channel', row.channel_id) : []));
+  });
+}
+
 /** The rows with their names, and the names of `others` (the people of the reviews' history). */
 export async function viewsOf(env: ReviewEnv, viewer: Reviewer, rows: ReviewRow[], now: Date, others: (string | null)[] = []) {
   const subjects = rows.map(subjectOf);
-  const items = [
-    ...subjects.flatMap((s) => (s && s.type !== 'profile' ? [{ type: s.type, id: s.id }] : [])),
-    ...rows.flatMap((r) => (r.channel_id ? [{ type: 'channel' as const, id: r.channel_id }] : [])),
-  ];
+  const items = itemsOf(rows);
   const people = rows.flatMap((r, i) => [isClaimed(r, now) ? r.assigned_to : null, r.decided_by, subjects[i]?.type === 'profile' ? subjects[i]!.id : null]);
   const [lookup, hidden] = await Promise.all([read(env, items, [...people, ...others]), hiddenFrom(env.REPORTS_DB as never, viewer.roles, items)]);
   const textOf = (type: ReportableEntityType, id: string) => (isHiddenItem(hidden, type, id) ? undefined : itemText(lookup, type, id));

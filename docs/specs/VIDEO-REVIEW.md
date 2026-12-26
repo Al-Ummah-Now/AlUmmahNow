@@ -109,7 +109,7 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 
 | Route | Does |
 |---|---|
-| `GET /api/review/queue?tab=action_needed\|checking\|passed\|history\|shadow&sort=&cursor=&limit=&escalated=` | the queue, below |
+| `GET /api/review/queue?tab=action_needed\|checking\|passed\|history\|shadow&sort=&cursor=&limit=&escalated=&q=` | the queue, below |
 | `GET /api/review/video/:videoId` | the two checks of one video: its title and description (AI moderation), and its picture and sound. Moderators and admins only |
 | `GET /api/review/:id` | detail: subject summary, findings, frame strip (signed short-lived URLs from MEDIA_PRIVATE through an admin-api media route), transcript spans, metadata, prior decisions, appeal |
 | `POST /api/review/:id/reveal` | audited reveal of a blurred NSFW item (moderation_actions `reveal`) |
@@ -130,6 +130,11 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 - **Queue tabs and sorts:** `passed` is what the automated check let through by itself, by the time of the check. A person's decision is never in it.
   - `sort` is `urgent` (action needed only: escalations, then the longest wait), `oldest`, `newest`, `longest_wait`, `shortest_wait`, `status_asc|desc` or `reason_asc|desc`. Action needed opens on `urgent`, every other tab on `newest`. Every order ends in the id, so it is stable.
   - The cursor carries the tab and the sort it was made for. With another tab or sort it starts at the first page.
+- **Search:** `q` finds words of the title or the channel name, in English and Arabic, in every tab, with the tab's sorts and pages. It matches as the site search does: every word, from its start, Arabic letter forms, tashkeel, the article and digits folded.
+  - It looks at the newest 500 rows of the tab. `searchLimited` in the answer is true when the tab holds more; it is there only with `q`.
+  - Nothing is stored for it: the names are looked up when somebody searches, 100 rows at a time until the page is full, so a renamed or erased item is right at once. When the names cannot be read the answer is 503 `search_unavailable`, never an empty list.
+  - At most, one search reads 501 rows by index for each status of the tab (twice that for a senior reviewer), 500 rows by key, and makes five lookups and one for the page. Without `q` nothing more is read.
+  - A stored index is worth it once a tab people search holds more than 500 rows (#2821).
 - **Today:** the UTC day the AI budget counts. The cost is what `ai_usage_daily` has for the feature `video_review`: every AI call, also of a check that failed or was only partly done.
 - **One video's checks:** neither check speaks for the other. A review with the senior reviewers says only that to anyone else, and a video under a takedown answers like an unknown id.
 - **Two reviewers on one review (#1297):** the database decides, in one conditional write, who gets a claim and whose decision counts.
