@@ -26,6 +26,8 @@ import type { KidsCheckDetailView } from '@/lib/api/kids-check-types';
 import { categoryLabel } from '@/lib/category-label';
 import { reportError } from '@/lib/errors/reporter';
 import { adminVideoTitle } from '@/lib/video-title';
+import { playFrom } from '@/lib/player-seek';
+import { LEAD_MS } from '@/lib/review-flags';
 import { VideoPlayer } from '../../../../videos/[id]/VideoPlayer';
 import { returnTo } from '@/lib/list/return-trail';
 
@@ -91,9 +93,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
 
   const seek = (ms: number) => {
     const el = player.current?.querySelector('video');
-    if (!el) return;
-    el.currentTime = ms / 1000;
-    void el.play().catch(() => undefined);
+    if (el) playFrom(el, Math.max(0, ms - LEAD_MS));
   };
 
   const decide = (suitable: boolean) => run(suitable ? 'suitable' : 'not_suitable', suitable ? 'kidsCheck.done.suitable' : 'kidsCheck.done.not_suitable', () => decideKidsCheck(detail.videoId, suitable, detail.contentKey));

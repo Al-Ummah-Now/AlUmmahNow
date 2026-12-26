@@ -1,5 +1,5 @@
 /** The admin preview player tries every copy it is given, in order, before it says there is nothing to play. */
-import './support/next-navigation-stub';
+import { routerCalls } from './support/next-navigation-stub';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
@@ -17,7 +17,10 @@ const MP4 = 'https://c.example/video.mp4';
 describe('VideoPlayer', () => {
   let dom: JSDOM;
   let native = false;
-  let players: Array<{ url: string; dead: boolean; fail: (fatal: boolean) => void }> = [];
+  let players: Array<{ url: string; dead: boolean; fail: (fatal: boolean, code?: number) => void }> = [];
+  /** What the server of a natively played address answers */
+  let status = 500;
+  const realFetch = globalThis.fetch;
   let unmount = async () => {};
 
   before(() => {
@@ -28,12 +31,13 @@ describe('VideoPlayer', () => {
     g.IS_REACT_ACT_ENVIRONMENT = true;
     dom.window.HTMLMediaElement.prototype.canPlayType = () => (native ? 'maybe' : '');
     dom.window.HTMLMediaElement.prototype.load = () => {};
+    dom.window.HTMLMediaElement.prototype.pause = () => {};
     (dom.window as unknown as Record<string, unknown>).Hls = class {
       static Events = { ERROR: 'error' };
       static isSupported = () => true;
-      me = { url: '', dead: false, fail: (_fatal: boolean) => {} };
-      on(_e: string, cb: (e: string, d: { fatal: boolean }) => void) {
-        this.me.fail = (fatal) => cb('error', { fatal });
+      me = { url: '', dead: false, fail: (_fatal: boolean, _code?: number) => {} };
+      on(_e: string, cb: (e: string, d: { fatal: boolean; response?: { code: number } }) => void) {
+        this.me.fail = (fatal, code) => cb('error', { fatal, ...(code ? { response: { code } } : {}) });
       }
       loadSource(url: string) {
         this.me.url = url;
@@ -46,11 +50,17 @@ describe('VideoPlayer', () => {
     };
   });
   beforeEach(() => {
+    globalThis.fetch = (async () => ({ status })) as unknown as typeof fetch;
+    status = 500;
+    routerCalls.length = 0;
     native = false;
     players = [];
   });
   afterEach(() => unmount());
-  after(() => dom.window.close());
+  after(() => {
+    globalThis.fetch = realFetch;
+    dom.window.close();
+  });
 
   async function mount(props: Partial<React.ComponentProps<typeof VideoPlayer>>) {
     const { createRoot } = await import('react-dom/client');
@@ -73,8 +83,11 @@ describe('VideoPlayer', () => {
     return {
       render,
       src: () => video()?.getAttribute('src') ?? null,
-      says: () => container.textContent!.includes(en.videos.noPreview),
-      fail: (i: number, fatal = true) => React.act(async () => players[i]!.fail(fatal)),
+      says: () => container.textContent!.includes(en.videos.noPreview) || !!container.querySelector('[data-testid="video-preview-failed"]'),
+      why: () => container.querySelector<HTMLElement>('[data-testid="video-preview-failed"]')?.dataset.why ?? null,
+      text: () => container.textContent!,
+      again: () => React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="video-try-again"]')!.click()),
+      fail: (i: number, fatal = true, code?: number) => React.act(async () => players[i]!.fail(fatal, code)),
       elementError: () => React.act(async () => void video()!.dispatchEvent(new dom.window.Event('error'))),
     };
   }
@@ -116,6 +129,31 @@ describe('VideoPlayer', () => {
     const p = await mount({ playUrl: A, sources: [{ src: A }] });
     await p.render();
     assert.equal(players.length, 1);
+  });
+
+  it('says why nothing plays, and "Try again" reads the page again and starts from the first copy', async () => {
+    const p = await mount({ sources: [{ src: A }, { src: B }] });
+    await p.fail(0, true, 403);
+    await p.fail(1, true, 404);
+    assert.equal(p.why(), 'expired');
+    assert.ok(p.text().includes(en.videos.preview.expired));
+    await p.again();
+    assert.deepEqual(routerCalls, ['refresh']);
+    assert.equal(p.why(), null);
+    assert.deepEqual(players.map((x) => x.url), [A, B, A]);
+  });
+
+  it('asks the server why, where the browser played it itself', async () => {
+    native = true;
+    status = 404;
+    const p = await mount({ sources: [{ src: A }] });
+    await p.elementError();
+    await React.act(async () => new Promise((r) => setTimeout(r, 5)));
+    assert.equal(p.why(), 'missing');
+  });
+
+  it('a video still being processed says so', async () => {
+    assert.ok((await mount({ sources: [], processing: true })).text().includes(en.videos.preview.processing));
   });
 
   it('says there is nothing to play when there is nothing', async () => {

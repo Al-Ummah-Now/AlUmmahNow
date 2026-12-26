@@ -4,7 +4,7 @@
  * The video review queue (admin-api /api/review/*; docs/specs/VIDEO-REVIEW.md §6-7). The native
  * admin app calls the same API directly.
  */
-import type { AiModerationState, ReviewChecksToday, ReviewQueueSort, ReviewQueueTab, VideoChecks, VideoReviewSettings } from '@al-ummah/shared-types';
+import type { AiModerationState, ReviewAnswerCounts, ReviewAnswerView, ReviewChecksToday, ReviewFlagAnswer, ReviewMissedView, ReviewQueueSort, ReviewQueueTab, VideoChecks, VideoReviewSettings } from '@al-ummah/shared-types';
 import { reviewConflictOf, type ReviewConflict } from '@/lib/review-names';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, toResult } from './request';
@@ -54,7 +54,11 @@ export interface ReviewRowView {
   assigned_to_name?: string | null;
   assigned_to_name_en?: string | null;
   assigned_to_name_ar?: string | null;
+  decided_by_name?: string | null;
+  decided_by_name_en?: string | null;
+  decided_by_name_ar?: string | null;
 }
+
 
 /** A write on a review: refused with `conflict` when another reviewer has it or it changed (never an error to retry). */
 export type ReviewResult = ActionResult<unknown> | { ok: false; status: 409; error: string; conflict: ReviewConflict };
@@ -71,12 +75,32 @@ export interface ReviewFindingView {
   quran_ref: string | null;
   model: string;
   rationale: string | null;
+  // Absent from an older admin-api, and empty on findings stored before they were kept
+  /** The exact words it is about, inside `text`; at_ms and end_ms are then theirs */
+  quote?: string | null;
+  /** 1 = the time is an estimate */
+  time_approx?: number | null;
+  /** 1 = what the hold rests on */
+  decisive?: number | null;
+  answer?: ReviewAnswerView | null;
+  /** An answer about another check's finding of the same kind at the same time: shown, never counted */
+  earlier_answer?: ReviewAnswerView | null;
 }
 
 export interface ReviewDetailView {
   review: ReviewRowView;
   findings: ReviewFindingView[];
-  history: Array<{ id: string; status: string; decision: string | null; reason_code: string | null; decided_at: string | null; created_at: string; appeal_of: string | null }>;
+  /** The newest reviews of the same item, this one included; from `note` on, absent from an older admin-api */
+  history: Array<{
+    id: string; status: string; decision: string | null; reason_code: string | null; decided_at: string | null; created_at: string; appeal_of: string | null;
+    decided_by?: string | null; decided_by_name?: string | null; decided_by_name_en?: string | null; decided_by_name_ar?: string | null;
+    note?: string | null; checked_at?: string | null; route?: string | null; mode?: string | null;
+  }>;
+  /** Absent from an admin-api that takes no answers yet */
+  answers?: ReviewAnswerCounts;
+  missed?: ReviewMissedView[];
+  /** Who looked at a passed item and found that nothing was missed */
+  clean?: Pick<ReviewMissedView, 'answered_at' | 'answered_by_me' | 'answered_by_name' | 'answered_by_name_en' | 'answered_by_name_ar'> | null;
   /** `playUrl`/`posterUrl`: a live stream's recording (VR9), signed by api-videos */
   subject: { id: string; title: string; description: string; tags: string[]; channelId?: string; ownerId?: string; duration?: number; currentStatus: string | null; playUrl?: string | null; posterUrl?: string | null; trackId?: string; track?: { language: string; label: string; kind: string } } | null;
   manifestKey: string | null;
@@ -104,8 +128,8 @@ export interface ReviewSettingsView {
   allowedHere: boolean;
 }
 
-export async function listReviewQueue(tab: ReviewQueueTab, sort?: ReviewQueueSort, cursor?: string, limit?: number): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
-  const q = new URLSearchParams({ tab, ...(sort ? { sort } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}) });
+export async function listReviewQueue(tab: ReviewQueueTab, sort?: ReviewQueueSort, cursor?: string, limit?: number, sample?: boolean): Promise<{ items: ReviewRowView[]; nextCursor: string | null }> {
+  const q = new URLSearchParams({ tab, ...(sort ? { sort } : {}), ...(cursor ? { cursor } : {}), ...(limit ? { limit: String(limit) } : {}), ...(sample ? { sample: '1' } : {}) });
   return fetchAdmin(`/api/review/queue?${q}`);
 }
 
@@ -148,6 +172,25 @@ async function reviewResult(run: () => Promise<unknown>): Promise<ReviewResult> 
 /** `version`: the review as the reviewer saw it. `locale`: the admin's UI language, used for the creator's email when they never picked one (#1279). */
 export async function decideReview(id: string, decision: 'approve' | 'reject' | 'escalate' | 'undo', reasonCode?: string, note?: string, locale?: 'en' | 'ar', version?: number): Promise<ReviewResult> {
   return reviewResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify({ decision, ...(reasonCode ? { reasonCode } : {}), ...(note ? { note } : {}), ...(locale ? { locale } : {}), ...(version ? { version } : {}) }) }));
+}
+
+/** Says that flags are right or wrong; null takes the answer back. `'all'`: every flag without an answer, and only those come back. */
+export async function answerFlags(id: string, findings: string[] | 'all', answer: ReviewFlagAnswer | null, reason?: string): Promise<ActionResult<{ findings: Array<{ id: string; answer: ReviewFlagAnswer | null }>; answers: ReviewAnswerCounts }>> {
+  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/answers`, { method: 'PUT', body: JSON.stringify({ findings, answer, ...(reason ? { reason } : {}) }) }));
+}
+
+/** Records, or with `missedId` changes, something the check did not find. */
+export async function saveMissed(id: string, missed: { category: ReviewMissedView['category']; atMs: number | null; note?: string }, missedId?: string): Promise<ActionResult<unknown>> {
+  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/missed${missedId ? `/${encodeURIComponent(missedId)}` : ''}`, { method: missedId ? 'PUT' : 'POST', body: JSON.stringify(missed) }));
+}
+
+/** "Nothing was missed" on something the check let through; false takes it back. */
+export async function markReviewClean(id: string, clean: boolean): Promise<ActionResult<unknown>> {
+  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/clean`, { method: 'PUT', body: JSON.stringify({ clean }) }));
+}
+
+export async function removeMissed(id: string, missedId: string): Promise<ActionResult<unknown>> {
+  return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/missed/${encodeURIComponent(missedId)}`, { method: 'DELETE' }));
 }
 
 export async function revealReviewItem(id: string, target: string): Promise<ActionResult<unknown>> {
