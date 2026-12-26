@@ -82,11 +82,11 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowAuth
           ref: ${{ inputs.auth_ref }}
@@ -208,7 +208,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
@@ -279,7 +279,7 @@ jobs:
         working-directory: AlUmmahNow
     # The target credentials are set per step: install and build steps run dependency scripts and get none.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
@@ -417,11 +417,11 @@ jobs:
       run:
         working-directory: AlUmmahNowCMS
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowCMS
           ref: ${{ inputs.cms_ref }}
@@ -487,11 +487,11 @@ jobs:
       run:
         working-directory: AlUmmahNowUI
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: AlUmmahNow
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Al-Ummah-Now/AlUmmahNowUI
           ref: ${{ inputs.ui_ref }}

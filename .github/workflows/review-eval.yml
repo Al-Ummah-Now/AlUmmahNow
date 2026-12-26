@@ -64,7 +64,7 @@ jobs:
           [[ "$MAX_CALLS" =~ ^[0-9]{1,4}$ ]] && [ "$MAX_CALLS" -ge 1 ] && [ "$MAX_CALLS" -le 3500 ] || fail 'max_calls is 1 to 3500'
           [[ "$MAX_USD" =~ ^(0\.[0-9]{1,4}|1(\.0{1,4})?)$ ]] || fail 'max_usd is at most 1.00'
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
