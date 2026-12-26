@@ -10,6 +10,7 @@ import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -67,7 +68,7 @@ describe('Run failed checks again', () => {
     assert.equal(counted, 0, 'opening the page counts nothing');
     await r.press('review-check-again-button');
     assert.equal(r.text('review-check-again-status'), en.review.checkAgain.none);
-    assert.equal(r.q('review-check-again-dialog'), null);
+    assertNoElement(r.q('review-check-again-dialog'));
   });
 
   it('asks with the count, then sends what was counted in parts and says what did not start', async () => {

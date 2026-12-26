@@ -27,6 +27,7 @@ import { aiListQuery, aiSortsOf, outcomeText, sureness } from '../src/lib/modera
 import { smallMoney } from '../src/lib/moderation/money';
 import { mount, openDom } from './support/dom';
 import { dropBubbles, renderStatic } from './support/render';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -193,7 +194,7 @@ describe('the AI moderation list: sorting by a column', () => {
   it('a phone gets the orders as a menu, and any order but the first a way back', () => {
     const menu = (value: string) => page(React.createElement(SortMenu, { value, standard: 'priority', options: aiSortsOf('action').map((s) => ({ value: s, label: en.ai.sorts[s] })) }));
     assert.equal(menu('priority').querySelectorAll('[role="option"]').length, aiSortsOf('action').length);
-    assert.equal(at(menu('priority'), 'sort-back'), null);
+    assertNoElement(at(menu('priority'), 'sort-back'));
     assert.ok(words(at(menu('newest'), 'sort-back')).includes(en.ai.sorts.priority));
   });
 });
@@ -399,13 +400,13 @@ describe('one checked item: the answer first', () => {
 
   it('a title says that the picture and sound are another check', () => {
     assert.ok(at(view(detail({ surface: 'video_metadata' }, { surface: 'video_metadata' })), 'ai-title-only')!.querySelector('a[href="/moderation/review"]'));
-    assert.equal(at(view(detail()), 'ai-title-only'), null);
+    assertNoElement(at(view(detail()), 'ai-title-only'));
   });
 
   it('what passed and what was not checked say so, without a score', () => {
     const passed = view(detail({ decision: 'none' }, { state: 'passed' }));
     assert.equal(words(passed.querySelector('h1')), en.ai.detail.passed);
-    assert.equal(at(passed, 'ai-signal-sure'), null);
+    assertNoElement(at(passed, 'ai-signal-sure'));
     assert.equal(words(view(detail({ decision: 'skipped', skip_reason: 'error' }, { state: 'not_checked', skipReason: 'error' })).querySelector('h1')), en.ai.detail.not_checked);
   });
 
@@ -462,7 +463,7 @@ describe('the state of Videos in review', () => {
     it(`nothing checked today says so, and shows no cost (${locale})`, () => {
       const doc = state(stats(), locale);
       assert.equal(words(at(doc, 'review-today')), m.review.todayNone);
-      assert.equal(at(doc, 'review-cost'), null);
+      assertNoElement(at(doc, 'review-cost'));
       assert.doesNotMatch(words(at(doc, 'review-state')), /[$]|٠٫/);
     });
 
@@ -475,10 +476,10 @@ describe('the state of Videos in review', () => {
 
   it('off: titles are still checked elsewhere, only while they are', () => {
     assert.ok(at(state(stats({ mode: 'off', textChecks: 'recording' })), 'review-text-still')!.querySelector('a[href="/moderation/ai"]'));
-    assert.equal(at(state(stats({ mode: 'off', textChecks: 'off' })), 'review-text-still'), null);
-    assert.equal(at(state(stats({ mode: 'enforce', textChecks: 'acting' })), 'review-text-still'), null);
+    assertNoElement(at(state(stats({ mode: 'off', textChecks: 'off' })), 'review-text-still'));
+    assertNoElement(at(state(stats({ mode: 'enforce', textChecks: 'acting' })), 'review-text-still'));
     // Who cannot open that page gets no link to it
-    assert.equal(at(state(stats({ mode: 'off', textChecks: 'recording' }), 'en', false), 'review-text-still')!.querySelector('a'), null);
+    assertNoElement(at(state(stats({ mode: 'off', textChecks: 'recording' }), 'en', false), 'review-text-still')!.querySelector('a'));
   });
 
   it('the day in numbers, when it starts again and when the last check ran', () => {
@@ -493,7 +494,7 @@ describe('the state of Videos in review', () => {
   it('an admin-api from before these numbers shows what it has', () => {
     const { today: _t, mode: _m, allowedHere: _a, textChecks: _x, ...old } = stats();
     const doc = state(old);
-    assert.equal(at(doc, 'review-state-line'), null);
+    assertNoElement(at(doc, 'review-state-line'));
     assert.ok(words(at(doc, 'review-stats')).includes('3 waiting for you'));
   });
 
@@ -516,7 +517,7 @@ describe("a video's two checks", () => {
       assert.ok(words(at(doc, 'video-check-text')).startsWith(`${m.videoChecks.text}:${m.videoChecks.textState.passed}`));
       const line = words(at(doc, 'video-check-media'));
       assert.ok(line.startsWith(`${m.videoChecks.media}:${m.videoChecks.mediaState.not_checked}`) && line.includes(m.videoChecks.why.off), line);
-      assert.equal(at(doc, 'video-check-media-link'), null);
+      assertNoElement(at(doc, 'video-check-media-link'));
       assert.ok(words(at(doc, 'video-checks')).includes(m.videoChecks.hint));
     });
 
