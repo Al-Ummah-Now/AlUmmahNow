@@ -37,7 +37,7 @@
     "check": "node --experimental-strip-types --no-warnings scripts/generate-brands.ts --check"
   },
   "devDependencies": {
-    "@types/node": "^22.10.5",
+    "@types/node": "^22.20.8",
     "ajv": "^8.18.0",
     "typescript": "5.9.3"
   }
