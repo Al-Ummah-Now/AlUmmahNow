@@ -100,7 +100,7 @@ ssh -o BatchMode=yes "$host" true || fail 'the key does not sign in after the re
 step 'images'
 # A relay that always says one stream is on air
 docker build -q -t relay:busy - >/dev/null <<D
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.5-alpine AS build
 RUN printf '%s' 'package main; import ("fmt"; "os"; "syscall"); func main() { if len(os.Args) > 1 { fmt.Println("{\\"version\\":\\"busy\\",\\"streams\\":1}"); return }; panic(syscall.Exec("/relay", []string{"/relay"}, os.Environ())) }' >/w.go && CGO_ENABLED=0 go build -o /w /w.go
 FROM $image AS relay
 FROM $image
