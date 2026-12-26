@@ -57,7 +57,36 @@ export interface ActionRow { app?: unknown; source?: unknown; item_type?: unknow
 /** dropped: GET/HEAD responses the client stopped reading (prod-errors isDroppedConnection), not errors */
 export interface LogCount { app: string; warn: number; error: number; dropped?: number; readable: boolean }
 
+/** One source and category of the video review, by what a person decided; `model` and the score bands are for the sealed part. */
+export interface ReviewAgreementRow { decision?: unknown; source?: unknown; category?: unknown; n?: unknown }
+export interface ReviewCheckRow { route?: unknown; n?: unknown }
+export interface ReviewFigures { checks: ReviewCheckRow[]; findings: ReviewAgreementRow[] }
+
+const REVIEW_SOURCES = ['metadata', 'thumbnail', 'frame', 'transcript', 'image'];
+const REVIEW_CATEGORIES = [
+	'sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'hate', 'sectarian_hate', 'violent_extremism', 'harassment', 'charity_scam', 'spam', 'impersonation', 'misinfo_health', 'self_harm',
+];
+
+/** Counts only: what the check held per source and category, and how much of it a person approved. */
+function reviewFigures(r: ReviewFigures): string[] {
+	const total = (route: string) => r.checks.filter((c) => c.route === route).reduce((sum, c) => sum + (Number(publicCount(c.n)) || 0), 0);
+	const rows = new Map<string, Record<'approve' | 'reject' | 'waiting', number>>();
+	for (const f of r.findings) {
+		if (f.decision !== 'approve' && f.decision !== 'reject' && f.decision !== 'waiting') continue;
+		const key = `${ONE_OF(REVIEW_SOURCES)(f.source)} ${ONE_OF(REVIEW_CATEGORIES)(f.category)}`;
+		const row = rows.get(key) ?? { approve: 0, reject: 0, waiting: 0 };
+		row[f.decision] += Number(publicCount(f.n)) || 0;
+		rows.set(key, row);
+	}
+	return [
+		`- checks passed ${total('approve')} held ${total('hold')}`,
+		...[...rows].sort(([a], [b]) => a.localeCompare(b)).map(([key, n]) => `- held ${key} approved ${n.approve} rejected ${n.reject} waiting ${n.waiting}`),
+	];
+}
+
 export interface ErrorsData {
+	/** Null: not readable */
+	reviews: ReviewFigures | null;
 	env: unknown;
 	since: Date;
 	until: Date;
@@ -110,6 +139,7 @@ export function publicErrors(d: ErrorsData): string[] {
 		for (const [key, n] of [...actionKinds(d.actions)].sort()) out.push(`- ${key} count ${n}`);
 	}
 	out.push('', '## Cost collector', d.collectorFailures === null ? 'not readable' : `${publicCount(d.collectorFailures)} failed runs`);
+	out.push('', '## Video review (60 days)', ...(d.reviews ? reviewFigures(d.reviews) : ['not readable']));
 	out.push('', '## Logs (events)');
 	for (const l of d.logs) out.push(l.readable ? `- ${publicApp(l.app)} warn ${publicCount(l.warn)} error ${publicCount(l.error)}${l.dropped ? ` dropped ${publicCount(l.dropped)}` : ''}` : `- ${publicApp(l.app)} not readable`);
 	return out;
