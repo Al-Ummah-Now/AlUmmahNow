@@ -3,17 +3,22 @@
  * the model provider and the review media bucket. Produces the scored findings, the transcript
  * (for VR11's opt-in caption draft) and the usage; routing is shared-types routeReview().
  *
- * Steps: metadata text → thumbnail → frames stage 1 (every frame, 4 per call) → stage 2 on frames
- * scoring ≥ nsfwScreen → audio chunks → transcript text. A metadata edit checks text and thumbnail
- * only. Missing review media makes the check "partial", which routes to a person (fail safe).
+ * Steps: metadata text → thumbnail → frames stage 1 (every frame, 4 per call) → stage 2 on the frames
+ * that would hold (looks.ts) → audio chunks → transcript text, each passage twice when something is
+ * found in it. A metadata edit checks text and thumbnail only. Missing review media makes the check
+ * "partial", and a step that failed for good makes it unfinished: both route to a person (fail safe).
  *
  * Every model call is a step of the run (progress.ts): kept once done, with a time limit, a few at a time.
  */
-import { isBunnyMediaHost } from '@al-ummah/shared-types';
+import { isBunnyMediaHost, sha256Hex } from '@al-ummah/shared-types';
 import type { ReviewFinding, ReviewMediaManifest, VideoReviewScanPayload, VideoReviewThresholds } from '@al-ummah/shared-types';
 import { brandHostSet, type Brand } from '@al-ummah/tenancy';
-import type { ImageScores, ModerationProvider, ReviewImage, TranscriptSegment, Usage } from './provider';
+import type { ModerationProvider, ReviewImage, TextExample, TranscriptSegment } from './provider';
 import { FixtureModerationProvider, ProviderError } from './provider';
+import { isBlankJpeg } from './blank';
+import { KEEP_SCORE, TEXT_LIMIT_MS, checkPassage, framesToLookAt, highestCategory, highestScore, isSilenced, lastTry, relevantMinors, type LookDeps, type SeenFrame, type Silenced } from './looks';
+import { passageOfText, passagesOf, wordsOf } from './words';
+import { filterTranscript } from '../speech/filter';
 import { inParallel, type SavedRun } from './progress';
 
 /** The part of an R2 bucket the pipeline reads (MEDIA_PRIVATE). */
@@ -27,8 +32,14 @@ export interface PipelineDeps {
   provider: ModerationProvider;
   media?: ReviewMediaBucket | undefined;
   fetchImpl?: typeof fetch | undefined;
-  /** Stage 2 calls at most this many frames (the highest scoring), per video */
-  maxStage2?: number;
+  /** Stage 2 looks at no more frames than this; with more to look at the check is not finished */
+  maxLooks?: number;
+  /** Findings a person has called wrong */
+  silenced?: Silenced;
+  /** Earlier answers the second look at a text is shown */
+  examples?: (categories: string[]) => TextExample[];
+  /** The queue will not try again: what fails now is left to a person, and the rest is still checked */
+  lastAttempt?: boolean;
   /** Keeps every finished step, and books what the calls used */
   run: SavedRun;
   /** The transcoder's manifest (readManifest); null: there is none */
@@ -40,20 +51,27 @@ export interface PipelineResult {
   /** No review media (or none readable): frames and speech were not checked */
   partial: boolean;
   transcript: TranscriptSegment[];
+  /** Frames the first look saw, and those left out because nothing is on them */
   framesChecked: number;
+  framesSkipped: number;
+  /** Steps that could not be done, by name: a person decides */
+  unfinished: string[];
 }
 
-/** Scores below this are not kept as findings (they never affect routing). */
-const KEEP_SCORE = 0.05;
 const TEXT_WINDOW_CHARS = 1500;
-const LATIN = /[A-Za-z]{3,}/;
+/** What the second look reads before and after a passage */
+const CONTEXT_CHARS = 600;
+/** Second looks at frames in one video, and how many confirmed ones are enough for a person */
+const MAX_LOOKS = 300;
+/** Steps that failed for good before the rest of a last attempt is left: a model that never answers takes minutes each */
+const MAX_FAILED = 5;
+const ENOUGH_CONFIRMED = 20;
 const FRAMES_PER_CALL = 4;
 /** Calls side by side: under the 6 connections a Worker may have open; an audio chunk is megabytes, so fewer */
 const PARALLEL = 4;
 const PARALLEL_AUDIO = 2;
 /** How long one step may take, so a call that hangs does not use up the run */
 const IMAGE_LIMIT_MS = 60_000;
-const TEXT_LIMIT_MS = 120_000;
 const AUDIO_LIMIT_MS = 180_000;
 
 function toBase64(buffer: ArrayBuffer): string {
@@ -63,15 +81,28 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
+interface Picture {
+  image: ReviewImage;
+  bytes: Uint8Array;
+}
+const pictureOf = (contentType: string, buffer: ArrayBuffer): Picture => ({ image: { contentType, base64: toBase64(buffer) }, bytes: new Uint8Array(buffer) });
+
+async function readPicture(media: ReviewMediaBucket | undefined, key: string): Promise<Picture | null> {
+  const object = await media?.get(key);
+  return object ? pictureOf(object.httpMetadata?.contentType || 'image/jpeg', await object.arrayBuffer()) : null;
+}
+
 /** A frame of the review media (also read by the kids check). */
 export async function readReviewImage(media: ReviewMediaBucket | undefined, key: string): Promise<ReviewImage | null> {
-  const object = await media?.get(key);
-  if (!object) return null;
-  return { contentType: object.httpMetadata?.contentType || 'image/jpeg', base64: toBase64(await object.arrayBuffer()) };
+  return (await readPicture(media, key))?.image ?? null;
 }
 
 /** Only from the brand's own image and media hosts, and the Bunny libraries used by existing videos. */
 export async function fetchReviewImage(fetchImpl: typeof fetch, raw: string, brand: Brand): Promise<ReviewImage | null> {
+  return (await fetchPicture(fetchImpl, raw, brand))?.image ?? null;
+}
+
+export async function fetchPicture(fetchImpl: typeof fetch, raw: string, brand: Brand): Promise<Picture | null> {
   let url: URL;
   try {
     url = new URL(raw.includes('://') ? raw : 'https://' + raw);
@@ -83,43 +114,7 @@ export async function fetchReviewImage(fetchImpl: typeof fetch, raw: string, bra
   if (!res.ok) return null;
   const contentType = (res.headers.get('content-type') ?? 'image/jpeg').split(';')[0] ?? 'image/jpeg';
   if (!/^image\/(jpeg|png|webp)$/.test(contentType)) return null;
-  return { contentType, base64: toBase64(await res.arrayBuffer()) };
-}
-
-/** Text in windows of ~1,500 characters, each with the time of its first segment. */
-function textWindows(segments: TranscriptSegment[]): Array<{ text: string; startMs: number; endMs: number }> {
-  const windows: Array<{ text: string; startMs: number; endMs: number }> = [];
-  let current: { text: string; startMs: number; endMs: number } | null = null;
-  for (const s of segments) {
-    if (!current || current.text.length + s.text.length > TEXT_WINDOW_CHARS) {
-      if (current) windows.push(current);
-      current = { text: s.text, startMs: s.startMs, endMs: s.endMs };
-    } else {
-      current.text += ` ${s.text}`;
-      current.endMs = s.endMs;
-    }
-  }
-  if (current) windows.push(current);
-  return windows;
-}
-
-async function checkText(
-  provider: ModerationProvider,
-  text: string,
-  usage: Usage[],
-  base: Pick<ReviewFinding, 'source' | 'atMs' | 'endMs'>,
-  models: { guard: string; policy: string },
-): Promise<ReviewFinding[]> {
-  const out: ReviewFinding[] = [];
-  const excerpt = text.slice(0, 500);
-  // Llama Guard does not read Arabic: it gets text with Latin script; Gemma 4 reads everything
-  if (LATIN.test(text)) {
-    const guard = await provider.guardText(text, usage);
-    for (const [category, score] of Object.entries(guard.scores)) if (score >= KEEP_SCORE) out.push({ ...base, category, score, text: excerpt, model: models.guard });
-  }
-  const policy = await provider.policyText(text, usage);
-  for (const [category, score] of Object.entries(policy.scores)) if (score >= KEEP_SCORE) out.push({ ...base, category, score, text: excerpt, model: models.policy, rationale: policy.rationale });
-  return out;
+  return pictureOf(contentType, await res.arrayBuffer());
 }
 
 /**
@@ -143,12 +138,10 @@ export function splitByQuran(transcript: TranscriptSegment[], spans: QuranSpan[]
   };
   let wordIndex = -1;
   for (const s of transcript) {
-    const parts = s.text.split(/\s+/).filter(Boolean);
-    const step = parts.length ? Math.max(0, s.endMs - s.startMs) / parts.length : 0;
     let run: TranscriptSegment | null = null;
-    parts.forEach((text, i) => {
-      const startMs = Math.round(s.startMs + i * step);
-      const endMs = Math.round(s.startMs + (i + 1) * step);
+    wordsOf(s).forEach(({ text, startMs, endMs, approx }) => {
+      // A piece keeps the times of its words, unless they were only spread over the segment
+      const words = approx ? {} : { words: [{ text, startMs, endMs }] };
       const mid = (startMs + endMs) / 2;
       wordIndex++;
       // By word index when the matcher gives one (the same word split as segmentWords), else by time
@@ -159,10 +152,11 @@ export function splitByQuran(transcript: TranscriptSegment[], spans: QuranSpan[]
         if (open && open.ref === span.ref) {
           open.seg.text += ` ${text}`;
           open.seg.endMs = endMs;
+          if (!approx) (open.seg.words ??= []).push({ text, startMs, endMs });
         } else {
           if (open) pieces.push({ segments: [open.seg], ref: open.ref });
           flushOther();
-          open = { ref: span.ref, seg: { startMs, endMs, text } };
+          open = { ref: span.ref, seg: { startMs, endMs, text, ...words } };
         }
         return;
       }
@@ -173,7 +167,8 @@ export function splitByQuran(transcript: TranscriptSegment[], spans: QuranSpan[]
       if (run) {
         run.text += ` ${text}`;
         run.endMs = endMs;
-      } else run = { startMs, endMs, text };
+        if (!approx) (run.words ??= []).push({ text, startMs, endMs });
+      } else run = { startMs, endMs, text, ...words };
     });
     if (run) other.push(run);
   }
@@ -220,106 +215,139 @@ export async function runReviewPipeline(
   const { usage } = run;
   const t: VideoReviewThresholds = payload.settings.thresholds;
   const models = payload.settings.models;
-  const textModels = { guard: models.textGuard, policy: models.textPolicy };
   const findings: ReviewFinding[] = [];
+  const minors: ReviewFinding[] = [];
+  const unfinished: string[] = [];
   const fetchImpl = deps.fetchImpl ?? fetch;
+  // While other steps still get done, a failed one is left for the next run, which has attempts of its own
+  const progressedBefore = () => run.progressed && run.resumable;
+  const looks: LookDeps = {
+    provider,
+    run,
+    settings: payload.settings,
+    silenced: deps.silenced,
+    examples: deps.examples,
+    ...(deps.lastAttempt
+      ? {
+          failed: (step: string, error: unknown) => {
+            if (!unfinished.length && progressedBefore()) throw error;
+            unfinished.push(step.split(':')[0]!);
+          },
+          gaveUp: () => unfinished.length >= MAX_FAILED,
+        }
+      : {}),
+  };
+  const end = (rest: Partial<PipelineResult> = {}): PipelineResult => ({ partial: false, transcript: [], framesChecked: 0, framesSkipped: 0, ...rest, findings: [...findings, ...relevantMinors(minors, findings, payload.settings)], unfinished });
 
   // 1. Metadata (title, description, tags). The text is in the step's name: an edited one is checked anew
   const { metadataText, thumbnail } = payload;
-  if (metadataText.trim()) {
-    findings.push(...(await run.step(`metadata:${metadataText}`, TEXT_LIMIT_MS, () => checkText(provider, metadataText, usage, { source: 'metadata' }, textModels))));
-  }
+  if (metadataText.trim()) findings.push(...(await checkPassage(looks, { name: `metadata:${metadataText}`, passage: passageOfText(metadataText), source: 'metadata' })));
 
   // 2. Thumbnail (stage 2 directly: it is what everyone sees first)
   if (thumbnail) {
-    const verdict = await run.step(`thumbnail:${thumbnail.key ?? thumbnail.url}`, IMAGE_LIMIT_MS, async () => {
-      const image = thumbnail.key ? await readReviewImage(deps.media, thumbnail.key) : thumbnail.url ? await fetchReviewImage(fetchImpl, thumbnail.url, deps.brand).catch(() => null) : null;
-      return image ? provider.reviewImage(image, usage) : null;
-    });
-    if (verdict) {
-      if (verdict.category !== 'none' && verdict.score >= KEEP_SCORE) findings.push({ source: 'thumbnail', category: verdict.category, score: verdict.score, model: models.imageReview, rationale: verdict.rationale, mediaKey: thumbnail.key });
-      if (verdict.minorPresent > t.escalate) findings.push({ source: 'thumbnail', category: 'minor_present', score: verdict.minorPresent, model: models.imageReview });
+    const mediaKey = thumbnail.key ?? thumbnail.url;
+    const name = `thumbnail:${mediaKey}`;
+    const seen = await lastTry(looks, name, () =>
+      run.step(name, IMAGE_LIMIT_MS, async () => {
+        const picture = thumbnail.key ? await readPicture(deps.media, thumbnail.key) : thumbnail.url ? await fetchPicture(fetchImpl, thumbnail.url, deps.brand).catch(() => null) : null;
+        // A picture nobody looked at is not a clean one
+        if (!picture) throw new ProviderError('thumbnail could not be read', true);
+        return { verdict: await provider.reviewImage(picture.image, usage), hash: await sha256Hex(picture.bytes) };
+      }),
+    );
+    if (seen) {
+      const { verdict, hash } = seen;
+      const base = { source: 'thumbnail' as const, model: models.imageReview, mediaKey, contentHash: hash };
+      if (verdict.category !== 'none' && verdict.score >= KEEP_SCORE && !isSilenced(deps.silenced, verdict.category, hash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
+      if (verdict.minorPresent > t.escalate) minors.push({ ...base, category: 'minor_present', score: verdict.minorPresent });
     }
   }
 
-  if (payload.trigger === 'metadata_edit') return { findings, partial: false, transcript: [], framesChecked: 0 };
+  if (payload.trigger === 'metadata_edit') return end();
 
   // 3. Review media from the transcoder
-  if (!manifest) return { findings, partial: true, transcript: [], framesChecked: 0 };
+  if (!manifest) return end({ partial: true });
 
-  // 3a. Frames, stage 1: every frame, four per call
+  // 3a. Frames, stage 1: every frame, four per call. Those with nothing on them are counted and left out
   const batches = Array.from({ length: Math.ceil(manifest.frames.length / FRAMES_PER_CALL) }, (_, i) => manifest.frames.slice(i * FRAMES_PER_CALL, (i + 1) * FRAMES_PER_CALL));
-  const screenedBatches = await inParallel(batches, PARALLEL, (batch, i) =>
-    run.step(`frames:${i}`, IMAGE_LIMIT_MS, async () => {
-      const images: ReviewImage[] = [];
-      const kept: typeof batch = [];
-      for (const frame of batch) {
-        const image = await readReviewImage(deps.media, frame.key);
-        if (image) {
-          images.push(image);
-          kept.push(frame);
+  const screened = await inParallel(batches, PARALLEL, (batch, i) =>
+    lastTry(looks, 'frames', () =>
+      run.step(`frames:${i}`, IMAGE_LIMIT_MS, async () => {
+        const kept: Array<{ frame: (typeof batch)[number]; picture: Picture }> = [];
+        let skipped = 0;
+        for (const frame of batch) {
+          const picture = await readPicture(deps.media, frame.key);
+          if (picture && isBlankJpeg(picture.bytes)) skipped++;
+          else if (picture) kept.push({ frame, picture });
         }
-      }
-      if (!images.length) return { checked: 0, frames: [] };
-      if (provider instanceof FixtureModerationProvider) provider.frameTimes = kept.map((f) => f.atMs);
-      const scores = await provider.screenImages(images, usage);
-      return { checked: images.length, frames: kept.flatMap((f, j) => (scores[j] ? [{ atMs: f.atMs, key: f.key, scores: scores[j] }] : [])) };
-    }),
+        const missing = batch.length - skipped - kept.length;
+        if (!kept.length) return { skipped, missing, frames: [] };
+        if (provider instanceof FixtureModerationProvider) provider.frameTimes = kept.map((k) => k.frame.atMs);
+        const scores = await provider.screenImages(kept.map((k) => k.picture.image), usage);
+        if (scores.length !== kept.length) throw new ProviderError('Picture check left pictures out', true);
+        return { skipped, missing, frames: await Promise.all(kept.map(async (k, j): Promise<SeenFrame> => ({ atMs: k.frame.atMs, key: k.frame.key, call: i, scores: scores[j]!, hash: await sha256Hex(k.picture.bytes) }))) };
+      }),
+    ),
   );
-  const stage1: Array<{ atMs: number; key: string; scores: ImageScores }> = screenedBatches.flatMap((b) => b.frames);
-  const framesChecked = screenedBatches.reduce((sum, b) => sum + b.checked, 0);
-  if (manifest.frames.length && !framesChecked) return { findings, partial: true, transcript: [], framesChecked: 0 };
+  const done = screened.filter((b) => b !== null);
+  const stage1 = done.flatMap((b) => b.frames);
+  const framesSkipped = done.reduce((sum, b) => sum + b.skipped, 0);
+  const framesChecked = stage1.length;
+  if (manifest.frames.length && !framesChecked && !framesSkipped) return end({ partial: true });
+  if (done.some((b) => b.missing)) unfinished.push('frames');
 
-  // 3b. Stage 2 on the frames stage 1 flagged (highest first); the others keep their stage-1 scores
-  const maxNsfw = (s: ImageScores) => Math.max(s.sexual, s.gore, s.disturbing);
-  const screened = stage1.filter((f) => maxNsfw(f.scores) >= t.nsfwScreen).sort((a, b) => maxNsfw(b.scores) - maxNsfw(a.scores));
-  const toStage2 = screened.slice(0, deps.maxStage2 ?? 20);
-  const verdicts = new Map(
-    await inParallel(toStage2, PARALLEL, async (frame) => {
-      const verdict = await run.step(`frame:${frame.key}`, IMAGE_LIMIT_MS, async () => {
+  // 3b. Stage 2 on what stage 1 found: the frame on its own. Nothing holds that it does not confirm
+  const toLookAt = framesToLookAt(stage1, payload.settings);
+  const maxLooks = deps.maxLooks ?? MAX_LOOKS;
+  let confirmed = 0;
+  await inParallel(toLookAt.slice(0, maxLooks), PARALLEL, async (frame) => {
+    // Enough for a person to see what it is
+    if (confirmed >= ENOUGH_CONFIRMED) return;
+    const first = highestScore(frame.scores);
+    const base = { source: 'frame' as const, atMs: frame.atMs, mediaKey: frame.key, contentHash: frame.hash };
+    const verdict = await lastTry(looks, 'frame', () =>
+      run.step(`frame:${frame.key}`, IMAGE_LIMIT_MS, async () => {
         const image = await readReviewImage(deps.media, frame.key);
-        if (!image) return null;
+        if (!image) throw new ProviderError('frame could not be read', true);
         if (provider instanceof FixtureModerationProvider) provider.frameTimes = [frame.atMs];
         return provider.reviewImage(image, usage);
-      });
-      return [frame.key, verdict] as const;
-    }),
-  );
-  for (const frame of stage1) {
-    const verdict = verdicts.get(frame.key);
-    if (verdict) {
-      // A frame stage 2 clears drops to its stage-2 score; a confirmed one keeps the timestamp
-      const category = verdict.category === 'none' ? (Object.entries(frame.scores).filter(([k]) => k !== 'minor_present').sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'sexual') : verdict.category;
-      findings.push({ source: 'frame', category, score: verdict.score, atMs: frame.atMs, mediaKey: frame.key, model: models.imageReview, rationale: verdict.rationale });
-      if (Math.max(verdict.minorPresent, frame.scores.minor_present) > t.escalate) findings.push({ source: 'frame', category: 'minor_present', score: Math.max(verdict.minorPresent, frame.scores.minor_present), atMs: frame.atMs, mediaKey: frame.key, model: models.imageReview });
-    } else {
-      // Not looked at again, or gone by then: stage 1's scores stand
-      for (const category of ['sexual', 'gore', 'disturbing'] as const) {
-        if (frame.scores[category] >= KEEP_SCORE) findings.push({ source: 'frame', category, score: frame.scores[category], atMs: frame.atMs, mediaKey: frame.key, model: models.frames });
-      }
-      if (frame.scores.minor_present > t.escalate) findings.push({ source: 'frame', category: 'minor_present', score: frame.scores.minor_present, atMs: frame.atMs, mediaKey: frame.key, model: models.frames });
+      }),
+    );
+    if (!verdict) {
+      findings.push({ ...base, category: highestCategory(frame.scores), score: first, firstScore: first, model: models.frames });
+      return;
     }
-  }
+    const minor = Math.max(verdict.minorPresent, frame.scores.minor_present);
+    if (minor > t.escalate) minors.push({ ...base, category: 'minor_present', score: minor, model: models.imageReview });
+    if (verdict.category === 'none' || verdict.score < KEEP_SCORE || isSilenced(deps.silenced, verdict.category, frame.hash)) return;
+    if (verdict.score >= t.nsfwHit) confirmed++;
+    findings.push({ ...base, category: verdict.category, score: verdict.score, firstScore: frame.scores[verdict.category], model: models.imageReview, rationale: verdict.rationale });
+  });
+  if (toLookAt.length > maxLooks && !confirmed) unfinished.push('frame');
+  const lookedAt = new Set(minors.map((m) => m.mediaKey));
+  for (const f of stage1) if (f.scores.minor_present > t.escalate && !lookedAt.has(f.key)) minors.push({ source: 'frame', category: 'minor_present', score: f.scores.minor_present, atMs: f.atMs, mediaKey: f.key, contentHash: f.hash, model: models.frames });
 
-  // 4. Speech: transcribe each chunk, then check the transcript in windows
+  // 4. Speech: transcribe each chunk, then check the transcript in passages
   const heard = await inParallel(manifest.audio, PARALLEL_AUDIO, (chunk, i) =>
-    run.step(`audio:${i}`, AUDIO_LIMIT_MS, async () => {
-      const object = await deps.media?.get(chunk.key);
-      if (!object) throw new ProviderError(`audio chunk missing: ${chunk.key}`, false);
-      return provider.transcribe({ base64: toBase64(await object.arrayBuffer()), startMs: chunk.startMs, durationMs: chunk.endMs - chunk.startMs }, undefined, usage);
-    }),
+    lastTry(looks, 'audio', () =>
+      run.step(`audio:${i}`, AUDIO_LIMIT_MS, async () => {
+        const object = await deps.media?.get(chunk.key);
+        if (!object) throw new ProviderError(`audio chunk missing: ${chunk.key}`, false);
+        return provider.transcribe({ base64: toBase64(await object.arrayBuffer()), startMs: chunk.startMs, durationMs: chunk.endMs - chunk.startMs }, undefined, usage);
+      }),
+    ),
   );
-  const transcript: TranscriptSegment[] = heard.flat();
-  // Kept as well: a newer Quran copy in a later run would move the windows below
+  // What Whisper makes up over silence and music is nobody's speech
+  const transcript = filterTranscript(heard.flatMap((segments) => segments ?? []));
+  // Kept as well: a newer Quran copy in a later run would move the passages below
   const quran = await run.step('quran', TEXT_LIMIT_MS, () => quranMatcher(transcript));
   // Quran spans are checked on their own (tagged); everything else, never mixed with them, as before
   const pieces: Array<{ segments: TranscriptSegment[]; ref?: string }> = quran.length ? splitByQuran(transcript, quran) : [{ segments: transcript }];
-  const windows = pieces.flatMap((piece) => textWindows(piece.segments).map((w) => ({ ...w, ref: piece.ref })));
-  const spoken = await inParallel(windows, PARALLEL, async (w, i) => {
-    const found = await run.step(`text:${i}`, TEXT_LIMIT_MS, () => checkText(provider, w.text, usage, { source: 'transcript', atMs: w.startMs, endMs: w.endMs }, textModels));
-    return found.map((f) => (w.ref ? { ...f, quranRef: w.ref } : f));
-  });
+  const passages = pieces.flatMap((piece) => passagesOf(piece.segments, TEXT_WINDOW_CHARS).map((passage) => ({ passage, ref: piece.ref })));
+  const spoken = await inParallel(passages, PARALLEL, ({ passage, ref }, i) =>
+    checkPassage(looks, { name: `text:${i}`, passage, source: 'transcript', quranRef: ref, before: passages[i - 1]?.passage.text.slice(-CONTEXT_CHARS), after: passages[i + 1]?.passage.text.slice(0, CONTEXT_CHARS) }),
+  );
   findings.push(...spoken.flat());
 
-  return { findings, partial: false, transcript, framesChecked };
+  return end({ transcript: transcript.map(({ startMs, endMs, text }) => ({ startMs, endMs, text })), framesChecked, framesSkipped });
 }

@@ -2,9 +2,9 @@
  * Review rows in reports D1 (admin-api migrations 0024, 0025; docs/specs/VIDEO-REVIEW.md §4).
  * Plain functions over D1 so they are unit tested with node:sqlite.
  */
-import { escalatedReviewSql, nsfwReviewSql, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload } from '@al-ummah/shared-types';
+import { escalatedReviewSql, nsfwReviewSql, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload, type VideoReviewSettings } from '@al-ummah/shared-types';
 
-export const REVIEW_PROMPT_VERSION = 'video-review-v1';
+export const REVIEW_PROMPT_VERSION = 'video-review-v2';
 
 /** Only flagged findings are stored: what a reviewer looks at. */
 export const STORE_SCORE = 0.1;
@@ -45,6 +45,18 @@ export interface FinishInput {
   models: string[];
   costUsd: number;
   mediaRetentionDays: number;
+  /** The limits it was routed by, and how many pictures were looked at or had nothing on them */
+  thresholds?: VideoReviewSettings['thresholds'] | undefined;
+  frames?: { checked: number; skipped: number } | undefined;
+}
+
+/** One in this many videos that pass is also shown to a person, to learn what the check misses */
+export const SAMPLE_EVERY = 20;
+/** Chosen by the review's id, so a check that runs again gives the same answer. */
+export function isSampled(reviewId: string): boolean {
+  let n = 0;
+  for (const ch of reviewId) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+  return n % SAMPLE_EVERY === 0;
 }
 
 /** The row's status after the automated check (the video's own state is api-videos'). */
@@ -65,15 +77,16 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
     ...kept.map((f) =>
       db
         .prepare(
-          `INSERT INTO content_review_findings (id, review_id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO content_review_findings (id, review_id, source, category, score, at_ms, end_ms, media_key, text, quran_ref, model, rationale, created_at, quote, time_approx, content_hash, decisive, first_score)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(crypto.randomUUID(), p.reviewId, f.source, f.category, f.score, f.atMs ?? null, f.endMs ?? null, f.mediaKey ?? null, f.text ?? null, f.quranRef ?? null, f.model, f.rationale ?? null, iso),
+        .bind(crypto.randomUUID(), p.reviewId, f.source, f.category, f.score, f.atMs ?? null, f.endMs ?? null, f.mediaKey ?? null, f.text ?? null, f.quranRef ?? null, f.model, f.rationale ?? null, iso, f.quote ?? null, f.timeApprox ? 1 : 0, f.contentHash ?? null, input.routing.decisive.includes(f) ? 1 : 0, f.firstScore ?? null),
     ),
     db
       .prepare(
         `UPDATE content_reviews SET status = ?, route = ?, risk = ?, nsfw = ?, escalate = ?, hold_cause = ?, top_category = ?, findings_count = ?,
-           partial = ?, models = ?, prompt_version = ?, cost_usd = ?, checked_at = ?, sla_due_at = ?, media_purge_after = ?, updated_at = ?
+           partial = ?, models = ?, prompt_version = ?, cost_usd = ?, checked_at = ?, sla_due_at = ?, media_purge_after = ?, updated_at = ?,
+           thresholds = ?, frames_checked = ?, frames_skipped = ?, sample = ?
          WHERE id = ?`,
       )
       .bind(
@@ -93,6 +106,10 @@ export async function finishReviewRow(db: D1Database, p: VideoReviewScanPayload,
         status === 'in_review' ? iso : null,
         purge,
         iso,
+        input.thresholds ? JSON.stringify(input.thresholds) : null,
+        input.frames?.checked ?? null,
+        input.frames?.skipped ?? null,
+        input.routing.route === 'approve' && input.frames && isSampled(p.reviewId) ? 1 : 0,
         p.reviewId,
       ),
   ];

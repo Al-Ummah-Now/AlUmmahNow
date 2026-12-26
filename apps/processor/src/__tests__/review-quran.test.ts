@@ -54,11 +54,12 @@ const SEGMENTS: TranscriptSegment[] = [
 const provider = (): ModerationProvider => ({
   kind: 'fixture',
   screenImages: async () => [],
-  reviewImage: async () => ({ category: 'none', score: 0, minorPresent: 0 }),
+  reviewImage: async () => ({ category: 'none', score: 0, minorPresent: 0, rationale: '' }),
   transcribe: async () => SEGMENTS,
   guardText: async () => ({ scores: {} }),
   // The policy model flags anything about killing, recitation included
   policyText: async (text) => ({ scores: /قتل|اقتلوا|فاقتلوهم/.test(text) ? { violent_extremism: 0.97 } : {} }),
+  confirmText: async (look) => Object.fromEntries(look.categories.map((c) => [c, { violates: true, score: 0.97, quote: look.text.split(' ').slice(0, 5).join(' ') }])),
 });
 
 const settings = normaliseVideoReviewSettings({ ...DEFAULT_VIDEO_REVIEW_SETTINGS, mode: 'enforce' });

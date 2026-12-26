@@ -15,6 +15,7 @@ import {
   publishAdminLive,
   routeImageReview,
   routeReview,
+  sha256Hex,
   type D1Database,
   type ImageReviewScanPayload,
   type ReviewAlertPayload,
@@ -30,8 +31,11 @@ import { recordUsage } from '../moderation/usage';
 import { FixtureModerationProvider, IMAGE_TOKENS, ProviderError, WorkersAiModerationProvider, fixtureFrom, type AiRunner, type ModerationProvider, type Usage } from './provider';
 import { queueReviewAlert } from '../review-alerts/internal';
 import type { QueueEnvironment } from '../types';
-import { fetchReviewImage, readManifest, runReviewPipeline, workLeft } from './pipeline';
+import { fetchPicture, readManifest, runReviewPipeline, workLeft } from './pipeline';
 import { REVIEW_FEATURE, REVIEW_RUN_MS, RunStopped, SavedRun, reviewRunSpec, within, type ProgressBucket } from './progress';
+import { answeredExamples, silencedFindings } from './answers';
+import { checkPassage, isSilenced, relevantMinors } from './looks';
+import { passageOfText } from './words';
 import { alertRecipients, finishReviewRow, getReviewRow, openAppealRow, recordOnly, startReviewRow } from './store';
 
 export { REVIEW_FEATURE };
@@ -154,14 +158,19 @@ async function alertReviewers(env: ReviewConsumerEnv, p: VideoReviewScanPayload,
   }
 }
 
+/** Tokens of the rules a text is judged by */
+const TEXT_INSTRUCTIONS = 1100;
+
 /** Worst case for one run of a scan, reserved before any call (Epic 28 budget pattern). */
 export function estimateReviewNeurons(p: VideoReviewScanPayload, frames: number, audioSeconds: number, speechSeconds = audioSeconds): number {
   const m = p.settings.models;
+  const passages = 1 + Math.ceil((speechSeconds * 20) / 1200);
   return (
     neuronsFor(m.frames, frames * IMAGE_TOKENS.screened, 0) +
-    neuronsFor(m.imageReview, 21 * IMAGE_TOKENS.reviewed, 21 * IMAGE_TOKENS.verdict) +
+    neuronsFor(m.imageReview, (Math.min(frames, 300) + 1) * IMAGE_TOKENS.reviewed, (Math.min(frames, 300) + 1) * IMAGE_TOKENS.verdict) +
     neuronsFor(m.transcribe, audioSeconds, 0) +
-    neuronsFor(m.textPolicy, (p.metadataText.length + speechSeconds * 20) / 2, 2000) +
+    // Each passage once, and once more with what stands around it, both with their instructions
+    neuronsFor(m.textPolicy, (p.metadataText.length + speechSeconds * 20) * 2 + passages * 2 * TEXT_INSTRUCTIONS, passages * 900) +
     neuronsFor(m.textGuard, (p.metadataText.length + speechSeconds * 20) / 3, 100)
   );
 }
@@ -236,6 +245,7 @@ export async function handleVideoReviewScan(
   const mode = p.mode === 'shadow' ? 'enforce' : p.mode;
   let routing: ReviewRouting | null = null;
   let partial = false;
+  let frames: { checked: number; skipped: number } | undefined;
   let findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];
   if (opts.giveUp) {
     await release();
@@ -257,11 +267,14 @@ export async function handleVideoReviewScan(
         const provider = providerFor(env, p);
         // Quran recitation is left out of violence and hate scoring (AUN-CAPTIONS matcher, #1271)
         const quranMatcher = createReviewQuranMatcher(env.REVIEW_MEDIA, (error) => logger.warn('[Review] Quran index unavailable; no spans excluded', { videoId: p.videoId, error: error instanceof Error ? error.message : String(error) }));
-        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest }, quranMatcher);
+        const [silenced, examples] = await Promise.all([silencedFindings(db, p), answeredExamples(db, p)]);
+        const result = await runReviewPipeline(p, { brand: brandOfEnv(env), provider, media: env.REVIEW_MEDIA, fetchImpl: opts.fetchImpl, run, manifest, lastAttempt: opts.lastAttempt, silenced, examples }, quranMatcher);
         findings = result.findings;
-        partial = result.partial;
-        // A partial upload check never approves: frames and speech were not seen (fail safe)
-        routing = routeReview(findings, p.settings, { mode, checkFailed: partial && p.trigger !== 'metadata_edit' });
+        partial = result.partial || result.unfinished.length > 0;
+        frames = { checked: result.framesChecked, skipped: result.framesSkipped };
+        // What was not seen or could not be judged is never approved (fail safe)
+        routing = routeReview(findings, p.settings, { mode, checkFailed: partial });
+        if (result.unfinished.length) logger.error('[Review] Parts of the check failed for good; a person decides', { ...ids, parts: [...new Set(result.unfinished)].join(','), count: result.unfinished.length });
         if (result.transcript.length && p.manifestKey && env.REVIEW_MEDIA?.put) {
           // VR11: the creator may claim it as a caption draft; purged with the review media
           await env.REVIEW_MEDIA.put(p.manifestKey.replace(/manifest\.json$/, 'transcript.json'), JSON.stringify({ videoId: p.videoId, reviewId: p.reviewId, segments: result.transcript }), { httpMetadata: { contentType: 'application/json' } }).catch(() => undefined);
@@ -296,7 +309,7 @@ export async function handleVideoReviewScan(
   if ((await getReviewRow(db, p.reviewId))?.decided_at) return decidedMeanwhile();
   const costUsd = usdFor(run.neurons);
   // Shadow mode records what would have happened, as enforce would have routed it
-  await finishReviewRow(db, p, { routing, findings, partial, models: run.models, costUsd, mediaRetentionDays: p.settings.mediaRetentionDays }, new Date(now));
+  await finishReviewRow(db, p, { routing, findings, partial, models: run.models, costUsd, mediaRetentionDays: p.settings.mediaRetentionDays, thresholds: p.settings.thresholds, frames }, new Date(now));
   await run.remove();
   logger.info('[Review] Checked', { ...ids, mode: p.mode, route: routing.route, nsfw: routing.nsfw, escalate: routing.escalate, partial, runs: (p.continuation ?? 0) + 1, costUsd: Math.round(costUsd * 1e5) / 1e5 });
   if (p.mode === 'shadow') return { status: 'done', route: routing.route };
@@ -424,7 +437,7 @@ export async function handleImageReviewScan(
     return { status: 'done', route: existing.route };
   }
   const m = p.settings.models;
-  const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) / 2, 300);
+  const estimate = neuronsFor(m.imageReview, p.images.length * IMAGE_TOKENS.reviewed, p.images.length * IMAGE_TOKENS.verdict) + neuronsFor(m.textPolicy, (p.text?.length ?? 0) * 2 + 2 * TEXT_INSTRUCTIONS, 1200) + neuronsFor(m.textGuard, (p.text?.length ?? 0) / 3, 100);
   const reserved = !opts.giveUp && (await reserveBudget(db, p.settings.dailyBudgetUsd / USD_PER_NEURON, estimate, now, REVIEW_FEATURE));
   const usage: Usage[] = [];
   const findings: Awaited<ReturnType<typeof runReviewPipeline>>['findings'] = [];
@@ -436,18 +449,22 @@ export async function handleImageReviewScan(
     routing = routeImageReview([], p.settings, { budgetStopped: true });
   } else {
     try {
+      const silenced = await silencedFindings(db, asVideo, p.subject);
+      const minors: typeof findings = [];
       const provider = providerFor(env, { ...asVideo, metadataText: `${p.text ?? ''} ${p.images.join(' ')}` });
       for (const url of p.images.slice(0, 10)) {
-        const image = provider.kind === 'fixture' ? { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' } : await fetchReviewImage(opts.fetchImpl ?? fetch, url, brandOfEnv(env));
-        if (!image) throw new ProviderError('Image could not be read from the delivery service', false);
-        const verdict = await within(provider.reviewImage(image, usage), IMAGE_SCAN_CALL_MS, 'image');
-        if (verdict.category !== 'none') findings.push({ source: 'image', category: verdict.category, score: verdict.score, mediaKey: url, model: m.imageReview, rationale: verdict.rationale });
-        if (verdict.minorPresent > p.settings.thresholds.escalate) findings.push({ source: 'image', category: 'minor_present', score: verdict.minorPresent, mediaKey: url, model: m.imageReview });
+        const picture = provider.kind === 'fixture' ? { image: { contentType: 'image/jpeg', base64: url.includes('nsfw') ? 'HIT' : 'clean' }, bytes: new TextEncoder().encode(url) } : await fetchPicture(opts.fetchImpl ?? fetch, url, brandOfEnv(env));
+        if (!picture) throw new ProviderError('Image could not be read from the delivery service', false);
+        const verdict = await within(provider.reviewImage(picture.image, usage), IMAGE_SCAN_CALL_MS, 'image');
+        const base = { source: 'image' as const, mediaKey: url, contentHash: await sha256Hex(picture.bytes), model: m.imageReview };
+        if (verdict.category !== 'none' && !isSilenced(silenced, verdict.category, base.contentHash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
+        if (verdict.minorPresent > p.settings.thresholds.escalate) minors.push({ ...base, category: 'minor_present', score: verdict.minorPresent });
       }
       if (p.text?.trim()) {
-        const policy = await within(provider.policyText(p.text, usage), IMAGE_SCAN_CALL_MS, 'text');
-        for (const [category, score] of Object.entries(policy.scores)) if (score >= 0.05) findings.push({ source: 'metadata', category, score, text: p.text.slice(0, 500), model: m.textPolicy, rationale: policy.rationale });
+        const step = <T>(name: string, _ms: number | null, work: () => Promise<T>) => within(work(), IMAGE_SCAN_CALL_MS, name);
+        findings.push(...(await checkPassage({ provider, run: { usage, step }, settings: p.settings, silenced, examples: await answeredExamples(db, asVideo, p.subject) }, { name: 'text', passage: passageOfText(p.text), source: 'metadata' })));
       }
+      findings.push(...relevantMinors(minors, findings, p.settings));
       routing = routeImageReview(findings, p.settings, {});
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -466,7 +483,7 @@ export async function handleImageReviewScan(
   if (reserved) await settleBudget(db, estimate, settled.neurons, now, REVIEW_FEATURE);
   // The check gives a person time to decide first: theirs stands
   if ((await getReviewRow(db, p.reviewId))?.decided_at) return decidedMeanwhile();
-  await finishReviewRow(db, asVideo, { routing, findings, partial: false, models: settled.models, costUsd: usdFor(settled.neurons), mediaRetentionDays: p.settings.mediaRetentionDays }, new Date(now));
+  await finishReviewRow(db, asVideo, { routing, findings, partial: false, models: settled.models, costUsd: usdFor(settled.neurons), mediaRetentionDays: p.settings.mediaRetentionDays, thresholds: p.settings.thresholds }, new Date(now));
   logger.info('[Review] Image checked', { subject: p.subject, subjectId: p.subjectId, route: routing.route, nsfw: routing.nsfw, mode: p.mode });
   if (p.mode === 'shadow') return { status: 'done', route: routing.route };
   let applied: boolean;

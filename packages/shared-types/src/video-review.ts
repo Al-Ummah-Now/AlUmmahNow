@@ -166,6 +166,11 @@ export interface VideoReviewSettings {
   maxFrames: number;
   /** Daily AI budget for video review in USD; at the stop, videos queue for a person (VR14) */
   dailyBudgetUsd: number;
+  /**
+   * Categories that count only from a score of their own up. Set by an admin who accepted what people's answers
+   * suggest (review-tuning.ts), never by the check itself.
+   */
+  categoryLimits?: Record<string, number>;
   /** Media (frames, audio, transcript) kept this many days after the decision or appeal (VR12) */
   mediaRetentionDays: number;
   /** Model ids (Workers AI, open weights only; VR3). Changeable without a deploy. */
@@ -234,6 +239,10 @@ export function normaliseVideoReviewSettings(input: unknown): VideoReviewSetting
       textPolicy: modelId(m.textPolicy, d.models.textPolicy),
     },
   };
+  const limits = Object.entries(raw.categoryLimits && typeof raw.categoryLimits === 'object' ? raw.categoryLimits : {}).filter(
+    (e): e is [string, number] => /^[A-Za-z0-9_]{1,40}$/.test(e[0]) && typeof e[1] === 'number' && e[1] > 0 && e[1] <= 1,
+  );
+  if (limits.length) out.categoryLimits = Object.fromEntries(limits.slice(0, 50));
   if (typeof raw.updatedAt === 'string') out.updatedAt = raw.updatedAt;
   if (typeof raw.updatedBy === 'string') out.updatedBy = raw.updatedBy;
   return out;
@@ -281,8 +290,16 @@ export interface ReviewFinding {
   endMs?: number | undefined;
   /** frame / thumbnail / image: the R2 key of the image (MEDIA_PRIVATE review/…) */
   mediaKey?: string | undefined;
-  /** transcript / metadata: the flagged text (kept with the review, deleted with the media) */
+  /** transcript / metadata: the whole passage (kept with the review, deleted with the media) */
   text?: string | undefined;
+  /** transcript / metadata: the words of it that the finding is about; atMs and endMs are theirs */
+  quote?: string | undefined;
+  /** The time is only near the words: the transcript has no time for each word */
+  timeApprox?: boolean | undefined;
+  /** Hash of the words with what is around them, or of the picture (review-answers.ts) */
+  contentHash?: string | undefined;
+  /** What the first look gave; `score` is the second one's */
+  firstScore?: number | undefined;
   /** Quran span found by the captions matcher: excluded from violence and hate scoring */
   quranRef?: string | undefined;
   model: string;
@@ -302,6 +319,8 @@ export interface ReviewRouting {
   holdCause?: VideoReviewHoldCause | undefined;
   /** The findings that decided it, highest first */
   reasons: ReviewFinding[];
+  /** Those of the given findings that hold it (the same objects); empty when it is approved */
+  decisive: ReviewFinding[];
 }
 
 /** Severity weights per category (risk = max(score × weight)); NSFW and escalation are separate rules. */
@@ -313,6 +332,31 @@ export const CATEGORY_WEIGHTS: Record<string, number> = {
 };
 
 const weightOf = (category: string): number => CATEGORY_WEIGHTS[category] ?? 0.6;
+const isIn = (list: readonly string[], category: string) => list.includes(category);
+const isNsfw = (category: string) => isIn(NSFW_IMAGE_CATEGORIES, category) || isIn(NSFW_TEXT_CATEGORIES, category);
+
+type RoutingSettings = Pick<VideoReviewSettings, 'thresholds'> & { categoryLimits?: Record<string, number> | undefined };
+type Scored = Pick<ReviewFinding, 'category' | 'score' | 'quranRef'>;
+
+/** Categories a Quran recitation never counts for */
+const QURAN_EXEMPT = ['violent_extremism', 'hate', 'sectarian_hate', 'gore', 'S1', 'S10'];
+
+/** Whether a finding counts at all: not a Quran recitation, and not under the limit an admin set for its category. */
+export const reviewFindingCounts = (f: Scored, settings: RoutingSettings): boolean =>
+  !(f.quranRef && QURAN_EXEMPT.includes(f.category)) && f.score >= (settings.categoryLimits?.[f.category] ?? 0);
+
+/**
+ * Whether one finding is enough to hold in this mode, and why. The one place that says so: the route, what the page
+ * shows as the reason, and which first looks are followed by a second one all come from here.
+ */
+export function reviewFindingHolds(f: Scored, settings: RoutingSettings, mode: VideoReviewMode): 'nsfw' | 'escalation' | 'risk' | null {
+  if (!reviewFindingCounts(f, settings)) return null;
+  const t = settings.thresholds;
+  if (isNsfw(f.category) && f.score >= t.nsfwHit) return 'nsfw';
+  if (isIn(ESCALATE_CATEGORIES, f.category) && f.score > t.escalate) return 'escalation';
+  if (mode === 'enforce_nsfw') return null;
+  return f.score * weightOf(f.category) >= t.autoApproveRisk || (isNsfw(f.category) && f.score >= t.nsfwClear) ? 'risk' : null;
+}
 
 /**
  * Route one review (owner decisions VR1, VR2, VR5).
@@ -329,31 +373,32 @@ const weightOf = (category: string): number => CATEGORY_WEIGHTS[category] ?? 0.6
  */
 export function routeReview(
   findings: readonly ReviewFinding[],
-  settings: Pick<VideoReviewSettings, 'thresholds'>,
+  settings: RoutingSettings,
   ctx: { mode: VideoReviewMode; checkFailed?: boolean; budgetStopped?: boolean },
 ): ReviewRouting {
   const t = settings.thresholds;
-  const counted = findings.filter((f) => !(f.quranRef && ['violent_extremism', 'hate', 'sectarian_hate', 'gore', 'S1', 'S10'].includes(f.category)));
-  const scored = counted.map((f) => ({ ...f, weight: weightOf(f.category) })).sort((a, b) => b.score * b.weight - a.score * a.weight);
-  const risk = scored.reduce((max, f) => Math.max(max, f.score * f.weight), 0);
-  const isNsfwCategory = (f: ReviewFinding) =>
-    (NSFW_IMAGE_CATEGORIES as readonly string[]).includes(f.category) || (NSFW_TEXT_CATEGORIES as readonly string[]).includes(f.category);
-  const nsfwFindings = scored.filter(isNsfwCategory);
-  const nsfw = nsfwFindings.some((f) => f.score >= t.nsfwHit);
-  const sexualAbove = scored.some((f) => (f.category === 'sexual' || f.category === 'sexual_explicit_language') && f.score > t.escalate);
-  const minor = scored.some((f) => f.category === 'minor_present' && f.score > t.escalate);
-  const escalate = (minor && sexualAbove) || scored.some((f) => (ESCALATE_CATEGORIES as readonly string[]).includes(f.category) && f.score > t.escalate);
-  const reasons = scored.filter((f) => f.score * f.weight > 0).slice(0, 50);
+  const scored = findings
+    .filter((f) => reviewFindingCounts(f, settings))
+    .map((of) => ({ of, f: { ...of, weight: weightOf(of.category) }, holds: reviewFindingHolds(of, settings, ctx.mode) }))
+    .sort((a, b) => b.f.score * b.f.weight - a.f.score * a.f.weight);
+  const risk = scored.reduce((max, { f }) => Math.max(max, f.score * f.weight), 0);
+  const nsfw = scored.some((s) => s.holds === 'nsfw');
+  // Two findings that hold together: a minor, and something sexual
+  const sexual = scored.filter(({ f }) => (f.category === 'sexual' || f.category === 'sexual_explicit_language') && f.score > t.escalate);
+  const minors = scored.filter(({ f }) => f.category === 'minor_present' && f.score > t.escalate);
+  const together = minors.length && sexual.length ? [...minors, ...sexual] : [];
+  const escalate = together.length > 0 || scored.some(({ f }) => isIn(ESCALATE_CATEGORIES, f.category) && f.score > t.escalate);
+  const reasons = scored.filter(({ f }) => f.score * f.weight > 0).slice(0, 50).map(({ f }) => f);
+  const decisive = scored.filter((s) => s.holds || together.includes(s)).map(({ of }) => of);
 
-  const hold = (holdCause: VideoReviewHoldCause): ReviewRouting => ({ route: 'hold', risk, nsfw, escalate, holdCause, reasons });
+  const hold = (holdCause: VideoReviewHoldCause): ReviewRouting => ({ route: 'hold', risk, nsfw, escalate, holdCause, reasons, decisive });
   if (nsfw) return hold('nsfw');
   if (escalate) return hold('escalation');
   if (ctx.checkFailed) return hold('check_failed');
   if (ctx.budgetStopped) return hold('budget');
-  if (ctx.mode === 'enforce_nsfw') return { route: 'approve', risk, nsfw, escalate, reasons };
-  const nsfwClear = nsfwFindings.every((f) => f.score < t.nsfwClear);
-  if (risk < t.autoApproveRisk && nsfwClear) return { route: 'approve', risk, nsfw, escalate, reasons };
-  return hold('risk');
+  // `autoApproveRisk` 0: an admin wants a person for everything
+  if (decisive.length || (ctx.mode !== 'enforce_nsfw' && risk >= t.autoApproveRisk)) return hold('risk');
+  return { route: 'approve', risk, nsfw, escalate, reasons, decisive };
 }
 
 // ---------------------------------------------------------------------------
@@ -660,7 +705,7 @@ export interface ImageReviewResultRequest {
  * Images route on NSFW and escalations only (VR16: "an NSFW hit holds"; other image risk is
  * flag-only). A check that could not run holds a post or keeps the image pending (fail safe).
  */
-export function routeImageReview(findings: readonly ReviewFinding[], settings: Pick<VideoReviewSettings, 'thresholds'>, ctx: { checkFailed?: boolean; budgetStopped?: boolean }): ReviewRouting {
+export function routeImageReview(findings: readonly ReviewFinding[], settings: RoutingSettings, ctx: { checkFailed?: boolean; budgetStopped?: boolean }): ReviewRouting {
   const r = routeReview(findings, settings, { mode: 'enforce_nsfw', checkFailed: ctx.checkFailed, budgetStopped: ctx.budgetStopped });
   return r;
 }
