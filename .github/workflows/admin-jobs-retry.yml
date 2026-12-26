@@ -56,7 +56,7 @@ jobs:
           if [ "$TARGET" = stage ]; then pw="$STAGE_SEED_PASSWORD"; else pw="$QA_SEED_PASSWORD"; fi
           [ -n "$pw" ] || { echo "::error::seed password for $TARGET is not set"; exit 1; }
           echo "::add-mask::$pw"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
