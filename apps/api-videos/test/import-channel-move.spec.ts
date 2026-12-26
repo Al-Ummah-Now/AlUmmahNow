@@ -14,6 +14,7 @@ import { clearDeliverySettingsCache } from '../src/lib/media/r2-delivery';
 import { clearMediaSettingsCache, saveMediaSettings } from '../src/lib/media/settings';
 import { runOwnershipPass } from '../src/lib/search/ownership';
 import { withSearchSync } from '../src/lib/search/sync';
+import { restoreDeletedVideo, softDeleteVideo } from '../src/lib/videoTrash';
 import { AuthDb } from './auth-db';
 import { SqliteD1 } from './search-sqlite-d1';
 import { deliverScheduledJobs, MemoryBucket, MemoryQueue } from './helpers';
@@ -199,7 +200,7 @@ async function importing(channelOwner: string) {
 		clearTusSessionCache();
 		kv.clear();
 	};
-	return { raw, call, run, open, create, patch, sendRenditions, video, assertImported, forgetSessions };
+	return { raw, env, settle, call, run, open, create, patch, sendRenditions, video, assertImported, forgetSessions };
 }
 
 const MOVES = [
@@ -288,6 +289,44 @@ describe('an import that an earlier version stopped', () => {
 		const again = await t.open(videoId);
 		assert.notEqual(again.videoId, videoId);
 		assert.ok(t.video(again.videoId));
+	});
+});
+
+describe('a file whose finished video was deleted', () => {
+	const finished = async () => {
+		const t = await importing(OWNER);
+		const { videoId, tusSessionId } = await t.open();
+		const upload = await t.create(tusSessionId);
+		for (const offset of [0, CHUNK]) assert.equal((await t.patch(upload, offset)).status, 204);
+		assert.equal(t.video(videoId).uploadStatus, 'processing');
+		return { t, videoId };
+	};
+	const initiate = (t: Awaited<ReturnType<typeof importing>>, videoId: string) =>
+		t.call('POST', '/import/initiate', { title: 'Lesson 1', fileSize: SIZE, mimeType: 'video/mp4', channelId: 'ch1', fingerprint: FINGERPRINT, videoId });
+
+	it('becomes a new video while the deleted one can still be restored, and restoring it leaves both', async () => {
+		const { t, videoId } = await finished();
+		const refused = await initiate(t, videoId);
+		assert.deepEqual([refused.status, refused.body.code], [409, 'already_imported']);
+		await softDeleteVideo(t.env as never, videoId, OWNER);
+		await t.settle();
+		const again = await t.open(videoId);
+		assert.notEqual(again.videoId, videoId);
+		assert.equal(again.reused, false);
+		assert.equal(t.video(videoId).isDeleted, true);
+		const upload = await t.create(again.tusSessionId);
+		for (const offset of [0, CHUNK]) assert.equal((await t.patch(upload, offset)).status, 204);
+		await restoreDeletedVideo(t.env as never, { ...t.video(videoId), id: videoId }, OWNER);
+		await t.settle();
+		assert.deepEqual([videoId, again.videoId].map((id) => [t.video(id).isDeleted ?? false, t.video(id).uploadStatus]), [[false, 'processing'], [false, 'processing']]);
+		// The new video is protected in its turn
+		assert.equal((await initiate(t, again.videoId)).body.code, 'already_imported');
+	});
+
+	it('also once it was erased for good', async () => {
+		const { t, videoId } = await finished();
+		t.raw.videos.store.delete(videoId);
+		assert.notEqual((await t.open(videoId)).videoId, videoId);
 	});
 });
 

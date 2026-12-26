@@ -73,6 +73,8 @@ export interface AdminImportItemStatus {
   videoId: string;
   /** null: the video is gone */
   video: { title: string; processingStatus: VideoProcessingStatus | null; isDeleted: boolean; needsReupload?: boolean } | null;
+  /** The video could not be read just now: `video` is null, but it may well be there */
+  unreadable?: boolean;
   /** The sidecars' attach job; null when the file came without sidecars */
   attach: {
     jobId: string;
