@@ -48,8 +48,8 @@ interface Props {
   canCheckAgain?: boolean;
 }
 
-/** Beside a long list the decision stays in view, and scrolls in itself when it is taller than the window. Around the card: a card with help is placed for its button. */
-const STAYS = 'lg:sticky lg:top-[calc(var(--app-header-height,4rem)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height,4rem)-2rem)] lg:overflow-y-auto';
+/** Beside a long list the decision stays in view. It scrolls in itself only in a low window: a card that scrolls would cut off its open list of reasons. Around the card: a card with help is placed for its button. */
+const STAYS = 'lg:sticky lg:top-[calc(var(--app-header-height,4rem)+1rem)] lg:[@media(max-height:40rem)]:max-h-[calc(100dvh-var(--app-header-height,4rem)-2rem)] lg:[@media(max-height:40rem)]:overflow-y-auto';
 
 const NO_HOSTS: readonly string[] = [];
 
