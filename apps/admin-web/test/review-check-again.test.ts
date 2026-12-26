@@ -161,7 +161,7 @@ describe('Run failed checks again', () => {
       const r = await mount('ar', { older: true });
       await r.press('review-check-older-button');
       assert.equal(r.text('review-check-older-status'), line);
-      assert.equal(r.q('review-check-older-dialog'), null);
+      assertNoElement(r.q('review-check-older-dialog'));
     }
     found = { ...both, data: { ...both.data, older: { items: [row('o1')], more: false, estimates: { o1: 0.002 } } } };
     answer = (ids) => ({ ok: true, data: { queued: 0, results: [{ id: ids[0], queued: false, why: 'review_off' }] } });

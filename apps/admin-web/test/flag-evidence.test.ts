@@ -18,6 +18,7 @@ import { answerOf, inEnglish, madeOnEarlier, quoted, rowText, type AiRow } from 
 import { madeBefore } from '../src/lib/review-flags';
 import { mount, openDom } from './support/dom';
 import { dropBubbles, renderStatic } from './support/render';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 const T = { en: createTranslator('en'), ar: createTranslator('ar') };
@@ -71,8 +72,8 @@ describe('a row and a detail page on AI moderation', () => {
     assert.equal(at(doc, 'ai-row-quote')!.tagName, 'MARK');
     assert.equal(text(at(doc, 'ai-row-quote')), 'fire a pot');
     assert.equal(text(at(doc, 'ai-row-field')), en.review.flags.field.title);
-    assert.equal(at(doc, 'ai-row-earlier'), null);
-    assert.equal(at(doc, 'ai-row-read-all'), null);
+    assertNoElement(at(doc, 'ai-row-earlier'));
+    assertNoElement(at(doc, 'ai-row-read-all'));
   });
 
   it('a flag from before an edit shows the text it was made on, and says so', () => {
@@ -85,7 +86,7 @@ describe('a row and a detail page on AI moderation', () => {
     const { quote: _q, rationale: _r, field: _f, checkedText: _c, subjectLabelClipped: _s, ...old } = item();
     const doc = table(old as AiRow);
     assert.equal(text(at(doc, 'ai-row-text')), 'How to fire a pot safely');
-    for (const id of ['ai-row-quote', 'ai-row-field', 'ai-row-earlier', 'ai-row-said', 'ai-row-read-all']) assert.equal(at(doc, id), null, id);
+    for (const id of ['ai-row-quote', 'ai-row-field', 'ai-row-earlier', 'ai-row-said', 'ai-row-read-all']) assertNoElement(at(doc, id), id);
   });
 
   const detail = (row: AiRow | null, now: string | null): AiSignalDetail =>
@@ -98,7 +99,7 @@ describe('a row and a detail page on AI moderation', () => {
   it('the detail page marks them in the whole text, and shows both texts after an edit', () => {
     const same = view(detail(item(), 'How to fire a pot safely'));
     assert.equal(text(at(same, 'ai-original')!.querySelector('mark')), 'fire a pot');
-    assert.equal(at(same, 'ai-made-on'), null);
+    assertNoElement(at(same, 'ai-made-on'));
     const edited = view(detail(item(), 'A morning in the workshop'));
     assert.equal(text(at(edited, 'ai-made-on')!.querySelector('mark')), 'fire a pot');
     assert.equal(text(at(edited, 'ai-original')), 'A morning in the workshop');
@@ -168,7 +169,7 @@ describe('Right and Wrong on a row', () => {
   it('an older admin-api takes no change: an answered row asks nothing', async () => {
     const { quote: _quote, ...old } = item({ ...handled('agree'), state: 'left_up' });
     const m = await show(old as AiQueueItem as AiRow, []);
-    assert.equal(m.q('ai-row-agree'), null);
+    assertNoElement(m.q('ai-row-agree'));
     await m.unmount();
   });
 });
