@@ -73,26 +73,32 @@ export function suggestReviewLimit(
   return { advice: 'suggested', suggestion: { current, suggested: best.limit, avoided: best.avoided, of: wrong.length, kept: right.length, testSet: tested } };
 }
 
-/** What has to be true before the check may hold videos. */
-export const REVIEW_READY = { answered: 30, rightShare: 0.8, looked: 30, missedShare: 0.1, checks: 20, noAnswerShare: 0.05 } as const;
+/**
+ * What has to be true before the check may hold videos, measured on what the current version checked: a new one starts
+ * from nothing. Nearly every video is an ordinary one, so what counts is how many of all videos would be held wrongly.
+ */
+export const REVIEW_READY = { checked: 100, wronglyHeldShare: 0.02, looked: 50, missedShare: 0.05, noAnswerShare: 0.05 } as const;
 
-/** All about the current version; answers that were given one by one. */
+/** Numbers of videos. */
 export interface ReviewEvidence {
-  /** Flagged videos with an answer, and those of them where a flag was right */
-  answered: number;
-  right: number;
-  /** Passed videos a person looked at, those where something was missed, and where that was severe */
+  checked: number;
+  /** Those it held, or would have */
+  held: number;
+  /** Of these, how many a person has settled: a flag that holds it is right, or every one of them is wrong */
+  heldAnswered: number;
+  heldWrong: number;
+  /** Passed videos a person looked at, and those of them where something was missed */
   looked: number;
   missed: number;
+  /** Videos in which something severe was missed */
   missedSevere: number;
-  /** Checks of the last 14 days, and those that ended without an answer */
-  checks: number;
+  /** Those whose last check ended without an answer */
   noAnswer: number;
 }
-export type ReviewReadyKey = 'answered' | 'right_share' | 'looked' | 'missed_severe' | 'missed_share' | 'no_answer_share';
+export type ReviewReadyKey = 'checked' | 'held_answered' | 'wrongly_held_share' | 'looked' | 'missed_severe' | 'missed_share' | 'no_answer_share';
 export interface ReviewReadiness {
   ready: boolean;
-  /** `have` and `need` are numbers of videos, or shares from 0 to 1; `have` is null while there is nothing to measure */
+  /** `have` and `need` are numbers of videos, or for a `_share` 0 to 1; `have` is null while there is nothing to measure */
   needs: Array<{ key: ReviewReadyKey; have: number | null; need: number; atMost: boolean; ok: boolean }>;
 }
 
@@ -101,12 +107,13 @@ export function reviewReadiness(e: ReviewEvidence): ReviewReadiness {
   const least = (key: ReviewReadyKey, have: number | null, need: number) => ({ key, have, need, atMost: false, ok: have !== null && have >= need });
   const most = (key: ReviewReadyKey, have: number | null, need: number) => ({ key, have, need, atMost: true, ok: have !== null && have <= need });
   const needs = [
-    least('answered', e.answered, REVIEW_READY.answered),
-    least('right_share', share(e.right, e.answered), REVIEW_READY.rightShare),
+    least('checked', e.checked, REVIEW_READY.checked),
+    least('held_answered', e.checked ? e.heldAnswered : null, e.held),
+    most('wrongly_held_share', share(e.heldWrong, e.checked), REVIEW_READY.wronglyHeldShare),
     least('looked', e.looked, REVIEW_READY.looked),
     most('missed_severe', e.looked ? e.missedSevere : null, 0),
     most('missed_share', share(e.missed, e.looked), REVIEW_READY.missedShare),
-    most('no_answer_share', e.checks >= REVIEW_READY.checks ? share(e.noAnswer, e.checks) : null, REVIEW_READY.noAnswerShare),
+    most('no_answer_share', share(e.noAnswer, e.checked), REVIEW_READY.noAnswerShare),
   ];
   return { ready: needs.every((n) => n.ok), needs };
 }
