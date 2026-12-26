@@ -1224,6 +1224,7 @@ async function repairUnderLock(env: AdminServiceEnv, id: string, from: string, t
 	const videos = await cascade(env.videos, videoIds, (v) => {
 		if (v.channelId !== id || v.userId !== from) return false;
 		v.userId = to;
+		keepImporter(v, from);
 		return true;
 	});
 	await current();
@@ -1295,10 +1296,22 @@ async function endLeftSessions(env: AdminServiceEnv, channelId: string, to: stri
 	}
 }
 
-/** An upload whose file has not arrived: started, or asked to be uploaded again. An admin's import is not the owner's upload. */
+/** An upload whose file has not arrived: started, or asked to be uploaded again. */
 function isUnfinishedUpload(v: Row): boolean {
-	if (v.isDeleted || v.abandoned || v.tusUpload?.adminImport) return false;
+	if (v.isDeleted || v.abandoned) return false;
 	return v.uploadStatus === 'initiated' || v.uploadStatus === 'uploading' || (v.uploadStatus === 'failed' && v.processingIssue?.kind === 'needs_reupload');
+}
+
+/**
+ * An admin's import whose file has not arrived. It is not the owner's upload, so it goes on wherever its video goes. Marked when
+ * it is opened: its file may start hours later, after the importing computer encoded it (a record from before the mark says so
+ * only once the file has started).
+ */
+const isUnfinishedImport = (v: Row): boolean => (v.adminImport === true || v.tusUpload?.adminImport === true) && isUnfinishedUpload(v);
+
+/** An import into the admin's own channel names no uploader: with another owner on the record, only this says whose upload it is (tusProxy.ts resolveSession). */
+function keepImporter(v: Row, from: string | null | undefined): void {
+	if (from && !v.uploadedBy && isUnfinishedImport(v)) v.uploadedBy = from;
 }
 
 /** The same end the upload reaper gives an upload nobody finishes (lib/uploads/reaper.ts): every upload path refuses it. */
@@ -1491,6 +1504,7 @@ async function transferSteps(env: AdminServiceEnv, job: AdminJob, state: MoveSta
 			return false;
 		}
 		v.userId = newOwnerId;
+		keepImporter(v, previousOwnerId);
 		if (previousOwnerId && !v.uploadedBy && isUnfinishedUpload(v)) {
 			if (uploadsOn) v.uploadedBy = previousOwnerId;
 			else {
@@ -1965,6 +1979,7 @@ async function runMove(env: AdminServiceEnv, job: AdminJob, lease?: DuplicateVid
 		if (fresh.channelId) liftSuspensionHold(fresh as SuspendableRecord, channelHold(fresh.channelId));
 		if (fresh.userId && fresh.userId !== target.userId) liftSuspensionHold(fresh as SuspendableRecord, userHold(fresh.userId));
 		fresh.channelId = channelId;
+		if (fresh.userId !== target.userId) keepImporter(fresh, fresh.userId);
 		fresh.userId = target.userId;
 		if (target.isSuspended) applySuspensionHold(fresh as SuspendableRecord, channelHold(channelId));
 		if (isHeldBy(target as SuspendableRecord, userHold(target.userId))) applySuspensionHold(fresh as SuspendableRecord, userHold(target.userId));
