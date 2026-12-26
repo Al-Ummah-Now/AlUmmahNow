@@ -139,10 +139,9 @@ const summary = (errors) => {
   const at = (share) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? NaN);
   return { measured: sorted.length, typicalMs: at(0.5), most95Ms: at(0.95), largestMs: at(1), within1s: sorted.filter((e) => e <= 1000).length };
 };
-const texts = phrases.map((p) => p.text);
 const results = { minutes: Math.round(seconds / 60), sentences: phrases.length, chunks: chunks.length, total };
 for (const [name, words] of [['words', true], ['spread', false]]) {
-  const found = await locate(transcript, texts, words);
+  const found = await locate(transcript, phrases, words);
   const errors = found.flatMap((f, i) => (f ? [{ i, ms: f.startMs - phrases[i].startMs, approx: f.approx }] : []));
   const part = (keep) => summary(errors.filter(keep).map((e) => e.ms));
   const border = (e) => Math.abs(((phrases[e.i].startMs / 1000 + AUDIO_CHUNK_SECONDS / 2) % AUDIO_CHUNK_SECONDS) - AUDIO_CHUNK_SECONDS / 2) < 30;
@@ -151,6 +150,8 @@ for (const [name, words] of [['words', true], ['spread', false]]) {
 const firsts = [...seen.values()];
 results.pictures = { frames: frames.length, interval, scenes: scenes.length, scenesWithoutPicture: scenes.length - seen.size, wrongScene, firstPictureAfterChange: summary(firsts) };
 mkdirSync(join(out, 'share'), { recursive: true });
+// Made-up speech: kept, so that a question about the numbers needs no second run
+writeFileSync(join(out, 'share/transcript.json'), JSON.stringify({ phrases, transcript }));
 writeFileSync(join(out, 'share/timing.json'), JSON.stringify(results, null, 1));
 say(JSON.stringify(results, null, 1));
 say(`Used ${totalLine(total)}`);

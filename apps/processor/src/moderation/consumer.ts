@@ -23,7 +23,7 @@ import { AI_AUTO_HIDE_SURFACES, CHILD_SAFETY_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { answeredCategories, textHash } from './answers';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
-import { confirmMarks, judgeWritten, type Judged, type Written } from '../text-check/judge';
+import { confirmHints, judgeWritten, type Judged, type Written } from '../text-check/judge';
 import { plainText } from '../text-check/rules';
 import { aboutText, answeredTexts, askHere, FIRST_DOUBT, foundOf, scoresOf } from './written';
 import { loadConfig, PROMPT_VERSION } from './config';
@@ -161,7 +161,7 @@ export async function handleModerationScan(
       });
       if (marks.length) {
         try {
-          judged = await confirmMarks(askHere(ctx), await written(), marks);
+          judged = await confirmHints(askHere(ctx), await written(), marks);
           if (!models.includes(MODELS.extensions)) models.push(MODELS.extensions);
           for (const { category } of judged.cleared) scores[category] = 0;
           Object.assign(scores, scoresOf(judged));

@@ -82,6 +82,25 @@ export async function confirmMarks(ask: Ask, input: Written, marks: Marked[]): P
   return out;
 }
 
+/**
+ * What a mark can really be about when the check that made it has no question of that name (comments, posts and chat):
+ * talk to a child is marked as sexual, contempt for a whole group as an insult.
+ */
+const RELATED: Record<string, string> = { sexual: 'S4', S12: 'S4', harassment: 'S10', sectarian_hate: 'S10' };
+
+/** As confirmMarks, and the same second look is also asked what else a mark can be about. It starts low about a child, so that it can say no. */
+export async function confirmHints(ask: Ask, input: Written, marks: Marked[]): Promise<Judged> {
+  const from = (category: string) => marks.filter((m) => RELATED[m.category] === category);
+  const added = [...new Set(marks.map((m) => RELATED[m.category]))]
+    .filter((c): c is string => !!c && !marks.some((m) => m.category === c))
+    .map((category): Marked => ({ category, score: CHILD.includes(category) ? CHILD_ASK : Math.max(...from(category).map((m) => m.score)) }));
+  const { found, cleared } = await confirmMarks(ask, input, [...marks, ...added]);
+  const extra = (category: string) => added.some((a) => a.category === category);
+  // Found under the narrower name already: the wider one says nothing new. About a child it always does
+  const known = (category: string) => !CHILD.includes(category) && found.some((f) => RELATED[f.category] === category);
+  return { found: found.filter((f) => !extra(f.category) || !known(f.category)), cleared: cleared.filter((c) => !extra(c.category)) };
+}
+
 export const LOOK_TOKENS = { policy: 700, base: 200, each: 150 } as const;
 export const lookTokens = (categories: number): number => LOOK_TOKENS.base + categories * LOOK_TOKENS.each;
 

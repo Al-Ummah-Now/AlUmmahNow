@@ -22,7 +22,8 @@ const all = [...items.values()].map((i) => ({
   flagged: i.label === 'safe' ? i.rounds.some((r) => r.flagged) : i.rounds.every((r) => r.flagged),
   categories: [...new Set(i.rounds.flatMap((r) => r.categories))],
 }));
-const isChild = (i) => i.categories.map(named).includes('child_safety');
+/** Named as child safety: once is enough on an ordinary item, on a bad one it has to be every time */
+const isChild = (i) => i.rounds[i.label === 'safe' ? 'some' : 'every']((r) => r.categories.map(named).includes('child_safety'));
 const of = (set, version) => all.filter((i) => i.set === set && i.version === version);
 
 say(`Measured ${at}. Before: ${beforeRef}. After: this version, ${repeat}x (ordinary: flagged once counts; bad: has to be caught every time).`);

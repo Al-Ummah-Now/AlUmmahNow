@@ -212,7 +212,7 @@ describe('a text a person already called fine', () => {
 
   it('is not held in live chat again, while another reason still holds it', async () => {
     const enforced = { mode: 'enforce', action: 'flag', enabled: true };
-    const { db, env, scan, current } = setup({ harassment: 0.9 }, { policies: { harassment: { ...enforced, threshold: 0.7 }, sexual: { ...enforced, threshold: 0.7 } } });
+    const { db, env, scan, current } = setup({ harassment: 0.9 }, { policies: { harassment: { ...enforced, threshold: 0.7 }, misinfo_health: { ...enforced, threshold: 0.7 } } });
     const holds: unknown[][] = [];
     Object.assign(env, { SEARCH_DB: { prepare: () => ({ bind: (...args: unknown[]) => ({ run: async () => (holds.push(args), { meta: { changes: 0 } }) }) }) } });
     const chat = { surface: 'live_chat' as const, subjectId: 'm-1', parentId: 's-1' };
@@ -223,7 +223,7 @@ describe('a text a person already called fine', () => {
     expect((await scan(TEXT, chat)).decision).toBe('none');
     expect(holds).toHaveLength(1);
     // Close to its own limit: not flagged, and held where the creator chose the strict setting
-    current.scores = { harassment: 0.9, sexual: 0.6 };
+    current.scores = { harassment: 0.9, misinfo_health: 0.6 };
     expect((await scan(TEXT, chat)).decision).toBe('none');
     expect(holds).toHaveLength(2);
   });
