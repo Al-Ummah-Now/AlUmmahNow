@@ -14,6 +14,7 @@ import * as React from 'react';
 import { compoundValue, isCopyKind, middleEllipsis, shortOf, shortUrl, valueDirection } from '../src/lib/list/cells';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -91,7 +92,7 @@ describe('cells as rendered', () => {
     assert.ok(tip, 'the tooltip is there');
     assert.ok(tip!.textContent!.includes(full), 'the full local time');
     assert.match(tip!.textContent!, /UTC/, 'and the UTC time');
-    assert.equal(r.q('this-year')!.querySelector('button'), null, 'a date has no copy button');
+    assertNoElement(r.q('this-year')!.querySelector('button'), 'a date has no copy button');
     assert.equal(r.q('this-year')!.tabIndex, 0, 'so the date itself takes keyboard focus');
     assert.equal(document.getElementById(r.q('this-year')!.getAttribute('aria-describedby')!)!.textContent!.includes(full), true, 'and is described by the full time');
     await r.unmount();
@@ -116,7 +117,7 @@ describe('cells as rendered', () => {
       React.createElement(CellValue, { value: 'amina@example.org', kind: 'email', testId: 'email' }),
       React.createElement(CellValue, { value: 'v2026.12.19.2', kind: 'version', testId: 'version' }),
     ));
-    for (const id of ['count', 'cost', 'status']) assert.equal(r.q(id)!.querySelector('button'), null, id);
+    for (const id of ['count', 'cost', 'status']) assertNoElement(r.q(id)!.querySelector('button'), id);
     for (const id of ['email', 'version']) assert.equal(r.q(id)!.querySelector('button')!.getAttribute('aria-label'), `Copy ${r.q(id)!.dataset.full}`, id);
     await r.unmount();
   });
@@ -176,7 +177,7 @@ describe('cells as rendered', () => {
     const { CellValue } = await import('../src/components/list/Cell');
     const r = await mount('en', React.createElement(CellValue, { value: null, testId: 'empty' }));
     assert.equal(r.q('empty')!.textContent, '—');
-    assert.equal(r.q('empty')!.querySelector('button'), null);
+    assertNoElement(r.q('empty')!.querySelector('button'));
     await r.unmount();
   });
 });

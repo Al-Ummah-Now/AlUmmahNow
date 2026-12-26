@@ -14,6 +14,7 @@ import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -86,7 +87,7 @@ describe('Retry all failed', () => {
 
   it('is not shown when nothing failed', async () => {
     const r = await mount({ failedShown: 0 });
-    assert.equal(r.q('jobs-retry-all-button'), null);
+    assertNoElement(r.q('jobs-retry-all-button'));
     assert.equal(r.container.textContent, '');
     await r.unmount();
   });

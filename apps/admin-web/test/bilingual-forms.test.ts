@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
+import { assertNoElement, assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -305,9 +306,9 @@ describe('bilingual admin forms in a DOM', () => {
         descriptionLocalized: { en: 'About', ar: 'نبذة' },
       };
       await m.render(await videoActions(refreshed));
-      assert.equal(m.q('video-edit-save'), save);
-      assert.equal(save.form, form);
-      assert.equal(document.activeElement, save);
+      assertSameElement(m.q('video-edit-save'), save);
+      assertSameElement(save.form, form);
+      assertSameElement(document.activeElement, save);
       assert.equal(save.disabled, false);
       assert.equal((m.q('video-edit-title') as HTMLInputElement).value, 'Edited');
       assert.equal((m.q('video-edit-title-ar') as HTMLInputElement).value, 'عنوان');
@@ -316,7 +317,7 @@ describe('bilingual admin forms in a DOM', () => {
 
       await m.render(await videoActions({ ...refreshed, title: 'Edited', titleLocalized: { en: 'Edited', ar: 'عنوان' } }));
       // Saved: the dialog closed; it opens again with what is stored now
-      assert.equal(m.q('video-edit-dialog'), null);
+      assertNoElement(m.q('video-edit-dialog'));
       await click(m.q('video-edit-open'));
       assert.equal((m.q('video-edit-description-ar') as HTMLTextAreaElement).value, 'نبذة');
       assert.equal((m.q('video-edit-title') as HTMLInputElement).value, 'Edited');

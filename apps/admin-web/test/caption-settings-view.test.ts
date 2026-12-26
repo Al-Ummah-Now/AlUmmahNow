@@ -18,6 +18,7 @@ import ar from '../src/i18n/messages/ar';
 import type { CaptionSettingsView as View } from '../src/lib/api/captions';
 import { CAPTION_TABS, type CaptionTab } from '../src/app/(protected)/captions-settings/tabs';
 import { saveEndsPageProblems } from './support/save-ends-page';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -151,10 +152,10 @@ describe('Captions & translation page', () => {
     assert.match(plan(bound)!.textContent!, /plan not known.*\$27\.50.*monthly allowance/);
     // No key: no plan line; the hint says there is no key and links to the key card
     const none = await render(view({ deeplKey: deeplKey({ set: false, last4: null, plan: null, test: null, source: null }) }), 'en', tabs);
-    assert.equal(plan(none), null);
+    assertNoElement(plan(none));
     assert.ok(dom(none).querySelector('[data-testid="deepl-no-key-link"]'));
     // The old "DeepL key: set." line is gone: the key card says it
-    assert.equal(dom(free).querySelector('[data-testid="translation-deepl-key"]'), null);
+    assertNoElement(dom(free).querySelector('[data-testid="translation-deepl-key"]'));
     // Arabic: «٥٠٠ ألف حرف», Arabic digits, no Latin digits
     const freeAr = await render(view({ deeplKeyBound: true, environment: { deeplKey: 'bound', environment: 'production' }, deeplKey: deeplKey() }), 'ar', tabs);
     assert.match(plan(freeAr)!.textContent!, /٥٠٠\u00a0ألف حرف شهريًا/);
@@ -219,7 +220,7 @@ describe('Captions & translation page', () => {
       const save = budget.querySelector('[data-testid="caption-settings-save"]')!;
       assert.ok(usage.compareDocumentPosition(save) & 4, 'the usage table comes before Save');
       const translation = dom(await render(fullView(), 'en', ['translation'], true, true));
-      assert.equal(translation.querySelector('[data-testid="deepl-key"]'), null, 'the key card is its own tab');
+      assertNoElement(translation.querySelector('[data-testid="deepl-key"]'), 'the key card is its own tab');
       assert.ok(dom(await render(fullView(), 'en', ['deepl-key'], true, true)).querySelector('[data-testid="deepl-key-save"]'));
     });
     it('the check flags a card or a control below Save', () => {
@@ -253,7 +254,7 @@ describe('Captions & translation page', () => {
     assert.equal(ran.querySelector('a')?.getAttribute('href'), '/operations/caption-jobs?filter=waiting_budget');
     assert.equal(show({ kind: 'ran', started: 3, stillWaiting: 0 }, 'en').textContent, `${en.captionSettings.savedResumedAll.replace('{started}', '3')} ${en.captionSettings.savedResumeOpen}`);
     assert.equal(show({ kind: 'starting' }, 'en').textContent, en.captionSettings.savedResuming);
-    assert.equal(show({ kind: 'starting' }, 'en').querySelector('a'), null);
+    assertNoElement(show({ kind: 'starting' }, 'en').querySelector('a'));
     assert.ok(show({ kind: 'slow' }, 'en').querySelector('a'));
     // Arabic: Arabic digits, no Latin
     const arText = show({ kind: 'ran', started: 20, stillWaiting: 712 }, 'ar').textContent!;

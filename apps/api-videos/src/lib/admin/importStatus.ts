@@ -104,8 +104,12 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 	const perVideo = new Map(
 		await Promise.all(
 			videoIds.map(async (videoId) => {
+				let unreadable = false;
 				const [video, tracks, drafts] = await Promise.all([
-					repo.getObject(videoId).catch(() => null),
+					repo.getObject(videoId).catch(() => {
+						unreadable = true;
+						return null;
+					}),
 					readTracks(env.subtitles, videoId).catch((error: unknown) => {
 						logger.warn('[ImportStatus] Could not read the subtitle tracks', { videoId, error: error instanceof Error ? error.message : String(error) });
 						return [] as SubtitleTrack[];
@@ -121,19 +125,20 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 					.sort()
 					.map((language) => captionState(language, latest.get(`${videoId}\u0000${language}`), trackBy.get(language), draftSet.has(language)))
 					.filter((c): c is ImportCaptionStatus => !!c);
-				return [videoId, { video, captions }] as const;
+				return [videoId, { video, unreadable, captions }] as const;
 			}),
 		),
 	);
 
 	return items.map((q) => {
-		const { video, captions } = perVideo.get(q.videoId) ?? { video: null, captions: [] };
+		const { video, unreadable, captions } = perVideo.get(q.videoId) ?? { video: null, unreadable: false, captions: [] };
 		const job = q.attachJobId ? jobs.get(q.attachJobId) : undefined;
 		const params = (job?.params ?? {}) as { sent?: unknown; done?: unknown; warnings?: unknown };
 		const result = (job?.result ?? {}) as { done?: unknown; warnings?: unknown; captionFailures?: NonNullable<AdminImportItemStatus['attach']>['captionFailures'] };
 		return {
 			videoId: q.videoId,
 			video: video ? { title: String(video.title ?? ''), processingStatus: video.processingStatus ?? null, isDeleted: !!video.isDeleted, ...(needsReupload(video) ? { needsReupload: true } : {}) } : null,
+			...(unreadable ? { unreadable: true } : {}),
 			attach: job
 				? {
 						jobId: job.id,

@@ -11,6 +11,7 @@ import { mount, openDom } from './support/dom';
 import { saveEndsPageProblems } from './support/save-ends-page';
 import { AreaDrafts, FormDialog, SettingsForm, SettingsPage, useDraft, useSettingsRefresh } from '../src/components/settings';
 import { saveInTurn } from '../src/components/settings/SettingsPage';
+import { assertNoElement } from './support/elements';
 
 const h = React.createElement as (type: unknown, props?: unknown, ...children: React.ReactNode[]) => React.ReactElement;
 
@@ -133,7 +134,7 @@ describe('a settings page', () => {
 
   it('shows no Save to who cannot save', async () => {
     const m = await mount(page({ canSave: false }, h(Section, { id: 'a' })));
-    assert.equal(m.q('page-save'), null);
+    assertNoElement(m.q('page-save'));
     await m.unmount();
   });
 
@@ -142,7 +143,7 @@ describe('a settings page', () => {
     const m = await mount(at('a'));
     await m.type('a', 'kept');
     await m.render(at('b'));
-    assert.equal(m.q('a'), null);
+    assertNoElement(m.q('a'));
     await m.render(at('a'));
     assert.equal(m.q<HTMLInputElement>('a')!.value, 'kept');
     await m.click('page-save');
@@ -154,16 +155,16 @@ describe('a settings page', () => {
 
   it('a form for one item opens in a dialog from its button, fresh each time', async () => {
     const m = await mount(h(FormDialog, { label: 'Add', title: 'Add one', testId: 'add', children: (close: () => void) => h('div', {}, h('input', { 'data-testid': 'name', defaultValue: '' }), h('button', { type: 'button', onClick: close, 'data-testid': 'done' })) }));
-    assert.equal(m.q('add-dialog'), null);
+    assertNoElement(m.q('add-dialog'));
     await m.click('add-open');
     assert.equal(m.q<HTMLDialogElement>('add-dialog')!.open, true);
     await m.type('name', 'x');
     await m.click('done');
-    assert.equal(m.q('add-dialog'), null);
+    assertNoElement(m.q('add-dialog'));
     await m.click('add-open');
     assert.equal(m.q<HTMLInputElement>('name')!.value, '');
     await m.click('add-close');
-    assert.equal(m.q('add-dialog'), null);
+    assertNoElement(m.q('add-dialog'));
     await m.unmount();
   });
 });

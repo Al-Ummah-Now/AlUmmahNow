@@ -13,6 +13,7 @@ import type { AdminFieldTranslateRequest } from '@al-ummah/shared-types';
 import { emptyLangs, filterMissing, missingItems, missingLang, suggestionOf, translateBatches, translateErrorCode, userTextEdit, userTextErrors, userTextPair } from '../src/lib/localized';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -175,7 +176,7 @@ describe('LocalizedFieldPair and Translate missing in a DOM', () => {
     assert.equal((p.q('name-ar') as HTMLInputElement).value, 'أخبار');
     assert.equal(p.q('name-status')?.getAttribute('aria-live'), 'polite');
     assert.match(p.q('name-status')?.textContent ?? '', /Arabic filled by machine translation/);
-    assert.equal(p.q('name-undo'), null, 'nothing was replaced, so no undo');
+    assertNoElement(p.q('name-undo'), 'nothing was replaced, so no undo');
     await p.unmount();
   });
 
@@ -186,7 +187,7 @@ describe('LocalizedFieldPair and Translate missing in a DOM', () => {
     assert.match(p.q('name-status')?.textContent ?? '', /replaced/);
     await click(p.q('name-undo'));
     assert.equal((p.q('name-en') as HTMLInputElement).value, 'Old english');
-    assert.equal(p.q('name-undo'), null);
+    assertNoElement(p.q('name-undo'));
     await p.unmount();
   });
 
@@ -219,7 +220,7 @@ describe('LocalizedFieldPair and Translate missing in a DOM', () => {
     const p = await pair({ en: 'Free', ar: '' }, () => ok('مجاني'), { inputTestIds: { en: 'tier-free-name', ar: 'tier-free-nameAr' } });
     assert.equal((p.q('tier-free-name') as HTMLInputElement).value, 'Free');
     assert.ok(p.q('tier-free-nameAr'));
-    assert.equal(p.q('name-en'), null);
+    assertNoElement(p.q('name-en'));
     assert.ok(p.q('name-translate-en'), 'the buttons keep the pair’s ids');
     await p.unmount();
   });

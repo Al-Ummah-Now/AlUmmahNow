@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import * as React from 'react';
 import { JOB_PIPELINES, type JobDetail, type JobsSummary, type JobSummary } from '@al-ummah/shared-types';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -128,7 +129,7 @@ describe('the jobs dashboard', () => {
     assert.ok(page.q('jobs-loading'));
     ready();
     await settle();
-    assert.equal(page.q('jobs-loading'), null);
+    assertNoElement(page.q('jobs-loading'));
     assert.equal(page.text('jobs-throughput-value'), '1.2K');
     assert.equal(page.text('jobs-failure-rate-value'), '1.25%');
     assert.equal(page.text('jobs-oldest-wait-value'), '7 min');
@@ -162,7 +163,7 @@ describe('the jobs dashboard', () => {
     assert.match(page.text('jobs-error')!, /Jobs could not be loaded\. Retry/);
     answers['GET list'] = () => ({ asOf: NOW, jobs: [job('a')], nextCursor: null, total: 1 });
     await page.click(page.q('jobs-error')!.querySelector('button'));
-    assert.equal(page.q('jobs-error'), null);
+    assertNoElement(page.q('jobs-error'));
     assert.equal(page.text('jobs-list-title'), 'Live jobs (1)');
     await unmount();
 
@@ -191,7 +192,7 @@ describe('the jobs dashboard', () => {
     }
     await React.act(async () => void dom.window.dispatchEvent(new dom.window.Event('online')));
     await settle();
-    assert.equal(page.q('jobs-paused'), null);
+    assertNoElement(page.q('jobs-paused'));
     assert.equal(asked('list').length, 2, 'one read at once when it is back');
   });
 
@@ -228,7 +229,7 @@ describe('the jobs dashboard', () => {
     const page = await opened();
     assert.deepEqual(['state', 'targetKind', 'targetId'].map((k) => asked('list')[0]!.query.get(k)), ['failed', 'video', 'v9']);
     assert.ok(page.q('jobs-target-filter'));
-    assert.equal(page.q('jobs-bulk'), null, 'retry all is about a pipeline, not an item');
+    assertNoElement(page.q('jobs-bulk'), 'retry all is about a pipeline, not an item');
   });
 
   it('show more asks for the next page of the same list', async () => {
@@ -236,7 +237,7 @@ describe('the jobs dashboard', () => {
     const page = await opened();
     await page.click(page.q('jobs-more'));
     assert.deepEqual([...page.box.querySelectorAll('[data-job]')].map((e) => e.getAttribute('data-job')), ['a', 'b', 'c']);
-    assert.equal(page.q('jobs-more'), null);
+    assertNoElement(page.q('jobs-more'));
   });
 
   it('a job: its reason, the current attempt alone, older ones when asked, and back to its row', async () => {
@@ -246,7 +247,7 @@ describe('the jobs dashboard', () => {
     const page = await opened();
     await page.click(page.box.querySelector('[data-job="b"] a'));
     assert.equal(dom.window.location.search, '?job=b');
-    assert.equal(page.q('jobs-list'), null);
+    assertNoElement(page.q('jobs-list'));
     assert.equal(page.text('job-title'), 'Video b');
     assert.match(page.text('job-reason')!, /Reason\s*It took too long\s*Automatic retries are used up/);
     assert.equal(page.q('job-errors')!.getAttribute('href'), '/errors/e1');
@@ -283,8 +284,8 @@ describe('the jobs dashboard', () => {
     assert.ok(sent[0]!.headers['Idempotency-Key']);
     assert.equal(sent[0]!.headers['Idempotency-Key'], sent[1]!.headers['Idempotency-Key']);
     assert.equal(page.text('job-command'), 'Retry is on its way.');
-    assert.equal(page.q('job-retry'), null);
-    assert.equal(page.q('job-blocked'), null);
+    assertNoElement(page.q('job-retry'));
+    assertNoElement(page.q('job-blocked'));
   });
 
   it('cancel asks first; a job that always runs to its end says so; a job that is gone says so', async () => {
@@ -317,7 +318,8 @@ describe('the jobs dashboard', () => {
     await page.choose('jobs-filter-pipeline', 'media');
     assert.deepEqual([button().disabled, page.text('jobs-bulk-why')], [true, 'Retry is off for this pipeline.']);
     await page.choose('jobs-filter-pipeline', 'captions');
-    assert.deepEqual([button().disabled, page.q('jobs-bulk-why')], [false, null]);
+    assert.equal(button().disabled, false);
+    assertNoElement(page.q('jobs-bulk-why'));
     await page.click(button());
     assert.deepEqual(asked('retry-failed/preview')[0]!.body, { pipeline: 'captions' });
     assert.equal(asked('retry-failed').length, 0);
@@ -330,7 +332,8 @@ describe('the jobs dashboard', () => {
   it('actions off: read only; the pipelines that have them are a super admin’s to choose', async () => {
     answers['GET actions'] = () => ({ on: false, pipelines: [], canManage: false });
     let page = await opened();
-    assert.deepEqual([page.q('jobs-bulk'), page.q('jobs-action-settings')], [null, null]);
+    assertNoElement(page.q('jobs-bulk'));
+    assertNoElement(page.q('jobs-action-settings'));
     await unmount();
     answers['GET actions'] = () => ({ on: true, pipelines: ['captions'], canManage: true });
     answers['PUT actions'] = (c) => ({ on: true, pipelines: (c.body as { pipelines: string[] }).pipelines, canManage: true });

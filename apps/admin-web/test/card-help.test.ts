@@ -30,6 +30,7 @@ import { HelpCard } from '../src/components/help/HelpCard';
 import { ChartTips, Tip, useControlTip } from '../src/components/help/Tip';
 import { renderStatic } from './support/render';
 import { EXEMPT_FILES, SRC, attr, isCardClass, scanCovered, scanSource } from './support/card-help-scan';
+import { assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -257,7 +258,7 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     await r.key(btn, 'Escape');
     assert.equal(btn.getAttribute('aria-expanded'), 'false');
     assert.ok(!pop.hasAttribute('data-open'));
-    assert.equal(document.activeElement, btn, 'focus stays on the "!"');
+    assertSameElement(document.activeElement, btn, 'focus stays on the "!"');
     await r.click(btn);
     assert.equal(r.q('[data-testid="card-help"]').dataset.tipState, 'pinned');
     await r.click(btn);
@@ -286,7 +287,7 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     assert.equal(chip.dataset.tipState, 'focus', 'still open with focus on Learn more');
     await r.key(more, 'Escape');
     assert.equal(chip.dataset.tipState, 'closed');
-    assert.equal(document.activeElement, chip, 'Escape from the bubble returns focus to the tag');
+    assertSameElement(document.activeElement, chip, 'Escape from the bubble returns focus to the tag');
     await r.act(() => chip.focus());
     await r.act(() => r.outside.focus());
     assert.equal(chip.dataset.tipState, 'closed', 'focus left for the page');
@@ -310,10 +311,10 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
           await new Promise((resolve) => setTimeout(resolve, 350));
         });
         assert.ok(bubble.hasAttribute('data-open'));
-        assert.equal(document.activeElement, focused);
+        assertSameElement(document.activeElement, focused);
         await r.key(focused, 'Escape');
         assert.ok(!bubble.hasAttribute('data-open'));
-        assert.equal(document.activeElement, focused);
+        assertSameElement(document.activeElement, focused);
       } finally {
         Reflect.deleteProperty(dom.window, 'matchMedia');
         await r.done();
@@ -356,7 +357,7 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
     await r.key(ctl, 'Escape');
     assert.equal(ctl.dataset.tipState, 'closed');
     assert.ok(!pop.hasAttribute('data-open'));
-    assert.equal(document.activeElement, ctl, 'focus stays on the control');
+    assertSameElement(document.activeElement, ctl, 'focus stays on the control');
     await r.act(() => r.outside.focus());
     await r.act(() => ctl.focus());
     assert.equal(ctl.dataset.tipState, 'focus');
@@ -390,11 +391,11 @@ describe('tooltips in a DOM: hover, focus, tap, Escape, one at a time', () => {
       assert.equal(pop.style.top, '28px');
       await r.key(mark(0), 'ArrowRight');
       assert.equal(pop.style.top, '29px');
-      assert.equal(document.activeElement, mark(1));
+      assertSameElement(document.activeElement, mark(1));
       assert.deepEqual(lines(), ['Dec 2: $2.00', 'Alerts: 1']);
       assert.deepEqual([0, 1, 2].map((i) => mark(i).tabIndex), [-1, 0, -1], 'one tab stop, on the focused mark');
       await r.key(mark(1), 'Home');
-      assert.equal(document.activeElement, mark(locale === 'ar' ? 2 : 0));
+      assertSameElement(document.activeElement, mark(locale === 'ar' ? 2 : 0));
       await r.key(document.activeElement!, 'Escape');
       assert.equal(r.q('[data-testid="chart"]').dataset.tipState, 'closed');
       await r.done();

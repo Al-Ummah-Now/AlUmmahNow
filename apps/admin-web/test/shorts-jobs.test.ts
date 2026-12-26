@@ -15,6 +15,7 @@ import * as React from 'react';
 import type { AdminShortExtraction, AdminShortsJobDetail, AdminShortsJobsSummary, AdminShortSuggestionRun, ShortsJobLogEntry } from '@al-ummah/shared-types';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -184,10 +185,10 @@ describe('Shorts jobs view', () => {
   it('says what is switched off and links to its row on the Features page', async () => {
     const r = await mount((m) => React.createElement(m.ShortsSwitchNotices, { switches: SUMMARY.switches }));
     assert.equal(r.q('shorts-jobs-switch-shortsSuggestAuto')!.getAttribute('href'), '/features?focus=shortsSuggestAuto#shortsSuggestAuto');
-    assert.equal(r.q('shorts-jobs-switch-shortsSuggest'), null);
+    assertNoElement(r.q('shorts-jobs-switch-shortsSuggest'));
     await r.unmount();
     const on = await mount((m) => React.createElement(m.ShortsSwitchNotices, { switches: { shortsSuggest: true, shortsSuggestAuto: true, shortsExtract: true } }));
-    assert.equal(on.q('shorts-jobs-switches-off'), null);
+    assertNoElement(on.q('shorts-jobs-switches-off'));
     await on.unmount();
   });
 
@@ -199,11 +200,11 @@ describe('Shorts jobs view', () => {
     assert.equal(status('bad'), en.shortsJobs.statuses.failed);
     assert.equal(r.q('shorts-job-reason', r.row('bad'))!.textContent, en.shortsJobs.reasons.ai_failed);
     // Its last line is the failure the reason already says: not repeated
-    assert.equal(r.q('shorts-log-line', r.row('bad')), null);
+    assertNoElement(r.q('shorts-log-line', r.row('bad')));
     assert.equal(status('busy'), en.shortsJobs.statuses.running);
     assert.equal(r.q('shorts-job-step', r.row('busy'))!.textContent, en.shortsJobs.steps.analyzing);
     assert.equal(status('stop'), en.shortsJobs.statuses.cancelled);
-    assert.equal(r.q('shorts-job-reason', r.row('stop')), null);
+    assertNoElement(r.q('shorts-job-reason', r.row('stop')));
     assert.equal(r.q('shorts-job-reason', r.row('odd'))!.textContent, 'Other (weird_code)');
     assert.equal(r.q('shorts-job-cost', r.row('ok'))!.textContent, '$0.022');
     assert.equal(r.q('shorts-job-open', r.row('ok'))!.getAttribute('href'), '/operations/shorts-jobs/runs/ok');
@@ -213,9 +214,9 @@ describe('Shorts jobs view', () => {
   it('Retry only on failed jobs (not cancelled), Cancel only on working ones, both behind creators:manage', async () => {
     const r = await mount((m) => React.createElement(m.ShortsJobsTable, { kind: 'suggest', jobs: RUNS, canManage: true }));
     assert.ok(r.q('shorts-job-retry', r.row('bad')));
-    for (const id of ['ok', 'busy', 'stop']) assert.equal(r.q('shorts-job-retry', r.row(id)), null, id);
+    for (const id of ['ok', 'busy', 'stop']) assertNoElement(r.q('shorts-job-retry', r.row(id)), id);
     assert.ok(r.q('shorts-job-cancel', r.row('busy')));
-    for (const id of ['ok', 'bad', 'stop']) assert.equal(r.q('shorts-job-cancel', r.row(id)), null, id);
+    for (const id of ['ok', 'bad', 'stop']) assertNoElement(r.q('shorts-job-cancel', r.row(id)), id);
 
     await r.click(r.q('shorts-job-retry', r.row('bad'))!);
     assert.deepEqual(calls.retry, ['suggest:bad']);
@@ -272,8 +273,8 @@ describe('Shorts jobs view', () => {
     await r.unmount();
 
     const none = await mount((m) => React.createElement(m.ShortsJobDetailView, { detail: { ...detail, earlierLogLines: 0 }, canManage: false }));
-    assert.equal(none.q('shorts-job-earlier'), null);
-    assert.equal(none.q('shorts-job-retry'), null);
+    assertNoElement(none.q('shorts-job-earlier'));
+    assertNoElement(none.q('shorts-job-retry'));
     await none.unmount();
   });
 

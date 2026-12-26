@@ -42,7 +42,8 @@ import { bodyLimit } from 'hono/body-limit';
  *                                 owner, uploaded by the admin, no tier quotas or limits); the TUS
  *                                 session is the admin's, used with their Admin Tools token. The same
  *                                 file again resumes its unfinished video; a file already uploaded
- *                                 answers 409 already_imported with its item. Audited per video.
+ *                                 answers 409 already_imported with its item, unless its video was
+ *                                 deleted (restorable or not): then it becomes a new video. Audited per video.
  *   GET  /items/by-video/:videoId[?pageSize=] the file a video was imported from, and where it is in its batch's pages:
  *                                 { item, page } (the Errors page links here through the Imports view)
  *   POST /items/:id/uploaded      the app sent the whole file → { item }
@@ -193,7 +194,7 @@ app.get('/placeholder-title', async (c) => {
   if (!channelId || channelId.length > 200 || !/^[0-9a-f]{64}$/.test(sha256)) return fail(c, 400, 'invalid_request', 'A channel and SHA-256 are required');
   const item = await c.env.REPORTS_DB.prepare("SELECT * FROM import_items WHERE channel_id = ? AND sha256 = ? AND state = 'uploaded'")
     .bind(channelId, sha256).first<ImportItemRow>();
-  if (!item?.video_id || await needsReupload(c, item.video_id)) return c.json({ success: true, result: null });
+  if (!item?.video_id || await mayComeAgain(c, item.video_id)) return c.json({ success: true, result: null });
   try {
     const { title, snapshot } = await videos<{ title: string | null; snapshot: string | null }>(c, `/import/videos/${encodeURIComponent(item.video_id)}/placeholder-title`, { query: { channelId } });
     return c.json({ success: true, result: { itemId: item.id, videoId: item.video_id, title, snapshot } });
@@ -525,11 +526,18 @@ async function batchPage(c: C, batch: ImportBatchRow) {
   });
 }
 
-/** The file's video asked to be uploaded again (its bytes did not arrive as sent): the same file may come again. */
-async function needsReupload(c: C, videoId: string | null): Promise<boolean> {
+/**
+ * The same file may come again: its video is gone or deleted (also while it can still be restored: the
+ * file becomes a new video, and restoring the old one stays possible), or asked to be uploaded again
+ * (its bytes did not arrive as sent).
+ */
+async function mayComeAgain(c: C, videoId: string | null): Promise<boolean> {
   if (!videoId) return false;
   const { items } = await videos<{ items: AdminImportItemStatus[] }>(c, '/import/status', { method: 'POST', json: { items: [{ videoId, attachJobId: null }] } });
-  return items[0]?.video?.needsReupload === true;
+  const status = items[0];
+  // Not known is not gone: a video that is there must not be imported twice
+  if (!status || status.unreadable) throw new VideosError(503, 'busy', 'The video could not be read; retry');
+  return !status.video || status.video.isDeleted || status.video.needsReupload === true;
 }
 
 type Initiated = { videoId: string; tusSessionId: string; tusUploadId?: string; chunkSize: number; resumable: boolean; expiresAt?: string; reused?: boolean };
@@ -542,7 +550,7 @@ app.post('/batches/:id/items', async (c) => {
   const { sha256, fileName, fileSize, upload } = parsed.value;
   const db = c.env.REPORTS_DB;
   const existing = await db.prepare('SELECT * FROM import_items WHERE channel_id = ? AND sha256 = ?').bind(batch.channel_id, sha256).first<ImportItemRow>();
-  if (existing?.state === 'uploaded' && !(await needsReupload(c, existing.video_id))) {
+  if (existing?.state === 'uploaded' && !(await mayComeAgain(c, existing.video_id))) {
     return c.json({ success: false, code: 'already_imported', error: 'This file is already in this channel', item: itemView(existing) }, 409);
   }
   const t = now();

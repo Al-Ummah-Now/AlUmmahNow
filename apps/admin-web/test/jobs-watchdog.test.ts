@@ -15,6 +15,7 @@ import * as React from 'react';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import type { WatchdogRun } from '../src/lib/api/content-types';
+import { assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -92,7 +93,7 @@ describe('Stalled-job check', () => {
     assert.equal(button.getAttribute('aria-busy'), null);
     const status = r.q('[data-testid="jobs-watchdog-status"]')!;
     assert.equal(status.getAttribute('role'), 'status');
-    assert.equal(document.activeElement, status);
+    assertSameElement(document.activeElement, status);
     const text = textWithoutPopovers(r.q('[data-testid="jobs-watchdog-last"]')!);
     assert.ok(text.includes('Run by Yusuf Rahman.'), text);
     assert.ok(!text.includes('@'), 'no email');
@@ -109,7 +110,7 @@ describe('Stalled-job check', () => {
     const alert = r.q('[data-testid="jobs-watchdog-alert"]')!;
     assert.equal(alert.getAttribute('role'), 'alert');
     assert.equal(alert.textContent, en.jobs.watchdogFailed);
-    assert.equal(document.activeElement, alert);
+    assertSameElement(document.activeElement, alert);
     await r.unmount();
   });
 

@@ -58,14 +58,24 @@ export function expectNoErrorHop(urls: string[]): void {
  * attached): React keeps the props of every element it hydrated under a
  * `__reactProps$<id>` key. A click on server-rendered markup before that is
  * lost or becomes a full page load. Web-first: no sleeps, no networkidle.
+ * Only an element that went away while it was asked is asked again; any other
+ * error, such as a locator that fits two elements, is shown as it is.
  */
 export async function expectHydrated(locator: Locator, timeout = 30000): Promise<void> {
   await expect(locator).toBeVisible({ timeout });
   await expect
-    .poll(() => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$'))).catch(() => false), {
-      message: 'the element was never hydrated by React',
-      timeout,
-    })
+    .poll(
+      () =>
+        locator
+          .evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$')), undefined, { timeout: 5000 })
+          .catch((error: unknown) => {
+            const text = String(error);
+            const gone = /Timeout \d+ms exceeded|context was destroyed|because of a navigation|not attached to the DOM/i.test(text);
+            if (gone && !text.includes('strict mode violation')) return false;
+            throw error;
+          }),
+      { message: 'the element was never hydrated by React', timeout },
+    )
     .toBe(true);
 }
 

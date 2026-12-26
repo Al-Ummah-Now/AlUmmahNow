@@ -36,6 +36,7 @@ import {
   type ReportableEntityType,
   type CsamSettings,
   type CsamTakedownJob,
+  noCaseAboutSignalSql,
 } from '@al-ummah/shared-types';
 import { DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { platformStore, tenantIdOf } from '@al-ummah/tenancy/worker';
@@ -474,16 +475,14 @@ export async function itemsUnderCase(db: Db, type: ItemRef['type']): Promise<str
 export const noCaseAboutSql = (a: string): string =>
   `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL AND tc.item_type = ${a}.entity_type AND tc.item_id = ${a}.entity_id AND ${hides('tc')})`;
 
-/** SQL: no case is about the item a moderation_signals row (alias `a`) is about, or about what that is on. */
-export const noCaseAboutSignalSql = (a: string): string =>
-  `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL AND tc.item_type IN ('video', 'livestream', 'comment', 'post', 'live_chat') AND tc.item_id IN (${a}.subject_id, ${a}.parent_id))`;
-
 /**
  * SQL: no case is about the comment or message a moderation_appeals row (alias `a`) is about, or about what that is on. Only
  * its check says what it is on, so an appeal whose check is gone counts as under a case.
  */
 export const noCaseAboutAppealSql = (a: string): string =>
   `EXISTS (SELECT 1 FROM moderation_signals ts WHERE ts.id = ${a}.signal_id AND ts.subject_id = ${a}.subject_id AND ${noCaseAboutSignalSql('ts')})`;
+
+export { noCaseAboutSignalSql };
 
 /** Starts the takedown of a mapped case and freezes its uploader. */
 async function containCase(env: CsamEnv, row: CaseRow, resolution: CsamResolution, actorId: string): Promise<void> {

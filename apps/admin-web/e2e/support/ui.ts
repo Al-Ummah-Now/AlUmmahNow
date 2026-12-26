@@ -249,14 +249,30 @@ export async function clippedTables(page: Page): Promise<string[]> {
  * Waits until React has hydrated `locator` (it carries React's props). Text typed into a
  * server-rendered controlled field before that is reset by hydration (NEWSLETTER-02 on WebKit,
  * #1459: the first field filled came back empty).
+ * Only "not yet" is asked again; any other error, such as a locator that fits two elements, is
+ * shown as it is.
  */
 export async function waitForHydration(locator: import('@playwright/test').Locator) {
+  await expect(locator).toBeAttached({ timeout: 30_000 });
   await expect
-    .poll(() => locator.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$'))).catch(() => false), {
-      message: 'the field never hydrated',
-      timeout: 30_000,
-    })
+    .poll(
+      () =>
+        locator
+          .evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps$')), undefined, { timeout: 5_000 })
+          .catch((error: unknown) => {
+            if (isNotYet(error)) return false;
+            throw error;
+          }),
+      { message: 'the field never hydrated', timeout: 30_000 },
+    )
     .toBe(true);
+}
+
+/** The element went away while it was asked: a navigation, or React put a new one in its place */
+function isNotYet(error: unknown): boolean {
+  const text = String(error);
+  if (text.includes('strict mode violation')) return false;
+  return /Timeout \d+ms exceeded|context was destroyed|because of a navigation|not attached to the DOM/i.test(text);
 }
 
 /**

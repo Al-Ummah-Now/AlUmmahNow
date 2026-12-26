@@ -14,6 +14,7 @@ import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
 import { visibleSubPages, type NavAccess } from '../src/components/shell/nav-model';
 import { dropBubbles, renderStatic, withI18n } from './support/render';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -284,7 +285,7 @@ describe('in the browser', () => {
       assert.equal(page.q('category-add-kids')!.getAttribute('aria-checked'), 'false', 'never set for them');
       await page.click('category-add-submit');
       assert.ok(page.q('category-add-kids-question'));
-      assert.equal(page.q('category-add-submit'), null, 'one way forward at a time');
+      assertNoElement(page.q('category-add-submit'), 'one way forward at a time');
       await page.click(`category-add-kids-question-${answer}`);
       const bodies = calls.map((c) => c[1] as Record<string, unknown>);
       assert.equal(bodies.length, 2);
@@ -297,7 +298,7 @@ describe('in the browser', () => {
   it('turning the switch on for a category that has videos says what happens to them', async () => {
     const page = await mount(React.createElement(CategoriesAdmin, { initial: list, history: [] }));
     await page.click('category-edit-fiqh');
-    assert.equal(page.q('category-edit-kids-note'), null);
+    assertNoElement(page.q('category-edit-kids-note'));
     await page.click('category-edit-kids');
     assert.match(page.q('category-edit-kids-note')!.textContent!, /will be checked/);
     await page.done();

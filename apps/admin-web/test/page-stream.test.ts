@@ -11,6 +11,7 @@ import { BoundaryError } from '../src/components/FriendlyError';
 import { errorReporter } from '../src/lib/errors/reporter';
 import { resetLeaving, watchLeaving } from '../src/lib/errors/leaving';
 import { holdReload } from '../src/lib/version-skew/recovery';
+import { assertNoElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -176,7 +177,7 @@ describe('the admin error boundary', () => {
     await m.show(cut());
     assert.deepEqual(m.calls, ['retry']);
     assert.equal(q('page-loading-again')?.textContent, 'The connection dropped. Loading the page again…');
-    assert.equal(q('friendly-error'), null);
+    assertNoElement(q('friendly-error'));
     assert.deepEqual(reports.map((r) => [r.opts.shown, r.opts.extra?.screen]), [[undefined, 'loading-again']], 'still reported');
     // The boundary stays mounted and gets the new load's error
     await m.show(cut());

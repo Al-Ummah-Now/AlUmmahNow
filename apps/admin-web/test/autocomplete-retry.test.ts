@@ -10,6 +10,7 @@ import * as React from 'react';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { Autocomplete, type AutocompleteSource } from '../src/components/search/Autocomplete';
 import en from '../src/i18n/messages/en';
+import { assertSameElement } from './support/elements';
 
 (globalThis as unknown as { React: unknown }).React = React;
 
@@ -69,10 +70,10 @@ describe('a failed opening list', () => {
     await r.focus(r.q('input')!);
     assert.equal(r.q('status')!.textContent, en.autocomplete.listFailed);
     await r.tab();
-    assert.equal(document.activeElement, r.q('retry'));
+    assertSameElement(document.activeElement, r.q('retry'));
     assert.ok(r.open(), 'the list stays while focus is in it');
     await r.click(r.q('retry')!);
-    assert.equal(document.activeElement, r.q('input'));
+    assertSameElement(document.activeElement, r.q('input'));
     assert.ok(r.open() && r.q('option') && !r.q('error'));
     assert.deepEqual(r.cursors, [null, null]);
     await r.unmount();
@@ -119,7 +120,7 @@ describe('a failed opening list', () => {
     assert.equal(r.q('status')!.getAttribute('aria-atomic'), 'true');
     await r.tab();
     await r.tab(true);
-    assert.equal(document.activeElement, r.q('input'));
+    assertSameElement(document.activeElement, r.q('input'));
     assert.ok(r.open() && r.q('retry'));
     assert.deepEqual(r.cursors, [null]);
     await r.focus(document.querySelector<HTMLElement>('#after')!);

@@ -1,0 +1,109 @@
+name: Review eval
+
+# By hand only: measures the automated checks of titles, comments, speech and pictures on made-up test sets
+# (apps/processor/eval/README.md), before and after a change. It asks real models, so it costs money.
+#
+# - workflow_dispatch on main only: no pull_request, push or schedule. It runs main or feat/review-accuracy.
+# - Workers AI only, with the token CI already has: nothing is read from or written to a database, a bucket,
+#   a queue or a deployment.
+# - Never more than 3,500 calls and $1.00 in one run, here and in run.mjs, whatever the inputs say. One run at
+#   a time; "Re-run" is refused, because it would pay a second time.
+# - The artifact and the log hold the results of the made-up sets. For the private titles (a qa secret) only the
+#   number and the result are printed.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: probe = one call; sets = the test sets, before and after; timing = the time of spoken words
+        type: choice
+        options: [probe, sets, timing]
+        default: probe
+      ref:
+        description: The version to measure
+        type: choice
+        options: [main, feat/review-accuracy]
+        default: main
+      max_calls:
+        description: Stop at this many calls (at most 3500)
+        type: string
+        default: '3500'
+      max_usd:
+        description: Stop at this cost in USD (at most 1.00)
+        type: string
+        default: '1.00'
+      confirm:
+        description: 'Type "spend" to start'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: qa
+    steps:
+      - name: Check the inputs
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          REF: ${{ inputs.ref }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          MAX_USD: ${{ inputs.max_usd }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$CONFIRM" = spend ] || fail 'type "spend" to start'
+          [ "$GITHUB_RUN_ATTEMPT" = 1 ] || fail 'start a new run instead of running this one again'
+          case "$REF" in main|feat/review-accuracy) ;; *) fail 'not a version this may run' ;; esac
+          [[ "$MAX_CALLS" =~ ^[0-9]{1,4}$ ]] && [ "$MAX_CALLS" -ge 1 ] && [ "$MAX_CALLS" -le 3500 ] || fail 'max_calls is 1 to 3500'
+          [[ "$MAX_USD" =~ ^(0\.[0-9]{1,4}|1(\.0{1,4})?)$ ]] || fail 'max_usd is at most 1.00'
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # What "before" is
+      - name: Fetch main
+        run: git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install the tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund esbuild@0.28.2 sharp@0.35.6 zod@4.6.7
+
+      - name: Install the voice and ffmpeg
+        if: inputs.what == 'timing'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg
+
+      - name: Measure
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          REVIEW_EVAL_PRIVATE_TITLES: ${{ secrets.REVIEW_EVAL_PRIVATE_TITLES }}
+          EVAL_MODULES: ${{ runner.temp }}/tools/node_modules
+          OUT: ${{ runner.temp }}/eval
+          WHAT: ${{ inputs.what }}
+          MAX_CALLS: ${{ inputs.max_calls }}
+          MAX_USD: ${{ inputs.max_usd }}
+        run: node --no-warnings apps/processor/eval/workflow.mjs
+
+      - name: Keep the results of the made-up sets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-eval-${{ inputs.what }}
+          path: ${{ runner.temp }}/eval/share/
+          if-no-files-found: ignore
+          retention-days: 30

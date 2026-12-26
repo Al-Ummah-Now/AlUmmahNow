@@ -685,3 +685,7 @@ export const noCaseAboutReviewSql = (a: string): string =>
      AND ${caseHidesSql('tc')})
    AND NOT (${a}.subject_type IN ('profile_picture', 'profile_banner') AND EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_profile_image
      WHERE tc.item_kind = 'profile_image' AND tc.uploader_id = ${a}.subject_id AND tc.status <> 'closed'))`;
+
+/** SQL: no case is about the item a moderation_signals row (alias `a`) is about, or about what that is on. */
+export const noCaseAboutSignalSql = (a: string): string =>
+  `NOT EXISTS (SELECT 1 FROM csam_cases tc INDEXED BY idx_csam_cases_item WHERE tc.item_id IS NOT NULL AND tc.item_type IN ('video', 'livestream', 'comment', 'post', 'live_chat') AND tc.item_id IN (${a}.subject_id, ${a}.parent_id))`;

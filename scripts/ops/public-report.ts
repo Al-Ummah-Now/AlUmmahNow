@@ -57,7 +57,89 @@ export interface ActionRow { app?: unknown; source?: unknown; item_type?: unknow
 /** dropped: GET/HEAD responses the client stopped reading (prod-errors isDroppedConnection), not errors */
 export interface LogCount { app: string; warn: number; error: number; dropped?: number; readable: boolean }
 
+/** One source and category of the video review, by what a person decided; `model` and the score bands are for the sealed part. */
+export interface ReviewAgreementRow { decision?: unknown; source?: unknown; category?: unknown; version?: unknown; n?: unknown }
+export interface ReviewCheckRow { mode?: unknown; video?: unknown; route?: unknown; hold_cause?: unknown; version?: unknown; n?: unknown }
+export interface ReviewFigures { checks: ReviewCheckRow[]; findings: ReviewAgreementRow[] }
+
+const REVIEW_SOURCES = ['metadata', 'thumbnail', 'frame', 'transcript', 'image'];
+const REVIEW_CATEGORIES = [
+	'sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'hate', 'sectarian_hate', 'violent_extremism', 'harassment', 'charity_scam', 'spam', 'impersonation', 'misinfo_health', 'self_harm',
+];
+
+/** The version of the rules a check was made with, a constant of the code. */
+const publicVersion = (v: unknown) => (typeof v === 'string' && /^(video-review|mod)-v\d{1,3}$/.test(v) ? v : 'other');
+const versionsOf = (rows: Array<{ version?: unknown }>) => [...new Set(rows.map((r) => publicVersion(r.version)))].sort();
+
+const FAILURE_KINDS = ['timeout', 'rate_limit', 'server_error', 'unreadable_answer', 'media', 'other'] as const;
+const FAILURE_THEN = ['went_on', 'retried', 'gave_up'] as const;
+/** Failed steps of the video review: why, and what followed. */
+export interface ReviewFailureRow { then: (typeof FAILURE_THEN)[number]; kind: (typeof FAILURE_KINDS)[number]; n: number }
+
+const ANSWERS = ['approve', 'reject', 'waiting', 'recorded'] as const;
+
+/** Counts only: what the check held (or, while it only records, would have held) per source and category, and what people said. */
+function reviewFigures(r: ReviewFigures): string[] {
+	const count = (v: unknown) => Number(publicCount(v)) || 0;
+	const unanswered = (c: ReviewCheckRow) => c.route === 'hold' && (c.hold_cause === 'check_failed' || c.hold_cause === 'budget');
+	const checks = versionsOf(r.checks).flatMap((version) => [false, true].flatMap((recorded) => [true, false].map((video) => {
+		const mine = r.checks.filter((c) => publicVersion(c.version) === version && (c.mode === 'shadow') === recorded && !!c.video === video);
+		const total = (of: ReviewCheckRow[]) => of.reduce((sum, c) => sum + count(c.n), 0);
+		const [passed, failed, held] = [total(mine.filter((c) => c.route === 'approve')), total(mine.filter(unanswered)), total(mine.filter((c) => c.route === 'hold' && !unanswered(c)))];
+		return passed + held + failed ? `- ${version} ${video ? 'videos' : 'other items'} ${recorded ? 'only recorded' : 'enforced'} checked ${passed + held + failed} ${recorded ? 'would hold' : 'held'} ${held} no answer ${failed}` : '';
+	}))).filter(Boolean);
+	const rows = new Map<string, Record<(typeof ANSWERS)[number], number>>();
+	for (const f of r.findings) {
+		const answer = ANSWERS.find((a) => a === f.decision);
+		if (!answer) continue;
+		const key = `${publicVersion(f.version)} ${ONE_OF(REVIEW_SOURCES)(f.source)} ${ONE_OF(REVIEW_CATEGORIES)(f.category)}`;
+		const row = rows.get(key) ?? { approve: 0, reject: 0, waiting: 0, recorded: 0 };
+		row[answer] += count(f.n);
+		rows.set(key, row);
+	}
+	return [
+		...(checks.length ? checks : ['- nothing checked']),
+		...[...rows].sort(([a], [b]) => a.localeCompare(b)).map(([key, n]) => `- found ${key} only recorded ${n.recorded} waiting ${n.waiting} approved ${n.approve} rejected ${n.reject}`),
+	];
+}
+
+/** The checks of one kind of text with one outcome; the language is for the sealed part. */
+export interface TextCheckRow { surface?: unknown; outcome?: unknown; category?: unknown; answer?: unknown; version?: unknown; n?: unknown; missed?: unknown }
+
+const TEXTS: Record<string, string> = { video_metadata: 'titles', video_comment: 'comments', community_post: 'posts', post_comment: 'post comments', live_chat: 'chat' };
+const TEXT_CATEGORIES = [
+	'S1', 'S2', 'S3', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14',
+	'sectarian_hate', 'violent_extremism', 'charity_scam', 'impersonation', 'harassment', 'spam', 'sexual', 'misinfo_health', 'religious_authenticity',
+];
+
+/** Counts only: how many texts of each kind were checked and flagged, for what, and what people answered. */
+function textFigures(rows: TextCheckRow[]): string[] {
+	const count = (v: unknown) => Number(publicCount(v)) || 0;
+	const sum = (of: TextCheckRow[], field: 'n' | 'missed' = 'n') => of.reduce((total, r) => total + count(r[field]), 0);
+	const out: string[] = [];
+	for (const [surface, words] of Object.entries(TEXTS)) for (const version of versionsOf(rows)) {
+		const name = `${version} ${words}`;
+		const mine = rows.filter((r) => r.surface === surface && publicVersion(r.version) === version);
+		if (!mine.length) continue;
+		const flagged = mine.filter((r) => r.outcome === 'flagged');
+		out.push(`- ${name} checked ${sum(mine)} flagged ${sum(flagged)} not checked ${sum(mine.filter((r) => r.outcome === 'not_checked'))} missed ${sum(mine, 'missed')}`);
+		const category = (r: TextCheckRow) => ONE_OF(TEXT_CATEGORIES)(r.category);
+		for (const c of [...new Set(flagged.map(category))].sort()) {
+			const of = flagged.filter((r) => category(r) === c);
+			const [right, wrong] = ['right', 'wrong'].map((a) => sum(of.filter((r) => r.answer === a))) as [number, number];
+			out.push(`- flagged ${name} ${c} ${sum(of)} right ${right} wrong ${wrong} not answered ${sum(of) - right - wrong}`);
+		}
+	}
+	return out.length ? out : ['- nothing checked'];
+}
+
 export interface ErrorsData {
+	/** Null: not readable */
+	texts: TextCheckRow[] | null;
+	/** Null: not readable */
+	reviews: ReviewFigures | null;
+	/** Null: not readable */
+	reviewFailures: ReviewFailureRow[] | null;
 	env: unknown;
 	since: Date;
 	until: Date;
@@ -110,6 +192,12 @@ export function publicErrors(d: ErrorsData): string[] {
 		for (const [key, n] of [...actionKinds(d.actions)].sort()) out.push(`- ${key} count ${n}`);
 	}
 	out.push('', '## Cost collector', d.collectorFailures === null ? 'not readable' : `${publicCount(d.collectorFailures)} failed runs`);
+	out.push('', '## Video review (60 days)', ...(d.reviews ? reviewFigures(d.reviews) : ['not readable']));
+	out.push('', '## Video review: failed steps (logs)');
+	if (!d.reviewFailures) out.push('not readable');
+	else if (!d.reviewFailures.length) out.push('- none');
+	else for (const f of d.reviewFailures) out.push(`- ${ONE_OF(FAILURE_THEN)(f.then)} ${ONE_OF(FAILURE_KINDS)(f.kind)} ${publicCount(f.n)}`);
+	out.push('', '## Titles and comments (60 days)', ...(d.texts ? textFigures(d.texts) : ['not readable']));
 	out.push('', '## Logs (events)');
 	for (const l of d.logs) out.push(l.readable ? `- ${publicApp(l.app)} warn ${publicCount(l.warn)} error ${publicCount(l.error)}${l.dropped ? ` dropped ${publicCount(l.dropped)}` : ''}` : `- ${publicApp(l.app)} not readable`);
 	return out;

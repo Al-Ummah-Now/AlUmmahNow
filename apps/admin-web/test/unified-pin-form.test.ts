@@ -8,6 +8,7 @@ import Module from 'node:module';
 import type { DiscoveryAdminState } from '@al-ummah/shared-types';
 import { JSDOM } from 'jsdom';
 import { parsePlace, placeGroups, placeValue, type PinPlace } from '../src/components/discovery/pin-model';
+import { assertSameElement } from './support/elements';
 
 Object.assign(globalThis, { React });
 const categories = [{ value: 'quran', label: { en: 'Quran', ar: 'القرآن' } }];
@@ -76,7 +77,7 @@ it('keeps empty-video validation focused with suggestions closed, then submits t
     });
     const picker = document.querySelector('[data-testid="pin-form-video-input"]')!;
     const alert = document.querySelector('[role="alert"][data-testid="pin-form-video-error"]')!;
-    assert.equal(document.activeElement, picker);
+    assertSameElement(document.activeElement, picker);
     assert.equal(alert.textContent, 'Choose a video from the list.');
     assert.ok(alert.compareDocumentPosition(picker) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(picker.getAttribute('aria-invalid'), 'true');
@@ -93,7 +94,7 @@ it('keeps empty-video validation focused with suggestions closed, then submits t
       await React.act(async () => {
         document.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
       });
-      assert.equal(document.activeElement, picker);
+      assertSameElement(document.activeElement, picker);
       assert.equal(list.hidden, true);
     }
     const destinations: PinPlace[] = [{ kind: 'top', surface: 'home' }, { kind: 'slot', rail: 'new' }];
