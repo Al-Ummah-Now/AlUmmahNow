@@ -15,6 +15,7 @@ import { mount, openDom } from './support/dom';
 import { assertNoElement } from './support/elements';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
+import { createTranslator } from '../src/i18n/translate';
 import { lastOutside, rememberAddress } from '../src/lib/list/return-trail';
 
 const LANGUAGES = [['en', en], ['ar', ar]] as const;
@@ -35,6 +36,11 @@ stubModule('../../src/lib/api/admin', {
     return { ok: true, data: { lines: [], sources: { worker: 'ok', container: 'ok' } } };
   },
 });
+let pageLocale: 'en' | 'ar' = 'en';
+stubModule('@/i18n/server', { getI18n: async () => ({ t: createTranslator(pageLocale), locale: pageLocale }) });
+stubModule('@/lib/auth', { getAdminSession: async () => ({ user: { role: 'admin' } }) });
+stubModule('@/components/auth-requests/UserAuthRequestsPanel', { UserAuthRequestsPanel: () => null });
+stubModule('@/components/creators/UserCreatorTierPanel', { UserCreatorTierPanel: () => null });
 
 let dom: JSDOM;
 let answer: (url: URL) => unknown = () => null;
@@ -197,6 +203,21 @@ for (const [locale, words] of LANGUAGES) {
       total = 3;
       await open(panel(), locale);
       assert.deepEqual([first(), query()], ['/videos/v_0', ''], 'a shorter run has no such page');
+    });
+
+    it('a user\'s auth requests: back to the list as it was left', async () => {
+      const { default: UserPage } = await import('../src/app/(protected)/auth-requests/users/[userId]/page');
+      pageLocale = locale;
+      const back = async () => {
+        await open(await UserPage({ params: Promise.resolve({ userId: 'usr_1' }) }), locale);
+        const link = page!.q('auth-requests-back')!;
+        assert.equal(link.textContent, words.authRequests.title);
+        return link.getAttribute('href');
+      };
+      window.sessionStorage.clear();
+      assert.equal(await back(), '/auth-requests');
+      for (const address of ['/auth-requests?status=rejected&offset=25', '/auth-requests/users/usr_1']) rememberAddress(address);
+      assert.equal(await back(), '/auth-requests?status=rejected&offset=25');
     });
 
     it('the guide: back to the page it was opened from', async () => {
