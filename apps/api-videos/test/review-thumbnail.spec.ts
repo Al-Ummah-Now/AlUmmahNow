@@ -20,7 +20,9 @@ async function ask(over: Record<string, unknown>, id = GUID) {
 describe('the thumbnail of a review check', () => {
 	it('is signed, and the stored URL is told apart from it', async () => {
 		const { result } = await ask({});
-		assert.match(result!.url!, new RegExp(`^${FRAME}\\?token=.+&expires=\\d+$`));
+		const signed = new URL(result!.url!);
+		assert.equal(signed.origin + signed.pathname, FRAME);
+		assert.ok(signed.searchParams.get('token') && Number(signed.searchParams.get('expires')) > Date.now() / 1000);
 		assert.deepEqual([result!.stored, result!.pending], [FRAME, false]);
 	});
 
