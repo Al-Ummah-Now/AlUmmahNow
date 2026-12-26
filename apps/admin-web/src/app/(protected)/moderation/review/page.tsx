@@ -1,3 +1,4 @@
+import Link from '@/components/AppLink';
 import { PriorityTabs } from '@/components/PriorityTabs';
 import { getReviewAlerts, getReviewStats, listReviewQueue, type ReviewRowView, type ReviewStatsView } from '@/lib/api/review';
 import { heldByAnother, reviewName } from '@/lib/review-names';
@@ -52,6 +53,8 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   const sort: ReviewQueueSort = sorts.includes(raw.sort as ReviewQueueSort) ? (raw.sort as ReviewQueueSort) : standard;
   const cursor = typeof raw.cursor === 'string' ? raw.cursor : undefined;
   const pageSize = await tablePageSize('review', raw);
+  // The few passed videos a person is asked to look at as well
+  const sample = tab === 'passed' && raw.sample === '1';
 
   let items: ReviewRowView[] = [];
   let nextCursor: string | null = null;
@@ -59,7 +62,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   let alerts = false;
   let failed = false;
   try {
-    const [queue, s, a] = await Promise.all([listReviewQueue(tab, sort, cursor, pageSize), getReviewStats(), getReviewAlerts()]);
+    const [queue, s, a] = await Promise.all([listReviewQueue(tab, sort, cursor, pageSize, sample), getReviewStats(), getReviewAlerts()]);
     items = queue.items;
     nextCursor = queue.nextCursor;
     stats = s;
@@ -71,7 +74,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   // Review-only roles have no AI moderation page to go to
   const role = (await getAdminSession().catch(() => null))?.user.role;
   const opensAi = hasAdminAccess(role);
-  const query = { tab: tab === 'action_needed' ? undefined : tab, sort: sort === standard ? undefined : sort, pageSize: typeof raw.pageSize === 'string' ? String(pageSize) : undefined };
+  const query = { tab: tab === 'action_needed' ? undefined : tab, sample: sample ? '1' : undefined, sort: sort === standard ? undefined : sort, pageSize: typeof raw.pageSize === 'string' ? String(pageSize) : undefined };
   const here = hrefWith('', query).slice(1);
   const orderName = (s: string) => translateDynamic(t, 'review.sorts', s);
   const head = { current: sort, hrefFor: (s: string) => sortHref(PATH, here, s, standard), orderName, t };
@@ -107,8 +110,21 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
         currentClassName="border-accent text-fg"
         idleClassName="border-transparent text-fg-muted hover:text-fg hover:border-border"
         tabTestIdPrefix="review-tab-"
-        tabs={REVIEW_QUEUE_TABS.map((id) => ({ id, label: t(`review.tabs.${id}`), href: hrefWith(PATH, query, { tab: id, sort: undefined }), current: id === tab }))}
+        tabs={REVIEW_QUEUE_TABS.map((id) => ({ id, label: t(`review.tabs.${id}`), href: hrefWith(PATH, query, { tab: id, sort: undefined, sample: undefined }), current: id === tab }))}
       />
+
+      {tab === 'passed' && (
+        <div className="space-y-2">
+          <nav aria-label={t('review.sample.label')} className="flex flex-wrap gap-2" data-testid="review-sample">
+            {([false, true] as const).map((only) => (
+              <Link key={String(only)} href={hrefWith(PATH, query, { sample: only ? '1' : undefined })} aria-current={only === sample ? 'page' : undefined} className={`inline-flex min-h-11 items-center rounded-full border px-4 py-1 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus ${only === sample ? 'border-accent bg-accent text-on-accent' : 'border-border bg-surface text-fg hover:bg-surface-hover'}`} data-testid={only ? 'review-sample-only' : 'review-sample-all'}>
+                {t(only ? 'review.sample.only' : 'review.sample.all')}
+              </Link>
+            ))}
+          </nav>
+          {sample && <p className="max-w-prose text-sm text-fg-muted">{t('review.sample.hint')}</p>}
+        </div>
+      )}
 
       {failed && <ErrorAlert testId="review-error">{t('review.failed')}</ErrorAlert>}
 
@@ -117,7 +133,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
       <HelpCard help="moderation.review-queue" className={`relative ${cardClass} p-0 overflow-x-auto`}>
         {items.length === 0 ? (
           <div className="p-6 text-fg-muted" data-testid="review-empty">
-            <p className="text-fg">{t(`review.emptyTab.${tab}`)}</p>
+            <p className="text-fg">{t(sample ? 'review.sample.empty' : `review.emptyTab.${tab}`)}</p>
             {stats?.mode === 'off' && tab !== 'history' && <p className="mt-1">{t('review.emptyOff')}</p>}
           </div>
         ) : (

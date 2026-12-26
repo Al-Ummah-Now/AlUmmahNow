@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatClock, formatFixed, formatNumber, REVIEW_REASON_CODES } from '@al-ummah/shared-types';
+import { formatNumber, REVIEW_REASON_CODES } from '@al-ummah/shared-types';
 import { audioTrackLanguageName } from '@/lib/audio-track-line';
 import { VideoPlayer } from '../../../videos/[id]/VideoPlayer';
 import { claimReview, decideReview, revealReviewItem, type ReviewDetailView, type ReviewFindingView } from '@/lib/api/review';
@@ -18,7 +18,9 @@ import { LocalTime } from '@/components/LocalTime';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
 import { findingCategoryLabel, findingSourceLabel } from '@/lib/review-labels';
-import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
+import { playFrom } from '@/lib/player-seek';
+import { decisiveFlags, flagTime, sortFlags } from '@/lib/review-flags';
+import { ErrorAlert, cardClass, fieldClass, linkClass, primaryButtonClass, secondaryButtonClass } from '@/components/ui';
 import { logger } from '@/lib/logger-client';
 import { Select } from '@/components/select/Select';
 import { Sep } from '@/components/Sep';
@@ -26,25 +28,29 @@ import { Sep } from '@/components/Sep';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
 import { CheckAgain } from '../CheckAgain';
+import { DecidedSummary, DecisionsList, RecordedOnly } from './Decisions';
+import { clock, flagAnchor } from './FlagCard';
+import { FlagList } from './FlagList';
 /** A claim lasts 3 minutes (admin-api CLAIM_MINUTES) */
 const CLAIM_RENEW_MS = 60_000;
 const SPEEDS = [1, 1.5, 2, 3];
-const NSFW = new Set(['sexual', 'gore', 'disturbing', 'sexual_explicit_language', 'S12', 'minor_present']);
-
-/** A finding's time in the admin's digits: "1:05" / «١:٠٥». */
-function clock(ms: number | null, locale: string): string {
-  if (ms === null || !Number.isFinite(ms)) return '';
-  return formatClock(locale, Math.floor(ms / 1000));
-}
+/** Named under "Why"; the rest are in the list of what the check found. */
+const REASONS = 12;
 
 interface Props {
   detail: ReviewDetailView;
-  media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null };
+  media: { playUrl: string | null; videoUrl: string | null; sources?: ReadonlyArray<{ src: string }>; poster: string | null; processing?: boolean };
+  /** Our own picture and media hosts: a stored picture address on any other is never requested */
+  pictureHosts?: readonly string[];
+  /** Super admins: where a child safety case is opened */
+  childSafetyHref?: string | null;
   /** Admins: run the check again when it stopped or failed */
   canCheckAgain?: boolean;
 }
 
-export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
+const NO_HOSTS: readonly string[] = [];
+
+export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childSafetyHref = null, canCheckAgain }: Props) {
   const { t, locale } = useLanguage();
   const router = useRouter();
   const { review, findings, subject } = detail;
@@ -61,22 +67,38 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
   const title = reviewName(review, 'title', locale) ?? (subject?.title || review.subject_id);
 
   const timed = useMemo(() => findings.filter((f) => f.at_ms !== null).sort((a, b) => (a.at_ms ?? 0) - (b.at_ms ?? 0)), [findings]);
-  const frames = findings.filter((f) => (f.source === 'frame' || f.source === 'thumbnail' || f.source === 'image') && f.media_key);
-  const transcript = findings.filter((f) => f.source === 'transcript');
-  const metadata = findings.filter((f) => f.source === 'metadata');
+  const decisive = useMemo(() => decisiveFlags(review, findings), [review, findings]);
+  const reasons = useMemo(() => sortFlags(findings, decisive), [findings, decisive]);
+  const [allFlags, setAllFlags] = useState(false);
+  /** Where to start once a blurred player is shown */
+  const waiting = useRef<number | null>(null);
 
   const video = () => playerBox.current?.querySelector<HTMLMediaElement>('video, audio') ?? null;
-  const seek = useCallback((ms: number | null) => {
+  const seek = useCallback((ms: number) => {
     const el = playerBox.current?.querySelector<HTMLMediaElement>('video, audio');
-    if (!el || ms === null) return;
-    el.currentTime = ms / 1000;
-    void el.play().catch(() => undefined);
+    document.getElementById('review-player')?.scrollIntoView({ block: 'nearest' });
+    if (!el) {
+      waiting.current = ms;
+      return;
+    }
+    playFrom(el, ms);
   }, []);
+  const plays = review.subject_type !== 'image' && (review.subject_type === 'audio_track' || !!(media.playUrl || media.videoUrl || media.sources?.length));
+  const position = () => {
+    const el = video();
+    return el && el.readyState >= 1 ? Math.round(el.currentTime * 1000) : null;
+  };
 
   useEffect(() => {
     const el = video();
     if (el) el.playbackRate = speed;
   }, [speed, playerShown]);
+
+  useEffect(() => {
+    if (!playerShown || waiting.current === null) return;
+    seek(waiting.current);
+    waiting.current = null;
+  }, [playerShown, seek]);
 
   // N: the next flag after the current time
   useEffect(() => {
@@ -85,8 +107,9 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
       const now = (playerBox.current?.querySelector<HTMLMediaElement>('video, audio')?.currentTime ?? 0) * 1000;
-      const next = timed.find((f) => (f.at_ms ?? 0) > now + 500) ?? timed[0];
-      if (next) seek(next.at_ms);
+      const starts = timed.map((f) => flagTime(f)?.play ?? 0);
+      const next = starts.find((ms) => ms > now + 500) ?? starts[0];
+      if (next !== undefined) seek(next);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -109,7 +132,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
     show();
   };
 
-  const reveal = (key: string, target: string) => revealAfterAudit(target, () => setRevealed((s) => new Set(s).add(key)));
+  const reveal = (f: ReviewFindingView) => revealAfterAudit(`frame@${f.at_ms ?? 'thumb'}`, () => setRevealed((s) => new Set(s).add(f.media_key ?? f.id)));
 
   /** Someone else has it, or it was decided or changed: say so and show the review as it is now. */
   const refused = useCallback((why: ReviewConflict) => {
@@ -187,16 +210,21 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
 
   const canUndo = !!review.decided_at && !!review.undo_until && new Date(review.undo_until).getTime() > Date.now();
 
-  const flagButton = (f: ReviewFindingView) => (
-    <button type="button" onClick={() => seek(f.at_ms)} className="text-link underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus rounded" aria-label={t('review.jumpTo', { time: clock(f.at_ms, locale) })}>
-      {clock(f.at_ms, locale)}
-    </button>
-  );
+  const flagButton = (f: ReviewFindingView) => {
+    const time = clock(f.at_ms ?? 0, locale);
+    return (
+      <button type="button" onClick={() => seek(flagTime(f)?.play ?? 0)} className="rounded text-link underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus" aria-label={t('review.jumpTo', { time })}>
+        {time}
+      </button>
+    );
+  };
+
+  const reasonsTitle = decisive.size === 0 && review.hold_cause !== 'appeal' ? 'review.flags.title' : review.status === 'shadow' ? 'review.wouldHoldTitle' : 'review.reasons';
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
-        <HelpCard help="moderation.review-player" className={cardClass} data-testid="review-player">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
+      <div className="min-w-0 lg:col-span-2">
+        <HelpCard help="moderation.review-player" id="review-player" className={`${cardClass} scroll-mt-24`} data-testid="review-player">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-bold text-fg" dir="auto">{title}</h1>
@@ -231,7 +259,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
             </div>
           ) : playerShown ? (
             <div ref={playerBox}>
-              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={null} title={title} />
+              <VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={null} title={title} processing={media.processing} />
             </div>
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded bg-bg" data-testid="review-player-blurred">
@@ -248,82 +276,33 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
             </p>
           )}
         </HelpCard>
+      </div>
 
-        {frames.length > 0 && (
-          <HelpCard help="moderation.review-frames" className={cardClass} data-testid="review-frames">
-            <h2 className="mb-3 font-semibold text-fg">{t('review.frames')}</h2>
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {frames.slice(0, 40).map((f) => {
-                const key = f.media_key as string;
-                const nsfw = NSFW.has(f.category);
-                const shown = !nsfw || revealed.has(key);
-                return (
-                  <li key={f.id} className="space-y-1">
-                    <div className="relative overflow-hidden rounded border-2 border-danger-border">
-                      {/* eslint-disable-next-line @next/next/no-img-element -- streamed, never cached, not optimizable */}
-                      <img src={key.startsWith('https://') ? key : `/api/review-media/${encodeURIComponent(review.id)}?key=${encodeURIComponent(key)}`} referrerPolicy="no-referrer" alt={`${findingCategoryLabel(t, f.category)} ${clock(f.at_ms, locale)}`} className={`aspect-video w-full object-cover ${shown ? '' : 'blur-xl'}`} />
-                      {!shown && (
-                        <button type="button" onClick={() => void reveal(key, `frame@${f.at_ms ?? 'thumb'}`)} className="absolute inset-0 m-auto h-fit w-fit rounded bg-surface px-3 py-1 text-sm text-fg" data-testid="review-reveal">
-                          {t('review.reveal')}
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-xs text-fg-muted">
-                      {findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.at_ms !== null ? <><Sep />{flagButton(f)}</> : null}
-                    </p>
-                  </li>
-                );
-              })}
-            </ul>
-          </HelpCard>
-        )}
-
-        {transcript.length > 0 && (
-          <HelpCard help="moderation.review-transcript" className={cardClass} data-testid="review-transcript">
-            <h2 className="mb-3 font-semibold text-fg">{t('review.transcript')}</h2>
-            <ul className="space-y-3">
-              {transcript.map((f) => (
-                <li key={f.id} className="rounded bg-surface-2 p-3">
-                  <p className="mb-1 text-xs text-fg-muted">
-                    {flagButton(f)}<Sep />{findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.quran_ref ? <><Sep />{t('review.quranRef', { ref: f.quran_ref })}</> : null}
-                  </p>
-                  {f.quran_ref ? null : <p dir="auto" className="whitespace-pre-wrap text-fg">{f.text}</p>}
+      <aside className="min-w-0 space-y-6 lg:col-start-3 lg:row-span-2 lg:row-start-1">
+        {(findings.length > 0 || !!review.hold_cause || !!review.appeal_message) && <HelpCard help="moderation.review-reasons" className={cardClass} data-testid="review-reasons">
+          <h2 className="mb-2 font-semibold text-fg">{t(reasonsTitle)}</h2>
+          {findings.length === 0 ? (
+            <p className="text-sm text-fg-muted">{t(review.hold_cause === 'check_failed' || review.hold_cause === 'budget' ? 'review.noFindings' : 'review.flags.none')}</p>
+          ) : (
+            <ul className="space-y-2 text-sm text-fg">
+              {reasons.slice(0, REASONS).map((f) => (
+                <li key={f.id} className={decisive.has(f.id) ? 'font-semibold' : ''} data-testid="review-reason">
+                  <a href={`#${flagAnchor(f.id)}`} className={`${linkClass} inline-block py-1`} data-testid="review-reason-link">
+                    {findingCategoryLabel(t, f.category)}
+                    <span className="block text-xs font-normal text-fg-muted">{findingSourceLabel(t, f.source)}{f.at_ms !== null && <><Sep />{clock(f.at_ms, locale)}</>}</span>
+                  </a>
                 </li>
               ))}
             </ul>
-          </HelpCard>
-        )}
-
-        <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
-          <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
-          <p dir="auto" className="whitespace-pre-wrap text-start text-fg [unicode-bidi:plaintext]">{subject?.description}</p>
-          {metadata.length > 0 && (
-            <ul className="mt-3 space-y-1 text-sm text-fg-muted">
-              {metadata.map((f) => <li key={f.id}>{findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.rationale ? <><Sep />{f.rationale}</> : null}</li>)}
-            </ul>
           )}
-        </HelpCard>
-      </div>
-
-      <aside className="space-y-6">
-        <HelpCard help="moderation.review-reasons" className={cardClass} data-testid="review-reasons">
-          <h2 className="mb-2 font-semibold text-fg">{t('review.reasons')}</h2>
-          {findings.length === 0 ? (
-            <p className="text-sm text-fg-muted">{t('review.noFindings')}</p>
-          ) : (
-            <ul className="space-y-1 text-sm text-fg">
-              {findings.slice(0, 12).map((f) => (
-                <li key={f.id}>{findingSourceLabel(t, f.source)}<Sep />{findingCategoryLabel(t, f.category)}<Sep />{formatFixed(locale, f.score, 2)} {f.at_ms !== null ? <><Sep />{flagButton(f)}</> : null}</li>
-              ))}
-            </ul>
-          )}
+          {findings.length > REASONS && <a href="#review-flags" onClick={() => setAllFlags(true)} className={`${linkClass} mt-2 inline-block py-1 text-sm`}>{t('review.flags.more', { count: findings.length - REASONS })}</a>}
           {review.appeal_message && (
             <div className="mt-4">
               <h3 className="text-sm font-semibold text-fg">{t('review.appealMessage')}</h3>
               <p dir="auto" className="whitespace-pre-wrap text-sm text-fg">{review.appeal_message}</p>
             </div>
           )}
-        </HelpCard>
+        </HelpCard>}
 
         <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3`} data-testid="review-decision">
           <h2 className="font-semibold text-fg">{t('review.decisionTitle')}</h2>
@@ -331,6 +310,7 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
           {conflict?.code === 'already_decided' && <ErrorAlert testId="review-already-decided">{alreadyText(conflict)}</ErrorAlert>}
           {holder && <p role="status" className="rounded bg-surface-2 p-3 text-sm text-fg" data-testid="review-held"><ReviewHolder t={t} name={holder.name} until={holder.until} /></p>}
           {mine && <p role="status" className="text-sm text-fg-muted" data-testid="review-mine">{t('review.heldByMe')}</p>}
+          {review.status === 'shadow' ? <RecordedOnly review={review} /> : <DecidedSummary review={review} />}
           {open && (
             <>
               <label className="block text-sm text-fg" htmlFor="review-reason">{t('review.reason')}</label>
@@ -354,6 +334,33 @@ export function ReviewWorkspace({ detail, media, canCheckAgain }: Props) {
           {canUndo && <button type="button" disabled={busy} onClick={() => void decide('undo')} className={secondaryButtonClass} data-testid="review-undo">{t('review.undo')}</button>}
         </HelpCard>
       </aside>
+
+      <div className="min-w-0 space-y-6 lg:col-span-2">
+        <div id="review-flags" className="scroll-mt-24">
+          <FlagList
+            detail={detail}
+            decisive={decisive}
+            poster={media.poster}
+            pictureHosts={pictureHosts}
+            revealed={revealed}
+            onReveal={(f) => void reveal(f)}
+            onPlay={plays ? seek : undefined}
+            position={plays ? position : undefined}
+            childSafetyHref={childSafetyHref}
+            all={allFlags}
+            onShowAll={() => setAllFlags(true)}
+          />
+        </div>
+
+        {(subject?.description || subject?.tags.length) ? (
+          <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
+            <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
+            <p dir="auto" className="whitespace-pre-wrap break-words text-start text-fg [unicode-bidi:plaintext]">{subject.description}</p>
+          </HelpCard>
+        ) : null}
+
+        <DecisionsList detail={detail} />
+      </div>
     </div>
   );
 }

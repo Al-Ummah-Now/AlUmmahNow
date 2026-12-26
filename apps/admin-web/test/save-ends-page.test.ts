@@ -33,6 +33,8 @@ const oneOffForms: Record<string, string> = {
   'app/(protected)/moderation/FilterBar.tsx': 'filter',
   'app/(protected)/moderation/ai/page.tsx': 'filter',
   'app/(protected)/moderation/csam/[id]/CaseActions.tsx': 'one step of a case',
+  'app/(protected)/moderation/review/[id]/FlagAnswerButtons.tsx': 'says why one answer was given',
+  'app/(protected)/moderation/review/[id]/MissedFlags.tsx': 'adds one thing the check missed',
   'app/(protected)/newsletter/subscribers/page.tsx': 'search',
   'app/(protected)/operations/abuse/page.tsx': 'filter',
   'app/(protected)/operations/shorts-jobs/page.tsx': 'filter',
