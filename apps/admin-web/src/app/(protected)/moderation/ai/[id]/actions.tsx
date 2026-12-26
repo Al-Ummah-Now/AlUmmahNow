@@ -8,6 +8,8 @@ import { ErrorAlert, cardClass, fieldClass, primaryButtonClass, secondaryButtonC
 import { logger } from '@/lib/logger-client';
 import { translateDynamic } from '@/i18n/translate';
 import { AnswerHint } from '../AnswerHint';
+import type { ReviewFlagAnswer } from '@al-ummah/shared-types';
+import { FlagAnswerButtons, type AnswerProps } from '../../review/[id]/FlagAnswerButtons';
 import { MissedPicker } from '../MissedPicker';
 
 import { HelpCard } from '@/components/help/HelpCard';
@@ -27,9 +29,13 @@ interface SignalActionsProps {
   passed: boolean;
   missedCategory: string | null;
   category: string | null;
+  /** What was answered */
+  answer: AnswerProps['answer'];
+  /** An answer can be changed and taken back (not with an older admin-api) */
+  changes: boolean;
 }
 
-export function SignalActions({ signalId, verdict, waits, canHide, cannotHideType, hidden, hiddenByAi, passed, missedCategory, category }: SignalActionsProps) {
+export function SignalActions({ signalId, verdict, waits, canHide, cannotHideType, hidden, hiddenByAi, passed, missedCategory, category, answer, changes }: SignalActionsProps) {
   const router = useRouter();
   const { t } = useLanguage();
   const noteId = useId();
@@ -37,12 +43,15 @@ export function SignalActions({ signalId, verdict, waits, canHide, cannotHideTyp
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // "The AI is wrong" about something the AI hid: whether to show it again is asked in the same step
+  // "Wrong" about something the AI hid: whether to show it again is asked in the same step
   const [askRestore, setAskRestore] = useState(false);
+  /** After an answer was taken back: the text is still as that answer left it */
+  const [stays, setStays] = useState<'shown' | 'hidden' | null>(null);
 
-  async function run(label: string, action: () => Promise<{ ok: boolean; status?: number }>, failed: 'ai.actionFailed' | 'ai.restoreFailed' = 'ai.actionFailed') {
+  async function run(label: string, action: () => Promise<{ ok: boolean; status?: number; data?: unknown }>, failed: 'ai.actionFailed' | 'ai.restoreFailed' = 'ai.actionFailed') {
     setBusy(true);
     setError(null);
+    setStays(null);
     try {
       const result = await action();
       if (!result.ok) {
@@ -51,6 +60,7 @@ export function SignalActions({ signalId, verdict, waits, canHide, cannotHideTyp
         return;
       }
       setAskRestore(false);
+      if (label === 'taken_back') setStays((result.data as { stays?: 'shown' | 'hidden' | null } | undefined)?.stays ?? null);
       router.refresh();
     } catch (e) {
       logger.error('[ai-moderation] Action request failed', { signalId, label, error: e instanceof Error ? e.message : String(e) });
@@ -61,6 +71,11 @@ export function SignalActions({ signalId, verdict, waits, canHide, cannotHideTyp
   }
 
   const trimmed = note.trim() || undefined;
+
+  const say = (value: ReviewFlagAnswer | null) => {
+    if (value === 'wrong' && canHide && hidden && hiddenByAi) return setAskRestore((v) => !v);
+    void run(value ?? 'taken_back', () => reviewAiSignal(signalId, value && (value === 'right' ? 'agree' : 'disagree'), trimmed));
+  };
 
   return (
     <HelpCard help="moderation.ai-review" className={`${cardClass} h-fit space-y-4`} aria-labelledby={headingId} data-testid="ai-actions">
@@ -78,14 +93,14 @@ export function SignalActions({ signalId, verdict, waits, canHide, cannotHideTyp
 
       {verdict !== 'none' && (
         <div className="flex flex-col gap-2">
-          <button type="button" data-testid="ai-agree" disabled={busy} aria-busy={busy} className={askRestore ? secondaryButtonClass : primaryButtonClass} onClick={() => run('agree', () => reviewAiSignal(signalId, 'agree', trimmed))}>
-            {busy ? t('ai.working') : t(verdict === 'seen' ? 'ai.detail.seen' : 'ai.agree')}
-          </button>
-          {verdict === 'agree' && (
-            <button type="button" data-testid="ai-disagree" disabled={busy} className={secondaryButtonClass} aria-expanded={canHide && hidden && hiddenByAi ? askRestore : undefined} onClick={() => (canHide && hidden && hiddenByAi ? setAskRestore((v) => !v) : void run('disagree', () => reviewAiSignal(signalId, 'disagree', trimmed)))}>
-              {t('ai.disagree')}
+          {verdict === 'seen' ? (
+            <button type="button" data-testid="ai-agree" disabled={busy} aria-busy={busy} className={primaryButtonClass} onClick={() => run('agree', () => reviewAiSignal(signalId, 'agree', trimmed))}>
+              {busy ? t('ai.working') : t('ai.detail.seen')}
             </button>
+          ) : (waits || changes || !answer) && (
+            <FlagAnswerButtons answer={answer} earlier={null} busy={busy} failed={false} noReason onAnswer={say} testIds={{ right: 'ai-agree', wrong: 'ai-disagree' }} />
           )}
+          {stays && <p role="status" className="text-sm text-fg" data-testid="ai-stays">{t(`ai.stays.${stays}`)}</p>}
           {askRestore && (
             <div className="space-y-2 rounded border border-border p-3" role="group" aria-label={t('ai.wrongHidden')} data-testid="ai-wrong">
               <p className="text-fg">{t('ai.wrongHidden')}</p>

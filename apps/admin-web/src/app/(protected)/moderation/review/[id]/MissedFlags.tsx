@@ -64,7 +64,7 @@ export function MissedFlags({ reviewId, missed, position, onPlay, childSafetyHre
   return (
     <div className="space-y-4" data-testid="review-missed">
       {clean && (
-        <p role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded bg-surface-2 p-3 text-sm text-fg" data-testid="review-clean-said">
+        <p role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-help-exempt="a whole sentence inside the card, which has its own help" data-testid="review-clean-said">
           <span>{cleanName ? fillNodes(t('review.missed.nothingBy'), { name: <bdi>{cleanName}</bdi>, time: <LocalTime value={clean.answered_at} withTime /> }) : fillNodes(t('review.missed.nothingAt'), { time: <LocalTime value={clean.answered_at} withTime /> })}</span>
           <button type="button" disabled={busy} onClick={() => void send(() => markReviewClean(reviewId, false))} className={`${linkClass} min-h-11 sm:min-h-0`} data-testid="review-clean-undo">{t('review.missed.takeBack')}</button>
         </p>

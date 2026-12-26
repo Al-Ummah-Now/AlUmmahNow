@@ -71,7 +71,7 @@ const moderation = {
     'ai-review': {
       label: 'What you can do',
       tip: 'Say whether the AI was right, and hide the text or show it again if needed. Hiding can always be undone.',
-      body: 'Your answer is saved with your note and takes the item off Needs you. It does not hide anything by itself. It counts in How often the AI is right and in the suggested limits, on the settings page. After “The AI is wrong”, the same text of the same item is not flagged again for that reason; changed text is checked afresh, and so is anything about child safety or under a report. If the AI hid the item, “The AI is wrong” lets you show it again in the same step. On a text that passed you can say that the AI missed something. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
+      body: 'Press “Right” or “Wrong”. Your answer is saved with your note and takes the item off Needs you. You can change it or take it back later. In the list you can select several rows and answer them at once; what is about a child’s safety, and what the AI hid, needs its own answer. It does not hide anything by itself. It counts in How often the AI is right and in the suggested limits, on the settings page. After “Wrong”, the same text of the same item is not flagged again for that reason; changed text is checked afresh, and so is anything about child safety or under a report. If the AI hid the item, “Wrong” lets you show it again in the same step. On a text that passed you can say that the AI missed something. Hiding keeps the text stored, so it can be shown again, also when the AI hid it by itself. Only video comments and live chat messages can be hidden here.',
     },
     'ai-caps': {
       label: 'AI moderation switches and budget',
@@ -86,7 +86,7 @@ const moderation = {
     'ai-feedback': {
       label: 'How often the AI is right',
       tip: 'What people answered about the texts the AI flagged, per category and language, and limits those answers suggest.',
-      body: 'Each “The AI is right” or “The AI is wrong” is counted for the category that flagged the text. This shows false alarms; what the AI missed is known only where someone marked a passed text. From {#20} answers on, a higher limit is suggested if it would have avoided false alarms without losing a flag that someone confirmed. Apply puts it into the form below; nothing changes until you save. Child safety never gets a suggestion, and the categories S1 to S14 have no scores in between, so a limit changes nothing for them.',
+      body: 'Each “Right” or “Wrong” is counted for the category that flagged the text. This shows false alarms; what the AI missed is known only where someone marked a passed text. From {#20} answers on, a higher limit is suggested if it would have avoided false alarms without losing a flag that someone confirmed. Apply puts it into the form below; nothing changes until you save. Child safety never gets a suggestion, and the categories S1 to S14 have no scores in between, so a limit changes nothing for them.',
     },
     'ai-policy-changed': {
       label: 'Changed',
@@ -106,7 +106,7 @@ const moderation = {
     'review-queue': {
       label: 'Videos in review',
       tip: 'What the check of picture and sound held for a person, what passed by itself, and what was decided.',
-      body: 'The tabs split the list: what needs you, what is being checked now, what passed automatically, what a person decided, and what was only recorded while the check holds nothing. Each row says why, how it stands and when. A column’s name sorts the whole list by it; on a phone, use Sort by.',
+      body: 'The tabs split the list: what needs you, what is being checked now, what passed automatically, what a person decided, and what was only recorded while the check holds nothing. Each row says why, how it stands and when. A column’s name sorts the whole list by it; on a phone, use Sort by.\n\nSelect rows to answer all their flags at once with “All flags right” or “All flags wrong”. Only flags without an answer get one, nothing changes on the videos, and you can undo it. Approving and rejecting is done on each video’s own page.',
     },
     'review-state': {
       label: 'The check of picture and sound',
@@ -171,7 +171,7 @@ const moderation = {
     'review-flags': {
       label: 'What the check found',
       tip: 'Everything the check found, with the picture or the words, the time, and how sure it was. Say for each one whether it is right.',
-      body: 'Each one shows what it is about: the picture that was checked, or the words that were said. Play starts a few seconds before. For an older check only the start of a longer passage was kept, and its time is the whole passage. Sensitive pictures are blurred until you press “Show”.\n\nPress “Right” or “Wrong” to correct the check. You can change an answer or take it back at any time, also after a decision, and nothing changes on the video. “All wrong” answers everything that has no answer yet. Use “Something was missed” for what the check did not find.',
+      body: 'Each one shows what it is about: the picture that was checked, or the words that were said, with the part they are about marked. “Made on an earlier text” means the title, description or tags were changed since. Play starts a few seconds before. For an older check only the start of a longer passage was kept, and its time is the whole passage. Sensitive pictures are blurred until you press “Show”.\n\nPress “Right” or “Wrong” to correct the check. You can change an answer or take it back at any time, also after a decision, and nothing changes on the video. “All wrong” answers everything that has no answer yet. Use “Something was missed” for what the check did not find.',
     },
     'review-decisions': {
       label: 'Decisions',

@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { test, expect } from './support/fixtures';
 import { E2E_ENTITY_PREFIX, LOCAL_STACK } from './support/env';
 import { stackSql } from './support/local-stack';
-import { horizontalOverflow, pickOption, setPreferences } from './support/ui';
+import { horizontalOverflow, pickOption, setPreferences, waitForHydration } from './support/ui';
 
 const REPORTS = 'al-ummah-now-reports';
 const mark = `${E2E_ENTITY_PREFIX}mr-${crypto.randomBytes(6).toString('hex')}`;
@@ -37,6 +37,10 @@ test.describe('results of the automatic checks', () => {
         row(unsure, 'comment', 'video_comment', 'harassment', 0.61, 'would_flag', 'pending', 20),
         row(title, 'video', 'video_metadata', null, null, 'none', 'n/a', 10),
       ].join(', ')}`,
+    );
+    await stackSql(
+      REPORTS,
+      `UPDATE moderation_signals SET checked_text = 'A comment with invented words in it', found_json = '${JSON.stringify([{ category: 'spam', score: 0.96, quote: 'invented words', rationale: 'Reads like an advert.' }])}' WHERE id = '${sure}'`,
     );
     await stackSql(
       REPORTS,
@@ -144,9 +148,31 @@ test.describe('results of the automatic checks', () => {
     await expect(page.getByTestId('ai-missed-open')).toBeVisible();
   });
 
+  test('MR-07 a recorded flag shows its words, and several are answered at once and taken back', async ({ page }) => {
+    await page.goto(`/moderation/ai?q=${author}`);
+    const row = page.locator(`[data-testid="ai-row"][data-signal-id="${sure}"]`);
+    await expect(row.getByTestId('ai-row-quote')).toHaveText('invented words');
+    await expect(row.getByTestId('ai-row-said')).toContainText('Reads like an advert.');
+    const all = page.getByTestId('bulk-all').or(page.getByTestId('bulk-all-named')).filter({ visible: true });
+    await waitForHydration(all);
+    await all.check();
+    await expect(page.getByTestId('bulk-answers')).toHaveAttribute('data-count', '2');
+    await page.getByTestId('bulk-wrong').click();
+    await expect(page.getByTestId('ai-row')).toHaveCount(0);
+    await page.getByTestId('undo-toast-undo').click();
+    await expect(page.getByTestId('ai-row')).toHaveCount(2);
+    await page.goto(`/moderation/ai/${sure}`);
+    await expect(page.getByTestId('ai-signal-quote')).toHaveText('invented words');
+  });
+
   test('MR-03 agreeing on the row takes the item from Needs you to Reviewed', async ({ page }) => {
     await page.goto(`/moderation/ai?q=${author}`);
     const row = page.locator(`[data-testid="ai-row"][data-signal-id="${unsure}"]`);
+    await row.getByTestId('ai-row-agree').click();
+    await expect(row).toHaveCount(0);
+    // Undo puts it back, and it can be answered again
+    await page.getByTestId('undo-toast-undo').click();
+    await expect(row).toHaveCount(1);
     await row.getByTestId('ai-row-agree').click();
     await expect(row).toHaveCount(0);
     await page.goto(`/moderation/ai?q=${author}&tab=history`);

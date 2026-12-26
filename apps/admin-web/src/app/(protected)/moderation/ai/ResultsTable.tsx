@@ -14,18 +14,23 @@ import { linkClass } from '@/components/ui';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 import type { Locale } from '@/i18n/config';
 import { handledText, needsPerson, outcomeText, reasonText, sureness, whereText } from '@/lib/moderation/results';
+import { rowText, writtenField, type AiRow } from '@/lib/moderation/evidence';
+import { CheckSaid, EarlierText, Marked, QuotedText } from '@/components/moderation/Evidence';
 import { formatPercent, type AiQueueItem, type AiQueueSort, type AiQueueTab } from '@al-ummah/shared-types';
 
 const td = 'px-3 py-3 align-top text-sm';
 
-export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }: {
-  items: readonly AiQueueItem[];
+export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions, select, selectAll }: {
+  items: readonly AiRow[];
   tab: AiQueueTab;
   sort: AiQueueSort;
   sortHref: (sort: string) => string;
   t: Translator;
   locale: Locale;
   actions: (item: AiQueueItem) => ReactNode;
+  /** The box that selects a row, and the one for the whole page */
+  select?: (item: AiQueueItem) => ReactNode;
+  selectAll?: ReactNode;
 }) {
   const orderName = (s: string) => translateDynamic(t, 'ai.sorts', s);
   const head = { current: sort, hrefFor: sortHref, orderName, t };
@@ -36,6 +41,7 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }:
         <caption className="sr-only">{t('ai.tableCaption')}</caption>
         <thead {...stackTable.rowgroup} className="bg-surface-2">
           <tr {...stackTable.row}>
+            {select && <th {...stackTable.columnheader} scope="col" className="w-10 px-3 py-3 text-start">{selectAll}</th>}
             <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted">{t('ai.columns.text')}</th>
             <SortHeader {...head} label={t('ai.columns.where')} column={{ asc: 'where_asc', desc: 'where_desc', first: 'asc' }} className="md:w-[16%]" testId="ai-sort-where" />
             <SortHeader {...head} label={t('ai.columns.reason')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} className="md:w-[12%]" testId="ai-sort-reason" />
@@ -53,12 +59,20 @@ export function ResultsTable({ items, tab, sort, sortHref, t, locale, actions }:
             const handled = handledText(t, item);
             const author = item.author?.name ?? t('ai.unknownPerson');
             const buttons = actions(item);
+            const shown = rowText(item);
+            const field = writtenField(item.field);
             return (
-              <tr key={item.id} {...stackTable.row} data-testid="ai-row" data-signal-id={item.id} data-state={item.state} data-waiting={waits ? 'true' : 'false'}>
+              <tr key={item.id} {...stackTable.row} className={select ? 'relative has-[[data-row-box]:checked]:bg-surface-hover max-md:ps-10' : undefined} data-row-id={item.id} data-testid="ai-row" data-signal-id={item.id} data-state={item.state} data-waiting={waits ? 'true' : 'false'}>
+                {select && <td role="cell" className={`${td} max-md:absolute max-md:start-0 max-md:top-2`}>{select(item)}</td>}
                 <td role="cell" className={td}>
-                  <Link href={`/moderation/ai/${encodeURIComponent(item.id)}`} className="block rounded text-base text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" data-testid="ai-row-text">
-                    {item.subjectLabel ? <span dir="auto" className="line-clamp-3 break-words">{item.subjectLabel}</span> : <span className="text-fg-muted">{t('ai.noText')}</span>}
+                  {field && <span className="block text-sm text-fg-muted" data-testid="ai-row-field">{t(`review.flags.field.${field}`)}</span>}
+                  <Link href={`/moderation/ai/${encodeURIComponent(item.id)}`} className="block rounded text-base text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus" data-row-primary data-testid="ai-row-text">
+                    {shown.words ? <span dir="auto" className="block break-words"><QuotedText words={shown.words} testId="ai-row-quote" /></span> : shown.text ? <span dir="auto" className="line-clamp-3 break-words">{shown.text}</span> : <span className="text-fg-muted">{t('ai.noText')}</span>}
                   </Link>
+                  {shown.apart && <p dir="auto" className="mt-1 break-words text-base"><Marked testId="ai-row-quote">{shown.apart}</Marked></p>}
+                  {shown.more && <Link href={`/moderation/ai/${encodeURIComponent(item.id)}`} className={`${linkClass} max-md:inline-block max-md:py-1`} data-testid="ai-row-read-all">{t('ai.readAll')}</Link>}
+                  {shown.earlier && <div className="mt-1"><EarlierText t={t} testId="ai-row-earlier" /></div>}
+                  {item.rationale && <CheckSaid sentence={item.rationale} t={t} locale={locale} className="mt-1" testId="ai-row-said" />}
                   <span className="mt-1 block text-fg-muted" data-testid="ai-row-author">
                     {item.author?.id ? <Link href={`/users/${encodeURIComponent(item.author.id)}`} className={linkClass}><bdi>{author}</bdi></Link> : <bdi>{author}</bdi>}
                   </span>

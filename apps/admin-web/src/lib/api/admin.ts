@@ -1,5 +1,6 @@
 'use server';
 
+import type { AiRow } from '@/lib/moderation/evidence';
 import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
@@ -109,7 +110,7 @@ export async function getIndexStatus(): Promise<IndexStats> {
 // ---------- AI moderation (Epic 28) ----------
 
 /** One tab of what the AI checked (docs/admin/QUEUES.md). */
-export async function listAiQueue(query: AiQueueQuery): Promise<AiQueuePage> {
+export async function listAiQueue(query: AiQueueQuery): Promise<Omit<AiQueuePage, 'items'> & { items: AiRow[] }> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== '') params.set(key, String(value));
@@ -137,8 +138,20 @@ async function mutate<T>(endpoint: string, method: string, body: unknown): Promi
 }
 
 /** Whether the AI is right; `restore` also shows the item again (with `disagree`), in one step. */
-export async function reviewAiSignal(id: string, verdict: 'agree' | 'disagree', note?: string, restore?: boolean): Promise<ActionResult<unknown>> {
+/** `null` takes the answer back; `stays` then says how the text is left when an answer or an action had changed that. */
+export async function reviewAiSignal(id: string, verdict: 'agree' | 'disagree' | null, note?: string, restore?: boolean): Promise<ActionResult<{ stays?: 'shown' | 'hidden' | null }>> {
   return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/review`, 'POST', { verdict, ...(restore ? { restore } : {}), ...(note ? { note } : {}) });
+}
+
+export interface AiAnswered {
+  signals: Array<{ id: string; verdict: 'agree' | 'disagree' | null }>;
+  /** Left alone, each with why */
+  skipped: Array<{ id: string; reason: string }>;
+}
+
+/** Answers several at once, only those without an answer; null takes back the answers of these. */
+export async function answerAiSignals(signals: string[], verdict: 'agree' | 'disagree' | null): Promise<ActionResult<AiAnswered>> {
+  return mutate('/api/moderation/ai/answers', 'PUT', { signals, verdict });
 }
 
 /** What the AI missed in a text it let through; null takes it back. */

@@ -3,6 +3,7 @@
  * its picture may be read from, and when the player starts. No React, so it is tested on its own.
  */
 import { CATEGORY_WEIGHTS, ESCALATE_CATEGORIES, NSFW_IMAGE_CATEGORIES, NSFW_TEXT_CATEGORIES } from '@al-ummah/shared-types';
+import { madeOnEarlier, writtenField } from '@/lib/moderation/evidence';
 import type { ReviewDetailView, ReviewFindingView, ReviewRowView } from '@/lib/api/review';
 
 const NSFW: readonly string[] = [...NSFW_IMAGE_CATEGORIES, ...NSFW_TEXT_CATEGORIES];
@@ -78,6 +79,16 @@ export function flagWords(f: ReviewFindingView): { before: string; quote: string
   if (f.quote && at < 0) return { before: '', quote: f.quote, after: '', cut: false };
   if (f.quote) return { before: text.slice(0, at), quote: f.quote, after: text.slice(at + f.quote.length), cut: false };
   return { before: text, quote: '', after: '', cut: text.length >= EXCERPT_CHARS };
+}
+
+/** The title, description or tags were changed after this was found in them. */
+export function madeBefore(f: ReviewFindingView, now: ReviewDetailView['subject']): boolean {
+  if (f.source !== 'metadata' || !now) return false;
+  const parts = { title: now.title, description: now.description, tags: now.tags.join(' ') };
+  const field = writtenField(f.field);
+  // Without the field, the text is of the title, the description and the tags together
+  if (field) return madeOnEarlier(f.text ?? f.quote, parts[field]) || (!!f.text && !parts[field]);
+  return !!f.quote && madeOnEarlier(f.quote, Object.values(parts).join(' '));
 }
 
 export interface ReviewDecisionRow {

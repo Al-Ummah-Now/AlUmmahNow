@@ -6,12 +6,14 @@
  */
 import { useCallback, useState } from 'react';
 import { formatClock, formatFixed } from '@al-ummah/shared-types';
-import type { ReviewFindingView } from '@/lib/api/review';
-import { flagPicture, flagTime, flagWords, sureness } from '@/lib/review-flags';
+import type { ReviewDetailView, ReviewFindingView } from '@/lib/api/review';
+import { flagPicture, flagTime, flagWords, madeBefore, sureness } from '@/lib/review-flags';
 import { findingCategoryLabel, findingSourceLabel } from '@/lib/review-labels';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { linkClass } from '@/components/ui';
 import { Sep } from '@/components/Sep';
+import { CheckSaid, EarlierText, Marked } from '@/components/moderation/Evidence';
+import { writtenField } from '@/lib/moderation/evidence';
 import { FlagAnswerButtons, type AnswerProps } from './FlagAnswerButtons';
 
 /** Sensitive pictures: blurred until the reviewer asks for one, which is audited. */
@@ -35,11 +37,13 @@ interface Props {
   onReveal: () => void;
   /** Absent where nothing plays */
   onPlay?: ((ms: number) => void) | undefined;
+  /** The title, description and tags as they are now */
+  written?: ReviewDetailView['subject'];
   /** Absent while admin-api takes no answers */
   answer?: AnswerProps | undefined;
 }
 
-export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, onReveal, onPlay, answer }: Props) {
+export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, onReveal, onPlay, written = null, answer }: Props) {
   const { t, locale } = useLanguage();
   const [gone, setGone] = useState(false);
   // A picture that failed before the page was ready tells nobody later
@@ -49,6 +53,7 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
   const category = findingCategoryLabel(t, flag.category);
   const time = flagTime(flag);
   const words = flag.quran_ref ? null : flagWords(flag);
+  const field = flag.source === 'metadata' ? writtenField(flag.field) : null;
   const pictured = PICTURE_SOURCES.has(flag.source);
   const checked = pictured ? flagPicture(reviewId, flag.media_key, pictureHosts) : null;
   const now = pictured && !checked && flag.source === 'thumbnail' ? poster : null;
@@ -82,7 +87,7 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
         <div className="min-w-0 space-y-2">
           <h3 className="font-semibold text-fg">{category}</h3>
           <p className="text-sm text-fg-muted">
-            {findingSourceLabel(t, flag.source)}
+            <span data-testid="review-flag-source">{field ? t(`review.flags.field.${field}`) : findingSourceLabel(t, flag.source)}</span>
             <Sep />
             <span data-testid="review-flag-sure">{t(`review.flags.sure.${sureness(flag.score)}`)} <span className="tabular-nums">({formatFixed(locale, flag.score, 2)})</span></span>
           </p>
@@ -93,13 +98,14 @@ export function FlagCard({ flag, reviewId, held, poster, pictureHosts, shown, on
             </p>
           )}
           {flag.quran_ref && <p className="text-fg">{t('review.quranRef', { ref: flag.quran_ref })}</p>}
+          {words && madeBefore(flag, written) && <EarlierText t={t} testId="review-flag-earlier-text" />}
           {words && (
             <blockquote dir="auto" className="whitespace-pre-wrap break-words rounded border-s-4 border-border bg-bg p-3 text-fg" data-testid="review-flag-words">
-              {words.before}{words.quote && <mark className="rounded bg-chip-pending-bg px-1 font-semibold text-chip-pending-fg box-decoration-clone" data-testid="review-flag-quote">{words.quote}</mark>}{words.after}{words.cut && '…'}
+              {words.before}{words.quote && <Marked testId="review-flag-quote">{words.quote}</Marked>}{words.after}{words.cut && '…'}
             </blockquote>
           )}
           {words?.cut && <p className="text-xs text-fg-muted" data-testid="review-flag-cut">{t('review.flags.cut')}</p>}
-          {flag.rationale && <p className="break-words text-sm text-fg" data-testid="review-flag-rationale"><span className="text-fg-muted">{t('review.flags.said')}</span> <bdi dir="auto">{flag.rationale}</bdi></p>}
+          {flag.rationale && <CheckSaid sentence={flag.rationale} t={t} locale={locale} testId="review-flag-rationale" />}
         </div>
       </div>
       {answer && <FlagAnswerButtons {...answer} />}

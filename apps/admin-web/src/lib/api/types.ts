@@ -6,9 +6,10 @@
  * files can only export async functions.
  */
 
+import type { AiRow } from '@/lib/moderation/evidence';
 import type { ProcessingRetryPlan, ProcessingRetryResult } from '@al-ummah/shared-types';
 export type { ProcessingRetryResult };
-import type { AdminJob, AiCheckResult, AiModerationConfig, AiQueueItem, AiQueueSort, AiQueueTab, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
+import type { AdminJob, AiCheckResult, AiModerationConfig, AiQueueSort, AiQueueTab, AiUsageDay, IndexRepair, ModerationCategoryPolicy, ModerationSignal, OwnershipDrift, SearchDrift, TroubleshootJobs, TroubleshootStatus, TroubleshootTokenCheck, TroubleshootTokenView } from '@al-ummah/shared-types';
 
 import type {
   Report,
@@ -122,7 +123,7 @@ export interface AiSignalDetail {
   actions: AiAuditRow[];
   content: AiSubjectContent | null;
   /** The signal as its row in the queue: names, place, how it stands (absent from an older admin-api during a release) */
-  item?: AiQueueItem | null;
+  item?: AiRow | null;
 }
 
 export type AiConfigView = AiModerationConfig & { updatedAt: string | null; updatedBy: string | null; canEdit?: boolean };

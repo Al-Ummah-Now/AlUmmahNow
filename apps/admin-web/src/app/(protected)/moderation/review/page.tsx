@@ -25,6 +25,7 @@ import { CellTime, CellValue } from '@/components/list/Cell';
 import { stackTable } from '@/components/stack-table';
 import { PageTabs } from '@/components/PageTabs';
 import { requireTab } from '@/lib/area-access';
+import { AllBox, BulkAnswers, RowAnswers, RowBox } from '@/components/moderation/BulkAnswers';
 import { TablePager } from '@/components/list/TablePager';
 import { tablePageSize } from '@/lib/list/page-size-server';
 export const dynamic = 'force-dynamic';
@@ -49,7 +50,9 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
   const { t, locale } = await getI18n();
   const tab: ReviewQueueTab = REVIEW_QUEUE_TABS.includes(raw.tab as ReviewQueueTab) ? (raw.tab as ReviewQueueTab) : 'action_needed';
   const standard = defaultReviewSort(tab);
-  const sorts = reviewSortsOf(tab);
+  // What passed has no reason to sort by
+  const why = tab !== 'passed';
+  const sorts = reviewSortsOf(tab).filter((s) => why || !s.startsWith('reason_'));
   const sort: ReviewQueueSort = sorts.includes(raw.sort as ReviewQueueSort) ? (raw.sort as ReviewQueueSort) : standard;
   const cursor = typeof raw.cursor === 'string' ? raw.cursor : undefined;
   const pageSize = await tablePageSize('review', raw);
@@ -130,6 +133,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
 
       {items.length > 0 && <SortMenu value={sort} standard={standard} options={sorts.map((value) => ({ value, label: orderName(value) }))} />}
 
+      <BulkAnswers key={tab} kind="review" ids={items.map((row) => row.id)}>
       <HelpCard help="moderation.review-queue" className={`relative ${cardClass} p-0 overflow-x-auto`}>
         {items.length === 0 ? (
           <div className="p-6 text-fg-muted" data-testid="review-empty">
@@ -140,8 +144,9 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
           <table {...stackTable.table} className={`${stackTable.className} w-full text-sm`} data-testid="review-table">
             <thead {...stackTable.rowgroup}>
               <tr {...stackTable.row} className="border-b border-border">
+                <th {...stackTable.columnheader} scope="col" className="w-10 px-3 py-3 text-start"><AllBox /></th>
                 <th {...stackTable.columnheader} scope="col" className="px-3 py-3 text-start text-sm font-medium text-fg-muted">{t('review.columns.video')}</th>
-                <SortHeader {...head} label={t('review.columns.why')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} testId="review-sort-why" />
+                {why && <SortHeader {...head} label={t('review.columns.why')} column={{ asc: 'reason_asc', desc: 'reason_desc', first: 'asc' }} testId="review-sort-why" />}
                 <SortHeader {...head} label={t('review.columns.status')} column={{ asc: 'status_asc', desc: 'status_desc', first: 'asc' }} testId="review-sort-status" />
                 {waitColumn && <SortHeader {...head} label={waitLabel} column={waitColumn} testId="review-sort-wait" />}
                 <SortHeader {...head} label={dateLabel} column={{ asc: 'oldest', desc: 'newest', first: 'desc' }} testId="review-sort-date" />
@@ -153,30 +158,32 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
                 const channel = reviewName(row, 'channel_name', locale);
                 const held = heldByAnother(row, locale);
                 return (
-                <tr key={row.id} {...stackTable.row} className="border-b border-border last:border-0" data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
+                <tr key={row.id} {...stackTable.row} className="relative border-b border-border last:border-0 has-[[data-row-box]:checked]:bg-surface-hover max-md:ps-10" data-row-id={row.id} data-testid="review-row" data-escalated={row.escalate ? '1' : '0'}>
+                  <td role="cell" className="px-3 py-3 align-top max-md:absolute max-md:start-0 max-md:top-2"><RowBox id={row.id} label={title ?? row.subject_id} /></td>
                   <td role="cell" className="px-3 py-3">
                     <div className="flex flex-col items-start gap-0.5 md:max-w-md xl:max-w-2xl">
-                      <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" />
+                      <CellValue value={title ?? row.subject_id} kind={title ? 'text' : 'id'} href={`/moderation/review/${encodeURIComponent(row.id)}`} testId="review-row-title" primary />
                       {channel && channel !== title && <CellValue value={channel} className="text-xs text-fg-muted" testId="review-row-channel" />}
+                      <RowAnswers id={row.id} />
                       {row.assigned_to_me && row.claim_expires_at && <p className="text-xs font-medium text-fg" data-testid="review-row-mine">{t('review.heldByMeShort')}</p>}
                       {held && <p className="text-xs text-fg-muted" data-testid="review-row-held"><ReviewHolder t={t} name={held.name} until={held.until} /></p>}
                       <span className="inline-flex flex-wrap gap-1">
                         {row.escalate ? <Tip help="moderation.review-escalated" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.escalated')}</Tip> : null}
-                        {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.appeal')}</Tip> : null}
+                        {row.appeal_of ? <Tip help="moderation.review-appeal" className="rounded bg-chip-dismissed-bg px-1 text-xs text-chip-dismissed-fg">{t('review.appeal')}</Tip> : null}
                         {row.nsfw ? <Tip help="moderation.review-nsfw" className="rounded bg-danger-bg px-1 text-xs text-danger-fg">{t('review.nsfw')}</Tip> : null}
-                        {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-surface-2 px-1 text-xs text-fg">{t('review.partial')}</Tip> : null}
+                        {row.partial ? <Tip help="moderation.review-partial" className="rounded bg-chip-dismissed-bg px-1 text-xs text-chip-dismissed-fg">{t('review.partial')}</Tip> : null}
                       </span>
                     </div>
                   </td>
-                  <td {...stackTable.cell(t('review.columns.why'))} className="px-3 py-3 text-fg" data-testid="review-row-why">
+                  {why && <td {...stackTable.cell(t('review.columns.why'))} className="px-3 py-3 text-fg" data-testid="review-row-why">
                     {row.hold_cause ? translateDynamic(t, 'review.holdCause', row.hold_cause) : row.top_category ? null : '—'}
                     {row.top_category && <span className={row.hold_cause ? 'text-fg-muted md:block' : ''}>{row.hold_cause ? <span className="md:hidden">{t('common.sep')}</span> : null}{findingCategoryLabel(t, row.top_category)}</span>}
-                  </td>
+                  </td>}
                   <td {...stackTable.cell(t('review.columns.status'))} className="px-3 py-3 text-fg" data-testid="review-row-status">
                     {tab === 'passed' ? (
                       <span className="inline-flex flex-wrap items-center gap-2">
                         {t('review.passedStatus')}
-                        <Tip help="moderation.review-automatic" className="rounded bg-surface-2 px-1.5 py-0.5 text-xs text-fg" data-testid="review-row-automatic">{t('review.automatic')}</Tip>
+                        <Tip help="moderation.review-automatic" className="rounded bg-chip-dismissed-bg px-1.5 py-0.5 text-xs text-chip-dismissed-fg" data-testid="review-row-automatic">{t('review.automatic')}</Tip>
                       </span>
                     ) : translateDynamic(t, 'review.status', row.status)}
                   </td>
@@ -190,6 +197,7 @@ export default async function VideoReviewQueuePage({ searchParams }: PageProps) 
           </table>
         )}
       </HelpCard>
+      </BulkAnswers>
       {!failed && <TablePager table="review" position={{ kind: 'cursor', cursor: cursor ?? null, nextCursor }} pageSize={pageSize} shown={items.length} testId="review-pager" />}
     </div>
   );

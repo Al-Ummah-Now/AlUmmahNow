@@ -26,8 +26,8 @@ import { AdminClientError } from '@/lib/list/api-client';
 interface ShowOptions {
   message: string;
   undo: () => Promise<unknown>;
-  /** What "Undone" says (default: the shared "Undone"). */
-  undoneMessage?: string;
+  /** What "Undone" says (default: the shared "Undone"); a function gets what the undo returned. */
+  undoneMessage?: string | ((undone: never) => string);
   /** How long Undo is offered (default UNDO_WINDOW_MS, about 8 s; the Features page offers 10 s). */
   windowMs?: number;
 }
@@ -68,7 +68,9 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
       if (!options || !toast || toast.status !== 'done') return;
       dispatch({ type: 'undoStart', id });
       try {
-        await options.undo();
+        const undone = await options.undo();
+        const say = options.undoneMessage;
+        if (typeof say === 'function') handlers.current.set(id, { ...options, undoneMessage: say(undone as never) });
         dispatch({ type: 'undoSucceeded', id, now: Date.now() });
       } catch (error) {
         const status = error instanceof AdminClientError ? error.status : 0;
@@ -131,7 +133,7 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
             <ToastItem
               key={toast.id}
               toast={toast}
-              undoneMessage={handlers.current.get(toast.id)?.undoneMessage}
+              undoneMessage={undoneText(handlers.current.get(toast.id))}
               errorRef={errors.current.get(toast.id)}
               onUndo={() => void undo(toast.id)}
               onDismiss={() => dispatch({ type: 'dismiss', id: toast.id })}
@@ -145,6 +147,8 @@ export function UndoToastProvider({ children }: { children: React.ReactNode }) {
   // node_modules layout the global JSX namespace comes from another @types/react
   return createElement(UndoContext.Provider, { value }, children as never, toastsRegion as never) as unknown as React.ReactElement;
 }
+
+const undoneText = (options?: ShowOptions) => (typeof options?.undoneMessage === 'string' ? options.undoneMessage : undefined);
 
 function ToastItem({ toast, undoneMessage, errorRef, onUndo, onDismiss }: { toast: UndoToast; undoneMessage?: string; errorRef?: string; onUndo: () => void; onDismiss: () => void }) {
   const { t } = useLanguage();
@@ -192,14 +196,14 @@ function ToastItem({ toast, undoneMessage, errorRef, onUndo, onDismiss }: { toas
   );
 }
 
-export interface UndoableRun<R> {
+export interface UndoableRun<R, U = unknown> {
   /** The change, run at once. */
   action: () => Promise<R>;
   /** Its inverse, run by Undo. */
-  undo: (result: R) => Promise<unknown>;
+  undo: (result: R) => Promise<U>;
   /** What happened ("Video unpublished"); a function gets the change's result. */
   message: string | ((result: R) => string);
-  undoneMessage?: string;
+  undoneMessage?: string | ((undone: U) => string);
   /** How long Undo is offered, in ms (default about 8 s) */
   windowMs?: number;
 }
@@ -212,7 +216,7 @@ export interface UndoableRun<R> {
 export function useUndoableAction() {
   const context = useContext(UndoContext);
   const run = useCallback(
-    async <R,>({ action, undo, message, undoneMessage, windowMs }: UndoableRun<R>): Promise<R> => {
+    async <R, U = unknown>({ action, undo, message, undoneMessage, windowMs }: UndoableRun<R, U>): Promise<R> => {
       const result = await action();
       const text = typeof message === 'function' ? message(result) : message;
       if (context) context.show({ message: text, undo: () => undo(result), undoneMessage, ...(windowMs ? { windowMs } : {}) });
