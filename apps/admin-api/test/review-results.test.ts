@@ -53,7 +53,7 @@ function setup(allowed = 'true') {
   const takedown = (type: string, itemId: string) =>
     db.prepare("INSERT INTO csam_cases (id, matched_url, url_key, source, status, detected_at, created_by, created_at, updated_at, item_type, item_id) VALUES (?, 'u', ?, 'paste', 'contained', 'x', 'a', 'x', 'x', ?, ?)").bind(`case-${itemId}`, `k-${itemId}`, type, itemId).run();
   const config = (key: string, value: unknown) => db.prepare("INSERT OR REPLACE INTO moderation_config (key, value, updated_by, updated_at) VALUES (?, ?, 'a', 'x')").bind(key, JSON.stringify(value)).run();
-  const mode = async (value: string) => assert.equal((await call('PUT', '/api/review/settings', 'super_admin', { mode: value })).status, 200);
+  const mode = async (value: string) => assert.equal((await call('PUT', '/api/review/settings', 'super_admin', { mode: value, confirmNotReady: true })).status, 200);
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('auth' as never, { userId: 'rev1', roles: (c.req.header('x-test-roles') ?? 'content_reviewer').split(','), payload: {} } as never);

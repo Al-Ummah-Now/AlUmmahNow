@@ -5,6 +5,7 @@
 --   answer: 'right' | 'wrong' | 'missed' (the check did not see something) | 'clean' (a sampled pass had nothing in it)
 --   usable: 0 once the item is under a case. The triggers do that in the database, so it also holds while an older
 --   version of a worker runs next to a newer one.
+--   first_score: what the first look gave: a limit decides from there on whether there is a second
 --   quote: the words, for the second look to learn from; kept as long as the setting says, and never longer than the item
 --   bulk:  1 when it was given for several at once: it says less than one that was given alone
 --
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS content_review_answers (
     category TEXT NOT NULL,
     flag_key TEXT NOT NULL,
     score REAL,
+    first_score REAL,
     model TEXT,
     prompt_version TEXT,
     at_ms INTEGER,

@@ -2,9 +2,9 @@
  * Review rows in reports D1 (admin-api migrations 0024, 0025; docs/specs/VIDEO-REVIEW.md §4).
  * Plain functions over D1 so they are unit tested with node:sqlite.
  */
-import { escalatedReviewSql, nsfwReviewSql, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload, type VideoReviewSettings } from '@al-ummah/shared-types';
+import { escalatedReviewSql, nsfwReviewSql, REVIEW_PROMPT_VERSION, reviewSubjectId, type D1Database, type ReviewFinding, type ReviewRouting, type VideoReviewAppealPayload, type VideoReviewScanPayload, type VideoReviewSettings } from '@al-ummah/shared-types';
 
-export const REVIEW_PROMPT_VERSION = 'video-review-v3';
+export { REVIEW_PROMPT_VERSION };
 
 /** Only flagged findings are stored: what a reviewer looks at. */
 export const STORE_SCORE = 0.1;

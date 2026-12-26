@@ -348,13 +348,21 @@ const isIn = (list: readonly string[], category: string) => list.includes(catego
 const isNsfw = (category: string) => isIn(NSFW_IMAGE_CATEGORIES, category) || isIn(NSFW_TEXT_CATEGORIES, category);
 
 type RoutingSettings = Pick<VideoReviewSettings, 'thresholds'> & { categoryLimits?: Record<string, number> | undefined };
-type Scored = Pick<ReviewFinding, 'category' | 'score' | 'quranRef'>;
+type Scored = Pick<ReviewFinding, 'category' | 'score' | 'quranRef'> & { source?: ReviewFinding['source'] | undefined };
+
+/** What the last look at a picture has to give before it counts for anything, alone or with others */
+export const PICTURE_MIN_SCORE = 0.2;
+const PICTURE_SOURCES = ['frame', 'thumbnail', 'image'];
 
 /** Categories a Quran recitation never counts for */
 const QURAN_EXEMPT = ['violent_extremism', 'hate', 'sectarian_hate', 'gore', 'S1', 'S10'];
 
-/** Whether a finding counts at all: not a Quran recitation, and not under the limit an admin set for its category. */
+/**
+ * Whether a finding counts at all: not a Quran recitation, not a picture with next to nothing on it, and not under the
+ * limit an admin set for its category. A first look is asked about without its `source`: it only decides on a second one.
+ */
 export const reviewFindingCounts = (f: Scored, settings: RoutingSettings): boolean =>
+  !(f.source && PICTURE_SOURCES.includes(f.source) && f.score < PICTURE_MIN_SCORE) &&
   !(f.quranRef && QURAN_EXEMPT.includes(f.category)) && f.score >= (settings.categoryLimits?.[f.category] ?? 0);
 
 /**

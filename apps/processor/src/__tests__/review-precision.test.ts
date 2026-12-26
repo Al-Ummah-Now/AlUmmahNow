@@ -138,6 +138,18 @@ describe('pictures: only what the second look confirms holds', () => {
     expect(outcome(await check({ frames: 8, disturbing: only(3, [0.2, 0.2, 0.6]), second: () => ({ category: 'disturbing', score: 0.3, minor_present: 0, rationale: 'x' }) }))).toEqual(['hold', 'risk']);
   });
 
+  it('a picture under 0.2 after its last look is no finding, and adds nothing to others; from 0.2 it goes to a person', async () => {
+    const look = (score: number) => check({ frames: 40, disturbing: () => [0.5, 0.3, 0.2], second: () => ({ category: 'disturbing', score, minor_present: 0, rationale: 'x' }) });
+    const under = await look(0.19);
+    expect(under.second.length).toBeGreaterThan(1);
+    expect(under.result.findings).toEqual([]);
+    expect(outcome(under)).toEqual(['approve', null]);
+    expect((await look(0.2)).routing.route).toBe('hold');
+    // Results stored before are judged the same way; a passage of speech has no such floor
+    const stored = (source: 'frame' | 'thumbnail' | 'image' | 'transcript') => routeReview(Array.from({ length: 9 }, () => ({ source, category: 'gore', score: 0.19, model: 'm' })), settings, { mode: 'enforce' }).route;
+    expect((['frame', 'thumbnail', 'image', 'transcript'] as const).map(stored)).toEqual(['approve', 'approve', 'approve', 'hold']);
+  });
+
   it('a minor counts with something wrong in the picture, or anything sexual in the video, never alone', async () => {
     expect((await check({ frames: 8, minor: () => 0.9 })).result.findings).toEqual([]);
     const r = await check({ frames: 8, minor: () => 0.9, sexual: only(3, [0, 0.2, 0.8]), second: () => ({ category: 'sexual', score: 0.8, minor_present: 0.1, rationale: 'x' }) });

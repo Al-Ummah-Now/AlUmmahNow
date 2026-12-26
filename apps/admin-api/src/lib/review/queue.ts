@@ -803,15 +803,15 @@ export async function reviewStats(db: D1Database, reviewer?: Reviewer, now = new
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
   const cost = await db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM ai_usage_daily WHERE day = ? AND feature = 'video_review'`).bind(day).first<{ usd: number }>();
   const shadow = await db
-    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' THEN 1 ELSE 0 END) AS held, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND mode = 'shadow' AND created_at >= ?${listed}`)
+    .prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN route = 'hold' AND COALESCE(hold_cause, '') NOT IN ('check_failed', 'budget') THEN 1 ELSE 0 END) AS held, SUM(CASE WHEN route = 'hold' AND COALESCE(hold_cause, '') IN ('check_failed', 'budget') THEN 1 ELSE 0 END) AS failed, SUM(nsfw) AS nsfw FROM content_reviews r WHERE status = 'shadow' AND mode = 'shadow' AND created_at >= ?${listed}`)
     .bind(since)
-    .first<{ n: number; held: number | null; nsfw: number | null }>();
+    .first<{ n: number; held: number | null; failed: number | null; nsfw: number | null }>();
   return {
     open: Object.fromEntries((counts.results ?? []).map((r) => [r.status, Number(r.n)])),
     oldestWaitingSince: oldest?.t ?? null,
     queueMinutes: median === null ? null : Math.round(median),
     todayCostUsd: Number(cost?.usd ?? 0),
-    shadow14d: { checked: Number(shadow?.n ?? 0), wouldHold: Number(shadow?.held ?? 0), nsfw: Number(shadow?.nsfw ?? 0) },
+    shadow14d: { checked: Number(shadow?.n ?? 0), wouldHold: Number(shadow?.held ?? 0), noAnswer: Number(shadow?.failed ?? 0), nsfw: Number(shadow?.nsfw ?? 0) },
   };
 }
 

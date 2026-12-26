@@ -5,7 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
-import { AI_MISSED_CATEGORIES, AI_SUGGESTION_MIN_ANSWERS, isChildSafetyCategory, type AiFeedbackView, type ModerationCategory, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
+import { AI_MISSED_CATEGORIES, AI_MODERATION_PROMPT_VERSION, AI_SUGGESTION_MIN_ANSWERS, isChildSafetyCategory, type AiFeedbackView, type ModerationCategory, type ModerationCategoryPolicy } from '@al-ummah/shared-types';
 import { limitSuggestion, type AnsweredFlag } from '../src/lib/moderation/ai-feedback';
 import moderationRouter from '../src/routers/moderation.router';
 import { sqliteD1 } from './d1-sqlite';
@@ -91,7 +91,7 @@ function setup() {
   const signal = (over: Record<string, unknown>) => {
     const row = {
       id: 's1', subject_type: 'comment', subject_id: 'c1', parent_id: 'v1', surface: 'video_comment', author_id: 'usr_a', channel_id: 'ch1', language: 'en', categories_json: '{"harassment":0.9}',
-      top_category: 'harassment', top_score: 0.9, decision: 'flag', priority: 50, review_status: 'pending', text_hash: 'abc', created_at: '2026-11-08T10:00:00.000Z', ...over,
+      top_category: 'harassment', top_score: 0.9, decision: 'flag', priority: 50, prompt_version: AI_MODERATION_PROMPT_VERSION, review_status: 'pending', text_hash: 'abc', created_at: '2026-11-08T10:00:00.000Z', ...over,
     };
     const keys = Object.keys(row);
     return db.prepare(`INSERT INTO moderation_signals (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).bind(...Object.values(row)).run();

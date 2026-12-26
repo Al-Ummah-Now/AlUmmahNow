@@ -11,6 +11,7 @@
 import type { Logger } from '@al-ummah/logger';
 import { createReviewQuranMatcher } from '../quran/review-matcher';
 import {
+  PICTURE_MIN_SCORE,
   MessageType,
   publishAdminLive,
   routeImageReview,
@@ -468,7 +469,7 @@ export async function handleImageReviewScan(
         if (!picture) throw new ProviderError('Image could not be read from the delivery service', false);
         const verdict = await within(provider.reviewImage(picture.image, usage), IMAGE_SCAN_CALL_MS, 'image');
         const base = { source: 'image' as const, mediaKey: url, contentHash: await sha256Hex(picture.bytes), model: m.imageReview };
-        if (verdict.category !== 'none' && !isSilenced(silenced, verdict.category, base.contentHash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
+        if (verdict.category !== 'none' && verdict.score >= PICTURE_MIN_SCORE && !isSilenced(silenced, verdict.category, base.contentHash)) findings.push({ ...base, category: verdict.category, score: verdict.score, rationale: verdict.rationale });
         if (verdict.minorPresent > p.settings.thresholds.escalate) minors.push({ ...base, category: 'minor_present', score: verdict.minorPresent });
       }
       if (p.text?.trim()) {
