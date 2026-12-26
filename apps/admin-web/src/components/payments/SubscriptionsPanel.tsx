@@ -23,16 +23,20 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { HelpCard } from '@/components/help/HelpCard';
 import { TablePager } from '@/components/list/TablePager';
-import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list/page-size';
+import { useUrlState } from '@/hooks/useUrlState';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_VALUES, parsePageSize } from '@/lib/list/page-size';
 
-export function SubscriptionsPanel({ initial, initialFilter, initialPageSize = DEFAULT_PAGE_SIZE, tiers, canManage }: { initial: AdminBillingSubscriptionsPage | null; initialFilter: AdminBillingFilter; initialPageSize?: number; tiers: TierOption[]; canManage: boolean }) {
+const URL_STATE = { filter: ADMIN_BILLING_FILTERS, cursor: 'cursor', pageSize: PAGE_SIZE_VALUES } as const;
+
+export function SubscriptionsPanel({ initial, initialFilter, initialCursor = null, initialPageSize = DEFAULT_PAGE_SIZE, tiers, canManage }: { initial: AdminBillingSubscriptionsPage | null; initialFilter: AdminBillingFilter; initialCursor?: string | null; initialPageSize?: number; tiers: TierOption[]; canManage: boolean }) {
   const router = useRouter();
   const { t, locale } = useLanguage();
+  const [, setUrl] = useUrlState(URL_STATE);
   const [filter, setFilter] = useState<AdminBillingFilter>(initialFilter);
   const [items, setItems] = useState<AdminBillingSubscriptionRow[]>(initial?.items ?? []);
   const [next, setNext] = useState<string | null>(initial?.next ?? null);
   // The page on screen (null: the first) and its size: the shared pager's cursor list
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(initialCursor);
   const [pageSize, setPageSize] = useState(initialPageSize);
   const [failed, setFailed] = useState(initial === null);
   const { busy, error, run } = useBillingAction('payments-subscriptions');
@@ -52,13 +56,7 @@ export function SubscriptionsPanel({ initial, initialFilter, initialPageSize = D
 
   const choose = (f: AdminBillingFilter) => {
     setFilter(f);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set('filter', f);
-      window.history.replaceState(null, '', url);
-    } catch {
-      // the address bar keeps the old filter; the list is still right
-    }
+    setUrl({ filter: f, cursor: undefined });
     void load(f, null, pageSize);
   };
 
@@ -171,7 +169,9 @@ export function SubscriptionsPanel({ initial, initialFilter, initialPageSize = D
           const size = parsePageSize(changes.pageSize) ?? pageSize;
           if (size !== pageSize) setPageSize(size);
           // A new size starts again from the first page; Next and First carry their cursor
-          void load(filter, 'pageSize' in changes ? null : (changes.cursor ?? null), size);
+          const at = 'pageSize' in changes ? null : (changes.cursor ?? null);
+          setUrl({ cursor: at ?? undefined, pageSize: String(size) });
+          void load(filter, at, size);
         }}
       />
     </div>

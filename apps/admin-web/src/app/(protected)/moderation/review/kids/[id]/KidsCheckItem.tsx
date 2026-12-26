@@ -27,6 +27,7 @@ import { categoryLabel } from '@/lib/category-label';
 import { reportError } from '@/lib/errors/reporter';
 import { adminVideoTitle } from '@/lib/video-title';
 import { VideoPlayer } from '../../../../videos/[id]/VideoPlayer';
+import { returnTo } from '@/lib/list/return-trail';
 
 const LIST = '/moderation/review/kids';
 const ERRORS: Record<string, MessageKey> = {
@@ -78,7 +79,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
       }
       setDone(t(done));
       // No longer for kids: it has left this list
-      if (r.data === null) router.push(LIST);
+      if (r.data === null) router.push(returnTo(LIST));
       else router.refresh();
     } catch (e) {
       reportError(e, { shown: true, extra: { action } });

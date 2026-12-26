@@ -44,7 +44,7 @@ export default async function KidsCheckItemPage({ params }: PageProps) {
   const transcriptHref = detail?.transcriptJob ? ((await captionJobHref(navAccessFor(role)))?.(detail.transcriptJob) ?? null) : null;
   return (
     <div className="space-y-6">
-      <BackLink href="/moderation/review/kids" label={t('kidsCheck.back')} />
+      <BackLink href="/moderation/review/kids" label={t('kidsCheck.back')} testId="kids-back" />
       {detail ? <KidsCheckItem key={detail.contentKey} detail={detail} media={media} videoPage={!isReviewOnly(role)} transcriptHref={transcriptHref} /> : <ErrorAlert testId="kids-check-error">{t('kidsCheck.loadError')}</ErrorAlert>}
     </div>
   );

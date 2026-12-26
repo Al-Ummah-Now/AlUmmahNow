@@ -1,5 +1,4 @@
 import { notFound } from 'next/navigation';
-import Link from '@/components/AppLink';
 import { getReviewDetail, type ReviewDetailView } from '@/lib/api/review';
 import { getVideo } from '@/lib/api/content';
 import { AdminApiError } from '@/lib/api/errors';
@@ -9,6 +8,7 @@ import { getAdminSession } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { canManageReviewSettings } from '@/lib/roles';
 import { ReviewWorkspace } from './ReviewWorkspace';
+import { ReturnLink } from '@/components/ReturnLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,9 +46,9 @@ export default async function ReviewPage({ params }: PageProps) {
   return (
     <div className="space-y-6">
       <p>
-        <Link href="/moderation/review" className={linkClass} data-testid="review-back">
+        <ReturnLink list="/moderation/review" className={linkClass} data-testid="review-back">
           <span aria-hidden="true" className="inline-block rtl:rotate-180">&larr;</span> {t('review.back')}
-        </Link>
+        </ReturnLink>
       </p>
       {failed && <ErrorAlert testId="review-detail-error">{t('review.failed')}</ErrorAlert>}
       {detail && <ReviewWorkspace detail={detail} media={media} canCheckAgain={canManageReviewSettings(role)} />}

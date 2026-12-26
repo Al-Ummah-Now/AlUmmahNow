@@ -27,13 +27,13 @@ const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').re
 describe('navigation after a Server Action', () => {
   it('no router.push/replace is followed by router.refresh()', () => {
     const offenders = sources(SRC).filter((file) =>
-      /router\.(push|replace)\([^)]*\);?\s*router\.refresh\(\)/.test(stripComments(readFileSync(file, 'utf8'))),
+      /router\.(push|replace)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\);?\s*router\.refresh\(\)/.test(stripComments(readFileSync(file, 'utf8'))),
     );
     assert.deepEqual(offenders.map((f) => relative(SRC, f)), []);
   });
 
   it('the error group page goes back to /errors after deleting a test group', () => {
     const code = stripComments(readFileSync(join(SRC, 'app', '(protected)', 'errors', '[id]', 'ErrorGroupActions.tsx'), 'utf8'));
-    assert.match(code, /router\.push\('\/errors'\)/);
+    assert.match(code, /router\.push\(returnTo\('\/errors'\)\)/);
   });
 });

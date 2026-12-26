@@ -39,6 +39,7 @@ import { fillNodes } from '@/components/audit/fill';
 import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { useUrlState } from '@/hooks/useUrlState';
 const KEYS: AppConfigDocumentKey[] = ['flags', 'config', 'versions'];
 /** The Releases tab comes first (wiki AUN-APP-UPDATES §4.2); it edits no document */
 type Tab = AppConfigDocumentKey | 'releases';
@@ -63,11 +64,14 @@ function typedRuleIds(drafts: RuleDraft[]): ReadonlySet<string> {
 
 type Notice = { tone: 'ok' | 'error' | 'conflict'; text: string } | null;
 
+const URL_STATE = { tab: KEYS };
+
 export function AppConfigEditor({ initial, history, releases, releasesFailed, canEditVersions }: Props) {
   const { t } = useLanguage();
   const router = useRouter();
   const ids = useId();
-  const [tab, setTab] = useState<Tab>('releases');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const tab = (url.tab as Tab | undefined) ?? 'releases';
   const [baseline, setBaseline] = useState(initial);
   const [rules, setRules] = useState<Record<'flags' | 'config', RuleDraft[]>>(() => ({ flags: rulesToDrafts(initial.flags), config: rulesToDrafts(initial.config) }));
   // The stored rules for telemetry sampling and the sync interval: read-only unless a super admin (#1434)
@@ -173,7 +177,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
   function editRow(row: { app: string; platform: string; channel: 'stable' | 'beta' }) {
     const { drafts, id } = entryForRow(versions, row);
     if (drafts !== versions) setVersions(drafts);
-    setTab('versions');
+    setUrl({ tab: 'versions' });
     window.setTimeout(() => {
       const field = document.getElementById(`${id}-minimumVersion`);
       field?.scrollIntoView({ block: 'center' });
@@ -212,7 +216,7 @@ export function AppConfigEditor({ initial, history, releases, releasesFailed, ca
           currentClassName="border-accent text-fg"
           idleClassName="border-transparent text-fg-muted hover:text-fg"
           tabTestIdPrefix="app-config-tab-"
-          onSelect={(id) => setTab(id as Tab)}
+          onSelect={(id) => setUrl({ tab: id === 'releases' ? undefined : id })}
           tabs={[{ id: 'releases', label: t('appConfig.tabs.releases'), current: tab === 'releases', extra: undefined as React.ReactNode }, ...KEYS.map((key) => ({
             id: key,
             label: t(`appConfig.tabs.${key}`),

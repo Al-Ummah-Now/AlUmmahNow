@@ -44,6 +44,7 @@ import {
   updateFeaturedPin,
   type DiscoveryResult,
 } from '@/lib/api/discovery';
+import { useUrlState } from '@/hooks/useUrlState';
 
 const smallButton =
   'inline-flex items-center justify-center min-h-11 min-w-11 px-3 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary disabled:cursor-not-allowed';
@@ -67,10 +68,14 @@ interface Props {
   onNotice: (message: string) => void;
 }
 
+const URL_STATE = { surface: FEATURED_SURFACES };
+
 export function FeaturedSection({ initial, canManage, onError, onNotice }: Props) {
   const { t } = useLanguage();
   const id = useId();
-  const [surface, setSurface] = useState<FeaturedSurface>('home');
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const surface = (url.surface as FeaturedSurface | undefined) ?? 'home';
+  const setSurface = (s: FeaturedSurface) => setUrl({ surface: s });
   const [modes, setModes] = useState(initial.modes);
   const [never, setNever] = useState(initial.never);
   const [previewKey, setPreviewKey] = useState(0);

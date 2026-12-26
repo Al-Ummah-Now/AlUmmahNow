@@ -30,11 +30,34 @@ export function stubModule(name: string, exports: unknown) {
   require.cache[id] = stub;
 }
 
+/** As the App Router does, a history call without its own state changes what useSearchParams returns. */
+const listeners = new Set<() => void>();
+const patched = new WeakSet<History>();
+function subscribe(listener: () => void) {
+  const { history } = window;
+  if (!patched.has(history)) {
+    patched.add(history);
+    for (const method of ['pushState', 'replaceState'] as const) {
+      const original = history[method].bind(history);
+      history[method] = (...args) => {
+        original(...args);
+        listeners.forEach((notify) => notify());
+      };
+    }
+  }
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+const search = () => window.location.search;
+
 stubModule('next/navigation', {
   notFound: require('next/navigation').notFound,
   useRouter: () => testRouter,
   usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => {
+    const value = React.useSyncExternalStore(subscribe, search, () => '');
+    return React.useMemo(() => new URLSearchParams(value), [value]);
+  },
 });
 
 function Link({ href, children, prefetch: _prefetch, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean } & Record<string, unknown>) {

@@ -15,6 +15,7 @@ import { RelatedSettings, SETTING_SECTION_CLASS, settingAnchorId } from '@/compo
 
 import { HelpCard } from '@/components/help/HelpCard';
 import { Tip } from '@/components/help/Tip';
+import { ReturnLink } from '@/components/ReturnLink';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -60,9 +61,9 @@ export default async function ApprovalRulesPage({ searchParams }: { searchParams
           <h1 className="text-3xl font-bold text-fg">{t('workflows.rules.title')}</h1>
           <p className="text-fg-muted mt-2 max-w-prose">{t('workflows.rules.subtitle')}</p>
         </div>
-        <Link href="/approvals" className={`${secondaryButtonClass} shrink-0 self-start`} data-testid="approval-rules-back">
+        <ReturnLink list="/approvals" className={`${secondaryButtonClass} shrink-0 self-start`} data-testid="approval-rules-back">
           {t('workflows.rules.back')}
-        </Link>
+        </ReturnLink>
       </div>
       {!actions && <ErrorAlert testId="approval-rules-error">{t('workflows.rules.loadFailed')}</ErrorAlert>}
       <div id={settingAnchorId('approvals-rules')} className={`space-y-6 ${SETTING_SECTION_CLASS}`}>

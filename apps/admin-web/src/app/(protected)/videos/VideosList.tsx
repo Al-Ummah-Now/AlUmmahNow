@@ -41,7 +41,7 @@ import { valueDirection } from '@/lib/list/cells';
 import { listRootKey } from '@/lib/list/keys';
 import { hasFilters } from '@/lib/list/params';
 import { logger } from '@/lib/logger-client';
-import { LIST_RETURN_PARAM, VIDEO_LIST_SPEC, VIDEO_RESOURCE, VIDEO_VIEWS } from './list-spec';
+import { VIDEO_LIST_SPEC, VIDEO_RESOURCE, VIDEO_VIEWS } from './list-spec';
 import { ThumbnailChoicesAction } from './ThumbnailChoicesAction';
 import { VideoBulkActionsSlot } from './extensions';
 
@@ -127,7 +127,7 @@ export function VideosList({ pageSize }: { pageSize?: number } = {}) {
   ];
 
   const statusLabel = (s: string | null) => (s ? t(`videos.statusLabels.${s}` as MessageKey) : t('content.none'));
-  const detailHref = useCallback((id: string) => `/videos/${enc(id)}${params.query ? `?${LIST_RETURN_PARAM}=${enc(params.query)}` : ''}`, [params.query]);
+  const detailHref = useCallback((id: string) => `/videos/${enc(id)}`, []);
 
   const rows = list.rows;
   // Why the failed ones of this page failed (Bunny or R2) and what to do: one read, only when there is one

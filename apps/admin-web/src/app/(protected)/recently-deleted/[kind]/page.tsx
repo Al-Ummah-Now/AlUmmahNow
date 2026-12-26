@@ -1,4 +1,3 @@
-import Link from '@/components/AppLink';
 import { notFound } from 'next/navigation';
 import type { TrashItem } from '@al-ummah/shared-types';
 import { listTrash } from '@/lib/api/trash';
@@ -9,6 +8,7 @@ import { ErrorAlert, linkClass } from '@/components/ui';
 import { RecentlyDeleted } from '@/components/trash/RecentlyDeleted';
 import { logger } from '@/lib/logger';
 import { getI18nWithRetention } from '@/lib/retention-params';
+import { ReturnLink } from '@/components/ReturnLink';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,9 +33,9 @@ export default async function RecentlyDeletedPage({ params }: PageProps) {
 
   return (
     <div data-testid="recently-deleted" data-kind={kind}>
-      <Link href={TRASH_HOME[kind]} className={linkClass}>
+      <ReturnLink list={TRASH_HOME[kind]} className={linkClass}>
         {t('trash.back')}
-      </Link>
+      </ReturnLink>
       <div className="mt-4 mb-6">
         <h1 className="text-3xl font-bold text-fg">{t('trash.kindTitle', { kind: translateDynamic(t, 'trash.kind', kind) })}</h1>
         {/* Revoked invites keep Auth's fixed 30 days, not the Retention setting */}

@@ -14,6 +14,8 @@ import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
 import { checkReleaseNotes, readReleaseNotes, saveReleaseCopy } from '@/lib/api/release-notes';
 import { githubReleaseLink, releaseHref, releaseTab, visibleHighlights, type HighlightKind, type IndexedRelease, type ReleaseCopy, type ReleaseNotesPage, type ReleaseTab } from '@/lib/release-notes/model';
+import { useUrlState } from '@/hooks/useUrlState';
+import { hrefWithParams } from '@/lib/list/page-size';
 
 const tabs: ReleaseTab[] = ['site', 'admin', 'devices'];
 const kinds: HighlightKind[] = ['new', 'improved', 'fixed', 'security'];
@@ -110,13 +112,16 @@ function CopyEditor({ release, onSaved }: {
   </form>;
 }
 
+const URL_STATE = { q: 'text', platform: 'text' } as const;
+
 export function ReleaseNotes({ canManage }: { canManage: boolean }) {
   const params = useSearchParams();
   const { locale, t } = useLanguage();
   const [tab, setTab] = useState<ReleaseTab>(() => releaseTab(params.get('product')));
-  const [term, setTerm] = useState('');
-  const [query, setQuery] = useState('');
-  const [platform, setPlatform] = useState('');
+  const [, setUrl] = useUrlState(URL_STATE);
+  const [term, setTerm] = useState(() => params.get('q') ?? '');
+  const query = params.get('q') ?? '';
+  const platform = tab === 'devices' ? params.get('platform') ?? '' : '';
   const [page, setPage] = useState<ReleaseNotesPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -223,17 +228,17 @@ export function ReleaseNotes({ canManage }: { canManage: boolean }) {
           className={tab === item ? primaryButtonClass : secondaryButtonClass}
           onClick={() => {
             if (tab === item) return;
-            setTab(item); setPlatform(''); setPage(null); setEditing(null);
-            window.history.replaceState(null, '', `/release-notes?product=${item}`);
+            setTab(item); setPage(null); setEditing(null);
+            window.history.replaceState(null, '', hrefWithParams('/release-notes', '', { product: item, q: query }));
           }}>{t(`releaseNotes.tabs.${item}`)}</button>)}
       </nav>
-      <form className={`grid items-end gap-2 ${tab === 'devices' ? 'sm:grid-cols-[minmax(0,1fr)_auto_auto]' : 'sm:grid-cols-[minmax(0,1fr)_auto]'}`} onSubmit={(event) => { event.preventDefault(); setQuery(term.trim()); }}>
+      <form className={`grid items-end gap-2 ${tab === 'devices' ? 'sm:grid-cols-[minmax(0,1fr)_auto_auto]' : 'sm:grid-cols-[minmax(0,1fr)_auto]'}`} onSubmit={(event) => { event.preventDefault(); setUrl({ q: term }); }}>
         <label className="grid min-w-0 gap-1 text-sm">{t('releaseNotes.search')}
           <input type="search" className={fieldClass} value={term} onChange={(event) => setTerm(event.currentTarget.value)} />
         </label>
         {tab === 'devices' && <div className="grid gap-1 text-sm">
           <label htmlFor="release-platform">{t('releaseNotes.platform')}</label>
-          <Select id="release-platform" className={fieldClass} value={platform} onChange={(event) => setPlatform(event.currentTarget.value)}>
+          <Select id="release-platform" className={fieldClass} value={platform} onChange={(event) => setUrl({ platform: event.currentTarget.value })}>
             <option value="">{t('releaseNotes.allPlatforms')}</option>
             {page?.platforms.map((name) => <option key={name} value={name}>{t(`releaseNotes.platforms.${name}`)}</option>)}
           </Select>

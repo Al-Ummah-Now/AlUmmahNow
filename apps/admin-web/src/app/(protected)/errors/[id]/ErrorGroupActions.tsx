@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger-client';
 import type { GroupAction } from '../permissions';
 
 import { HelpCard } from '@/components/help/HelpCard';
+import { returnTo } from '@/lib/list/return-trail';
 const smallButton =
   'px-3 py-2 rounded border border-border bg-surface-2 hover:bg-surface-hover text-fg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus aun-disabled-secondary';
 
@@ -110,7 +111,7 @@ export function ErrorGroupActions({ id, actions, testRef = null }: { id: string;
               // Action is still settling in the router, the refresh runs for this
               // (deleted) group's URL and cancels the navigation, so the admin
               // stayed on the group. /errors is dynamic: the push loads it fresh.
-              router.push('/errors');
+              router.push(returnTo('/errors'));
             }}
             data-testid="error-delete-test-group"
           >
