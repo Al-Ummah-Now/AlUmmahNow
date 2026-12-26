@@ -22,12 +22,13 @@ import {
   readConfig,
   readUsage,
   setCommentHidden,
+  raisedTooHigh,
   validateConfigPatch,
   writeConfig,
   type D1Like,
   type R2Like,
 } from '../../lib/aiModeration';
-import { AI_DAILY_NEURON_CAP_RANGE, AI_MISSED_CATEGORIES, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_DAILY_NEURON_CAP_RANGE, AI_MISSED_CATEGORIES, isSuperAdmin, AI_QUEUE_OUTCOMES, AI_CHECK_RESULTS, AI_QUEUE_SORTS, AI_QUEUE_TABS, MODERATION_EXTENSION_CATEGORIES, LLAMA_GUARD_CATEGORIES, MODERATION_SURFACES, REVIEW_LIMIT_SUGGESTED_MAX } from '@al-ummah/shared-types';
 import { aiQueueItem, aiQueueSummary, listAiQueue } from '../../lib/queue/ai-queue';
 import { queueQuery, toFilters } from '../../lib/queue/schema';
 import { answerSignal, answerSignals, closeOutdated } from '../../lib/moderation/ai-answers';
@@ -310,6 +311,8 @@ export class AiConfigUpdate extends AdminRoute {
     const { body } = await this.getValidatedData<typeof this.schema>();
     const error = validateConfigPatch(body);
     if (error) return c.json({ success: false, error }, 400);
+    const tooHigh = raisedTooHigh(body, (await readConfig(db(c))).policies);
+    if (tooHigh) return c.json({ success: false, error: `${tooHigh}: a limit cannot be raised above ${REVIEW_LIMIT_SUGGESTED_MAX}` }, 409);
     await writeConfig(db(c), body, this.getUserId(c));
     logger.info('[AiModeration] Config changed', { actorId: this.getUserId(c), keys: Object.keys(body) });
     return { success: true, result: await readConfig(db(c)) };

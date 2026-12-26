@@ -55,6 +55,10 @@ describe('a suggested limit', () => {
     const titles = [...Array.from({ length: 30 }, () => flag(0.75, false, true)), flag(0.9, true)];
     assert.equal(limitSuggestion('harassment', titles, {}, 20).advice, 'few');
     assert.equal(limitSuggestion('harassment', titles.map((x) => ({ ...x, bulk: false })), {}, 20).advice, 'suggested');
+    // AI moderation: no higher than 0.90 either
+    const up = (wrong: number, now: number) => limitSuggestion('harassment', [...Array.from({ length: 30 }, () => flag(wrong, false)), flag(1, true)], { harassment: { mode: 'shadow', action: 'flag', enabled: true, threshold: now } }, 20);
+    assert.equal(up(0.89, 0.5).suggestion?.suggested, REVIEW_LIMIT_SUGGESTED_MAX);
+    for (const [wrong, now] of [[0.9, 0.5], [0.95, 0.5], [0.95, 0.92]] as const) assert.equal(up(wrong, now).advice, 'nothing_to_gain');
   });
 });
 

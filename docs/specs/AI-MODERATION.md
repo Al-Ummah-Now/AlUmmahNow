@@ -139,7 +139,8 @@ normalised for the check only (full-width letters, for example); the stored one 
   2. **Suggested limits:** from 20 answers for a category (`AI_SUGGESTION_MIN_ANSWERS`), the lowest higher limit
      that would have avoided the most false alarms **and lost no flag a person confirmed**. A false alarm counts as
      avoided only if no other category would still flag the text. An admin presses Apply, then the page's Save;
-     nothing changes by itself, and a lower limit is never suggested. Never for child safety (S4). Only answers about the
+     nothing changes by itself, and a lower limit is never suggested. None goes above 0.90, and the server refuses to
+     raise a limit above that; one that was saved higher stays until it is changed. Never for child safety (S4). Only answers about the
      current version of the rules count, and a "wrong" given for several at once does not. S1 to S14 answer
      only yes or no, so a limit changes nothing for them and none is suggested. The newest 5,000 answers are used.
   3. **Not asked twice:** when the same text of the same item is checked again and a person had said that the AI

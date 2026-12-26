@@ -5,6 +5,7 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerSignal, answerSignals, closeOutdated } from '../src/lib/moderation/ai-answers';
+import { VIDEO_REVIEW_SETTINGS_KEY } from '@al-ummah/shared-types';
 import { answerFindings, answerReviews, readFindings } from '../src/lib/review/answers';
 import { aiQueueItem } from '../src/lib/queue/ai-queue';
 import { purgeReviewMedia } from '../src/lib/review/queue';
@@ -141,15 +142,27 @@ describe('one answer for several reviews', () => {
     assert.deepEqual(back.reviews.map((r) => r.findings), [['a2'], ['b1']]);
     assert.equal((await answerReviews(env, senior, { reviews: ['esc'], answer: 'right' }, NOW)).reviews.length, 1);
   });
-  it('the words of an answer are kept for a while only, and never about a child', async () => {
+  it('the words of an answer are kept as long as the item, unless an admin set a number of days, and never about a child', async () => {
     await finding('c1', 'r2', { category: 'child_safety' });
     await answerFindings(env, mod, 'r2', { findings: ['b1', 'c1'], answer: 'right' }, NOW);
+    await signal('a', { found_json: '[{"category":"S10","quote":"words a"}]', text_hash: 'h' });
+    await answerSignal(db, 'a', 'agree', mod, { now: NOW });
     const quotes = () => rows('SELECT quote FROM content_review_answers ORDER BY finding_id');
+    const stored = (settings: Json) => (env.global_settings = { get: async (key: string) => (key === VIDEO_REVIEW_SETTINGS_KEY && settings ? { text: async () => JSON.stringify(settings) } : null) });
+    // Nothing saved, saved before the setting existed, and saved as "as long as the item"
+    for (const settings of [null, { mode: 'shadow', mediaRetentionDays: 30 }, { mode: 'shadow', exampleRetentionDays: null }]) {
+      stored(settings);
+      await purgeReviewMedia(env, new Date(NOW.getTime() + 800 * 86_400_000));
+      assert.deepEqual(await quotes(), [{ quote: 'words b1' }, { quote: null }]);
+      assert.match((await one('a')).found_json, /words a/);
+    }
+    stored({ mode: 'shadow', exampleRetentionDays: 30 });
     assert.deepEqual(await quotes(), [{ quote: 'words b1' }, { quote: null }]);
     await purgeReviewMedia(env, new Date(NOW.getTime() + 29 * 86_400_000));
     assert.equal((await quotes())[0]!.quote, 'words b1');
     await purgeReviewMedia(env, new Date(NOW.getTime() + 31 * 86_400_000));
     assert.equal((await quotes())[0]!.quote, null);
+    assert.equal((await one('a')).found_json, null);
   });
 });
 
