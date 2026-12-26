@@ -97,11 +97,14 @@ content write (api-videos)
 
 **As built (`apps/processor/src/text-check`):** titles, descriptions and tags are judged by the same rules as the video
 review (docs/specs/VIDEO-REVIEW.md §4). A first look marks categories; a second one sees the text with the kind of text it
-is and has to confirm each one and quote the words. Llama Guard is not asked about titles. Comments, posts and chat still
-go through it first; what it marks flags nothing until the second look confirms it. The first check of
-comments, posts and chat has no question about child safety or hate in general, so the second look is also asked about
-child safety when something was marked as sexual, and about hate when something was marked as an insult or sectarian hate.
-It is one question more in the same call.
+is and has to confirm each one and quote the words. Llama Guard is not asked about titles. Comments, posts and chat
+get the same first questions; what Llama Guard marks in them is one more hint, which flags nothing until the second look
+confirms it. When anything is marked in a message, that look is also asked about child safety, and about hate when the mark
+is an insult or sectarian hate: one question more in the same call. In a message a doubt about a child counts. When a child may be meant and no
+age is stated, or the words are predatory or approve of abuse, the second look answers "unsure" instead of no, and a person
+decides. The setting for the platform's own categories switches those off, never the questions about a child.
+`MESSAGES_BY_SHARED_RULES` (`moderation/consumer.ts`) set to false puts comments, posts and chat back on the earlier check:
+Llama Guard and the extension classifier alone, with nothing confirmed or taken back. Titles are not affected.
 Child safety is an explicit question of its own; a yes, or no answer to it, goes to a person. The text is
 normalised for the check only (full-width letters, for example); the stored one is not changed.
 

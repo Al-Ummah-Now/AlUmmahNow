@@ -10,7 +10,9 @@ import { createLogger } from '@al-ummah/logger';
 import type { ModerationScanPayload } from '@al-ummah/shared-types';
 import { handleModerationScan } from '../moderation/consumer';
 import { estimateScanNeurons, isBudgetSpent, reserveBudget } from '../moderation/budget';
+import { MODELS, neuronsFor } from '../moderation/pricing';
 import { createSqliteD1, REPORTS_MIGRATIONS_DIR } from './sqlite-d1';
+import { firstAnswer, isFirstLook } from './text-check-answers';
 
 const logger = createLogger('processor-test', { logLevel: 'error' });
 const NOW = Date.parse('2026-11-08T12:00:00Z');
@@ -23,8 +25,9 @@ function setup(cap: number | null) {
   set('enabled', true);
   if (cap !== null) set('daily_neuron_cap', cap);
   const ai = {
-    run: jest.fn(async () => {
+    run: jest.fn(async (_model?: string, input?: unknown): Promise<unknown> => {
       await slow();
+      if (isFirstLook(input)) return { response: firstAnswer(), usage: { prompt_tokens: 900, completion_tokens: 200 } };
       return { response: { safe: true, categories: [] }, usage: { prompt_tokens: 400, completion_tokens: 2 } };
     }),
   };
@@ -43,7 +46,7 @@ const reserved = (db: ReturnType<typeof createSqliteD1>) =>
 
 describe('AI budget reservations', () => {
   it('200 parallel scans never overshoot the cap by more than one scan', async () => {
-    const perScan = 400 * 44003 / 1e6 + 2 * 2730 / 1e6; // what the mock reports per guard call
+    const perScan = neuronsFor(MODELS.guard, 400, 2) + neuronsFor(MODELS.extensions, 900, 200); // what the mock reports for the guard and the first questions
     const cap = perScan * 10.5; // room for 10 scans, the 11th starts below the cap
     const { db, ai, env } = setup(cap);
     const outcomes = await Promise.all(
@@ -54,7 +57,7 @@ describe('AI budget reservations', () => {
     expect(spent(db)).toBeLessThanOrEqual(cap + maxScan);
     expect(scanned).toBeGreaterThan(0);
     expect(scanned).toBeLessThan(20);
-    expect(ai.run).toHaveBeenCalledTimes(scanned);
+    expect(ai.run).toHaveBeenCalledTimes(2 * scanned);
     // Every reservation settled: the ledger equals the real spend
     expect(reserved(db)).toBeCloseTo(spent(db), 6);
   });

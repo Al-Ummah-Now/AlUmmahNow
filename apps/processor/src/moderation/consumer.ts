@@ -2,9 +2,9 @@
  * Moderation queue consumer (plan §1): kill switch → budget → normalise/detect → check → decide → signal + audit.
  *
  * The check: a video's title, description and tags are judged by the shared rules (../text-check) and nothing else.
- * A comment, post or message goes through (ar) translate → Llama Guard → (opt) extension classifier first; what they
- * mark is a hint, and counts only when the shared second look, which reads the original text, says so too.
- * Child safety is never taken back.
+ * A comment, post or message goes through (ar) translate → Llama Guard first; what that marks is a hint, asked about
+ * together with what the shared first look finds (MESSAGES_BY_SHARED_RULES). A hint counts only when the second look,
+ * which reads the original text, says so too. Child safety is never taken back, and a doubt about a child goes to a person.
  *
  * Fail safe: an AI failure never touches the content. Transient errors are retried by
  * the queue; on the last attempt the error is logged and the message acked. Live chat
@@ -19,11 +19,11 @@
  */
 import type { Logger } from '@al-ummah/logger';
 import type { D1Database, ModerationCategory, ModerationCategoryPolicy, ModerationScanPayload } from '@al-ummah/shared-types';
-import { AI_AUTO_HIDE_SURFACES, CHILD_SAFETY_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_MAX_TEXT, MODERATION_SURFACES } from '@al-ummah/shared-types';
+import { AI_AUTO_HIDE_SURFACES, aiCategoryOf, CHILD_SAFETY_CATEGORIES, DEFAULT_LIVE_CHAT_SHARE, MODERATION_EXTENSION_CATEGORIES, MODERATION_MAX_TEXT, MODERATION_SURFACES, reviewCategoryOf } from '@al-ummah/shared-types';
 import { brandOfEnv } from '@al-ummah/tenancy';
 import { answeredCategories, textHash } from './answers';
 import { AiBinding, AiContext, runExtensions, runGuard, translateToEnglish } from './ai';
-import { confirmHints, judgeWritten, type Judged, type Written } from '../text-check/judge';
+import { judgeWritten, type Judged, type Written } from '../text-check/judge';
 import { plainText } from '../text-check/rules';
 import { aboutText, answeredTexts, askHere, FIRST_DOUBT, foundOf, scoresOf } from './written';
 import { loadConfig, PROMPT_VERSION } from './config';
@@ -50,7 +50,14 @@ export type ScanOutcome =
 /** ai_budget_daily row of live chat's share */
 export const LIVE_CHAT_FEATURE = 'live_chat';
 
+/**
+ * Comments, posts and chat are judged by the rules titles have. false: as before those rules, by Llama Guard and the
+ * extension classifier alone, with nothing confirmed or taken back.
+ */
+export const MESSAGES_BY_SHARED_RULES: boolean = true;
+
 const SURFACES = new Set<string>(MODERATION_SURFACES);
+const EXTENSIONS = new Set<string>(MODERATION_EXTENSION_CATEGORIES);
 
 export function isScanPayload(value: unknown): value is ModerationScanPayload {
   const p = value as ModerationScanPayload | null;
@@ -61,7 +68,7 @@ export async function handleModerationScan(
   payload: ModerationScanPayload,
   env: ModerationConsumerEnv,
   logger: Logger,
-  opts: { lastAttempt: boolean; now?: number } = { lastAttempt: true }
+  opts: { lastAttempt: boolean; now?: number; sharedRules?: boolean } = { lastAttempt: true }
 ): Promise<ScanOutcome> {
   const now = opts.now ?? Date.now();
   const db = env.REPORTS_DB;
@@ -87,12 +94,13 @@ export async function handleModerationScan(
   // The words as they were written: what is judged, quoted and shown next to a flag
   const original = plainText(payload.text.slice(0, MODERATION_MAX_TEXT));
   const title = payload.surface === 'video_metadata';
+  const shared = opts.sharedRules ?? MESSAGES_BY_SHARED_RULES;
 
   // Reserve the scan's worst case before any AI call (PR-9): concurrent scans
   // cannot all pass a check that only counts finished ones.
   const arabic = arabicLetterCount(text);
   const latin = latinLetterCount(text);
-  const estimate = estimateScanNeurons(text, { arabic: arabic > 0, latin: latin > 0, extensions: config.extensionsEnabled, title });
+  const estimate = estimateScanNeurons(text, { arabic: arabic > 0, latin: latin > 0, extensions: config.extensionsEnabled, sayings: !!config.policies.religious_authenticity?.enabled, title, shared });
   // Live chat draws on its own share first, so one busy stream cannot use up the site's day (wiki E17-D4)
   const chat = payload.surface === 'live_chat';
   const chatCap = chat && config.dailyNeuronCap !== null ? Math.floor(config.dailyNeuronCap * (config.liveChatShare ?? DEFAULT_LIVE_CHAT_SHARE)) : null;
@@ -147,26 +155,31 @@ export async function handleModerationScan(
       }
       models.push(MODELS.guard);
 
-      if (config.extensionsEnabled) {
+      const { religious_authenticity: sayings } = config.policies;
+      // The shared rules have no question about this one: only for who turned it on
+      if (config.extensionsEnabled && (!shared || sayings?.enabled)) {
         const ext = await runExtensions(ctx, text, brandOfEnv(env));
-        Object.assign(scores, ext.scores);
+        Object.assign(scores, shared ? { religious_authenticity: ext.scores.religious_authenticity ?? 0 } : ext.scores);
         rationale = ext.rationale;
         models.push(MODELS.extensions);
       }
 
-      const marks = Object.entries(scores).flatMap(([category, score]) => {
-        const policy = config.policies[category as ModerationCategory];
-        const counts = CHILD_SAFETY_CATEGORIES.some((c) => c === category) || (!!policy?.enabled && policy.action !== 'none' && score >= policy.threshold - STRICT_MARGIN);
-        return score > 0 && counts ? [{ category, score }] : [];
-      });
-      if (marks.length) {
+      if (shared) {
+        const hints = Object.entries(scores).flatMap(([category, score]) => {
+          const policy = config.policies[category as ModerationCategory];
+          const counts = CHILD_SAFETY_CATEGORIES.some((c) => c === category) || (!!policy?.enabled && policy.action !== 'none' && score >= policy.threshold - STRICT_MARGIN);
+          return score > 0 && counts ? [{ category: reviewCategoryOf(category), score }] : [];
+        });
         try {
-          judged = await confirmHints(askHere(ctx), await written(), marks);
+          const message = { ...(await written()), message: true };
+          judged = await judgeWritten(askHere(ctx), message, () => FIRST_DOUBT, hints);
+          // The questions about a child are asked in any case; the platform's own categories count only when they are on
+          if (!config.extensionsEnabled) judged = { ...judged, found: judged.found.filter((f) => !EXTENSIONS.has(aiCategoryOf(f.category))) };
           if (!models.includes(MODELS.extensions)) models.push(MODELS.extensions);
-          for (const { category } of judged.cleared) scores[category] = 0;
+          for (const { category } of judged.cleared) scores[aiCategoryOf(category)] = 0;
           Object.assign(scores, scoresOf(judged));
         } catch (error) {
-          if (!opts.lastAttempt) throw error;
+          if (!opts.lastAttempt || !hints.length) throw error;
           // Nobody took the hints back: they stand, as they did before there was a second look
           logger.warn('[Moderation] Second look failed on last attempt, the first one stands', { subjectId: payload.subjectId, error: error instanceof Error ? error.message : String(error) });
         }
