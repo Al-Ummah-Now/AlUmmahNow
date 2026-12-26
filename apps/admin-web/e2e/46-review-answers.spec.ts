@@ -147,4 +147,42 @@ test.describe('answers about what the check found', () => {
     await expect(page.getByTestId('review-decided')).toHaveAttribute('data-outcome', 'reject');
     await expect(page.getByTestId('review-approve')).toHaveCount(0);
   });
+
+  test('RA-07 the review says how many pictures were checked and why some were skipped', async ({ page }) => {
+    await stackSql(REPORTS, `UPDATE content_reviews SET frames_checked = 18, frames_skipped = 4 WHERE id = '${recorded}'`);
+    await page.goto(`/moderation/review/${recorded}`);
+    await expect(page.getByTestId('review-frames')).toContainText('18 pictures checked, 4 skipped. A skipped picture is blank');
+    // The words of a passed text alone: no line
+    await page.goto(`/moderation/review/${passed}`);
+    await expect(page.getByTestId('review-clean')).toBeVisible();
+    await expect(page.getByTestId('review-frames')).toHaveCount(0);
+  });
+
+  test('RA-08 how long the words of answered flags are kept is saved, also as "as long as it is on the site"', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'One setting for the whole stack: changed by one project only');
+    const days = page.getByTestId('review-example-days');
+    const keep = page.getByTestId('review-examples-keep');
+    const save = async () => {
+      await page.getByTestId('review-settings-save').click();
+      await expect(page.getByTestId('review-settings').getByRole('status')).toHaveText('Saved.');
+      await page.reload();
+      await waitForHydration(keep);
+    };
+    await page.goto('/moderation/review/settings');
+    await waitForHydration(keep);
+    const before = await days.inputValue();
+    try {
+      await days.fill('45');
+      await save();
+      await expect(days).toHaveValue('45');
+      await keep.check();
+      await save();
+      await expect(keep).toBeChecked();
+      await expect(days).toBeDisabled();
+    } finally {
+      if (await keep.isChecked()) await keep.uncheck();
+      await days.fill(before);
+      await save();
+    }
+  });
 });

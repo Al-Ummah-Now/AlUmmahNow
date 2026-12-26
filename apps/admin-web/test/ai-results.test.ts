@@ -110,7 +110,7 @@ describe('the AI moderation list: a row in plain words', () => {
       assert.ok(words(at(row, 'ai-row-where')).includes(m.aiSurface.video_comment));
       assert.ok(at(row, 'ai-row-place')!.getAttribute('href')!.includes('/videos/v1'));
       assert.equal(words(at(row, 'ai-row-reason')), m.aiReason.spam);
-      assert.equal(words(at(row, 'ai-row-sure')), `${m.ai.sure.very} ${locale === 'ar' ? '٩٣٪' : '93%'}`);
+      assert.equal(words(at(row, 'ai-row-sure')), `${m.ai.columns.sure} ${m.ai.sure.very} ${locale === 'ar' ? '٩٣٪' : '93%'}`);
       assert.equal(words(at(row, 'ai-row-outcome')), m.ai.outcome.waiting);
       assert.ok(at(row, 'ai-row-view'));
     });
@@ -120,7 +120,7 @@ describe('the AI moderation list: a row in plain words', () => {
       assert.ok(words(at(row, 'ai-row-where')).includes(m.ai.titleOnly));
       assert.equal(words(at(row, 'ai-row-place')), 'Morning walk by the sea');
       assert.equal(words(at(row, 'ai-row-reason')), m.ai.reasonPassed);
-      assert.equal(words(at(row, 'ai-row-sure')), '—');
+      assert.equal(at(row, 'ai-row-sure'), null);
     });
 
     it(`no state speaks in the words of the code (${locale})`, () => {
@@ -162,18 +162,25 @@ describe('the AI moderation list: a row in plain words', () => {
   it('stacks on a phone: every cell says which column it is, except the text and the buttons', () => {
     const row = rowOf(table([item('a')]), 'a');
     const cells = [...row.querySelectorAll('td')];
-    assert.equal(cells.length, 7);
-    assert.equal(cells.filter((c) => c.hasAttribute('data-label')).length, 5);
+    assert.equal(cells.length, 4);
+    assert.equal(cells.filter((c) => c.hasAttribute('data-label')).length, 2);
+    // The second line of a cell names itself there
+    for (const [id, name] of [['ai-row-where', en.ai.columns.where], ['ai-row-sure', en.ai.columns.sure], ['ai-row-date', en.ai.columns.date]] as const) {
+      const label = at(row, id)!.firstElementChild!;
+      assert.equal(words(label), name);
+      assert.ok(label.classList.contains('md:hidden'), id);
+    }
   });
 });
 
 describe('the AI moderation list: sorting by a column', () => {
   const sorted = (sort: 'priority' | 'confidence_desc' | 'confidence_asc') => at(table([item('a')], 'en', { sort }), 'ai-sort-sure')!;
+  const order = (sort: Parameters<typeof sorted>[0]) => sorted(sort).closest('th')!.getAttribute('aria-sort');
 
   it('the header says how the list is sorted, and a press goes the other way', () => {
-    assert.equal(sorted('priority').getAttribute('aria-sort'), 'none');
-    assert.equal(sorted('confidence_desc').getAttribute('aria-sort'), 'descending');
-    assert.equal(sorted('confidence_asc').getAttribute('aria-sort'), 'ascending');
+    assert.equal(order('priority'), 'none');
+    assert.equal(order('confidence_desc'), 'descending');
+    assert.equal(order('confidence_asc'), 'ascending');
     const link = (sort: 'priority' | 'confidence_desc' | 'confidence_asc') => new URL(sorted(sort).querySelector('a')!.getAttribute('href')!, 'http://x').searchParams;
     // First press: the most sure first; then the other way round. Filters and page size stay, the page does not
     assert.equal(link('priority').get('sort'), 'confidence_desc');
@@ -181,10 +188,10 @@ describe('the AI moderation list: sorting by a column', () => {
     assert.deepEqual([link('priority').get('type'), link('priority').get('pageSize'), link('priority').get('page')], ['video_comment', '50', null]);
   });
 
-  it('each of the five columns can be sorted, and the link names the order it gives', () => {
+  it('each of the five things in the columns can be sorted, and the link names the order it gives', () => {
     for (const [locale, m] of LOCALES) {
       const doc = table([item('a')], locale);
-      const headers = [...doc.querySelectorAll('[aria-sort]')];
+      const headers = [...doc.querySelectorAll('[aria-sort] [data-testid]')];
       assert.deepEqual(headers.map((h) => h.getAttribute('data-testid')), ['ai-sort-where', 'ai-sort-reason', 'ai-sort-sure', 'ai-sort-outcome', 'ai-sort-date']);
       assert.ok(at(doc, 'ai-sort-sure')!.querySelector('a')!.getAttribute('aria-label')!.includes(m.ai.sorts.confidence_desc));
     }

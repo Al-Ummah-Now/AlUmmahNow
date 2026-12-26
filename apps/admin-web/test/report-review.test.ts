@@ -30,7 +30,7 @@ describe('start review', () => {
       ] as Array<[Partial<Props>, string[]]>) {
         const frag = JSDOM.fragment(renderToStaticMarkup(element(props, locale) as never));
         // The card's "!" and its bubble are the help, not the card's own text
-        frag.querySelectorAll('[data-testid="card-help"]').forEach((n) => n.remove());
+        frag.querySelectorAll('[data-testid="card-help"]').forEach((n: Element) => n.remove());
         const text = frag.textContent!;
         assert.equal(text, shown.join(''));
       }

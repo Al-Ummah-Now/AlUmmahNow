@@ -79,10 +79,12 @@ test.describe('results of the automatic checks', () => {
 
       if (isMobile) await pickOption(page.getByTestId('sort-select'), 'confidence_asc');
       else {
-        const header = page.getByTestId('ai-sort-sure');
-        await header.locator('a').click();
+        // It shares its column with why the item was marked
+        const sort = page.getByTestId('ai-sort-sure').locator('a');
+        const header = page.locator('th').filter({ has: page.getByTestId('ai-sort-sure') });
+        await sort.click();
         await expect(header).toHaveAttribute('aria-sort', 'descending');
-        await header.locator('a').click();
+        await sort.click();
         await expect(header).toHaveAttribute('aria-sort', 'ascending');
       }
       await expect(page).toHaveURL(/sort=confidence_asc/);
@@ -181,5 +183,32 @@ test.describe('results of the automatic checks', () => {
     await page.goto(`/moderation/ai/${unsure}`);
     await expect(page.getByTestId('ai-signal-reason')).toHaveText('Looks like harassment');
     await expect(page.getByTestId('ai-technical')).not.toHaveAttribute('open', /.*/);
+  });
+
+  test('MR-08 a flag on a text that was edited and checked again is closed from the page, and stays listed', async ({ page }) => {
+    const who = `${mark}-edited`;
+    const row = (id: string, decision: string, status: string, category: string, minutes: number) => {
+      const at = new Date(Date.now() - minutes * 60_000).toISOString();
+      return `('${id}', 'comment', '${who}-item', '${mark}-video', 'video_comment', '${who}', 'en', '{}', ${category}, ${category === 'NULL' ? 'NULL' : 0.8}, '${decision}', 1, '${status}', '${at}')`;
+    };
+    await stackSql(
+      REPORTS,
+      `INSERT INTO moderation_signals (id, subject_type, subject_id, parent_id, surface, author_id, language, categories_json, top_category, top_score, decision, priority, review_status, created_at) VALUES ${[row(`${who}-old`, 'would_flag', 'pending', "'spam'", 40), row(`${who}-new`, 'none', 'n/a', 'NULL', 5)].join(', ')}`,
+    );
+    try {
+      await page.goto(`/moderation/ai?q=${who}`);
+      await expect(page.getByTestId('ai-row')).toHaveCount(1);
+      const button = page.getByTestId('ai-outdated-button');
+      await waitForHydration(button);
+      await button.click();
+      await page.getByTestId('ai-outdated-confirm').click();
+      await expect(page.getByTestId('ai-outdated-status')).toContainText('closed');
+      await expect(page.getByTestId('ai-row')).toHaveCount(0);
+      await page.goto(`/moderation/ai?q=${who}&tab=all`);
+      await expect(page.locator(`[data-testid="ai-row"][data-signal-id="${who}-old"]`)).toHaveCount(1);
+    } finally {
+      await stackSql(REPORTS, `DELETE FROM moderation_actions WHERE action = 'close_outdated' AND details_json LIKE '%${who}-old%'`);
+      await stackSql(REPORTS, `DELETE FROM moderation_signals WHERE author_id = '${who}'`);
+    }
   });
 });

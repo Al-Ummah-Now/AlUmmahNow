@@ -154,6 +154,18 @@ export async function answerAiSignals(signals: string[], verdict: 'agree' | 'dis
   return mutate('/api/moderation/ai/answers', 'PUT', { signals, verdict });
 }
 
+export interface AiOutdatedRun {
+  /** In this run: 500 at most */
+  found: number;
+  closed: number;
+  more: boolean;
+}
+
+/** Closes flags on texts that were edited and checked again since, one run of them; `apply` false only counts. Admins. */
+export async function closeAiOutdated(apply: boolean): Promise<ActionResult<AiOutdatedRun>> {
+  return mutate('/api/moderation/ai/close-outdated', 'POST', { apply });
+}
+
 /** What the AI missed in a text it let through; null takes it back. */
 export async function markAiMissed(id: string, category: AiMissedCategory | null, note?: string): Promise<ActionResult<unknown>> {
   return mutate(`/api/moderation/ai/signals/${encodeURIComponent(id)}/missed`, 'POST', { category, ...(note ? { note } : {}) });

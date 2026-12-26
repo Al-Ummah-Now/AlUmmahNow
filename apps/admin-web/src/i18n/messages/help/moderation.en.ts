@@ -146,7 +146,7 @@ const moderation = {
     'review-settings': {
       label: 'Review settings',
       tip: 'How uploads are checked and held: the mode, the creators’ wait, the daily AI budget, how long media is kept and the thresholds.',
-      body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
+      body: 'Mode: off, only record (nothing is held), hold NSFW only, or full review. The creator ETA is the wait shown to creators. The daily AI budget stops the check for the day when reached. Review media is deleted after the set number of days. The words of answered flags are examples the check learns from, here and in AI moderation, and are kept as long as you set. The thresholds ({#0} to {#1}) decide what is approved automatically, what counts as NSFW and what is escalated. Only admins change them.',
     },
     'review-alerts': {
       label: 'Review alerts',
@@ -171,7 +171,7 @@ const moderation = {
     'review-flags': {
       label: 'What the check found',
       tip: 'Everything the check found, with the picture or the words, the time, and how sure it was. Say for each one whether it is right.',
-      body: 'Each one shows what it is about: the picture that was checked, or the words that were said, with the part they are about marked. “Made on an earlier text” means the title, description or tags were changed since. Play starts a few seconds before. For an older check only the start of a longer passage was kept, and its time is the whole passage. Sensitive pictures are blurred until you press “Show”.\n\nPress “Right” or “Wrong” to correct the check. You can change an answer or take it back at any time, also after a decision, and nothing changes on the video. “All wrong” answers everything that has no answer yet. Use “Something was missed” for what the check did not find.',
+      body: 'Each one shows what it is about: the picture that was checked, or the words that were said, with the part they are about marked. “Made on an earlier text” means the title, description or tags were changed since. Play starts a few seconds before. The line at the top says how many pictures of the video were checked; blank ones, all one colour, are skipped. For an older check only the start of a longer passage was kept, and its time is the whole passage. Sensitive pictures are blurred until you press “Show”.\n\nPress “Right” or “Wrong” to correct the check. You can change an answer or take it back at any time, also after a decision, and nothing changes on the video. “All wrong” answers everything that has no answer yet. Use “Something was missed” for what the check did not find.',
     },
     'review-decisions': {
       label: 'Decisions',

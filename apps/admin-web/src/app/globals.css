@@ -289,6 +289,10 @@ html.dark .aun-menu {
 }
 
 @layer base {
+  /* Boxes, round buttons and sliders in the site's own colour, not the browser's blue */
+  input:is([type='checkbox'], [type='radio'], [type='range']) {
+    accent-color: var(--accent);
+  }
   *,
   ::after,
   ::before,

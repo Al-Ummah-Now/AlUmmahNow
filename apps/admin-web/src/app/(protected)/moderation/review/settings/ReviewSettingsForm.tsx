@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { parseDigits, VIDEO_REVIEW_MODES, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
+import { DEFAULT_VIDEO_REVIEW_SETTINGS, parseDigits, VIDEO_REVIEW_MODES, type VideoReviewSettings, type VideoReviewThresholds } from '@al-ummah/shared-types';
 import { updateReviewSettings } from '@/lib/api/review';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { translateDynamic } from '@/i18n/translate';
@@ -20,13 +20,17 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
   const [s, setS] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // An older admin-api does not know it: then it is neither shown nor sent
+  const keepsExamples = initial.exampleRetentionDays !== undefined;
+  /** The number to go back to from "as long as it is on the site" */
+  const [exampleDays, setExampleDays] = useState(initial.exampleRetentionDays ?? DEFAULT_VIDEO_REVIEW_SETTINGS.exampleRetentionDays ?? 30);
   const num = (v: string) => (v === '' ? NaN : Number(parseDigits(v)));
 
   const save = async () => {
     if (!canEdit) return;
     setBusy(true);
     setMessage(null);
-    const r = await updateReviewSettings({ mode: s.mode, etaMinutes: s.etaMinutes, dailyBudgetUsd: s.dailyBudgetUsd, mediaRetentionDays: s.mediaRetentionDays, thresholds: s.thresholds });
+    const r = await updateReviewSettings({ mode: s.mode, etaMinutes: s.etaMinutes, dailyBudgetUsd: s.dailyBudgetUsd, mediaRetentionDays: s.mediaRetentionDays, thresholds: s.thresholds, ...(keepsExamples && !Number.isNaN(s.exampleRetentionDays) ? { exampleRetentionDays: s.exampleRetentionDays } : {}) });
     setBusy(false);
     if (!r.ok) {
       logger.warn('[review] Settings not saved', { status: r.status });
@@ -65,6 +69,20 @@ export function ReviewSettingsForm({ initial, canEdit }: { initial: VideoReviewS
           <NumberField min={1} max={365} value={s.mediaRetentionDays} onChange={(e) => setS({ ...s, mediaRetentionDays: num(e.target.value) })} className={`${fieldClass} w-full`} />
         </label>
       </div>
+      {keepsExamples && (
+        <fieldset className="space-y-2" data-testid="review-examples">
+          <legend className="font-semibold text-fg">{t('review.settings.examples')}</legend>
+          <p id="review-examples-hint" className="max-w-prose text-sm text-fg-muted">{t('review.settings.examplesHint')}</p>
+          <label className="block space-y-1 text-sm text-fg">
+            <span className="block">{t('review.settings.exampleDays')}</span>
+            <NumberField min={1} max={365} required={s.exampleRetentionDays !== null} disabled={s.exampleRetentionDays === null} value={exampleDays} onChange={(e) => { setExampleDays(num(e.target.value)); setS({ ...s, exampleRetentionDays: num(e.target.value) }); }} aria-describedby="review-examples-hint" className={`${fieldClass} w-full sm:w-40`} data-testid="review-example-days" />
+          </label>
+          <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+            <input type="checkbox" className="size-5 shrink-0" checked={s.exampleRetentionDays === null} onChange={(e) => setS({ ...s, exampleRetentionDays: e.target.checked ? null : exampleDays })} data-testid="review-examples-keep" />
+            {t('review.settings.examplesKeep')}
+          </label>
+        </fieldset>
+      )}
       <fieldset className="space-y-2">
         <legend className="font-semibold text-fg">{t('review.settings.thresholds')}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
