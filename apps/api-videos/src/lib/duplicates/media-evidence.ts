@@ -15,6 +15,13 @@ interface MediaVideo { id: string; r2?: VideoR2State; duration?: number }
 
 const hash64 = (value: unknown): value is string => typeof value === 'string' && /^[a-f\d]{16}$/.test(value);
 
+/** The media service has no room for the request now: nothing is wrong with the video, so the scan waits. */
+export class MediaServiceBusy extends Error {
+  constructor(reason: string) {
+    super(`Media evidence service busy (${reason})`);
+  }
+}
+
 /** Whether perceptualEvidence sends a request (otherwise it answers {} at once). */
 export function perceptualReadable(env: DuplicateMediaEnv, video: MediaVideo): boolean {
   return !!env.MEDIA_WORKER && isMediaVideoId(video.id) && Number.isFinite(video.duration) && video.duration > 0;
@@ -35,7 +42,13 @@ export async function perceptualEvidence(env: DuplicateMediaEnv, video: MediaVid
     body: JSON.stringify({ durationSeconds: video.duration, rendition }),
   });
   if (result.status === 404) return {};
-  if (!result.ok) throw new Error('Media evidence service unavailable');
+  if (!result.ok) {
+    const said = await result.json<{ error?: unknown }>().then((body) => body?.error, () => undefined);
+    const reason = `HTTP ${result.status}${typeof said === 'string' && /^[a-z_ ]{1,40}$/i.test(said) ? `, ${said}` : ''}`;
+    // 409: another scan of this video has the container; 503: no container to be had right now
+    if (result.status === 409 || result.status === 503) throw new MediaServiceBusy(reason);
+    throw new Error(`Media evidence service unavailable (${reason})`);
+  }
   const value = await result.json<{ thumbnailHash?: unknown; keyframeHashes?: unknown }>();
   return {
     thumbnailHash: hash64(value.thumbnailHash) ? value.thumbnailHash : undefined,

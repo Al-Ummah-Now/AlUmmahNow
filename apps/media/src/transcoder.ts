@@ -30,6 +30,7 @@ import { studioClipSource, studioRenderDecision } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
+import { ContainerTurn } from './container-turn';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = tenantMap<string, string>();
@@ -636,59 +637,55 @@ export class Transcoder extends Container<Env> {
 		return result;
 	}
 
+	/** The hashes of a video's frames. `busy` and `unavailable` answers are waits for the caller, not failures of the video. */
 	async duplicateFrames(videoId: string, durationSeconds: number, rendition?: { access: 'pub' | 'priv'; rev: string; rung: string }): Promise<Response> {
-		if (this.extractingChoices) return Response.json({ error: 'busy' }, { status: 409 });
-		this.extractingChoices = true;
-		try {
-			await this.setOutboundByHosts(rendition ? {
-				'rendition.internal': { method: 'rendition', params: { prefix: mediaPrefix(rendition.access, videoId, rendition.rev) } },
-			} : { 'source.internal': { method: 'source', params: { videoId } } });
-			await this.startContainer('duplicate_frames', { maxAttempts: 2 });
-			const answer = await this.containerFetch('http://container/duplicate-frames', {
+		const answer = await this.turn.run(async () => {
+			try {
+				await this.setOutboundByHosts(rendition ? {
+					'rendition.internal': { method: 'rendition', params: { prefix: mediaPrefix(rendition.access, videoId, rendition.rev) } },
+				} : { 'source.internal': { method: 'source', params: { videoId } } });
+				await this.startContainer('duplicate_frames', { maxAttempts: 2 });
+			} catch (error) {
+				const full = isContainerCapacityError(error);
+				log.warn(`[Transcoder] Duplicate frames deferred: ${full ? 'container capacity full' : 'the container did not start'}`, { videoId, error: errorText(error).slice(0, 200) });
+				return Response.json({ error: full ? 'capacity_full' : 'container_not_started' }, { status: 503, headers: { 'retry-after': '15' } });
+			}
+			const res = await this.containerFetch('http://container/duplicate-frames', {
 				method: 'POST', headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ durationSeconds, rung: rendition?.rung }),
 			});
-			return Response.json(await answer.json(), { status: answer.status });
-		} catch (error) {
-			if (isContainerCapacityError(error)) {
-				log.warn('[Transcoder] Duplicate frames deferred: container capacity full', { videoId, error: errorText(error).slice(0, 200) });
-				return Response.json({ error: 'capacity_full' }, { status: 503, headers: { 'retry-after': '15' } });
-			}
-			throw error;
-		} finally {
-			this.extractingChoices = false;
-			await this.stop().catch(() => undefined);
-		}
+			return Response.json(await res.json(), { status: res.status });
+		}, () => this.destroy());
+		return answer ?? Response.json({ error: 'busy' }, { status: 409, headers: { 'retry-after': '15' } });
 	}
 
-	private extractingChoices = false;
+	/** The short jobs that have an object of their own (`duplicates:`, `choices:`) */
+	private readonly turn = new ContainerTurn();
 
 	async extractThumbnailChoices(job: ThumbnailChoicesJob): Promise<ThumbnailChoicesOutcome> {
-		if (this.extractingChoices) return { outcome: 'busy' };
-		this.extractingChoices = true;
 		const source = mediaPrefix(job.access, job.videoId, job.rev);
 		const prefix = mediaPrefix('priv', job.videoId, thumbnailChoicesBackfillRev(job.jobId));
-		try {
-			await this.setOutboundByHosts({
-				'rendition.internal': { method: 'rendition', params: { prefix: source } },
-				'choices.internal': { method: 'choices', params: { prefix } },
-			});
-			await this.startContainer('thumbnail_choices');
-			const res = await this.containerFetch('http://container/thumbnail-choices', {
-				method: 'POST', headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ ...job, prefix }),
-			});
-			if (res.status === 409) return { outcome: 'busy' };
-			const body = await res.json<{ files?: string[]; error?: string }>().catch((): { files?: string[]; error?: string } => ({}));
-			const files = body.files?.filter((file) => THUMBNAIL_CHOICE_FILE.test(file)) ?? [];
-			if (!res.ok || new Set(files).size !== THUMBNAIL_CHOICE_COUNT) throw new Error(body.error || `Thumbnail choices HTTP ${res.status}`);
-			return { outcome: 'ready', files };
-		} catch (error) {
-			return { outcome: 'failed', error: errorText(error).slice(0, 300) };
-		} finally {
-			await this.stop().catch(() => undefined);
-			this.extractingChoices = false;
-		}
+		const outcome = await this.turn.run(async (): Promise<ThumbnailChoicesOutcome> => {
+			try {
+				await this.setOutboundByHosts({
+					'rendition.internal': { method: 'rendition', params: { prefix: source } },
+					'choices.internal': { method: 'choices', params: { prefix } },
+				});
+				await this.startContainer('thumbnail_choices');
+				const res = await this.containerFetch('http://container/thumbnail-choices', {
+					method: 'POST', headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ ...job, prefix }),
+				});
+				if (res.status === 409) return { outcome: 'busy' };
+				const body = await res.json<{ files?: string[]; error?: string }>().catch((): { files?: string[]; error?: string } => ({}));
+				const files = body.files?.filter((file) => THUMBNAIL_CHOICE_FILE.test(file)) ?? [];
+				if (!res.ok || new Set(files).size !== THUMBNAIL_CHOICE_COUNT) throw new Error(body.error || `Thumbnail choices HTTP ${res.status}`);
+				return { outcome: 'ready', files };
+			} catch (error) {
+				return { outcome: 'failed', error: errorText(error).slice(0, 300) };
+			}
+		}, () => this.destroy());
+		return outcome ?? { outcome: 'busy' };
 	}
 
 	/**

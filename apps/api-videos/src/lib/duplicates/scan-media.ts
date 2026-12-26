@@ -20,6 +20,8 @@ export interface MediaProgress {
   renditionHash?: HashProgress;
   /** Deliveries cut off at this point: a multi-video scan leaves the media to the video's own job after two */
   cutOffs?: number;
+  /** How often this read waited for a busy media service */
+  waits?: number;
 }
 
 export interface ScanMediaEnv extends DuplicateMediaEnv {
