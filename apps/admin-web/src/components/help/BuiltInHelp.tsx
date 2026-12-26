@@ -4,6 +4,7 @@
  * as before the wiki guide, with a note saying which help this is.
  */
 import Link from '@/components/AppLink';
+import { BackToPage } from '@/components/BackToPage';
 import { getI18n } from '@/i18n/server';
 import { helpArea, helpAreas } from '@/lib/help/content';
 import { HelpSearch } from '@/components/help/HelpSearch';
@@ -33,6 +34,7 @@ export async function BuiltInHelpHome({ q, state }: { q: string; state: 'none' |
 
   return (
     <div className="max-w-5xl" data-testid="admin-help">
+      <BackToPage area="/help">{t('adminHelp.back')}</BackToPage>
       <div className="mb-6 max-w-3xl">
         <h1 className="text-3xl font-bold text-fg">{t('adminHelp.title')}</h1>
         <p className="text-fg-muted mt-1">{t('adminHelp.subtitle')}</p>

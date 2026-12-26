@@ -42,6 +42,17 @@ export function returnAddress(list: string, addresses: readonly string[], { with
   return list;
 }
 
+/** The newest of `addresses` that is a page outside `area` (`/help` and all below it), or null. */
+export function lastOutside(area: string, addresses: readonly string[]): string | null {
+  for (const address of addresses) {
+    if (!/^\/(?![/\\])/.test(address) || !URL.canParse(address, ORIGIN)) continue;
+    const seen = new URL(address, ORIGIN);
+    if (seen.origin !== ORIGIN || seen.pathname.startsWith('//') || seen.pathname === area || seen.pathname.startsWith(`${area}/`)) continue;
+    return `${seen.pathname}${seen.search}`;
+  }
+  return null;
+}
+
 /** The trail when the browser refuses its storage: this page's life long. */
 // tenant-safe: set in the browser only, where there is one person on one site
 let kept: string[] = [];
@@ -70,6 +81,11 @@ export function rememberAddress(address: string): void {
 function referrer(): string[] {
   const from = URL.canParse(document.referrer) ? new URL(document.referrer) : null;
   return from && from.origin === window.location.origin ? [`${from.pathname}${from.search}`] : [];
+}
+
+/** In the browser: the page shown before those of `area`, or null when there was none. */
+export function pageBefore(area: string): string | null {
+  return lastOutside(area, [...readTrail(), ...referrer()]);
 }
 
 /** In the browser: the address `list` goes back to. A component that renders it uses `useReturnTo`. */

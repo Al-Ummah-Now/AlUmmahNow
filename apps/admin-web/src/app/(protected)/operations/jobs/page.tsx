@@ -51,8 +51,8 @@ async function stalledJobCheck(): Promise<{ superAdmin: boolean; watchdog: { las
   return { superAdmin, watchdog };
 }
 
-async function LiveJobs() {
-  const [{ t }, { superAdmin, watchdog }, pageSize] = await Promise.all([getI18n(), stalledJobCheck(), tablePageSize('jobs.live', {})]);
+async function LiveJobs({ query }: { query: SearchParams }) {
+  const [{ t }, { superAdmin, watchdog }, pageSize] = await Promise.all([getI18n(), stalledJobCheck(), tablePageSize('jobs.live', query)]);
   return (
     <JobsDashboard superAdmin={superAdmin} pageSize={pageSize}>
       {watchdog === null && <ErrorAlert testId="jobs-watchdog-error">{t('jobs.watchdogLoadFailed')}</ErrorAlert>}
@@ -78,8 +78,8 @@ async function LiveJobs() {
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const access = await requireTab('/operations', 'jobs');
   if (!access) return null;
-  if (access.ops && (await jobsDashboardOn())) return <LiveJobs />;
   const raw = await searchParams;
+  if (access.ops && (await jobsDashboardOn())) return <LiveJobs query={raw} />;
   const params = pickParams(raw, { status: [...ADMIN_JOB_STATUSES, 'all'], kind: [...ADMIN_JOB_KINDS], targetKind: ['channel', 'video', 'user'], targetId: 'text', cursor: 'text' });
   const cursor = params.cursor?.slice(0, 200);
   const pageSize = await tablePageSize('jobs', raw);

@@ -45,7 +45,7 @@ function flattenSection(node: unknown, prefix: string[] = []): FlatEntry[] {
 }
 
 const SUPPORTED: SupportedLanguage[] = ['en', 'ar'];
-const URL_STATE = { locale: SUPPORTED, section: 'text' } as const;
+const URL_STATE = { locale: SUPPORTED, section: 'text', q: 'text' } as const;
 
 export function TranslationEditor({ availableLocales }: TranslationEditorProps) {
   const { t } = useLanguage();
@@ -53,7 +53,7 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
   const [url, setUrl] = useUrlState(URL_STATE);
   const selectedLocale = (url.locale as SupportedLanguage | undefined) ?? 'en';
   const selectedSection = url.section ?? 'common';
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(url.q ?? '');
   // The strings being edited, by key; the page's one Save writes every changed one
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
@@ -208,7 +208,10 @@ export function TranslationEditor({ availableLocales }: TranslationEditorProps) 
             data-testid="translation-search"
             placeholder={t('translations.searchPlaceholder')}
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setUrl({ q: e.target.value });
+            }}
             className={fieldClass}
           />
         </div>

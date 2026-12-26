@@ -26,7 +26,12 @@ import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
 import { Sep } from '@/components/Sep';
 import { RelatedSettings, SettingsForm, SettingsPage, SETTING_SECTION_CLASS, settingAnchorId } from '@/components/settings';
+import { useUrlState } from '@/hooks/useUrlState';
 import { HelpCard } from '@/components/help/HelpCard';
+/** Which settings a card shows, test or live, one parameter for each provider (`paygoodMode=live`) */
+const viewParam = (id: string) => `${id}Mode`;
+const URL_STATE = Object.fromEntries(Object.keys(PAYMENT_PROVIDERS).map((id) => [viewParam(id), PAYMENT_MODES]));
+
 interface Props {
   providers: PaymentProviderConfig[];
   credentialStorage: boolean;
@@ -62,7 +67,10 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
   const spec = PAYMENT_PROVIDERS[provider.id];
   const name = providerName(t, provider.id);
   const modeName = (m: PaymentMode) => t(`payments.modes.${m}`);
-  const [viewMode, setViewMode] = useState<PaymentMode>(provider.mode);
+  const [url, setUrl] = useUrlState(URL_STATE);
+  const viewKey = viewParam(provider.id);
+  const viewMode = (url[viewKey] as PaymentMode | undefined) ?? provider.mode;
+  const setViewMode = (mode: PaymentMode) => setUrl({ [viewKey]: mode === provider.mode ? undefined : mode });
   const locked = !canManage || busy !== null;
 
   const { run: withUndo } = useUndoableAction();
@@ -98,7 +106,8 @@ function ProviderCard({ provider, credentialStorage, canManage, onRefresh }: { p
       const ok = await confirm({ title: t('payments.provider.liveTitle', { provider: name }), body: t('payments.provider.liveBody'), confirmLabel: t('payments.provider.liveConfirm'), testId: `payments-live-${provider.id}` });
       if (!ok) return;
     }
-    if (await put('mode', { mode }, t('payments.provider.modeNotice', { provider: name, mode: modeName(mode) }))) setViewMode(mode);
+    // Shows the mode it is in now
+    if (await put('mode', { mode }, t('payments.provider.modeNotice', { provider: name, mode: modeName(mode) }))) setUrl({ [viewKey]: undefined });
   };
 
   return (

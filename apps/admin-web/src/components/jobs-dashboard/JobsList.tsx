@@ -42,7 +42,7 @@ export function Filters({ view, channels, onChange }: { view: JobsView; channels
         </p>
       )}
       {hasFilters(view) && (
-        <button type="button" className={`${linkClass} justify-self-start text-start`} onClick={() => onChange({})} data-testid="jobs-filters-clear">
+        <button type="button" className={`${linkClass} justify-self-start text-start`} onClick={() => onChange({ pageSize: view.pageSize })} data-testid="jobs-filters-clear">
           {t('jobsDash.list.clear')}
         </button>
       )}

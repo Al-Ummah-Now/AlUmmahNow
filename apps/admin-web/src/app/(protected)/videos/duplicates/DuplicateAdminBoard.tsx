@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from '@/components/AppLink';
 import { useRouter } from 'next/navigation';
 import {
@@ -25,7 +25,7 @@ const active = (job: DuplicateJob) => ['queued', 'running', 'retrying'].includes
 const titleFor = (video: { title: string; titleEn: string | null; titleAr: string | null }, language: 'en' | 'ar') =>
   (language === 'ar' ? video.titleAr : video.titleEn) ?? video.title;
 const labels = ['exact', 'likely', 'possible'] as const;
-const URL_STATE = { tab: ['trash'], confidence: labels, cross: ['1'], channelId: 'text' } as const;
+const URL_STATE = { tab: ['trash'], confidence: labels, cross: ['1'], channelId: 'text', group: 'text' } as const;
 
 function captionNames(codes: string[], language: 'en' | 'ar'): string {
   const names = new Intl.DisplayNames(language, { type: 'language', fallback: 'none' });
@@ -56,6 +56,9 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
   const channel = url.channelId ?? '';
   const confidence = url.confidence ?? '';
   const [group, setGroup] = useState<DuplicateGroup | null>(null);
+  const shown = useRef(group);
+  shown.current = group;
+  const [opening, setOpening] = useState(!!url.group);
   const [groups, setGroups] = useState<GroupsPage | null>(null);
   const [trash, setTrash] = useState<Page<DuplicateTrashItem> | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
@@ -111,6 +114,26 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
     return () => controller.abort();
   }, [load]);
 
+  const show = useCallback((next: DuplicateGroup | null) => {
+    setGroup(next); setChecked([]);
+    setUrl({ group: next?.id });
+  }, [setUrl]);
+
+  // The address opens a group too: a reload, a shared link, or a link here without one
+  const groupId = url.group;
+  useEffect(() => {
+    if (!groupId) { setGroup(null); return; }
+    if (shown.current?.id === groupId) return;
+    const controller = new AbortController();
+    setOpening(true);
+    call<DuplicateGroup>('/groups/' + encodeURIComponent(groupId), undefined, controller.signal).then(show, (cause: unknown) => {
+      if (controller.signal.aborted) return;
+      show(null);
+      setError(cause instanceof Error ? cause.message : t.error);
+    }).finally(() => { if (!controller.signal.aborted) setOpening(false); });
+    return () => controller.abort();
+  }, [call, groupId, show, t.error]);
+
   const jobId = job && active(job) ? job.id : null;
   useEffect(() => {
     if (!jobId) return;
@@ -155,8 +178,8 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       })}>{t.scan}</button>}
     </header>
     <div className="flex flex-wrap gap-2 border-b border-border pb-2">
-      <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { setGroup(null); setUrl({ tab: undefined }); }}>{t.title}</button>
-      <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { setGroup(null); setUrl({ tab: 'trash' }); }}>{t.trash}</button>
+      <button type="button" className={tab === 'groups' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'groups'} onClick={() => { show(null); setUrl({ tab: undefined }); }}>{t.title}</button>
+      <button type="button" className={tab === 'trash' ? primarySmallButtonClass + ' min-h-11' : button} aria-pressed={tab === 'trash'} onClick={() => { show(null); setUrl({ tab: 'trash' }); }}>{t.trash}</button>
     </div>
     {job && <div role="status" className={card}>
       {jobId ? job.kind === 'scan' ? t.scanActive : t.jobActive : job.error?.message ?? (job.status === 'succeeded' ? t.jobDone : t.jobFailed)}
@@ -165,7 +188,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
     {error && <div role="alert" className={card}><p>{error}</p><button type="button" className={button} onClick={() => void load()}>{t.retry}</button></div>}
 
     {group ? <div className="space-y-4 pb-24 md:pb-0">
-      <button type="button" className={button} onClick={() => setGroup(null)}>{t.back}</button>
+      <button type="button" className={button} onClick={() => show(null)}>{t.back}</button>
       <div className="grid gap-3 md:grid-cols-2">
         {group.members.map((video) => <article key={video.id} className={card}>
           <Thumbnail src={video.thumbnailUrl} />
@@ -206,13 +229,13 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
         {canDelete && !group.crossChannel && <button type="button" className={dangerButtonClass + ' min-h-11'} disabled={busy || !checked.length} onClick={() => void perform(async () => {
           if (!(await confirm({ title: t.remove, body: t.removeHint, confirmLabel: t.remove, danger: true, testId: "confirm-admin-duplicate-remove" }))) return;
           setJob(await call<DuplicateJob>(groupPath + '/remove', { revision: group.revision, keeperId: keeper, removeIds: checked }));
-          setGroup(null);
+          show(null);
         })}>{t.remove}</button>}
         <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
-          await call(groupPath + '/dismiss', { revision: group.revision }); setGroup(null); await load();
+          await call(groupPath + '/dismiss', { revision: group.revision }); show(null); await load();
         })}>{t.dismiss}</button>
       </div>
-    </div> : <>
+    </div> : opening ? <p role="status" className={card}>{t.loading}</p> : <>
       <HelpCard as="div" help="videos.duplicate-filters" className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4 pe-12">
         <Autocomplete kind="channel" mode="pick" label={t.channel} defaultValue={channel} onChange={(channelId) => setUrl({ channelId })} allowIds={false} />
         {tab === 'groups' && <>
@@ -241,7 +264,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
             {(ar ? channel.nameAr : channel.nameEn) ?? channel.name}
           </bdi></li>)}</ul></div>
         <button type="button" className={`${button} col-start-2 sm:col-start-auto`} disabled={busy} onClick={() => void perform(async () => {
-          setGroup(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id))); setChecked([]);
+          show(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id)));
         })}>{t.compare}</button>
       </article>) : trash?.items.map((item) => <article key={item.video.id} className={card}>
         <h2 className="break-words text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>

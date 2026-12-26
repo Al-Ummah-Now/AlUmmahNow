@@ -28,7 +28,7 @@ import { panelClass } from './parts';
 import { RetryFailed } from './RetryFailed';
 import { PipelinesTable, SummaryTiles } from './Summary';
 import { PageSizeControl } from '@/components/list/TablePager';
-import { DEFAULT_PAGE_SIZE } from '@/lib/list/page-size';
+import { DEFAULT_PAGE_SIZE, parsePageSize } from '@/lib/list/page-size';
 
 /** A connection that takes longer than this is said to be lost */
 const GRACE_MS = 10_000;
@@ -43,10 +43,9 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
     return readJobsView((name) => q.get(name));
   }, [params]);
   // Rows per read (the shared "Rows per page"): part of the list's key, so a new size reads afresh
-  const [pageSize, setPageSize] = useState(initialPageSize);
-  const sizeRef = useRef(pageSize);
-  sizeRef.current = pageSize;
-  const keyOf = (v: JobsView) => `${listKey(v)}|${sizeRef.current}`;
+  const sizeOf = (v: JobsView) => v.pageSize ?? initialPageSize;
+  const pageSize = sizeOf(view);
+  const keyOf = (v: JobsView) => `${listKey({ ...v, pageSize: undefined })}|${sizeOf(v)}`;
   const key = keyOf(view);
 
   const [summary, setSummary] = useState<JobsSummary | null>(null);
@@ -116,7 +115,7 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
     try {
       const [s, page] = await Promise.all([
         jobsRequest<JobsSummary>('GET', 'summary', { query: { zone: browserTimeZone() }, signal: ctl.signal }),
-        jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(asked, from), limit: sizeRef.current }, signal: ctl.signal }),
+        jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(asked, from), limit: sizeOf(asked) }, signal: ctl.signal }),
       ]);
       if (ctl.signal.aborted || keyOf(viewRef.current) !== askedKey) return;
       setSummary(s);
@@ -176,6 +175,11 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
   }, []);
 
   const go = (next: JobsView, how: 'push' | 'replace' = 'push') => window.history[`${how}State`](null, '', jobsHref(next));
+  // A size this admin chose before is in the address too, so a link to this page shows the same rows
+  const ownSize = !view.pageSize && initialPageSize !== DEFAULT_PAGE_SIZE ? parsePageSize(initialPageSize) : undefined;
+  useEffect(() => {
+    if (ownSize) window.history.replaceState(null, '', jobsHref({ ...viewRef.current, pageSize: ownSize }));
+  }, [ownSize]);
   const open = (id: string) => {
     left.current = { job: id, y: window.scrollY };
     go({ ...view, job: id });
@@ -196,7 +200,7 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
     if (!at?.shown.nextCursor) return;
     setMore('loading');
     try {
-      const page = await jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(viewRef.current, at.from), limit: sizeRef.current, cursor: at.shown.nextCursor } });
+      const page = await jobsRequest<JobsPage>('GET', 'list', { query: { ...jobsApiQuery(viewRef.current, at.from), limit: sizeOf(viewRef.current), cursor: at.shown.nextCursor } });
       setList((was) => (was?.key === at.key && was.shown.nextCursor === at.shown.nextCursor ? { ...was, pages: was.pages + 1, shown: appendJobs(was.shown, page) } : was));
       setMore('idle');
     } catch (e) {
@@ -255,7 +259,7 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
           id={view.job}
           live={live}
           stale={!online}
-          backHref={key}
+          backHref={listKey(view)}
           onBack={() => {
             // The way it was opened, taken back; a link straight to the job has no list behind it
             if (left.current) window.history.back();
@@ -294,7 +298,7 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
                 summary={summary}
                 now={now}
                 onPick={(pipeline, state) => {
-                  go({ pipeline, state });
+                  go({ pipeline, state, pageSize: view.pageSize });
                   toList();
                 }}
               />
@@ -352,7 +356,7 @@ export function JobsDashboard({ superAdmin, pageSize: initialPageSize = DEFAULT_
                           </span>
                         )}
                       </span>
-                      <PageSizeControl table="jobs.live" pageSize={pageSize} onChange={setPageSize} testId="jobs-page-size" />
+                      <PageSizeControl table="jobs.live" pageSize={pageSize} onChange={(size) => go({ ...view, pageSize: size }, 'replace')} testId="jobs-page-size" />
                     </div>
                   )}
                 </div>
