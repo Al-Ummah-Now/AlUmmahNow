@@ -48,6 +48,9 @@ interface Props {
   canCheckAgain?: boolean;
 }
 
+/** Beside a long list the decision stays in view, and scrolls in itself when it is taller than the window. */
+const STAYS = 'lg:sticky lg:top-[calc(var(--app-header-height,4rem)+1rem)] lg:max-h-[calc(100dvh-var(--app-header-height,4rem)-2rem)] lg:overflow-y-auto';
+
 const NO_HOSTS: readonly string[] = [];
 
 export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childSafetyHref = null, canCheckAgain }: Props) {
@@ -304,18 +307,18 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
           )}
         </HelpCard>}
 
-        <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3`} data-testid="review-decision">
+        <HelpCard help="moderation.review-decision" className={`${cardClass} space-y-3 ${STAYS}`} data-testid="review-decision">
           <h2 className="font-semibold text-fg">{t('review.decisionTitle')}</h2>
           {message && (message.kind === 'error' ? <ErrorAlert testId="review-decision-error">{message.text}</ErrorAlert> : <p role="status" className="text-sm text-fg">{message.text}</p>)}
           {conflict?.code === 'already_decided' && <ErrorAlert testId="review-already-decided">{alreadyText(conflict)}</ErrorAlert>}
-          {holder && <p role="status" className="rounded bg-surface-2 p-3 text-sm text-fg" data-testid="review-held"><ReviewHolder t={t} name={holder.name} until={holder.until} /></p>}
+          {holder && <p role="status" className="rounded border border-border bg-surface-2 p-3 text-sm text-fg" data-help-exempt="a whole sentence inside the card, which has its own help" data-testid="review-held"><ReviewHolder t={t} name={holder.name} until={holder.until} /></p>}
           {mine && <p role="status" className="text-sm text-fg-muted" data-testid="review-mine">{t('review.heldByMe')}</p>}
           {review.status === 'shadow' ? <RecordedOnly review={review} /> : <DecidedSummary review={review} />}
           {open && (
             <>
               <label className="block text-sm text-fg" htmlFor="review-reason">{t('review.reason')}</label>
               <Select id="review-reason" value={reason} onChange={(e) => setReason(e.target.value)} className={`${fieldClass} w-full`}>
-                <option value="">—</option>
+                <option value="">{t('review.chooseReason')}</option>
                 {Object.keys(REVIEW_REASON_CODES).map((code) => <option key={code} value={code}>{translateDynamic(t, 'review.reasonCodes', code)}</option>)}
               </Select>
               <label className="block text-sm text-fg" htmlFor="review-note">{t('review.note')}</label>

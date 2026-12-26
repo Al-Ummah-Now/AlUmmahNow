@@ -160,6 +160,8 @@ export interface CellValueProps {
   /** The value is a link to this page. */
   href?: string;
   linkTestId?: string;
+  /** The row's main link (list keyboard: j and k go to it) */
+  primary?: boolean;
   /** Monospace and left to right (ids, keys, model names). */
   mono?: boolean;
   /** Shown when there is no value ("—"); not copied. */
@@ -169,7 +171,7 @@ export interface CellValueProps {
   className?: string;
 }
 
-export function CellValue({ value, kind = 'text', short, children, href, linkTestId, mono = false, empty = '—', testId, copyTestId, className }: CellValueProps) {
+export function CellValue({ value, kind = 'text', short, children, href, linkTestId, primary, mono = false, empty = '—', testId, copyTestId, className }: CellValueProps) {
   const { locale } = useLanguage();
   // A count in the locale's digits (Arabic: ٠–٩, never grouped)
   const full = value === null || value === undefined ? '' : typeof value === 'number' ? (Number.isFinite(value) ? numberFormat(locale).format(value) : '') : String(value);
@@ -191,7 +193,7 @@ export function CellValue({ value, kind = 'text', short, children, href, linkTes
     >
       {children ??
         (href ? (
-          <Link href={href} className={linkClass} data-testid={linkTestId}>
+          <Link href={href} className={linkClass} data-testid={linkTestId} data-row-primary={primary || undefined}>
             {text}
           </Link>
         ) : (

@@ -92,6 +92,27 @@ test.describe('answers about what the check found', () => {
   });
 
   for (const locale of ['en', 'ar'] as const) {
+    test(`RA-06 ${locale}: all flags of the selected rows are wrong at once, and Undo takes back only those`, async ({ page }) => {
+      await setPreferences(page, { locale });
+      await page.goto(`/moderation/review/${recorded}`);
+      await on(page, 1, 'right', true);
+      await page.goto('/moderation/review?tab=shadow&sort=newest');
+      const row = page.locator(`[data-testid="review-row"][data-row-id="${recorded}"]`);
+      await waitForHydration(row.getByTestId('bulk-row'));
+      await row.getByTestId('bulk-row').check();
+      await expect(page.getByTestId('bulk-answers')).toHaveAttribute('data-count', '1');
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+      await page.getByTestId('bulk-wrong').click();
+      await expect(row.getByTestId('bulk-row-answers')).toBeVisible();
+      await page.getByTestId('undo-toast-undo').click();
+      await expect(page.getByTestId('undo-toast')).toHaveAttribute('data-status', 'undone');
+      await page.goto(`/moderation/review/${recorded}`);
+      await on(page, 1, 'right', true);
+      await on(page, 2, 'wrong', false);
+    });
+  }
+
+  for (const locale of ['en', 'ar'] as const) {
     test(`RA-03 ${locale}: something missed is added with a note and taken back`, async ({ page }) => {
       await setPreferences(page, { locale });
       await page.goto(`/moderation/review/${recorded}`);

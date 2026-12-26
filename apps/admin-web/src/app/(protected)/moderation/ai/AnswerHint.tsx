@@ -1,4 +1,4 @@
-/** One line under "The AI is right" and "The AI is wrong": what an answer does. */
+/** One line under "Right" and "Wrong": what an answer does. */
 import Link from '@/components/AppLink';
 import { fillNodes } from '@/components/audit/fill';
 import { linkClass } from '@/components/ui';

@@ -16,6 +16,9 @@ import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { AI_CATEGORIES, AI_LANGUAGES, aiListQuery, aiSortsOf, defaultAiSort } from '@/lib/moderation/results';
 import { AI_CHECK_RESULTS, AI_QUEUE_TABS, MODERATION_SURFACES, type AiQueuePage, type AiQueueTab } from '@al-ummah/shared-types';
+import { AllBox, BulkAnswers, RowBox } from '@/components/moderation/BulkAnswers';
+import { getAdminSession } from '@/lib/auth';
+import { answersChange } from '@/lib/moderation/evidence';
 import { AnswerHint } from './AnswerHint';
 import { ChecksState } from './ChecksState';
 import { ResultsTable } from './ResultsTable';
@@ -26,7 +29,7 @@ export const dynamic = 'force-dynamic';
 const PATH = '/moderation/ai';
 
 /** "245", or "10,000+" where a tab holds more than is counted. */
-const countText = (data: AiQueuePage, tab: AiQueueTab, locale: Locale) => `${formatNumber(data.counts[tab], locale)}${data.more.includes(tab) ? '+' : ''}`;
+const countText = (data: Pick<AiQueuePage, 'counts' | 'more'>, tab: AiQueueTab, locale: Locale) => `${formatNumber(data.counts[tab], locale)}${data.more.includes(tab) ? '+' : ''}`;
 
 /** What the AI said about comments, chat, posts and titles: what needs a person, what was reviewed, and every check. */
 export default async function AiModerationPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -42,13 +45,18 @@ export default async function AiModerationPage({ searchParams }: { searchParams:
       logger.error('[ai-moderation] Failed to load', { what, error: e instanceof Error ? e.message : String(e) });
       return null;
     });
-  const [data, config, usage, summary, review] = await Promise.all([
+  const [data, config, usage, summary, review, session] = await Promise.all([
     read('queue', listAiQueue({ tab, sort, limit: pageSize, offset: (page - 1) * pageSize, ...filters })),
     read('config', getAiConfig()),
     read('usage', getAiUsage(1)),
     read('summary', getAiSummary()),
     read('review settings', getReviewSettings()),
+    read('session', getAdminSession()),
   ]);
+
+  const viewerId = session?.user.id ?? null;
+  // What the AI flagged; nothing while admin-api takes only one answer at a time
+  const selectable = (data?.items ?? []).filter((item) => answersChange(item) && item.state !== 'passed' && item.state !== 'not_checked').map((item) => item.id);
 
   // The address as it is now: the tab, the filters, the order and the page size
   const query = { tab: tab === 'action' ? undefined : tab, ...filters, sort: sort === standard ? undefined : sort, pageSize: typeof raw.pageSize === 'string' ? String(pageSize) : undefined };
@@ -119,7 +127,9 @@ export default async function AiModerationPage({ searchParams }: { searchParams:
         <>
           <SortMenu value={sort} standard={standard} options={options(aiSortsOf(tab), 'ai.sorts')} />
           {tab === 'action' && <AnswerHint t={t} className="mb-3 max-w-prose" />}
-          <ResultsTable items={data.items} tab={tab} sort={sort} sortHref={(s) => sortHref(PATH, here, s, standard)} t={t} locale={locale} actions={(item) => <RowActionsApi item={item} />} />
+          <BulkAnswers key={tab} kind="ai" ids={selectable}>
+            <ResultsTable items={data.items} tab={tab} sort={sort} sortHref={(s) => sortHref(PATH, here, s, standard)} t={t} locale={locale} actions={(item) => <RowActionsApi item={item} viewerId={viewerId} />} {...(selectable.length > 0 ? { select: (item) => <RowBox id={item.id} label={(item.subjectLabel ?? t('ai.noText')).slice(0, 80)} />, selectAll: <AllBox /> } : {})} />
+          </BulkAnswers>
         </>
       )}
 

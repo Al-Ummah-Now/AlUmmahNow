@@ -34,7 +34,7 @@ function DecisionText({ row }: { row: ReviewDecisionRow }) {
 /** This review's own outcome; nothing while it is undecided. */
 export function DecidedSummary({ review }: Pick<ReviewDetailView, 'review'>) {
   const [row] = decisionsOf({ review, history: [review] });
-  return row ? <div className="rounded bg-surface-2 p-3" data-testid="review-decided" data-outcome={row.outcome}><DecisionText row={row} /></div> : null;
+  return row ? <div className="rounded border border-border bg-surface-2 p-3" data-help-exempt="whole sentences inside the card, which has its own help" data-testid="review-decided" data-outcome={row.outcome}><DecisionText row={row} /></div> : null;
 }
 
 /** An "Only recorded" check: what happened (nothing), and what the check would have done. */
@@ -64,7 +64,7 @@ export function DecisionsList({ detail }: { detail: ReviewDetailView }) {
             <li key={row.id} className="space-y-2 py-3 first:pt-0 last:pb-0" data-testid="review-decision-row" data-review={row.id} data-outcome={row.outcome}>
               <DecisionText row={row} />
               <p className="flex flex-wrap items-center gap-2 text-sm">
-                {row.appeal && <Tip help="moderation.review-appeal" className="rounded bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.appeal')}</Tip>}
+                {row.appeal && <Tip help="moderation.review-appeal" className="rounded bg-chip-dismissed-bg px-1.5 py-0.5 text-xs font-medium text-chip-dismissed-fg">{t('review.appeal')}</Tip>}
                 {row.current ? <span className="text-fg-muted" data-testid="review-decision-current">{t('review.decisions.current')}</span> : <Link href={`/moderation/review/${encodeURIComponent(row.id)}`} className={`${linkClass} inline-flex min-h-11 items-center sm:min-h-0`} data-testid="review-decision-open">{t('review.decisions.open')}</Link>}
               </p>
             </li>

@@ -75,6 +75,8 @@ export interface ReviewFindingView {
   quran_ref: string | null;
   model: string;
   rationale: string | null;
+  /** Which part of a video's text the words are in: title, description or tags */
+  field?: string | null;
   // Absent from an older admin-api, and empty on findings stored before they were kept
   /** The exact words it is about, inside `text`; at_ms and end_ms are then theirs */
   quote?: string | null;
@@ -177,6 +179,17 @@ export async function decideReview(id: string, decision: 'approve' | 'reject' | 
 /** Says that flags are right or wrong; null takes the answer back. `'all'`: every flag without an answer, and only those come back. */
 export async function answerFlags(id: string, findings: string[] | 'all', answer: ReviewFlagAnswer | null, reason?: string): Promise<ActionResult<{ findings: Array<{ id: string; answer: ReviewFlagAnswer | null }>; answers: ReviewAnswerCounts }>> {
   return toResult(() => fetchAdmin(`/api/review/${encodeURIComponent(id)}/answers`, { method: 'PUT', body: JSON.stringify({ findings, answer, ...(reason ? { reason } : {}) }) }));
+}
+
+export interface ReviewsAnswered {
+  reviews: Array<{ id: string; findings: string[]; answers: ReviewAnswerCounts }>;
+  /** Left alone, each with why */
+  skipped: Array<{ id: string; reason: string }>;
+}
+
+/** Answers every open flag of these reviews; null takes back the answers to `findings`, and only those. */
+export async function answerReviews(reviews: string[], answer: ReviewFlagAnswer | null, findings?: string[]): Promise<ActionResult<ReviewsAnswered>> {
+  return toResult(() => fetchAdmin('/api/review/answers', { method: 'PUT', body: JSON.stringify({ reviews, answer, ...(findings ? { findings } : {}) }) }));
 }
 
 /** Records, or with `missedId` changes, something the check did not find. */

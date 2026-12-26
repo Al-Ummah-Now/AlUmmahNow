@@ -5,6 +5,8 @@ import type { AiSignalDetail } from '@/lib/api/types';
 import { getI18n } from '@/i18n/server';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { logger } from '@/lib/logger';
+import { getAdminSession } from '@/lib/auth';
+import { answerOf, answersChange } from '@/lib/moderation/evidence';
 import { SignalActions } from './actions';
 import { SignalView } from './SignalView';
 import { ReturnLink } from '@/components/ReturnLink';
@@ -19,6 +21,7 @@ export default async function AiSignalPage({ params }: PageProps) {
   const { id } = await params;
   const { t, locale } = await getI18n();
 
+  const viewerId = (await getAdminSession().catch(() => null))?.user.id ?? null;
   let detail: AiSignalDetail | null = null;
   try {
     detail = await getAiSignal(id);
@@ -48,6 +51,8 @@ export default async function AiSignalPage({ params }: PageProps) {
             passed={detail.signal.decision === 'none'}
             missedCategory={detail.signal.missed_category ?? null}
             category={detail.signal.top_category}
+            answer={detail.item ? answerOf(detail.item, viewerId) : null}
+            changes={answersChange(detail.item)}
           />
         </SignalView>
       )}

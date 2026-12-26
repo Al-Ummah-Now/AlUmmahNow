@@ -14,6 +14,8 @@ import type { Locale } from '@/i18n/config';
 import { translateDynamic, type Translator } from '@/i18n/translate';
 import type { AiSignalDetail } from '@/lib/api/types';
 import { handledText, outcomeText, reasonText, sureness, whereText } from '@/lib/moderation/results';
+import { madeOnEarlier, quoted, writtenField, type AiEvidence } from '@/lib/moderation/evidence';
+import { CheckSaid, EarlierText, Marked, QuotedText } from '@/components/moderation/Evidence';
 import { formatFixed, formatPercent } from '@al-ummah/shared-types';
 
 export function SignalView({ detail, t, locale, children }: { detail: AiSignalDetail; t: Translator; locale: Locale; children: ReactNode }) {
@@ -26,6 +28,14 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
   // The row's outcome is what was recorded; whether the text shows right now is read from the item itself
   const outcome = item ? outcomeText(t, item) : translateDynamic(t, 'aiDecision', s.decision);
   const handled = item ? handledText(t, item) : null;
+  const found: AiEvidence = item ?? {};
+  const field = writtenField(found.field);
+  const now = content?.available ? content.text : null;
+  const earlier = madeOnEarlier(found.checkedText, now);
+  // The flag's own text: what it was made on when that changed or is gone, otherwise what is there now
+  const own = earlier || !now ? (found.checkedText ?? null) : now;
+  const quotedIn = own ? quoted(own, found.quote) : null;
+  const words = (text: string, testId: string, marked: ReactNode = text) => <blockquote className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-4 text-lg text-fg" dir="auto" data-help-exempt="the quoted text; the card has its own help" data-testid={testId}>{marked}</blockquote>;
   const row = (label: string, value: ReactNode, testId: string) => (
     <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-4">
       <dt className="text-fg-muted sm:w-36 sm:shrink-0">{label}</dt>
@@ -41,11 +51,20 @@ export function SignalView({ detail, t, locale, children }: { detail: AiSignalDe
           <p className="mt-1 text-lg text-fg" data-testid="ai-signal-outcome" data-state={item?.state}>{outcome}</p>
           {answeredBefore && <p className="mt-1"><Link href={`/moderation/ai/${encodeURIComponent(s.answered_by_signal!)}`} className={`${linkClass} underline`} data-testid="ai-answered-link">{t('ai.answeredBeforeLink')}</Link></p>}
 
-          <h2 className="mt-5 mb-2 font-semibold text-fg">{t('ai.originalText')}</h2>
-          {content?.available ? (
-            <blockquote className="whitespace-pre-wrap break-words rounded bg-surface-2 p-4 text-lg text-fg" dir="auto" data-testid="ai-original">{content.text}</blockquote>
-          ) : (
-            <p className="text-fg-muted">{t('ai.contentUnavailable')}</p>
+          <div className="mt-5 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="font-semibold text-fg">{t(earlier ? 'ai.madeOnText' : 'ai.originalText')}</h2>
+            {field && <span className="text-sm text-fg-muted" data-testid="ai-signal-field">{t(`review.flags.field.${field}`)}</span>}
+            {earlier && <EarlierText t={t} testId="ai-signal-earlier" />}
+          </div>
+          {!now && <p className="mb-2 text-fg-muted">{t('ai.contentUnavailable')}</p>}
+          {own && words(own, earlier || !now ? 'ai-made-on' : 'ai-original', quotedIn ? <QuotedText words={quotedIn} testId="ai-signal-quote" /> : own)}
+          {found.quote && !quotedIn && <p className="mt-2 break-words text-lg" dir="auto"><Marked testId="ai-signal-quote">{found.quote}</Marked></p>}
+          {found.rationale && <CheckSaid sentence={found.rationale} t={t} locale={locale} className="mt-2" testId="ai-signal-said" />}
+          {earlier && now && (
+            <>
+              <h2 className="mt-4 mb-2 font-semibold text-fg">{t('ai.textNow')}</h2>
+              {words(now, 'ai-original')}
+            </>
           )}
           {content?.canHide && content.available && (
             <p className="mt-2 text-sm text-fg-muted" data-testid="ai-visibility" data-hidden={String(content.hidden)}>{t(content.hidden ? 'ai.hiddenNow' : 'ai.visibleNow')}</p>

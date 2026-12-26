@@ -219,7 +219,7 @@ describe('the AI moderation list: what can be done on a row', () => {
     const actions = (calls: Call[], extra: Partial<AiQueueItem>, ok = true) =>
       React.createElement(RowActions, {
         item: item('s1', extra),
-        review: async (id: string, verdict: string, restore?: boolean) => (calls.push(['review', id, restore ? `${verdict}+restore` : verdict]), { ok, status: ok ? 200 : 500 }),
+        review: async (id: string, verdict: string | null, restore?: boolean) => (calls.push(['review', id, restore ? `${verdict}+restore` : verdict]), { ok, status: ok ? 200 : 500 }),
         markMissed: async (id: string, category: string) => (calls.push(['missed', id, category]), { ok, status: ok ? 200 : 500 }),
         setHidden: async (id: string, hidden: boolean) => (calls.push(['hidden', id, hidden]), { ok, status: ok ? 200 : 500 }),
       });

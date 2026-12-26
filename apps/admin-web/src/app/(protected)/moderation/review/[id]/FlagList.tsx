@@ -125,6 +125,7 @@ export function FlagList({ detail, decisive, poster, pictureHosts, revealed, onR
               shown={revealed.has(f.media_key ?? f.id)}
               onReveal={() => onReveal(f)}
               onPlay={onPlay}
+              written={detail.subject}
               answer={answers ? { answer: answerOf(f), earlier: f.earlier_answer, busy: busy.has(f.id), failed: failed.has(f.id), onAnswer: (answer, reason) => void answerOne(f, answer, reason) } : undefined}
             />
           ))}
