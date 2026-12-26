@@ -42,7 +42,7 @@
  * appeals of escalated items are senior only (VR7). Settings and trust: admins.
  */
 import { Hono, type Context } from 'hono';
-import { aiModerationState, aboutChildren, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
+import { aiModerationState, aboutChildren, isAdmin, isModerator, isReviewer, readVideoReviewSettings, writeVideoReviewSettings, effectiveReviewMode, REVIEW_LIMIT_SUGGESTED_MAX, REVIEW_PUSH_KINDS, REVIEW_QUEUE_SORTS, REVIEW_QUEUE_TABS, type ReviewQueueSort, type ReviewSettingsBucket } from '@al-ummah/shared-types';
 import { alertsOn, checksToday, claimReview, decideReview, PAGE_MAX, getReview, listQueue, recordReveal, reviewAudio, reviewMedia, reviewRisk, reviewStats, ReviewError, setAlerts, type QueueQuery, type Reviewer, type ReviewEnv } from '../lib/review/queue';
 import { FINDINGS_MAX, REASON_MAX, answerFindings, answerReviews, markClean, removeMissed, saveMissed } from '../lib/review/answers';
 import { personName } from '../lib/review/names';
@@ -202,7 +202,7 @@ app.put('/limits', async (c) => {
   // Lower or none makes the check stricter: always allowed. Higher only as far as the answers and the test set go
   if (limit !== null && limit > (now ?? 0)) {
     const found = aboutChildren(category) ? undefined : (await readAccuracy(c.env.REPORTS_DB, before)).categories.find((x) => x.category === category);
-    if (!found?.suggestion || limit > found.suggestion.suggested) throw new ReviewError(409, 'not_suggested', 'The answers do not allow this limit', { advice: found?.advice ?? 'few' });
+    if (!found?.suggestion || limit > Math.min(found.suggestion.suggested, REVIEW_LIMIT_SUGGESTED_MAX)) throw new ReviewError(409, 'not_suggested', 'The answers do not allow this limit', { advice: found?.advice ?? 'few' });
   }
   const categoryLimits = { ...before.categoryLimits };
   if (limit === null) delete categoryLimits[category];

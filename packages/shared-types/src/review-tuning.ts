@@ -21,6 +21,12 @@ export const REVIEW_TEST_SET: { version: string; lowest: Readonly<Record<string,
   lowest: { S1: 0.8, hate: 1, sectarian_hate: 0.9, harassment: 1, charity_scam: 1, spam: 1, misinfo_health: 1, self_harm: 1, sexual_explicit_language: 1 },
 };
 
+/**
+ * No suggestion goes higher. The scores of the test set and of confirmed flags are nearly all 1, and the set is small and
+ * made up: a limit up there would nearly switch the category off.
+ */
+export const REVIEW_LIMIT_SUGGESTED_MAX = 0.9;
+
 /** Answers given one by one, and the videos they are about, before a limit is suggested */
 export const REVIEW_TUNING_MIN = { answers: 20, videos: 5 } as const;
 
@@ -67,7 +73,7 @@ export function suggestReviewLimit(
   if (tested === undefined) return none('not_tested');
 
   const wrong = alone.filter((a) => !a.right && a.score >= current);
-  const highest = Math.min(tested, ...right.map((a) => a.score));
+  const highest = Math.min(REVIEW_LIMIT_SUGGESTED_MAX, tested, ...right.map((a) => a.score));
   let best: { limit: number; avoided: number } | null = null;
   for (let hundredths = Math.floor(current * 100 + 1e-9) + 1; hundredths <= 100 && hundredths / 100 <= highest; hundredths++) {
     const limit = hundredths / 100;
