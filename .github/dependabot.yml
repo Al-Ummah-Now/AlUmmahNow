@@ -89,6 +89,10 @@ updates:
       # check all need that API. Revisit when they support TS 7.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # @types/node follows the Node we run: 22 in CI and in the transcoder
+      # image (apps/media/container). Raise this together with those.
+      - dependency-name: "@types/node"
+        versions: [">=23.0.0"]
       # wrangler >= 4.125 depends on the miniflare 5 pre-release line; the
       # local stack runs miniflare 4 with patches/miniflare@4.20260706.0.patch.
       # Moving needs that patch ported first.
