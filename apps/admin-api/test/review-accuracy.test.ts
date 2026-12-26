@@ -48,13 +48,18 @@ describe('ready to hold videos', () => {
   const good: ReviewEvidence = { checked: 100, held: 3, heldAnswered: 3, heldWrong: 2, looked: 50, missed: 2, missedSevere: 0, noAnswer: 5 };
 
   it('needs every one of them', () => {
-    assert.equal(reviewReadiness(good).ready, true);
-    assert.equal(reviewReadiness({ ...good, held: 0, heldAnswered: 0, heldWrong: 0 }).ready, true);
+    assert.equal(reviewReadiness(good, true).ready, true);
+    assert.equal(reviewReadiness({ ...good, held: 0, heldAnswered: 0, heldWrong: 0 }, true).ready, true);
     const bad: Array<[Partial<ReviewEvidence>, string]> = [[{ checked: 99, heldWrong: 1, noAnswer: 0 }, 'checked'], [{ heldAnswered: 2 }, 'held_answered'], [{ heldWrong: 3 }, 'wrongly_held_share'], [{ looked: 49 }, 'looked'], [{ missedSevere: 1 }, 'missed_severe'], [{ missed: 3 }, 'missed_share'], [{ noAnswer: 6 }, 'no_answer_share']];
     for (const [change, key] of bad) {
-      const { ready, needs } = reviewReadiness({ ...good, ...change });
+      const { ready, needs } = reviewReadiness({ ...good, ...change }, true);
       assert.deepEqual([ready, needs.filter((n) => !n.ok).map((n) => n.key)], [false, [key]]);
     }
+  });
+
+  it('is not reached while nobody has measured the picture check on photographs', () => {
+    const { ready, needs } = reviewReadiness(good);
+    assert.deepEqual([ready, needs.filter((n) => !n.ok)], [false, [{ key: 'pictures_measured', have: 0, need: 1, atMost: false, ok: false }]]);
   });
 
   it('is not reached by nothing', () => {

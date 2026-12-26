@@ -207,7 +207,8 @@ People say of each finding whether it was right or wrong, what was missed, and t
 | Something severe missed | none |
 | Something missed | at most 5% of those looked at |
 | Checks without an answer | at most 5% |
+| The picture check measured on photographs, with this version | yes. Not done yet, so the gate cannot be met today |
 
 A held video is settled by a decision, by one right flag that holds it, or when every such flag is wrong. "Right" given for several at once settles nothing; "wrong" does. A video that passes only because its flag was called wrong still counts as held wrongly. Half of the passed videos are marked for a person to look at (`sample`).
 
-**Test sets** (`apps/processor/eval`, made up, no users' content): run by hand with the "Review eval" workflow before a change of rules or models goes live, never automatically. Two limits: the pictures are drawings, not photographs, and there are no sexual pictures, so they do not say how many of those are caught.
+**Test sets** (`apps/processor/eval`, made up, no users' content): run by hand with the "Review eval" workflow before a change of rules or models goes live, never automatically. Two limits: the pictures are drawings, not photographs, and there are no sexual pictures, so they do not say how many of those are caught. None of the four drawn injuries was marked, so there is no evidence yet that harmful pictures are found.
