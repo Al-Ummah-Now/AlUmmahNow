@@ -51,7 +51,7 @@ export interface FinishInput {
 }
 
 /** One in this many videos that pass is also shown to a person, to learn what the check misses */
-export const SAMPLE_EVERY = 20;
+export const SAMPLE_EVERY = 2;
 /** Chosen by the review's id, so a check that runs again gives the same answer. */
 export function isSampled(reviewId: string): boolean {
   let n = 0;

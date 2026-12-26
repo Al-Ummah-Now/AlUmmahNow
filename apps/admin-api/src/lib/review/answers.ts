@@ -1,5 +1,5 @@
 /**
- * What people answer about the findings of a review (docs/specs/VIDEO-REVIEW.md §12): right or wrong for each one, what
+ * What people answer about the findings of a review (docs/specs/VIDEO-REVIEW.md §10): right or wrong for each one, what
  * the check missed, and that nothing was missed in a video that passed. An answer changes neither the video nor the
  * review's state, so it can be given in every state, also where the check only records.
  *

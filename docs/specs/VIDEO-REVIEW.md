@@ -68,7 +68,16 @@ reviewer (admin-web or native) → admin-api decide → api-videos POST /interna
 ## 4. processor (runs the checks)
 
 - **Consumer:** `MessageType.VideoReviewScan` on the moderation queue, in its own module `src/review/`.
-- **Pipeline:** `manifest` → frames stage 1 (`models.frames`, 4 images per call, typed questions: sexual none/suggestive/explicit, gore, disturbing, minor_present) → stage 2 (`models.imageReview`) on the thumbnail plus frames scoring ≥ `nsfwScreen` → Whisper (`models.transcribe`, VAD off, language explicit, hallucination filter) → text: Llama Guard (`models.textGuard`, English) and Gemma 4 (`models.textPolicy`, Arabic native and the platform categories, explicit language) → Quran matcher hook (references only) → `routeReview()`.
+- **Two looks (`pipeline.ts`, `looks.ts`):** what the first look finds holds nothing until a second one, which sees it on its own, says so too.
+  - **Pictures:** every frame, 4 per call (`models.frames`, typed questions: sexual, gore, disturbing, minor_present). Frames with nothing on them (all one colour) are counted and not sent. Of each scene with something in it the highest few frames, every frame the first look is sure of, and what was in one call with such a frame go to `models.imageReview` one by one. The thumbnail goes there directly.
+  - **A picture counts from a last score of 0.2** (`PICTURE_MIN_SCORE`). Below that it is no finding and adds nothing to others. The first look keeps its lower limits, so what gets a second look does not change.
+  - **Speech:** Whisper (`models.transcribe`, VAD off, language explicit), without what it makes up over silence and music, then in passages of whole words with their times.
+  - **Text** (transcript passages, title, description and tags): Llama Guard (`models.textGuard`, English) and `models.textPolicy` (`text-check/rules.ts`, the same rules AI moderation uses). A category they mark is asked again with what is said before and after, the kind of text, and up to 8 answered examples. It stands only when the second look says so and quotes the words; the finding has the words, their own time (`time_approx` when only the passage's is known) and, for written text, the field.
+  - **About a child** (`child_safety`, S4): asked from a first score of 0.1. From 0.5 the second look cannot take it back; it then goes to a person.
+  - A second look that could not run leaves the first result to a person, and the review ends as `check_failed`. That is "no answer": it is shown and counted apart, never as passed and never as a flag.
+  - Quran matcher hook (references only), then `routeReview()`.
+- **Titles:** AI moderation and the video review ask once. The review takes over the result AI moderation has for the same text (`signal_id`), so it is one flag, answered in either place.
+- **Stricter validation of model answers:** an answer that is incomplete or does not have the expected form is asked for again and then counts as "no answer".
 - **Writes:** one `content_reviews` row and only the flagged findings. Costs go to the existing `ai_usage_daily` with `feature='video_review'`. Every row records model ids and the prompt version.
 - **Long videos (`review/progress.ts`):** a queue run is ended by the runtime after 15 minutes, with no log line. So no step starts after 9 minutes of a run, and every step has a time limit (image 1 minute, text 2, audio chunk 3).
   - Finished steps are kept in `progress-<reviewId>.json` next to the manifest, saved about every 20 seconds and when a run stops. The next run goes on from there and pays for no kept step again. The file is deleted when the review ends; it lies under `review/<id>/`, so the retention purge would take a forgotten one.
@@ -106,10 +115,14 @@ JSON only, cursor paging, the same auth as the other admin routes. It is built f
 | `POST /api/review/audit/capture` | a screenshot or screen recording while a native app shows the queue: `event` (`screenshot`, `recording_started`, `recording_stopped`), `installId`, and `reviewId` when a review is open. In the admin audit log (`review_capture.*`); the same event again within 10 seconds is stored once |
 | `POST /api/review/:id/decision` | (optional `version`: the review as the reviewer saw it) approve or reject (`reasonCode`, `note`), or escalate; undo within 10 minutes. Calls api-videos `/internal/review/:videoId/decision` |
 | `POST /api/review/:id/claim` | assign to me for 3 minutes; claiming again renews it |
-| `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`) |
+| `GET`/`PUT /api/review/settings` | the settings (super admin; audited `config_change`). Switching to `enforce` or `enforce_nsfw` answers 409 `not_ready` with what is missing (§10) unless `confirmNotReady: true` is sent. `categoryLimits` is ignored here |
+| `PUT /api/review/:id/answers`, `PUT /api/review/answers` | right, wrong or taken back (`null`), for findings of one review or for all open ones of several |
+| `POST /api/review/:id/missed`, `PUT`/`DELETE /api/review/:id/missed/:missedId`, `PUT /api/review/:id/clean` | something the check missed; nothing was missed |
+| `GET /api/review/accuracy` | how often the check is right, suggested limits, and whether it is ready to hold videos (admins) |
+| `PUT /api/review/limits` | `{category, limit, from}`: accepts a suggested limit, or goes lower or back to none (admins; audited) |
 | `GET /api/review/check-again?hours=2` | checks to run again (the same people as the settings): `stopped`, still `checking` after `hours`, and `failed`, held as `check_failed`; up to 50 of each, `more` when there are others. Changes nothing |
 | `POST /api/review/check-again` | `{ids, hours?}`, 1 to 25 reviews: an answer for each, `queued` or `why` (`still_going`, `decided`, `claimed`, `not_current`, `other_reason`, `review_off`, `not_found`, `not_queued`). Audited `review_check_again`. A check that ended in the dead-letter queue before it saved anything starts over; its item on the Errors page closes by itself once the review has a result (hourly sweep, `lib/errors-sweep.ts`) |
-| `GET /api/review/stats` | queue size, median and live queue time, shadow agreement; the mode, whether the checks may run here, the state of the text checks; today's checks (videos, passed, held, failed, when the last one ended, when the day starts again) and their cost |
+| `GET /api/review/stats` | queue size, median and live queue time, shadow agreement; the mode, whether the checks may run here, the state of the text checks; checks without an answer apart from those that would hold; today's checks (videos, passed, held, failed, when the last one ended, when the day starts again) and their cost |
 | `POST /api/review/devices` | register a reviewer's push device (native), or reuse the existing push registration |
 | `GET /api/me` | the signed-in staff member: `userId`, `displayName`, `displayNameLocalized`, `roles`, `permissions`. Someone who is not staff gets 403 `staff_only` |
 
@@ -167,3 +180,33 @@ Everything is keyboard accessible and in en and ar.
 ## 9. Rollout
 
 The code ships with mode `off`. After a production release containing every part, an admin sets `shadow`. After about 2 weeks the shadow report is reviewed (hold rate, agreement, misses, p95 latency, cost per video), then the mode goes to `enforce_nsfw` and later `enforce`. Each switch is instant and reversible. Turning review off leaves held videos held, and admin-api's "Release all" bulk action (with undo) releases them.
+
+The switch to an enforce mode also needs the gate of §10, or an admin's confirmation. Nothing turns it on by itself.
+
+## 10. Answers, learning and the gate
+
+People say of each finding whether it was right or wrong, what was missed, and that nothing was missed in a video that passed. An answer changes neither the video nor the review, so it can be given in every state, also while the check only records. Answers are kept in `content_review_answers` (admin-api migration 0076) by a hash of what the finding is about, so they are still there after another check. No model is trained on them.
+
+**What the check does with them**
+
+1. **Not raised twice:** the same words or picture of the same item, called wrong, are not raised again for that category. For severe categories (`REVIEW_SEVERE_CATEGORIES`) only when it was answered by itself and under the current rules. Never when the item was rejected last or has an open report.
+2. **Examples:** the second look at a text gets a few answered quotes, right and wrong; for severe categories only right ones. Quotes are kept `exampleRetentionDays` (30; null: as long as the item) and go with the item.
+3. **Suggested limits** (`suggestReviewLimit`): from 20 answers about 5 videos, the lowest higher limit that avoids the most wrong flags, and loses neither a flag a person called right nor a clear violation of the fixed test set (`REVIEW_TEST_SET`, measured with the current version). An admin accepts it and can take it back; nothing changes by itself. A "wrong" given for several at once does not count here, a "right" always protects.
+
+**About a child, no answer and no limit ever makes the check quieter:** no silencing, no examples, no suggestions. Items under a case are marked unusable by the database and count nowhere.
+
+**The gate** (`reviewReadiness`, checks by the current version only; a new version starts from nothing)
+
+| Needed | |
+|---|---|
+| Videos checked | at least 100 |
+| Held (or would have been) and settled by a person | all of them |
+| Held wrongly | at most 2% of all videos checked |
+| Passed videos a person looked at | at least 50 |
+| Something severe missed | none |
+| Something missed | at most 5% of those looked at |
+| Checks without an answer | at most 5% |
+
+A held video is settled by a decision, by one right flag that holds it, or when every such flag is wrong. "Right" given for several at once settles nothing; "wrong" does. A video that passes only because its flag was called wrong still counts as held wrongly. Half of the passed videos are marked for a person to look at (`sample`).
+
+**Test sets** (`apps/processor/eval`, made up, no users' content): run by hand with the "Review eval" workflow before a change of rules or models goes live, never automatically. Two limits: the pictures are drawings, not photographs, and there are no sexual pictures, so they do not say how many of those are caught.

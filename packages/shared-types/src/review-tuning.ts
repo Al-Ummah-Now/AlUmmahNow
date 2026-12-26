@@ -1,5 +1,5 @@
 /**
- * What people's answers say about the video review (docs/specs/VIDEO-REVIEW.md §12): how often it is right, a higher
+ * What people's answers say about the video review (docs/specs/VIDEO-REVIEW.md §10): how often it is right, a higher
  * limit where the answers and the fixed test set both allow one, and whether there is enough to let it hold videos.
  * Pure. Nothing here changes a setting: an admin accepts a limit, and can take it back.
  */

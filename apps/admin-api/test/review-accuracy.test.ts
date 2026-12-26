@@ -1,5 +1,5 @@
 /**
- * What the answers say about the video review (docs/specs/VIDEO-REVIEW.md §12): the limits they suggest, that a person
+ * What the answers say about the video review (docs/specs/VIDEO-REVIEW.md §10): the limits they suggest, that a person
  * accepts one and can take it back, and that the check holds nothing before the answers show it is right often enough.
  */
 import { beforeEach, describe, it } from 'node:test';
