@@ -18,6 +18,7 @@ import { logger } from '../../lib/logger';
 import type { AlertPush, PushMessage, PushProvider, PushResult, PushTarget, StaffNotice } from '../provider';
 import { bodyText, nowSeconds, pemToDer, readSecret, retryableStatus, signJwt, type FetchLike, type SecretBinding } from './common';
 import { staffAlertTag, tenantMap } from '@al-ummah/shared-types';
+import { brandOfEnv, type Brand } from '@al-ummah/tenancy';
 
 export interface ApnsEnv {
   APNS_KEY_P8?: SecretBinding;
@@ -56,11 +57,24 @@ export async function apnsProviderToken(creds: Pick<ApnsCredentials, 'key' | 'ke
   return jwt;
 }
 
-export function bundleIdFor(bundles: ApnsCredentials['bundles'], target: Pick<PushTarget, 'app' | 'platform'>): string | null {
+/** The brand's Mac app beside each of its iPhone apps. */
+const MAC_APP = { viewer: 'viewerMac', studio: 'studioMac' } as const;
+
+/**
+ * The topic for a device. The Viewer and Studio Mac apps have a bundle id of their own, and Apple refuses a Mac's
+ * token under the iPhone app's (DeviceTokenNotForTopic). So where the secret gives one id for the whole app and it
+ * is the brand's iPhone app, a Mac gets the brand's Mac app, with the same suffix (`.qa`). A `macos` id wins.
+ */
+export function bundleIdFor(bundles: ApnsCredentials['bundles'], target: Pick<PushTarget, 'app' | 'platform'>, brand?: Pick<Brand, 'apps'>): string | null {
   const entry = bundles[target.app];
   if (!entry) return null;
-  if (typeof entry === 'string') return entry;
-  return entry[target.platform] ?? entry.default ?? null;
+  const own = typeof entry === 'string' ? undefined : entry[target.platform];
+  if (own) return own;
+  const id = typeof entry === 'string' ? entry : (entry.default ?? null);
+  if (!id || target.platform !== 'macos' || (target.app !== 'viewer' && target.app !== 'studio')) return id;
+  const phone = brand?.apps.apple?.[target.app];
+  const mac = brand?.apps.apple?.[MAC_APP[target.app]];
+  return phone && mac && (id === phone || id === `${phone}.qa`) ? mac + id.slice(phone.length) : id;
 }
 
 /** Reasons APNs gives for a token that will never work again: the device row is deleted. */
@@ -105,7 +119,7 @@ export class ApnsPushProvider implements PushProvider {
   private async post(target: PushTarget, headers: Record<string, string>, payload: unknown): Promise<PushResult | 'not_configured'> {
     const creds = await this.credentials();
     if (!creds) return 'not_configured';
-    const topic = bundleIdFor(creds.bundles, target);
+    const topic = bundleIdFor(creds.bundles, target, brandOfEnv(this.env));
     if (!topic) return 'not_configured';
     const jwt = await apnsProviderToken(creds, this.clock());
     const res = await this.fetchImpl(`${this.host()}/3/device/${encodeURIComponent(target.token)}`, {

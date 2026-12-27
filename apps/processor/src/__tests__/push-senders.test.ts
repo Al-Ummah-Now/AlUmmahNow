@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createLogger } from '@al-ummah/logger';
 import { LogOnlyPushProvider, resolvePushProviders, type AlertPush, type PushMessage, type PushProvider, type PushTarget } from '../push/provider';
+import { brandOf } from '@al-ummah/tenancy';
 import { ApnsPushProvider, APNS_TOKEN_RENEW_SECONDS, bundleIdFor, resetApnsTokenCache } from '../push/senders/apns';
 import { FcmPushProvider, FCM_SCOPE, resetFcmTokenCache } from '../push/senders/fcm';
 import { WnsPushProvider, resetWnsTokenCache, reviewToastXml, wnsTag, xmlEscape } from '../push/senders/wns';
@@ -166,6 +167,27 @@ describe('APNs', () => {
     expect(server.on('api.push.apple.com').map((r) => r.headers['apns-topic'])).toEqual(['net.alummahnow.admin.mac', 'net.alummahnow.studio']);
     expect(fallback.sends).toBe(1);
     expect(bundleIdFor({ admin: { default: 'd' } }, { app: 'admin', platform: 'ipados' })).toBe('d');
+  });
+
+  it.each([
+    ['viewer', '', 'net.alummahnow.viewer.mac'],
+    ['viewer', '.qa', 'net.alummahnow.viewer.mac.qa'],
+    ['studio', '', 'net.alummahnow.studio.mac'],
+    ['studio', '.qa', 'net.alummahnow.studio.mac.qa'],
+  ] as const)('one id for %s%s: its Mac app gets its own topic, iPhone and iPad keep it', async (app, suffix, mac) => {
+    const phone = `net.alummahnow.${app}${suffix}`;
+    const apns = new ApnsPushProvider({ ...env, APNS_BUNDLE_IDS: JSON.stringify({ [app]: phone }) }, new Counting(), server.fetch);
+    for (const platform of ['macos', 'ios', 'ipados'] as const) await apns.send(target({ app, platform }), message);
+    expect(server.on('api.push.apple.com').map((r) => r.headers['apns-topic'])).toEqual([mac, phone, phone]);
+  });
+
+  it('an id given for macos wins, and one that is not the brand’s iPhone app is left as it is', () => {
+    const brand = brandOf('default');
+    const topic = (viewer: string | Record<string, string>) => bundleIdFor({ viewer }, { app: 'viewer', platform: 'macos' }, brand);
+    expect(topic({ macos: 'example.mac', default: 'net.alummahnow.viewer' })).toBe('example.mac');
+    expect(topic({ default: 'net.alummahnow.viewer' })).toBe('net.alummahnow.viewer.mac');
+    expect(topic({ ios: 'net.alummahnow.viewer' })).toBeNull();
+    expect(topic('example.viewer')).toBe('example.viewer');
   });
 
   it('a staff alert replaces the earlier one of its kind; only the site being down is time-sensitive', async () => {
