@@ -16,7 +16,7 @@
     "test:e2e:headed": "playwright test --headed"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.13",
+    "@hono/node-server": "^2.2.0",
     "chanfana": "^3.7.1",
     "hono": "^4.13.28",
     "zod": "^4.6.7"
