@@ -9,10 +9,14 @@ import { ChannelLiveList } from '../src/endpoints/channel/channelLiveList';
 import { ChannelShortsList } from '../src/endpoints/channel/channelShortsList';
 import { ChannelTabsFetch } from '../src/endpoints/channel/channelTabsFetch';
 import { ChannelVideosList } from '../src/endpoints/channel/channelVideosList';
+import { LiveStreamUpdate } from '../src/endpoints/live/liveStreamUpdate';
 import { LiveStreamsList } from '../src/endpoints/live/liveStreamsList';
-import { markStreamEnded, markStreamLive } from '../src/lib/live/streams';
+import { getJob } from '../src/lib/admin/jobs';
+import { maintainLiveMetadata } from '../src/lib/live/metadata';
+import { markStreamEnded, markStreamLive, showLiveSessions } from '../src/lib/live/streams';
 import { populateSectionContent } from '../src/lib/channelSectionPopulator';
 import { runOwnershipPass } from '../src/lib/search/ownership';
+import { runOwnershipRebuildStep } from '../src/lib/search/ownershipRebuild';
 import { withSearchSync } from '../src/lib/search/sync';
 import { JobsQueue, MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
@@ -129,9 +133,17 @@ describe('a channel\'s Live tab', () => {
 		await t.put('no-recording', ended(t, HOUR, { vodUrl: undefined }));
 		await t.put('never-aired', ended(t, HOUR, { actualStartTime: undefined }));
 		await t.same(null, [], 'visitor');
-		await t.same('owner', [], 'owner');
+		// Its team is told what became of it: never started ones after the upcoming, then what was on air
+		await t.same('owner', ['no-time', 'stale', 'no-recording'], 'owner');
+		const items = (await t.get('owner', '/api/channels/ch1/live')).json.data as Json[];
+		assert.deepEqual(items.map((s) => [s.liveStream.notStarted, s.liveStream.noRecording]), [[true, undefined], [true, undefined], [undefined, true]]);
 		await t.put('late', { scheduledStartTime: t.at(-HOUR) });
 		await t.same(null, ['late'], 'an hour late is still upcoming');
+		await t.same('owner', ['late', 'no-time', 'stale', 'no-recording'], 'after the upcoming ones');
+		for (const limit of [1, 2]) {
+			const first = (await t.get('owner', `/api/channels/ch1/live?limit=${limit}`)).json;
+			assert.deepEqual([...first.data, ...(await t.get('owner', `/api/channels/ch1/live?limit=10&cursor=${encodeURIComponent(first.cursor)}`)).json.data].map((s: Json) => s.id), ['late', 'no-time', 'stale', 'no-recording'], `after a page of ${limit}`);
+		}
 	});
 
 	it('private, hidden and held streams are the owner\'s and live.manage members\' only', async () => {
@@ -197,6 +209,114 @@ describe('a channel\'s Live tab', () => {
 		await t.put('private', { status: 'live', isPrivate: true });
 		const { json } = await t.get(null, '/api/channels/ch1/live', { SEARCH_DB: undefined });
 		assert.deepEqual(json.data.map((s: Json) => s.id), ['live', 'up', 'past']);
+	});
+});
+
+describe('a private stream, for its team', () => {
+	const team = ['owner', 'admin'];
+	const others = [null, 'stranger', 'editor', 'moderator'];
+	const session = (t: { db: SqliteD1 }, status: string, id = 'session', streamId = 'p') =>
+		t.db.db.prepare("INSERT INTO live_sessions (id, stream_id, channel_id, provider, reason, status, created_at) VALUES (?, ?, 'ch1', 'bunny', 'default', ?, ?)").run(id, streamId, status, Date.now());
+	/** Announcements of a start to subscribers; other messages (a changed stream) don't count */
+	const told = (t: { raw: Json }) => (t.raw.queue as MemoryQueue).messages.filter((m) => JSON.stringify(m).includes('live_started')).length;
+
+	it('is there from the moment it is made: not started, live, ended, recorded; and for nobody else', async () => {
+		const t = await setup();
+		const all = async (state: Json) => {
+			for (const id of team) {
+				await t.same(id, ['p'], `${id}: ${JSON.stringify(state)}`);
+				const item = (await t.get(id, '/api/channels/ch1/live')).json.data[0];
+				assert.equal(item.isPublic, false);
+				assert.deepEqual({ status: item.liveStream.status, notStarted: item.liveStream.notStarted, noRecording: item.liveStream.noRecording }, { notStarted: undefined, noRecording: undefined, ...state });
+			}
+			for (const id of others) await t.same(id, [], `${id}: ${JSON.stringify(state)}`);
+		};
+		await t.put('p', { isPrivate: true, scheduledStartTime: undefined });
+		await all({ status: 'scheduled', notStarted: true });
+		await markStreamLive(t.env as never, 'p');
+		await all({ status: 'live' });
+		await markStreamEnded(t.env as never, 'p', null);
+		await all({ status: 'ended', noRecording: true });
+		await markStreamEnded(t.env as never, 'p', { id: 'session', vod_url: VOD } as never);
+		await all({ status: 'ended' });
+	});
+
+	it('is live within a minute of its encoder, when only its session knows, and nobody is told of it', async () => {
+		const t = await setup();
+		await t.put('p', { isPrivate: true, scheduledStartTime: undefined });
+		session(t, 'live');
+		assert.equal(await showLiveSessions(t.env as never), 1);
+		assert.equal((await t.get('owner', '/api/channels/ch1/live?active=true')).json.data[0].id, 'p');
+		await t.same(null, [], 'visitor');
+		assert.equal(told(t), 0);
+		assert.equal(await showLiveSessions(t.env as never), 0, 'once');
+		// A public one is announced: the count above looks at the right place
+		await t.put('open', { scheduledStartTime: undefined, sessionId: 's-open' });
+		session(t, 'live', 's-open', 'open');
+		await showLiveSessions(t.env as never);
+		assert.equal(told(t), 1);
+	});
+
+	it('is shown when the record says live and the index does not, as streams of the old code', async () => {
+		const t = await setup();
+		await t.put('p', { isPrivate: true, status: 'live', actualStartTime: t.at(-HOUR) });
+		await t.put('open', { status: 'live', actualStartTime: t.at(-HOUR), sessionId: 's-open' });
+		t.db.db.prepare("UPDATE live_stream_metadata SET status = 'scheduled', started_at = NULL, scheduled_start_at = NULL").run();
+		session(t, 'live');
+		session(t, 'live', 's-open', 'open');
+		await t.same(null, [], 'before');
+		assert.equal(await showLiveSessions(t.env as never), 2);
+		await t.same(null, ['open'], 'visitor');
+		assert.deepEqual((await t.ids('owner', '?active=true')).sort(), ['open', 'p']);
+		assert.equal(told(t), 0, 'it had started already');
+	});
+
+	it('opened to everyone while live it is listed at once and announced once; closed again it is gone', async () => {
+		const t = await setup();
+		await t.put('p', { isPrivate: true, status: 'live', actualStartTime: t.at(-HOUR) });
+		const patch = async (userId: string, body: Json) => (await buildApp((r) => r.patch('/api/live-streams/:id', LiveStreamUpdate), { userId })
+			.request('/api/live-streams/p', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, t.env)).status;
+		assert.equal(await patch('stranger', { isPrivate: false }), 403);
+		assert.equal(await patch('owner', { title: 'Another title' }), 200);
+		assert.equal(told(t), 0, 'still private');
+		assert.equal(await patch('owner', { isPrivate: false }), 200);
+		await t.same(null, ['p'], 'visitor');
+		assert.equal(told(t), 1);
+		assert.equal(await patch('owner', { title: 'One more' }), 200);
+		assert.equal(told(t), 1);
+		assert.equal(await patch('owner', { isPrivate: true }), 200);
+		await t.same(null, [], 'visitor, closed');
+		await t.same('owner', ['p'], 'owner, closed');
+	});
+
+	it('a session that is not the stream\'s own starts nothing', async () => {
+		const t = await setup();
+		await t.put('p', { scheduledStartTime: undefined, sessionId: 'newer' });
+		session(t, 'live');
+		await showLiveSessions(t.env as never);
+		assert.deepEqual(await t.ids(null), []);
+	});
+
+	it('a recording the old code did not note is there at once for its team, and for everyone after the hourly run', async () => {
+		const t = await setup();
+		await t.put('p', ended(t, HOUR, { isPrivate: true }));
+		await t.put('open', ended(t, 2 * HOUR));
+		await runOwnershipPass(t.raw as never, 'stream');
+		const rows = () => (t.db.db.prepare('SELECT stream_id, has_recording, source_version FROM live_stream_metadata ORDER BY stream_id').all() as Json[]).map((r) => ({ ...r }));
+		const right = rows();
+		assert.deepEqual(right.map((r) => r.has_recording), [1, 1]);
+		// The old code's rows: the same version, the column never filled
+		t.db.db.prepare('UPDATE live_stream_metadata SET has_recording = 0').run();
+		await t.same('owner', ['p', 'open'], 'its team, before');
+		assert.equal((await t.get('owner', '/api/channels/ch1/live')).json.data[0].liveStream.noRecording, undefined, 'read from its record');
+		await t.same(null, [], 'visitor, before');
+
+		assert.equal((await maintainLiveMetadata(t.raw as never)).hydration, true);
+		const { id } = t.db.db.prepare("SELECT id FROM admin_jobs WHERE kind = 'search.rebuild-ownership'").get() as { id: string };
+		assert.equal((await runOwnershipRebuildStep(t.raw as never, (await getJob(t.raw as never, id))!)).done, true);
+		assert.deepEqual(rows(), right, 'filled at the same source_version');
+		await t.same(null, ['open'], 'visitor, after');
+		await t.same('owner', ['p', 'open'], 'its team, after');
 	});
 });
 

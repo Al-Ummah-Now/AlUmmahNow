@@ -137,6 +137,10 @@ export interface ApiLiveStream {
   actualStartTime?: string;
   actualEndTime?: string;
   duration?: number;
+  /** The API gives these to the channel's team only */
+  isPrivate?: boolean;
+  notStarted?: boolean;
+  noRecording?: boolean;
   kind?: LiveStreamKind;
   eventType?: LiveEventType | null;
 }
@@ -183,6 +187,9 @@ export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = '', l
     duration: stream.duration,
     kind: stream.kind,
     eventType: stream.eventType ?? null,
+    isPrivate: stream.isPrivate,
+    notStarted: stream.notStarted,
+    noRecording: stream.noRecording,
   };
 }
 

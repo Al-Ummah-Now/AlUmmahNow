@@ -175,7 +175,7 @@ export async function createStream(channelId: string, input: { title: string; de
   return (await json<{ stream: LiveStreamRow }>(res)).stream;
 }
 
-export async function updateStream(id: string, patch: { title?: string; scheduledStartTime?: string; eventType?: LiveEventType | null; status?: 'cancelled' }): Promise<LiveStreamRow> {
+export async function updateStream(id: string, patch: { title?: string; isPrivate?: boolean; scheduledStartTime?: string; eventType?: LiveEventType | null; status?: 'cancelled' }): Promise<LiveStreamRow> {
   return (await json<{ stream: LiveStreamRow }>(await request(streamPath(id), { auth: 'required', method: 'PATCH', ...sendJson(patch) }))).stream;
 }
 

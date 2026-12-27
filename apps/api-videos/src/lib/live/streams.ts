@@ -7,7 +7,7 @@
  * encoder settings. `providerMove` (set by an admin) applies to the next
  * session; a session that is live is never moved.
  */
-import { isReviewCleared, type LiveProviderId, tenantMap } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, isReviewCleared, type LiveProviderId, tenantMap } from '@al-ummah/shared-types';
 import { ownerOfRecord } from '../channelAccess';
 import { NonVideoRepository } from '../r2Repo';
 import { logger } from '../logger';
@@ -136,11 +136,16 @@ export async function streamState(env: StreamsEnv, stream: LiveStreamRecord, now
 	return sessionState(fresh, session, now, bitrate);
 }
 
-/** First segment / Bunny publishing: the stream is live (once), subscribers are told. */
-export async function markStreamLive(env: StreamsEnv, streamId: string, now = Date.now()): Promise<void> {
+/**
+ * First segment / Bunny publishing: the stream is live (once), subscribers are told, unless it is private.
+ * `session`: only while it is the stream's session, and written even when the record already says live (its index
+ * row does not).
+ */
+export async function markStreamLive(env: StreamsEnv, streamId: string, now = Date.now(), session?: string): Promise<void> {
 	let became = false;
 	const updated = await repo(env).updateObject(streamKey(streamId), (fresh) => {
-		if (fresh.status === 'live' || streamIsRemoved(fresh)) return false;
+		if (streamIsRemoved(fresh) || (session && fresh.sessionId !== session)) return false;
+		if (fresh.status === 'live') return !!session;
 		fresh.status = 'live';
 		// Live again after a held or rejected recording (VR9): the hold ends for this session only
 		const review = (fresh as { review?: { status?: string } }).review;
@@ -150,7 +155,7 @@ export async function markStreamLive(env: StreamsEnv, streamId: string, now = Da
 		became = true;
 		return true;
 	});
-	if (became && updated?.channelId) {
+	if (became && updated?.channelId && !(updated as { isPrivate?: boolean }).isPrivate) {
 		try {
 			const ownerId = await ownerOfRecord({ channels: env.channels }, updated);
 			await announceLiveStarted(env as never, { id: streamId, channelId: updated.channelId, userId: ownerId ?? undefined, title: updated.title, madeForKids: (updated as { madeForKids?: boolean }).madeForKids });
@@ -158,6 +163,25 @@ export async function markStreamLive(env: StreamsEnv, streamId: string, now = Da
 			logger.warn('[Live] Live-started announcement failed', { streamId, error: String(error) });
 		}
 	}
+}
+
+/**
+ * Minute cron: streams whose session is on air while the lists do not show them live. The cron's own look at the
+ * provider found the encoder (no page was open to do it), or the start could not be written or indexed.
+ */
+export async function showLiveSessions(env: StreamsEnv, now = Date.now()): Promise<number> {
+	if (!env.SEARCH_DB) return 0;
+	const { results } = await env.SEARCH_DB
+		.prepare(
+			`SELECT s.id, s.stream_id FROM live_sessions s JOIN ${LIVE_METADATA_TABLE} m ON m.stream_id = s.stream_id
+			 WHERE s.status = 'live' AND m.status = 'scheduled' AND m.visibility IN ('public', 'private') ORDER BY s.created_at DESC LIMIT 20`,
+		)
+		.all<{ id: string; stream_id: string }>();
+	for (const session of results ?? []) {
+		// One that cannot be written waits for the next minute, and holds up no other
+		await markStreamLive(env, session.stream_id, now, session.id).catch((error) => logger.error('[Live] A stream on air could not be marked live', { streamId: session.stream_id, error: error instanceof Error ? error.message : String(error) }));
+	}
+	return results?.length ?? 0;
 }
 
 export async function markStreamEnded(env: StreamsEnv, streamId: string, session: LiveSessionRow | null, now = Date.now()): Promise<LiveStreamRecord | null> {

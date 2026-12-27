@@ -29,7 +29,8 @@ jest.mock('@/hooks/useLanguage', () => ({
   },
 }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
-jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: null }), useOptionalAuth: () => null }));
+let mockUser: { id: string } | null = null;
+jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: mockUser }), useOptionalAuth: () => ({ user: mockUser }) }));
 jest.mock('@/components/videoCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('../CommunityTabContent', () => ({ CommunityTabContent: () => null }));
 jest.mock('../AboutTabContent', () => ({ AboutTabContent: () => null }));
@@ -76,6 +77,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   tab = null;
+  mockUser = null;
   lang = 'en';
   onAir = [];
   fails = false;
@@ -144,13 +146,62 @@ it('keeps the sections when who is live cannot be read', async () => {
   expect(screen.getByTestId('strip')).toHaveAttribute('data-hide-live', 'false');
 });
 
-it('keeps a private stream off the public Home card, for its team too', async () => {
-  onAir = [item('mine', 'live', { isPublic: false })];
+it.each([
+  ['en', 'Private', 'Visitors can’t see it.'],
+  ['ar', 'خاص', 'لا يراه الزوّار.'],
+] as const)('shows the team its private stream on Home, marked as such (%s)', async (l, mark, note) => {
+  lang = l;
+  onAir = [item('mine', 'live', { isPublic: false }), item('open', 'live')];
   open();
   await flush();
-  expect(screen.queryByTestId('channel-live-now')).toBeNull();
-  // Its team has the tab
+  const card = screen.getByTestId('channel-live-now');
+  const [mine, everyones] = within(card).getAllByRole('button');
+  expect(within(mine!).getByTestId('live-private-mark')).toHaveTextContent(mark);
+  expect(mine).toHaveTextContent(note);
+  // The one everybody sees says nothing of it
+  expect(within(everyones!).queryByTestId('live-team-note')).toBeNull();
   expect(screen.getByTestId('tab-live')).toBeInTheDocument();
+});
+
+it('leaves nothing of a private stream on the page for the next account', async () => {
+  mockUser = { id: 'owner' };
+  onAir = [item('mine', 'live', { isPublic: false })];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // A new element each time: React skips one it has already drawn
+  const page = () => <QueryClientProvider client={client}><ChannelTabContent channelId="c1" /></QueryClientProvider>;
+  const { rerender } = render(page());
+  await flush();
+  expect(screen.getByTestId('channel-live-now')).toBeInTheDocument();
+  mockUser = { id: 'other' };
+  onAir = [];
+  rerender(page());
+  expect(screen.queryByTestId('channel-live-now')).toBeNull();
+});
+
+it.each([
+  ['en', 'Not started', 'No recording, so visitors don’t see it.'],
+  ['ar', 'لم يبدأ', 'بلا تسجيل، فلا يراه الزوّار.'],
+] as const)('says on the Live tab which streams did not start, and which left no recording (%s)', async (l, notStarted, noRecording) => {
+  tab = 'live';
+  lang = l;
+  const waiting = item('a', 'scheduled');
+  const over = item('b', 'ended');
+  (getChannelLiveStreams as jest.Mock).mockResolvedValue({
+    data: [
+      { ...waiting, liveStream: { ...waiting.liveStream, scheduledStartTime: undefined, notStarted: true } },
+      { ...over, liveStream: { ...over.liveStream, noRecording: true } },
+      item('c', 'scheduled'),
+    ],
+    cursor: '',
+  });
+  open();
+  await flush();
+  const [a, b, c] = within(screen.getByTestId('channel-live-grid')).getAllByRole('button');
+  expect(within(a!).getByRole('status')).toHaveTextContent(notStarted);
+  expect(within(a!).getByTestId('live-team-note')).toBeInTheDocument();
+  expect(b).toHaveTextContent(noRecording);
+  expect(within(c!).getByRole('status')).not.toHaveTextContent(notStarted);
+  expect(within(c!).queryByTestId('live-team-note')).toBeNull();
 });
 
 it.each(['en', 'ar'] as const)('lists the streams as live cards in the server order, in the page language (%s)', async (l) => {

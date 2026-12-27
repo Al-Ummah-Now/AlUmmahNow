@@ -13,6 +13,7 @@ import Image from 'next/image';
 import { Play, ImageOff } from 'lucide-react';
 import { formatDateTime } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
+import { LiveTeamNote } from '@/components/live/LiveTeamNote';
 import { LiveKindBadges } from '@/components/live/LiveKindBadges';
 import { StreamStatusBadge } from '../StreamStatusBadge';
 import { ViewerCount } from '../ViewerCount';
@@ -198,6 +199,7 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
               status={stream.status}
               scheduledTime={stream.scheduledStartTime}
               endedTime={stream.endedAt}
+              notStarted={stream.notStarted}
             />
           </div>
 
@@ -250,6 +252,7 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
           )}
 
           <LiveKindBadges kind={stream.kind} eventType={stream.eventType} lang="en" />
+          <LiveTeamNote stream={stream} lang="en" />
 
           {/* Metadata */}
           <div className="flex items-center gap-1.5 text-[10px] md:text-xs text-gray-500 dark:text-gray-500">

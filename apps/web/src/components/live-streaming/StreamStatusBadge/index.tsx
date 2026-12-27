@@ -8,7 +8,7 @@
 
 'use client';
 
-import { formatDateTime } from '@al-ummah/shared-types';
+import { LIVE_WATCH_EN, formatDateTime } from '@al-ummah/shared-types';
 import React from 'react';
 import { Circle, Clock, CheckCircle, CircleOff, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -65,6 +65,7 @@ export const StreamStatusBadge = React.memo<StreamStatusBadgeProps>(
     className,
     scheduledTime,
     endedTime,
+    notStarted = false,
   }) => {
     // Ensure status is valid
     const safeStatus: StreamStatus = ['live', 'scheduled', 'ended', 'offline'].includes(
@@ -74,8 +75,9 @@ export const StreamStatusBadge = React.memo<StreamStatusBadgeProps>(
       : 'offline';
 
     const Icon = STATUS_ICONS[safeStatus];
-    const label = STATUS_LABELS[safeStatus];
-    const ariaLabel = STATUS_ARIA_LABELS[safeStatus];
+    const waiting = notStarted && safeStatus === 'scheduled';
+    const label = waiting ? LIVE_WATCH_EN.notStarted : STATUS_LABELS[safeStatus];
+    const ariaLabel = waiting ? LIVE_WATCH_EN.notStarted : STATUS_ARIA_LABELS[safeStatus];
 
     return (
       <div

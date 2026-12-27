@@ -79,6 +79,10 @@ export const LIVE_WATCH_EN = {
   eventMore: 'More',
   eventMoreMenu: 'More events',
   showMore: 'Show more',
+  notStarted: 'Not started',
+  private: 'Private',
+  privateNote: 'Visitors can’t see it.',
+  noRecording: 'No recording, so visitors don’t see it.',
 };
 
 export type LiveWatchTranslations = typeof LIVE_WATCH_EN;
@@ -162,4 +166,8 @@ export const LIVE_WATCH_AR: LiveWatchTranslations = {
   eventMore: 'المزيد',
   eventMoreMenu: 'فعاليات أخرى',
   showMore: 'عرض المزيد',
+  notStarted: 'لم يبدأ',
+  private: 'خاص',
+  privateNote: 'لا يراه الزوّار.',
+  noRecording: 'بلا تسجيل، فلا يراه الزوّار.',
 };

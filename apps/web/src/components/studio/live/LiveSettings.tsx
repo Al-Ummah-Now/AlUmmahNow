@@ -3,6 +3,7 @@
 /** The settings of one stream or premiere, changed on its own page (wiki E17). The chat's apply at once. */
 import { useId, useState, type FormEvent } from 'react';
 import { PageSave } from '@/components/common/PageSave';
+import { Switch } from '@/components/common/Switch';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/hooks/useLanguage';
 import { LiveApiError, saveChatSettings, saveThumbnail, updateStream, type LiveStreamRow } from '@/lib/live/api';
@@ -22,6 +23,8 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
   // Its time can be changed until it starts
   const timed = stream.status === 'scheduled' && (premiere || offers.schedule);
   const [start, setStart] = useState(() => startOf(stream.scheduledStartTime));
+  // A premiere is for everyone
+  const [isPrivate, setIsPrivate] = useState(stream.isPrivate === true);
   const [options, setOptions] = useState(() => optionsOf(stream));
   const [thumbnail, setThumbnail] = useState<ThumbnailChange>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +41,7 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       if (typeof at === 'string') return setNotice({ text: text.timeRequired, bad: true });
       patch.scheduledStartTime = at.iso;
     }
+    if (!premiere && isPrivate !== (stream.isPrivate === true)) patch.isPrivate = isPrivate;
     if (offers.events && options.eventType !== before.eventType) patch.eventType = options.eventType;
     const chat = offers.chat && JSON.stringify(options.chat) !== JSON.stringify(before.chat) ? options.chat : null;
     setBusy(true);
@@ -67,6 +71,15 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       <h2 id={`${id}-title`} className="mb-3 text-base font-semibold text-foreground">{text.settings}</h2>
       <form className="grid gap-4" onSubmit={(e) => void submit(e)} noValidate>
         <ThumbnailField stream={stream} value={thumbnail} onChange={setThumbnail} disabled={busy} />
+        {!premiere && (
+          <div className="flex items-center gap-3">
+            <Switch id={`${id}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} disabled={busy} aria-labelledby={`${id}-private-label`} aria-describedby={`${id}-private-hint`} data-testid="studio-live-settings-private" />
+            <div>
+              <span id={`${id}-private-label`} className="text-sm font-medium text-foreground">{t.studio.live.form.private}</span>
+              <p id={`${id}-private-hint`} className="text-xs text-muted-foreground">{t.studio.live.form.privateHint}</p>
+            </div>
+          </div>
+        )}
         {timed && <StartFields value={start} onChange={setStart} required={premiere} />}
         {(offers.events || offers.chat) && <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />}
         <PageSave>

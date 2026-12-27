@@ -241,6 +241,25 @@ describe('settings', () => {
     expect(screen.queryByTestId('studio-live-thumbnail-undo')).toBeNull();
   });
 
+  it('open a private stream to everyone and close it again; a premiere has no such switch', async () => {
+    api.updateStream.mockResolvedValue({});
+    const onSaved = jest.fn();
+    const { rerender } = render(<LiveSettings stream={{ id: 's1', title: 'x', status: 'live', isPrivate: true }} offers={OFF} onSaved={onSaved} />);
+    const toggle = () => screen.getByTestId('studio-live-settings-private');
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle());
+    expect(api.updateStream).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('studio-live-save'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(api.updateStream).toHaveBeenLastCalledWith('s1', { isPrivate: false });
+    rerender(<LiveSettings stream={{ id: 's1', title: 'x', status: 'live', isPrivate: false }} offers={OFF} onSaved={onSaved} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId('studio-live-save'));
+    await waitFor(() => expect(api.updateStream).toHaveBeenLastCalledWith('s1', { isPrivate: true }));
+    rerender(<LiveSettings stream={premiere()} offers={OFF} onSaved={onSaved} />);
+    expect(screen.queryByTestId('studio-live-settings-private')).toBeNull();
+  });
+
   it('take a premiere back to its video’s thumbnail, and undo that before Save', async () => {
     api.saveThumbnail.mockResolvedValue({});
     render(<LiveSettings stream={premiere({ thumbnailUrl: 'https://media.example/x.jpg', thumbnailType: 'custom' })} offers={OFF} onSaved={jest.fn()} />);

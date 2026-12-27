@@ -390,4 +390,8 @@ export interface LiveStream {
   kind?: LiveStreamKind;
   /** Event tag; null while event tags are off */
   eventType?: LiveEventType | null;
+  /** For the channel's team only, who alone are given such streams */
+  isPrivate?: boolean;
+  notStarted?: boolean;
+  noRecording?: boolean;
 }
