@@ -1,6 +1,6 @@
 import { isPostHeldByReview } from '@al-ummah/shared-types';
 import { hydrateDesignedCard } from '../../lib/cards/publish';
-import { isChannelDeleted, managesChannelPosts, postForViewer } from '../../lib/community-posts';
+import { isChannelDeleted, managesChannelPosts, postForViewer, withViewerState } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import { z } from 'zod';
 import { isUpcoming } from '../../lib/scheduled-posts';
@@ -10,7 +10,6 @@ import {
   PostType,
   PostStatus,
   ListCommunityPostsResponse,
-  VoteRecord,
 } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
 import { withPostCounts } from '../../lib/post-counters';
@@ -163,25 +162,10 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       await withPostCounts(c.env.NOTIFICATIONS_DB, posts);
 
       // Attach per-viewer state (liked / poll vote) for authenticated requests
-      // viewerId: the signed-in viewer (above)
-      if (viewerId) {
-        await Promise.all(
-          posts.map(async (post) => {
-            const like = await c.env.community_posts.head(`likes/${post.id}/${viewerId}.json`);
-            post.viewerHasLiked = like !== null;
-            if (post.type === PostType.POLL) {
-              const vote = await c.env.community_posts.get(`votes/${post.id}/${viewerId}.json`);
-              if (vote) {
-                const record = (await vote.json()) as VoteRecord;
-                post.viewerPollVote = record.optionIds;
-              }
-            }
-          })
-        );
-      }
+      const viewed = await withViewerState(c.env.community_posts, posts, viewerId);
 
-      if (posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
-      const hydrated = await Promise.all(posts.map((post) => hydrateDesignedCard(c.env, post)));
+      if (viewerId || posts.some((post) => post.designedCard?.quran)) c.header('Cache-Control', 'private, no-store');
+      const hydrated = await Promise.all(viewed.map((post) => hydrateDesignedCard(c.env, post)));
       return c.json({
         // The channel's name in every language (lib/channelNames.ts), posts stored before it included
         posts: await withChannelNames(c.env.channels, hydrated),
