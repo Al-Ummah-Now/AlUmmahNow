@@ -40,7 +40,7 @@ import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normalis
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
-import { encodeInWindows, windowsFor } from './windowed-encode.mjs';
+import { diskFull, drained, encodeInWindows, encodeKey, onePassInstead, windowsFor } from './windowed-encode.mjs';
 import { audioArgs, captionAudioManifestFor, captionAudioWindow, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
@@ -907,7 +907,7 @@ async function runTranscode(job, openRemote) {
 	await event({ type: 'started', jobId: job.jobId, rungs: rungs.map((r) => r.name), source: info });
 
 	tracker = new RungTracker(rungs);
-	const progressEvent = () => event({ type: 'progress', jobId: job.jobId, progress: current.progress, ...(current.saved ? { saved: current.saved } : {}), rungs: tracker.snapshot() });
+	const progressEvent = () => event({ type: 'progress', jobId: job.jobId, progress: current.progress, ...savedState(), rungs: tracker.snapshot() });
 	// D11: the creator's own renditions, used only when they pass every check
 	let prebuilt;
 	if (job.prebuilt) {
@@ -920,7 +920,7 @@ async function runTranscode(job, openRemote) {
 		setStage('encode', rungs.map((r) => r.name).join(','));
 		const checkInput = () => {
 			const error = remote?.hadReadError();
-			if (error) throw new Error(`source_read_failed: ${errorReason(error)}`);
+			if (error) throw Object.assign(new Error(`source_read_failed: ${errorReason(error)}`), { sourceRead: true });
 		};
 		const encoded = (seconds, saved = 0) => {
 			if (!(info.durationSeconds > 0)) return;
@@ -936,17 +936,31 @@ async function runTranscode(job, openRemote) {
 		if (tracker.due(Date.now())) await progressEvent();
 		// One file per rendition whatever the length: a file above one R2 PUT goes up in parts (multipart.mjs)
 		log('packaging', { durationSeconds: info.durationSeconds });
-		const windows = await windowsFor(src, info, { run, log, limits: windowLimits });
+		// The job's last attempt does not depend on the windows: it is the encode every video had before them
+		if (job.onePass) log('one pass', { reason: 'the last attempt' });
+		const windows = job.onePass ? null : await windowsFor(src, info, { run, log, limits: windowLimits });
 		checkInput();
 		let done = false;
 		if (windows) {
-			const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
+			let key;
 			try {
-				await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, source: sourceFacts.sha256, encoder, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded });
+				const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
+				key = encodeKey({ rungs, info, windows, source: sourceFacts.sha256, encoder });
+				const refused = await savedWork.json('one-pass.json');
+				if (refused?.key === key) throw new Error(`an earlier attempt: ${refused.reason}`);
+				await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded });
 				done = true;
 			} catch (error) {
-				if (!error?.unjoinable) throw error;
-				log('one pass', { reason: error.message });
+				if (!onePassInstead(error)) throw error;
+				const reason = errorReason(error);
+				log('one pass', { reason });
+				// What was saved is of no use now: a stop from here on is a stop without progress, and the one pass
+				// has the whole of an attempt's time (jobs.ts notePassState)
+				current.onePass = true;
+				current.saved = 0;
+				if (key) await savedWork.saveJson('one-pass.json', { key, reason }).catch((e) => log('could not save the reason', { error: errorReason(e) }));
+				await progressEvent();
+				if (draining) throw drained();
 				await rm(out, { recursive: true, force: true });
 			}
 		}
@@ -1280,9 +1294,11 @@ async function drain() {
 	process.exit(143);
 }
 
+/** What the Worker must know of the windows: how many are saved, or that the encode went on as one pass. */
+const savedState = () => ({ ...(current.saved === undefined ? {} : { saved: current.saved }), ...(current.onePass ? { onePass: true } : {}) });
+
 async function reportFailure(jobId, error) {
-	const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
-	const message = diskFull
+	const message = diskFull(error)
 		? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
 		: errorReason(error);
 	tracker?.fail();
@@ -1292,7 +1308,7 @@ async function reportFailure(jobId, error) {
 		jobId,
 		error: message,
 		fatal: !!error?.fatal,
-		...(current.saved ? { saved: current.saved } : {}),
+		...savedState(),
 		...(tracker ? { rungs: tracker.snapshot() } : {}),
 		...(sourceFacts ? { sourceFacts } : {}),
 		failure: {

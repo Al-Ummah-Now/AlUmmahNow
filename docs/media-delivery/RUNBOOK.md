@@ -176,9 +176,11 @@ from R2 on every request, at Class B cost and with no edge cache.
   - An attempt that saved more than any before it uses up none of the job's 3 attempts, however often the
     job is interrupted. Without progress: a SIGTERM (exit 143), a lost launch or a restarted container
     retries after 15 s, up to 6 in a row; anything else counts as an attempt.
-  - Saved work is used only for the same original, ladder, arguments and FFmpeg version. If a source does
-    not seek exactly, or its windows cannot be joined, it is encoded in one pass (`one pass` in the
-    container's log says why).
+  - Saved work is used only for the same original, ladder, arguments and FFmpeg version.
+  - Any fault of cutting, checking or joining goes on as one pass in the same attempt (`one pass` in the
+    container's log says why). From there the attempt has its whole time again, counts as no progress, and
+    later attempts do not try the windows. If FFmpeg itself fails on a window the attempt fails and is
+    tried again; a job's last attempt is always one pass.
   - Nothing serves `transcode-work/` (the edge reads `pub/` and `priv/` only). It is deleted when the job
     is ready, fails for good, is cancelled or superseded; a 7-day lifecycle rule
     (`scripts/release/ensure-resources.ts`) removes what that missed.

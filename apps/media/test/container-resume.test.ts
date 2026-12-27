@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile, fork } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 interface Message {
-	event: { type: 'progress' | 'ready' | 'failed'; error?: string; fatal?: boolean; saved?: number; result?: { bytes: number }; failure?: { stopReason?: string } };
+	event: { type: 'progress' | 'ready' | 'failed'; error?: string; fatal?: boolean; saved?: number; onePass?: boolean; result?: { bytes: number }; failure?: { stopReason?: string } };
 	uploadedKeys: string[];
 	work: { put: string[]; got: string[] };
 	remoteReads: number;
@@ -27,7 +27,7 @@ let dir = '';
 let missing = '';
 
 /** One container life: until its last event, or until `stop` ends it at the first progress it says yes to. */
-async function container(name: string, source: string, o: { env?: Record<string, string>; signal?: NodeJS.Signals; stop?: (m: Message) => boolean } = {}): Promise<Run> {
+async function container(name: string, source: string, o: { env?: Record<string, string>; onePass?: boolean; signal?: NodeJS.Signals; stop?: (m: Message) => boolean } = {}): Promise<Run> {
 	const server = fork(fileURLToPath(new URL('../container/server.mjs', import.meta.url)), [], {
 		execArgv: ['--import', fileURLToPath(new URL('./fixtures/container-worker.mjs', import.meta.url))],
 		env: {
@@ -67,7 +67,7 @@ async function container(name: string, source: string, o: { env?: Record<string,
 			});
 			void closed.then(() => reject(new Error(log)));
 		});
-		const res = await fetch(`http://127.0.0.1:${port}/jobs`, { method: 'POST', body: JSON.stringify({ jobId: 'resume-job', prefix: PREFIX }) });
+		const res = await fetch(`http://127.0.0.1:${port}/jobs`, { method: 'POST', body: JSON.stringify({ jobId: 'resume-job', prefix: PREFIX, ...(o.onePass ? { onePass: true } : {}) }) });
 		assert.equal(res.status, 202);
 		await res.body?.cancel();
 	} catch (error) {
@@ -181,6 +181,51 @@ describe('a stopped long encode', { concurrency: 2, timeout: 240_000 }, () => {
 		const resumed = await container('part', 'long.mp4');
 		assert.equal(resumed.last?.event.type, 'ready', resumed.log);
 		assert.deepEqual(windowsEncoded(resumed)[0], 'w1.json');
+	});
+});
+
+describe('the windowed way itself fails', { concurrency: 2, timeout: 120_000 }, () => {
+	for (const [name, spoil] of [
+		['a saved window is not the fMP4 its facts say', (at: string) => writeFileSync(join(at, 'w1-360p.mp4'), readFileSync(join(at, 'w1-360p.mp4')).fill(7))],
+		['the sound would start before the file does', (at: string) => {
+			const facts = JSON.parse(readFileSync(join(at, 'w0.json'), 'utf8'));
+			facts.sound.times.tfdt = -1_000_000;
+			writeFileSync(join(at, 'w0.json'), JSON.stringify(facts));
+		}],
+	] as const) {
+		it(`${name}: one pass at once, and the next attempt does not try the windows again`, async (t) => {
+			if (missing) return t.skip(missing);
+			const id = `spoilt-${name.length}`;
+			await container(id, 'long.mp4', { signal: 'SIGTERM', stop: (m) => (m.event.saved ?? 0) >= 3 });
+			spoil(join(dir, `${id}-saved`));
+			const events: Message['event'][] = [];
+			const run = await container(id, 'long.mp4', { stop: (m) => (events.push(m.event), false) });
+			assert.equal(run.last?.event.type, 'ready', run.log);
+			assert.match(run.log, /"msg":"one pass"/);
+			const after = events.slice(events.findIndex((e) => e.onePass));
+			assert.ok(after.length && after.every((e) => e.onePass && e.saved === 0), JSON.stringify(events));
+			const again = await container(id, 'long.mp4');
+			assert.match(again.log, /"reason":"an earlier attempt: /);
+			assert.ok(!/window resumed/.test(again.log));
+			await container(`${id}-one`, 'long.mp4', { env: ONE_PASS });
+			await sameAsOnePass(id, `${id}-one`);
+		});
+	}
+
+	it('FFmpeg fails on a window but not on the whole: tried again, and the last attempt is one pass', async (t) => {
+		if (missing) return t.skip(missing);
+		const bin = join(dir, 'bin');
+		mkdirSync(bin);
+		const { stdout } = await exec('which', ['ffmpeg']);
+		writeFileSync(join(bin, 'ffmpeg'), `#!/bin/sh\ncase "$*" in *-noaccurate_seek*) echo broken >&2; exit 1;; esac\nexec ${stdout.trim()} "$@"\n`);
+		chmodSync(join(bin, 'ffmpeg'), 0o755);
+		const env = { PATH: `${bin}:${process.env.PATH}` };
+		const run = await container('broken', 'silent.mp4', { env });
+		assert.equal(run.last?.event.type, 'failed', run.log);
+		assert.equal(run.last.event.error, 'ffmpeg exited 1');
+		assert.equal(run.last.event.fatal, false);
+		const last = await container('broken', 'silent.mp4', { env, onePass: true });
+		assert.equal(last.last?.event.type, 'ready', last.log);
 	});
 });
 

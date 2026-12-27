@@ -119,6 +119,8 @@ export interface JobState {
 	priorSeconds: number;
 	/** Platform failures in a row (isInfraFailure); they do not count as attempts */
 	infraRetries?: number;
+	/** When this attempt gave the windows up and began again as one pass (ms): its time counts from there */
+	onePassAt?: number;
 	/** Encode windows saved for the next attempt (workPrefix), as the container last said */
 	savedWindows?: number;
 	/** The most there were when an attempt failed: more than that now is progress (savedMore) */
@@ -260,6 +262,9 @@ const isCapacityFailure = (error: string): boolean => error.startsWith('launch: 
  */
 export const savedMore = (job: Pick<JobState, 'savedWindows' | 'savedAtFailure'>): boolean => (job.savedWindows ?? 0) > (job.savedAtFailure ?? 0);
 
+/** A failure of this attempt would be the job's last (onFailure): it is encoded in one pass, never in windows. */
+export const lastAttempt = (job: Pick<JobState, 'attempt'>): boolean => job.attempt >= MAX_ATTEMPTS;
+
 export function onFailure(job: JobState, error: string, fatal: boolean, infra = false): { retry: false } | { retry: true; delaySeconds: number; keepsAttempt?: boolean; cause?: 'capacity' | 'infra' } {
 	if (fatal) return { retry: false };
 	if (isCapacityFailure(error)) {
@@ -270,7 +275,7 @@ export function onFailure(job: JobState, error: string, fatal: boolean, infra = 
 	if (infra && (savedMore(job) || (job.infraRetries ?? 0) < INFRA_RETRY_LIMIT)) return { retry: true, delaySeconds: INFRA_RETRY_SECONDS, keepsAttempt: true, cause: 'infra' };
 	if (error === 'source_unavailable') return job.attempt >= SOURCE_WAIT_ATTEMPTS ? { retry: false } : { retry: true, delaySeconds: 300 };
 	if (savedMore(job)) return { retry: true, delaySeconds: 60, keepsAttempt: true };
-	if (job.attempt >= MAX_ATTEMPTS) return { retry: false };
+	if (lastAttempt(job)) return { retry: false };
 	return { retry: true, delaySeconds: 60 * job.attempt * job.attempt };
 }
 
@@ -281,7 +286,7 @@ export function watchdogVerdict(
 	now: number,
 ): { kind: 'ok' } | { kind: 'ready'; result: TranscodeResult } | { kind: 'failed'; error: string; fatal: boolean } {
 	if (job.status !== 'running') return { kind: 'ok' };
-	if (now - job.attemptStartedAt > attemptLimitMs(job.sourceSeconds)) return { kind: 'failed', error: 'attempt_timeout', fatal: false };
+	if (now - (job.onePassAt ?? job.attemptStartedAt) > attemptLimitMs(job.sourceSeconds)) return { kind: 'failed', error: 'attempt_timeout', fatal: false };
 	// It took the job and is no longer there. Before that a start may still be under way (launchLost below)
 	if (status === 'gone') {
 		if (job.launchedAt) return { kind: 'failed', error: 'container_restarted', fatal: false };
@@ -413,7 +418,7 @@ export const workPrefix = (job: Pick<JobState, 'videoId' | 'jobId'>): string => 
 
 /** The files of windowed-encode.mjs under the job's workPrefix, and nothing else. */
 export function workKey(prefix: string, name: string): string | null {
-	return /^(?:(?:source|audio|w\d{1,4})\.json|(?:audio|w\d{1,4}-\d{2,4}p)\.mp4)$/.test(name) ? `${prefix}${name}` : null;
+	return /^(?:(?:source|audio|one-pass|w\d{1,4})\.json|(?:audio|w\d{1,4}-\d{2,4}p)\.mp4)$/.test(name) ? `${prefix}${name}` : null;
 }
 
 /** Keys an outbound PUT may write for this job (and nothing else). */
@@ -463,9 +468,15 @@ export function progressReportDue(last: { at: number; states: string } | undefin
 	return now - last.at >= PROGRESS_REPORT_MS;
 }
 
-/** `saved` of a container event: how many encode windows the next attempt would find. */
-export function noteSaved(job: JobState, saved: unknown): void {
-	if (Number.isSafeInteger(saved) && (saved as number) > 0) job.savedWindows = saved as number;
+/**
+ * How far the windows are, from a container event: `saved` is how many the next attempt would find. Once the
+ * attempt gave them up for one pass (`onePass`) there are none: a stop is then one without progress, and the
+ * one pass gets the time an attempt has (attemptLimitMs), as it would have had without the windows before it.
+ */
+export function notePassState(job: JobState, ev: { saved?: unknown; onePass?: unknown }, now: number): void {
+	if (ev.onePass === true) job.onePassAt ??= now;
+	if (job.onePassAt) job.savedWindows = 0;
+	else if (Number.isSafeInteger(ev.saved) && (ev.saved as number) > 0) job.savedWindows = ev.saved as number;
 }
 
 /**
@@ -474,14 +485,14 @@ export function noteSaved(job: JobState, saved: unknown): void {
  */
 export function onProgressEvent(
 	job: JobState,
-	ev: { progress: number; rungs?: unknown; saved?: unknown },
+	ev: { progress: number; rungs?: unknown; saved?: unknown; onePass?: unknown },
 	last: { at: number; states: string } | undefined,
 	now: number,
 ): { report: { type: 'progress'; progress: number; rungs?: R2RungProgress[] } | null; last?: { at: number; states: string } } {
 	const rungs = sanitizeRungs(ev.rungs);
 	if (typeof ev.progress === 'number' && Number.isFinite(ev.progress)) job.progress = ev.progress;
 	if (rungs) job.rungs = rungs;
-	noteSaved(job, ev.saved);
+	notePassState(job, ev, now);
 	if (!progressReportDue(last, job.rungs, now)) return { report: null };
 	return {
 		report: { type: 'progress', progress: job.progress, ...(job.rungs ? { rungs: job.rungs } : {}) },
