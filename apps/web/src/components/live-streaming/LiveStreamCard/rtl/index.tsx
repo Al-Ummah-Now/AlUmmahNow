@@ -278,7 +278,8 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
 
           {/* Metadata: a plain row in the dir="rtl" card reads right to left (time, then category) */}
           <div className="flex items-center gap-1.5 text-[10px] md:text-xs text-gray-500 dark:text-gray-500 justify-start">
-            {relativeTime && <span className="truncate">{relativeTime}</span>}
+            {/* A server-rendered page is read a moment later: the minutes may have moved on */}
+            {relativeTime && <span className="truncate" suppressHydrationWarning>{relativeTime}</span>}
             {stream.category && relativeTime && <MetaSep lang="ar" gap="0.375rem" />}
             {stream.category && (
               <>

@@ -786,6 +786,8 @@ export interface StreamListQuery {
   viewerId: string | null;
   /** The viewer holds live.manage on `channelId`: every stream of that channel, as its owner sees them. */
   manageChannel?: boolean;
+  /** Streams of these channels only */
+  channelIds?: readonly string[];
 }
 
 /** One page of live streams, live ones first, then newest (the order the Live list always had). */
@@ -800,6 +802,10 @@ export function streamListIds(env: OwnershipEnv, query: StreamListQuery): Promis
     if (query.status) {
       where.push('status = ?');
       params.push(query.status);
+    }
+    if (query.channelIds) {
+      where.push('channel_id IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(query.channelIds));
     }
     // Tagged streams and premieres are the few: their ids come from the model's own index.
     // Live streams are nearly all: each row of the page is checked by primary key.

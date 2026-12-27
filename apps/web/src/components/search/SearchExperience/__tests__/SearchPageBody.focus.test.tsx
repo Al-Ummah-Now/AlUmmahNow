@@ -8,6 +8,7 @@ import { SearchPageBody } from '../SearchPageBody';
 jest.mock('next/dynamic', () => jest.requireActual('next/dist/shared/lib/app-dynamic'));
 jest.mock('@/hooks/useLanguage', () => ({ useLanguage: () => ({ lang: 'en', locale: 'en', t: en }) }));
 jest.mock('@/lib/api/search', () => ({ getExploreData: jest.fn().mockResolvedValue(null) }));
+jest.mock('@/hooks/useOnAir', () => ({ useOnAir: () => ({ streams: [], pending: false }) }));
 jest.mock('../SearchBar', () => ({ SearchBar: () => null }));
 jest.mock('../SearchFilterPanel', () => ({
   ActiveFilterChips: () => null, SearchTypeChips: () => <button>Posts</button>, SearchFilterButton: () => null, SearchFilterPanel: () => null,

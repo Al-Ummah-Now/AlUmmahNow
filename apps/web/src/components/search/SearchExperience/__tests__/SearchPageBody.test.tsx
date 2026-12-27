@@ -11,6 +11,9 @@ jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => ({ lang: mockLang, locale: mockLang, t: mockLang === 'en' ? en : ar }),
 }));
 jest.mock('@/lib/api/search', () => ({ getExploreData: jest.fn() }));
+const mockOnAir = jest.fn();
+jest.mock('@/hooks/useOnAir', () => ({ useOnAir: (...a: unknown[]) => mockOnAir(...a) }));
+jest.mock('@/components/live/LiveNowRow', () => ({ LiveNowRow: ({ streams, testId }: { streams: { id: string }[]; testId: string }) => (streams.length ? <p data-testid={testId}>{streams.map((s) => s.id).join()}</p> : null) }));
 jest.mock('../SearchBar', () => ({ SearchBar: () => null }));
 jest.mock('../SearchFilterPanel', () => ({
   ActiveFilterChips: () => null, SearchTypeChips: () => null, SearchFilterButton: () => null, SearchFilterPanel: () => null,
@@ -30,6 +33,7 @@ const base = {
 beforeEach(() => {
   mockLang = 'en';
   jest.clearAllMocks();
+  mockOnAir.mockReturnValue({ streams: [], pending: false });
 });
 
 it('announces an empty result, isolates the query and links only visible Explore choices in order', async () => {
@@ -86,4 +90,27 @@ it('never requests Explore for idle, pending, results, caption matches or errors
   expect(base.retry).toHaveBeenCalled();
   expect(screen.queryByTestId('search-empty')).toBeNull();
   expect(explore).not.toHaveBeenCalled();
+});
+
+it('lists the streams on air that say it, alone too, and only for a search one can match', () => {
+  mockOnAir.mockReturnValue({ streams: [{ id: 's1' }], pending: false });
+  const { container, rerender } = render(<SearchPageBody model={base} />);
+  expect(screen.getByTestId('search-live-now')).toHaveTextContent('s1');
+  expect(screen.queryByTestId('search-empty')).toBeNull();
+  expect(container.querySelector('[aria-live]')).toHaveTextContent(en.search.foundOneResult);
+  expect(mockOnAir).toHaveBeenLastCalledWith({ q: 'صبر', channelId: undefined }, { enabled: true });
+  const asks = (state: object) => {
+    rerender(<SearchPageBody model={{ ...base, state: { ...base.state, ...state } } as SearchPageModel} />);
+    return (mockOnAir.mock.lastCall as [unknown, { enabled: boolean }])[1].enabled;
+  };
+  expect(asks({ type: 'video', channelId: 'c1' })).toBe(true);
+  expect(asks({ type: 'channel' })).toBe(false);
+  expect(asks({ duration: 'short' })).toBe(false);
+  expect(asks({ q: '' })).toBe(false);
+});
+
+it('does not say nothing was found before the streams on air are known', () => {
+  mockOnAir.mockReturnValue({ streams: [], pending: true });
+  render(<SearchPageBody model={base} />);
+  expect(screen.queryByTestId('search-empty')).toBeNull();
 });

@@ -259,7 +259,8 @@ export const LiveStreamCard = React.memo<LiveStreamCardProps>(
                 {relativeTime && <span aria-hidden="true">•</span>}
               </>
             )}
-            {relativeTime && <span className="truncate">{relativeTime}</span>}
+            {/* A server-rendered page is read a moment later: the minutes may have moved on */}
+            {relativeTime && <span className="truncate" suppressHydrationWarning>{relativeTime}</span>}
           </div>
         </div>
       </article>

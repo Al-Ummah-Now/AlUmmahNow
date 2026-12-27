@@ -1,5 +1,6 @@
 import type { Channel, ChannelSection, ChannelSectionType, LiveEventType, LiveStream, LiveStreamKind, VideoObject } from '@al-ummah/shared-types';
 import { brandLogoLarge } from '@/components/brand/BrandLogo';
+import { channelLabel } from '@/lib/channel-name';
 
 /**
  * Public-facing channel fields needed to render a channel tile.
@@ -125,8 +126,10 @@ export type LiveStreamStatusFilter = 'scheduled' | 'live' | 'ended';
 export interface ApiLiveStream {
   id: string;
   title: string;
+  titleLocalized?: Partial<Record<string, string>>;
   channelId: string;
   channelName?: string;
+  channelNameLocalized?: Record<string, string>;
   thumbnailUrl?: string;
   status: 'scheduled' | 'live' | 'ended' | 'cancelled';
   currentViewers?: number;
@@ -161,18 +164,18 @@ function toDate(value?: string): Date | undefined {
 }
 
 /**
- * Map an API live stream into the card model used by LiveStreamCard
+ * Map an API live stream into the card model used by LiveStreamCard, its title and channel in `lang` when they have it
  */
-export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = ''): LiveStream {
+export function toLiveStreamCardModel(stream: ApiLiveStream, channelName = '', lang = ''): LiveStream {
   return {
     id: stream.id,
-    title: stream.title,
+    title: stream.titleLocalized?.[lang] || stream.title,
     thumbnailUrl: stream.thumbnailUrl || brandLogoLarge(),
     status: stream.status === 'cancelled' ? 'ended' : stream.status,
     viewerCount: stream.currentViewers,
     channel: {
       id: stream.channelId,
-      name: stream.channelName || channelName,
+      name: channelLabel(stream, lang) || channelName,
     },
     startedAt: toDate(stream.actualStartTime),
     scheduledStartTime: toDate(stream.scheduledStartTime),

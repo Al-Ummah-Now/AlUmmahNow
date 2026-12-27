@@ -5,7 +5,8 @@
  */
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
-import { HomeRails, scrollEdges } from '../HomeRails';
+import { HomeRails } from '../HomeRails';
+import { scrollEdges } from '../RailFrame';
 import type { HomeRail } from '@/lib/discovery/home-rails';
 
 const mockLang = { lang: 'en' as 'en' | 'ar' };

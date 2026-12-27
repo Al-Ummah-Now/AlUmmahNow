@@ -26,6 +26,10 @@ jest.mock('nuqs', () => ({ useQueryState: () => [null, jest.fn()] }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: {} }) }));
 jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
+const mockGetOnAir = jest.fn();
+jest.mock('@/lib/live/on-air-server', () => ({ getOnAir: () => mockGetOnAir() }));
+const mockLiveProps = jest.fn();
+jest.mock('@/components/live/LiveNowRow', () => ({ HomeLiveNow: (props: unknown) => { mockLiveProps(props); return <div data-testid="mock-live-now" />; } }));
 jest.mock('@/components/home/SignInBanner', () => ({ SignInBanner: () => null }));
 jest.mock('@/components/videoCard/index', () => ({
   __esModule: true,
@@ -90,6 +94,7 @@ describe('HomePage Server Component (page.tsx) library assembly and timeout', ()
     jest.clearAllMocks();
     mockFetchVideos.mockResolvedValue(feedPage);
     mockGetHomeRails.mockResolvedValue([]);
+    mockGetOnAir.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -159,5 +164,21 @@ describe('HomePage Server Component (page.tsx) library assembly and timeout', ()
     expect(mockLibraryRowProps.mock.calls[0][0].initialCards).toBeUndefined();
     expect(Boolean(hero.compareDocumentPosition(lib) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(Boolean(grid.compareDocumentPosition(lib) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it('puts who is live first, from the server, without a signed picture, and leaves it out of a picked category', async () => {
+    mockGetHomeLibrary.mockResolvedValue({ userId: 'u1', cards: [] });
+    mockGetOnAir.mockResolvedValue([{ id: 's1', title: 'Fajr', channelId: 'c1', status: 'live', thumbnailUrl: SIGNED_FEED }, { id: 's2', title: 'Isha', channelId: 'c1', status: 'live', thumbnailUrl: 'https://img.example.test/s2.jpg' }]);
+    const { container, unmount } = render(await HomePage({ params: Promise.resolve({ locale: 'en' }) }));
+    const { initial, initialPartial } = mockLiveProps.mock.calls[0][0] as { initial: { id: string; thumbnailUrl?: string }[]; initialPartial: boolean };
+    expect(initial.map((s) => s.thumbnailUrl)).toEqual([undefined, 'https://img.example.test/s2.jpg']);
+    expect(initialPartial).toBe(true);
+    const row = screen.getByTestId('mock-live-now');
+    expect(Boolean(row.compareDocumentPosition(screen.getByTestId('mock-library-row')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(row.compareDocumentPosition(container.querySelector('section.home-hero')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    unmount();
+    mockGetOnAir.mockClear();
+    await HomePage({ params: Promise.resolve({ locale: 'en' }), searchParams: Promise.resolve({ category: 'fiqh' }) });
+    expect(mockGetOnAir).not.toHaveBeenCalled();
   });
 });

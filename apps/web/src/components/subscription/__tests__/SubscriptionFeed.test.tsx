@@ -7,6 +7,9 @@ const mockFeed = jest.fn();
 const mockSince = jest.fn();
 jest.mock('@/lib/api/channels', () => ({ getSubscriptionFeed: () => mockFeed() }));
 jest.mock('@/lib/subscriptions/visits', () => ({ visitFeed: (...a: unknown[]) => mockSince(...a) }));
+const mockOnAir = jest.fn();
+jest.mock('@/hooks/useOnAir', () => ({ useOnAir: (...a: unknown[]) => mockOnAir(...a) }));
+jest.mock('@/components/live/LiveNowRow', () => ({ LiveNowRow: ({ streams, testId }: { streams: { id: string }[]; testId: string }) => (streams.length ? <p data-testid={testId}>{streams.map((x) => x.id).join()}</p> : null) }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/components/AuthProvider/authContext', () => { const user = { id: 'u1' }; return { useAuth: () => ({ user }) }; });
 jest.mock('@/components/help/HelpLink', () => ({ HelpLink: () => null }));
@@ -18,6 +21,7 @@ import { SubscriptionFeed } from '../SubscriptionFeed';
 
 const LAST = '2026-12-10T00:00:00.000Z';
 beforeEach(() => {
+  mockOnAir.mockReturnValue({ streams: [], pending: false });
   mockFeed.mockResolvedValue({ success: true, cursor: null, total: 3, lastVisitAt: LAST, data: [
     { id: 'v3', publishedAt: '2026-12-12T00:00:00.000Z' },
     // Uploaded before the visit, published after it: new to the viewer
@@ -40,4 +44,15 @@ it('has one plain list on a first visit, and when nothing is new', async () => {
   render(<SubscriptionFeed />);
   expect((await screen.findByTestId('feed-earlier')).children).toHaveLength(3);
   expect(screen.queryByTestId('feed-earlier-heading')).not.toBeInTheDocument();
+});
+
+it('shows the subscribed channels that are live above their videos, also when there are no videos', async () => {
+  mockSince.mockReturnValue(null);
+  mockFeed.mockResolvedValue({ success: true, cursor: null, total: 0, data: [] });
+  mockOnAir.mockReturnValue({ streams: [{ id: 's1' }], pending: false });
+  render(<SubscriptionFeed />);
+  const row = screen.getByTestId('subscriptions-live-now');
+  expect(row).toHaveTextContent('s1');
+  expect(Boolean(row.compareDocumentPosition(await screen.findByTestId('feed-empty')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(mockOnAir).toHaveBeenLastCalledWith({ subscribed: true }, { enabled: true, userId: 'u1' });
 });

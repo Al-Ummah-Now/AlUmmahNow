@@ -33,6 +33,9 @@ export interface RailTranslations {
   /** Accessible names of the rail's scroll buttons */
   previous: string;
   next: string;
+  /** The same buttons on a row of live streams */
+  previousLive: string;
+  nextLive: string;
 }
 
 export const RAILS_EN: RailTranslations = {
@@ -52,6 +55,8 @@ export const RAILS_EN: RailTranslations = {
   seeAllLabel: 'See all: {rail}',
   previous: 'Previous videos',
   next: 'More videos',
+  previousLive: 'Previous live streams',
+  nextLive: 'More live streams',
 };
 
 export const RAILS_AR: RailTranslations = {
@@ -71,6 +76,8 @@ export const RAILS_AR: RailTranslations = {
   seeAllLabel: 'عرض الكل: {rail}',
   previous: 'المرئيات السابقة',
   next: 'مرئيات أخرى',
+  previousLive: 'البثوث المباشرة السابقة',
+  nextLive: 'بثوث مباشرة أخرى',
 };
 
 /** The heading for a rail label, or null for a label this build does not know (show a default). */
