@@ -229,7 +229,7 @@ test.describe('Playlist page - visitor', () => {
 
     await page.goto(`/en/playlist/${playlist.id}`);
     await expect(page.getByRole('heading', { level: 1, name: playlist.name })).toBeVisible();
-    await expect(page.getByRole('link', { name: lectures.name })).toHaveAttribute('href', `/en/channels/${lectures.id}`);
+    await expect(page.getByRole('link', { name: lectures.name, exact: true })).toHaveAttribute('href', `/en/channels/${lectures.id}`);
     await expect(page.getByText(`${items.length} videos`)).toBeVisible();
     await expect(page.getByText('Public', { exact: true })).toBeVisible();
 
@@ -237,6 +237,8 @@ test.describe('Playlist page - visitor', () => {
     await expect(list.getByRole('listitem')).toHaveCount(items.length);
     for (const [i, item] of items.entries()) {
       await expect(list.getByRole('listitem').nth(i).getByRole('heading', { level: 2 })).toHaveText(item.title);
+      // Each row names its video's own channel
+      await expect(list.getByRole('listitem').nth(i)).toContainText(lectures.name);
     }
     // Plays the playlist from its first video (watch page with the list queued)
     await expect(page.getByRole('link', { name: 'Play all' })).toHaveAttribute('href', `/en/video/${items[0].id}?list=${playlist.id}&index=0`);
