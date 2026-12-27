@@ -20,14 +20,14 @@ import { countSubscribers } from './subscriptions';
  * placeholder). Used by the detail view and every list view.
  * Dislikes are hidden (owner decision 2026-11-11): a stored `dislikes` list
  * goes out empty (the field stays for older clients), and `dislikesCount`
- * is PUBLIC_DISLIKES_COUNT (0). Embedded comments lose their dislikes the
- * same way (comment dislikes hidden 2026-11-12).
+ * is PUBLIC_DISLIKES_COUNT (0). Comments never travel with a row, only their
+ * number (publicCommentsCount); the detail view adds the published ones.
  */
 /** Stored fields no video view returns (server-only state). */
 type PrivateVideoField =
     | 'processingCheck' | 'processingIssue' | 'thumbnailPending' | 'thumbnailSource' | 'importThumbnail' | 'reviewShadow'
     | 'r2' | 'media' | 'mediaOverride' | 'bunnyLibraryId' | 'tusUpload' | 'uploadFingerprint' | 'lastInitiateAt' | 'abandoned' | 'processingAnnounced' | 'thumbnailCheck' | 'audioPackage' | 'audioDetected' | 'sourceSha256' | 'uploadRound' | 'extractedFrom'
-    | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'uploadUncharged';
+    | 'uploadRefundedAt' | 'tooLongRefusedAt' | 'adminImport' | 'uploadUncharged' | 'comments';
 
 export function publicVideoFields<T extends Record<string, any>>(video: T): Omit<T, PrivateVideoField> & { processingIssueKind?: 'encode_failed' | 'needs_reupload' | 'stalled' } {
     // Review internals (hold cause, ids, the shadow marker) never leave the server; the creator-safe
@@ -47,6 +47,8 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
         extractedFrom: _extractedFrom,
         // Upload bookkeeping (#1429 plan limits): the refund mark, the too-long refusal, an admin's or free import
         uploadRefundedAt: _refunded, tooLongRefusedAt: _refused, adminImport: _adminImport, uploadUncharged: _uncharged,
+        // The comment routes decide who sees which comment
+        comments: _comments,
         ...rest
     } = video as Record<string, any>;
     const review = creatorReviewView(storedReview);
@@ -55,8 +57,6 @@ export function publicVideoFields<T extends Record<string, any>>(video: T): Omit
     return {
         ...rest,
         ...(Array.isArray(rest.dislikes) ? { dislikes: [] } : {}),
-        // A video made for kids never carries its comments along; the comment routes decide (wiki E20 §5.5)
-        ...(Array.isArray(rest.comments) ? { comments: hasKidsProtections(video) ? [] : (rest.comments as StoredComment[]).map(withoutDislikes) } : {}),
         ...(processingIssue ? { processingIssueKind: processingIssue.kind } : {}),
         ...(review ? { review } : {}),
         ...(audioTracks.length ? { audioTracks } : {}),
@@ -91,6 +91,10 @@ export function uploaderProcessingIssue(
     };
 }
 
+const withPublicReplies = (comment: StoredComment): StoredComment => (Array.isArray(comment.replies)
+    ? { ...comment, replies: (comment.replies as StoredComment[]).filter((reply) => isCommentVisible(reply)) as never }
+    : comment);
+
 // Transform a business video to a view model
 export function transformVideoToView(
     video: z.infer<typeof BusinessVideo>,
@@ -100,7 +104,7 @@ export function transformVideoToView(
     // and comment dislikes are hidden (2026-11-12): they go out empty
     const publicComments = (video.comments || [])
         .filter((comment) => isCommentVisible(comment as unknown as StoredComment))
-        .map((comment) => withoutDislikes(comment as unknown as StoredComment) as unknown as typeof comment);
+        .map((comment) => withoutDislikes(withPublicReplies(comment as unknown as StoredComment)) as unknown as typeof comment);
     return {
         ...publicVideoFields(video),
         // Stored comments as they are (minus hidden ones and dislikes), as before zod 4 typed them precisely

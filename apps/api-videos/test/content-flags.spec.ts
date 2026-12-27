@@ -253,8 +253,8 @@ describe('made for kids', () => {
 			assert.equal(await loadKidsRules(t.env), protectedToo);
 			const view = (id: string) => transformVideoToView(stored(t.env, id)) as Json;
 			const fields = (id: string) => publicVideoFields(stored(t.env, id)) as Json;
-			assert.deepEqual([view('k2').comments.length, view('k2').madeForKids, fields('k2').comments.length], protectedToo ? [0, true, 0] : [1, undefined, 1], state);
-			assert.deepEqual([view('k1').comments.length, view('k1').madeForKids, fields('k1').comments.length], [0, true, 0], 'marked');
+			assert.deepEqual([view('k2').comments.length, view('k2').madeForKids, fields('k2').comments], protectedToo ? [0, true, undefined] : [1, undefined, undefined], state);
+			assert.deepEqual([view('k1').comments.length, view('k1').madeForKids, fields('k1').comments], [0, true, undefined], 'marked');
 		}
 	});
 
