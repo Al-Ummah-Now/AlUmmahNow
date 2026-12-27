@@ -15,6 +15,7 @@ export interface ChunkRuntime {
   e?: (...args: unknown[]) => Promise<unknown>;
 }
 
+// tenant-safe: marks the browser's own webpack runtime as already patched; holds nothing of any brand
 const patched = new WeakSet<ChunkRuntime>();
 
 export function installChunkRetry(
