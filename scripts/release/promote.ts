@@ -105,10 +105,10 @@ export function isMissingWorker(message: string): boolean {
 
 /**
  * Cloudflare failed the upload, not the bundle: an assets token it says is already used (100312),
- * its internal error (10013), a 5xx or a lost connection. A new upload asks for a new token.
+ * its internal error (10013, 10001 from R2), a 5xx or a lost connection. A new upload asks for a new token.
  */
 export function isCloudflareUploadFault(message: string): boolean {
-	return /code: (?:100312|10013)\]|\b50[0234] (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)|fetch failed|ECONNRESET|ETIMEDOUT/i.test(message);
+	return /code: (?:100312|10013)\]|"code":10001\b|\b50[0234]:? (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)|fetch failed|ECONNRESET|ETIMEDOUT/i.test(message);
 }
 
 export const UPLOAD_TRIES = 3;
@@ -140,12 +140,27 @@ export type Runner = (cwd: string, args: string[], input?: string) => string;
 
 export type DiscoveryWriterEnv = ReleaseEnv | 'qa';
 
-/** Fence previous writer proofs before moving traffic, including a rollback to a pre-barrier worker. */
-export function selectDiscoveryWriter(run: Runner, env: DiscoveryWriterEnv, app: string, cwd: string, version: string | null): void {
+const waitSync = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Fence previous writer proofs before moving traffic, including a rollback to a pre-barrier worker.
+ * A write that Cloudflare failed is sent again, the same one: a write that did arrive is not fenced off by its own retry.
+ */
+export function selectDiscoveryWriter(run: Runner, env: DiscoveryWriterEnv, app: string, cwd: string, version: string | null, pause: (ms: number) => void = waitSync): void {
 	if (app !== 'admin-api' && app !== 'api-videos') return;
 	const bucket = env === 'production' ? 'global-settings' : env === 'stage' ? 'global-settings-stage' : 'global-settings-qa';
 	const key = bucket + '/discovery/visibility/v1/target/' + app;
-	run(cwd, ['r2', 'object', 'put', key, '--pipe', '--remote'], JSON.stringify({ version, rollout: randomUUID() }));
+	const marker = JSON.stringify({ version, rollout: randomUUID() });
+	for (let attempt = 1; ; attempt++) {
+		try {
+			run(cwd, ['r2', 'object', 'put', key, '--pipe', '--remote'], marker);
+			return;
+		} catch (error) {
+			if (attempt === UPLOAD_TRIES || !isCloudflareUploadFault((error as Error).message)) throw error;
+			console.log(`${app}: Cloudflare failed the writer marker, try ${attempt} of ${UPLOAD_TRIES}; sending it again`);
+			pause(UPLOAD_PAUSE_MS);
+		}
+	}
 }
 
 export const runWrangler: Runner = (cwd, args, input) => {
