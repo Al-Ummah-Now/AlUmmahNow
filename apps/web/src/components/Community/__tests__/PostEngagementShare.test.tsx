@@ -9,6 +9,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { CommunityPost } from '@al-ummah/shared-types';
 import PostEngagement from '../PostEngagement';
 
+const copyText = jest.fn(async (_text: string) => true);
+jest.mock('@/lib/share/copy', () => ({ copyText: (text: string) => copyText(text) }));
+jest.mock('@/lib/runtime-config', () => ({ ...jest.requireActual('@/lib/runtime-config'), getShortLinkUrl: () => 'https://alummahnow.link' }));
 jest.mock('../LikeButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('../CommentButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/library/SavePostButton', () => ({ SavePostButton: () => null }));
@@ -27,5 +30,16 @@ describe('post Share before and after hydration', () => {
     expect(share).toBeEnabled();
     fireEvent.click(share);
     expect(screen.getByTestId('post-share-copy-link')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['public', 'https://alummahnow.link/p/p1'],
+    ['subscribers', `${window.location.origin}/en/post/p1`],
+  ])('a %s post copies %s', (visibility, link) => {
+    copyText.mockClear();
+    render(<PostEngagement post={{ ...post, visibility } as CommunityPost} />);
+    fireEvent.click(screen.getByTestId('post-share-button'));
+    fireEvent.click(screen.getByTestId('post-share-copy-link'));
+    expect(copyText).toHaveBeenCalledWith(link);
   });
 });

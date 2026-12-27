@@ -4,7 +4,7 @@
  * The ⋮ menu on every community post card (#1515; Story 29.4), on the shared accessible MenuButton
  * (WAI-ARIA menu, arrows/Home/End/Escape, rows mirrored in Arabic with the icon at the start edge):
  *
- * - everyone: Copy link (the short link the share button copies);
+ * - everyone: Copy link (the link the share button copies, lib/share/post-link);
  * - signed in, not the post's own channel: Report (the shared report dialog, kind `post`);
  * - not the post's own channel, signed in or out: Block channel (wiki AUN-VIEWER-BLOCKS);
  * - the post's channel (owner or a member with post.manage): Edit and Delete. Delete has no
@@ -27,7 +27,7 @@ import { useViewerBlocks } from '@/components/viewer-blocks/ViewerBlocksProvider
 import { blockNames } from '@/lib/viewer-blocks/store';
 import { deletePostWithUndo } from '@/lib/community/delete-post';
 import { copyText } from '@/lib/share/copy';
-import { shareLink } from '@/lib/share/short-link';
+import { postLink } from '@/lib/share/post-link';
 import { showUndoToast } from '@/lib/undo-toast';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useViewerBlocksText } from '@/components/viewer-blocks/useViewerBlocksText';
@@ -37,14 +37,8 @@ export function editPostHref(locale: string, post: Pick<CommunityPost, 'id' | 'c
   return `/${locale === 'ar' ? 'ar' : 'en'}/studio/${encodeURIComponent(post.channelId)}/content/posts/${encodeURIComponent(post.id)}/edit`;
 }
 
-/** The link Copy link copies: the short link, else the post's own page. */
-export function postLink(post: Pick<CommunityPost, 'id'>, locale: string): string {
-  const origin = typeof window === 'undefined' ? '' : window.location.origin;
-  return shareLink({ kind: 'post', id: post.id }, `${origin}/${locale === 'ar' ? 'ar' : 'en'}/post/${encodeURIComponent(post.id)}`, { locale });
-}
-
 interface PostActionsMenuProps {
-  post: Pick<CommunityPost, 'id' | 'channelId' | 'userId' | 'content'> & Partial<Pick<CommunityPost, 'channelName' | 'channelNameLocalized'>>;
+  post: Pick<CommunityPost, 'id' | 'channelId' | 'userId' | 'content'> & Partial<Pick<CommunityPost, 'channelName' | 'channelNameLocalized' | 'status' | 'visibility'>>;
   /** The channel's name in the page's language, for Block channel */
   channelName?: string;
   /** The viewer acts as the post's channel (owner, or a member with post.manage) */
