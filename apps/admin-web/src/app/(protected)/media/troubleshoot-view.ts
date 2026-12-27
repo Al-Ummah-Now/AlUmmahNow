@@ -3,7 +3,7 @@
  * job offers, the words for each state, reason and Cloudflare problem, and the logs filter check.
  * Server and client safe; tested in test/transcode-troubleshoot.test.ts.
  */
-import { formatBytes, formatDuration, numberFormat, sourceVerdict, TROUBLESHOOT_FILTER, type SourceVerdict, type TroubleshootSource, type TroubleshootApiError, type TroubleshootJob, type TroubleshootState, type TroubleshootStatus } from '@al-ummah/shared-types';
+import { formatBytes, formatDuration, formatDurationWords, numberFormat, sourceVerdict, TROUBLESHOOT_FILTER, type SourceVerdict, type TroubleshootSource, type TroubleshootApiError, type TroubleshootJob, type TroubleshootState, type TroubleshootStatus } from '@al-ummah/shared-types';
 import type { MessageKey, Translator } from '@/i18n/translate';
 
 export const TROUBLESHOOT_REFRESH_MS = 30_000;
@@ -71,12 +71,15 @@ export function sourceLines(source: TroubleshootSource, reason: TroubleshootJob[
   };
 }
 
-/** A long video on several machines: its parts done, the machines at work, and how long the encode still takes. */
+/**
+ * A long video on several machines: its parts done, the machines at work, and how long the encode still
+ * takes. The time is in words, to the whole minute from a minute up: "41:00" would read as a time of day.
+ */
 export function splitLines(split: NonNullable<TroubleshootJob['split']>, t: Translator, locale: string): string[] {
   return [
     t('transcodeTroubleshoot.splitParts', { done: split.done, total: split.total }),
     t('transcodeTroubleshoot.splitMachines', { n: split.machines }),
-    ...(split.secondsLeft === null ? [] : [t('transcodeTroubleshoot.splitLeft', { time: formatDuration(locale as never)(split.secondsLeft) })]),
+    ...(split.secondsLeft === null ? [] : [t('transcodeTroubleshoot.splitLeft', { time: formatDurationWords(locale as never, split.secondsLeft < 60 ? split.secondsLeft : Math.round(split.secondsLeft / 60) * 60) })]),
   ];
 }
 

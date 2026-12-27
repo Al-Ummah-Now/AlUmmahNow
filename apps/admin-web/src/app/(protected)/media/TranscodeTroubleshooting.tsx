@@ -314,8 +314,8 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
                       {job.state === 'running' && typeof job.progress === 'number' && (
                         <span className="text-xs text-fg-muted">{t('transcodeTroubleshoot.progress', { progress: Math.round(Math.min(1, Math.max(0, job.progress)) * 100) })}</span>
                       )}
-                      {job.split && splitLines(job.split, t, locale).map((line) => <span key={line} className="text-xs text-fg-muted" data-testid="troubleshoot-job-split">{line}</span>)}
                     </div>
+                    {job.split && <p className="mt-1 text-xs text-fg-muted" data-testid="troubleshoot-job-split">{splitLines(job.split, t, locale).join(t('common.sep'))}</p>}
                     <h4 className="mt-2 text-base font-medium">
                       <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={linkClass}>{name}</Link>
                     </h4>

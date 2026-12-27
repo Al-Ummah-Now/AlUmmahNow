@@ -6523,7 +6523,7 @@ const ar: Messages = {
     lastSeen: 'آخر خبر {time}',
     progress: 'اكتمل {progress}٪',
     splitParts: 'الأجزاء المكتملة: {done} من {total}',
-    splitMachines: '{n, plural, one {جهاز واحد} two {جهازان} few {# أجهزة} many {# جهازًا} other {# جهاز}}',
+    splitMachines: 'الأجهزة: {n}',
     splitLeft: 'ينتهي الترميز خلال نحو {time}',
     noReason: 'لا خطأ',
     rawError: 'نص الخطأ',
