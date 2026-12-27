@@ -1,11 +1,11 @@
 import { CardSlideLimitError } from '../../lib/cards/paginate';
 import { z } from 'zod';
-import { PostStatus, isPostHeldByReview, type CommunityPost } from '@al-ummah/shared-types';
+import { PostStatus } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, PublicRoute, type AppContext } from '../../base';
 import { getJob, retryJob } from '../../lib/admin/jobs';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { isChannelDeleted } from '../../lib/community-posts';
 import { readQuranCurrent } from '../../lib/quran/copy';
+import { openPost } from '../../lib/community-posts';
 import { communityPostAccess, postAccessError } from '../../lib/community/post-access';
 import { CARD_JOB, cardImageKey, cardRequest, enqueueCard, flagCardPublishFailed, previewCard, queueQuranCardRefresh } from '../../lib/cards/publish';
 
@@ -105,9 +105,8 @@ export class CardImage extends PublicRoute {
     const { channelId, cardId } = params;
     const bucket = c.env.MEDIA_PRIVATE;
     if (!bucket) return c.notFound();
-    const stored = await c.env.community_posts.get(`posts/${channelId}/${cardId}.json`);
-    const post = await stored?.json<CommunityPost>();
-    if (!post?.designedCard || post.status !== PostStatus.PUBLISHED || isPostHeldByReview(post as never) || await isChannelDeleted(c.env.channels, channelId)) {
+    const post = (await openPost(c.env, channelId, cardId, null))?.post;
+    if (!post?.designedCard || post.status !== PostStatus.PUBLISHED) {
       return c.notFound();
     }
     const current = post.designedCard.quran && await readQuranCurrent(bucket);

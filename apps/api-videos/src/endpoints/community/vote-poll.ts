@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  CommunityPost,
   PostType,
   VoteRecord,
   VoteOnPollResponse,
@@ -8,6 +7,7 @@ import {
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
+import { openPost } from '../../lib/community-posts';
 import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 import { CREATE_ONLY } from '../../lib/r2Repo';
@@ -91,6 +91,11 @@ export class VoteOnPoll extends AuthenticatedRoute {
     }
 
     try {
+      const opened = await openPost(c.env, postChannelId, postId, userId);
+      if (!opened) {
+        return c.json({ error: 'Poll not found' }, 404);
+      }
+
       // Check if already voted
       const voteKey = `votes/${postId}/${userId}.json`;
       const existingVote = await c.env.community_posts.get(voteKey);
@@ -99,15 +104,7 @@ export class VoteOnPoll extends AuthenticatedRoute {
         return c.json({ error: 'Already voted on this poll' }, 400);
       }
 
-      // Get post using direct key access (fixed N+1 query issue)
-      const postKey = `posts/${postChannelId}/${postId}.json`;
-      const postData = await c.env.community_posts.get(postKey);
-
-      if (!postData) {
-        return c.json({ error: 'Poll not found' }, 404);
-      }
-
-      const post: CommunityPost = await withPostCounts(c.env.NOTIFICATIONS_DB, [await postData.json<CommunityPost>()]).then(([p]) => p);
+      const [post] = await withPostCounts(c.env.NOTIFICATIONS_DB, [opened.post]);
 
       if (post.type !== PostType.POLL || !post.poll) {
         return c.json({ error: 'Post is not a poll' }, 400);

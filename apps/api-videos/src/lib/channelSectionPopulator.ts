@@ -8,7 +8,6 @@
  * time, so nothing has to clean up stored section ids.
  */
 
-import { isPostHeldByReview } from '@al-ummah/shared-types';
 import { FALLBACK_SCAN_OBJECTS } from './scanBudget';
 import { subscribedChannelIds } from './subscription-store';
 import { countSubscribers } from './subscriptions';
@@ -20,8 +19,6 @@ import {
   Channel,
   CommunityPost,
   isShort,
-  PostStatus,
-  PostVisibility,
   Profile,
   VideoObject,
 } from '@al-ummah/shared-types';
@@ -31,6 +28,7 @@ import { playlistListIds, scheduleOwnershipHeal, streamListIds } from './search/
 import { isSystemPlaylist, listLikedIds } from './library';
 import { toPlaylistResponse } from './playlists';
 import { withPlaylistCovers } from './playlistCovers';
+import { isPostPublic } from './community-posts';
 import { withPostCounts } from './post-counters';
 import { transformChannelSectionToView, transformVideoToView } from './transformations';
 import { hasValidSectionConsent } from './channelSectionAccess';
@@ -525,12 +523,7 @@ async function getCommunityPosts(channelId: string, limit: number, mode: 'latest
   const visible = loaded.filter(
     (p): p is CommunityPost =>
       !!p &&
-      !p.isDeleted &&
-      !p.isHidden &&
-      // Held by pre-publication review (VR16)
-      !isPostHeldByReview(p as never) &&
-      p.status === PostStatus.PUBLISHED &&
-      (p.visibility ?? PostVisibility.PUBLIC) === PostVisibility.PUBLIC &&
+      isPostPublic(p) &&
       (!p.scheduledAt || timeOf(p.scheduledAt) <= now) &&
       (mode === 'latest' || p.pinned === true),
   );

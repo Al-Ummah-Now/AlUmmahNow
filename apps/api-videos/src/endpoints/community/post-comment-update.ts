@@ -1,4 +1,5 @@
 import { findPostComment } from './post-comment-helpers';
+import { openPost } from '../../lib/community-posts';
 import { maySpeakAs } from '../../lib/channelAccess';
 import { patchComment } from '../../lib/community-comments';
 import { Str } from '../../lib/chanfana-params';
@@ -94,8 +95,9 @@ export class UpdatePostComment extends AuthenticatedRoute {
     const requestBody = data.body as z.infer<typeof updateCommentRequestSchema>;
     const bucket = c.env.community_posts;
 
-    // 1. Find comment (check both top-level and replies)
-    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
+    // 1. Find the comment, on a post this person may open (check both top-level and replies)
+    const opened = await openPost(c.env, postChannelId, postId, userId);
+    const { comment, commentKey } = opened ? await findPostComment(bucket, postId, commentId) : { comment: null, commentKey: '' };
 
     if (!comment) {
       return c.json(

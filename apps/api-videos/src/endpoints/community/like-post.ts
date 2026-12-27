@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { CommunityPost, LikePostResponse } from '@al-ummah/shared-types';
+import { LikePostResponse } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
+import { openPost } from '../../lib/community-posts';
 import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 import { CREATE_ONLY } from '../../lib/r2Repo';
@@ -53,15 +54,12 @@ export class LikeCommunityPost extends AuthenticatedRoute {
     const userChannelId = request.headers?.channelId ?? undefined;
 
     try {
-      // Direct key lookup (O(1))
-      const postKey = `posts/${postChannelId}/${postId}.json`;
-      const postData = await c.env.community_posts.get(postKey);
-
-      if (!postData) {
+      const opened = await openPost(c.env, postChannelId, postId, userId);
+      if (!opened) {
         return c.json({ error: 'Post not found' }, 404);
       }
 
-      const post: CommunityPost = await withPostCounts(c.env.NOTIFICATIONS_DB, [await postData.json<CommunityPost>()]).then(([p]) => p);
+      const [post] = await withPostCounts(c.env.NOTIFICATIONS_DB, [opened.post]);
 
       // One like record per user, created once (SCALABILITY-AUDIT AV-22): of a
       // double tap or two tabs only the request that creates it counts and

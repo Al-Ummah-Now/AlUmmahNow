@@ -1,6 +1,7 @@
 import { RecordId } from '../../validation/identifiers';
 import { z } from 'zod';
 import { OptionalAuthRoute, AppContext } from '../../base';
+import { openPost } from '../../lib/community-posts';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import type { PostComment, PostCommentIndex, PostCommentListResponse } from '@al-ummah/shared-types';
 import {
@@ -69,8 +70,8 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
     const cursor = query.cursor;
     const bucket = c.env.community_posts;
 
-    const postObj = await bucket.head(`posts/${postChannelId}/${postId}.json`);
-    if (!postObj) {
+    const viewerUserId = this.getUserId(c);
+    if (!(await openPost(c.env, postChannelId, postId, viewerUserId))) {
       return c.json({ success: false, error: 'Post not found' }, 404);
     }
 
@@ -78,7 +79,6 @@ export class ListPostCommentReplies extends OptionalAuthRoute {
     if (!parentObj) {
       return c.json({ success: false, error: 'Comment not found' }, 404);
     }
-    const viewerUserId = this.getUserId(c);
     // Replies go with their thread: none while the channel removed it, or it is held from this viewer
     if (!presentComment(await parentObj.json<PostComment>(), viewerUserId)) {
       return c.json({ success: true, comments: [], pagination: { limit, hasNext: false } } as PostCommentListResponse);

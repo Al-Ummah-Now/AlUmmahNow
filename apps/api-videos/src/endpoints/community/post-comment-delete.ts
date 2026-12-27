@@ -1,12 +1,12 @@
 import { findPostComment } from './post-comment-helpers';
 import { addToCommentIndex, patchComment, removeFromCommentIndex } from '../../lib/community-comments';
-import { bumpPostComments } from '../../lib/community-posts';
+import { bumpPostComments, openPost } from '../../lib/community-posts';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import Queue, { MessageType } from '../../lib/queue';
-import { can, type PostComment, type CommunityPost } from '@al-ummah/shared-types';
+import { can, type PostComment } from '@al-ummah/shared-types';
 import { mayDeleteOwn, roleOnChannel } from '../../lib/channelAccess';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 import { moderatePostComment, moderationStatus } from '../../lib/channelComments/moderation';
@@ -78,10 +78,10 @@ export class DeletePostComment extends AuthenticatedRoute {
 
     const bucket = c.env.community_posts;
 
-    // 1. Get post to check ownership (O(1) lookup)
+    // 1. The post, if this person may open it, to check ownership
     const postKey = `posts/${postChannelId}/${postId}.json`;
-    const postObj = await bucket.get(postKey);
-    if (!postObj) {
+    const opened = await openPost(c.env, postChannelId, postId, userId);
+    if (!opened) {
       return c.json(
         {
           success: false,
@@ -91,7 +91,7 @@ export class DeletePostComment extends AuthenticatedRoute {
       );
     }
 
-    const post: CommunityPost = await postObj.json();
+    const { post } = opened;
 
     // 2. Find comment
     const { comment, commentKey } = await findPostComment(bucket, postId, commentId);

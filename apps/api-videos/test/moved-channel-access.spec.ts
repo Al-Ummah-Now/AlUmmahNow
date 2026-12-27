@@ -235,6 +235,7 @@ describe('videos, streams, posts and comments of a channel that moved', () => {
 
 	it('a comment written as the channel can no longer be changed by the account that wrote it', async () => {
 		const { b, call } = await setup(false);
+		b.community_posts.store.set('posts/ch1/px.json', JSON.stringify({ id: 'px', channelId: 'ch1', userId: NOW, type: 'text', content: 'p', status: 'published', createdAt: '2026-01-01T00:00:00.000Z' }));
 		assert.equal((await call(BEFORE, 'PUT', '/api/videos/v1/comments/c-before', { text: 'changed' })).status, 403);
 		assert.equal((await call(BEFORE, 'PUT', '/api/videos/v1/comments/c-self', { text: 'changed' })).status, 200);
 		assert.equal((await call(BEFORE, 'PUT', '/api/videos/v1/comments/c-viewer', { text: 'changed' })).status, 200);

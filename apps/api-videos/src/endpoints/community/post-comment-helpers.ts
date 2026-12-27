@@ -1,5 +1,6 @@
 import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
+import { openPost } from '../../lib/community-posts';
 import { linkableUserHandle } from '../../lib/userHandles';
 import { channelNamesByIds } from '../../lib/channelNames';
 
@@ -115,11 +116,11 @@ export async function loadPostForModeration(
   postId: string,
   userId: string
 ): Promise<PostOwnerCheck> {
-  const postObj = await env.community_posts.get(`posts/${postChannelId}/${postId}.json`);
-  if (!postObj) {
+  const opened = await openPost(env, postChannelId, postId, userId);
+  if (!opened) {
     return { ok: false, status: 404, error: 'Post not found' };
   }
-  const post = await postObj.json<CommunityPost>();
+  const { post } = opened;
 
   const channelObj = await getChannelObject(env.channels, post.channelId);
   if (!channelObj) {

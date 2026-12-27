@@ -1,9 +1,7 @@
-import { isPostHeldByReview } from '@al-ummah/shared-types';
 import { hydrateDesignedCard } from '../../lib/cards/publish';
-import { isChannelDeleted, managesChannelPosts, postForViewer, withViewerState } from '../../lib/community-posts';
+import { canOpenPost, postForViewer, postReader, withViewerState } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import { z } from 'zod';
-import { isUpcoming } from '../../lib/scheduled-posts';
 import R2Repository from '../../lib/r2Repo';
 import {
   CommunityPost,
@@ -73,8 +71,10 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       // Get channel post index
       const indexKey = `posts/${postChannelId}/index.json`;
       const indexData = await c.env.community_posts.get(indexKey);
+      // The owner and members with post.manage see scheduled and held posts and who wrote each
+      const reader = await postReader(c.env.channels, postChannelId, viewerId);
 
-      if (!indexData || (await isChannelDeleted(c.env.channels, postChannelId))) {
+      if (!indexData || reader.channelDeleted) {
         // No posts for this channel (or the channel is deleted)
         return c.json({
           posts: [],
@@ -88,8 +88,6 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       }
 
       const index = await indexData.json() as { postIds: string[], lastUpdated: string };
-      // The owner and members with post.manage see scheduled and held posts and who wrote each
-      const manager = await managesChannelPosts(c.env.channels, postChannelId, viewerId);
 
       // Load posts from index
       const startIdx = (page - 1) * limit;
@@ -105,19 +103,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
         if (postData) {
           const post = (await postData.json()) as CommunityPost;
 
-          // Filter out soft-deleted posts
-          if (post.isDeleted) {
-            continue;
-          }
-
-          // Filter out moderation-hidden posts
-          if (post.isHidden) {
-            continue;
-          }
-
-          // A scheduled post waits for its time; only those who manage the channel's posts see it before then (#1218)
-          // Held by pre-publication review too (VR16): only they see it until it clears
-          if ((isUpcoming(post) || isPostHeldByReview(post as never)) && !manager) {
+          if (!canOpenPost(post, reader)) {
             continue;
           }
 
@@ -139,7 +125,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
             }
           }
 
-          posts.push(postForViewer(post, manager));
+          posts.push(postForViewer(post, reader.manager));
         }
       }
 

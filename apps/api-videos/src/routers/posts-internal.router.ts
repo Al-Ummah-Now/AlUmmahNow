@@ -6,15 +6,16 @@ import { hydrateDesignedCard } from '../lib/cards/publish';
  * view (the page is cached; www reports nothing per visit here).
  *
  *   GET /internal/posts/:channelId/:postId → { post } with live like/comment counts
- *        404 when missing, deleted, not public or the channel is deleted or suspended
+ *        404 when missing, not open to everyone (lib/community-posts.ts canOpenPost), not public or the channel is deleted or suspended
  *   GET /internal/posts/:channelId?limit=200 → { posts: [{ id, live, updatedAt }], complete }
  *        the channel's newest posts (index order) and whether each may have a www reference (published,
  *        public, not deleted or hidden, channel live): the CMS's nightly reference check (#1217).
  *        `complete` = the whole index fitted in `limit`. 404 when the channel is gone.
  */
 import { Hono } from 'hono';
-import { PostStatus, PostVisibility, type CommunityPost } from '@al-ummah/shared-types';
+import { PostVisibility, type CommunityPost } from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
+import { ANY_READER, canOpenPost, isPostPublic } from '../lib/community-posts';
 import { rethrowBusy } from '../lib/r2Repo';
 import { withPostCounts } from '../lib/post-counters';
 
@@ -45,8 +46,8 @@ app.get('/:channelId', async (c) => {
 				page.slice(i, i + DIGEST_CHUNK).map(async (id) => {
 					const obj = await c.env.community_posts.get(`posts/${channelId}/${id}.json`);
 					if (!obj) return { id, live: false, updatedAt: null };
-					const p = (await obj.json()) as CommunityPost & { isDeleted?: boolean; isHidden?: boolean };
-					const live = channelLive && p.status === PostStatus.PUBLISHED && !p.isDeleted && !p.isHidden && (p.visibility ?? PostVisibility.PUBLIC) === PostVisibility.PUBLIC;
+					const p = (await obj.json()) as CommunityPost;
+					const live = channelLive && isPostPublic(p);
 					return { id, live, updatedAt: p.updatedAt ?? p.createdAt ?? null };
 				}),
 			);
@@ -66,8 +67,8 @@ app.get('/:channelId/:postId', async (c) => {
 	try {
 		const obj = await c.env.community_posts.get(`posts/${channelId}/${postId}.json`);
 		if (!obj) return c.json({ error: 'not_found' }, 404);
-		const post = (await obj.json()) as CommunityPost & { isDeleted?: boolean };
-		if (post.status === PostStatus.DELETED || post.status === PostStatus.DRAFT || post.isDeleted || (post.visibility ?? PostVisibility.PUBLIC) !== PostVisibility.PUBLIC) {
+		const post = (await obj.json()) as CommunityPost;
+		if (!canOpenPost(post, ANY_READER) || (post.visibility ?? PostVisibility.PUBLIC) !== PostVisibility.PUBLIC) {
 			return c.json({ error: 'not_found' }, 404);
 		}
 		const ch = await c.env.channels.get(channelId);

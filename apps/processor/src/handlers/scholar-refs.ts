@@ -16,7 +16,7 @@
  * When www gives the post an address, it is written back onto the post (`www`, and `article.url`
  * for articles), so the videos site can link to it. That write never sends a queue message.
  */
-import { isPublicPost, type PostLike } from '@al-ummah/shared-types';
+import { isPostHeldByReview, isPublicPost, type PostLike } from '@al-ummah/shared-types';
 import { getApiKey } from '../lib/websocket-notify';
 
 /** The bits of the community_posts bucket this needs (the processor types R2 loosely). */
@@ -59,8 +59,8 @@ export async function syncScholarRef(env: ScholarRefEnv, channelId: string, post
   }
   const objectKey = `posts/${channelId}/${postId}.json`;
   const object = await env.community_posts.get(objectKey);
-  const post = object ? ((await object.json()) as PostLike & { isDeleted?: boolean }) : null;
-  const live = !!post && !post.isDeleted && isPublicPost(post);
+  const post = object ? ((await object.json()) as PostLike & { isDeleted?: boolean; isHidden?: boolean; review?: { status?: string } | null }) : null;
+  const live = !!post && !post.isDeleted && !post.isHidden && !isPostHeldByReview(post) && isPublicPost(post);
   const url = `${base}/internal/refs/${encodeURIComponent(postId)}${live ? '' : `?channelId=${encodeURIComponent(channelId)}`}`;
   let res: Response;
   try {

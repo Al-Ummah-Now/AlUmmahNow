@@ -1,5 +1,5 @@
 import { addToCommentIndex, patchComment } from '../../lib/community-comments';
-import { bumpPostComments } from '../../lib/community-posts';
+import { bumpPostComments, openPost } from '../../lib/community-posts';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
 import sanitizeHtml from 'sanitize-html';
@@ -11,7 +11,6 @@ import type {
   PostCommentCreateRequest,
   PostCommentCreateResponse,
   PostCommentIndex,
-  CommunityPost,
   Channel,
 } from '@al-ummah/shared-types';
 import { findPostComment, getChannelObject, topLevelCommentKey, recordReplyParent } from './post-comment-helpers';
@@ -117,10 +116,10 @@ export class CreatePostComment extends AuthenticatedRoute {
     const requestBody = data.body as z.infer<typeof createCommentRequestSchema>;
     const bucket = c.env.community_posts;
 
-    // 1. Validate post exists and comments are enabled (O(1) lookup)
+    // 1. The post, if this person may open it, with comments enabled
     const postKey = `posts/${postChannelId}/${postId}.json`;
-    const postObj = await bucket.get(postKey);
-    if (!postObj) {
+    const opened = await openPost(c.env, postChannelId, postId, userId);
+    if (!opened) {
       return c.json(
         {
           success: false,
@@ -130,9 +129,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       );
     }
 
-    const post: CommunityPost = await postObj.json();
-
-    if (!post.commentsEnabled) {
+    if (!opened.post.commentsEnabled) {
       return c.json(
         {
           success: false,

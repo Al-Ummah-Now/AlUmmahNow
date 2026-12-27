@@ -1,4 +1,5 @@
 import { sanitizePostContent } from '../../lib/post-content';
+import { openPost } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import { z } from 'zod';
@@ -167,15 +168,12 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
     };
 
     try {
-      // Direct key lookup (O(1))
       const postKey = `posts/${postChannelId}/${postId}.json`;
-      const postData = await c.env.community_posts.get(postKey);
+      const post = (await openPost(c.env, postChannelId, postId, userId))?.post;
 
-      if (!postData) {
+      if (!post) {
         return c.json({ error: 'Post not found' }, 404);
       }
-
-      const post: CommunityPost = await postData.json();
 
       // Validate update
       const validation = await validateUpdatePost(body, post, user);
