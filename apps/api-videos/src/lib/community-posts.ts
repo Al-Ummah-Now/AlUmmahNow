@@ -24,6 +24,8 @@ export interface PostReader {
 	 * see scheduled and held posts, and who wrote each one (`authorId`).
 	 */
 	manager: boolean;
+	/** Their channel role lets them moderate comments (comment.moderate): they open posts for subscribers without subscribing. */
+	moderator?: boolean;
 	/** An admin soft delete keeps a channel, hidden and restorable, for 30 days: its posts are not shown meanwhile. */
 	channelDeleted: boolean;
 	/** Subscribes to the channel now. Looked up only when a post turns on it (openLoadedPosts); until then absent, which opens nothing. */
@@ -38,7 +40,8 @@ export async function postReader(channels: R2Bucket | undefined, channelId: stri
 	const object = await channels?.get(channelId);
 	const channel = object ? ((await object.json()) as { userId?: string; members?: unknown; isDeleted?: boolean } | null) : null;
 	if (!channel) return ANY_READER;
-	return { manager: !!viewerId && can(channelRoleOf(channel, viewerId), 'post.manage'), channelDeleted: channel.isDeleted === true };
+	const role = viewerId ? channelRoleOf(channel, viewerId) : null;
+	return { manager: can(role, 'post.manage'), moderator: can(role, 'comment.moderate'), channelDeleted: channel.isDeleted === true };
 }
 
 type PostState = Partial<Pick<CommunityPost, 'status' | 'scheduledAt' | 'isDeleted' | 'isHidden'>> & { visibility?: string | null };
@@ -48,7 +51,7 @@ type PostState = Partial<Pick<CommunityPost, 'status' | 'scheduledAt' | 'isDelet
  *
  * - deleted, hidden by moderation, or on a deleted channel: nobody (admin pages read their own way);
  * - a draft, waiting for its time, or held by review: those who manage the channel's posts;
- * - for subscribers: those who subscribe to the channel now, and those who manage its posts;
+ * - for subscribers: those who subscribe to the channel now, who moderate its comments, or who manage its posts;
  * - for members (no longer offered) or an audience we do not know: those who manage the channel's posts;
  * - anything else: everyone.
  *
@@ -60,7 +63,7 @@ export function canOpenPost(post: PostState, reader: PostReader): boolean {
 	if (reader.manager) return true;
 	if (waiting) return false;
 	const audience = post.visibility || PostVisibility.PUBLIC;
-	return audience === PostVisibility.PUBLIC || (audience === PostVisibility.SUBSCRIBERS && reader.subscribed === true);
+	return audience === PostVisibility.PUBLIC || (audience === PostVisibility.SUBSCRIBERS && (reader.moderator === true || reader.subscribed === true));
 }
 
 /** Whether a post on a live channel is out for everyone: published, and open to any reader. */

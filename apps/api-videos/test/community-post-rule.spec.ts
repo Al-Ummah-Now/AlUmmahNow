@@ -51,7 +51,9 @@ const READERS = {
 } as const;
 type Reader = keyof typeof READERS;
 const MANAGERS: Reader[] = ['the channel owner', 'an editor'];
-const SUBSCRIBERS: Reader[] = ['a subscriber', 'a subscribed comment moderator'];
+/** Those who open a post for subscribers without managing it: comment moderators need no subscription. */
+const MODERATORS: Reader[] = ['a comment moderator', 'a subscribed comment moderator'];
+const SUBSCRIBERS: Reader[] = ['a subscriber', ...MODERATORS];
 
 const PUBLISHED = {
 	id: ID, channelId: CH, userId: 'owner', authorId: 'author', type: 'poll', content: 'Words of the post', status: 'published', visibility: 'public',
@@ -245,8 +247,8 @@ for (const [name, access, method, path, body] of ENDPOINTS) {
 						const got = await call(env(post, viewer, {}, subs), viewer, method, path, body);
 						assert.ok(got.status < 300 || (name === 'restore a comment' && got.status === 409) || (post.status && got.status !== 404), `${state}, ${reader}: ${got.status} ${got.text}`);
 					} else await refused(reader, state, post, {}, subs);
-					// Asked only of a signed-in reader who does not manage the posts, about a post that turns on it
-					const asked = state === 'for subscribers' && READERS[reader] !== null && !MANAGERS.includes(reader);
+					// Asked only of a signed-in reader with no role that opens it, about a post that turns on it
+					const asked = state === 'for subscribers' && READERS[reader] !== null && ![...MANAGERS, ...MODERATORS].includes(reader);
 					assert.equal(subs.lookups.count, asked ? 1 : 0, `${state}, ${reader}: lookups`);
 				}
 			}
@@ -311,7 +313,7 @@ describe('reads of many posts, for subscribers', () => {
 			const manager = MANAGERS.includes(reader as Reader);
 			const expected = manager ? [ID, 's1', 's2', 'm1'] : SUBSCRIBERS.includes(reader as Reader) ? [ID, 's1', 's2'] : [ID];
 			assert.deepEqual(listed(got.text).sort(), expected.sort(), reader);
-			assert.equal(subs.lookups.count, viewer && !manager ? 1 : 0, reader);
+			assert.equal(subs.lookups.count, viewer && !manager && !MODERATORS.includes(reader as Reader) ? 1 : 0, reader);
 			if (viewer) assert.equal(got.cache, 'private, no-store');
 		}
 	});
@@ -399,16 +401,72 @@ describe('the audience of a post', () => {
 	});
 });
 
-describe('shared answers: the same for every reader', () => {
-	const states = { ...CLOSED, ...WAITING, ...Object.fromEntries(AUDIENCES.map(([state, post]) => [state, post])) };
+describe("where a post lives (short links, the post's own page)", () => {
+	const PATH = `/posts/${ID}`;
+	const located = { id: ID, channelId: CH };
+	const every = Object.entries(READERS) as Array<[Reader, string | null]>;
 
-	it('where a post lives (short links, the post page)', async () => {
-		for (const [reader, viewer] of Object.entries(READERS)) {
-			assert.equal((await call(env({}, viewer), viewer, 'GET', `/posts/${ID}`)).status, 200);
-			const missing = await call(env(null, viewer), viewer, 'GET', `/posts/${ID}`);
-			for (const [state, post] of Object.entries(states)) assert.deepEqual(await call(env(post, viewer), viewer, 'GET', `/posts/${ID}`), missing, `${state}, ${reader}`);
+	it('a public post: one shared answer for everyone, with no lookup', async () => {
+		for (const [reader, viewer] of every) {
+			const subs = await subscriptions();
+			subs.lookups.count = 0;
+			const got = await call(env({}, viewer, {}, subs), viewer, 'GET', PATH);
+			assert.deepEqual([got.status, got.cache, JSON.parse(got.text)], [200, 'public, max-age=60', located], reader);
+			assert.equal(subs.lookups.count, 0);
 		}
 	});
+
+	it('any other post: its channel for who may open it, not cached; for the rest the answer of a missing post', async () => {
+		const states: Array<[string, Record<string, unknown>, Reader[]]> = [
+			...AUDIENCES,
+			...Object.entries(CLOSED).map(([state, post]) => [state, post, []] as [string, Record<string, unknown>, Reader[]]),
+			...Object.entries(WAITING).map(([state, post]) => [state, post, MANAGERS] as [string, Record<string, unknown>, Reader[]]),
+			['scheduled for a time that has passed', { status: 'scheduled', scheduledAt: NOW }, MANAGERS],
+		];
+		for (const [state, post, open] of states) {
+			for (const [reader, viewer] of every) {
+				const subs = await subscriptions();
+				subs.lookups.count = 0;
+				const got = await call(env(post, viewer, {}, subs), viewer, 'GET', PATH);
+				if (open.includes(reader)) assert.deepEqual([got.status, got.cache, JSON.parse(got.text)], [200, 'private, no-store', located], `${state}, ${reader}`);
+				else assert.deepEqual(got, await call(env(null, viewer), viewer, 'GET', PATH), `${state}, ${reader}`);
+				assert.ok(subs.lookups.count <= 1, `${state}, ${reader}: lookups`);
+			}
+		}
+	});
+
+	it('a cache in front of the API never holds a post for subscribers, whoever asked first', async (t) => {
+		// The Cache API as a Worker sees it, and an edge that keeps every answer that says it may be shared, by URL
+		const stored: string[] = [];
+		const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+		Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: { match: async () => undefined, delete: async () => false, put: async (key: Request | string) => { stored.push(typeof key === 'string' ? key : key.url); } } } });
+		t.after(() => { if (previous) Object.defineProperty(globalThis, 'caches', previous); else delete (globalThis as { caches?: unknown }).caches; });
+		const edge = new Map<string, Awaited<ReturnType<typeof call>>>();
+		const throughEdge = async (post: Record<string, unknown>, viewer: string | null, path: string) => {
+			const hit = edge.get(path);
+			if (hit) return hit;
+			const got = await call(env(post, viewer, {}, await subscriptions()), viewer, 'GET', path);
+			if (got.status === 200 && !/private|no-store/.test(got.cache ?? '')) edge.set(path, got);
+			return got;
+		};
+		const post = { visibility: 'subscribers' };
+		for (const path of [PATH, ROOT]) {
+			for (const reader of ['a subscriber', 'a comment moderator', 'the channel owner'] as const) assert.equal((await throughEdge(post, READERS[reader], path)).status, 200, `${reader} ${path}`);
+			for (const reader of ['signed out', 'another viewer', 'a former subscriber'] as const) assert.equal((await throughEdge(post, READERS[reader], path)).status, 404, `${reader} ${path}`);
+		}
+		const list = `/channels/${CH}/posts`;
+		assert.match((await throughEdge(post, 'sub', list)).text, /Words of the post/);
+		assert.doesNotMatch((await throughEdge(post, null, list)).text, /Words of the post/);
+		assert.deepEqual([...edge.values()].filter((kept) => kept.text.includes(ID)), []);
+		assert.deepEqual(stored, [], 'nothing put in the Cache API');
+		// The same edge does keep a public post's place
+		await throughEdge({}, 'sub', PATH);
+		assert.equal(edge.has(PATH), true);
+	});
+});
+
+describe('shared answers: the same for every reader', () => {
+	const states = { ...CLOSED, ...WAITING, ...Object.fromEntries(AUDIENCES.map(([state, post]) => [state, post])) };
 
 	it("a card post's image", async () => {
 		const image = async (post: Record<string, unknown> | null, viewer: string | null) => {
