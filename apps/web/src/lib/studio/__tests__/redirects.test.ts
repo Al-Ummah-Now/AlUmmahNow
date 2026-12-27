@@ -40,6 +40,14 @@ describe('channel settings redirects (spec §6.2)', () => {
     expect(sources.indexOf('/:locale(en|ar)/settings/channel/:id/playlists/new')).toBeLessThan(sources.indexOf('/:locale(en|ar)/settings/channel/:id/playlists/:playlistId'));
   });
 
+  it.each([
+    ['/channel/:id', '/:locale/channels/:id', ['channels', 'x']],
+    ['/channel/:id/community', '/:locale/studio/:id/content/posts', ['studio', 'x', 'content', 'posts']],
+  ])('opens the page that %s in a stored notification means', (source, destination, page) => {
+    expect(STUDIO_REDIRECTS.find((r) => r.source === `/:locale(en|ar)${source}`)?.destination).toBe(destination);
+    expect(pageExists(page)).toBe(true);
+  });
+
   it('leaves the account settings pages where they are', () => {
     for (const page of ['/settings', '/settings/upload-defaults', '/settings/privacy', '/settings/channel-invites']) {
       expect(STUDIO_REDIRECTS.some((r) => r.source === `/:locale(en|ar)${page}`)).toBe(false);

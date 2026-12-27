@@ -138,7 +138,7 @@ export class SubscriptionCreate extends AuthenticatedRoute {
 						notificationType: 'subscription',
 						notificationKey: 'newSubscriber',
 						params: channelNameParams(channel),
-						actionUrl: `/channel/${id}`,
+						actionUrl: `/channels/${id}`,
 					});
 				}
 			});

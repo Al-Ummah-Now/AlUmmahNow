@@ -315,7 +315,7 @@ export class CreatePostComment extends AuthenticatedRoute {
         notificationKey: 'commentReply',
         // Posted as a channel: its name per language (actorName_ar…), so an Arabic reader sees the Arabic name (#1610)
         params: actorChannel?.name?.trim() ? channelParams('actorName', actorChannel) : { actorName: comment.userDisplayName || '' },
-        actionUrl: `/channels/${postChannelId}?tab=community`,
+        actionUrl: `/post/${encodeURIComponent(postId)}`,
         actorUserId: userId,
         entityId: comment.id,
         dedupeKey: `reply:${comment.id}`,
