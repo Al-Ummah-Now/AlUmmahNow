@@ -118,7 +118,7 @@ export default function ChannelInvites() {
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-lg font-semibold text-[var(--fanous-color-text-primary)]" dir="auto">{name}</h2>
+                      <h2 className="own-dir truncate text-lg font-semibold text-[var(--fanous-color-text-primary)]" dir="auto">{name}</h2>
                       {invite.channel.handle && <p className="text-sm text-[var(--fanous-color-text-muted)]" dir="ltr">@{invite.channel.handle}</p>}
                       <p className="mt-2 text-sm text-[var(--fanous-color-text-primary)]">
                         {tr.invitedBy.replace('{inviter}', invite.invitedBy.displayName || (tr.invitedBy.startsWith('{inviter}') ? atStart(tr.someone) : tr.someone)).replace('{role}', tr.roles[invite.role])}

@@ -107,7 +107,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
               {report.description && (
                 <div className="mt-6 pt-6 border-t border-border">
                   <h2 className="text-fg-muted text-sm mb-2">{t('report.description')}</h2>
-                  <p className="text-fg whitespace-pre-wrap" dir="auto" data-testid="report-description">{report.description}</p>
+                  <p className="own-dir text-fg whitespace-pre-wrap" dir="auto" data-testid="report-description">{report.description}</p>
                 </div>
               )}
 

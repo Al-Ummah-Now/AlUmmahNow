@@ -252,7 +252,7 @@ export function PricesPanel({ prices, tiers, providers, canManage, canSync, onRe
 
       {groups.map(({ tierId, prices: rows }) => (
         <HelpCard help="payments.tier-prices" key={tierId} className={cardClass} aria-labelledby={`${ids}-tier-${tierId}`} data-testid={`payments-tier-${tierId}`}>
-          <h2 id={`${ids}-tier-${tierId}`} className={`${sectionTitle} mb-3`} dir="auto">
+          <h2 id={`${ids}-tier-${tierId}`} className={`own-dir ${sectionTitle} mb-3`} dir="auto">
             {tierName(tierId)}
           </h2>
           {rows.length === 0 ? (

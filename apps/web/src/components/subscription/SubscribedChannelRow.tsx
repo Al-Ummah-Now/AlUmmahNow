@@ -38,7 +38,7 @@ export function SubscribedChannelRow({ channel, busy, onUnsubscribe }: Props) {
       <Link href={channelPath(lang, channel)} className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
         <SubscribedAvatar avatarUrl={channel.avatarUrl} name={name} size={48} />
         <span className="min-w-0 flex-1">
-          <span role="heading" aria-level={2} dir="auto" className="block truncate text-start text-base font-semibold text-[var(--fanous-color-text-primary)]">{name}</span>
+          <span role="heading" aria-level={2} dir="auto" className="own-dir block truncate text-start text-base font-semibold text-[var(--fanous-color-text-primary)]">{name}</span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--fanous-color-text-secondary)]">
             {channel.isLive && <span className="sub-live" data-testid="subscription-live">{s.liveBadge}</span>}
             <span

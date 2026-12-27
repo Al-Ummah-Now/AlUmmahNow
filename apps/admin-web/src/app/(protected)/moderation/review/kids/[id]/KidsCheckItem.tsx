@@ -109,7 +109,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="min-w-0 space-y-6 lg:col-span-2">
         <HelpCard help="moderation.kids-video" className={cardClass} data-testid="kids-video">
-          <h1 className="mb-1 break-words text-xl font-bold text-fg" dir="auto">{title}</h1>
+          <h1 className="own-dir mb-1 break-words text-xl font-bold text-fg" dir="auto">{title}</h1>
           <p className="mb-3 text-sm text-fg-muted">
             {detail.channelName && <><bdi>{detail.channelName}</bdi><Sep /></>}
             {categoryLabel(video?.category, locale, categories) ?? t('kidsCheck.noCategory')}
@@ -124,7 +124,7 @@ export function KidsCheckItem({ detail, media, videoPage, transcriptHref }: Prop
               ) : (
                 <div ref={player}><VideoPlayer playUrl={media.playUrl} videoUrl={media.videoUrl} sources={media.sources} poster={video?.thumbnailUrl ?? null} title={title} /></div>
               )}
-              {description && <p dir="auto" className="mt-4 whitespace-pre-wrap break-words text-fg" data-testid="kids-description">{description}</p>}
+              {description && <p dir="auto" className="own-dir mt-4 whitespace-pre-wrap break-words text-fg" data-testid="kids-description">{description}</p>}
               {!!video?.tags.length && (
                 <p className="mt-3 text-sm text-fg-muted" data-testid="kids-tags">
                   {t('kidsCheck.tags')}{' '}

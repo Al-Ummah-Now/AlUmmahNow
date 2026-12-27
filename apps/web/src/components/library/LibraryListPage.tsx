@@ -297,7 +297,7 @@ export function LibraryListPage({ kind, dir }: Props) {
                       </span>
                       <span className="lbl-row-text">
                         <span className="lbl-row-title line-clamp-2" dir="auto">{keepLastWordsTogether(title)}</span>
-                        {channel && <span className="lbl-row-sub" dir="auto">{channel}</span>}
+                        {channel && <span className="own-dir lbl-row-sub" dir="auto">{channel}</span>}
                         {video.likedAt && (
                           <span className="lbl-row-sub">{fillTemplate(texts.likedOn, { date: formatDate(lang, new Date(video.likedAt), {}) })}</span>
                         )}

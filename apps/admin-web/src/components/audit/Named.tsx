@@ -40,13 +40,13 @@ export function PersonName({ person, showEmail = true, showId = false, copy = fa
   return (
     <span className={alone ? 'min-w-0' : 'inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0'} data-testid={testId} data-user-id={person.id}>
       {person.href ? (
-        <TipLink href={person.href} className={`${alone ? sentenceLink : nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} tip={person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
+        <TipLink href={person.href} className={`own-dir ${alone ? sentenceLink : nameLink} ${person.labelIsEmail ? '' : 'break-words'}`} tip={person.id} dir={person.labelIsEmail ? 'ltr' : 'auto'}>
           {person.labelIsEmail ? <EmailText email={person.label} /> : person.label}
         </TipLink>
       ) : person.labelIsEmail ? (
         <EmailText email={person.label} />
       ) : (
-        <span dir="auto">{person.label}</span>
+        <span className="own-dir" dir="auto">{person.label}</span>
       )}
       {person.unknown && <CopyId id={person.id} />}
       {showEmail && person.email && (
@@ -69,11 +69,11 @@ export function ItemName({ item, showId = false, copy = false, testId }: { item:
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5 min-w-0" data-testid={testId} data-item-kind={item.kind} data-item-id={item.id}>
       {item.href ? (
-        <TipLink href={item.href} className={`${nameLink} break-words`} tip={item.id} dir={named ? 'auto' : 'ltr'}>
+        <TipLink href={item.href} className={`own-dir ${nameLink} break-words`} tip={item.id} dir={named ? 'auto' : 'ltr'}>
           {named ? item.label : <MonoId value={item.id} inControl />}
         </TipLink>
       ) : named ? (
-        <Tip text={item.id} dir="auto">
+        <Tip className="own-dir" text={item.id} dir="auto">
           {item.label}
         </Tip>
       ) : (

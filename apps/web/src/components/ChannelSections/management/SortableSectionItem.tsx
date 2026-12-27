@@ -90,7 +90,7 @@ export function SortableSectionItem({ section, onDelete, onEdit, pinned = false 
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-foreground md:text-base" data-testid="section-item-title" dir="auto">
+          <span className="own-dir truncate text-sm font-medium text-foreground md:text-base" data-testid="section-item-title" dir="auto">
             {title}
           </span>
           {hidden && (

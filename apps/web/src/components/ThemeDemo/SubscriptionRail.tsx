@@ -32,7 +32,7 @@ export function SubscriptionRail({ userId, open, pathname }: { userId: string | 
         return (
           <Link key={channel.id} href={href} className="nv nv-sub" title={name} aria-current={pathname === href ? 'page' : undefined} data-testid="nav-subscription" data-channel-id={channel.id}>
             <SubscribedAvatar avatarUrl={channel.avatarUrl} name={name} size={24} />
-            <span className="nv-sub-name" dir="auto">{name}</span>
+            <span className="own-dir nv-sub-name" dir="auto">{name}</span>
             {channel.isLive ? <span className="sub-live">{s.liveBadge}</span>
               : channel.hasNew && <><i className="sub-dot" aria-hidden="true" /><span className="sr-only">{s.hasNewVideos}</span></>}
           </Link>

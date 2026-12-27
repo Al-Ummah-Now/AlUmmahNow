@@ -114,7 +114,7 @@ export default async function DeletedPage({ searchParams }: { searchParams: Prom
                   <tr {...stackTable.row} key={`${d.kind}:${d.id}`} className="border-b border-border last:border-0" data-testid="deleted-row" data-kind={d.kind} data-id={d.id} data-status={d.status}>
                     <td {...stackTable.cell(t('deleted.colItem'))} className={tdClass}>
                       <Chip help="deleted.kind" tone="neutral">{t(KIND_LABEL[d.kind])}</Chip>
-                      <span className="block font-medium text-fg mt-1" dir="auto">
+                      <span className="own-dir block font-medium text-fg mt-1" dir="auto">
                         <CellValue value={d.title || t('content.untitled')}>{href ? <Link href={href} className={linkClass}>{d.title || t('content.untitled')}</Link> : d.title || t('content.untitled')}</CellValue>
                       </span>
                       {d.reason && <span className="block text-sm text-fg-muted mt-1" dir="auto">{t('deleted.reason', { reason: d.reason })}</span>}

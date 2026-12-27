@@ -154,7 +154,7 @@ export function DesignedCardForm({ channelId, locale, onPublished }: { channelId
       </div>}
       {kind === 'qaf' && <div className="space-y-2">
         <QafSourcePicker channelId={channelId} postLocale={locale} editor={editor} value="" maxLength={0} onChange={() => {}} onSelectPassage={setPassage} />
-        {passage && <p dir="auto" className="text-sm">{passage.title}</p>}
+        {passage && <p dir="auto" className="own-dir text-sm">{passage.title}</p>}
       </div>}
       {kind === 'message' && <label className={label}>{pick('Message', 'الرسالة')}
         <textarea className={field} rows={4} maxLength={600} dir="auto" value={message} onChange={(event) => setMessage(event.target.value)} />

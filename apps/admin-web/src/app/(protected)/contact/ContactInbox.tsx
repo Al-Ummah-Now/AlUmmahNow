@@ -203,7 +203,7 @@ export function ContactInbox({ messages: serverMessages, filters, viewerId, canM
             data-row-primary
           >
             {isUnread(m) && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" data-testid="contact-unread-dot" />}
-            <span dir="auto" className={`break-words min-w-0 ${isUnread(m) ? 'font-bold' : 'font-medium'}`}>
+            <span dir="auto" className={`own-dir break-words min-w-0 ${isUnread(m) ? 'font-bold' : 'font-medium'}`}>
               {m.name}
             </span>
           </Link>

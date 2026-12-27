@@ -98,7 +98,7 @@ export function ImageField({ label, value, onChange, clearable = true, clearLabe
       <div className="flex flex-wrap items-center gap-3">
         <Thumb image={chosen} className="h-14 w-20 shrink-0 rounded-md border border-border" />
         <div className="min-w-0 flex-1 basis-32">
-          <p className="truncate text-sm text-foreground" dir="auto" data-testid={`${testId}-name`}>
+          <p className="own-dir truncate text-sm text-foreground" dir="auto" data-testid={`${testId}-name`}>
             {chosen ? imageName(chosen, images, text, locale) : missing ? text.imagesMissing : text.imagesNoneChosen}
           </p>
           {chosen && chosen.status !== 'approved' && <StatusBadge image={chosen} text={text} />}
@@ -157,7 +157,7 @@ export function ImagePickerDialog({ open, onOpenChange, value, onChoose }: { ope
                     className="sr-only"
                   />
                   <Thumb image={image} className="aspect-[4/3] w-full rounded-md" />
-                  <span className="truncate text-foreground" dir="auto">{imageName(image, images, text, locale)}</span>
+                  <span className="own-dir truncate text-foreground" dir="auto">{imageName(image, images, text, locale)}</span>
                   <StatusBadge image={image} text={text} />
                 </label>
               ))}

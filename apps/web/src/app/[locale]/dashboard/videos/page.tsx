@@ -631,7 +631,7 @@ export default function VideoDashboardPage() {
 
                 {/* Video Details - Matching VideoCard style */}
                 <div className="p-4">
-                  <h3 dir="auto" data-testid="dashboard-video-title" className="own-dir text-lg truncate font-[Tahoma]">
+                  <h3 dir="auto" data-testid="dashboard-video-title" className="text-lg truncate font-[Tahoma]">
                     {video.title}
                   </h3>
                   <p dir="auto" className="own-dir text-sm truncate">{channelLabel(video, lang)}</p>

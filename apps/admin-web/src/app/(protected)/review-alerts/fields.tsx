@@ -116,12 +116,12 @@ export function TimeZoneField({ value, zones, onChange, testId }: { value: strin
                 data-zone={z.id}
               >
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-fg" dir="auto">
+                  <span className="own-dir truncate text-fg" dir="auto">
                     {z.city}
                     {z.id === value && <span data-help-exempt="a mark inside a list option: the option names the current zone" className="ms-2 rounded-full border border-border bg-surface-2 px-2 text-xs text-fg-muted">{t('autocomplete.current')}</span>}
                   </span>
                   {z.name && (
-                    <span className="truncate text-xs text-fg-muted" dir="auto">
+                    <span className="own-dir truncate text-xs text-fg-muted" dir="auto">
                       {z.name}
                     </span>
                   )}

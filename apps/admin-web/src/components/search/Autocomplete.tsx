@@ -657,7 +657,7 @@ function OptionContent({ option, kind, current, showIds = false }: { option: Aut
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-center gap-2">
           <ControlTip label={s.id}>
-            {(tip) => <span {...tip} className="truncate text-fg" dir="auto">{s.label}</span>}
+            {(tip) => <span {...tip} className="own-dir truncate text-fg" dir="auto">{s.label}</span>}
           </ControlTip>
           <InvitedBadge suggestion={s} />
           {current === s.id && (
@@ -668,7 +668,7 @@ function OptionContent({ option, kind, current, showIds = false }: { option: Aut
         </span>
         <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-fg-muted">
           {s.secondary && (
-            <span className={showIds ? 'min-w-0 max-w-full truncate' : '[overflow-wrap:anywhere]'} dir="auto">
+            <span className={showIds ? 'own-dir min-w-0 max-w-full truncate' : 'own-dir [overflow-wrap:anywhere]'} dir="auto">
               {s.secondary}
             </span>
           )}
@@ -717,7 +717,7 @@ export function PickedCard({
         {kind === 'feature' ? null : item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-2">
-            <Tip text={id} className="truncate font-medium text-fg" dir="auto">
+            <Tip text={id} className="own-dir truncate font-medium text-fg" dir="auto">
               {item?.label ?? (missing ? t('autocomplete.notFound', { kind: kindLabel }) : t('autocomplete.lookingUp'))}
             </Tip>
             {item && <InvitedBadge suggestion={item} />}
@@ -794,7 +794,7 @@ export function PickedChip({
         </span>
         <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-fg-muted">
           {item?.secondary && (
-            <span className={showIds ? 'min-w-0 max-w-full truncate' : '[overflow-wrap:anywhere]'} dir="auto">
+            <span className={showIds ? 'own-dir min-w-0 max-w-full truncate' : 'own-dir [overflow-wrap:anywhere]'} dir="auto">
               {item.secondary}
             </span>
           )}

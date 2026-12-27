@@ -265,7 +265,7 @@ export default function ChannelTeam({ channelId, role, locale }: ChannelTeamProp
                       return (
                         <li key={invite.id} className="flex flex-wrap items-center gap-3 py-3" data-testid="team-invite" data-role={invite.role}>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-[var(--fanous-color-text-primary)]" dir={invite.inviteeName ? 'auto' : 'ltr'}>{who}</span>
+                            <span className="own-dir block truncate text-sm font-medium text-[var(--fanous-color-text-primary)]" dir={invite.inviteeName ? 'auto' : 'ltr'}>{who}</span>
                             <span className="block text-xs text-[var(--fanous-color-text-muted)]">{meta}</span>
                           </span>
                           {canManageRole(role, invite.role) && (

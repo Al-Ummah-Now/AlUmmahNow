@@ -119,7 +119,7 @@ export const FilesStep = forwardRef<HTMLHeadingElement, Props>(function FilesSte
                     <li key={name} className="yt-row" data-testid="yt-picked-file">
                       {zip ? <FileArchive className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" /> : <FileVideo className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-foreground" dir="auto">{name}</span>
+                        <span className="own-dir block truncate text-sm font-medium text-foreground" dir="auto">{name}</span>
                         {zip && <span className="text-xs text-muted-foreground">{fill(text.inZip, { count: inside })}</span>}
                       </span>
                       <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" onClick={() => onRemove(name)} aria-label={fill(text.remove, { name })} data-testid="yt-remove-file">

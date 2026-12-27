@@ -266,7 +266,7 @@ export function ActiveFilterChips({
               aria-label={t.search.removeFilter.replace('{name}', label)}
               className="inline-flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-900/40 px-3 h-8 text-sm text-blue-800 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <span dir="auto">{label}</span>
+              <span className="own-dir" dir="auto">{label}</span>
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </li>

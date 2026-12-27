@@ -100,7 +100,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
               <div><dt className="text-fg-muted">{t('users.colCreated')}</dt><dd className="text-fg">{u.createdAt ? <LocalTime value={u.createdAt} withTime /> : t('content.none')}</dd></div>
               <div><dt className="text-fg-muted">{t('content.updated')}</dt><dd className="text-fg">{u.updatedAt ? <LocalTime value={u.updatedAt} withTime /> : t('content.none')}</dd></div>
             </dl>
-            {u.bio && <p className="mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{u.bio}</p>}
+            {u.bio && <p className="own-dir mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{u.bio}</p>}
             <nav aria-label={t('users.contentNav')} className="mt-4 flex flex-wrap gap-2">
               <Link href={channelsHref} className={smallButtonClass} data-testid="user-channels-link">{t('users.viewChannels')}</Link>
               <Link href={videosHref} className={smallButtonClass} data-testid="user-videos-link">{t('users.videosTitle')}</Link>
@@ -117,7 +117,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
               <ul className="divide-y divide-border">
                 {u.channels.map((ch) => (
                   <li key={ch.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                    <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`${linkClass} break-words`} dir="auto">{ch.name || ch.id}</Link>
+                    <Link href={`/channels/${encodeURIComponent(ch.id)}`} className={`own-dir ${linkClass} break-words`} dir="auto">{ch.name || ch.id}</Link>
                     <span className="flex flex-wrap gap-1">
                       {ch.isSuspended && <Chip help="channels.suspended" tone="bad">{t('channels.suspended')}</Chip>}
                       {ch.isVerified && <Chip help="channels.verified" tone="good">{t('channels.verified')}</Chip>}

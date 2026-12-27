@@ -249,7 +249,7 @@ export function ShortExtractor({ locale, channelId, video }: Props) {
             <span data-testid="short-suggested-badge" className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">{text.suggested}</span>
           )}
         </div>
-        <p className="mt-1 break-words text-sm text-muted-foreground" dir="auto">{video.title}</p>
+        <p className="own-dir mt-1 break-words text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">

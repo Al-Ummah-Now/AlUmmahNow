@@ -107,7 +107,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
     <div data-testid="video-detail" data-video-id={v.id} data-hidden={v.isHidden ? 'true' : 'false'} data-status={v.status ?? ''}>
       {back}
       <div className="mb-6 flex flex-col gap-2">
-        <h1 className="text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="video-title">{v.title || v.id}</h1>
+        <h1 className="own-dir text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="video-title">{v.title || v.id}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
           {!v.isDeleted && permissions.includes('videos:manage') && <VideoPinAction video={{ id: v.id, name: v.titleLocalized?.[locale] || v.title || v.id }} />}
           <MonoId value={v.id} max={40} />
@@ -211,7 +211,7 @@ export default async function VideoPage({ params }: { params: Promise<{ id: stri
                 <div className="flex flex-wrap gap-1">{v.tags.map((tag) => <Chip help="videos.tag" key={tag} tone="neutral">{tag}</Chip>)}</div>
               </div>
             )}
-            {v.description && <p className="mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{v.description}</p>}
+            {v.description && <p className="own-dir mt-4 text-sm text-fg whitespace-pre-wrap break-words" dir="auto">{v.description}</p>}
           </SectionCard>
 
           <VideoActions

@@ -74,7 +74,7 @@ export function VideoAnalytics({ locale, channelId, videoId, title, duration, ba
         {backLabel}
       </Link>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h1 dir="auto" className="truncate text-xl font-bold text-foreground">{title}</h1>
+        <h1 dir="auto" className="own-dir truncate text-xl font-bold text-foreground">{title}</h1>
         <select aria-label={text.rangeLabel} value={range} onChange={(event) => setRange(event.target.value as RangePreset)} className="min-h-11 rounded-md border border-input bg-background px-2 text-sm text-foreground">
           {RANGE_PRESETS.map((preset) => <option key={preset} value={preset}>{fillTemplate(locale, text.ranges[preset], { days: Number(preset) })}</option>)}
         </select>

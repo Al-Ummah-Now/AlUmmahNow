@@ -239,7 +239,7 @@ export function IncidentCard({ incident, open }: { incident: StatusIncident; ope
     <HelpCard as="article" help="status.incident" className={`${cardClass} mb-4`} data-testid="status-incident" data-id={incident.id} data-status={incident.status}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold text-fg" dir="auto">{title}</h3>
+          <h3 className="own-dir text-lg font-semibold text-fg" dir="auto">{title}</h3>
           <p className="text-sm text-fg-muted">
             {t(`statusPage.kinds.${incident.kind}`)}<Sep />{t(`statusPage.statuses.${incident.status}` as MessageKey)}
             {incident.kind === 'incident' && <><Sep />{t(`statusPage.impacts.${incident.impact}` as MessageKey)}</>}
@@ -296,7 +296,7 @@ export function DeletedIncidents({ items }: { items: StatusIncident[] }) {
           return (
             <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3" data-testid="status-deleted-row" data-id={i.id}>
               <div>
-                <p className="font-medium text-fg" dir="auto">{title}</p>
+                <p className="own-dir font-medium text-fg" dir="auto">{title}</p>
                 {i.purgeAfter && <p className="text-sm text-fg-muted">{fillNodes(t('statusPage.purgeAfter'), { date: <LocalTime value={i.purgeAfter} /> })}</p>}
               </div>
               <div className="flex flex-wrap gap-2">

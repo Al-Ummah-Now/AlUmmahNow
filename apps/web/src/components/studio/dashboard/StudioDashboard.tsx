@@ -437,7 +437,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                     <ul className="space-y-1">
                       {scheduled.map((video) => (
                         <li key={video.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                          <Link href={editHref(video)} dir="auto" className="min-w-0 truncate text-muted-foreground hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link>
+                          <Link href={editHref(video)} dir="auto" className="own-dir min-w-0 truncate text-muted-foreground hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link>
                           <span className="shrink-0 text-muted-foreground">{video.scheduledPublishDate ? dateTime.format(new Date(video.scheduledPublishDate)) : ''}</span>
                         </li>
                       ))}

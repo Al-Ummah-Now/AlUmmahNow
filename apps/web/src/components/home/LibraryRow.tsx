@@ -118,7 +118,7 @@ function UpNext({ items, label, testId }: { items: NextItem[]; label: string; te
             </span>
             <span className="hlib-next-text">
               <span className="hlib-next-title" dir="auto">{item.title}</span>
-              {item.detail && <span className="hlib-next-detail" dir="auto">{item.detail}</span>}
+              {item.detail && <span className="own-dir hlib-next-detail" dir="auto">{item.detail}</span>}
               {item.metadata && <span className="hlib-next-detail">{item.metadata}</span>}
             </span>
           </li>

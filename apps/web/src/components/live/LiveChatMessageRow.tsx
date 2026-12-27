@@ -52,7 +52,7 @@ export const LiveChatMessageRow = memo(function LiveChatMessageRow({ message, us
       <div className="min-w-0 flex-1 text-sm">
         <span className="me-1.5 inline-flex max-w-full flex-wrap items-center gap-1 align-baseline">
           {showTime && <span className="text-xs tabular-nums text-muted-foreground">{formatClock(lang, Math.floor(Math.max(0, message.offsetMs) / 1000))}</span>}
-          <span className="max-w-full break-words font-semibold text-muted-foreground" dir="auto" data-testid="live-chat-author">{authorName}</span>
+          <span className="own-dir max-w-full break-words font-semibold text-muted-foreground" dir="auto" data-testid="live-chat-author">{authorName}</span>
           {message.authorRole && (
             <Badge variant={message.authorRole === 'owner' ? 'default' : 'outline'} className="px-1.5 py-0 text-xs" data-testid="live-chat-role">
               {message.authorRole === 'owner' ? text.chatOwner : text.chatModerator}

@@ -217,7 +217,7 @@ export default function AudioTrackDialog({ videoId, track, view, t, lang, spoken
                   data-testid="audio-track-file-name"
                   dir={file ? 'auto' : undefined}
                   title={file?.name}
-                  className={`min-w-0 flex-1 truncate text-sm ${file ? 'text-foreground' : 'text-muted-foreground'}`}
+                  className={`own-dir min-w-0 flex-1 truncate text-sm ${file ? 'text-foreground' : 'text-muted-foreground'}`}
                 >
                   {file ? file.name : t.form.noFileChosen}
                 </span>

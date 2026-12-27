@@ -120,7 +120,7 @@ export function PlaylistDuplicates({ locale, type, id, channelId, onComplete }: 
             <span aria-hidden="true" className="aspect-video w-16 shrink-0 rounded bg-muted bg-cover bg-center"
               style={video?.thumbnailUrl ? { backgroundImage: `url(${JSON.stringify(video.thumbnailUrl)})` } : undefined} />
             <span className="min-w-0">
-              <span className="block break-words font-medium" dir="auto">{title}</span>
+              <span className="own-dir block break-words font-medium" dir="auto">{title}</span>
               <span className="block text-sm text-muted-foreground">{t.position} {formatInteger(locale, entry.position)}</span>
             </span>
           </label>)}

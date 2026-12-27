@@ -456,7 +456,7 @@ export function ChannelHeader({
               />
             ) : (
               displayDescription && (
-                <p className={cn('text-sm mb-4 [text-wrap:pretty]', HERO_MUTED)} dir="auto" title={displayDescription} data-testid="channel-description">
+                <p className={cn('own-dir text-sm mb-4 [text-wrap:pretty]', HERO_MUTED)} dir="auto" title={displayDescription} data-testid="channel-description">
                   {clip(displayDescription, 160)}
                 </p>
               )

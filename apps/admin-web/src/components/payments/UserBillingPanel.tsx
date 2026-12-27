@@ -60,7 +60,7 @@ export async function UserBillingPanel({ userId, canManage }: { userId: string; 
               <ul className="divide-y divide-border rounded border border-border">
                 {data.subscriptions.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-sm" data-testid="user-billing-subscription" data-status={s.status}>
-                    <Link href={`/payments/subscriptions/${encodeURIComponent(s.id)}`} className={`${linkClass} font-medium`} dir="auto">
+                    <Link href={`/payments/subscriptions/${encodeURIComponent(s.id)}`} className={`own-dir ${linkClass} font-medium`} dir="auto">
                       {tiers.find((x) => x.id === s.tierId)?.name ?? userTierLabel({ id: s.tierId, name: s.tierName }, locale, t)}
                     </Link>
                     <span className="text-fg-muted">{providerName(t, s.provider)}</span>

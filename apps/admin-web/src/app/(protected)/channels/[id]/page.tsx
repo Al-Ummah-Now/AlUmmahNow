@@ -103,7 +103,7 @@ export default async function ChannelPage({ params }: { params: Promise<{ id: st
             <span aria-hidden="true" className="-mt-14 sm:-mt-16 h-20 w-20 rounded-full border-4 border-surface bg-surface-2 block" />
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="channel-name">
+            <h1 className="own-dir text-2xl sm:text-3xl font-bold text-fg break-words" dir="auto" data-testid="channel-name">
               {ch.name || ch.id}
             </h1>
             <p className="text-fg-muted text-sm flex flex-wrap gap-x-3 gap-y-1">
