@@ -6,6 +6,7 @@
 import { audioTrackFileKey, audioTrackPrefix, isAudioMasterFile, isAudioTrackId, partsCover, planOriginalRange, type OriginalPart } from '@al-ummah/shared-types';
 import { parseRange } from './originals';
 import type { Env } from './env';
+import { capacityQueueAction, type QueueOutcome } from './jobs';
 
 /** An uploaded track's chunks (`<prefix><uploadId>/<12-digit offset>`), in order. */
 export function audioPartsFromKeys(objects: { key: string; size: number }[], videoId: string, trackId: string, uploadId: string): OriginalPart[] {
@@ -91,9 +92,11 @@ export const AUDIO_MAX_ATTEMPTS = 6;
  * passing failure backs off; a fatal one or the last attempt gives up (api-videos flags the admin).
  */
 export function audioQueueAction(
-	result: { outcome: 'ready' | 'busy' | 'failed'; fatal?: boolean },
+	result: QueueOutcome,
 	attempts: number,
 ): { ack: true; giveUp: boolean } | { ack: false; delaySeconds: number } {
+	const waits = capacityQueueAction(result, attempts);
+	if (waits) return waits;
 	if (result.outcome === 'ready') return { ack: true, giveUp: false };
 	if (result.fatal || attempts >= AUDIO_MAX_ATTEMPTS) return { ack: true, giveUp: true };
 	if (result.outcome === 'busy') return { ack: false, delaySeconds: 60 * attempts };

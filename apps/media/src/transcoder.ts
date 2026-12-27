@@ -26,7 +26,7 @@ import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTr
 import { stagedResponse } from './staging';
 import { packageKeyAllowed, serveAudioUpload } from './audio';
 import { LEASE_MS, slotsOf } from './slot-state';
-import { studioClipSource, studioRenderDecision } from './studio-render';
+import { STUDIO_CAPACITY_WAIT_MS, studioClipSource, studioRenderDecision, type StudioRenderOutcome } from './studio-render';
 import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio-profile';
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
@@ -81,6 +81,25 @@ function multipartTracker(env: Env, videoId: string | undefined): MultipartTrack
 	};
 }
 
+/**
+ * The container class takes a new exit promise (`monitor`) for every start it tries, and looks at it only
+ * at the next try, a second later. Without an instance to give, the runtime rejects it at once: an
+ * unhandled error of the alarm or call that was starting it, once per try, although the class reads the
+ * same rejection afterwards. Each promise gets a handler as it is set; what the class sees is unchanged.
+ */
+function handleMonitorRejections(container: object): void {
+	let monitor = (container as { monitor?: Promise<unknown> }).monitor;
+	Object.defineProperty(container, 'monitor', {
+		configurable: true,
+		enumerable: true,
+		get: () => monitor,
+		set: (next?: Promise<unknown>) => {
+			monitor = next;
+			next?.catch(() => undefined);
+		},
+	});
+}
+
 /** Open uploads kept per video, newest last; more than this means something is wrong, oldest go first. */
 const MAX_OPEN_UPLOADS = 64;
 
@@ -92,6 +111,7 @@ export class Transcoder extends Container<Env> {
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx as never, tenantObjectEnv(ctx, env));
+		handleMonitorRejections(this);
 	}
 
 	/** The handlers below run with the plain env, outside this object: a brand's job carries its tenant in their params. */
@@ -375,6 +395,7 @@ export class Transcoder extends Container<Env> {
 		if (res.status !== 202 && res.status !== 200) throw new Error(`container refused the job: HTTP ${res.status} ${await res.text()}`);
 		job.launchedAt = Date.now();
 		job.startup = startupTimes(job, cold, t0, ready, job.launchedAt, firstAttempt);
+		delete job.capacityWaits;
 		await this.save(job);
 		await this.armWatchdog();
 		await this.report(job, { type: 'started', startup: job.startup });
@@ -471,7 +492,8 @@ export class Transcoder extends Container<Env> {
 		if (next.retry) {
 			job.status = 'waiting_retry';
 			job.retryKeepsAttempt = !!next.keepsAttempt;
-			job.infraRetries = next.keepsAttempt ? (job.infraRetries ?? 0) + 1 : 0;
+			if (next.cause === 'capacity') job.capacityWaits = (job.capacityWaits ?? 0) + 1;
+			else job.infraRetries = next.cause === 'infra' ? (job.infraRetries ?? 0) + 1 : 0;
 			job.nextRetryAt = now + next.delaySeconds * 1000;
 			await this.save(job);
 			await this.report(job, { type: 'failed', error, final: false, failure, ...(facts ? { sourceFacts: facts } : {}), ...(job.rungs ? { rungs: job.rungs } : {}) });
@@ -534,9 +556,13 @@ export class Transcoder extends Container<Env> {
 			diagnostics?: JobState['diagnostics'];
 			failedEvent?: Extract<ContainerEvent, { type: 'failed' }>;
 		} | null = null;
+		// containerFetch starts a container that is not running: an empty one, only to say it has no job
+		const gone = !this.ctx.container?.running;
 		try {
-			const res = await this.containerFetch('http://container/status');
-			if (res.ok) status = await res.json();
+			if (!gone) {
+				const res = await this.containerFetch('http://container/status');
+				if (res.ok) status = await res.json();
+			}
 		} catch {
 			status = null;
 		}
@@ -553,7 +579,7 @@ export class Transcoder extends Container<Env> {
 			job.launchedAt ??= now;
 			await this.save(job);
 		}
-		const verdict = watchdogVerdict(job, status, now);
+		const verdict = watchdogVerdict(job, gone ? 'gone' : status, now);
 		if (!this.watching) {
 			this.watching = true;
 			log.warn('[Transcoder] Running job picked up after an object reset', resumeNote(job, verdict, now));
@@ -594,7 +620,9 @@ export class Transcoder extends Container<Env> {
 	}
 
 	override onError(error: unknown): unknown {
-		log[isContainerCapacityError(error) ? 'warn' : 'error']('[Transcoder] Container error', { error: errorText(error) });
+		// The platform's doing (no instance to give, a release replacing it): the job carries on by itself
+		const platform = isContainerCapacityError(error) || /new version rollout/i.test(errorText(error));
+		log[platform ? 'warn' : 'error']('[Transcoder] Container error', { error: errorText(error) });
 		throw error;
 	}
 
@@ -845,7 +873,7 @@ export class Transcoder extends Container<Env> {
 	private studioExportDestroyed = false;
 
 	/** One container per Studio render run. Duplicate queue deliveries try again on their next poll. */
-	async renderStudioExport(job: StudioRenderJob): Promise<'running' | 'ready' | 'failed' | 'capacity_full'> {
+	async renderStudioExport(job: StudioRenderJob): Promise<StudioRenderOutcome> {
 		if (this.studioExportCancelled) return 'ready';
 		const now = Date.now();
 		if (this.studioRenderUntil > now) return 'running';
@@ -874,7 +902,7 @@ export class Transcoder extends Container<Env> {
 		}
 	}
 
-	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<'running' | 'ready' | 'failed' | 'capacity_full'> {
+	private async pollStudioExport({ videoId, exportId, runId }: StudioRenderJob): Promise<StudioRenderOutcome> {
 		if (this.studioExportCancelled) return 'ready';
 		const output = studioExportFileKey(videoId, exportId);
 		if (await this.env.MEDIA_PRIVATE.head(output)) return 'ready';
@@ -886,11 +914,15 @@ export class Transcoder extends Container<Env> {
 			await this.startContainer('studio_export', { maxAttempts: 2 });
 		} catch (error) {
 			if (isContainerCapacityError(error)) {
+				const since = (await this.ctx.storage.get<number>('studioCapacitySince')) ?? Date.now();
+				await this.ctx.storage.put('studioCapacitySince', since);
+				if (Date.now() - since >= STUDIO_CAPACITY_WAIT_MS) return 'capacity_gave_up';
 				log.warn('[Studio export] Container capacity full; will retry', { videoId, exportId, error: errorText(error).slice(0, 200) });
 				return 'capacity_full';
 			}
 			throw error;
 		}
+		await this.ctx.storage.delete('studioCapacitySince');
 		if (this.studioExportCancelled) return 'ready';
 		const status = await this.containerFetch('http://container/studio-export');
 		if (!status.ok) throw new Error('Could not read the Studio render state');

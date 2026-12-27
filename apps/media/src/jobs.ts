@@ -5,6 +5,7 @@
 import { isBunnyMediaHost, reviewMediaPrefix, type ReviewExtractionOptions, type TranscodeStartup } from '@al-ummah/shared-types';
 import { mediaPrefix, prebuiltStagingPrefix, sanitizeRungs, scrubOpsText, startFailureReason, type MediaAccess, type R2RungProgress, type TranscodeFailure, type TranscodeJobMessage, type TranscodeResult, type TranscodeStartFailure, type TranscoderJobView } from '@al-ummah/shared-types';
 import { brandHostSet, type Brand } from '@al-ummah/tenancy';
+import { foundNoContainer, isContainerCapacityError } from './container-start';
 
 /** Plain words for a start failure (shared with the admin's troubleshooting panel, media-troubleshoot.ts). */
 export { startFailureReason };
@@ -31,14 +32,23 @@ export function startRetry(attempts: number): { giveUp: false; delaySeconds: num
 /**
  * Failures that are the platform's, not the job's: a launch lost to a restart, a container restarted
  * under the job, or stopped by SIGTERM (a deploy's rollout). They retry soon and do not use up the
- * job's attempts, up to INFRA_RETRY_LIMIT in a row (so a real loop still ends).
+ * job's attempts, up to INFRA_RETRY_LIMIT in a row (so a real loop still ends). Exit code 0 is one of
+ * them: the job server never ends by itself, and it is what the container class reports for a
+ * container that was gone when a deploy replaced its object.
  */
 export const INFRA_RETRY_LIMIT = 6;
 export const INFRA_RETRY_SECONDS = 15;
 export function isInfraFailure(error: string, exitCode?: number): boolean {
 	if (error === 'launch_lost' || error === 'container_restarted') return true;
-	return error === 'container_stopped' && exitCode === 143;
+	if (/^launch: .*(new version rollout|exit code: (0|143)\b)/.test(error)) return true;
+	return error === 'container_stopped' && (exitCode === 143 || exitCode === 0);
 }
+/**
+ * Cloudflare had no container to give for a job's next attempt: it waits as START_RETRY_DELAYS says, then
+ * every 5 minutes, about two hours in all, without using up an attempt. Then it fails for good, which
+ * raises the admin's item (Transcode again).
+ */
+export const CAPACITY_RETRY_LIMIT = 27;
 /** No word from the container for this long while it runs → treat as dead. */
 export function describeContainerStop(exitCode?: number, reason?: string): string {
 	if (exitCode === 137) return `${reason ?? 'Container stopped'} (SIGKILL; possible memory limit)`;
@@ -109,6 +119,8 @@ export interface JobState {
 	priorSeconds: number;
 	/** Platform failures in a row (isInfraFailure); they do not count as attempts */
 	infraRetries?: number;
+	/** Starts in a row that found no container (CAPACITY_RETRY_LIMIT); a start that worked clears it */
+	capacityWaits?: number;
 	/** The pending retry was for a platform failure: it keeps the attempt number */
 	retryKeepsAttempt?: boolean;
 	/** When the scheduled retry runs (ms), while waiting_retry */
@@ -235,22 +247,35 @@ export function containerSeconds(job: JobState, now: number): number {
  */
 export const SOURCE_WAIT_ATTEMPTS = 24;
 
-export function onFailure(job: JobState, error: string, fatal: boolean, infra = false): { retry: false } | { retry: true; delaySeconds: number; keepsAttempt?: boolean } {
+/** An attempt that never got a container (Transcoder.retry's `launch: …`). */
+const isCapacityFailure = (error: string): boolean => error.startsWith('launch: ') && isContainerCapacityError(error);
+
+export function onFailure(job: JobState, error: string, fatal: boolean, infra = false): { retry: false } | { retry: true; delaySeconds: number; keepsAttempt?: boolean; cause?: 'capacity' | 'infra' } {
 	if (fatal) return { retry: false };
-	if (infra && (job.infraRetries ?? 0) < INFRA_RETRY_LIMIT) return { retry: true, delaySeconds: INFRA_RETRY_SECONDS, keepsAttempt: true };
+	if (isCapacityFailure(error)) {
+		const waits = job.capacityWaits ?? 0;
+		if (waits >= CAPACITY_RETRY_LIMIT) return { retry: false };
+		return { retry: true, delaySeconds: START_RETRY_DELAYS[Math.min(waits, START_RETRY_DELAYS.length - 1)]!, keepsAttempt: true, cause: 'capacity' };
+	}
+	if (infra && (job.infraRetries ?? 0) < INFRA_RETRY_LIMIT) return { retry: true, delaySeconds: INFRA_RETRY_SECONDS, keepsAttempt: true, cause: 'infra' };
 	if (error === 'source_unavailable') return job.attempt >= SOURCE_WAIT_ATTEMPTS ? { retry: false } : { retry: true, delaySeconds: 300 };
 	if (job.attempt >= MAX_ATTEMPTS) return { retry: false };
 	return { retry: true, delaySeconds: 60 * job.attempt * job.attempt };
 }
 
-/** Watchdog verdict for a running job given what /status said (null = container unreachable). */
+/** Watchdog verdict for a running job given what /status said (null = container unreachable, 'gone' = none is running). */
 export function watchdogVerdict(
 	job: JobState,
-	status: { status: string; error?: string; result?: TranscodeResult; jobId?: string } | null,
+	status: { status: string; error?: string; result?: TranscodeResult; jobId?: string } | 'gone' | null,
 	now: number,
 ): { kind: 'ok' } | { kind: 'ready'; result: TranscodeResult } | { kind: 'failed'; error: string; fatal: boolean } {
 	if (job.status !== 'running') return { kind: 'ok' };
 	if (now - job.attemptStartedAt > attemptLimitMs(job.sourceSeconds)) return { kind: 'failed', error: 'attempt_timeout', fatal: false };
+	// It took the job and is no longer there. Before that a start may still be under way (launchLost below)
+	if (status === 'gone') {
+		if (job.launchedAt) return { kind: 'failed', error: 'container_restarted', fatal: false };
+		status = null;
+	}
 	if (status && status.jobId === job.jobId) {
 		if (status.status === 'ready' && status.result) return { kind: 'ready', result: status.result };
 		if (status.status === 'failed') return { kind: 'failed', error: status.error || 'container_failed', fatal: false };
@@ -439,13 +464,32 @@ export function onProgressEvent(
 export const MP4_MAX_ATTEMPTS = 3;
 
 /**
+ * A job that found no container has not been tried: it comes back on every delivery the queue has
+ * (START_RETRY_DELAYS), and is given up, and so reported, only on the last. Null: not that failure.
+ */
+export function capacityQueueAction(result: QueueOutcome, attempts: number): { ack: true; giveUp: boolean } | { ack: false; delaySeconds: number } | null {
+	if (result.outcome !== 'failed' || result.fatal || !foundNoContainer(result.error)) return null;
+	const next = startRetry(attempts);
+	return next.giveUp ? { ack: true, giveUp: true } : { ack: false, delaySeconds: next.delaySeconds };
+}
+
+/** What a queued container job answered, as far as the queue policy looks. */
+export interface QueueOutcome {
+	outcome: 'ready' | 'busy' | 'failed';
+	error?: string;
+	fatal?: boolean;
+}
+
+/**
  * What the queue consumer does with a remux-only job's outcome: ack it, or retry later (busy: a
  * transcode of the video runs; failed: a transient error). `giveUp`: the last failure, reported.
  */
 export function mp4QueueAction(
-	result: { outcome: 'ready' | 'busy' | 'failed'; fatal?: boolean },
+	result: QueueOutcome,
 	attempts: number,
 ): { ack: true; giveUp: boolean } | { ack: false; delaySeconds: number } {
+	const waits = capacityQueueAction(result, attempts);
+	if (waits) return waits;
 	if (result.outcome === 'ready') return { ack: true, giveUp: false };
 	if (result.outcome === 'busy') return { ack: false, delaySeconds: 600 };
 	if (result.fatal || attempts >= MP4_MAX_ATTEMPTS) return { ack: true, giveUp: true };
@@ -506,7 +550,7 @@ export async function fetchLiveVod(request: Request, base: string): Promise<Resp
 }
 
 /** Same queue policy as a remux-only job: busy waits, a passing failure retries, then give up. */
-export const liveReviewQueueAction = (result: { outcome: 'ready' | 'busy' | 'failed'; fatal?: boolean }, attempts: number) => mp4QueueAction(result, attempts);
+export const liveReviewQueueAction = (result: QueueOutcome, attempts: number) => mp4QueueAction(result, attempts);
 
 /** The review media prefix of a live recording job. */
 export const liveReviewPrefix = (streamId: string, rev: string) => reviewMediaPrefix(streamId, rev);
