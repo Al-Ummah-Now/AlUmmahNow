@@ -202,10 +202,13 @@ test.describe('Release: live streams on the channel page', () => {
         await expectHydrated(toggle);
         await expect(toggle).toHaveAttribute('aria-checked', String(!on));
         await toggle.click();
+        // Up to here the open pages are as they were
+        for (const p of [nobody, stranger.page]) await expect(card(p)).toHaveCount(on ? 1 : 0);
+        const clicked = Date.now();
         await page.getByTestId('studio-live-save').click();
         await expect(page.getByTestId('studio-live-settings-notice')).toHaveText('Saved.');
         await expect(toggle).toHaveAttribute('aria-checked', String(on));
-        return Date.now();
+        return clicked;
       };
       const opened = await save(false);
       expect((await list(channelId)).map((s) => s.id), 'listed at once').toEqual([stream]);
