@@ -5,7 +5,7 @@
  * (SCALABILITY-AUDIT AV-9), so none of them undoes another's.
  */
 import R2Repository from './r2Repo';
-import { can, channelRoleOf } from '@al-ummah/shared-types';
+import { can, channelRoleOf, PostType, type CommunityPost, type VoteRecord } from '@al-ummah/shared-types';
 
 /** Adds `delta` to the post's `comments` count (never below 0). Resolves false when the post is gone. */
 export async function bumpPostComments(bucket: R2Bucket, postKey: string, delta: number): Promise<boolean> {
@@ -33,6 +33,29 @@ export function postForViewer<T extends { authorId?: string }>(post: T, manager:
 	if (manager || post.authorId === undefined) return post;
 	const { authorId: _authorId, ...rest } = post;
 	return rest as T;
+}
+
+/**
+ * The posts with what this viewer did with each: `viewerHasLiked`, and `viewerPollVote` on a poll they
+ * voted in. Signed out, neither. Always copies, so the fields never reach the stored post; an answer
+ * that carries them is the viewer's alone (`Cache-Control: private, no-store`).
+ */
+export async function withViewerState(bucket: R2Bucket, posts: CommunityPost[], viewerId: string | null | undefined): Promise<CommunityPost[]> {
+	return Promise.all(
+		posts.map(async (post) => {
+			const { viewerHasLiked: _liked, viewerPollVote: _vote, ...shared } = post;
+			if (!viewerId) return shared;
+			const [like, vote] = await Promise.all([
+				bucket.head(`likes/${post.id}/${viewerId}.json`),
+				post.type === PostType.POLL ? bucket.get(`votes/${post.id}/${viewerId}.json`) : null,
+			]);
+			return {
+				...shared,
+				viewerHasLiked: like !== null,
+				...(vote ? { viewerPollVote: ((await vote.json()) as VoteRecord).optionIds } : {}),
+			};
+		}),
+	);
 }
 
 /**

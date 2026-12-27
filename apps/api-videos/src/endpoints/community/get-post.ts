@@ -1,6 +1,6 @@
 import { hydrateDesignedCard } from '../../lib/cards/publish';
 import { isPostHeldByReview } from '@al-ummah/shared-types';
-import { isChannelDeleted, managesChannelPosts, postForViewer } from '../../lib/community-posts';
+import { isChannelDeleted, managesChannelPosts, postForViewer, withViewerState } from '../../lib/community-posts';
 import { recordPostView, withPostViews } from '../../lib/post-views';
 import { writeFreezeActive } from '../../lib/write-freeze';
 import { z } from 'zod';
@@ -89,9 +89,10 @@ export class GetCommunityPost extends OptionalAuthRoute {
       // Like / vote totals live in D1 (the processor no longer writes them into the document)
       await withPostCounts(c.env.NOTIFICATIONS_DB, [post]);
 
-      // The channel's name in every language (lib/channelNames.ts)
-      const [named] = await withChannelNames(c.env.channels, [postForViewer(post, manager)]);
-      if (post.designedCard?.quran) c.header('Cache-Control', 'private, no-store');
+      // What this viewer did with it, then the channel's name in every language (lib/channelNames.ts)
+      const viewed = await withViewerState(c.env.community_posts, [postForViewer(post, manager)], viewerId);
+      const [named] = await withChannelNames(c.env.channels, viewed);
+      if (viewerId || post.designedCard?.quran) c.header('Cache-Control', 'private, no-store');
       return c.json(await hydrateDesignedCard(c.env, named));
     } catch (error) {
       logger.error('Error getting community post:', error);
