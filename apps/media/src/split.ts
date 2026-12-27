@@ -16,6 +16,10 @@ export const SPLIT_LEASE_MS = 3 * 60 * 1000;
 /** A helper is started for at least this many windows: fewer do not pay for its start. */
 export const WINDOWS_PER_HELPER = 3;
 
+/** A helper has this long to start (an image pull after a release takes minutes) and to be heard from again. */
+export const HELPER_SILENT_MS = 6 * 60 * 1000;
+export const HELPER_FAILURES_MAX = 5;
+
 export const MAIN = 'main';
 
 export interface SplitWindow {
@@ -31,6 +35,14 @@ export interface SplitWindow {
 	mainOnly?: true;
 }
 
+export interface SplitHelper {
+	since: number;
+	/** Last heard from */
+	seen: number;
+	/** Which start of it this is: an earlier one's container is not listened to */
+	token: string;
+}
+
 export interface SplitState {
 	jobId: string;
 	/** What the windows are encoded from and with (windowed-encode.mjs encodeKey) */
@@ -39,7 +51,9 @@ export interface SplitState {
 	openedAt: number;
 	/** Seconds that were done when it was opened: they say nothing about the speed */
 	seconds0: number;
-	helpers: Record<string, { since: number }>;
+	helpers: Record<string, SplitHelper>;
+	/** Helpers that broke: after HELPER_FAILURES_MAX no more are started for this attempt */
+	failures?: number;
 }
 
 export type Claim = { window: number; take: string } | { wait: true };
@@ -58,7 +72,7 @@ export function openSplit(prev: SplitState | undefined, o: { jobId: string; key:
 	const state: SplitState = same
 		? each(lapsed(prev, now), (w) => (w.state === 'taken' && w.by === MAIN ? free(w) : w))
 		: { jobId: o.jobId, key: o.key, windows: o.seconds.map((seconds) => ({ state: 'free', seconds })), openedAt: now, seconds0: 0, helpers: {} };
-	return { ...state, openedAt: now, seconds0: secondsDone(state) };
+	return { ...state, openedAt: now, seconds0: secondsDone(state), failures: 0 };
 }
 
 /** The next window for `by`; `wait` when there is none now (one that is being encoded may come free). */
@@ -100,11 +114,18 @@ export function windowLost(prev: SplitState, window: number): SplitState {
 	return prev.windows[window]?.state === 'done' ? each(prev, (w, i) => (i === window ? { ...free(w), mainOnly: true } : w)) : prev;
 }
 
-/** A helper is gone, however it ended: its window is free for anyone. */
-export function helperGone(prev: SplitState, by: string): SplitState {
-	const { [by]: _gone, ...helpers } = prev.helpers;
-	return { ...each(prev, (w) => (w.state === 'taken' && w.by === by ? free(w) : w)), helpers };
+/** A helper is gone: its window is free for anyone. `failed`: it broke, and was not just done or told to stop. */
+export function helperGone(prev: SplitState, by: string, failed = false): SplitState {
+	const helpers = Object.fromEntries(Object.entries(prev.helpers).filter(([name]) => name !== by));
+	return { ...each(prev, (w) => (w.state === 'taken' && w.by === by ? free(w) : w)), helpers, failures: (prev.failures ?? 0) + (failed ? 1 : 0) };
 }
+
+export const helperSeen = (prev: SplitState, by: string, now: number): SplitState =>
+	(prev.helpers[by] ? { ...prev, helpers: { ...prev.helpers, [by]: { ...prev.helpers[by], seen: now } } } : prev);
+
+/** Helpers that are gone without a word. */
+export const helpersSilent = (state: SplitState, now: number): string[] =>
+	Object.entries(state.helpers).filter(([, h]) => now - h.seen > HELPER_SILENT_MS).map(([name]) => name);
 
 const secondsDone = (state: SplitState) => state.windows.reduce((n, w) => n + (w.state === 'done' ? w.seconds : w.state === 'taken' ? w.at ?? 0 : 0), 0);
 
@@ -113,6 +134,7 @@ const secondsDone = (state: SplitState) => state.windows.reduce((n, w) => n + (w
  * WINDOWS_PER_HELPER windows nobody has begun.
  */
 export function helpersWanted(state: SplitState, machines: number): number {
+	if ((state.failures ?? 0) >= HELPER_FAILURES_MAX) return 0;
 	const left = state.windows.filter((w, i) => w.state === 'free' && i > 0 && !w.mainOnly).length;
 	const have = Object.keys(state.helpers).length;
 	return Math.max(0, Math.min(Math.floor(left / WINDOWS_PER_HELPER), machines - 1 - have));

@@ -47,7 +47,7 @@ export interface Waiter {
 export interface SlotState {
 	leases: Record<string, Lease>;
 	waiters: Record<string, Waiter>;
-	/** By the helper's object name. They have no slot of their own: see acquireHelpers */
+	/** By the helper's object id (a name would need its tenant). They have no slot of their own: see acquireHelpers */
 	helpers: Record<string, HelperLease>;
 	/** Slots that may be in use now (min..max, autoscaled) */
 	allowed: number;

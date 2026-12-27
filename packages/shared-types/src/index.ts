@@ -218,6 +218,7 @@ export * from './play-integrity-key';
 // Concurrent R2 transcodes: the autoscaling min–max range up to Cloudflare's limit (Video providers → Cloudflare R2 settings)
 export * from './transcode-limit';
 export * from './originals-retention';
+export * from './long-videos';
 export * from './page-blocks';
 export * from './page-blocks.sample';
 export * from './channel-design';

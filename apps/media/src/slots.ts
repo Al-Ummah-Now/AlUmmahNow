@@ -16,27 +16,29 @@ export class TranscodeSlots extends DurableObject<Env> {
 		const { state, answer, evicted } = acquireSlot(await this.load(), videoId, jobId, range, Date.now());
 		await this.ctx.storage.put('slots', state);
 		if (evicted.length) {
-			const stopped = Promise.all(evicted.map((name) => this.env.TRANSCODER.get(this.env.TRANSCODER.idFromName(name)).stopHelping('a job needs its place')
-				.catch((error: unknown) => log.warn('[MediaSlots] Could not stop a helper', { helper: name, error: errorText(error) }))));
-			await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, EVICT_WAIT_MS))]);
+			const stopped = Promise.all(evicted.map((id) => this.env.TRANSCODER.get(this.env.TRANSCODER.idFromString(id)).stopHelping('a job needs its place')
+				.catch((error: unknown) => log.warn('[MediaSlots] Could not stop a helper', { helper: id, error: errorText(error) }))));
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			await Promise.race([stopped, new Promise((resolve) => { timer = setTimeout(resolve, EVICT_WAIT_MS); })]);
+			clearTimeout(timer);
 		}
 		return answer;
 	}
 
-	async acquireHelpers(videoId: string, jobId: string, names: string[], range: TranscodeRange): Promise<string[]> {
-		const { state, granted } = acquireHelpers(await this.load(), videoId, jobId, names, range, Date.now());
+	async acquireHelpers(videoId: string, jobId: string, ids: string[], range: TranscodeRange): Promise<string[]> {
+		const { state, granted } = acquireHelpers(await this.load(), videoId, jobId, ids, range, Date.now());
 		await this.ctx.storage.put('slots', state);
 		return granted;
 	}
 
-	async renewHelper(name: string, jobId: string): Promise<boolean> {
-		const { state, kept } = renewHelper(await this.load(), name, jobId, Date.now());
+	async renewHelper(id: string, jobId: string): Promise<boolean> {
+		const { state, kept } = renewHelper(await this.load(), id, jobId, Date.now());
 		await this.ctx.storage.put('slots', state);
 		return kept;
 	}
 
-	async releaseHelper(name: string, jobId: string): Promise<void> {
-		await this.ctx.storage.put('slots', releaseHelper(await this.load(), name, jobId, Date.now()));
+	async releaseHelper(id: string, jobId: string): Promise<void> {
+		await this.ctx.storage.put('slots', releaseHelper(await this.load(), id, jobId, Date.now()));
 	}
 
 	async renew(videoId: string, jobId: string, until: number): Promise<void> {

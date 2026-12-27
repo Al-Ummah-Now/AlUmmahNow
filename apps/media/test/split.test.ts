@@ -11,6 +11,8 @@ const claim = (s: SplitState, by: string, now = T) => {
 	return { ...out, window: 'window' in out.claim ? out.claim.window : null, take: 'take' in out.claim ? out.claim.take : '' };
 };
 
+const helper = { since: T, seen: T, token: 't' };
+
 describe('windows on several containers', () => {
 	it('gives every window to one container, the first to the main one', () => {
 		let state = open(4);
@@ -56,7 +58,7 @@ describe('windows on several containers', () => {
 	});
 
 	it('loses only its own window when a helper goes', () => {
-		let state = { ...open(4), helpers: { h1: { since: T }, h2: { since: T } } };
+		let state = { ...open(4), helpers: { h1: helper, h2: helper } };
 		for (const by of [MAIN, 'h1', 'h2']) state = claim(state, by).state as typeof state;
 		const gone = helperGone(state, 'h1');
 		assert.deepEqual(gone.windows.map((w) => w.state), ['taken', 'free', 'taken', 'free']);
@@ -78,11 +80,11 @@ describe('windows on several containers', () => {
 		assert.equal(helpersWanted(open(4), 8), 1);
 		assert.equal(helpersWanted(open(24), 8), 7);
 		assert.equal(helpersWanted(open(288), 1), 0);
-		assert.equal(helpersWanted({ ...open(24), helpers: { h1: { since: T }, h2: { since: T } } }, 4), 1);
+		assert.equal(helpersWanted({ ...open(24), helpers: { h1: helper, h2: helper } }, 4), 1);
 	});
 
 	it('says how far it is, on how many machines and how long it still takes', () => {
-		const a = claim({ ...open(4), helpers: { h1: { since: T } } }, MAIN);
+		const a = claim({ ...open(4), helpers: { h1: helper } }, MAIN);
 		const b = claim(windowDone(a.state, 0, a.take).state, 'h1');
 		const state = renewWindow(b.state, b.window!, b.take, 100, T + 1000).state;
 		assert.deepEqual(splitView(state, T + 1000), { seconds: 400, done: 1, total: 4, machines: 2, secondsLeft: null });

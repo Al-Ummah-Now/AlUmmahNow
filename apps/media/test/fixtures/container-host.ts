@@ -140,14 +140,14 @@ export function fakeBucket() {
 }
 
 /** One Transcoder object with its storage; `reset()` is a deploy (a new instance on the same storage). */
-export async function transcoderHost(platform: Platform, name = '00000000-0000-4000-8000-000000000001') {
+export async function transcoderHost(platform: Platform, name = '00000000-0000-4000-8000-000000000001', shared: Record<string, unknown> = {}) {
 	const { Transcoder } = await import('../../src/transcoder');
 	const kv = new Map<string, unknown>();
 	const db = new DatabaseSync(':memory:');
 	const container = new FakeContainer(platform);
 	const events: any[] = [];
 	const [MEDIA, MEDIA_PRIVATE] = [fakeBucket(), fakeBucket()];
-	const id = { toString: () => name, name, equals: () => true };
+	const id = { toString: () => (shared.TRANSCODER ? `id:${name}` : name), name, equals: () => true };
 	const storage = {
 		get: async (key: string) => structuredClone(kv.get(key)),
 		put: async (key: string, value: unknown) => void kv.set(key, structuredClone(value)),
@@ -177,11 +177,13 @@ export async function transcoderHost(platform: Platform, name = '00000000-0000-4
 		},
 		TRANSCODE_SLOTS: { idFromName: () => id, get: () => ({ renew: async () => {}, release: async () => {} }) },
 		TRANSCODER: { idFromName: () => id, get: () => object },
+		...shared,
 	};
 	const create = () =>
 		new Transcoder({ id, storage, container, exports: { ContainerProxy: () => ({}) }, blockConcurrencyWhile: (fn: () => unknown) => fn(), waitUntil: () => {}, abort: () => {} } as never, env) as any;
 	let object = create();
 	return {
+		kv,
 		get object() {
 			return object;
 		},
@@ -206,10 +208,51 @@ export async function transcoderHost(platform: Platform, name = '00000000-0000-4
 				await object.alarm();
 			} finally {
 				clearInterval(waited);
+				// The wait's own timer would keep the test process for its minute
+				clearTimeout(object.timeout);
 			}
 			return row.callback;
 		},
 	};
+}
+
+/**
+ * Several Transcoder objects of one deployment, made as they are asked for, with the real TranscodeSlots:
+ * what a long video on several containers needs. `platform(name)` is each object's container.
+ */
+export async function transcoderFleet(platform: (name: string) => Platform) {
+	const { TranscodeSlots } = await import('../../src/slots');
+	type Host = Awaited<ReturnType<typeof transcoderHost>>;
+	const hosts = new Map<string, Host>();
+	const idOf = (name: string) => ({ toString: () => `id:${name}`, name, equals: () => true });
+	/** Calls cross the boundary as the platform's do: arguments and answers are copies */
+	const stub = (name: string) => new Proxy({}, {
+		get: (_, method) => (method === 'then' ? undefined : async (...args: unknown[]) => {
+			const { object } = await host(name);
+			return structuredClone(await object[method](...structuredClone(args)));
+		}),
+	});
+	const kv = new Map<string, unknown>();
+	const shared: Record<string, unknown> = {
+		TRANSCODER: { idFromName: idOf, idFromString: (id: string) => idOf(id.slice(3)), get: (id: { name: string }) => stub(id.name) },
+		GLOBAL_SETTINGS: { get: async (key: string) => (settings[key] ? { json: async () => settings[key] } : null) },
+	};
+	const settings: Record<string, unknown> = {};
+	const slots = new TranscodeSlots({ storage: { get: async (key: string) => structuredClone(kv.get(key)), put: async (key: string, value: unknown) => void kv.set(key, structuredClone(value)) } } as never, shared as never);
+	shared.TRANSCODE_SLOTS = { idFromName: () => 'global', get: () => slots };
+	const making = new Map<string, Promise<Host>>();
+	const host = (name: string): Promise<Host> => {
+		if (!making.has(name)) {
+			making.set(name, transcoderHost(platform(name), name, shared).then((made) => {
+				// One storage for the deployment
+				shared.MEDIA_PRIVATE ??= made.MEDIA_PRIVATE;
+				hosts.set(name, made);
+				return made;
+			}));
+		}
+		return making.get(name)!;
+	};
+	return { host, hosts, slots, settings };
 }
 
 /** Unhandled rejections while `run` runs, as the platform would log them against the invocation. */

@@ -138,6 +138,8 @@ export interface TranscoderJobView {
   nextRetryAt: string | null;
   progress: number | null;
   error: string | null;
+  /** A long video being encoded on several machines (apps/media split.ts): windows, containers at work, and the time the encode still needs */
+  split?: { done: number; total: number; machines: number; secondsLeft: number | null };
 }
 
 /** The source's SHA-256 stays on the server. */
