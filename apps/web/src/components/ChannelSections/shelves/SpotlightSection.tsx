@@ -12,6 +12,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 import { HeroThumb } from '@/components/ThemeDemo/HomeHero';
 import { glueDashes } from '@/lib/format/glueDashes';
+import { heroTitleWrap, keepLastWordsTogether } from '@/lib/format/titleWrap';
 
 interface SpotlightProps {
   channelId: string;
@@ -82,10 +83,10 @@ export function SpotlightSection({ channelId, trailer, returning }: SpotlightPro
         </HeroThumb>
         <div className="home-hero-b">
           <span className="home-hero-tag">{kind === 'trailer' ? r.trailer : r.forSubscribers}</span>
-          <h2 dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{glueDashes(title)}</h2>
+          <h2 dir="auto" className="own-dir line-clamp-3 [overflow-wrap:anywhere]" style={heroTitleWrap(title, lang)}>{keepLastWordsTogether(glueDashes(title))}</h2>
           <p><VideoMeta video={video} lang={lang} /></p>
           {description && (
-            <p className="spotlight-desc" dir="auto">
+            <p className="own-dir spotlight-desc" dir="auto">
               {description}
             </p>
           )}

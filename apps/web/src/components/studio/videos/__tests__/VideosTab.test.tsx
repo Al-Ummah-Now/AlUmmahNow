@@ -461,7 +461,7 @@ describe('VideosTab', () => {
     const titles = await screen.findAllByTestId('studio-video-title');
     expect(titles.map((title) => title.textContent)).toEqual([long, unspaced]);
     for (const title of titles) {
-      expect(title).toHaveClass('line-clamp-2', '[overflow-wrap:anywhere]', 'max-w-full');
+      expect(title).toHaveClass('own-dir', 'line-clamp-2', '[overflow-wrap:anywhere]');
       expect(title).not.toHaveClass('truncate');
       expect(title.parentElement).toHaveClass('min-w-0', 'flex-1');
     }

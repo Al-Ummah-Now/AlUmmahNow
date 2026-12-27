@@ -375,7 +375,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                 {recent.map((video) => (
                   // A grid, not justify-between: the theme lets justify-between rows wrap (theme/system.css)
                   <li key={video.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <Link href={editHref(video)} dir="auto" className="min-w-0 line-clamp-2 text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(video, locale)}</Link>
+                    <Link href={editHref(video)} dir="auto" className="own-dir min-w-0 line-clamp-2 text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(video, locale)}</Link>
                     <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground" data-status={video.studioStatus}>
                       {statuses[video.studioStatus] ?? video.studioStatus}
                     </span>
@@ -394,7 +394,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                 {latest.thumbnailUrl?.trim() ? <Image src={latest.thumbnailUrl} alt="" fill sizes="112px" className="object-cover" unoptimized /> : <Film aria-hidden="true" className="h-6 w-6" />}
               </div>
               <div className="min-w-0 text-sm">
-                <Link href={editHref(latest)} dir="auto" className="line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(latest, locale)}</Link>
+                <Link href={editHref(latest)} dir="auto" className="own-dir line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline">{studioVideoTitle(latest, locale)}</Link>
                 <p className="mt-1 text-muted-foreground">
                   {fillTemplate(locale, text.counts, { views: formatCountNoun(locale, latest.views, 'view', CARD_COUNT), likes: formatCountNoun(locale, latest.likesCount, 'like', CARD_COUNT), comments: formatCountNoun(locale, latest.commentsCount, 'comment', CARD_COUNT) })}
                 </p>
@@ -426,7 +426,7 @@ export function StudioDashboard({ locale, channelId, role, liveOn = false, uploa
                     </Link>
                     <ul className="space-y-1">
                       {drafts.map((video) => (
-                        <li key={video.id}><Link href={editHref(video)} dir="auto" className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere] hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link></li>
+                        <li key={video.id}><Link href={editHref(video)} dir="auto" className="own-dir line-clamp-2 text-muted-foreground [overflow-wrap:anywhere] hover:text-foreground hover:underline">{studioVideoTitle(video, locale)}</Link></li>
                       ))}
                     </ul>
                   </div>

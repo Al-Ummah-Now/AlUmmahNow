@@ -81,7 +81,7 @@ export function NotInterestedSettings() {
                     </span>
                     <span className="min-w-0 flex-1 basis-40">
                       {video ? (
-                        <Link href={`/${lang}/video/${encodeURIComponent(id)}`} dir="auto" className="line-clamp-2 font-semibold text-foreground hover:underline">{title}</Link>
+                        <Link href={`/${lang}/video/${encodeURIComponent(id)}`} dir="auto" className="own-dir line-clamp-2 font-semibold text-foreground hover:underline">{title}</Link>
                       ) : (
                         <span className="block font-semibold text-foreground">{title}</span>
                       )}

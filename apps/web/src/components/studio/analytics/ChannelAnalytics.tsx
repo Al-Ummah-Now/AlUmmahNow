@@ -243,7 +243,7 @@ export function ChannelAnalytics({ locale, channelId, channelCreated }: Props) {
                     {sorted.map((item) => (
                       <tr key={item.videoId} className="border-b border-border" data-testid="studio-top-row">
                         <td className="w-full max-w-0 p-2">
-                          <Link href={videoHref(item.videoId)} dir="auto" title={topContentTitle(item, locale)} className="line-clamp-2 break-words text-foreground hover:underline" data-testid="studio-top-title">{topContentTitle(item, locale)}</Link>
+                          <Link href={videoHref(item.videoId)} dir="auto" title={topContentTitle(item, locale)} className="own-dir line-clamp-2 break-words text-foreground hover:underline" data-testid="studio-top-title">{topContentTitle(item, locale)}</Link>
                         </td>
                         <td className="whitespace-nowrap p-2 text-end tabular-nums">{number.format(item.views)}</td>
                         <td className="whitespace-nowrap p-2 text-end tabular-nums">{formatWatchTime(locale, watchTimeUnit(Math.max(0, ...sorted.map((row) => row.watchTime || 0))))(item.watchTime)}</td>

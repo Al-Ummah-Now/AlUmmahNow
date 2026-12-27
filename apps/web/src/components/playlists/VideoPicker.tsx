@@ -309,7 +309,7 @@ export default function VideoPicker({ channelId, selected, onChange, excludeIds,
                     {duration && <span className="pl-dur">{duration}</span>}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={`line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto" data-testid="picker-video-title"><Highlight text={title} query={debounced} /></span>
+                    <span className={`own-dir line-clamp-2 text-sm font-medium ${TEXT}`} dir="auto" data-testid="picker-video-title"><Highlight text={title} query={debounced} /></span>
                     <span className="mt-1 flex flex-wrap gap-1">
                       {video.isShort && <span className="bdg bdg-ok">{p.shortBadge}</span>}
                       {video.isPublic === false && <span className="bdg pl-bdg-muted">{t.playlist.privateLabel}</span>}

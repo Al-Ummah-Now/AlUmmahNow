@@ -21,7 +21,10 @@ const FLEX_PARENT = /(^|[\s"'`])(inline-)?(flex|grid)(?=[\s"'`]|$)/;
 const NAMES_SOMETHING = /^(title|name|description|label|about|bio|who|channel|city|secondary|labels|\w*(Title|Name|Description|Label|Labels|Line)(En|Ar|Localized)?|(title|name)(En|Ar|Of|For|_\w+)|\w+_(title|name|description))$/;
 /** Its side is set already: by a class or a style of its own, or by .aun-start-text around it (system.css) */
 const SIDE_SET = /\bown-dir\b|\bplace-items-center\b|text-left \[html\[dir=rtl\]_&\]:text-right|text-align:match-parent|\btext-center\b/;
-/** Several lines cut with an ellipsis start at their own side: Chrome puts the ellipsis outside the box otherwise */
+/**
+ * Several lines cut with an ellipsis. Their text keeps its own side (Chrome puts the ellipsis outside the box otherwise),
+ * so `.own-dir` makes the box hug the text: without it the title and the line under it start at opposite sides.
+ */
 const CLAMP = /\bline-clamp-\d/;
 
 function files(dir) {
@@ -83,9 +86,13 @@ function shownNames(node, found = []) {
 function ownSideTitles({ src, css, ownSide = {} }) {
   const styles = css.map((path) => readFileSync(path, 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const oneLine = classesWith(styles, /text-overflow:\s*ellipsis/);
-  const SEVERAL = /-webkit-line-clamp:\s*[2-9]|unicode-bidi:\s*plaintext/;
-  const manyLines = classesWith(styles, SEVERAL);
-  const manyLineTags = tagsInClasses(styles, SEVERAL);
+  const CUT = /-webkit-line-clamp:\s*[2-9]/;
+  const cut = classesWith(styles, CUT);
+  const cutTags = tagsInClasses(styles, CUT);
+  const plaintext = classesWith(styles, /unicode-bidi:\s*plaintext/);
+  // The selectors of the .own-dir rule that makes a clamped title's box hug its text
+  const hugs = [...styles.matchAll(/([^{}]*\.own-dir[^{}]*)\{([^{}]*)\}/g)].filter(([, , body]) => /inline-size:\s*fit-content/.test(body)).map(([, selector]) => selector).join(' ');
+  const hugged = (selector) => new RegExp(`${selector.replace(/[.\\-]/g, '\\$&')}(?![\\w-])`).test(hugs);
   const has = (names, className) => (className.match(/[\w-]+/g) ?? []).some((name) => names.has(name));
   const ok = [];
   const wrong = [];
@@ -99,12 +106,14 @@ function ownSideTitles({ src, css, ownSide = {} }) {
         const opening = node.openingElement;
         const tag = opening.tagName.getText();
         const className = attribute(opening, 'className');
-        const isBox = BLOCK_TAG.test(tag) || BLOCK_CLASS.test(className) || has(oneLine, className) || FLEX_PARENT.test(parents.at(-1) ?? '');
+        const cutBy = [...(CLAMP.test(className) ? ['line-clamp'] : []), ...(className.match(/[\w-]+/g) ?? []).filter((name) => cut.has(name)).map((name) => `.${name}`), ...cutTags.filter(([name, inner]) => inner === tag && parents.some((p) => has(new Set([name]), p))).map(([name, inner]) => `.${name} ${inner}`)];
+        const isBox = cutBy.length > 0 || BLOCK_TAG.test(tag) || BLOCK_CLASS.test(className) || has(oneLine, className) || FLEX_PARENT.test(parents.at(-1) ?? '');
         const shown = node.children.flatMap((child) => shownNames(child));
         if (/^("auto"|\{.*'auto')/.test(attribute(opening, 'dir')) && !NOT_A_LINE.test(tag) && isBox && shown.some((name) => NAMES_SOMETHING.test(name))) {
-          const clamped = CLAMP.test(className) || has(manyLines, className) || manyLineTags.some(([name, inner]) => inner === tag && parents.some((p) => has(new Set([name]), p)));
-          const fine = SIDE_SET.test(className) || /textAlign: start\b/.test(attribute(opening, 'style')) || clamped || parents.some((p) => /\baun-start-text\b/.test(p));
-          (fine ? ok : wrong).push(`${relative(src, path)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} <${tag}> ${[...new Set(shown)].join(' ')}`);
+          const fine = SIDE_SET.test(className) || /textAlign: start\b/.test(attribute(opening, 'style')) || has(plaintext, className) || parents.some((p) => /\baun-start-text\b/.test(p));
+          // A title cut after several lines needs .own-dir, and its class or tag in that rule
+          const together = /\btext-center\b/.test(className) || (/\bown-dir\b/.test(className) && cutBy.every(hugged) && !/\btext-start\b|text-balance|text-wrap:balance/.test(className));
+          ((cutBy.length ? together : fine) ? ok : wrong).push(`${relative(src, path)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} <${tag}> ${[...new Set(shown)].join(' ')}`);
         }
         parents = [...parents, className];
       }

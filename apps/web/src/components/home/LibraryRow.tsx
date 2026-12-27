@@ -43,6 +43,7 @@ import {
   type LibraryListKind,
   type ListLibraryCard,
 } from '@/lib/home/library-row';
+import { keepLastWordsTogether } from '@/lib/format/titleWrap';
 import { formatVideoCount, keepNumbersWithUnits } from '@/lib/format/videoMeta';
 import { watchHref } from '@/lib/playlists/playback';
 import { channelLabel } from '@/lib/channel-name';
@@ -117,7 +118,7 @@ function UpNext({ items, label, testId }: { items: NextItem[]; label: string; te
               <VideoThumbnail src={item.thumbnail} alt="" style={THUMBNAIL_16_9} />
             </span>
             <span className="hlib-next-text">
-              <span className="hlib-next-title" dir="auto">{item.title}</span>
+              <span className="own-dir hlib-next-title" dir="auto">{keepLastWordsTogether(item.title)}</span>
               {item.detail && <span className="own-dir hlib-next-detail" dir="auto">{item.detail}</span>}
               {item.metadata && <span className="hlib-next-detail">{item.metadata}</span>}
             </span>
@@ -220,7 +221,7 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                   lang={lang}
                   stack="always"
                   parts={[
-                    { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{title}</strong> },
+                    { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{keepLastWordsTogether(title)}</strong> },
                     { key: 'watched', keep: true, node: watched },
                   ]}
                 />
@@ -272,7 +273,7 @@ export function LibraryRow({ initialCards, initialPartial = false, initialUserId
                 lang={lang}
                 stack="always"
                 parts={[
-                  { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{title}</strong> },
+                  { key: 'title', node: <strong dir="auto" className="plc-meta-title own-dir">{keepLastWordsTogether(title)}</strong> },
                   ...(channel ? [{ key: 'channel', node: <span dir="auto" className="plc-meta-line own-dir">{channel}</span> }] : []),
                 ]}
               />

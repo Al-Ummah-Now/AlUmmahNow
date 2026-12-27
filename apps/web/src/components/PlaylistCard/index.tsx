@@ -32,7 +32,7 @@ export function PlaylistCard(playlist: Playlist) {
       meta={
         <>
           {playlist.description && (
-            <p dir="auto" className="plc-meta">
+            <p dir="auto" className="own-dir plc-meta">
               {playlistDescription(playlist, lang)}
             </p>
           )}

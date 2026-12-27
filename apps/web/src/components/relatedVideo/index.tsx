@@ -20,7 +20,7 @@ const RelatedVideo: React.FC<VideoInfo> = (info) => {
         {duration && <span className="rv-d">{duration}</span>}
       </div>
       <div className="rv-b">
-        <h3 className="rv-title" dir="auto">{removeUnwantedChars(info.titleLocalized?.[lang] || info.title)}</h3>
+        <h3 className="own-dir rv-title" dir="auto">{removeUnwantedChars(info.titleLocalized?.[lang] || info.title)}</h3>
         <p className="rv-sub">{channelLabel(info, lang)}</p>
         <p className="rv-sub"><VideoMeta video={info} lang={lang} /></p>
       </div>

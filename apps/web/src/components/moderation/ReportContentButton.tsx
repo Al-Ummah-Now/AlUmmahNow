@@ -215,7 +215,7 @@ const ReportContentButton: React.FC<ReportContentButtonProps> = ({
                         an Arabic page reads left to right), clamped to two lines: the browser ends it with an
                         ellipsis at the text's own end instead of a mid-word cut */}
                     <p className="text-sm text-[var(--fanous-c-dialog-muted)]">{t.reportContent.reporting}</p>
-                    <p dir="auto" className="text-sm font-semibold text-[var(--fanous-c-dialog-muted)] mb-2 line-clamp-2 text-start [overflow-wrap:anywhere]" data-testid="report-quote">
+                    <p dir="auto" className="own-dir text-sm font-semibold text-[var(--fanous-c-dialog-muted)] mb-2 line-clamp-2 [overflow-wrap:anywhere]" data-testid="report-quote">
                       {contentTitle || contentTypeLabel}
                     </p>
                   </div>

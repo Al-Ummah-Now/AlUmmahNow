@@ -266,6 +266,25 @@ html.dark .aun-menu {
   text-align: -webkit-match-parent;
   text-align: match-parent;
 }
+/* Several lines cut with an ellipsis: the box hugs the text, and the text keeps its own side (Chrome loses the "…" otherwise) */
+.own-dir[dir='auto'][class*='line-clamp'] {
+  text-align: start;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  text-wrap: wrap;
+}
+/* Only a text that is really cut keeps its own side: a scroll timeline runs only where there is more text than the box shows */
+@supports (animation-timeline: scroll(self)) {
+  .own-dir[dir='auto'][class*='line-clamp'] {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+    animation: own-dir-cut linear both;
+    animation-timeline: scroll(self);
+  }
+}
+@keyframes own-dir-cut {
+  from, to { text-align: start; }
+}
 /*
  * The first line of a card keeps clear of the card's "!" (aun-help.css), which sits at the page's end. A title in
  * its own direction has its end at the other side, so its clear space is given by side here.

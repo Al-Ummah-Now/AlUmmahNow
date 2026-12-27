@@ -787,7 +787,7 @@ export function PickedChip({
       {item ? <Thumb suggestion={item} /> : <span aria-hidden="true" className="h-9 w-1" />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">
-          <Tip text={id} className="line-clamp-2 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">
+          <Tip text={id} className="own-dir line-clamp-2 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">
             {name}
           </Tip>
           {item && <InvitedBadge suggestion={item} />}
