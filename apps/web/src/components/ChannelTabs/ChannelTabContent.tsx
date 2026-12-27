@@ -13,6 +13,7 @@ import { ChannelsTabContent } from './ChannelsTabContent';
 import { AboutTabContent } from './AboutTabContent';
 import { TabManageLink } from './TabManageLink';
 import { ChannelUpcomingEvents } from '@/components/events/ChannelUpcomingEvents';
+import { useChannelLiveNow } from '@/hooks/useChannelLiveNow';
 import type { ChannelTabInitial } from './initial';
 import type { ChannelHomeLayout } from '@/lib/channel-design/home-layout';
 
@@ -38,16 +39,19 @@ export function ChannelTabContent({
   // Only the tab the server read for: a tab changed without a server round trip loads its own data
   const seed = initial?.tab === activeTab ? initial : undefined;
 
+  // The server's answer until the page's own arrives
+  const liveNow = useChannelLiveNow(channelId) ?? initial?.liveNow;
+
   return (
     <div className="p-5">
       {/* Manage link for people who run the channel (nothing for visitors) */}
       <TabManageLink channelId={channelId} tab={activeTab} />
 
       {/* Upcoming online events schedule strip (hidden when eventCalendar is off or empty) */}
-      {(activeTab === 'home' || activeTab === 'live') && <ChannelUpcomingEvents channelId={channelId} />}
+      {(activeTab === 'home' || activeTab === 'live') && <ChannelUpcomingEvents channelId={channelId} hideLive={liveNow !== undefined} />}
 
       {/* Home Tab */}
-      {activeTab === 'home' && <HomeTabContent channelId={channelId} initialSections={seed?.sections} initialFallback={seed?.fallback} initialPartial={seed?.partial} layout={homeLayout} />}
+      {activeTab === 'home' && <HomeTabContent channelId={channelId} initialSections={seed?.sections} initialFallback={seed?.fallback} initialPartial={seed?.partial} layout={homeLayout} liveNow={liveNow} />}
 
       {/* Videos Tab */}
       {activeTab === 'videos' && <VideosTabContent channelId={channelId} initialPage={seed?.page} />}

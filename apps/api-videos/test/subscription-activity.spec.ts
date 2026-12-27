@@ -13,6 +13,8 @@ import { MemoryBucket, buildApp } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 import { SqliteD1 } from './search-sqlite-d1';
 
+import { syncLiveMetadata } from '@al-ummah/shared-types';
+
 const DAY = 86_400_000;
 const now = Date.now();
 
@@ -30,9 +32,18 @@ async function world(channels: Seed[], subscribedAt = now - 30 * DAY) {
 		if (c.latest) {
 			// An older video and a hidden newer one change nothing
 			for (const [suffix, created, visible] of [['a', c.latest - DAY, 1], ['b', c.latest, 1], ['c', c.latest + 1000, 0]] as const) {
-				await search.prepare('INSERT INTO search_videos (id, channel_id, visible, is_live, created_at, payload) VALUES (?, ?, ?, ?, ?, ?)')
-					.bind(`${c.id}-${suffix}`, c.id, visible, c.live && suffix === 'a' ? 1 : 0, created, '{}').run();
+				await search.prepare('INSERT INTO search_videos (id, channel_id, visible, created_at, payload) VALUES (?, ?, ?, ?, ?)')
+					.bind(`${c.id}-${suffix}`, c.id, visible, created, '{}').run();
 			}
+		}
+		// The streams as their records are indexed: only one on air that everyone may see makes a channel live
+		const stream = (id: string, over: object) => syncLiveMetadata(search as never, `${c.id}-${id}`, { id: `${c.id}-${id}`, channelId: c.id, userId: `owner-${c.id}`, title: id, status: 'live', dateCreated: new Date(now).toISOString(), ...over }, 1);
+		if (c.live) await stream('on-air', {});
+		else {
+			await stream('private', { isPrivate: true });
+			await stream('hidden', { isHidden: true });
+			await stream('over', { status: 'ended', vodUrl: 'https://live.example.test/vod.m3u8' });
+			await stream('soon', { status: 'scheduled', scheduledStartTime: new Date(now + DAY).toISOString() });
 		}
 		await subscribe(notifications as unknown as D1Database, { id: c.id, subscriptions: [] }, { userId: 'me' }, at++);
 	}

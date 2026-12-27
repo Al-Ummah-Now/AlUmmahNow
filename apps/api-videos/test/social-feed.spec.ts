@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SqliteD1 } from './search-sqlite-d1';
 import { MemoryBucket, videoFixture } from './helpers';
+import { runOwnershipPass } from '../src/lib/search/ownership';
 import { buildRss, feedItems, previewItems, xml, FEED_ITEMS } from '../src/lib/social/feed';
 import { loadSocialContent } from '../src/lib/social/content';
 import { composePostText } from '@al-ummah/shared-types';
@@ -105,6 +106,23 @@ describe('channel feeds', () => {
 		assert.deepEqual((await feedItems(env, 'ch1', 'posts'))!.items.map((i) => i.content.entityId), ['p1']);
 		assert.equal(await feedItems(env, 'gone', 'all'), null);
 		assert.equal(await feedItems(env, 'missing', 'all'), null);
+	});
+
+	it('the live feed lists the streams a visitor finds on the Live tab that aired: on air and recorded', async () => {
+		const { env } = setup();
+		const put = (id: string, over: object) => env.videos.put(`livestream:${id}`, JSON.stringify({ id, channelId: 'ch1', title: `Stream ${id}`, status: 'ended', actualStartTime: '2026-11-13T18:00:00.000Z', actualEndTime: '2026-11-13T19:00:00.000Z', vodUrl: 'https://live.example.test/vod.m3u8', dateCreated: '2026-11-13T17:00:00.000Z', ...over }));
+		await put('f1', { actualStartTime: '2026-11-10T18:00:00.000Z' });
+		await put('f2', { status: 'live', actualStartTime: '2026-11-14T18:00:00.000Z' });
+		await put('f3', { vodUrl: undefined });
+		await put('f4', { isPrivate: true });
+		await put('f5', { status: 'scheduled', scheduledStartTime: '2999-01-01T00:00:00.000Z' });
+		await put('f6', { isHidden: true });
+		await runOwnershipPass(env as never, 'stream');
+		const feed = (await feedItems(env, 'ch1', 'live'))!;
+		assert.deepEqual(feed.items.map((i) => i.content.entityId), ['f2', 'f1']);
+		const rss = buildRss(feed, 'live', 'en', `${WEB}/feeds/ch1/live.xml`);
+		assert.match(rss, /<guid isPermaLink="false">live:f2<\/guid>/);
+		assert.match(rss, new RegExp(`<link>${WEB}/en/live/f2</link>`));
 	});
 
 	it("gives Studio's post preview the newest public item of each kind, skipping ones made private", async () => {

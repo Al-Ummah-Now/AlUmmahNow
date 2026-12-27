@@ -21,14 +21,14 @@ export interface ChannelTab {
  * Channel tabs configuration
  */
 /**
- * What each content tab holds for a visitor (GET /api/channels/:id/tabs, #1669): public,
+ * What each content tab holds for a visitor (GET /api/channels/:id/tabs, #1669; `live` for whoever asks): public,
  * published items only. The channel page hides an empty Shorts, Live, Playlists, Community
  * or Channels tab from visitors (no hollow pages); its owner still sees every tab.
  */
 export interface ChannelTabCounts {
   videos: number; // Long-form videos
   shorts: number;
-  live: number; // Live streams (live, upcoming and past)
+  live: number; // Live streams the Live tab lists for the viewer (live, upcoming, past with a recording)
   playlists: number; // Public playlists
   community: number; // Public posts
   channels: number; // Channels on the Channels tab (featured, plus 1 for public subscriptions)

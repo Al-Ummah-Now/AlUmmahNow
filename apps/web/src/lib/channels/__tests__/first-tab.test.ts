@@ -1,10 +1,10 @@
 import { activeChannelTab, loadChannelFirstTab } from '../first-tab';
 import { getChannelTabConfig } from '@/lib/api/channel-tabs';
-import { getChannelPlaylists, getChannelShorts, getChannelVideos } from '@/lib/api/channels';
+import { getChannelLiveStreams, getChannelPlaylists, getChannelShorts, getChannelVideos } from '@/lib/api/channels';
 import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
 
 jest.mock('@/lib/api/channel-tabs', () => ({ getChannelTabConfig: jest.fn() }));
-jest.mock('@/lib/api/channels', () => ({ getChannelVideos: jest.fn(), getChannelShorts: jest.fn(), getChannelPlaylists: jest.fn() }));
+jest.mock('@/lib/api/channels', () => ({ getChannelLiveStreams: jest.fn(), getChannelVideos: jest.fn(), getChannelShorts: jest.fn(), getChannelPlaylists: jest.fn() }));
 jest.mock('@/lib/api/channel-sections', () => ({ listChannelSectionsPopulated: jest.fn() }));
 
 const config = getChannelTabConfig as jest.Mock;
@@ -32,6 +32,19 @@ describe('channel first tab (server-rendered channel page)', () => {
       initial: { tab: 'home', sections: [{ ...filled, populatedContent: { videos: [{ id: 'v1', thumbnailUrl: '/thumb/v1.jpg', views: 1 }] } }] },
     });
     expect(videos).not.toHaveBeenCalled();
+  });
+
+  it('should bring who is live now with the Home tab, without a signed picture or a video thumbnail', async () => {
+    config.mockResolvedValue(null);
+    sections.mockResolvedValue([{ id: 's1', type: 'recent_uploads', populatedContent: { videos: [{ id: 'v1' }] } }]);
+    (getChannelLiveStreams as jest.Mock).mockResolvedValue({ data: [
+      { id: 'l1', title: 'On air', channelId: 'c1', isPublic: true, views: 0, thumbnailUrl: SIGNED, liveStream: { status: 'live', kind: 'live', currentViewers: 3 } },
+      { id: 'l2', title: 'Also', channelId: 'c1', isPublic: true, views: 0, thumbnailUrl: 'https://images.test/l2.jpg', liveStream: { status: 'live', kind: 'live', currentViewers: 0 } },
+    ] });
+    const { initial } = await loadChannelFirstTab('c1', undefined);
+    expect(getChannelLiveStreams).toHaveBeenCalledWith('c1', { limit: 24, active: true });
+    expect(initial?.partial).toBeUndefined();
+    expect(initial?.liveNow?.map((s) => [s.id, s.status, s.thumbnailUrl])).toEqual([['l1', 'live', undefined], ['l2', 'live', 'https://images.test/l2.jpg']]);
   });
 
   it('should read the Home sections beside the tab configuration, not after it', async () => {

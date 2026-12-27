@@ -10,12 +10,13 @@ import {
 } from "./types";
 import { apiRequestServer, buildApiUrl, buildQueryParams } from "./api-client";
 import { apiSegment } from "@/lib/security/safe-input";
+import { isValidContentId } from "@/lib/embed/params";
 import { getServerAuthContext } from "./server-auth";
 import { logger } from '@/lib/logger-server';
 
 // Validation patterns
-const CURSOR_PATTERN = /^[a-zA-Z0-9_-]+$/;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The API's own cursors: `ks:` and base64 text
+const CURSOR_PATTERN = /^[a-zA-Z0-9_\-:.~+/=|]+$/;
 const VALID_STATUSES = ['live', 'scheduled', 'ended', 'cancelled'] as const;
 const MAX_LIMIT = 100;
 
@@ -69,10 +70,10 @@ function validateQueryParams(params?: LiveStreamQueryParams): {
   }
 
   if (params?.channelId !== undefined) {
-    if (typeof params.channelId === 'string' && UUID_PATTERN.test(params.channelId)) {
+    if (isValidContentId(params.channelId)) {
       validated.channelId = params.channelId;
     } else {
-      logger.warn('[listLiveStreams] Invalid channelId parameter, must be a valid UUID', {
+      logger.warn('[listLiveStreams] Invalid channelId parameter, must be a content id', {
         provided: params.channelId
       });
     }
@@ -94,6 +95,8 @@ export async function listLiveStreams(
   params?: LiveStreamQueryParams
 ): Promise<ApiResponse<PaginationResponse<LiveStream>> | null> {
   const validatedParams = validateQueryParams(params);
+  // Never answer one channel's list with every channel's streams
+  if (params?.channelId !== undefined && !validatedParams.channelId) return null;
 
   const queryString = buildQueryParams({
     limit: validatedParams.limit,

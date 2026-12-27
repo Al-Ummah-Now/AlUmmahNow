@@ -136,7 +136,9 @@ describe('records of the videos bucket that are not videos', () => {
 							]);
 							const name = `${who ?? 'signed out'}: ${method} ${path}${spot ? ` (${spot})` : ''}${query.split('=')[0]}`;
 							const text = res ? await res.text().catch(() => '') : '';
-							if (MARKS.some((mark) => text.includes(mark))) wrong.push(`${name} shows it`);
+							// The channel's Live tab lists its streams to its owner, private ones too; never an address of theirs
+							const marks = who === OWNER && path === '/api/channels/:id/live' ? ['live.test'] : MARKS;
+							if (marks.some((mark) => text.includes(mark))) wrong.push(`${name} shows it`);
 							if (internal(env) !== before) {
 								wrong.push(`${name} changes it`);
 								for (const [key, value] of JSON.parse(before)) env.videos.store.set(key, value);

@@ -8,6 +8,8 @@ import { populateSectionContent } from '../src/lib/channelSectionPopulator';
 import { MemoryBucket, buildApp, videoFixture } from './helpers';
 import { SqliteD1 } from './search-sqlite-d1';
 
+const VISITOR = Promise.resolve({ manages: false, premieresOn: false });
+
 /**
  * Channel tab counts (#1669): what each tab holds for a visitor, so the page hides empty
  * Shorts, Live, Playlists, Community and Channels tabs. Indexed reads only.
@@ -22,7 +24,8 @@ function env() {
 		hidden: videoFixture({ id: 'hidden', channelId: 'c1', duration: 900, isHidden: true }),
 		processing: videoFixture({ id: 'processing', channelId: 'c1', duration: 900, uploadStatus: 'processing' }),
 		short1: videoFixture({ id: 'short1', channelId: 'c1', duration: 30, width: 1080, height: 1920 }),
-		live1: videoFixture({ id: 'live1', channelId: 'c1', duration: 0, isLive: true }),
+		'livestream:st1': { id: 'st1', title: 'On air', channelId: 'c1', userId: 'owner', status: 'live', dateCreated: '2026-01-01T00:00:00.000Z' },
+		'livestream:st2': { id: 'st2', title: 'Not public', channelId: 'c1', userId: 'owner', status: 'live', isPrivate: true, dateCreated: '2026-01-01T00:00:00.000Z' },
 		other: videoFixture({ id: 'other', channelId: 'c2', duration: 900 }),
 	};
 	const sections = new MemoryBucket({
@@ -52,9 +55,10 @@ describe('channel tab counts', () => {
 		const { raw } = env();
 		await runOwnershipPass(raw as never, 'channel');
 		await runOwnershipPass(raw as never, 'video');
+		await runOwnershipPass(raw as never, 'stream');
 		raw.SEARCH_DB.trace = [];
-		const counts = await channelTabCounts(raw as never, 'c1');
-		for (const table of ['search_playlists', 'search_posts']) {
+		const counts = await channelTabCounts(raw as never, 'c1', VISITOR);
+		for (const table of ['search_playlists', 'search_posts', 'live_stream_metadata']) {
 			const query = raw.SEARCH_DB.trace.find((q) => q.sql.includes('FROM ' + table));
 			assert.ok(query);
 			assert.match(raw.SEARCH_DB.plan(query).join(' '), /channel_id=\?/);
@@ -66,7 +70,7 @@ describe('channel tab counts', () => {
 
 	it('is null (every tab shown) while the ownership index is incomplete', async () => {
 		const { raw } = env();
-		assert.equal(await channelTabCounts(raw as never, 'c1'), null);
+		assert.equal(await channelTabCounts(raw as never, 'c1', VISITOR), null);
 	});
 
 	it('GET /api/channels/:id/tabs returns the counts with the config', async () => {
@@ -134,8 +138,8 @@ describe('channel tab counts', () => {
 		await runOwnershipPass(raw as never, 'video');
 		const cards = [{ id: 'c1', videosCount: 0 }, { id: 'c2', videosCount: 0 }];
 		await attachLiveChannelVideoCounts(raw as never, cards);
-		// c1: the two long videos, the Short and the live stream; c2: one video
-		assert.deepEqual(cards.map((c) => c.videosCount), [4, 1]);
+		// c1: the two long videos and the Short; c2: one video
+		assert.deepEqual(cards.map((c) => c.videosCount), [3, 1]);
 	});
 
 	it('channel cards keep the indexed count while the ownership index is incomplete', async () => {

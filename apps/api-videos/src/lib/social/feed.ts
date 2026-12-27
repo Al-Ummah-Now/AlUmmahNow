@@ -4,12 +4,14 @@
  * them somehow"). Public items only, newest first, each with its link, thumbnail enclosure and Media RSS
  * thumbnail. The web app serves them at /feeds/{channelId}/{kind}.xml (socialFeedPath).
  *
- * Items come from the search index (public rows of the channel, one indexed query) and are then read like a
+ * Items come from the search index (public rows of the channel, one indexed query; live: the channel's streams on
+ * air and past ones with a recording, lib/live/channelStreams.ts) and are then read like a
  * post would be (loadSocialContent), so anything made private since it was indexed is left out.
  */
 import { SOCIAL_LANGUAGES, metaSeparator, type SocialEvent, type SocialFeedKind, type SocialLanguage, type SocialPreview } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { logger } from '../logger';
+import { LIVE_NOW, PAST, channelLiveStreams, type ChannelStreamsEnv } from '../live/channelStreams';
 import { channelCardUrls, loadSocialContent, webOrigin, type SocialContent, type SocialContentEnv } from './content';
 
 export const FEED_ITEMS = 30;
@@ -37,12 +39,18 @@ interface Row {
 }
 
 async function videoRows(db: D1Database, channelId: string, kind: SocialFeedKind): Promise<Row[]> {
-	const filter = kind === 'videos' ? 'AND is_short = 0 AND is_live = 0' : kind === 'shorts' ? 'AND is_short = 1' : kind === 'live' ? 'AND is_live = 1' : '';
+	const filter = kind === 'videos' ? 'AND is_short = 0 AND is_live = 0' : kind === 'shorts' ? 'AND is_short = 1' : '';
 	const { results } = await db
 		.prepare(`SELECT id, created_at, is_short, is_live FROM search_videos WHERE channel_id = ? AND visible = 1 ${filter} ORDER BY created_at DESC LIMIT ?`)
 		.bind(channelId, FEED_ITEMS)
 		.all<Row>();
 	return results ?? [];
+}
+
+/** On air now and past streams with a recording, as a visitor finds them on the Live tab. */
+async function liveRows(env: FeedEnv, channelId: string): Promise<Row[]> {
+	const { streams } = await channelLiveStreams(env as unknown as ChannelStreamsEnv, { channelId, viewer: { manages: false, premieresOn: false }, limit: FEED_ITEMS, places: [LIVE_NOW, PAST] });
+	return streams.map((s) => ({ id: s.id, created_at: Date.parse(s.actualStartTime ?? '') || null, is_short: 0, is_live: 1 }));
 }
 
 async function postRows(db: D1Database, channelId: string): Promise<Row[]> {
@@ -65,7 +73,8 @@ export async function feedItems(env: FeedEnv, channelId: string, kind: SocialFee
 	const db = env.SEARCH_DB as D1Database | undefined;
 	const rows: Array<Row & { event: SocialEvent }> = [];
 	if (db) {
-		if (kind !== 'posts') for (const r of await videoRows(db, channelId, kind)) rows.push({ ...r, event: r.is_short ? 'short' : 'video' });
+		if (kind === 'live') for (const r of await liveRows(env, channelId)) rows.push({ ...r, event: 'live' });
+		else if (kind !== 'posts') for (const r of await videoRows(db, channelId, kind)) rows.push({ ...r, event: r.is_short ? 'short' : 'video' });
 		if (kind === 'posts' || kind === 'all') for (const r of await postRows(db, channelId)) rows.push({ ...r, event: 'post' });
 	}
 	rows.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
@@ -121,7 +130,7 @@ export function buildRss(feed: { channel: SocialContent['channel']; items: FeedI
     <item>
       <title>${xml(c.title[lang])}</title>
       <link>${xml(c.canonicalUrl[lang])}</link>
-      <guid isPermaLink="false">${xml(`${c.event === 'post' ? 'post' : 'video'}:${c.entityId}`)}</guid>
+      <guid isPermaLink="false">${xml(`${c.event === 'post' || c.event === 'live' ? c.event : 'video'}:${c.entityId}`)}</guid>
       <pubDate>${new Date(date).toUTCString()}</pubDate>
       <description>${xml(text)}</description>
       <category>${c.event}</category>${thumb}
@@ -146,7 +155,7 @@ const PREVIEW_ROWS = 3;
 
 /**
  * The newest public video, Short, live recording and community post of a channel (a few rows each, the first that is
- * still public wins). Null when the channel isn't public. Live recordings are listed as videos (search_videos is_live).
+ * still public wins). Null when the channel isn't public.
  */
 export async function previewItems(env: FeedEnv, channelId: string): Promise<SocialPreview | null> {
 	const channel = await new R2Repository<{ name?: string; nameLocalized?: Record<string, string>; handle?: string; userId?: string; isDeleted?: boolean; isHidden?: boolean; isPrivate?: boolean; isSuspended?: boolean }>(env.channels).getObject(channelId);

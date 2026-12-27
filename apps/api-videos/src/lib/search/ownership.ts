@@ -186,7 +186,7 @@ async function whenComplete<T>(env: OwnershipEnv, kind: OwnershipKind, query: (d
  * page is a bounded seek in the matching index of migration 0070, however
  * deep (see keysetArms).
  */
-export type OwnershipSort = 'latest' | 'oldest' | 'popular' | 'updated' | 'live-first';
+export type OwnershipSort = 'latest' | 'oldest' | 'popular' | 'updated' | 'live-first' | 'channel-live';
 
 const SORT_COLUMNS: Record<OwnershipSort, { columns: string[]; direction: 'DESC' | 'ASC' }> = {
   latest: { columns: ['COALESCE(created_at, 0)', 'id'], direction: 'DESC' },
@@ -194,6 +194,8 @@ const SORT_COLUMNS: Record<OwnershipSort, { columns: string[]; direction: 'DESC'
   popular: { columns: ['views', 'id'], direction: 'DESC' },
   updated: { columns: ['COALESCE(updated_at, 0)', 'id'], direction: 'DESC' },
   'live-first': { columns: ['is_live', 'COALESCE(created_at, 0)', 'id'], direction: 'DESC' },
+  // A channel's Live tab, read from live_stream_metadata (lib/live/channelStreams.ts)
+  'channel-live': { columns: ['place', 'at', 'id'], direction: 'ASC' },
 };
 
 /** Where a page ended: the sort key values of its last row (the id last). */
@@ -568,11 +570,11 @@ export interface ChannelVideoQuery {
    * a user id only those that user created, `false`/null none.
    */
   privateFor: boolean | string | null;
-  /** Exclude live streams and Shorts (channel "Videos" tab; rule: shared-types video-format.ts). */
+  /** Exclude live streams and Shorts (channel Home sections; rule: shared-types video-format.ts). */
   longFormOnly?: boolean;
   /** Only Shorts, not live (channel "Shorts" tab; rule: shared-types video-format.ts). */
   shortsOnly?: boolean;
-  /** Exclude Shorts, keep long-form and live (the playlist picker's "Videos" filter). */
+  /** Exclude Shorts, keep long-form and live (the channel "Videos" tab, the playlist picker's "Videos" filter). */
   notShort?: boolean;
   /** Only public (`true`) or only private (`false`) videos. */
   isPublic?: boolean;
@@ -832,22 +834,21 @@ export function channelsVideoIds(env: OwnershipEnv, channelIds: string[], newest
 }
 
 /**
- * Public, published long-form videos, Shorts and live streams of a channel (the
- * channel page's Videos, Shorts and Live tabs as a visitor sees them; same rules
- * as channelVideoIds for a visitor). One indexed range read of the channel's rows
+ * Public, published long-form videos and Shorts of a channel (the channel page's
+ * Videos and Shorts tabs as a visitor sees them; same rules as channelVideoIds
+ * for a visitor). Its live streams: lib/live/channelStreams.ts. One indexed range read of the channel's rows
  * (idx_content_ownership_channel); null while the index is incomplete.
  */
-export function channelFormatCountsFromIndex(env: OwnershipEnv, channelId: string): Promise<{ videos: number; shorts: number; live: number } | null> {
+export function channelFormatCountsFromIndex(env: OwnershipEnv, channelId: string): Promise<{ videos: number; shorts: number } | null> {
   return whenComplete(env, 'video', async db => {
     const row = await db.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN is_live = 0 AND is_short = 0 THEN 1 ELSE 0 END), 0) AS videos,
-              COALESCE(SUM(CASE WHEN is_live = 0 AND is_short = 1 THEN 1 ELSE 0 END), 0) AS shorts,
-              COALESCE(SUM(CASE WHEN is_live = 1 THEN 1 ELSE 0 END), 0) AS live
+      `SELECT COALESCE(SUM(CASE WHEN is_short = 0 THEN 1 ELSE 0 END), 0) AS videos,
+              COALESCE(SUM(CASE WHEN is_short = 1 THEN 1 ELSE 0 END), 0) AS shorts
        FROM ${OWNERSHIP_TABLE}
        WHERE kind = 'video' AND channel_id = ? AND is_deleted = 0 AND is_hidden = 0 AND is_public = 1 AND ${READY_SQL}
          AND (schedule_status IS NULL OR schedule_status = 'published')`,
-    ).bind(channelId).first<{ videos: number; shorts: number; live: number }>();
-    return { videos: Number(row?.videos) || 0, shorts: Number(row?.shorts) || 0, live: Number(row?.live) || 0 };
+    ).bind(channelId).first<{ videos: number; shorts: number }>();
+    return { videos: Number(row?.videos) || 0, shorts: Number(row?.shorts) || 0 };
   });
 }
 

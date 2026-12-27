@@ -49,6 +49,11 @@ describe('LiveStreamCard Component', () => {
       expect(screen.getByText('1.2K')).toBeInTheDocument();
     });
 
+    it('shows no viewer count at zero', () => {
+      const { container } = renderWithProviders(<LiveStreamCard stream={createMockLiveStream({ status: 'live', viewerCount: 0 })} />);
+      expect(container.querySelector('.top-2.right-2')).toBeNull();
+    });
+
     it('shows relative time for live streams', () => {
       const startedAt = new Date(Date.now() - 30 * 60 * 1000); // 30 min ago
       const stream = createMockLiveStream({

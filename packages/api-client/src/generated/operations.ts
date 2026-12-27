@@ -2728,6 +2728,15 @@ export interface Operations {
 					hiddenByUserId?: string;
 					hiddenReason?: string;
 				})[];
+				liveStream: {
+					status: "scheduled" | "live" | "ended";
+					kind: "live" | "premiere";
+					scheduledStartTime?: string;
+					actualStartTime?: string;
+					actualEndTime?: string;
+					currentViewers: number;
+					eventType?: "jumuah" | "taraweeh" | "conference" | "halqa";
+				};
 			})[];
 		};
 	};

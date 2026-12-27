@@ -38,6 +38,7 @@ import {
   PenLine,
   FileText,
   UserPlus,
+  MonitorPlay,
 } from 'lucide-react';
 import { ACCOUNT_MENU_PATHS } from '@/lib/navigation/destinations';
 import { ACCOUNT_MENU_EVENT, type AccountMenuRequest } from '@/lib/navigation/account-menu-events';
@@ -333,6 +334,9 @@ export function UnifiedNavigation() {
   const activeRole: ChannelRole | undefined = channel
     ? (channel.role ?? (!channel.userId || channel.userId === user?.id ? 'owner' : undefined))
     : undefined;
+  // "View channel": the public page of the channel in use, else (as yourself) of your main channel
+  const ownChannels = channelSections.find((s) => s.key === 'owned')?.items ?? [];
+  const viewedChannel = channel ?? ownChannels.find((c) => c.isMain) ?? ownChannels[0];
   const roleBadge = (role: ChannelRole) => (
     <span
       data-testid="nav-channel-role"
@@ -457,6 +461,12 @@ export function UnifiedNavigation() {
                   {avatar(getUserAvatar(), initial)}
                   {identityText(displayName, t.navigation.identityPersonal)}
                 </div>
+              )}
+              {viewedChannel && (
+                <Link href={`/${lang}/channels/${viewedChannel.id}`} onClick={() => setIsOpen(false)} data-testid="nav-view-channel" data-channel-id={viewedChannel.id} className="aun-menu-item" role="menuitem">
+                  <MonitorPlay className="aun-menu-icon" aria-hidden="true" />
+                  <span className="aun-menu-text">{t.inlineEdit.viewChannel}</span>
+                </Link>
               )}
               <button type="button" onClick={() => setView('channels')} data-testid="nav-switch-channel" className="aun-menu-item" role="menuitem" aria-haspopup="menu">
                 <Tv className="aun-menu-icon" aria-hidden="true" />
@@ -605,21 +615,35 @@ export function UnifiedNavigation() {
                       {section.key === 'owned' ? t.channelRoles.yourChannels : t.channelRoles.channelsYouManage}
                     </p>
                     {section.items.map((ch) => (
-                      <button key={ch.id} type="button" onClick={() => void actAs(ch.id)} data-testid="nav-channel-option" data-identity="channel" data-channel-id={ch.id} data-role={ch.role} aria-checked={channel?.id === ch.id} className="aun-menu-item" role="menuitemradio">
-                        <span className="aun-avatar-slot">
-                          {avatar(ch.avatarUrl, avatarInitial(getChannelName(ch.name, ch.nameLocalized)))}
-                          {ch.isMain && ch.role === 'owner' && (
-                            <>
-                              <Crown className="absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full text-brand-ink" aria-hidden="true" />
-                              {/* The crown stays on the avatar (owner); screen readers hear what it means */}
-                              <span className="sr-only" data-testid="nav-main-channel">{t.channel.mainChannel}</span>
-                            </>
-                          )}
-                        </span>
-                        {identityText(getChannelName(ch.name, ch.nameLocalized), t.navigation.identityChannel)}
-                        {ch.role !== 'owner' && roleBadge(ch.role)}
-                        {channel?.id === ch.id && <Check className="aun-menu-check" aria-hidden="true" />}
-                      </button>
+                      <div key={ch.id} className="aun-acct-row">
+                        <button type="button" onClick={() => void actAs(ch.id)} data-testid="nav-channel-option" data-identity="channel" data-channel-id={ch.id} data-role={ch.role} aria-checked={channel?.id === ch.id} className="aun-menu-item" role="menuitemradio">
+                          <span className="aun-avatar-slot">
+                            {avatar(ch.avatarUrl, avatarInitial(getChannelName(ch.name, ch.nameLocalized)))}
+                            {ch.isMain && ch.role === 'owner' && (
+                              <>
+                                <Crown className="absolute -bottom-0.5 -end-0.5 h-2.5 w-2.5 rounded-full text-brand-ink" aria-hidden="true" />
+                                {/* The crown stays on the avatar (owner); screen readers hear what it means */}
+                                <span className="sr-only" data-testid="nav-main-channel">{t.channel.mainChannel}</span>
+                              </>
+                            )}
+                          </span>
+                          {identityText(getChannelName(ch.name, ch.nameLocalized), t.navigation.identityChannel)}
+                          {ch.role !== 'owner' && roleBadge(ch.role)}
+                          {channel?.id === ch.id && <Check className="aun-menu-check" aria-hidden="true" />}
+                        </button>
+                        <Link
+                          href={`/${lang}/channels/${ch.id}`}
+                          onClick={() => setIsOpen(false)}
+                          data-testid="nav-channel-view"
+                          data-channel-id={ch.id}
+                          className="aun-acct-signout hover:!text-[var(--aun-menu-text)]"
+                          role="menuitem"
+                          aria-label={`${t.inlineEdit.viewChannel}: ${getChannelName(ch.name, ch.nameLocalized)}`}
+                          title={t.inlineEdit.viewChannel}
+                        >
+                          <MonitorPlay aria-hidden="true" />
+                        </Link>
+                      </div>
                     ))}
                   </div>
                 ))}

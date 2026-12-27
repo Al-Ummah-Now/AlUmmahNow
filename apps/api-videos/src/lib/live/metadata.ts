@@ -14,7 +14,7 @@ import { startOwnershipRebuild, type OwnershipRebuildEnv } from '../search/owner
 export const LIVE_PURGE_JOB = 'live.purge-streams' as const;
 export const LIVE_PURGE_TARGET = 'live-streams';
 /** search_meta key: the stream index rebuild that fills the model was queued */
-export const LIVE_HYDRATED_KEY = 'live_meta:hydrated:v1';
+export const LIVE_HYDRATED_KEY = 'live_meta:hydrated:v2';
 /** Rows one DELETE removes */
 export const LIVE_DELETE_BATCH = 500;
 /** DELETEs of one job step, and of one erasure round */
@@ -88,7 +88,7 @@ export async function runLivePurgeStep(env: LivePurgeEnv, job: AdminJob): Promis
 
 /**
  * Hourly: queue the one stream index rebuild that fills the model's R2-only columns
- * (scheduled_start_at, and whatever else the migration's seed could not read), and the purge when
+ * (scheduled_start_at, has_recording, and whatever else a migration's seed could not read), and the purge when
  * rows wait for it.
  */
 export async function maintainLiveMetadata(env: OwnershipRebuildEnv): Promise<{ hydration: boolean; purge: boolean }> {

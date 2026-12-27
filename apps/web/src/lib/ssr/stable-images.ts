@@ -55,8 +55,11 @@ export interface Stable<T> {
   partial: boolean;
 }
 
+/** A live stream has a video's fields too, but no /thumb image (its id is not a video's) */
+const LIVE_STATUSES = new Set<unknown>(['scheduled', 'live', 'ended', 'cancelled']);
+
 const looksLikeVideo = (node: Record<string, unknown>): boolean =>
-  typeof node.id === 'string' && 'thumbnailUrl' in node && ('uploadStatus' in node || 'views' in node || 'duration' in node || 'channelId' in node) && !('videos' in node) && !('videoItems' in node);
+  typeof node.id === 'string' && 'thumbnailUrl' in node && ('uploadStatus' in node || 'views' in node || 'duration' in node || 'channelId' in node) && !LIVE_STATUSES.has(node.status) && !('videos' in node) && !('videoItems' in node);
 
 /**
  * A copy of `data` safe to server-render: video thumbnails on /thumb, no signed URL anywhere.

@@ -26,6 +26,8 @@ export interface LiveMetadataRow {
   visibility: LiveStreamVisibility;
   madeForKids: boolean;
   recordingWithheld: boolean;
+  /** It went on air and its recording has an address */
+  hasRecording: boolean;
   allowChat: boolean;
   chatReplay: boolean;
   slowModeSeconds: number;
@@ -68,6 +70,8 @@ export function projectLiveMetadata(id: string, raw: unknown): LiveMetadataRow |
     visibility: s.isDeleted ? 'deleted' : s.isHidden ? 'hidden' : s.isPrivate ? 'private' : 'public',
     madeForKids: s.madeForKids === true,
     recordingWithheld: liveRecordingWithheld(s),
+    // Ending a session that never went on air can still leave an address (Bunny)
+    hasRecording: text(s.vodUrl) !== null && time(s.actualStartTime) !== null,
     allowChat: s.allowChat !== false,
     chatReplay: s.chatReplay !== false,
     slowModeSeconds: isLiveChatSlowMode(s.slowModeSeconds) ? s.slowModeSeconds : 0,
@@ -83,7 +87,7 @@ export function projectLiveMetadata(id: string, raw: unknown): LiveMetadataRow |
 }
 
 const COLUMNS = [
-  'channel_id', 'owner_id', 'kind', 'premiere_video_id', 'event_type', 'status', 'visibility', 'made_for_kids', 'recording_withheld', 'allow_chat', 'chat_replay',
+  'channel_id', 'owner_id', 'kind', 'premiere_video_id', 'event_type', 'status', 'visibility', 'made_for_kids', 'recording_withheld', 'has_recording', 'allow_chat', 'chat_replay',
   'slow_mode_seconds', 'subscribers_only', 'ai_hold', 'duration_seconds', 'scheduled_start_at', 'started_at', 'ended_at', 'created_at', 'updated_at',
 ] as const;
 
@@ -101,7 +105,7 @@ export function liveMetadataUpsertStatement(db: SearchDb, row: LiveMetadataRow, 
            OR ${COLUMNS.map((c) => `${LIVE_METADATA_TABLE}.${c} IS NOT excluded.${c}`).join(' OR ')})`,
     )
     .bind(
-      row.streamId, row.channelId, row.ownerId, row.kind, row.premiereVideoId, row.eventType, row.status, row.visibility, n(row.madeForKids), n(row.recordingWithheld), n(row.allowChat), n(row.chatReplay),
+      row.streamId, row.channelId, row.ownerId, row.kind, row.premiereVideoId, row.eventType, row.status, row.visibility, n(row.madeForKids), n(row.recordingWithheld), n(row.hasRecording), n(row.allowChat), n(row.chatReplay),
       row.slowModeSeconds, n(row.subscribersOnly), row.aiHold, row.durationSeconds, row.scheduledStartAt, row.startedAt, row.endedAt, row.createdAt, row.updatedAt, version,
       ownershipTombstone('stream'), row.streamId, version,
     );
