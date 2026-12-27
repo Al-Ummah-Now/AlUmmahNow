@@ -2,8 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ownSideTitles } from '../../web/src/components/__tests__/own-side';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- one rule for both apps, outside both projects
+const { ownSideTitles } = require('../../../scripts/ui/own-side.cjs') as {
+  ownSideTitles: (options: { src: string; css: string[]; ownSide?: Record<string, string> }) => { ok: string[]; wrong: string[] };
+};
 const src = join(__dirname, '../src');
 const globals = join(src, 'app/globals.css');
 

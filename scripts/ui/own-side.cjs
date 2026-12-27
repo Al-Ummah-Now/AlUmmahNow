@@ -5,11 +5,12 @@
  * the English page then sits at the right, away from the lines around it. `.own-dir` keeps the reading direction
  * and the page's side. A new title, name or description with dir="auto" that is a line of its own needs it.
  *
- * Read from the source, so a new one is found wherever it is. Used by the tests of apps/web and apps/admin-web.
+ * Read from the source, so a new one is found wherever it is. Used by apps/admin-web/test/own-side.test.ts and
+ * apps/web/src/components/__tests__/title-direction.test.ts.
  */
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import ts from 'typescript';
+const { readdirSync, readFileSync } = require('node:fs');
+const { join, relative } = require('node:path');
+const ts = require('typescript');
 
 /** What people type into keeps its own side; <bdi> is always part of a line. */
 const NOT_A_LINE = /^(input|textarea|select|option|bdi|Input|Textarea|Autocomplete|Choose)$/;
@@ -23,16 +24,7 @@ const SIDE_SET = /\bown-dir\b|\bplace-items-center\b|text-left \[html\[dir=rtl\]
 /** Several lines cut with an ellipsis start at their own side: Chrome puts the ellipsis outside the box otherwise */
 const CLAMP = /\bline-clamp-\d/;
 
-export interface OwnSideOptions {
-  /** The app's src folder */
-  src: string;
-  /** Files (or folders) whose text keeps its own side on purpose, each with the reason */
-  ownSide?: Record<string, string>;
-  /** Stylesheets that say which classes cut a text to one line (a box) or to several (its own side) */
-  css: string[];
-}
-
-function files(dir: string): string[] {
+function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return entry.name === '__tests__' ? [] : files(path);
@@ -41,11 +33,11 @@ function files(dir: string): string[] {
 }
 
 /** Classes whose rules have `property`: the last class of each selector, so `.card .card-title` is card-title */
-function classesWith(css: string, property: RegExp): Set<string> {
-  const found = new Set<string>();
+function classesWith(css, property) {
+  const found = new Set();
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!property.test(body!)) continue;
-    for (const selector of selectors!.split(',')) {
+    if (!property.test(body)) continue;
+    for (const selector of selectors.split(',')) {
       const name = /\.([\w-]+)[^\s.]*$/.exec(selector.trim())?.[1];
       if (name) found.add(name);
     }
@@ -54,16 +46,15 @@ function classesWith(css: string, property: RegExp): Set<string> {
 }
 
 /** The same for a rule on a plain tag inside a class: `.video-card h3` is ['video-card', 'h3'] */
-function tagsInClasses(css: string, property: RegExp): [string, string][] {
-  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => property.test(body!)).flatMap(([, selectors]) => selectors!.split(',').flatMap((selector) => {
+function tagsInClasses(css, property) {
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , body]) => property.test(body)).flatMap(([, selectors]) => selectors.split(',').flatMap((selector) => {
     const [, name, tag] = /\.([\w-]+)[^\s.]*[\s>]+([a-z]\w*)(?:[:[][^\s]*)?$/.exec(selector.trim()) ?? [];
-    return name && tag ? [[name, tag] as [string, string]] : [];
+    return name && tag ? [[name, tag]] : [];
   }));
 }
 
-type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
-const attribute = (node: Opening, name: string) => node.attributes.properties
-  .find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === name)?.initializer?.getText() ?? '';
+const attribute = (node, name) => node.attributes.properties
+  .find((a) => ts.isJsxAttribute(a) && a.name.getText() === name)?.initializer?.getText() ?? '';
 
 const PAGE_WORDS = /^(t|fill|format|translateDynamic)$/;
 
@@ -71,7 +62,7 @@ const PAGE_WORDS = /^(t|fill|format|translateDynamic)$/;
  * The names used in what an element shows. Not the ones that only decide (a condition), nor those inside the page's
  * own sentence (`t('by', { name })`), nor an attribute's: except `value`, which a cell shows.
  */
-function shownNames(node: ts.Node, found: string[] = []): string[] {
+function shownNames(node, found = []) {
   if (ts.isIdentifier(node)) found.push(node.text);
   else if (ts.isJsxSelfClosingElement(node)) {
     for (const a of node.attributes.properties) if (ts.isJsxAttribute(a) && a.name.getText() === 'value' && a.initializer) shownNames(a.initializer, found);
@@ -82,21 +73,28 @@ function shownNames(node: ts.Node, found: string[] = []): string[] {
   return found;
 }
 
-export function ownSideTitles({ src, css, ownSide = {} }: OwnSideOptions): { ok: string[]; wrong: string[] } {
+/**
+ * @param {object} options
+ * @param {string} options.src The app's src folder
+ * @param {string[]} options.css Stylesheets that say which classes cut a text to one line (a box) or to several (its own side)
+ * @param {Record<string, string>} [options.ownSide] Files (or folders) whose text keeps its own side on purpose, each with the reason
+ * @returns {{ ok: string[], wrong: string[] }}
+ */
+function ownSideTitles({ src, css, ownSide = {} }) {
   const styles = css.map((path) => readFileSync(path, 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const oneLine = classesWith(styles, /text-overflow:\s*ellipsis/);
   const SEVERAL = /-webkit-line-clamp:\s*[2-9]|unicode-bidi:\s*plaintext/;
   const manyLines = classesWith(styles, SEVERAL);
   const manyLineTags = tagsInClasses(styles, SEVERAL);
-  const has = (names: Set<string>, className: string) => (className.match(/[\w-]+/g) ?? []).some((name) => names.has(name));
-  const ok: string[] = [];
-  const wrong: string[] = [];
+  const has = (names, className) => (className.match(/[\w-]+/g) ?? []).some((name) => names.has(name));
+  const ok = [];
+  const wrong = [];
   for (const path of files(src)) {
     if (Object.keys(ownSide).some((start) => relative(src, path).startsWith(start))) continue;
     const source = readFileSync(path, 'utf8');
     if (!/\bdir=("auto"|\{[^}]*'auto')/.test(source)) continue;
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const visit = (node: ts.Node, parents: string[]) => {
+    const visit = (node, parents) => {
       if (ts.isJsxElement(node)) {
         const opening = node.openingElement;
         const tag = opening.tagName.getText();
@@ -116,3 +114,5 @@ export function ownSideTitles({ src, css, ownSide = {} }: OwnSideOptions): { ok:
   }
   return { ok, wrong };
 }
+
+module.exports = { ownSideTitles };
