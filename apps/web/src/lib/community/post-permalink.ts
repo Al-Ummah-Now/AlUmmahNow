@@ -1,7 +1,8 @@
 /**
  * The post permalink's data (/{locale}/post/{id}, wiki AUN-SEO), read once per request for the page
- * and its metadata: where the post lives (GET /api/community/posts/{id}: published posts only), then
- * the post as the viewer (GET /api/community/channels/{channelId}/posts/{id}, which counts the view).
+ * and its metadata: where the post lives (GET /api/community/posts/{id}), then the post itself
+ * (GET /api/community/channels/{channelId}/posts/{id}, which counts the view). Both as the viewer and
+ * never cached: what a subscriber may open, a visitor may not.
  */
 import { cache } from 'react';
 import type { CommunityPost } from '@al-ummah/shared-types';
@@ -43,11 +44,12 @@ const isDown = (status: number | null) => status === null || status >= 500 || st
 
 export const loadPermalinkPost = cache(async (id: string): Promise<PermalinkPost> => {
   if (!isValidPostId(id)) return { status: 'missing' };
-  const located = await getJson(`/api/community/posts/${encodeURIComponent(id)}`);
+  const token = await viewerToken();
+  const located = await getJson(`/api/community/posts/${encodeURIComponent(id)}`, token);
   if (isDown(located.status)) return { status: 'unavailable' };
   const channelId = (located.body as { channelId?: unknown } | undefined)?.channelId;
   if (located.status !== 200 || typeof channelId !== 'string') return { status: 'missing' };
-  const read = await getJson(`/api/community/channels/${encodeURIComponent(channelId)}/posts/${encodeURIComponent(id)}`, await viewerToken());
+  const read = await getJson(`/api/community/channels/${encodeURIComponent(channelId)}/posts/${encodeURIComponent(id)}`, token);
   if (isDown(read.status)) return { status: 'unavailable' };
   const post = read.body as CommunityPost | undefined;
   if (read.status !== 200 || !post || post.id !== id) return { status: 'missing' };

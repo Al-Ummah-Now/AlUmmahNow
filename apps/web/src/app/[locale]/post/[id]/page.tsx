@@ -27,7 +27,7 @@ async function channelHref(locale: string, channelId: string): Promise<string> {
 /**
  * Title from the post's first line, description from its first 160 characters, its image, each
  * language its own canonical with the en/ar pair and x-default English (D-SEO-1). A post that is not
- * public (members, subscribers) renders for whoever may see it but is never indexed.
+ * public renders for whoever may open it, but is never indexed and has no link preview: only their tab has its title.
  */
 export async function generateMetadata({ params }: PostPageProps): Promise<Metadata> {
   const { locale, id } = await params;
@@ -38,6 +38,7 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   if (read.status !== 'ok') return { robots: { index: false, follow: false } };
   const { post } = read;
   const title = postHeadline(post, lang);
+  if (!isIndexablePost(post)) return { title, description: null, openGraph: null, twitter: null, robots: { index: false, follow: false } };
   const description = postDescription(post, lang);
   // The link preview's title is who posted it: with the headline it repeated the text above the description
   const shareTitle = postShareTitle(post, lang);
@@ -53,7 +54,6 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
     alternates: { canonical, languages: onSite?.languages ?? { en: url('en'), ar: url('ar'), 'x-default': url('en') } },
     openGraph: { type: 'article', siteName: siteName(lang), ...ogLocale(lang), url: canonical, title: shareTitle, description, images: ogImages(image, title), ...(post.createdAt ? { publishedTime: post.createdAt } : {}) },
     twitter: { card: LARGE_CARD, site: twitterSite(), title: shareTitle, description, images: twitterImages(image) },
-    ...(isIndexablePost(post) ? {} : { robots: { index: false, follow: false } }),
   };
 }
 

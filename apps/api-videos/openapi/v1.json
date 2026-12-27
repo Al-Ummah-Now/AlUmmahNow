@@ -23785,7 +23785,7 @@
           "Community"
         ],
         "summary": "Locate a community post by id",
-        "description": "🔓 Authentication optional. The channel of a published post, for short links. 404 for a draft, scheduled, hidden or deleted post. Does not count a view.",
+        "description": "🔓 Authentication optional. The channel of a post the caller may open, for short links and the post’s own page: signed out, a public published post. 404 for any other. Does not count a view.",
         "operationId": "get_LocateCommunityPost",
         "parameters": [
           {

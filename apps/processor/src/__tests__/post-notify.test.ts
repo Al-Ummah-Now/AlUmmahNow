@@ -54,11 +54,11 @@ describe('notifySubscribersOfPost', () => {
     });
   });
 
-  it('a post for subscribers says so, and opens in the community tab, not on its public page', async () => {
+  it('a post for subscribers says so, and opens the post itself', async () => {
     const queue = { send: jest.fn(async () => undefined) };
     await notifySubscribersOfPost({ community_posts: bucket(post({ visibility: 'subscribers' })), MESSAGE_QUEUE: queue }, 'ch', 'p1', log);
     const message = (queue.send.mock.calls[0] as unknown as [AlUmmahMessage])[0];
-    expect(message.payload).toMatchObject({ kind: 'new_post', entityId: 'p1', subscribersOnly: true, actionUrl: '/channels/ch?tab=community' });
+    expect(message.payload).toMatchObject({ kind: 'new_post', entityId: 'p1', subscribersOnly: true, actionUrl: '/post/p1' });
   });
 
   it('sends nothing for a scheduled or missing post', async () => {
@@ -133,6 +133,6 @@ describe('CommunityPostCreated end to end', () => {
     expect((await t.processor.processMessage(created, t.env)).success).toBe(true);
     for (const m of t.queued.filter((q) => q.type === MessageType.NotificationFanout)) expect((await t.processor.processMessage(m, t.env)).success).toBe(true);
     const rows = t.db.raw.prepare("SELECT user_id, action_url FROM notifications WHERE dedupe_key = 'post:p1'").all();
-    expect(rows).toEqual([{ user_id: 'highlights-bell', action_url: '/channels/ch?tab=community' }]);
+    expect(rows).toEqual([{ user_id: 'highlights-bell', action_url: '/post/p1' }]);
   });
 });

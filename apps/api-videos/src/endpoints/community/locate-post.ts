@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PostStatus } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
-import { openPost, postChannelId } from '../../lib/community-posts';
+import { isPostPublic, openPost, postChannelId } from '../../lib/community-posts';
 import { logger } from '../../lib/logger';
 
 const NOT_FOUND = { error: 'Post not found' };
@@ -13,12 +13,16 @@ const NOT_FOUND = { error: 'Post not found' };
  * (search_posts, unique on id), else from the post's location record (posts the index leaves out:
  * an image, GIF or video with no text); the post itself is then read so a draft, scheduled, hidden or deleted
  * post, or one of a deleted channel, is "not found" as it is everywhere else. Not a view.
+ *
+ * A signed-in viewer is answered by the same rule (lib/community-posts.ts canOpenPost), so a subscriber
+ * reaches a post for subscribers by its own link. That answer is theirs alone and never cached; a public
+ * post's is the same for everyone, and shared.
  */
 export class LocateCommunityPost extends OptionalAuthRoute {
   schema = {
     tags: ['Community'],
     summary: 'Locate a community post by id',
-    description: '🔓 Authentication optional. The channel of a published post, for short links. 404 for a draft, scheduled, hidden or deleted post. Does not count a view.',
+    description: '🔓 Authentication optional. The channel of a post the caller may open, for short links and the post’s own page: signed out, a public published post. 404 for any other. Does not count a view.',
     request: {
       params: z.object({ postId: z.string().min(1).max(64).describe('Post ID') }),
     },
@@ -41,10 +45,13 @@ export class LocateCommunityPost extends OptionalAuthRoute {
     try {
       const channelId = await postChannelId({ community_posts: c.env.community_posts, SEARCH_DB: db }, postId);
       if (!channelId) return c.json(NOT_FOUND, 404);
-      // The answer is shared (cached below), so it is what anyone may open, whoever asks
-      const opened = await openPost(c.env, channelId, postId, null);
-      if (!opened || (opened.post.status && opened.post.status !== PostStatus.PUBLISHED)) return c.json(NOT_FOUND, 404);
-      c.header('Cache-Control', 'public, max-age=60');
+      const viewerId = this.getUserId(c);
+      const opened = await openPost(c.env, channelId, postId, viewerId);
+      if (!opened) return c.json(NOT_FOUND, 404);
+      const shared = isPostPublic(opened.post);
+      // Not public: only for who is asking. Until it is published, only for those who manage the posts
+      if (!shared && (!viewerId || (opened.post.status !== PostStatus.PUBLISHED && !opened.reader.manager))) return c.json(NOT_FOUND, 404);
+      c.header('Cache-Control', shared ? 'public, max-age=60' : 'private, no-store');
       return c.json({ id: postId, channelId });
     } catch (error) {
       logger.error('[Community] Locating a post failed', { postId, error });

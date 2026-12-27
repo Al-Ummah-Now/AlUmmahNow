@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * /{locale}/post/{id} (wiki AUN-SEO): 404 when nobody here may see the post, 503 when the API is
- * down, canonical + hreflang per language, noindex for a members-only post, and SocialMediaPosting
+ * down, canonical + hreflang per language, noindex and no link preview for a post that is not public, and SocialMediaPosting
  * only for a public one. A channel with a live scholar site: the canonical is the site's post page.
  */
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -72,10 +72,19 @@ describe('post permalink page', () => {
     expect(meta.robots).toBeUndefined();
   });
 
-  it('a members-only post renders but is noindex and carries no markup', async () => {
-    load.mockResolvedValue(post({ visibility: 'members' }));
-    expect((await generateMetadata(params('en'))).robots).toEqual({ index: false, follow: false });
-    expect(renderToStaticMarkup(await PostPage(params('en')))).not.toContain('application/ld+json');
+  it.each(['subscribers', 'members'])('a post for %s renders for who may open it, with its title in their tab and nothing for search or link previews', async (visibility) => {
+    load.mockResolvedValue(post({ visibility, images: [{ url: 'https://images.alummahnow.net/p/1.jpg' }] }));
+    const meta = await generateMetadata(params('en'));
+    expect(meta).toEqual({ title: 'Eid prayer times', description: null, openGraph: null, twitter: null, robots: { index: false, follow: false } });
+    const html = renderToStaticMarkup(await PostPage(params('en')));
+    expect(html).toContain('data-href="/en/@Noor"');
+    expect(html).not.toContain('application/ld+json');
+  });
+
+  it('for anyone else it is the missing page: its metadata says nothing of the post', async () => {
+    load.mockResolvedValue({ status: 'missing' });
+    expect(JSON.stringify(await generateMetadata(params('en')))).not.toMatch(/Eid|Noor|p1/);
+    await expect(PostPage(params('en'))).rejects.toThrow('NEXT_NOT_FOUND');
   });
 
   it('a public post carries SocialMediaPosting and breadcrumbs, author = the channel @handle page', async () => {
