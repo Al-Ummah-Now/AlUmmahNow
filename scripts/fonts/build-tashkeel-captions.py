@@ -40,7 +40,8 @@ FAMILY = "Tashkeel Captions"
 POSTSCRIPT = "TashkeelCaptions-Regular"
 VERSION = "Version 2.200; captions 1"
 UNITS_PER_EM = 1800
-ASCENT, DESCENT = 2560, 1080
+# The top mark of «الله» is at 2952; players clip or box a line at the ascent
+ASCENT, DESCENT = 2960, 1080
 JOINING_SPACE = 0x205F
 
 
