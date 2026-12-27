@@ -18,7 +18,7 @@ signing keys were created once, with `wrangler secrets-store secret create`.
 ## Releases
 
 - **QA:** `deploy.yml` deploys `apps/media` from `wrangler.qa.jsonc` on every push to main (job `deploy-qa-media`).
-- **Stage and production:** `release.yml` deploys `apps/media` from `wrangler.jsonc` (`--env stage` for stage) after the other apps' promote and its smoke. Containers take no versions upload, so this is a plain `wrangler deploy`. It builds the transcoder image with Docker and pushes it to Cloudflare's registry.
+- **Stage and production:** `release.yml` deploys `apps/media` from `wrangler.jsonc` (`--env stage` for stage) after the other apps' promote and its smoke. Containers take no versions upload, so this is a plain `wrangler deploy`. `scripts/release/transcoder-image.ts` runs first, on QA too: it names the transcoder image by a hash of `apps/media/container` (Dockerfile and modules), builds and pushes it only when the registry has no such image, and writes `wrangler.deploy.json` with that image's digest. A release that did not change those files (or the container's settings) therefore replaces no container, and running transcodes go on.
 - **Media smoke:** `scripts/release/media-smoke.ts` checks three things:
   - `/priv/` with a bad token gets 403 from the Worker;
   - a missing `/pub/` key gets 404 from R2;
@@ -234,9 +234,15 @@ from R2 on every request, at Class B cost and with no edge cache.
   `processing`. With an R2 copy still coming, only Bunny's copy is marked failed and R2 decides. Studio, the
   admin lists and the watch page all count a not-ready video with a processing flag as failed
   (`studioVideoStatus`), so Creators get Process again.
-- **Container image:** `apps/media/container/Dockerfile` (node:22-alpine + ffmpeg). Wrangler builds
-  and pushes it on deploy. Old images count toward the 50 GB image storage. Prune with
-  `wrangler containers images list` / `delete`.
+- **Container image:** `apps/media/container/Dockerfile` (node:22-alpine pinned by digest + ffmpeg),
+  built only when its files change (see Releases). The tag is the hash of those files; QA, stage and
+  production share the `al-ummah-now-media-transcoder` repository. Dependabot proposes base image
+  updates monthly, which also bring Alpine's current FFmpeg. Old images count toward the 50 GB image
+  storage. Prune with `wrangler containers images list` / `delete`, never a tag an environment still
+  runs (each release prints it).
+- **When a release does replace containers:** Cloudflare sends SIGTERM, then SIGKILL 15 minutes later.
+  `rollout_active_grace_period` does not wait for a job: it only leaves alone, for now, an instance
+  connected for less than that time.
 
 ## Troubleshooting panel (videos admin → Delivery)
 

@@ -153,3 +153,17 @@ updates:
       - "dependencies"
     commit-message:
       prefix: "chore(rtmp-relay)"
+  # The transcoder's base image is pinned by digest (scripts/release/transcoder-image.ts builds the
+  # image only when its files change). Each update also takes Alpine's current FFmpeg.
+  - package-ecosystem: "docker"
+    directory: "/apps/media/container"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(media)"
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]

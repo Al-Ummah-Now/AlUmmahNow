@@ -82,6 +82,8 @@ release-result.json
 # Local backups written by data migrations (scripts/migrations)
 .migration-backups/
 wrangler.local-stack.json
+# Written by scripts/release/transcoder-image.ts for one deploy
+apps/media/wrangler.deploy.json
 /.local-stack/
 # Generated on demand (scripts/e2e/placement-doc.ts), never committed
 docs/testing/E2E-PLACEMENT.md

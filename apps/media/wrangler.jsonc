@@ -34,8 +34,8 @@
 			// The admin's min–max range (Video providers → Cloudflare R2 settings, enforced by TranscodeSlots)
 			// decides how many run. Instances that are not running cost nothing.
 			"max_instances": 3371,
-			// A deploy lets running transcodes finish (up to 1 h) before their instance is replaced;
-			// one cut off after that retries at once without using up an attempt (jobs.ts isInfraFailure)
+			// Only a changed image or container setting replaces instances (scripts/release/transcoder-image.ts). Then one
+			// connected for less than this is left alone for now; an older one gets SIGTERM and 15 minutes, whatever it runs
 			"rollout_active_grace_period": 3600
 		}
 	],
@@ -102,8 +102,8 @@
 					"instance_type": "standard-4",
 					// Kept small: Cloudflare's account-wide limit is shared with production (see the top level)
 					"max_instances": 2,
-					// A deploy lets running transcodes finish (up to 1 h) before their instance is replaced;
-					// one cut off after that retries at once without using up an attempt (jobs.ts isInfraFailure)
+					// Only a changed image or container setting replaces instances (scripts/release/transcoder-image.ts). Then one
+					// connected for less than this is left alone for now; an older one gets SIGTERM and 15 minutes, whatever it runs
 					"rollout_active_grace_period": 3600
 				}
 			],

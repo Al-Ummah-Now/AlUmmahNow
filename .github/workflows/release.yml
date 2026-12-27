@@ -432,9 +432,10 @@ jobs:
           fi
 
       # R2 video delivery (apps/media, epic #687). Containers take no versions upload, so the
-      # media worker (and its transcoder image, built here with Docker and pushed to Cloudflare's
-      # registry) is deployed with `wrangler deploy` once the promote above passed its smoke,
-      # then smoke-tested itself; a failed smoke rolls the media worker back.
+      # media worker is deployed with `wrangler deploy` once the promote above passed its smoke,
+      # then smoke-tested itself; a failed smoke rolls the media worker back. Its transcoder image is
+      # built and pushed only when its files changed, so any other release leaves running encodes
+      # alone (scripts/release/transcoder-image.ts).
       - name: Deploy media (stage)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -442,7 +443,8 @@ jobs:
           RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
         run: |
           cd apps/media
-          pnpm wrangler deploy -c wrangler.jsonc --env stage --message "release $RELEASE_LABEL"
+          node --experimental-strip-types --no-warnings ../../scripts/release/transcoder-image.ts --config wrangler.jsonc
+          pnpm wrangler deploy -c wrangler.deploy.json --env stage --message "release $RELEASE_LABEL"
 
       - name: Media smoke (stage)
         id: media_smoke
@@ -884,9 +886,10 @@ jobs:
           fi
 
       # R2 video delivery (apps/media, epic #687). Containers take no versions upload, so the
-      # media worker (and its transcoder image, built here with Docker and pushed to Cloudflare's
-      # registry) is deployed with `wrangler deploy` once the promote above passed its smoke,
-      # then smoke-tested itself; a failed smoke rolls the media worker back.
+      # media worker is deployed with `wrangler deploy` once the promote above passed its smoke,
+      # then smoke-tested itself; a failed smoke rolls the media worker back. Its transcoder image is
+      # built and pushed only when its files changed, so any other release leaves running encodes
+      # alone (scripts/release/transcoder-image.ts).
       - name: Deploy media (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -894,7 +897,8 @@ jobs:
           RELEASE_LABEL: ${{ needs.resolve.outputs.label }}
         run: |
           cd apps/media
-          pnpm wrangler deploy -c wrangler.jsonc --message "release $RELEASE_LABEL"
+          node --experimental-strip-types --no-warnings ../../scripts/release/transcoder-image.ts --config wrangler.jsonc
+          pnpm wrangler deploy -c wrangler.deploy.json --message "release $RELEASE_LABEL"
 
       - name: Media smoke (production)
         id: media_smoke
