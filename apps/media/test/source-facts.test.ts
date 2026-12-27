@@ -43,12 +43,13 @@ test('only our kept original is compared with the importer\'s hash', () => {
 	assert.equal(sourceChanged('a', 'play_720p.mp4', 'b'), false);
 	assert.equal(sourceChanged('a', undefined, 'b'), false);
 	const server = readFileSync(new URL('../container/server.mjs', import.meta.url), 'utf8');
-	assert.match(server, /if \(sourceChanged\(job\.sha256, sourceFile, sourceFacts\.sha256\)\) throw Object\.assign\(new Error\('source_changed'\), \{ fatal: true \}\);\s*const tDownload/);
+	assert.match(server, /if \(job\.sha256 \|\| !remote\.uploadId\) await sourceReading;/);
+	assert.match(server, /if \(job\.sha256 && sourceChanged\(job\.sha256, sourceFile, sourceFacts\.sha256\)\) throw Object\.assign\(new Error\('source_changed'\), \{ fatal: true \}\);[^;]*;\s*const tDownload/);
 });
 
 test('a failed job reports what the probe saw', () => {
 	const server = readFileSync(new URL('../container/server.mjs', import.meta.url), 'utf8');
-	assert.match(server, /sourceFacts = \{ \.\.\.sourceFacts, \.\.\.streamFacts\(json\) \};\s*const v =/);
+	assert.match(server, /probedStreams = streamFacts\(json\);\s*if \(sourceFacts\) sourceFacts = \{ \.\.\.sourceFacts, \.\.\.probedStreams \};\s*const v =/);
 	assert.match(server, /\.\.\.\(sourceFacts \? \{ sourceFacts \} : \{\}\)/);
 	assert.match(server, /remoteReadFailed\?\.\(\)/);
 });

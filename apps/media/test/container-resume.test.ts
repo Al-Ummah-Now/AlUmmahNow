@@ -207,6 +207,12 @@ describe('an original read in place', { timeout: 120_000 }, () => {
 		assert.equal(resumed.last?.event.type, 'ready', resumed.log);
 		assert.ok(resumed.last.work.got.includes('source.json'));
 		assert.ok(resumed.last.remoteReads < 80, `${resumed.last.remoteReads} ranges; the hash alone takes 81`);
+		// Refused after its probe, long before it is read through: what the file is still goes with the refusal
+		const refused = await container('refused', 'large.mp4', { job: { maxDurationSeconds: 1 } });
+		const event = refused.last?.event as { type?: string; error?: string; sourceFacts?: { sha256?: string; streams?: { kind: string }[] } } | undefined;
+		assert.match(String(event?.error), /^too_long/, refused.log);
+		assert.match(String(event?.sourceFacts?.sha256), /^[0-9a-f]{64}$/);
+		assert.equal(event?.sourceFacts?.streams?.[0]?.kind, 'video');
 	});
 });
 

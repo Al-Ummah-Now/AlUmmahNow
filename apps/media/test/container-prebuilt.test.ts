@@ -32,7 +32,7 @@ function ffmpeg(args: string[]) {
 async function runJob(dir: string, name: string, source: string, staging: string, rungs: string[], extraEnv: Record<string, string> = {}): Promise<Completion> {
 	const server = fork(fileURLToPath(new URL('../container/server.mjs', import.meta.url)), [], {
 		execArgv: ['--import', fileURLToPath(new URL('./fixtures/container-worker.mjs', import.meta.url))],
-		env: { ...process.env, TEST_SOURCE: source, TEST_STAGING: staging, TEST_MISSING_ORIGINAL: '0', TEST_FAIL_ORIGINAL_AFTER_SHA: '0', TRANSCODER_PORT: '0', TRANSCODER_WORK_DIR: join(dir, `work-${name}`), ...extraEnv },
+		env: { ...process.env, TEST_SOURCE: source, TEST_STAGING: staging, TEST_MISSING_ORIGINAL: '0', TRANSCODER_PORT: '0', TRANSCODER_WORK_DIR: join(dir, `work-${name}`), ...extraEnv },
 		silent: true,
 	});
 	const closed = once(server, 'close');

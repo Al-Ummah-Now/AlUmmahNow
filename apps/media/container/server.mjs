@@ -926,6 +926,10 @@ async function runJob(job) {
 			remote = await openOriginalInput(original, retryBackoffMs !== undefined ? { backoffMs: retryBackoffMs } : undefined);
 			return { ...original, url: remote.url, hadReadError: remote.hadReadError, signal: over.signal };
 		});
+	} catch (error) {
+		// Refused for good: what the file is goes with it (reportFailure), so it is read to its end
+		if (error?.fatal) await sourceReading?.catch(() => undefined);
+		throw error;
 	} finally {
 		over.abort();
 		remote?.close();
