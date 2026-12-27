@@ -6,6 +6,7 @@
  */
 import R2Repository from './r2Repo';
 import { isUpcoming } from './scheduled-posts';
+import { subscribedAmong } from './subscription-store';
 import { can, channelRoleOf, isPostHeldByReview, PostStatus, PostType, PostVisibility, type CommunityPost, type VoteRecord } from '@al-ummah/shared-types';
 
 /** Adds `delta` to the post's `comments` count (never below 0). Resolves false when the post is gone. */
@@ -16,7 +17,7 @@ export async function bumpPostComments(bucket: R2Bucket, postKey: string, delta:
 	return saved !== null;
 }
 
-/** What the post's channel says about a reader: whether they manage its posts, and whether it is deleted. */
+/** What the post's channel says about a reader: whether they manage its posts or subscribe to it, and whether it is deleted. */
 export interface PostReader {
 	/**
 	 * Its owner, or a member whose channel role grants post.manage (docs/specs/CHANNEL-ROLES.md). They
@@ -25,9 +26,11 @@ export interface PostReader {
 	manager: boolean;
 	/** An admin soft delete keeps a channel, hidden and restorable, for 30 days: its posts are not shown meanwhile. */
 	channelDeleted: boolean;
+	/** Subscribes to the channel now. Looked up only when a post turns on it (openLoadedPosts); until then absent, which opens nothing. */
+	subscribed?: boolean;
 }
 
-/** Anyone, signed in or not, with no role on a live channel. */
+/** Anyone, signed in or not, with no role on a live channel and no subscription. */
 export const ANY_READER: PostReader = { manager: false, channelDeleted: false };
 
 /** `viewerId` as a reader of the channel's posts (one channel read). */
@@ -38,13 +41,15 @@ export async function postReader(channels: R2Bucket | undefined, channelId: stri
 	return { manager: !!viewerId && can(channelRoleOf(channel, viewerId), 'post.manage'), channelDeleted: channel.isDeleted === true };
 }
 
-type PostState = Partial<Pick<CommunityPost, 'status' | 'scheduledAt' | 'isDeleted' | 'isHidden'>>;
+type PostState = Partial<Pick<CommunityPost, 'status' | 'scheduledAt' | 'isDeleted' | 'isHidden'>> & { visibility?: string | null };
 
 /**
  * Who may open a community post: the one rule for every read, write and list that takes a post.
  *
  * - deleted, hidden by moderation, or on a deleted channel: nobody (admin pages read their own way);
  * - a draft, waiting for its time, or held by review: those who manage the channel's posts;
+ * - for subscribers: those who subscribe to the channel now, and those who manage its posts;
+ * - for members (no longer offered) or an audience we do not know: those who manage the channel's posts;
  * - anything else: everyone.
  *
  * A post its reader may not open is answered exactly as one that does not exist.
@@ -52,26 +57,65 @@ type PostState = Partial<Pick<CommunityPost, 'status' | 'scheduledAt' | 'isDelet
 export function canOpenPost(post: PostState, reader: PostReader): boolean {
 	if (reader.channelDeleted || post.status === PostStatus.DELETED || post.isDeleted || post.isHidden) return false;
 	const waiting = post.status === PostStatus.DRAFT || isUpcoming(post as CommunityPost) || isPostHeldByReview(post as never);
-	return !waiting || reader.manager;
+	if (reader.manager) return true;
+	if (waiting) return false;
+	const audience = post.visibility || PostVisibility.PUBLIC;
+	return audience === PostVisibility.PUBLIC || (audience === PostVisibility.SUBSCRIBERS && reader.subscribed === true);
 }
 
-/** Whether a post on a live channel is out for everyone: published, public, and open to any reader. */
-export function isPostPublic(post: PostState & { visibility?: string }): boolean {
-	return post.status === PostStatus.PUBLISHED && (post.visibility ?? PostVisibility.PUBLIC) === PostVisibility.PUBLIC && canOpenPost(post, ANY_READER);
+/** Whether a post on a live channel is out for everyone: published, and open to any reader. */
+export function isPostPublic(post: PostState): boolean {
+	return post.status === PostStatus.PUBLISHED && canOpenPost(post, ANY_READER);
 }
 
-/** The post at posts/<channelId>/<postId>.json when `viewerId` may open it, else null, the same as for a missing one. */
-export async function openPost(
-	env: { community_posts: R2Bucket; channels?: R2Bucket },
-	channelId: string,
-	postId: string,
+export interface OpenPost {
+	post: CommunityPost;
+	reader: PostReader;
+}
+
+/**
+ * Each stored post with its reader when `viewerId` may open it, else null. Subscriptions are read once
+ * for all of them, and only when a post turns on one.
+ */
+export async function openLoadedPosts(
+	db: D1Database | undefined,
 	viewerId: string | null | undefined,
-): Promise<{ post: CommunityPost; reader: PostReader } | null> {
-	const object = await env.community_posts.get(`posts/${channelId}/${postId}.json`);
-	if (!object) return null;
-	const post = (await object.json()) as CommunityPost;
-	const reader = await postReader(env.channels, channelId, viewerId);
-	return canOpenPost(post, reader) ? { post, reader } : null;
+	loaded: ({ channelId: string } & OpenPost)[],
+): Promise<(OpenPost | null)[]> {
+	const ask = viewerId
+		? loaded.filter(({ post, reader }) => !canOpenPost(post, reader) && canOpenPost(post, { ...reader, subscribed: true })).map(({ channelId }) => channelId)
+		: [];
+	const subscribed = ask.length ? await subscribedAmong(db, viewerId!, ask) : null;
+	return loaded.map(({ channelId, post, reader: known }) => {
+		const reader = subscribed?.has(channelId) ? { ...known, subscribed: true } : known;
+		return canOpenPost(post, reader) ? { post, reader } : null;
+	});
+}
+
+export interface OpenPostEnv {
+	community_posts: R2Bucket;
+	channels?: R2Bucket;
+	NOTIFICATIONS_DB?: D1Database;
+}
+
+/** The posts at posts/<channelId>/<postId>.json, in order, each null when `viewerId` may not open it, the same as for a missing one. */
+export async function openPosts(env: OpenPostEnv, refs: { channelId: string; postId: string }[], viewerId: string | null | undefined): Promise<(OpenPost | null)[]> {
+	const loaded = await Promise.all(
+		refs.map(async ({ channelId, postId }) => {
+			const object = await env.community_posts.get(`posts/${channelId}/${postId}.json`);
+			if (!object) return null;
+			const post = (await object.json()) as CommunityPost;
+			return { channelId, post, reader: await postReader(env.channels, channelId, viewerId) };
+		}),
+	);
+	const opened = await openLoadedPosts(env.NOTIFICATIONS_DB, viewerId, loaded.filter((entry) => entry !== null));
+	let next = 0;
+	return loaded.map((entry) => (entry ? opened[next++] : null));
+}
+
+/** One post (openPosts). */
+export async function openPost(env: OpenPostEnv, channelId: string, postId: string, viewerId: string | null | undefined): Promise<OpenPost | null> {
+	return (await openPosts(env, [{ channelId, postId }], viewerId))[0];
 }
 
 /** A post as a viewer sees it: `authorId` only for those who manage the channel's posts. */

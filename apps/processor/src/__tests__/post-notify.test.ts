@@ -54,6 +54,13 @@ describe('notifySubscribersOfPost', () => {
     });
   });
 
+  it('a post for subscribers says so, and opens in the community tab, not on its public page', async () => {
+    const queue = { send: jest.fn(async () => undefined) };
+    await notifySubscribersOfPost({ community_posts: bucket(post({ visibility: 'subscribers' })), MESSAGE_QUEUE: queue }, 'ch', 'p1', log);
+    const message = (queue.send.mock.calls[0] as unknown as [AlUmmahMessage])[0];
+    expect(message.payload).toMatchObject({ kind: 'new_post', entityId: 'p1', subscribersOnly: true, actionUrl: '/channels/ch?tab=community' });
+  });
+
   it('sends nothing for a scheduled or missing post', async () => {
     const queue = { send: jest.fn(async () => undefined) };
     expect(await notifySubscribersOfPost({ community_posts: bucket(post({ status: 'scheduled' })), MESSAGE_QUEUE: queue }, 'ch', 'p1', log)).toBe('not_live');
@@ -68,7 +75,7 @@ describe('notifySubscribersOfPost', () => {
 });
 
 describe('CommunityPostCreated end to end', () => {
-  function setup() {
+  function setup(stored = post()) {
     const db = createSqliteD1();
     const insert = db.raw.prepare('INSERT INTO channel_subscribers (channel_id, user_id, bell, created_at, updated_at) VALUES (?, ?, ?, 0, 0)');
     insert.run('ch', 'all-bell', 'all');
@@ -86,7 +93,7 @@ describe('CommunityPostCreated end to end', () => {
     const env = {
       MESSAGE_QUEUE: queue,
       MESSAGES_BUCKET: { put: jest.fn(), get: jest.fn().mockResolvedValue(null), list: jest.fn() },
-      community_posts: bucket(post()),
+      community_posts: bucket(stored),
       NOTIFICATIONS_DB: db,
       ENVIRONMENT: 'test',
       LOG_LEVEL: 'error',
@@ -114,5 +121,18 @@ describe('CommunityPostCreated end to end', () => {
       { user_id: 'all-bell', category: 'posts', notification_key: 'newPost', action_url: '/post/p1' },
       { user_id: 'highlights-bell', category: 'posts', notification_key: 'newPost', action_url: '/post/p1' },
     ]);
+  });
+
+  it('a post for subscribers reaches only people subscribed as it is stored, not a bell left behind', async () => {
+    const t = setup(post({ visibility: 'subscribers' }));
+    const subscribe = t.db.raw.prepare("INSERT INTO channel_subscriptions (channel_id, subscriber_channel_id, user_id, id, created_at) VALUES (?, ?, ?, ?, 0)");
+    subscribe.run('ch', 'user:highlights-bell', 'highlights-bell', 's1');
+    subscribe.run('ch', 'user:muted', 'muted', 's2');
+    subscribe.run('other-channel', 'user:all-bell', 'all-bell', 's3');
+    const created: AlUmmahMessage = { id: 'c1', type: MessageType.CommunityPostCreated, timestamp: Date.now(), payload: { postId: 'p1', channelId: 'ch', actor: { userId: 'owner' } } };
+    expect((await t.processor.processMessage(created, t.env)).success).toBe(true);
+    for (const m of t.queued.filter((q) => q.type === MessageType.NotificationFanout)) expect((await t.processor.processMessage(m, t.env)).success).toBe(true);
+    const rows = t.db.raw.prepare("SELECT user_id, action_url FROM notifications WHERE dedupe_key = 'post:p1'").all();
+    expect(rows).toEqual([{ user_id: 'highlights-bell', action_url: '/channels/ch?tab=community' }]);
   });
 });

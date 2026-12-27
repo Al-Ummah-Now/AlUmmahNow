@@ -3,7 +3,7 @@ import { logger } from '@/lib/logger-client';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { longerThan, POST_TITLE_MAX, PostStatus, PostType, PostVisibility, TITLE_TOO_LONG, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
+import { longerThan, POST_AUDIENCES, POST_TITLE_MAX, PostStatus, PostType, PostVisibility, TITLE_TOO_LONG, CreateCommunityPostRequest, type CommunityPost, type UpdateCommunityPostRequest } from '@al-ummah/shared-types';
 import { PageSave } from '@/components/common/PageSave';
 import { Button } from '@/components/ui/button';
 import { StudioBackLink } from '@/components/studio/StudioBackLink';
@@ -207,7 +207,8 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
     setLoading(true);
     setError('');
     try {
-      const update: UpdateCommunityPostRequest = { visibility, commentsEnabled };
+      const update: UpdateCommunityPostRequest = { commentsEnabled };
+      if (visibility !== PostVisibility.MEMBERS) update.visibility = visibility;
       if (!cmsArticle) update.locale = postLocale;
       if (scheduledAt) update.scheduledAt = scheduledAt;
       if (publishNow) update.publishNow = true;
@@ -578,9 +579,13 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
                     value={visibility}
                     onChange={(e) => setVisibility(e.target.value as PostVisibility)}
                   >
-                    <option value={PostVisibility.PUBLIC}>{t.studio.postForm.public}</option>
-                    <option value={PostVisibility.SUBSCRIBERS}>{t.studio.postForm.subscribers}</option>
-                    <option value={PostVisibility.MEMBERS}>{t.studio.postForm.members}</option>
+                    {/* An older post for members: its state, until the creator picks an audience */}
+                    {visibility === PostVisibility.MEMBERS && (
+                      <option value={PostVisibility.MEMBERS} disabled>{t.studio.postForm.teamOnly}</option>
+                    )}
+                    {POST_AUDIENCES.map((audience) => (
+                      <option key={audience} value={audience}>{t.studio.postForm[audience]}</option>
+                    ))}
                   </ThemedSelectField>
                 </div>
 

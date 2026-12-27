@@ -576,4 +576,12 @@ describe('group E part 2: community, analytics, import, social, sites', () => {
 		assert.deepEqual(JSON.parse(post.body), { content: 'Ramadan timetable', locale: 'en', type: 'text' });
 		assert.equal(b.apiCalls.filter((c) => c.method === 'DELETE').length, 0);
 	});
+
+	test('a community post is for everyone or subscribers; members is refused before the API', async () => {
+		const b = fakeBackends(e2Api);
+		await call({ action: 'create', type: 'text', content: 'Hello', visibility: 'members' }, 'aun_manage_community', makeEnv(), b);
+		assert.equal(b.apiCalls.filter((c) => c.method === 'POST').length, 0);
+		await call({ action: 'create', type: 'text', content: 'Hello', visibility: 'subscribers' }, 'aun_manage_community', makeEnv(), b);
+		assert.equal(JSON.parse(b.apiCalls.find((c) => c.method === 'POST')!.body).visibility, 'subscribers');
+	});
 });

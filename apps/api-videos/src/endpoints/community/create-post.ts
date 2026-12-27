@@ -11,7 +11,7 @@ import {
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { validateCreatePost } from '../../validation/community-posts';
+import { audienceProblem, postAudience, validateCreatePost } from '../../validation/community-posts';
 import { logger } from '../../lib/logger';
 import { rethrowBusy } from '../../lib/r2Repo';
 import { writeCommunityPost } from '../../lib/community/writePost';
@@ -75,7 +75,7 @@ const createPostSchema = z.object({
     correctOptionId: z.string(),
     explanation: z.string().max(500).optional()
   }).optional(),
-  visibility: z.nativeEnum(PostVisibility).default(PostVisibility.PUBLIC),
+  visibility: postAudience().default(PostVisibility.PUBLIC),
   commentsEnabled: z.boolean().default(true),
   scheduledAt: z.string().datetime().optional(),
   // PostV2 fields (post-schema.ts)
@@ -139,7 +139,7 @@ export class CreateCommunityPost extends AuthenticatedRoute {
         },
       },
       400: {
-        description: 'Invalid request (a scheduledAt sooner than 5 minutes or more than a year ahead: code schedule_too_soon / schedule_too_far)',
+        description: 'Invalid request (a scheduledAt sooner than 5 minutes or more than a year ahead: code schedule_too_soon / schedule_too_far; an audience that is not offered: visibility_unavailable)',
         content: {
           'application/json': {
             schema: z.object({
@@ -177,6 +177,9 @@ export class CreateCommunityPost extends AuthenticatedRoute {
     if (!channelId) {
       return c.json({ error: 'channelId is required for creating posts' }, 400);
     }
+
+    const audience = audienceProblem(body.visibility);
+    if (audience) return c.json(audience, 400);
 
     // Validate request
     const validation = await validateCreatePost(body, { userId, channelId });

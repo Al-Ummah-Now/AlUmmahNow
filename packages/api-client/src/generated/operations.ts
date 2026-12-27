@@ -9295,7 +9295,7 @@ export interface Operations {
 				correctOptionId: string;
 				explanation?: string;
 			};
-			visibility?: "public" | "subscribers" | "members";
+			visibility?: "public" | "subscribers";
 			commentsEnabled?: boolean;
 			scheduledAt?: string;
 			locale?: "en" | "ar";
@@ -13337,7 +13337,7 @@ export interface Operations {
 		};
 		body: {
 			content?: string;
-			visibility?: "public" | "subscribers" | "members";
+			visibility?: "public" | "subscribers";
 			commentsEnabled?: boolean;
 			scheduledAt?: string;
 			publishNow?: true;

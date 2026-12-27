@@ -18718,10 +18718,10 @@
                     "type": "string",
                     "enum": [
                       "public",
-                      "subscribers",
-                      "members"
+                      "subscribers"
                     ],
-                    "default": "public"
+                    "default": "public",
+                    "description": "Who sees the post: everyone, or the channel’s subscribers (code visibility_unavailable for any other audience)"
                   },
                   "commentsEnabled": {
                     "type": "boolean",
@@ -18973,7 +18973,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (a scheduledAt sooner than 5 minutes or more than a year ahead: code schedule_too_soon / schedule_too_far)",
+            "description": "Invalid request (a scheduledAt sooner than 5 minutes or more than a year ahead: code schedule_too_soon / schedule_too_far; an audience that is not offered: visibility_unavailable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19163,9 +19163,9 @@
                     "type": "string",
                     "enum": [
                       "public",
-                      "subscribers",
-                      "members"
-                    ]
+                      "subscribers"
+                    ],
+                    "description": "Who sees the post: everyone, or the channel’s subscribers (code visibility_unavailable for any other audience)"
                   },
                   "commentsEnabled": {
                     "type": "boolean"
@@ -19422,7 +19422,7 @@
             }
           },
           "400": {
-            "description": "Invalid request (code not_scheduled: scheduledAt or publishNow on a post that is not scheduled; schedule_too_soon / schedule_too_far)",
+            "description": "Invalid request (code not_scheduled: scheduledAt or publishNow on a post that is not scheduled; schedule_too_soon / schedule_too_far; an audience that is not offered: visibility_unavailable)",
             "content": {
               "application/json": {
                 "schema": {

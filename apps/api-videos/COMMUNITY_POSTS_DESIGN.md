@@ -82,7 +82,7 @@ interface CommunityPost {
 
   // Moderation
   status: PostStatus;                 // published, scheduled, draft, deleted
-  visibility: PostVisibility;         // public, subscribers, members
+  visibility: PostVisibility;         // public or subscribers (members: older posts only, open to the channel's team)
   commentsEnabled: boolean;           // Allow comments
 
   // Channel info (denormalized for performance)
@@ -1295,7 +1295,7 @@ if (comment.deletedAt) {
 2. **Authorization:** Check ownership for update/delete/pin/heart
 3. **Rate Limiting:** Prevent comment spam (10/min, 100/hour)
 4. **Content Moderation:** Filter profanity, hate speech, URLs
-5. **Privacy:** Respect post visibility (public/subscribers/members)
+5. **Privacy:** One rule decides who opens a post (`src/lib/community-posts.ts` `canOpenPost`): `public` is for everyone, `subscribers` for the channel's current subscribers and those who manage its posts. `members` is not offered; a stored one is open to those who manage the channel's posts
 6. **Soft Delete:** Never hard delete comments with replies
 7. **XSS Prevention:** Sanitize comment content, escape HTML
 

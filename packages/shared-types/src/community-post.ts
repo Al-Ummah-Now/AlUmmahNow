@@ -46,7 +46,7 @@ export interface CommunityPost extends SoftDelete, Moderation, Omit<PostV2Fields
 
   // Moderation
   status: PostStatus;                 // published, scheduled, draft, deleted
-  visibility: PostVisibility;         // public, subscribers, members
+  visibility: PostVisibility;         // public or subscribers (members: stored on older posts only)
   commentsEnabled: boolean;           // Allow comments
 
   // Channel info (denormalized for performance)
@@ -155,9 +155,15 @@ export enum PostStatus {
 
 export enum PostVisibility {
   PUBLIC = 'public',
+  /** The channel's subscribers, and those who manage its posts */
   SUBSCRIBERS = 'subscribers',
+  /** Not offered: channels have no members. A stored one is open only to those who manage the channel's posts */
   MEMBERS = 'members'
 }
+
+/** The audiences a post can be given. */
+export const POST_AUDIENCES = [PostVisibility.PUBLIC, PostVisibility.SUBSCRIBERS] as const;
+export type PostAudience = (typeof POST_AUDIENCES)[number];
 
 // Vote tracking
 export interface VoteRecord {
@@ -219,7 +225,7 @@ export interface CreateCommunityPostRequest {
     correctOptionId: string;
     explanation?: string;              // Max 500 chars
   };
-  visibility?: PostVisibility;
+  visibility?: PostAudience;
   commentsEnabled?: boolean;
   scheduledAt?: string;
 }
@@ -234,7 +240,7 @@ export interface UpdateCommunityPostRequest {
   article?: CreateCommunityPostRequest['article'];
   slides?: CreateCommunityPostRequest['slides'];
   link?: CreateCommunityPostRequest['link'];
-  visibility?: PostVisibility;
+  visibility?: PostAudience;
   commentsEnabled?: boolean;
   /** A scheduled post only: its new time (ISO, 5 minutes to a year ahead). */
   scheduledAt?: string;

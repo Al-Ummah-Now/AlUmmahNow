@@ -77,7 +77,7 @@ export const manageCommunity = defineTool({
 		slug: z.string().max(200).optional(),
 		locale: lang.optional().describe('the language the post is written in'),
 		translation_key: z.string().max(200).optional().describe('the same key on the en and ar versions of one post'),
-		visibility: z.enum(['public', 'subscribers', 'members']).optional(),
+		visibility: z.enum(['public', 'subscribers']).optional().describe('who sees the post: everyone, or the channel’s subscribers'),
 		comments_enabled: z.boolean().optional(),
 		scheduled_at: z.iso.datetime({ offset: true }).optional(),
 		pinned: z.boolean().optional().describe('update'),

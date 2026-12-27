@@ -68,7 +68,7 @@ export async function posts(ctx: Context): Promise<void> {
 		...opt('content', ctx.args.str('text')),
 		...opt('title', ctx.args.str('title')),
 		...opt('locale', ctx.args.oneOf('locale', ['en', 'ar'] as const)),
-		...opt('visibility', ctx.args.oneOf('visibility', ['public', 'subscribers', 'members'] as const)),
+		...opt('visibility', ctx.args.oneOf('visibility', ['public', 'subscribers'] as const)),
 		...opt('scheduledAt', ctx.args.str('at')),
 	});
 	switch (action) {

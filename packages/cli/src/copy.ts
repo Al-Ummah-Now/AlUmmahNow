@@ -217,7 +217,7 @@ Playlists, live and comments
 Posts, cards, analytics, import, social and sites
   aun posts list [--type <t>] [--status <s>] | get <postId> | delete <postId>
   aun posts create --text <t> [--images a.jpg,b.png | --gif f.gif | --video <id> | --link <url> | --question <q> --options a,b]
-                   [--title <t>] [--locale en|ar] [--visibility public|subscribers|members] [--at <ISO time>]
+                   [--title <t>] [--locale en|ar] [--visibility public|subscribers] [--at <ISO time>]
   aun posts update <postId> [--text <t>] [--title <t>] [--visibility <v>] [--pinned on|off]
   aun cards available | preview|publish --quran 2:255 | --qaf <passageId> | --message <t> [--template <t>] [--format square|portrait] | status <jobId>
   aun analytics summary|metrics|channel|top | video|retention <videoId>  [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv|table]
@@ -460,7 +460,7 @@ const AR: Record<CopyKey, string> = {
 المنشورات والبطاقات والإحصاءات والاستيراد ومواقع التواصل والمواقع
   aun posts list [--type <النوع>] [--status <الحالة>] | get <معرّف-المنشور> | delete <معرّف-المنشور>
   aun posts create --text <نص> [--images a.jpg,b.png | --gif f.gif | --video <المعرّف> | --link <الرابط> | --question <السؤال> --options أ,ب]
-                   [--title <نص>] [--locale en|ar] [--visibility public|subscribers|members] [--at <وقت ISO>]
+                   [--title <نص>] [--locale en|ar] [--visibility public|subscribers] [--at <وقت ISO>]
   aun posts update <معرّف-المنشور> [--text <نص>] [--title <نص>] [--visibility <الظهور>] [--pinned on|off]
   aun cards available | preview|publish --quran 2:255 | --qaf <معرّف-النص> | --message <نص> [--template <القالب>] [--format square|portrait] | status <معرّف-المهمة>
   aun analytics summary|metrics|channel|top | video|retention <معرّف-المرئي>  [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--format json|csv|table]

@@ -300,6 +300,16 @@ export async function isMemberSubscribedTo(
 	return row.subscribed === 1;
 }
 
+/** Which of `channelIds` the member subscribes to now, under any identity: one query, however many channels. Without the database, none. */
+export async function subscribedAmong(db: D1Database | undefined, userId: string, channelIds: string[]): Promise<Set<string>> {
+	if (!db || !channelIds.length) return new Set();
+	const { results } = await db
+		.prepare('SELECT DISTINCT channel_id FROM channel_subscriptions WHERE user_id = ?1 AND channel_id IN (SELECT value FROM json_each(?2))')
+		.bind(userId, JSON.stringify([...new Set(channelIds)]))
+		.all<{ channel_id: string }>();
+	return new Set((results ?? []).map((row) => row.channel_id));
+}
+
 /**
  * Channels the user subscribes to (as themselves or as any of their channels,
  * each channel once), oldest first:
