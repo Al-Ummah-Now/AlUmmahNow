@@ -76,6 +76,9 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
     dolby_vision_5: 'colour_unsupported',
     colour_unsupported: 'colour_unsupported',
     too_long: 'too_long',
+    // Refused before the encode; the raw error says how much disk it needs (apps/media/container/disk.mjs)
+    disk_too_small: 'encode_failed',
+    source_too_large: 'encode_failed',
     cancelled: 'cancelled',
     stalled: 'stalled',
   };
@@ -89,7 +92,7 @@ export function transcodeErrorReason(raw: string | null | undefined): TranscodeR
   if (/no[ _]video[ _]stream/i.test(error)) return 'no_video_stream';
   if (/^launch:/i.test(error)) return 'start_failed';
   // bounded gap: an unbounded `.*` here backtracks polynomially on long error text (CodeQL js/polynomial-redos)
-  if (/upload|PUT [^\n]{0,200}?\b[45]\d\d\b|R2/i.test(error) && !/ffmpeg/i.test(error)) return 'upload_failed';
+  if (/upload|^multipart |PUT [^\n]{0,200}?\b[45]\d\d\b|R2/i.test(error) && !/ffmpeg/i.test(error)) return 'upload_failed';
   if (/ffmpeg|encode|exit code|codec|invalid data/i.test(error)) return 'encode_failed';
   return 'unknown';
 }

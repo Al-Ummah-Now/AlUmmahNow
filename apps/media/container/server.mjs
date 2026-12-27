@@ -5,6 +5,7 @@ import { renderStudioTitles } from './studio-export.mjs';
 // The container has no internet. Everything goes through the Worker's outbound
 // handlers:
 //   GET  http://source.internal/src        the original upload (Range requests)
+//   GET  http://rendition.internal/<rel>   what this job (or the ready rendition's) has uploaded: the MP4 is made from it
 //   PUT  http://media.internal/<key>       one object into R2
 //   GET|PUT http://work.internal/<name>    this job's finished work, for its next attempt (windowed-encode.mjs)
 //   POST http://control.internal/event     progress / ready / failed
@@ -32,16 +33,19 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { openOriginalInput, originalBytes } from './original-input.mjs';
 import { colourOf, colourPlan, cubeText, hasHdrData, SDR_TAGS, toSdrFilters } from './colour.mjs';
-import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks } from './ladder.mjs';
+import { AUDIO_RENDITION, bandwidthOf, displaySize, ffmpegArgs, hasSharedAudio, ladderFor, MP4_FILE, mp4Args, mp4Rung, playlistFiles, progressSeconds, publishedMaster, segmentCount, stillsArgs, stillWithFallbacks, STREAM_FILE } from './ladder.mjs';
 import { noVideoStreamError, SourceFacts, sourceChanged, streamFacts } from './source-facts.mjs';
 import { RungTracker, uploadByPlan, uploadPlan } from './rungs.mjs';
 import { ENVELOPE_RATE, MATCH_FRAME_SIZE, audioMatches, avcCodec, byteRangeProblem, contentMatches, envelope, frameDistance, masterPlaylist, matchFilters, matchTimes, mediaPlaylist, offeredRungs, parseMediaPlaylist, renditionBitrates, prebuiltError, renditionFiles, sharedAudioMaster, stagedPathAllowed, verifyRenditions } from './prebuilt.mjs';
 import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normaliseArgs, packageMaster, splitRungArgs, TRACK_FILE, trackHlsArgs } from './audio.mjs';
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
-import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
+import { MULTIPART_ABOVE, PART_BYTES, putMultipart, ROLLING_PART_BYTES, RollingUpload, usesMultipart } from './multipart.mjs';
+import { folderBytes, gigabytes, outputRolls, roomOn } from './disk.mjs';
+import { openRendition } from './rendition-input.mjs';
+import { rollingPass } from './rolling-pass.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
 import { diskFull, drained, encodeInWindows, encodeKey, onePassInstead, windowsFor } from './windowed-encode.mjs';
-import { audioArgs, captionAudioManifestFor, captionAudioWindow, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
+import { audioArgs, captionAudioManifestFor, captionAudioWindow, FRAME_FILES_MAX, frameFilesOver, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
 const WORK = process.env.TRANSCODER_WORK_DIR ?? '/tmp/work';
@@ -115,9 +119,9 @@ async function event(body) {
  * @param {string} dest
  * @param {string} [url]
  * @param {{ update: (chunk: Uint8Array) => void } | null} [reader]
- * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null }} [opts]
+ * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null, room?: number }} [opts] `room`: bytes the disk has for it
  */
-async function download(dest, url = 'http://source.internal/src', reader = null, { fetchFn = fetch, backoffMs = null } = {}) {
+async function download(dest, url = 'http://source.internal/src', reader = null, { fetchFn = fetch, backoffMs = null, room = Infinity } = {}) {
 	let offset = 0;
 	let total = Infinity;
 	const chunks = async function* () {
@@ -140,6 +144,10 @@ async function download(dest, url = 'http://source.internal/src', reader = null,
 					}
 					sourceFile = res.headers.get('x-media-source') || sourceFile;
 					if (bounded) total = Number(range[3]);
+					if (total > room && total !== Infinity) {
+						await res.body.cancel();
+						throw Object.assign(new Error(`source_too_large: the file is ${gigabytes(total)} and ${gigabytes(room)} of disk is free`), { fatal: true });
+					}
 					for await (const bytes of res.body) {
 						reader?.update(bytes);
 						offset += bytes.byteLength;
@@ -171,17 +179,30 @@ async function download(dest, url = 'http://source.internal/src', reader = null,
 }
 
 /**
- * Originals large enough to compete with the outputs for the container's 20 GB of disk.
+ * Originals (and Studio exports) large enough to compete with the outputs for the container's 20 GB of disk:
+ * read in place.
  * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null }} [opts]
  */
-const largeOriginal = (opts = {}) => keptOriginal({ ...opts, minBytes: 5 * 1024 ** 3 });
+const largeOriginal = async (opts = {}) => {
+	const source = await sourceInfo(opts);
+	if (!source || source.size < 5 * 1024 ** 3) return null;
+	if (source.file === 'original' && source.uploadId) return { size: source.size, uploadId: source.uploadId };
+	// A Studio export never changes under its key, which the job names
+	return source.file === 'studio' ? { size: source.size, file: 'studio' } : null;
+};
 
 /**
  * The kept R2 original behind source.internal (size and pinned upload id), when the source is one and
  * is at least `minBytes`; null for Bunny or Studio sources, which FFmpeg can read by range directly.
  * @param {{ fetchFn?: typeof fetch, backoffMs?: number | null, minBytes?: number }} [opts]
  */
-async function keptOriginal({ fetchFn = fetch, backoffMs = null, minBytes = 0 } = {}) {
+async function keptOriginal({ minBytes = 0, ...opts } = {}) {
+	const source = await sourceInfo(opts);
+	return source?.file === 'original' && source.uploadId && source.size >= minBytes ? { size: source.size, uploadId: source.uploadId } : null;
+}
+
+/** What source.internal has, from a request for its first byte; null when that says no size. */
+async function sourceInfo({ fetchFn = fetch, backoffMs = null } = {}) {
 	const res = await retrying('source probe', async () => {
 		const r = await fetchFn('http://source.internal/src', { headers: { range: 'bytes=0-0' } });
 		if (r.status >= 500) {
@@ -192,18 +213,16 @@ async function keptOriginal({ fetchFn = fetch, backoffMs = null, minBytes = 0 } 
 	}, 5, backoffMs);
 	await res.body?.cancel();
 	const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
-	const uploadId = res.headers.get('x-original-upload');
-	return res.status === 206 && res.headers.get('x-media-source') === 'original'
-		&& uploadId && Number.isSafeInteger(size) && size > 0 && size >= minBytes ? { size, uploadId } : null;
+	return res.status === 206 && Number.isSafeInteger(size) && size > 0 ? { size, file: res.headers.get('x-media-source'), uploadId: res.headers.get('x-original-upload') } : null;
 }
-
 
 /** One poster attempt may run this long */
 const STILL_TIMEOUT_MS = 60_000;
 
-function run(cmd, args, onLine, timeoutMs, signal) {
+function run(cmd, args, onLine, timeoutMs, signal, onSpawn) {
 	return new Promise((resolve, reject) => {
 		const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal, killSignal: 'SIGKILL' } : {}) });
+		onSpawn?.(p);
 		// A process that outlives timeoutMs is killed and fails with its own error (timedOut), never as "no frame"
 		let timedOut = false;
 		const timer = timeoutMs ? setTimeout(() => { timedOut = true; p.kill('SIGKILL'); }, timeoutMs) : null;
@@ -344,6 +363,11 @@ function audioProfileJobOk(job) {
 	return job.source === 'review' && job.inputs.length <= 64 && job.inputs.every((url, i) => url === `http://profilein.internal/${i}`);
 }
 
+/** Tests make it small */
+const frameFilesMax = Number(process.env.TRANSCODER_FRAME_FILES) || FRAME_FILES_MAX;
+/** The name FFmpeg gives the n-th frame (review.mjs framesArgs). */
+const frameFile = (n) => `${String(n).padStart(6, '0')}.jpg`;
+
 /**
  * Pre-publication review (docs/specs/VIDEO-REVIEW.md §5): frames every `interval` seconds plus scene
  * cuts (near-duplicates dropped), and 16 kHz audio chunks, uploaded under the job's review prefix,
@@ -356,9 +380,27 @@ async function extractReview(job, src, info, audioSrc = src) {
 		await mkdir(join(dir, 'frames'), { recursive: true });
 		await mkdir(join(dir, 'audio'), { recursive: true });
 		const { interval, capped } = frameInterval(info.durationSeconds, job.review);
-		const times = frameTimes(await runCollectingStderr('ffmpeg', framesArgs({ input: src, out: join(dir, 'frames'), interval, sceneThreshold: job.review.sceneThreshold, plan: info.plan, cube: info.cube })));
-		const files = (await readdir(join(dir, 'frames'))).filter((f) => f.endsWith('.jpg')).sort();
-		const frames = thinFrames(files.map((file, i) => ({ file, atMs: times[i] ?? Math.round(i * interval * 1000) })), job.review.maxFrames);
+		const written = async () => (await readdir(join(dir, 'frames'))).filter((f) => f.endsWith('.jpg')).map((f) => Number.parseInt(f, 10)).sort((a, b) => a - b);
+		let step = 1;
+		const prune = async () => {
+			const over = frameFilesOver(await written(), step, frameFilesMax);
+			step = over.step;
+			for (const n of over.drop) await rm(join(dir, 'frames', frameFile(n)), { force: true });
+		};
+		let extracted = false;
+		const extracting = runCollectingStderr('ffmpeg', framesArgs({ input: src, out: join(dir, 'frames'), interval, sceneThreshold: job.review.sceneThreshold, plan: info.plan, cube: info.cube })).finally(() => { extracted = true; });
+		const pruning = (async () => {
+			while (!extracted) {
+				await prune();
+				await Promise.race([new Promise((r) => setTimeout(r, 1000)), extracting.catch(() => undefined)]);
+			}
+		})();
+		pruning.catch(() => undefined);
+		const times = frameTimes(await extracting);
+		await pruning;
+		await prune();
+		const files = await written();
+		const frames = thinFrames(files.map((n) => ({ file: frameFile(n), atMs: times[n - 1] ?? Math.round((n - 1) * interval * 1000) })), job.review.maxFrames);
 		let audioCount = 0;
 		if (info.hasAudio) {
 			await run('ffmpeg', audioArgs({ input: audioSrc, out: join(dir, 'audio') }));
@@ -371,7 +413,7 @@ async function extractReview(job, src, info, audioSrc = src) {
 			const name = `${String(i).padStart(3, '0')}.mp3`;
 			await put(`${job.reviewPrefix}audio/${name}`, join(dir, 'audio', name), 'review.internal');
 		}
-		const manifest = manifestFor({ videoId: job.videoId, rev: job.rev, prefix: job.reviewPrefix, durationSeconds: info.durationSeconds, frames, audioCount, capped: capped || files.length > frames.length, now: new Date().toISOString() });
+		const manifest = manifestFor({ videoId: job.videoId, rev: job.rev, prefix: job.reviewPrefix, durationSeconds: info.durationSeconds, frames, audioCount, capped: capped || step > 1 || files.length > frames.length, now: new Date().toISOString() });
 		await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
 		await put(`${job.reviewPrefix}manifest.json`, join(dir, 'manifest.json'), 'review.internal');
 		log('review media', { frames: frames.length, audio: audioCount, capped: manifest.capped });
@@ -435,6 +477,26 @@ const multipartBackoffMs = process.env.TRANSCODER_MULTIPART_BACKOFF_MS ? Number(
 /** The hosts that take a file in parts (multipart.ts on the Worker side) */
 const MULTIPART_HOSTS = new Set(['media.internal', 'mp4.internal']);
 
+/** The failed one stays in the report: neither a later upload nor one that only ended with it replaces it. */
+function noteMultipart(s) {
+	const over = multipartState && ['aborted', 'abort_failed', 'create_failed'].includes(multipartState.state);
+	if ((over || multipartState?.failedPart) && !(s.failedPart && (!multipartState.failedPart || s.uploadId === multipartState.uploadId))) return;
+	multipartState = s;
+}
+
+/** Tests: smaller parts of an output uploaded as it is written, and a smaller disk (its size, disk.mjs roomOn) */
+const rollingPartBytes = Number(process.env.TRANSCODER_ROLLING_PART_BYTES) || ROLLING_PART_BYTES;
+const diskLimit = Number(process.env.TRANSCODER_DISK_BYTES) || 0;
+/** More tries than a finished file gets, 4 minutes in all: one pass that loses its upload starts from zero. */
+const ROLLING_TRIES = 8;
+
+/** A rendition's one file, uploaded while it is written (the output does not fit the disk: disk.mjs). */
+const rollingUpload = (prefix, rendition) => new RollingUpload({
+	host: 'media.internal', key: `${prefix}/${rendition}/${STREAM_FILE}`, label: `${rendition}/${STREAM_FILE}`, partBytes: rollingPartBytes, log,
+	retrying: (what, fn) => retrying(what, fn, ROLLING_TRIES, multipartBackoffMs, { stopOnFatal: true }),
+	onState: noteMultipart,
+});
+
 /**
  * One file into R2 through the outbound handler `host`. Above multipartAbove it goes in parts (one
  * R2 PUT holds at most 5 GiB, and a single-file rendition of a long video is larger); each part is
@@ -448,11 +510,7 @@ async function put(key, file, host = 'media.internal', { tries = 5, backoffMs = 
 			host, key, file, size, partBytes: multipartPartBytes, log,
 			label: key.split('/').slice(-2).join('/'),
 			retrying: (what, fn) => retrying(what, fn, 5, multipartBackoffMs, { stopOnFatal: true }),
-			onState: (s) => {
-				// The failed one stays in the report: a later upload's progress does not replace it
-				if (multipartState && ['aborted', 'abort_failed', 'create_failed'].includes(multipartState.state)) return;
-				multipartState = s;
-			},
+			onState: noteMultipart,
 		});
 		return size;
 	}
@@ -640,6 +698,23 @@ async function compareRungs(src, playlists, info, audioPlaylist) {
 }
 
 /**
+ * The disk the check of these staged renditions takes, with the MP4 of one: what their playlists say of their
+ * single files (nothing for a playlist that is missing, unsound or of separate files; the checks say so).
+ */
+async function stagedBytes(names, rungs, staged, dir) {
+	const sizes = {};
+	const file = join(dir, '.staged.m3u8');
+	for (const name of names) {
+		if (!(await staged(`${name}/index.m3u8`, file))) continue;
+		const playlist = parseMediaPlaylist(await readFile(file, 'utf8'), { byteRange: true });
+		const last = playlist.ok ? playlist.segments.at(-1)?.range : undefined;
+		if (last) sizes[name] = last.offset + last.length;
+	}
+	await rm(file, { force: true });
+	return Object.values(sizes).reduce((n, size) => n + size, 0) + (sizes[mp4Rung(rungs)?.name] ?? 0) + (sizes[AUDIO_RENDITION] ?? 0);
+}
+
+/**
  * D11: use the renditions the creator encoded in desktop Studio when they match, exactly, what this
  * server would have encoded for this source (prebuilt.mjs). On a pass the renditions sit in `out` with
  * our own media and master playlists and the encode is skipped; anything else leaves `out` empty and
@@ -690,6 +765,10 @@ async function usePrebuilt(job, src, info, rungs, out) {
 			}
 			return { name, playlist, sizes, probe: probed };
 		};
+		// A creator's renditions are checked on the disk, with the MP4 beside them: known before they are fetched
+		const need = await stagedBytes(sharedAudio ? [...offered, AUDIO_RENDITION] : offered, rungs, staged, out);
+		const room = await roomOn(WORK, diskLimit);
+		if (need > room) throw new Error(`too large for the disk: ${gigabytes(need)}, ${gigabytes(room)} is free`);
 		const checks = [];
 		for (const name of offered) {
 			const c = await fetchOne(name);
@@ -767,6 +846,32 @@ async function fetchFolder(folder, dir) {
 	}
 }
 
+/** The playlists and file sizes of renditions that are one file each (rendition-input.mjs), or null: older ones are not. */
+async function singleFiles(folders) {
+	const playlists = {};
+	const sizes = {};
+	for (const folder of folders) {
+		const file = join(WORK, 'playlist.m3u8');
+		await fetchRendition(`${folder}/index.m3u8`, file);
+		const text = await readFile(file, 'utf8');
+		await rm(file);
+		const files = playlistFiles(text);
+		if (!files) throw Object.assign(new Error('bad_playlist'), { fatal: true });
+		if (files.length !== 1) return null;
+		const rel = `${folder}/${files[0]}`;
+		playlists[`${folder}/index.m3u8`] = text;
+		sizes[rel] = await retrying(`get ${rel}`, async () => {
+			const res = await fetch(`http://rendition.internal/${rel}`, { headers: { range: 'bytes=0-0' } });
+			await res.arrayBuffer().catch(() => undefined);
+			if (res.status === 404) throw Object.assign(new Error(`rendition_missing ${rel}`), { fatal: true });
+			const size = Number(/^bytes 0-0\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1]);
+			if (!(size > 0)) throw new Error(`get ${rel} HTTP ${res.status}`);
+			return size;
+		}, 5, multipartBackoffMs, { stopOnFatal: true });
+	}
+	return { playlists, sizes };
+}
+
 /**
  * Remux-only job (the public MP4 backfill, #1182): the progressive MP4 of a rendition that is
  * already ready, from its own rung's files in R2 (and the shared audio rendition's, when the rungs
@@ -782,8 +887,17 @@ async function runRemux(job) {
 	await fetchRendition('master.m3u8', join(out, 'master.m3u8'));
 	// A rendition with video-only rungs gets its sound from the shared audio rendition
 	const shared = hasSharedAudio(await readFile(join(out, 'master.m3u8'), 'utf8'));
-	for (const folder of shared ? [rung.name, AUDIO_RENDITION] : [rung.name]) await fetchFolder(folder, join(out, folder));
-	await run('ffmpeg', mp4Args({ out, rung: rung.name, ...(shared ? { audio: AUDIO_RENDITION } : {}) }));
+	const folders = shared ? [rung.name, AUDIO_RENDITION] : [rung.name];
+	const make = (from) => run('ffmpeg', mp4Args({ out, from, rung: rung.name, ...(shared ? { audio: AUDIO_RENDITION } : {}) }));
+	const whole = await singleFiles(folders);
+	if (whole) {
+		// Read where it is: only the MP4 is on the disk
+		mp4Fits(Object.values(whole.sizes).reduce((n, size) => n + size, 0), await roomOn(WORK, diskLimit));
+		await readingRendition(whole, make);
+	} else {
+		for (const folder of folders) await fetchFolder(folder, join(out, folder));
+		await make(out);
+	}
 	const bytes = await put(`${job.prefix}/${MP4_FILE}`, join(out, MP4_FILE), 'mp4.internal');
 	await rm(WORK, { recursive: true, force: true });
 	return { file: MP4_FILE, rung: rung.name, width: rung.width, height: rung.height, bytes };
@@ -855,6 +969,26 @@ const savedWork = {
 	},
 };
 
+/** Throws when a file of about `bytes` has no room beside what is there. */
+function mp4Fits(bytes, room) {
+	if (bytes * 1.02 > room) throw Object.assign(new Error(`mp4_too_large: it needs ${gigabytes(bytes * 1.02)} of disk and ${gigabytes(room)} is free`), { fatal: true });
+}
+
+/** `use(base)` with a rendition in R2 as FFmpeg's input. What could not be read is an error, never a short file. */
+async function readingRendition(rendition, use) {
+	const input = await openRendition({ ...rendition, backoffMs: multipartBackoffMs });
+	try {
+		const result = await use(input.url).catch((error) => { throw input.hadReadError() ?? error; });
+		if (input.hadReadError()) throw input.hadReadError();
+		return result;
+	} catch (error) {
+		if (error === input.hadReadError()) throw new Error(`rendition_read_failed: ${errorReason(error)}`);
+		throw error;
+	} finally {
+		input.close();
+	}
+}
+
 async function runTranscode(job, openRemote) {
 	const t0 = Date.now();
 	const localSource = join(WORK, 'source');
@@ -869,7 +1003,7 @@ async function runTranscode(job, openRemote) {
 	const src = remote?.url ?? localSource;
 	let sourceBytes;
 	if (remote) {
-		sourceFile = 'original';
+		sourceFile = remote.file ?? 'original';
 		sourceBytes = remote.size;
 		// The same upload was read through by an earlier attempt: tens of gigabytes not read again
 		const known = await savedWork.json('source.json');
@@ -885,7 +1019,7 @@ async function runTranscode(job, openRemote) {
 			await savedWork.saveJson('source.json', { size: remote.size, uploadId: remote.uploadId, facts: sourceFacts }).catch((error) => log('could not save the source facts', { error: errorReason(error) }));
 		}
 	} else {
-		sourceBytes = await download(src, undefined, reader);
+		sourceBytes = await download(src, undefined, reader, { room: await roomOn(WORK, diskLimit) });
 		sourceFacts = reader.finish(sourceBytes);
 	}
 	if (sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
@@ -915,6 +1049,10 @@ async function runTranscode(job, openRemote) {
 		prebuilt = await usePrebuilt(job, src, info, rungs, out);
 		log('prebuilt', prebuilt);
 	}
+	// The output is uploaded as it is written (disk.mjs): `uploaded` is what is in R2 before the upload stage
+	let rolling = false;
+	const uploads = new Map();
+	const uploaded = {};
 	if (!prebuilt?.used) {
 		current.status = 'transcoding';
 		setStage('encode', rungs.map((r) => r.name).join(','));
@@ -935,49 +1073,84 @@ async function runTranscode(job, openRemote) {
 		tracker.setAll('encoding', 0);
 		if (tracker.due(Date.now())) await progressEvent();
 		// One file per rendition whatever the length: a file above one R2 PUT goes up in parts (multipart.mjs)
-		log('packaging', { durationSeconds: info.durationSeconds });
+		rolling = outputRolls(info, rungs, await roomOn(WORK, diskLimit), { ...windowLimits, review: !!job.review });
+		log('packaging', { durationSeconds: info.durationSeconds, rolling });
 		// The job's last attempt does not depend on the windows: it is the encode every video had before them
 		if (job.onePass) log('one pass', { reason: 'the last attempt' });
-		const windows = job.onePass ? null : await windowsFor(src, info, { run, log, limits: windowLimits });
+		let windows = job.onePass ? null : await windowsFor(src, info, { run, log, limits: windowLimits });
 		checkInput();
-		let done = false;
-		if (windows) {
-			let key;
-			try {
-				const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
-				key = encodeKey({ rungs, info, windows, source: sourceFacts.sha256, encoder });
-				const refused = await savedWork.json('one-pass.json');
-				if (refused?.key === key) throw new Error(`an earlier attempt: ${refused.reason}`);
-				await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded });
-				done = true;
-			} catch (error) {
-				if (!onePassInstead(error)) throw error;
-				const reason = errorReason(error);
-				log('one pass', { reason });
-				// What was saved is of no use now: a stop from here on is a stop without progress, and the one pass
-				// has the whole of an attempt's time (jobs.ts notePassState)
-				current.onePass = true;
-				current.saved = 0;
-				if (key) await savedWork.saveJson('one-pass.json', { key, reason }).catch((e) => log('could not save the reason', { error: errorReason(e) }));
-				await progressEvent();
-				if (draining) throw drained();
-				await rm(out, { recursive: true, force: true });
+		const uploadOf = (rendition) => {
+			const upload = rollingUpload(job.prefix, rendition);
+			uploads.set(rendition, upload);
+			return upload;
+		};
+		const encode = async () => {
+			if (windows) {
+				let key;
+				try {
+					const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
+					key = encodeKey({ rungs, info, windows, source: sourceFacts.sha256, encoder });
+					const refused = await savedWork.json('one-pass.json');
+					if (refused?.key === key) throw new Error(`an earlier attempt: ${refused.reason}`);
+					await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded, ...(rolling ? { uploadOf } : {}) });
+					return;
+				} catch (error) {
+					if (!onePassInstead(error)) throw error;
+					const reason = errorReason(error);
+					log('one pass', { reason });
+					windows = null;
+					// What was saved is of no use now: a stop from here on is a stop without progress, and the one pass
+					// has the whole of an attempt's time (jobs.ts notePassState)
+					current.onePass = true;
+					current.saved = 0;
+					if (key) await savedWork.saveJson('one-pass.json', { key, reason }).catch((e) => log('could not save the reason', { error: errorReason(e) }));
+					await progressEvent();
+					if (draining) throw drained();
+					await startOver();
+				}
 			}
-		}
-		if (!done) {
 			for (const r of rungs) await mkdir(join(out, r.name), { recursive: true });
 			if (info.hasAudio) await mkdir(join(out, AUDIO_RENDITION), { recursive: true });
-			await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
-				const s = progressSeconds(line);
-				if (s !== null) encoded(s);
-			});
-			// A source that could not be read looks to FFmpeg like one that ended
-			checkInput();
+			const onePass = async (o = {}) => {
+				await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube, segments: rolling }), (line) => {
+					const s = progressSeconds(line);
+					if (s !== null) encoded(s);
+				}, undefined, o.signal, o.onSpawn);
+				// A source that could not be read looks to FFmpeg like one that ended
+				checkInput();
+			};
+			if (rolling) await rollingPass({ out, renditions: [...rungs.map((r) => r.name), ...(info.hasAudio ? [AUDIO_RENDITION] : [])], uploadOf, encode: onePass, log });
+			else await onePass();
 			// Our own master over FFmpeg's: rungs only, each with the shared audio group
 			const master = join(out, 'master.m3u8');
 			await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: info.hasAudio }));
+		};
+		/** What was written and uploaded so far is not used. */
+		const startOver = async () => {
+			await rm(out, { recursive: true, force: true });
+			uploads.clear();
+			multipartState = null;
+		};
+		try {
+			await encode();
+		} catch (error) {
+			// The output was to fit and did not (a source longer than it says): from now on none of it stays here
+			if (rolling || !diskFull(error)) throw error;
+			if (draining) throw drained();
+			log('the output does not fit the disk: it is uploaded as it is encoded');
+			rolling = true;
+			await startOver();
+			await encode();
 		}
+		for (const [rendition, upload] of uploads) uploaded[`${rendition}/${STREAM_FILE}`] = upload.bytes;
 	}
+	/** `use(base)`: the rendition as an input, from the disk or, when it is uploaded already, from there. */
+	const withRendition = async (use) => {
+		if (!rolling) return use(out);
+		const playlists = {};
+		for (const rendition of uploads.keys()) playlists[`${rendition}/index.m3u8`] = await readFile(join(out, rendition, 'index.m3u8'), 'utf8');
+		return readingRendition({ playlists, sizes: uploaded }, use);
+	};
 	// The server's own encode has video-only rungs and one shared audio rendition; so do a creator's
 	// pre-encoded renditions in that layout, while older ones carry their audio inside every rung
 	const sharedAudio = prebuilt?.used ? prebuilt.sharedAudio : info.hasAudio;
@@ -993,9 +1166,9 @@ async function runTranscode(job, openRemote) {
 	await stillWithFallbacks(still, stills.thumbSmall, stills.thumbSmallFallbacks);
 	let thumbnailChoices;
 	try {
-		thumbnailChoices = await writeThumbnailChoices({
-			input: join(out, rungs[0].name, 'index.m3u8'), out, durationSeconds: info.durationSeconds, run,
-		});
+		thumbnailChoices = await withRendition((base) => writeThumbnailChoices({
+			input: `${base}/${rungs[0].name}/index.m3u8`, out, durationSeconds: info.durationSeconds, run,
+		}));
 	} catch (error) {
 		log('thumbnail choices skipped', { error: String(error.message) });
 	}
@@ -1006,24 +1179,28 @@ async function runTranscode(job, openRemote) {
 	} catch (error) {
 		log('preview skipped', { error: String(error.message) }); // optional: never fails the job
 	}
+	// Review media from the published content (the source, or the creator's top rung), before the
+	// source is deleted (only when the job asks for it)
+	// (a creator's video-only rungs have their sound in the shared audio rendition)
+	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown, prebuilt?.used && sharedAudio ? join(out, AUDIO_RENDITION, 'index.m3u8') : published) : undefined;
+	await rm(localSource, { force: true });
 	// One progressive MP4 (D-SEO-11): a remux of one rung (mp4Rung) with its sound, never a second
-	// encode. Optional: a failure leaves the video without it and never fails the job
+	// encode. Optional: a failure leaves the video without it and never fails the job. After the source
+	// is gone: for a long video it is the largest file there is
 	let mp4;
 	const mp4From = mp4Rung(rungs);
 	if (mp4From) {
 		try {
-			await run('ffmpeg', mp4Args({ out, rung: mp4From.name, ...(sharedAudio ? { audio: AUDIO_RENDITION } : {}) }));
+			let from = 0;
+			for (const rendition of [mp4From.name, ...(sharedAudio ? [AUDIO_RENDITION] : [])]) from += uploaded[`${rendition}/${STREAM_FILE}`] ?? await folderBytes(join(out, rendition));
+			mp4Fits(from, await roomOn(WORK, diskLimit));
+			await withRendition((base) => run('ffmpeg', mp4Args({ out, from: base, rung: mp4From.name, ...(sharedAudio ? { audio: AUDIO_RENDITION } : {}) })));
 			mp4 = { file: MP4_FILE, rung: mp4From.name, width: mp4From.width, height: mp4From.height, bytes: (await stat(join(out, MP4_FILE))).size };
 		} catch (error) {
 			log('mp4 skipped', { error: String(error.message) });
 			await rm(join(out, MP4_FILE), { force: true });
 		}
 	}
-	// Review media from the published content (the source, or the creator's top rung), before the
-	// source is deleted (only when the job asks for it)
-	// (a creator's video-only rungs have their sound in the shared audio rendition)
-	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown, prebuilt?.used && sharedAudio ? join(out, AUDIO_RENDITION, 'index.m3u8') : published) : undefined;
-	await rm(localSource, { force: true });
 	const tTranscode = Date.now();
 
 	current.status = 'uploading';
@@ -1033,7 +1210,7 @@ async function runTranscode(job, openRemote) {
 	// Encoded: every rung waits to upload, then goes up one at a time, lowest first.
 	// Stills first, each rung's segments before its playlist, the master last (uploadPlan).
 	tracker.setAll('pending');
-	const bytes = await uploadByPlan({
+	let bytes = await uploadByPlan({
 		plan: uploadPlan(files.map((f) => relative(out, f)), rungs),
 		put: (rel) => put(`${job.prefix}/${rel}`, join(out, rel)),
 		size: async (rel) => (await stat(join(out, rel))).size,
@@ -1042,10 +1219,11 @@ async function runTranscode(job, openRemote) {
 		concurrency: UPLOAD_CONCURRENCY,
 	});
 
+	for (const n of Object.values(uploaded)) bytes += n;
 	const rungStats = [];
 	for (const r of rungs) {
 		const rf = files.filter((f) => relative(out, f).startsWith(`${r.name}/`));
-		let rb = 0;
+		let rb = uploaded[`${r.name}/${STREAM_FILE}`] ?? 0;
 		for (const f of rf) rb += (await stat(f)).size;
 		const segments = segmentCount(await readFile(join(out, r.name, 'index.m3u8'), 'utf8').catch(() => ''));
 		rungStats.push({ ...r, bytes: rb, segments, bandwidth: bandwidthOf(rb, info.durationSeconds) });
@@ -1053,7 +1231,7 @@ async function runTranscode(job, openRemote) {
 	const tUpload = Date.now();
 	const result = {
 		rungs: rungStats.map((r) => ({ name: r.name, width: r.width, height: r.height, maxrate: r.maxrate, bandwidth: r.bandwidth, bytes: r.bytes, segments: r.segments })),
-		objects: files.length,
+		objects: files.length + uploads.size,
 		bytes: 0,
 		durationSeconds: info.durationSeconds,
 		source: { width: info.width, height: info.height, durationSeconds: info.durationSeconds, bytes: sourceBytes, codec: info.codec, hasAudio: info.hasAudio, colour: { kind: info.plan.kind, ...(info.colour.transfer ? { transfer: info.colour.transfer } : {}), ...(info.colour.primaries ? { primaries: info.colour.primaries } : {}), ...(info.colour.matrix ? { matrix: info.colour.matrix } : {}) }, ...(sourceFile ? { file: sourceFile } : {}) },

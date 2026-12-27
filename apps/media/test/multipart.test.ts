@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MULTIPART_ABOVE, PART_BYTES, R2_MAX_PARTS, R2_PART_MIN_BYTES, partPlan, putMultipart, usesMultipart } from '../container/multipart.mjs';
+import { MULTIPART_ABOVE, PART_BYTES, R2_MAX_PARTS, R2_PART_MIN_BYTES, partPlan, putMultipart, RollingUpload, ROLLING_PART_BYTES, usesMultipart } from '../container/multipart.mjs';
 import { abortOpenUploads, answerMultipart, completeParts, isMultipartRequest, MAX_PARTS, type MultipartTracker, type OpenUpload } from '../src/multipart';
 
 const MiB = 1024 ** 2;
@@ -349,5 +349,88 @@ describe('answerMultipart (Worker): what it refuses', () => {
 		const res = await answerMultipart(r2 as never, KEY, req('?uploadId=gone', { method: 'DELETE' }), t);
 		assert.equal(res.status, 204);
 		assert.equal(t.open.length, 0);
+	});
+});
+
+describe('RollingUpload: a file sent while it is written', () => {
+	const KEY = 'pub/v1/r1/1080p/stream.mp4';
+	const start = (r2: FakeR2, tracker = new Tracker(), seen: string[] = []) => new RollingUpload({ host: 'media.internal', key: KEY, partBytes: 1000, fetchFn: wire(r2, tracker, seen).fetchFn, retrying });
+	const bytes = Buffer.from(Array.from({ length: 5500 }, (_, i) => (i * 7) % 251));
+
+	it('24 hours of 1080p at the bitrate cap are far below R2\'s 10,000 parts', () => {
+		assert.ok(ROLLING_PART_BYTES >= R2_PART_MIN_BYTES);
+		assert.ok((5_000_000 / 8) * 86_400 * 1.02 / ROLLING_PART_BYTES < 900);
+	});
+
+	it('any sizes written come out as one file, in equal parts, with at most two parts in memory', async () => {
+		for (const size of [1, 333, 1000, 2700]) {
+			const r2 = new FakeR2();
+			const upload = start(r2);
+			for (let at = 0; at < bytes.length; at += size) {
+				await upload.write(bytes.subarray(at, at + size));
+				assert.ok(upload.filled <= 1000);
+			}
+			assert.equal(r2.objects.size, 0, 'nothing is readable before the end');
+			assert.equal(await upload.finish(), bytes.length);
+			assert.ok(Buffer.from(r2.objects.get(KEY)!.bytes).equals(bytes));
+			assert.equal(r2.uploads.get('up1')!.parts.size, 6);
+			assert.equal(r2.open(), 0);
+			await upload.abort();
+			assert.equal(r2.objects.size, 1, 'an abort after the end changes nothing');
+		}
+	});
+
+	it('a file of whole parts has no empty last one, and one that fits a part is a plain PUT', async () => {
+		const r2 = new FakeR2();
+		const whole = start(r2);
+		await whole.write(bytes.subarray(0, 2000));
+		await whole.finish();
+		assert.equal(r2.uploads.get('up1')!.parts.size, 2);
+		const puts: string[] = [];
+		const small = new RollingUpload({ host: 'media.internal', key: KEY, partBytes: 1000, retrying, fetchFn: (async (url: string, init: RequestInit) => {
+			puts.push(`${init.method} ${url} ${(await new Response(init.body).arrayBuffer()).byteLength}`);
+			return new Response(null, { status: 201 });
+		}) as unknown as typeof fetch });
+		await small.write(bytes.subarray(0, 1000));
+		assert.equal(await small.finish(), 1000);
+		assert.deepEqual(puts, [`PUT http://media.internal/${KEY} 1000`]);
+	});
+
+	it('sends a part that failed again; when it keeps failing the error is the storage\'s and nothing stays open', async () => {
+		const once = new FakeR2();
+		once.failPart = (n, attempt) => (n === 2 && attempt < 3 ? new Error('Network connection lost.') : null);
+		const upload = start(once);
+		await upload.write(bytes);
+		await upload.finish();
+		assert.ok(Buffer.from(once.objects.get(KEY)!.bytes).equals(bytes));
+
+		const r2 = new FakeR2();
+		const tracker = new Tracker();
+		r2.failPart = (n) => (n === 2 ? new Error('Network connection lost.') : null);
+		const failing = start(r2, tracker);
+		await assert.rejects((async () => {
+			await failing.write(bytes);
+			await failing.finish();
+		})(), (e: Failed & { storage?: boolean }) => e.storage === true && e.fatal === false && e.multipart.failedPart === 2);
+		await failing.abort();
+		assert.equal(r2.open(), 0);
+		assert.deepEqual(tracker.open, []);
+		assert.equal(r2.objects.size, 0);
+		await assert.rejects(failing.write(bytes), /after its end/);
+	});
+
+	it('an abort stops the part that is being sent', async () => {
+		const r2 = new FakeR2();
+		const { fetchFn } = wire(r2);
+		let hung = 0;
+		const upload = new RollingUpload({ host: 'media.internal', key: KEY, partBytes: 1000, retrying, fetchFn: ((url: string, init: RequestInit) => {
+			if (init.method !== 'PUT') return fetchFn(url, init);
+			hung++;
+			return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
+		}) as unknown as typeof fetch });
+		await upload.write(bytes.subarray(0, 1500));
+		await upload.abort();
+		assert.equal(hung, 1);
+		assert.equal(r2.open(), 0);
 	});
 });

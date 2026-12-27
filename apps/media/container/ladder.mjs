@@ -77,13 +77,13 @@ export function ladderFor(src) {
 }
 
 const sharedAudioArgs = ['-map', 'a:0', '-c:a:0', 'aac', '-b:a:0', String(SHARED_AUDIO_BITRATE), '-ac:a:0', '2'];
-const hlsArgs = (out) => [
+const hlsArgs = (out, segments = false) => [
 	'-f', 'hls',
 	'-hls_time', String(SEGMENT_SECONDS),
 	'-hls_playlist_type', 'vod',
 	'-hls_segment_type', 'fmp4',
-	'-hls_flags', 'single_file+independent_segments',
-	'-hls_segment_filename', `${out}/%v/${STREAM_FILE}`,
+	'-hls_flags', `${segments ? 'temp_file' : 'single_file'}+independent_segments`,
+	'-hls_segment_filename', `${out}/%v/${segments ? 'seg_%05d.m4s' : STREAM_FILE}`,
 	'-master_pl_name', 'master.m3u8',
 ];
 
@@ -98,7 +98,9 @@ const hlsArgs = (out) => [
  * is the tone-mapping table of an HDR one.
  * With `window` (windows.mjs) only that stretch of the source, its times from 0; the picture is the one
  * pass's, frame for frame, because the frames are numbered from the start of the whole source.
- * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string, window?: import('./windows.mjs').EncodeWindow }} o
+ * With `segments` a file per segment (init_<n>.mp4, seg_00000.m4s …), each under its name once it is whole:
+ * the same bytes, for an encode whose output does not stay on the disk (rolling-pass.mjs).
+ * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, segments?: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string, window?: import('./windows.mjs').EncodeWindow }} o
  */
 export function ffmpegArgs(o) {
 	const n = o.rungs.length;
@@ -124,7 +126,7 @@ export function ffmpegArgs(o) {
 		'-preset', o.preset || 'veryfast',
 		'-sc_threshold', '0',
 		'-force_key_frames', `expr:gte(t,n_forced*${GOP_SECONDS})`,
-		...hlsArgs(o.out),
+		...hlsArgs(o.out, o.segments),
 		'-var_stream_map', streams.join(' '),
 		'-progress', 'pipe:1',
 		'-stats_period', '5',
@@ -271,10 +273,11 @@ export function mp4Rung(rungs) {
  * FFmpeg arguments that remux a rung's fMP4 HLS into one progressive MP4, moov first (+faststart).
  * Stream copy: no second encode. With `audio` (a rendition whose rungs are video only), the shared
  * audio rendition is muxed in beside the rung's video.
- * @param {{ out: string, rung: string, audio?: string }} o
+ * The rendition is read from `from`: the output folder, or a URL when it is in R2 already (rendition-input.mjs).
+ * @param {{ out: string, rung: string, audio?: string, from?: string }} o
  */
 export function mp4Args(o) {
-	const input = (dir) => ['-allowed_extensions', 'ALL', '-i', `${o.out}/${dir}/index.m3u8`];
+	const input = (dir) => ['-allowed_extensions', 'ALL', '-i', `${o.from ?? o.out}/${dir}/index.m3u8`];
 	const maps = o.audio ? ['-map', '0:v:0', '-map', '1:a:0'] : ['-map', '0'];
 	return ['-hide_banner', '-nostdin', '-y', ...input(o.rung), ...(o.audio ? input(o.audio) : []), ...maps, '-c', 'copy', '-movflags', '+faststart', `${o.out}/${MP4_FILE}`];
 }

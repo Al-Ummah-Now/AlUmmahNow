@@ -90,6 +90,24 @@ export function captionAudioWindow({ fromChunk, chunks, durationSeconds, files }
 	return { files: own, last, total: fromChunk + own.length };
 }
 
+/**
+ * More frames than this are never on the disk at once (about 30 KB each). Only a source that cuts all the time
+ * has them: the reviewer gets review.maxFrames (1,200) of them.
+ */
+export const FRAME_FILES_MAX = 20_000;
+
+/**
+ * Which of the frames written so far stay when there are too many: every `step`-th by its number, with the
+ * step doubled until they fit. Asked again as more are written, with the step it gave before.
+ * @param {number[]} numbers the frames' numbers (%06d, from 1)
+ * @returns {{ step: number, drop: number[] }}
+ */
+export function frameFilesOver(numbers, step = 1, max = FRAME_FILES_MAX) {
+	const stays = (n) => (n - 1) % step === 0;
+	while (numbers.filter(stays).length > max) step *= 2;
+	return { step, drop: numbers.filter((n) => !stays(n)) };
+}
+
 /** Keep at most `max` frames, evenly (scene cuts past the cap are thinned like the rest). */
 export function thinFrames(frames, max) {
 	if (frames.length <= max) return frames;

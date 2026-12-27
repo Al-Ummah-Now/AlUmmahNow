@@ -26,7 +26,7 @@ export async function writeThumbnailChoices({ input, out, durationSeconds, run }
 
 	/** A file of the rendition, or only `range` of it. */
 	async function read(name, range) {
-		if (!input.startsWith('http://rendition.internal/')) {
+		if (!input.startsWith('http://')) {
 			const path = join(dirname(input), name);
 			if (!range) return readFile(path);
 			const file = await open(path, 'r');

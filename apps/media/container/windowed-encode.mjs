@@ -8,7 +8,7 @@
 //   one-pass.json                  the windows of this source could not be joined: the next attempt does not try
 //   w<n>.json, audio.json          what they are: a file without its .json was not finished and is ignored
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorReason } from './errors.mjs';
 import { AUDIO_RENDITION, ffmpegArgs, masterVariants, progressSeconds, publishedMaster, STREAM_FILE, wholeAudioArgs } from './ladder.mjs';
@@ -28,10 +28,11 @@ export const diskFull = (error) => error?.code === 'ENOSPC' || !!error?.stderrTa
  * Whether a failed windowed encode goes on as one pass at once. Every fault of cutting, checking and joining
  * does, foreseen or not: it would come back the same on each attempt, and the one pass does not need any of
  * that. The rest is no fault of the windows and means what it always did: a stop, a source that cannot be
- * read, a full disk, a job that is refused, and a run of FFmpeg that failed (tried again; the job's last
- * attempt is one pass, jobs.ts lastAttempt).
+ * read, a full disk, storage that does not take the output (`storage`: the next attempt goes on from the saved
+ * windows), a job that is refused, and a run of FFmpeg that failed (tried again; the job's last attempt is one
+ * pass, jobs.ts lastAttempt).
  */
-export const onePassInstead = (error) => !(error?.fatal || error?.drained || error?.sourceRead || diskFull(error) || (error && Object.hasOwn(error, 'exitCode')));
+export const onePassInstead = (error) => !(error?.fatal || error?.drained || error?.sourceRead || error?.storage || diskFull(error) || (error && Object.hasOwn(error, 'exitCode')));
 
 /**
  * What a saved file was encoded from and with (`source`: the original's hash; `encoder`: FFmpeg's version).
@@ -44,34 +45,42 @@ export function encodeKey({ rungs, info, windows, source, encoder }) {
 
 /** One rendition being joined: the first window's init, then every window's fragments. */
 class Joined {
-	/** @param {string} dir */
-	constructor(dir) {
+	/**
+	 * @param {string} dir where its playlist goes, and its file when it has no upload
+	 * @param {import('./multipart.mjs').RollingUpload} [upload] takes the file instead of the disk
+	 */
+	constructor(dir, upload) {
 		this.dir = dir;
+		this.upload = upload;
 		this.target = null;
 	}
 
 	async start(init) {
 		await mkdir(this.dir, { recursive: true });
-		const handle = await open(join(this.dir, STREAM_FILE), 'w');
-		await handle.write(init);
+		this.file = this.upload ? null : await open(join(this.dir, STREAM_FILE), 'w');
+		const sink = this.upload ?? this.file;
+		await sink.write(init);
 		this.init = init;
-		this.target = { handle, bytes: init.length, segments: [] };
+		this.target = { sink, bytes: init.length, segments: [] };
 	}
 
 	add(file, playlist, shift) {
 		return appendFragments(this.target, file, playlist, shift, STREAM_FILE);
 	}
 
-	/** Closes the file and writes its playlist; the rendition's measured bitrates. */
+	/** Ends the file and writes its playlist; the rendition's measured bitrates. */
 	async finish() {
+		await this.upload?.finish();
 		await this.close();
 		const playlist = { init: STREAM_FILE, initRange: { offset: 0, length: this.init.length }, segments: this.target.segments };
 		await writeFile(join(this.dir, 'index.m3u8'), mediaPlaylist(playlist));
 		return renditionBitrates(playlist, { [STREAM_FILE]: this.target.bytes });
 	}
 
+	/** Whatever happened: no open file, and no open upload when finish() did not end it. */
 	async close() {
-		await this.target?.handle.close().catch(() => undefined);
+		await this.file?.close().catch(() => undefined);
+		await this.upload?.abort();
 	}
 }
 
@@ -124,13 +133,14 @@ export async function windowsFor(input, info, { run, log, limits }) {
  *   checkInput: () => void,
  *   stopping: () => boolean,
  *   onProgress: (seconds: number, savedWindows: number) => void,
- * }} o
+ *   uploadOf?: (rendition: string) => import('./multipart.mjs').RollingUpload,
+ * }} o `uploadOf`: the renditions are uploaded as they are joined and are never on disk (disk.mjs)
  */
 export async function encodeInWindows(o) {
 	const { input, out, dir, rungs, info, windows, key, work, run, log } = o;
 	const ended = new globalThis.AbortController();
-	const joined = Object.fromEntries(rungs.map((r) => [r.name, new Joined(join(out, r.name))]));
-	const audio = new Joined(join(out, AUDIO_RENDITION));
+	const joined = Object.fromEntries(rungs.map((r) => [r.name, new Joined(join(out, r.name), o.uploadOf?.(r.name))]));
+	const audio = new Joined(join(out, AUDIO_RENDITION), o.uploadOf?.(AUDIO_RENDITION));
 	let saved = 0;
 	let first = null;
 
@@ -258,11 +268,11 @@ export async function encodeInWindows(o) {
 			rates[AUDIO_RENDITION] = await audio.finish();
 		}
 		await writeFile(join(out, 'master.m3u8'), publishedMaster(joinedMaster(first.master, rates), { hasAudio: info.hasAudio }));
-		log('windows joined', { windows: windows.length, bytes: (await Promise.all(rungs.map((r) => stat(join(out, r.name, STREAM_FILE))))).reduce((n, s) => n + s.size, 0) });
+		log('windows joined', { windows: windows.length, bytes: rungs.reduce((n, r) => n + joined[r.name].target.bytes, 0) });
 	} finally {
 		ended.abort();
 		await Promise.allSettled([saving, audioDone]);
-		for (const rendition of [...Object.values(joined), audio]) await rendition.close();
+		await Promise.all([...Object.values(joined), audio].map((rendition) => rendition.close()));
 		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 	}
 }

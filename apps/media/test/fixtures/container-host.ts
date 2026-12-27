@@ -83,8 +83,41 @@ export class FakeContainer {
 
 export function fakeBucket() {
 	const objects = new Map<string, Uint8Array>();
+	/** Multipart uploads that are open: id → key and parts */
+	const uploads = new Map<string, { key: string; parts: Map<number, Uint8Array> }>();
+	let nextUpload = 0;
+	const upload = (key: string, uploadId: string) => {
+		const open = () => {
+			const u = uploads.get(uploadId);
+			if (!u || u.key !== key) throw new Error('The specified multipart upload does not exist. (10024)');
+			return u;
+		};
+		return {
+			key,
+			uploadId,
+			async uploadPart(partNumber: number, value: unknown) {
+				const body = new Uint8Array(await new Response(value as BodyInit).arrayBuffer());
+				open().parts.set(partNumber, body);
+				return { partNumber, etag: `e${partNumber}` };
+			},
+			async complete(parts: { partNumber: number }[]) {
+				objects.set(key, Buffer.concat(parts.map((p) => open().parts.get(p.partNumber)!)));
+				uploads.delete(uploadId);
+			},
+			async abort() {
+				open();
+				uploads.delete(uploadId);
+			},
+		};
+	};
 	return {
 		objects,
+		uploads,
+		async createMultipartUpload(key: string) {
+			uploads.set(`up${++nextUpload}`, { key, parts: new Map() });
+			return upload(key, `up${nextUpload}`);
+		},
+		resumeMultipartUpload: upload,
 		async list({ prefix = '' }: { prefix?: string } = {}) {
 			return { objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, size: objects.get(key)!.length })), truncated: false };
 		},

@@ -203,7 +203,8 @@ export class Transcoder extends Container<Env> {
 			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
 		/**
-		 * GET http://rendition.internal/<rel> → an object of this job's ready rendition (remux-only jobs; read only).
+		 * GET http://rendition.internal/<rel> → an object of this job's rendition (read only): the ready one of a remux, or what a
+		 * transcode has uploaded so far.
 		 * A Range header reads only that part (a segment of a single-file rendition) and answers 206.
 		 */
 		async rendition(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
@@ -393,6 +394,8 @@ export class Transcoder extends Container<Env> {
 		await this.setOutboundByHosts({
 			'source.internal': { method: 'source', params: { videoId: job.videoId, ...(job.studioSource ? { edit: job.studioSource } : {}) } },
 			'media.internal': { method: 'media', params: { prefix: job.prefix, videoId: job.videoId } },
+			// A long video's output is not kept on the container's disk: its MP4 is made from what is uploaded
+			'rendition.internal': { method: 'rendition', params: { prefix: job.prefix } },
 			'control.internal': { method: 'control', params: { videoId: job.videoId, jobId: job.jobId } },
 			'work.internal': { method: 'work', params: { prefix: workPrefix(job) } },
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
@@ -502,12 +505,12 @@ export class Transcoder extends Container<Env> {
 		// a 'no source yet' wait gave up after 3 quick attempts instead of waiting for Bunny).
 		job.status = 'stopping';
 		await this.save(job);
+		await this.destroy().catch(() => undefined);
+		// After destroy(): a container still running could open another upload in between, or complete one
+		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		// Only what viewers would get: the encode saved for the next attempt stays (dropWork below, when there is none)
 		await deletePrefix(bucketFor(this.env, job.prefix), `${job.prefix}/`).catch((e) => log.warn('[Transcoder] Cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		if (job.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, job.reviewPrefix).catch(() => undefined);
-		await this.destroy().catch(() => undefined);
-		// After destroy(): a container still running could open another upload in between
-		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		const infra = isInfraFailure(error, parts.exitCode);
 		const next = onFailure(job, error, fatal, infra);
 		if (next.retry) {

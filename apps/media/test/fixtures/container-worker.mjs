@@ -30,6 +30,8 @@ const keep = (dir, key, body) => {
 /** Multipart uploads (TRANSCODER_MULTIPART_ABOVE): keys completed in parts, parts sent, uploads aborted */
 const multipart = { completed: [], parts: 0, aborted: 0, open: new Map() };
 let nextUpload = 0;
+/** What the job read back of its own output (TEST_OUT, TEST_PREFIX) */
+const rendition = { reads: 0 };
 
 globalThis.fetch = async (input, init) => {
 	const url = new URL(input);
@@ -61,12 +63,16 @@ globalThis.fetch = async (input, init) => {
 				},
 			});
 		}
+		case 'review.internal':
+			keep(process.env.TEST_OUT, decodeURIComponent(url.pathname.slice(1)), Buffer.from(await new Response(init.body).arrayBuffer()));
+			return new Response(null, { status: 201 });
+		case 'mp4.internal':
 		case 'media.internal': {
 			if (url.searchParams.has('uploads') || url.searchParams.has('uploadId')) {
 				const key = decodeURIComponent(url.pathname.slice(1));
 				const id = url.searchParams.get('uploadId');
 				if (init.method === 'POST' && url.searchParams.has('uploads')) {
-					const uploadId = `u${++nextUpload}`;
+					const uploadId = `u${process.pid}-${++nextUpload}`;
 					multipart.open.set(uploadId, { key, parts: new Map() });
 					return Response.json({ uploadId });
 				}
@@ -84,6 +90,8 @@ globalThis.fetch = async (input, init) => {
 					if (String(n) === process.env.TEST_MULTIPART_FAIL_PART) return new Response('storage_busy', { status: 503 });
 					multipart.parts++;
 					upload.parts.set(n, body);
+					// Heard by a test that stops the container in the middle of an upload
+					if (process.env.TEST_PARTS) process.send({ part: multipart.parts, key });
 					return Response.json({ partNumber: n, etag: `e${n}` });
 				}
 				const { parts, size } = JSON.parse(init.body);
@@ -93,6 +101,7 @@ globalThis.fetch = async (input, init) => {
 				multipart.completed.push(key);
 				uploadedBytes += size;
 				uploadedKeys.push(key);
+				if (process.env.TEST_OUT) keep(process.env.TEST_OUT, key, joined);
 				return Response.json({ size }, { status: 201 });
 			}
 			assert.equal(init.method, 'PUT');
@@ -103,6 +112,17 @@ globalThis.fetch = async (input, init) => {
 			if (process.env.TEST_OUT) keep(process.env.TEST_OUT, key, Buffer.from(body));
 			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
+		}
+		case 'rendition.internal': {
+			const file = join(process.env.TEST_OUT, process.env.TEST_PREFIX, decodeURIComponent(url.pathname.slice(1)));
+			rendition.reads++;
+			if (rendition.reads <= Number(process.env.TEST_RENDITION_FAILS || 0)) return new Response('storage_busy', { status: 503 });
+			if (!existsSync(file)) return new Response('missing', { status: 404 });
+			const bytes = readFileSync(file);
+			const range = /^bytes=(\d+)-(\d+)$/.exec(init?.headers?.range ?? '');
+			if (!range) return new Response(bytes);
+			const end = Math.min(Number(range[2]), bytes.length - 1);
+			return new Response(bytes.subarray(Number(range[1]), end + 1), { status: 206, headers: { 'content-range': `bytes ${range[1]}-${end}/${bytes.length}` } });
 		}
 		case 'staging.internal': {
 			const rel = decodeURIComponent(url.pathname.slice(1));
@@ -131,7 +151,7 @@ globalThis.fetch = async (input, init) => {
 			const event = JSON.parse(init.body);
 			if (process.env.TEST_WORK && event.type === 'progress') process.send({ event });
 			if (event.type === 'ready' || event.type === 'failed') {
-				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, work, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
+				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, work, rendition, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
 			}
 			return new Response(null, { status: 204 });
 		}
