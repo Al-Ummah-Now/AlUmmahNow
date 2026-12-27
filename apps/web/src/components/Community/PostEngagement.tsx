@@ -1,6 +1,6 @@
 import { logger } from '@/lib/logger-client';
 import { copyText } from '@/lib/share/copy';
-import { shareLink } from '@/lib/share/short-link';
+import { postLink } from '@/lib/share/post-link';
 
 import { CommunityPost, formatCompact } from '@al-ummah/shared-types';
 import { cn } from '@/lib/utils';
@@ -36,10 +36,7 @@ export default function PostEngagement({
   // The server-rendered button has no click handler until React hydrates, so an early tap did
   // nothing and was lost. It stays disabled (looks it, says it) until it works.
   const hydrated = useHydrated();
-  // The short link (alummahnow.link/p/<id>, wiki AUN-SHORT-LINKS) opens the post's own page; without a
-  // short link host, that page itself. Its link preview is the post (text, picture), not its channel.
-  const getShareUrl = () =>
-    shareLink({ kind: 'post', id: post.id }, `${window.location.origin}/${locale === 'ar' ? 'ar' : 'en'}/post/${encodeURIComponent(post.id)}`, { locale });
+  const getShareUrl = () => postLink(post, locale);
 
   const formatCount = (count: number) => formatCompact(isRTL ? 'ar' : 'en', count);
 
