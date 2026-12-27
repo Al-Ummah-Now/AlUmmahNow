@@ -2736,6 +2736,8 @@ export interface Operations {
 					actualEndTime?: string;
 					currentViewers: number;
 					eventType?: "jumuah" | "taraweeh" | "conference" | "halqa";
+					notStarted?: true;
+					noRecording?: true;
 				};
 			})[];
 		};

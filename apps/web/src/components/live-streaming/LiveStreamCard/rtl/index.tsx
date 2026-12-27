@@ -14,6 +14,7 @@ import React, { useState, useMemo, useCallback } from 'react';
 import Image from 'next/image';
 import { Play, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { LiveTeamNote } from '@/components/live/LiveTeamNote';
 import { LiveKindBadges } from '@/components/live/LiveKindBadges';
 import { StreamStatusBadgeRTL } from '../../StreamStatusBadge/rtl';
 import { ViewerCountRTL } from '../../ViewerCount/rtl';
@@ -222,6 +223,7 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
               status={stream.status}
               scheduledTime={stream.scheduledStartTime}
               endedTime={stream.endedAt}
+              notStarted={stream.notStarted}
             />
           </div>
 
@@ -275,6 +277,7 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
           )}
 
           <LiveKindBadges kind={stream.kind} eventType={stream.eventType} lang="ar" />
+          <LiveTeamNote stream={stream} lang="ar" />
 
           {/* Metadata: a plain row in the dir="rtl" card reads right to left (time, then category) */}
           <div className="flex items-center gap-1.5 text-[10px] md:text-xs text-gray-500 dark:text-gray-500 justify-start">

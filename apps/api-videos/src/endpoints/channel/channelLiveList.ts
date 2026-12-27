@@ -1,4 +1,4 @@
-import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, channelRoleOf } from "@al-ummah/shared-types";
+import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, channelRoleOf, projectLiveMetadata } from "@al-ummah/shared-types";
 import { Num, Str } from "../../lib/chanfana-params";
 import { string, z } from "zod";
 import { Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
@@ -9,7 +9,7 @@ import { OptionalAuthRoute, AppContext } from "../../base";
 import { waitUntilOf } from "../../lib/search/ownership";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
-import { LIVE_NOW, channelLiveStreams, premieresAreOn } from '../../lib/live/channelStreams';
+import { LIVE_NOW, channelLiveStreams, notStarted, premieresAreOn } from '../../lib/live/channelStreams';
 import { isPremiere } from '../../lib/live/premieres';
 import { shownEventType, switchOn } from '../../lib/live/events';
 import type { LiveStreamRecord } from '../../lib/live/streams';
@@ -24,6 +24,8 @@ const LiveStreamPart = z.object({
 	actualEndTime: z.string().optional(),
 	currentViewers: z.number(),
 	eventType: z.enum(LIVE_EVENT_TYPES).optional().describe("Event tag, while event tags are on"),
+	notStarted: z.literal(true).optional().describe("Made and not started, without a time to come: only its team gets these"),
+	noRecording: z.literal(true).optional().describe("It ended and has no recording (yet): only its team gets these"),
 });
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -39,6 +41,7 @@ function localized(value: unknown): Record<string, string> | undefined {
  * Named fields only: encoder settings, the recording's address and a premiere's video stay out.
  */
 function streamView(stream: LiveStreamRecord, eventsOn: boolean) {
+	const row = projectLiveMetadata(stream.id, stream);
 	const s = stream as LiveStreamRecord & {
 		description?: string; dateCreated: string; dateModified: string; scheduledStartTime?: string; thumbnailUrl?: string | null; thumbnailSizes?: Record<string, string>;
 		titleLocalized?: unknown; descriptionLocalized?: unknown; tags?: string[]; category?: string; language?: string; isPrivate?: boolean; madeForKids?: boolean;
@@ -80,6 +83,8 @@ function streamView(stream: LiveStreamRecord, eventsOn: boolean) {
 			actualEndTime: s.status === 'ended' ? s.actualEndTime || undefined : undefined,
 			currentViewers: s.status === 'live' ? s.currentViewers ?? 0 : 0,
 			eventType: shownEventType(s, eventsOn) ?? undefined,
+			...(row && notStarted(row, Date.now()) ? { notStarted: true as const } : {}),
+			...(row?.status === 'ended' && !row.hasRecording ? { noRecording: true as const } : {}),
 		},
 	};
 }
@@ -88,7 +93,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "List Channel Live Streams",
-		description: "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams. Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
+		description: "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams, ones not started (`liveStream.notStarted`, after the upcoming ones) and ended ones without a recording (`liveStream.noRecording`). Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
 		request: {
 			params: z.object({
 				id: Str({

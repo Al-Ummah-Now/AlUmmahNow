@@ -7,9 +7,10 @@
  *      started is not upcoming)
  *   3. past streams with a recording, the latest end first
  *
- * Never a cancelled stream, one without a time, or one that ended without a recording (an ended premiere is its
- * video, on the Videos tab). Private, hidden and held streams, and scheduled premieres while premieres are off, are
- * for the owner and members with live.manage only, as in GET /api/live-streams.
+ * Never a cancelled stream. For the owner and members with live.manage only, as in GET /api/live-streams: private,
+ * hidden and held streams, and scheduled premieres while premieres are off; and what a visitor could not watch, so it
+ * is never missing without a word to them: a stream not started (no time, or long past it), after the upcoming ones,
+ * and one that was on air and has no recording (an ended premiere is its video, on the Videos tab).
  *
  * Read from live_stream_metadata, written with every write of a stream's record; each record is loaded and checked
  * against the same rule again (`tabPosition`), so a stale row is never shown.
@@ -27,6 +28,8 @@ import type { LiveStreamRecord } from './streams';
 export const LIVE_NOW = 0;
 export const UPCOMING = 1;
 export const PAST = 2;
+/** `at` of a stream without a time to come: after every one that has it, the newest made first */
+const NO_TIME = 4e15;
 type LiveTabPlace = typeof LIVE_NOW | typeof UPCOMING | typeof PAST;
 
 export interface LiveTabViewer {
@@ -41,36 +44,41 @@ export type ChannelStreamsEnv = OwnershipEnv & { videos: R2Bucket };
 /** The premieres switch; off while it cannot be read. */
 export const premieresAreOn = async (env: object): Promise<boolean> => (await featureGate(env as never, 'livePremieres').catch(() => ({ on: false as const }))).on;
 
+/** Made and not started: no time was set, or it is long past. */
+export const notStarted = (row: Pick<LiveMetadataRow, 'status' | 'scheduledStartAt'>, now: number): boolean =>
+	row.status === 'scheduled' && (row.scheduledStartAt === null || row.scheduledStartAt <= now - PAST_SCHEDULED_GRACE_MS);
+
 /** Where a stream is on the tab for this viewer (`at` ascending inside a place), or null: not on it. */
 export function tabPosition(row: LiveMetadataRow, viewer: LiveTabViewer, now: number): { place: LiveTabPlace; at: number } | null {
 	if (row.visibility === 'deleted') return null;
 	if (!viewer.manages && (row.visibility !== 'public' || row.recordingWithheld)) return null;
 	if (row.status === 'live') return { place: LIVE_NOW, at: -(row.startedAt ?? row.createdAt) };
 	if (row.status === 'scheduled') {
-		if (row.scheduledStartAt === null || row.scheduledStartAt <= now - PAST_SCHEDULED_GRACE_MS) return null;
+		if (notStarted(row, now)) return viewer.manages ? { place: UPCOMING, at: NO_TIME - row.createdAt } : null;
 		if (row.kind === 'premiere' && !viewer.premieresOn && !viewer.manages) return null;
-		return { place: UPCOMING, at: row.scheduledStartAt };
+		return { place: UPCOMING, at: row.scheduledStartAt! };
 	}
-	if (row.status === 'ended' && row.hasRecording) return { place: PAST, at: -(row.endedAt ?? row.startedAt ?? row.createdAt) };
+	if (row.status === 'ended' && (row.hasRecording || (viewer.manages && row.startedAt !== null && row.kind === 'live'))) return { place: PAST, at: -(row.endedAt ?? row.startedAt ?? row.createdAt) };
 	return null;
 }
 
 /** `tabPosition` in SQL: the channel's rows on the tab, one range read of idx_live_stream_meta_channel_status. */
 function tabRows(channelId: string, viewer: LiveTabViewer, now: number, places: readonly LiveTabPlace[]): { sql: string; params: unknown[] } {
+	const cut = Math.floor(now - PAST_SCHEDULED_GRACE_MS);
 	const arms: Record<LiveTabPlace, { sql: string; params: unknown[] }> = {
 		[LIVE_NOW]: { sql: "status = 'live'", params: [] },
 		[UPCOMING]: {
-			sql: `status = 'scheduled' AND scheduled_start_at > ?${viewer.premieresOn || viewer.manages ? '' : " AND kind <> 'premiere'"}`,
-			params: [now - PAST_SCHEDULED_GRACE_MS],
+			sql: viewer.manages ? "status = 'scheduled'" : `status = 'scheduled' AND scheduled_start_at > ?${viewer.premieresOn ? '' : " AND kind <> 'premiere'"}`,
+			params: viewer.manages ? [] : [cut],
 		},
-		[PAST]: { sql: "status = 'ended' AND has_recording = 1", params: [] },
+		[PAST]: { sql: `status = 'ended' AND ${viewer.manages ? "(has_recording = 1 OR (started_at IS NOT NULL AND kind = 'live'))" : 'has_recording = 1'}`, params: [] },
 	};
 	const picked = places.map((place) => arms[place]);
 	const seen = viewer.manages ? "visibility <> 'deleted'" : "visibility = 'public' AND recording_withheld = 0";
 	return {
 		sql: `SELECT stream_id AS id,
 		        CASE status WHEN 'live' THEN ${LIVE_NOW} WHEN 'scheduled' THEN ${UPCOMING} ELSE ${PAST} END AS place,
-		        CASE status WHEN 'live' THEN -COALESCE(started_at, created_at) WHEN 'scheduled' THEN scheduled_start_at ELSE -COALESCE(ended_at, started_at, created_at) END AS at
+		        CASE status WHEN 'live' THEN -COALESCE(started_at, created_at) WHEN 'scheduled' THEN CASE WHEN scheduled_start_at > ${cut} THEN scheduled_start_at ELSE ${NO_TIME} - created_at END ELSE -COALESCE(ended_at, started_at, created_at) END AS at
 		 FROM ${LIVE_METADATA_TABLE} WHERE channel_id = ? AND ${seen} AND purge_pending = 0 AND (${picked.map((arm) => `(${arm.sql})`).join(' OR ')})`,
 		params: [channelId, ...picked.flatMap((arm) => arm.params)],
 	};

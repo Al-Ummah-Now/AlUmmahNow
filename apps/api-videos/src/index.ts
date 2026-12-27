@@ -78,7 +78,7 @@ import { checkRelay } from "./lib/live/relay";
 import { maintainLiveMetadata } from './lib/live/metadata';
 import { runPremieres } from './lib/live/premieres';
 import { runHeadsUps } from './lib/live/reminders';
-import { markStreamLive, registerLiveStreamHooks, type StreamsEnv } from "./lib/live/streams";
+import { markStreamLive, registerLiveStreamHooks, showLiveSessions, type StreamsEnv } from "./lib/live/streams";
 import { pruneLiveData } from "./lib/live/qoe";
 import { purgeRemovedChat } from './lib/live/chat';
 import { loggingMiddleware } from "./middleware/logging";
@@ -816,7 +816,13 @@ async function scheduled(controller: ScheduledController, rawEnv: AppBindings, c
 			// Through the search-sync wrapper: an ended stream's index rows follow its record (wiki E17)
 			sweepLiveSessions(withSearchSync(rawEnv, ctx) as unknown as LiveEnv)
 				.then((r) => (r.idleEnded || r.bunnyPolled ? logger.info('[Live] Sweep', r) : undefined))
-				.catch((error) => logger.error('[Live] Sweep failed', { error: error instanceof Error ? error.message : String(error) })),
+				.catch((error) => logger.error('[Live] Sweep failed', { error: error instanceof Error ? error.message : String(error) }))
+				// After it, for the encoders it just found: their streams go live on every list
+				.then(() => showLiveSessions(withSearchSync(rawEnv, ctx) as unknown as StreamsEnv))
+				.catch((error) => {
+					logger.error('[Live] Streams on air could not be shown', { error: error instanceof Error ? error.message : String(error) });
+					reportJobFailure(rawEnv, ctx, 'live-shown', error);
+				}),
 		);
 		// Every minute, where there is one: does the RTMP relay work (lib/live/relay.ts)
 		ctx.waitUntil(

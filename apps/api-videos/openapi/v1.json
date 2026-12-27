@@ -13143,7 +13143,7 @@
           "Channels"
         ],
         "summary": "List Channel Live Streams",
-        "description": "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams. Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
+        "description": "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams, ones not started (`liveStream.notStarted`, after the upcoming ones) and ended ones without a recording (`liveStream.noRecording`). Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
         "operationId": "get_ChannelLiveList",
         "parameters": [
           {
@@ -13737,6 +13737,20 @@
                                   "halqa"
                                 ],
                                 "description": "Event tag, while event tags are on"
+                              },
+                              "notStarted": {
+                                "type": "boolean",
+                                "enum": [
+                                  true
+                                ],
+                                "description": "Made and not started, without a time to come: only its team gets these"
+                              },
+                              "noRecording": {
+                                "type": "boolean",
+                                "enum": [
+                                  true
+                                ],
+                                "description": "It ended and has no recording (yet): only its team gets these"
                               }
                             },
                             "required": [

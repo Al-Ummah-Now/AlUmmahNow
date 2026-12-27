@@ -54,4 +54,7 @@ export interface StreamStatusBadgeProps
    * Ended time (for tooltip)
    */
   endedTime?: Date;
+
+  /** Made and not started: without a time, or past it (its team only) */
+  notStarted?: boolean;
 }

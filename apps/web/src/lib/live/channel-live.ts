@@ -5,13 +5,14 @@ import type { ApiLiveStream, PopulatedChannelSection } from '@/components/Channe
 export type ChannelLiveItem = VideoObject & {
   liveStream?: Pick<ApiLiveStream, 'kind' | 'eventType' | 'scheduledStartTime' | 'actualStartTime' | 'actualEndTime' | 'currentViewers'> & {
     status: 'scheduled' | 'live' | 'ended';
+    /** Only its team is given these: made and not started (without a time, or past it), ended without a recording */
+    notStarted?: boolean;
+    noRecording?: boolean;
   };
 };
 
-/** A channel's stream as the live cards read it. `isPrivate`: only its team was given it */
-export interface ChannelLiveStream extends ApiLiveStream {
-  isPrivate?: boolean;
-}
+/** A channel's stream as the live cards read it, with what only its team is given */
+export type ChannelLiveStream = ApiLiveStream;
 
 export function toChannelLiveStream(item: ChannelLiveItem): ChannelLiveStream {
   const live = item.liveStream;
@@ -31,6 +32,8 @@ export function toChannelLiveStream(item: ChannelLiveItem): ChannelLiveStream {
     actualStartTime: live?.actualStartTime,
     actualEndTime: live?.actualEndTime,
     currentViewers: live?.currentViewers,
+    ...(live?.notStarted ? { notStarted: true } : {}),
+    ...(live?.noRecording ? { noRecording: true } : {}),
   };
 }
 
@@ -39,9 +42,6 @@ export function inLanguage(stream: ChannelLiveStream, locale: string): ChannelLi
   return { ...stream, title: stream.titleLocalized?.[locale] || stream.title };
 }
 
-/** What the Home tab shows as live now: public streams only, for the owner too (the page a visitor gets) */
-export const shownLiveNow = (live: ChannelLiveStream[] | undefined): ChannelLiveStream[] => (live ?? []).filter((s) => !s.isPrivate);
-
 /**
  * The sections without the streams the live-now card shows, and without those that are over: sections
  * may be a minute old (edge cache), `live` is not. A live section left with nothing goes. While `live`
@@ -49,12 +49,11 @@ export const shownLiveNow = (live: ChannelLiveStream[] | undefined): ChannelLive
  */
 export function withoutLiveNow(sections: PopulatedChannelSection[], live: ChannelLiveStream[] | undefined): PopulatedChannelSection[] {
   if (!live) return sections;
-  const shown = new Set(shownLiveNow(live).map((s) => s.id));
   const onAir = new Set(live.map((s) => s.id));
   return sections.flatMap((section) => {
     const streams = section.type === 'live_streams' ? section.populatedContent?.streams : undefined;
     if (!streams?.length) return [section];
-    const left = streams.filter((s) => !shown.has(s.id) && (s.status !== 'live' || onAir.has(s.id)));
+    const left = streams.filter((s) => s.status !== 'live' && !onAir.has(s.id));
     if (left.length === streams.length) return [section];
     return left.length ? [{ ...section, populatedContent: { ...section.populatedContent, streams: left } }] : [];
   });

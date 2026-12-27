@@ -9,7 +9,7 @@ import { ns, test } from './builders';
 import { clearStream, createLiveStream, endStream, goOnAir } from './live-push';
 import { settleSession } from './studio';
 import { target } from './targets';
-import { apiFetch, menuTrigger, openMenuUntil, type WebUser } from './web-session';
+import { apiFetch, expectHydrated, menuTrigger, openMenuUntil, type WebUser } from './web-session';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -103,6 +103,124 @@ test.describe('Release: live streams on the channel page', () => {
     } finally {
       for (const id of streams) await clearStream(owner, id);
       await watcher.context().close();
+    }
+  });
+
+  test('a private stream shows to those who run the channel, and to nobody else until it is opened', async ({ page, browser, ownData }) => {
+    test.setTimeout(420_000);
+    const pages: Page[] = [];
+    const signedIn = async (prefix: string) => {
+      const p = await visitor(browser);
+      pages.push(p);
+      return { page: p, user: await ownData.createUser(p, prefix) };
+    };
+    const owner = await ownData.createUser(page, 'rel-private-live');
+    await page.context().addCookies([consent()]);
+    await ownData.grantCreator(owner, 'unlimited');
+    const channelId = await ownData.createChannel(owner);
+    const manager = await signedIn('rel-private-manager');
+    const stranger = await signedIn('rel-private-stranger');
+    const nobody = await visitor(browser);
+    pages.push(nobody);
+    const channel = `${target().web}/en/channels/${channelId}`;
+    const title = `Only ours ${ns()}`;
+    const card = (p: Page) => p.getByTestId('channel-live-now');
+    const mark = (p: Page) => card(p).getByTestId('live-private-mark');
+    let stream = '';
+    try {
+      // A member who may manage live
+      const json = { 'Content-Type': 'application/json' };
+      expect((await apiFetch(owner, `/api/channels/${channelId}/invites`, { method: 'POST', headers: json, body: JSON.stringify({ email: manager.user.email, role: 'admin' }) })).status, 'invite').toBe(200);
+      const { data } = (await (await apiFetch(manager.user, '/api/channel-invites')).json()) as { data: { invites: { id: string; channel: { id: string } }[] } };
+      const invite = data.invites.find((i) => i.channel.id === channelId);
+      expect((await apiFetch(manager.user, `/api/channel-invites/${invite?.id}/accept`, { method: 'POST' })).status, 'accept').toBe(200);
+
+      // Made and not started: on the owner's Live tab, and on nobody else's
+      stream = await createLiveStream(owner, channelId, { title, isPrivate: true });
+      await settleSession(page, 'en', channelId);
+      await page.goto(`${channel}?tab=live`);
+      const waiting = page.getByTestId('channel-live-grid').getByRole('button');
+      await expect(waiting).toHaveCount(1);
+      await expect(waiting).toContainText('Not started');
+      await expect(waiting.getByTestId('live-private-mark')).toBeVisible();
+
+      // On air while everyone has the channel open: the owner, a manager, another member and a visitor
+      for (const p of [page, ...pages]) {
+        await p.goto(channel);
+        await expect(p.getByTestId('tab-home')).toBeVisible();
+        await expect(card(p)).toHaveCount(0);
+      }
+      await goOnAir(owner, stream);
+      const started = Date.now();
+      for (const p of [page, manager.page]) {
+        await expect(card(p)).toContainText(title, { timeout: SHOWN_WITHIN });
+        await expect(mark(p)).toHaveText('Private');
+        await expect(p.getByTestId('tab-live')).toBeVisible();
+      }
+      test.info().annotations.push({ type: 'private-shown-after-ms', description: String(Date.now() - started) });
+
+      // In the page's own HTML for the owner, which no shared cache keeps, acting as the channel or as themselves
+      const inHtml = async () => {
+        const res = await page.request.get(channel);
+        expect(res.headers()['cache-control']).toMatch(/private|no-store/);
+        expect(await res.text()).toContain(title);
+      };
+      await inHtml();
+      const alone = page.locator('[data-testid="nav-channel-option-none"]:visible').first();
+      await openMenuUntil(page, page.locator('[data-testid="nav-switch-channel"]:visible').first());
+      await page.locator('[data-testid="nav-switch-channel"]:visible').first().click();
+      await alone.click();
+      await expect
+        .poll(() => page.evaluate(async () => ((await (await fetch('/api/auth/token', { credentials: 'same-origin' })).json()) as { channelId?: string | null }).channelId ?? null), { timeout: 30_000 })
+        .toBeNull();
+      await inHtml();
+      await page.goto(`${target().web}/ar/channels/${channelId}?tab=live`);
+      await expect(page.getByTestId('channel-live-grid').getByTestId('live-private-mark')).toHaveText('خاص');
+
+      // Everyone else: their pages asked again by now, and hold nothing of it; neither does its link
+      const wait = started + SHOWN_WITHIN - Date.now();
+      if (wait > 0) await nobody.waitForTimeout(wait);
+      for (const [p, user] of [[nobody, undefined], [stranger.page, stranger.user]] as const) {
+        await expect(card(p)).toHaveCount(0);
+        await expect(p.getByTestId('tab-live')).toHaveCount(0);
+        expect(await list(channelId, user)).toEqual([]);
+        const res = user ? await apiFetch(user, `/api/live-streams/${stream}`) : await fetch(`${target().api}/api/live-streams/${stream}`);
+        expect(res.status, 'its link').toBe(404);
+        expect(await (await p.request.get(channel)).text()).not.toContain(title);
+        await p.goto(`${target().web}/en/live/${stream}`);
+        await expect(p.getByRole('heading', { name: 'This live stream doesn’t exist or is private.' })).toBeVisible();
+        expect(await p.content()).not.toContain(title);
+        await p.goto(channel);
+        await expect(p.getByTestId('tab-home')).toBeVisible();
+      }
+
+      // Opened to everyone in Studio while on air: it comes on the open pages
+      await settleSession(page, 'en');
+      await page.goto(`${target().web}/en/studio/${channelId}/content/live/${stream}`);
+      const toggle = page.getByTestId('studio-live-settings-private');
+      const save = async (on: boolean) => {
+        await expectHydrated(toggle);
+        await expect(toggle).toHaveAttribute('aria-checked', String(!on));
+        await toggle.click();
+        await page.getByTestId('studio-live-save').click();
+        await expect(page.getByTestId('studio-live-settings-notice')).toHaveText('Saved.');
+        await expect(toggle).toHaveAttribute('aria-checked', String(on));
+        return Date.now();
+      };
+      const opened = await save(false);
+      expect((await list(channelId)).map((s) => s.id), 'listed at once').toEqual([stream]);
+      for (const p of [nobody, stranger.page]) {
+        await expect(card(p)).toContainText(title, { timeout: SHOWN_WITHIN });
+        await expect(mark(p)).toHaveCount(0);
+      }
+      test.info().annotations.push({ type: 'opened-shown-after-ms', description: String(Date.now() - opened) });
+      // And closed again
+      await save(true);
+      expect(await list(channelId)).toEqual([]);
+      await expect(card(nobody)).toHaveCount(0, { timeout: SHOWN_WITHIN });
+    } finally {
+      if (stream) await clearStream(owner, stream);
+      for (const p of pages) await p.context().close();
     }
   });
 

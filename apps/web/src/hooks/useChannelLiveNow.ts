@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useOptionalAuth } from '@/components/AuthProvider/authContext';
 import { listChannelLiveNow } from '@/lib/live/api';
 import type { ChannelLiveStream } from '@/lib/live/channel-live';
 
@@ -13,8 +14,10 @@ export const CHANNEL_LIVE_POLL_MS = 30_000;
  * depends on it (live-now card, tab bar, Live tab) shares one request. undefined: not known (yet).
  */
 export function useChannelLiveNow(channelId: string): ChannelLiveStream[] | undefined {
+  // Another account starts anew: the team's private streams are not left on the page for it
+  const viewer = useOptionalAuth()?.user?.id ?? null;
   return useQuery({
-    queryKey: ['channel-live-now', channelId],
+    queryKey: ['channel-live-now', channelId, viewer],
     queryFn: ({ signal }) => listChannelLiveNow(channelId, signal),
     staleTime: CHANNEL_LIVE_POLL_MS / 2,
     refetchInterval: CHANNEL_LIVE_POLL_MS,

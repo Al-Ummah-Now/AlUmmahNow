@@ -169,6 +169,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 			// Update the stream on the fresh copy with a conditional write
 			// (SCALABILITY-AUDIT AV-3)
 			let previousStatus = existingStream.status;
+			let wasPrivate = existingStream.isPrivate === true;
 			const { data: updatedStream, rejected } = await repository.updateObjectOrReject<true | 'premiere_started' | 'removed'>(`livestream:${id}`, (fresh) => {
 				// The stream's owner and channel never change under an update
 				if (fresh.userId !== existingStream.userId || fresh.channelId !== existingStream.channelId || hasSuspensionHolds(fresh as Record<string, unknown>)) return { reject: true };
@@ -177,6 +178,7 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 				// Moved only while it waits
 				if (isPremiere(fresh) && updateData.scheduledStartTime !== undefined && fresh.status !== 'scheduled') return { reject: 'premiere_started' };
 				previousStatus = fresh.status;
+				wasPrivate = fresh.isPrivate === true;
 				Object.assign(fresh, updateData, { dateModified: new Date().toISOString() });
 
 				// Handle status changes
@@ -197,8 +199,9 @@ export class LiveStreamUpdate extends AuthenticatedRoute {
 				return c.json({ success: false, error: "Insufficient permissions to modify this stream" }, 403);
 			}
 
-			// Went live: tell subscribers (Story 29.10; processor de-duplicates per stream)
-			if (updatedStream.status === 'live' && previousStatus !== 'live') {
+			// Went live, or was opened to everyone while live: tell subscribers (Story 29.10; processor de-duplicates per stream).
+			// Never of a private stream: its title and link are its team's
+			if (updatedStream.status === 'live' && !updatedStream.isPrivate && (previousStatus !== 'live' || wasPrivate)) {
 				inBackground(c, 'live-started', () =>
 					announceLiveStarted(c.env, { id, channelId: updatedStream.channelId || channelId, userId, title: updatedStream.title, madeForKids: (updatedStream as { madeForKids?: boolean }).madeForKids }),
 				);
