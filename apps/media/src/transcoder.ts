@@ -19,7 +19,7 @@ import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-
 import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, noteSaved, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, lastAttempt, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, notePassState, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
@@ -37,9 +37,9 @@ const chosenSource = tenantMap<string, string>();
 
 type ContainerEvent =
 	| { type: 'started'; jobId: string; source?: { durationSeconds?: unknown } }
-	| { type: 'progress'; jobId: string; progress: number; rungs?: R2RungProgress[]; saved?: number }
+	| { type: 'progress'; jobId: string; progress: number; rungs?: R2RungProgress[]; saved?: number; onePass?: boolean }
 	| { type: 'ready'; jobId: string; result: TranscodeResult }
-	| { type: 'failed'; jobId: string; error: string; fatal?: boolean; failure?: Partial<TranscodeFailure>; rungs?: R2RungProgress[]; saved?: number; sourceFacts?: unknown };
+	| { type: 'failed'; jobId: string; error: string; fatal?: boolean; failure?: Partial<TranscodeFailure>; rungs?: R2RungProgress[]; saved?: number; onePass?: boolean; sourceFacts?: unknown };
 
 /** What finishFailed adds to the container's own report (attempt, timing, instance). */
 type FailureParts = Partial<TranscodeFailure>;
@@ -403,7 +403,7 @@ export class Transcoder extends Container<Env> {
 		const res = await this.containerFetch('http://container/jobs', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ jobId: job.jobId, prefix: job.prefix, attempt: job.attempt, videoId: job.videoId, rev: job.rev, ...(job.sha256 ? { sha256: job.sha256 } : {}), ...(job.maxDurationSeconds ? { maxDurationSeconds: job.maxDurationSeconds } : {}), ...(job.review ? { review: job.review, reviewPrefix: job.reviewPrefix } : {}), ...(job.prebuilt ? { prebuilt: { rungs: job.prebuilt.rungs } } : {}) }),
+			body: JSON.stringify({ jobId: job.jobId, prefix: job.prefix, attempt: job.attempt, videoId: job.videoId, rev: job.rev, ...(lastAttempt(job) ? { onePass: true } : {}), ...(job.sha256 ? { sha256: job.sha256 } : {}), ...(job.maxDurationSeconds ? { maxDurationSeconds: job.maxDurationSeconds } : {}), ...(job.review ? { review: job.review, reviewPrefix: job.reviewPrefix } : {}), ...(job.prebuilt ? { prebuilt: { rungs: job.prebuilt.rungs } } : {}) }),
 		});
 		if (res.status !== 202 && res.status !== 200) throw new Error(`container refused the job: HTTP ${res.status} ${await res.text()}`);
 		job.launchedAt = Date.now();
@@ -458,7 +458,7 @@ export class Transcoder extends Container<Env> {
 		if (ev.type === 'ready') return this.finishReady(job, ev.result);
 		const rungs = sanitizeRungs(ev.rungs);
 		if (rungs) job.rungs = rungs;
-		noteSaved(job, ev.saved);
+		notePassState(job, ev, now);
 		return this.finishFailed(job, ev.error, !!ev.fatal, ev.failure ?? {}, sanitizeSourceFacts(ev.sourceFacts));
 	}
 
@@ -552,6 +552,7 @@ export class Transcoder extends Container<Env> {
 		delete job.launchedAt;
 		delete job.startup;
 		delete job.diagnostics;
+		delete job.onePassAt;
 		await this.ctx.storage.delete('progressReported');
 		await this.save(job);
 		await this.armWatchdog();

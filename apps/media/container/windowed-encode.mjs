@@ -5,6 +5,7 @@
 // which nothing serves and the Worker deletes when the job ends:
 //   source.json                    the original's hash and facts, so it is not read through again
 //   w<n>-<rung>.mp4, audio.mp4     encoded files, then
+//   one-pass.json                  the windows of this source could not be joined: the next attempt does not try
 //   w<n>.json, audio.json          what they are: a file without its .json was not finished and is ignored
 import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -15,10 +16,22 @@ import { mediaPlaylist, parseMediaPlaylist, renditionBitrates } from './prebuilt
 import { appendFragments, encodeWindows, fragmentTimes, sampleDescription, seekCheckArgs, seeksExactly, timescale, windowStart } from './windows.mjs';
 
 /** The attempt stopped because the platform is replacing the container: the next one goes on from what is saved. */
-export const drained = () => Object.assign(new Error('container_restarted'), { stopReason: 'stopped after saving its work: the platform is replacing the container' });
+export const drained = () => Object.assign(new Error('container_restarted'), { drained: true, stopReason: 'stopped after saving its work: the platform is replacing the container' });
 
-/** The windows cannot be joined as the one pass would be: this source is encoded in one pass. */
-const unjoinable = (why) => Object.assign(new Error(`windows: ${why}`), { unjoinable: true });
+/** The windows cannot be joined as the one pass would be. */
+const unjoinable = (why) => new Error(`windows: ${why}`);
+
+/** The disk is full, as Node or FFmpeg says it. */
+export const diskFull = (error) => error?.code === 'ENOSPC' || !!error?.stderrTail?.some((line) => /No space left on device/i.test(line));
+
+/**
+ * Whether a failed windowed encode goes on as one pass at once. Every fault of cutting, checking and joining
+ * does, foreseen or not: it would come back the same on each attempt, and the one pass does not need any of
+ * that. The rest is no fault of the windows and means what it always did: a stop, a source that cannot be
+ * read, a full disk, a job that is refused, and a run of FFmpeg that failed (tried again; the job's last
+ * attempt is one pass, jobs.ts lastAttempt).
+ */
+export const onePassInstead = (error) => !(error?.fatal || error?.drained || error?.sourceRead || diskFull(error) || (error && Object.hasOwn(error, 'exitCode')));
 
 /**
  * What a saved file was encoded from and with (`source`: the original's hash; `encoder`: FFmpeg's version).
@@ -90,9 +103,9 @@ const soundPlaylist = (p) => p?.initRange?.length > 0 && Array.isArray(p.segment
  * keyframe at or before every window's start.
  */
 export async function windowsFor(input, info, { run, log, limits }) {
-	const windows = encodeWindows(info, limits);
-	if (!windows) return null;
 	try {
+		const windows = encodeWindows(info, limits);
+		if (!windows) return null;
 		if (seeksExactly(await run('ffprobe', seekCheckArgs(input, windows, info.startTime)), windows, info.startTime)) return windows;
 		log('one pass: the source does not seek exactly');
 	} catch (error) {
@@ -103,7 +116,7 @@ export async function windowsFor(input, info, { run, log, limits }) {
 
 /**
  * @param {{
- *   input: string, out: string, dir: string, rungs: any[], info: any, source: string, encoder: string,
+ *   input: string, out: string, dir: string, rungs: any[], info: any, key: string,
  *   windows: import('./windows.mjs').EncodeWindow[],
  *   work: { json(name: string): Promise<any>, fetch(name: string, dest: string): Promise<boolean>, save(name: string, file: string): Promise<void>, saveJson(name: string, value: unknown): Promise<void> },
  *   run: (cmd: string, args: string[], onLine?: (line: string) => void, timeoutMs?: number, signal?: AbortSignal) => Promise<string>,
@@ -114,8 +127,7 @@ export async function windowsFor(input, info, { run, log, limits }) {
  * }} o
  */
 export async function encodeInWindows(o) {
-	const { input, out, dir, rungs, info, windows, work, run, log } = o;
-	const key = encodeKey({ rungs, info, windows, source: o.source, encoder: o.encoder });
+	const { input, out, dir, rungs, info, windows, key, work, run, log } = o;
 	const ended = new globalThis.AbortController();
 	const joined = Object.fromEntries(rungs.map((r) => [r.name, new Joined(join(out, r.name))]));
 	const audio = new Joined(join(out, AUDIO_RENDITION));

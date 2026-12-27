@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { fastTimers, transcoderHost, type Platform } from './fixtures/container-host';
-import { INFRA_RETRY_LIMIT, MAX_ATTEMPTS, workKey, workPrefix } from '../src/jobs';
+import { ATTEMPT_LIMIT_MS, INFRA_RETRY_LIMIT, MAX_ATTEMPTS, watchdogVerdict, workKey, workPrefix } from '../src/jobs';
 
 const VIDEO = '00000000-0000-4000-8000-000000000001';
 const JOB = '10000000-0000-4000-8000-000000000001';
@@ -13,11 +13,15 @@ const RESULT = { rungs: [{ name: '360p', width: 640, height: 360, maxrate: 1, ba
 
 async function running() {
 	let jobId: string | undefined;
+	/** What each attempt was asked to do */
+	const asked: { attempt: number; onePass?: boolean }[] = [];
 	const platform: Platform = {
 		capacity: true,
 		async answer(req) {
 			if (new URL(req.url).pathname === '/jobs') {
-				jobId = ((await req.json()) as { jobId: string }).jobId;
+				const job = (await req.json()) as { jobId: string; attempt: number; onePass?: boolean };
+				jobId = job.jobId;
+				asked.push({ attempt: job.attempt, ...(job.onePass ? { onePass: true } : {}) });
 				return Response.json({}, { status: 202 });
 			}
 			return Response.json({ status: 'transcoding', jobId });
@@ -35,7 +39,7 @@ async function running() {
 		await host.object.onContainerEvent({ type: 'progress', jobId: JOB, progress: n / 30, saved: n });
 	};
 	const kept = () => [...host.MEDIA_PRIVATE.objects.keys()].filter((k) => k.startsWith('transcode-work/'));
-	return { host, work, save, kept };
+	return { host, work, save, kept, asked };
 }
 
 beforeEach(() => {
@@ -84,7 +88,7 @@ describe('an encode interrupted again and again', () => {
 	});
 
 	it('an encoder that always breaks at the same place still ends, after the usual attempts', async () => {
-		const { host, save, kept } = await running();
+		const { host, save, kept, asked } = await running();
 		await save(4);
 		const attempts: number[] = [];
 		while ((await host.job()).status === 'running') {
@@ -94,8 +98,41 @@ describe('an encode interrupted again and again', () => {
 			if ((await host.job()).status === 'waiting_retry') await fastTimers(() => host.runNext('retry'));
 		}
 		assert.deepEqual(attempts, [1, 1, 2, 3]);
+		assert.deepEqual(asked, [{ attempt: 1 }, { attempt: 1 }, { attempt: 2 }, { attempt: 3, onePass: true }], 'the last attempt does not depend on the windows');
 		assert.equal((await host.job()).status, 'failed');
 		assert.deepEqual(kept(), []);
+	});
+});
+
+describe('windows given up for one pass', () => {
+	it('count as no progress, even with windows saved before and a late report of them', async () => {
+		const { host, save } = await running();
+		await save(5);
+		let stops = 0;
+		while ((await host.job()).status === 'running') {
+			assert.ok(++stops < 30, 'it ends');
+			await host.object.onContainerEvent({ type: 'progress', jobId: JOB, progress: 0.1, saved: 0, onePass: true });
+			await host.object.onContainerEvent({ type: 'progress', jobId: JOB, progress: 0.1, saved: 5 });
+			assert.equal((await host.job()).savedWindows, 0);
+			await host.object.onContainerEvent({ type: 'failed', jobId: JOB, error: 'container_restarted', saved: 0, onePass: true });
+			if ((await host.job()).status === 'waiting_retry') await fastTimers(() => host.runNext('retry'));
+		}
+		assert.equal(stops, MAX_ATTEMPTS * (INFRA_RETRY_LIMIT + 1), 'as many as a job that never saved anything');
+	});
+
+	it('the one pass has an attempt\'s whole time, once', async () => {
+		const { host } = await running();
+		const job = await host.job();
+		const now = job.attemptStartedAt + ATTEMPT_LIMIT_MS + 1_000;
+		const alive = { status: 'transcoding', jobId: JOB };
+		assert.equal(watchdogVerdict(job, alive, now).kind, 'failed');
+		await host.object.onContainerEvent({ type: 'progress', jobId: JOB, progress: 0, saved: 0, onePass: true });
+		const at = (await host.job()).onePassAt;
+		const later = { ...(await host.job()), onePassAt: now - 1_000 };
+		assert.equal(watchdogVerdict(later, alive, now).kind, 'ok');
+		assert.equal(watchdogVerdict(later, alive, now + ATTEMPT_LIMIT_MS).kind, 'failed');
+		await host.object.onContainerEvent({ type: 'progress', jobId: JOB, progress: 0.5, saved: 0, onePass: true });
+		assert.equal((await host.job()).onePassAt, at, 'a later report does not start it again');
 	});
 });
 
@@ -109,7 +146,7 @@ describe('saved work', () => {
 		assert.equal((await work('GET', 'w1.json')).status, 404);
 		assert.equal((await work('DELETE', 'w0.json')).status, 405);
 		for (const name of ['..%2Fw0.json', 'x/w0.json', 'master.m3u8', 'w0-360p.mp4.json', '']) assert.equal((await work('GET', name)).status, 403, name);
-		for (const name of ['source.json', 'audio.json', 'audio.mp4', 'w12.json', 'w12-1080p.mp4']) assert.equal(workKey(WORK, name), WORK + name);
+		for (const name of ['source.json', 'one-pass.json', 'audio.json', 'audio.mp4', 'w12.json', 'w12-1080p.mp4']) assert.equal(workKey(WORK, name), WORK + name);
 	});
 
 	it('goes when the job is cancelled, and when a newer job takes its place', async () => {

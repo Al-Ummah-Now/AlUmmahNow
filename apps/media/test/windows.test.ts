@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeWindows, moveFragment, fragmentTimes, outputRate, seekCheckArgs, seeksExactly, windowInputArgs, windowStart } from '../container/windows.mjs';
-import { encodeKey, joinedMaster } from '../container/windowed-encode.mjs';
+import { drained, encodeKey, joinedMaster, onePassInstead } from '../container/windowed-encode.mjs';
 import { ladderFor, publishedMaster } from '../container/ladder.mjs';
 
 const source = { durationSeconds: 7_000, fps: 25, rate: '25/1', format: 'mov,mp4,m4a,3gp,3g2,mj2' };
@@ -52,6 +52,18 @@ describe('encode windows', () => {
 		assert.ok(!seeksExactly('306.000000,K__\n611,K__\n', windows, 10), 'after the window starts');
 		assert.ok(!seeksExactly('306.000000,K__\n', windows, 10), 'one is missing');
 		assert.deepEqual(windowInputArgs(windows[1]!).slice(-2), ['-ss', '298.000']);
+	});
+});
+
+describe('a fault of the windowed encode', () => {
+	it('goes on as one pass, whatever it is; a failure that is not the windows\' keeps its meaning', () => {
+		const ffmpeg = (more = {}) => Object.assign(new Error('ffmpeg exited 1'), { exitCode: 1, ...more });
+		for (const error of [new Error('window playlist: no byte ranges'), new Error('fMP4: bad moof box'), new RangeError('The value of "value" is out of range'), new TypeError('x of undefined'), new SyntaxError('JSON')]) assert.ok(onePassInstead(error), error.message);
+		for (const error of [drained(), ffmpeg(), ffmpeg({ exitCode: null, stopReason: 'SIGKILL' }), ffmpeg({ stderrTail: ['No space left on device'] }), Object.assign(new Error('write'), { code: 'ENOSPC' }), Object.assign(new Error('source_changed'), { fatal: true }), Object.assign(new Error('source_read_failed: x'), { sourceRead: true })]) assert.ok(!onePassInstead(error), error.message);
+	});
+
+	it('a time that would be negative is refused, not written', () => {
+		for (const version of [0, 0x01000000]) assert.throws(() => moveFragment(box('moof', box('traf', version ? box('tfdt', version, 0, 10) : box('tfdt', version, 10))), { tfdt: -11, sidx: 0 }, 1), RangeError);
 	});
 });
 
