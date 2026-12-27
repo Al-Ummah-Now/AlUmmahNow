@@ -154,7 +154,7 @@ export class LiveStreamsList extends OptionalAuthRoute {
 				if (!stream) return false;
 				if (status && stream.status !== status) return false;
 				if (channelId && stream.channelId !== channelId) return false;
-				// What a member follows is what the channel shows everyone, their own channels too
+				// What a member follows is what the channel shows everyone: nothing private or hidden, on their own channel either
 				if (following && (stream.isPrivate || (stream as { isHidden?: boolean }).isHidden || !following.includes(stream.channelId))) return false;
 				if (kind && isPremiere(stream) !== (kind === 'premiere')) return false;
 				if (eventType && shownEventType(stream, true) !== eventType) return false;

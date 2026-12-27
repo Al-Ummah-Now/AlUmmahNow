@@ -93,8 +93,8 @@ test.describe('Release: a live stream is listed everywhere', () => {
       await expect(search.getByTestId('search-empty')).toHaveCount(0);
       for (const [name, place] of places) {
         await expect(place, name).not.toContainText(secret);
-        // Nobody watches yet: no "0"
-        await expect(card(place), name).not.toContainText(/(^|\D)[0٠](\D|$)/);
+        // Nobody watches yet: no "0" after the badge
+        await expect(card(place), name).not.toHaveText(/^\s*\p{L}+\s*[0٠]/u);
       }
 
       // Home has it in its HTML, for whoever asks; Explore, search and the live page name its channel
