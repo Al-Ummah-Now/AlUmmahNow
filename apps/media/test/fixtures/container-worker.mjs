@@ -45,8 +45,7 @@ globalThis.fetch = async (input, init) => {
 			if (url.pathname === '/original') {
 				assert.equal(init.headers['x-original-upload'], 'kept-source');
 				remoteReads++;
-				const shaChunks = Math.ceil(size / (64 * 1024 ** 2));
-				if (process.env.TEST_FAIL_ORIGINAL_AFTER_SHA === '1' && remoteReads > shaChunks) {
+				if (process.env.TEST_UNREADABLE_ORIGINAL === '1' && end > 0) {
 					return new Response('original_unavailable', { status: 503 });
 				}
 			} else {

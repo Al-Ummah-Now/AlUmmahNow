@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { numberFormat, TRANSCODE_LIMIT_FLOOR, type OriginalsRetentionView, type TranscodeLimitView, type TranscodeRange } from '@al-ummah/shared-types';
+import { numberFormat, TRANSCODE_LIMIT_FLOOR, type LongVideosView, type OriginalsRetentionView, type TranscodeLimitView, type TranscodeRange } from '@al-ummah/shared-types';
 import { setTranscodeLimit } from '@/lib/api/admin';
 import { useLanguage } from '@/i18n/I18nProvider';
 import type { MessageKey } from '@/i18n/translate';
@@ -10,6 +10,7 @@ import { useUndoableAction } from '@/components/undo/UndoToast';
 import { reportError } from '@/lib/errors/reporter';
 import { deliveryFormats } from '../format';
 import { checkRangeInput, R2_SETTINGS_ID, type RangeInputError } from './limit-form';
+import { LongVideosForm } from './LongVideosForm';
 import { OriginalsRetentionForm } from './OriginalsRetentionForm';
 
 import { LocalTime } from '@/components/LocalTime';
@@ -27,7 +28,7 @@ const ERROR_KEY: Record<Exclude<RangeInputError, 'unchanged'>, MessageKey> = {
  * (admins; audited, Undo in the toast). apps/media's dispatcher applies a change within a minute.
  * Delivery shows "N running · M waiting · range min–max" and links here.
  */
-export function R2Settings({ initial, retention = null }: { initial: TranscodeLimitView | null; retention?: OriginalsRetentionView | null }) {
+export function R2Settings({ initial, longVideos = null, retention = null }: { initial: TranscodeLimitView | null; longVideos?: LongVideosView | null; retention?: OriginalsRetentionView | null }) {
   const { t, locale } = useLanguage();
   const refresh = useSettingsRefresh();
   const { run } = useUndoableAction();
@@ -54,6 +55,7 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
       <HelpCard help="media.r2-limit" id={R2_SETTINGS_ID} className={`${cardClass} mb-6 scroll-mt-24`} aria-labelledby={`${R2_SETTINGS_ID}-title`} data-testid="r2-settings">
         {heading}
         <ErrorAlert testId="delivery-limit-unavailable">{t('mediaDelivery.limitUnavailable')}</ErrorAlert>
+        <LongVideosForm initial={longVideos} />
         <OriginalsRetentionForm initial={retention} />
         <RelatedSettings settingId="media-r2-transcode" />
       </HelpCard>
@@ -161,6 +163,7 @@ export function R2Settings({ initial, retention = null }: { initial: TranscodeLi
         </p>
         <p id={ids.cost} className="mt-1 text-sm text-fg-muted" data-testid="delivery-limit-cost">{cost}</p>
       </div>
+      <LongVideosForm initial={longVideos} />
       <OriginalsRetentionForm initial={retention} />
       <RelatedSettings settingId="media-r2-transcode" />
     </HelpCard>

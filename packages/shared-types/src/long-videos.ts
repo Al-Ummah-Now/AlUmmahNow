@@ -5,7 +5,7 @@
  * concurrent transcodes setting (transcode-limit.ts), and are given back as soon as a video needs one.
  *
  * Stored at global_settings/ops/media-long-videos.json by api-videos (the change comes through admin-api,
- * super admins only, audited as media:long-videos). Missing = the defaults.
+ * admins only, audited as media:long-videos). Missing = the defaults.
  */
 
 export const LONG_VIDEOS_KEY = 'ops/media-long-videos.json';
@@ -30,8 +30,6 @@ export interface LongVideosView extends LongVideosDoc {
 	isDefault: boolean;
 	defaults: LongVideos;
 	range: { min: number; max: number };
-	/** Set by admin-api: true when the caller may change it (super admins) */
-	canEdit?: boolean;
 }
 
 export type LongVideosProblem = 'not_a_switch' | 'not_whole_number' | 'out_of_range';

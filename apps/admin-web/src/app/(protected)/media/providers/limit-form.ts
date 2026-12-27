@@ -2,7 +2,7 @@
  * The concurrent transcodes range fields (R2Settings.tsx): what the typed values mean. Pure, so it is
  * unit tested; admin-api and api-videos check the same rules again (1 ≤ min ≤ max ≤ ceiling).
  */
-import { ORIGINALS_RETENTION_RANGE, parseDigits, TRANSCODE_LIMIT_FLOOR, type OriginalsRetention, type TranscodeRange } from '@al-ummah/shared-types';
+import { LONG_VIDEOS_RANGE, ORIGINALS_RETENTION_RANGE, parseDigits, TRANSCODE_LIMIT_FLOOR, type LongVideos, type OriginalsRetention, type TranscodeRange } from '@al-ummah/shared-types';
 
 /** The Cloudflare R2 settings section's anchor (R2Settings.tsx); Delivery's live figure links to it. */
 export const R2_SETTINGS_ID = 'r2-settings';
@@ -49,4 +49,14 @@ export function checkRetentionInput(retentionText: string, maxText: string, curr
   if (maxDays < retentionDays) return { ok: false, error: 'max_below_retention', field: 'maxDays' };
   if (retentionDays === current.retentionDays && maxDays === current.maxDays) return { ok: false, error: 'unchanged', field: null };
   return { ok: true, value: { retentionDays, maxDays } };
+}
+
+export type LongVideosInput = { ok: true; value: LongVideos } | { ok: false; error: 'machines_range' | 'unchanged' };
+
+/** The long videos switch and its machines (LongVideosForm.tsx); api-videos checks the same rules again. */
+export function checkLongVideosInput(enabled: boolean, machinesText: string, current: LongVideos): LongVideosInput {
+  const maxMachines = whole(machinesText, LONG_VIDEOS_RANGE.max);
+  if (maxMachines === null || maxMachines < LONG_VIDEOS_RANGE.min) return { ok: false, error: 'machines_range' };
+  if (enabled === current.enabled && maxMachines === current.maxMachines) return { ok: false, error: 'unchanged' };
+  return { ok: true, value: { enabled, maxMachines } };
 }

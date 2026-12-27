@@ -850,7 +850,8 @@ export function withPrebuiltOutcome(result: TranscodeResult): TranscodeResult {
 
 /** What a progress event leaves on the record. */
 function setProgress(r2: VideoR2State, ev: TranscodeJobEvent): { touchJob: boolean } {
-	r2.progress = ev.progress;
+	// Never backward: another attempt of the job begins with what is saved, and catches up without a word of it
+	if (ev.progress !== undefined) r2.progress = Math.max(r2.progress ?? 0, ev.progress);
 	// Word from the job (the sweep's stuck check); media_jobs is touched with it now and then
 	const at = Number.isFinite(Date.parse(ev.at)) ? ev.at : new Date().toISOString();
 	const touchJob = progressTouchDue(r2.progressAt, at);

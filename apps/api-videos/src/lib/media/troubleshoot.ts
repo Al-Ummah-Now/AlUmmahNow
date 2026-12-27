@@ -127,6 +127,7 @@ export function toTroubleshootJob(row: JobRow, title: string | null, answer: Tra
 		nextRetryAt,
 		lastSeenAt: state === 'running' ? (view?.lastSeenAt ?? null) : null,
 		progress: state === 'running' ? (view?.progress ?? null) : null,
+		...(state === 'running' && view?.split ? { split: view.split } : {}),
 		reason,
 		error,
 		source: state === 'failed' ? sourceOf(row.source_facts) : null,

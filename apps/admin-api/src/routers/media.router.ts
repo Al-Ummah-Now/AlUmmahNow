@@ -33,6 +33,8 @@
  *                           the admin's field is Video providers → Cloudflare R2 settings
  *   GET  /originals-retention  how long R2 keeps upload originals (media:read); PUT { retentionDays, maxDays, undo? }
  *                           changes it, super admins only (ops:manage; audited, key media:originals-retention)
+ *   GET  /long-videos       long videos on several machines (media:read); PUT { enabled, maxMachines, undo? } changes it
+ *                           (audited, key media:long-videos)
  *   GET  /summary?only=live is media:read too (the live figures)
  *   /troubleshoot/*         transcode troubleshooting: per-job view, containers, queues, logs, Retry now,
  *                           Cancel, the read-only Cloudflare token (mediaTroubleshoot.router.ts)
@@ -41,7 +43,7 @@
  * api-videos and removes it again if the call fails, so no change goes unaudited.
  */
 import { Hono, type Context } from 'hono';
-import { baseName, isSuperAdmin, normaliseMediaSettings, ORIGINALS_RETENTION_AUDIT_KEY, originalsRetentionProblem, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type VideoFailure } from '@al-ummah/shared-types';
+import { baseName, isSuperAdmin, LONG_VIDEOS_AUDIT_KEY, longVideosProblem, normaliseMediaSettings, ORIGINALS_RETENTION_AUDIT_KEY, originalsRetentionProblem, settingsProblems, TRANSCODE_LIMIT_AUDIT_KEY, transcodeRangeProblem, VIDEO_FAILURES_MAX, type LongVideosView, type VideoFailure } from '@al-ummah/shared-types';
 import { apiError } from '../lib/api-error';
 import { hasPermission, normalizeRoles } from '../lib/roles';
 import { callVideosInternal, ProcessingApiError, type ProcessingClientEnv } from '../lib/processing/videosProcessing';
@@ -74,7 +76,7 @@ const actorOf = (c: C) => c.get('auth')?.userId ?? 'unknown';
 export function mediaPermissionFor(method: string, path: string, query: (name: string) => string | undefined): 'media:read' | 'media:manage' {
   if (method !== 'GET') return 'media:manage';
   if (path.endsWith('/transcode-limit')) return 'media:read';
-  if (path.endsWith('/originals-retention')) return 'media:read';
+  if (path.endsWith('/originals-retention') || path.endsWith('/long-videos')) return 'media:read';
   if (path.endsWith('/summary') && query('only') === 'live') return 'media:read';
   return 'media:manage';
 }
@@ -399,6 +401,32 @@ app.put('/originals-retention', async (c) => {
   );
   logger.info('[Media] Originals retention changed', { actorId: actorOf(c), retentionDays: parsed.retentionDays, maxDays: parsed.maxDays, undo: parsed.undo });
   return c.json({ success: true, result: { ...result, canEdit: true } });
+});
+
+// ---------------------------------------------------------------------------
+// Long videos on several machines (apps/media split.ts; shared-types long-videos.ts)
+// ---------------------------------------------------------------------------
+
+app.get('/long-videos', async (c) => c.json({ success: true, result: await callVideosInternal(c.env, '/internal/media/long-videos') }));
+
+app.put('/long-videos', async (c) => {
+  const body = ((await c.req.json().catch(() => null)) ?? {}) as { enabled?: unknown; maxMachines?: unknown; undo?: unknown };
+  const problem = longVideosProblem(body.enabled, body.maxMachines);
+  if (problem) return apiError(c, 400, 'invalid_request', { reason: problem.problem, error: `${problem.field}: ${problem.problem}`, field: problem.field });
+  if (body.undo !== undefined && typeof body.undo !== 'boolean') return apiError(c, 400, 'invalid_request', { reason: 'bad_request', error: 'undo must be true or false' });
+  const next = { enabled: body.enabled as boolean, maxMachines: body.maxMachines as number };
+  const current = await callVideosInternal<LongVideosView>(c.env, '/internal/media/long-videos');
+  const result = await audited(
+    c,
+    [{
+      key: LONG_VIDEOS_AUDIT_KEY,
+      oldValue: { enabled: current.enabled, maxMachines: current.maxMachines, isDefault: current.isDefault },
+      newValue: { ...next, ...(body.undo ? { undo: true } : {}) },
+    }],
+    () => callVideosInternal(c.env, '/internal/media/long-videos', { method: 'PUT', json: { ...next, actorId: actorOf(c) } }),
+  );
+  logger.info('[Media] Long videos setting changed', { actorId: actorOf(c), ...next, undo: body.undo === true });
+  return c.json({ success: true, result });
 });
 
 app.get('/settings', async (c) => {

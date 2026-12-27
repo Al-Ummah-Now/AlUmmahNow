@@ -39,6 +39,17 @@ export function framesArgs(o) {
 	return ['-hide_banner', '-nostdin', '-y', '-i', o.input, '-an', '-vf', chain, '-fps_mode', 'vfr', '-q:v', '5', `${o.out}/%06d.jpg`];
 }
 
+/**
+ * The rendition the frames of our own encode are taken from: the smallest at least 1280 on the long side, so a
+ * frame (512 at most) is always scaled down from more than twice that, else the largest there is.
+ * @template {{ width: number, height: number }} R
+ * @param {R[]} rungs
+ */
+export function reviewRung(rungs) {
+	const sorted = [...rungs].sort((a, b) => a.width * a.height - b.width * b.height);
+	return sorted.find((r) => Math.max(r.width, r.height) >= 1280) ?? sorted.at(-1);
+}
+
 /** Frame times (ms) from showinfo's stderr lines, in output order. */
 export function frameTimes(lines) {
 	const out = [];

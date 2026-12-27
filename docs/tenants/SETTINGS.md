@@ -135,6 +135,7 @@ Giving each brand its own bucket and its own KV prefix would split these in two.
 | Live choice per channel | SEARCH_DB `live_channel_overrides` | /live-streaming | none | Brand |
 | Storage, playback and thumbnail provider | R2 `ops/media-delivery.json` | /media/delivery | uploads to Bunny and R2; Bunny plays; Bunny thumbnails | Brand |
 | Encoders running at once | R2 `ops/media-transcode-limit.json` | /media/providers | 4 to 4 | Platform: encoding capacity is shared |
+| Long videos on several encoders | R2 `ops/media-long-videos.json` | /media/providers | on, 8 | Platform: encoding capacity is shared |
 | How long originals are kept | R2 `ops/media-originals-retention.json` | /media/providers | 30 and 90 days | Brand |
 | Clean-up of unfinished uploads | R2 `ops/upload-reaper/config.json` | admin API | code | Brand |
 

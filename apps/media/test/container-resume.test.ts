@@ -185,7 +185,7 @@ describe('told to stop during one pass', { concurrency: 2, timeout: 120_000 }, (
 
 // By itself: its container reads the original through a loopback server of its own, whose port must not be one
 // that another test's container listens on (macOS lets both have it)
-describe('a stopped encode of an original read in place', { timeout: 120_000 }, () => {
+describe('an original read in place', { timeout: 120_000 }, () => {
 	it('a large original is not read through again for its hash', async (t) => {
 		if (missing) return t.skip(missing);
 		// A sparse MP4 free box takes it over the size from which originals are read in place
@@ -199,9 +199,10 @@ describe('a stopped encode of an original read in place', { timeout: 120_000 }, 
 		const clip = statSync(large).size;
 		appendFileSync(large, header);
 		truncateSync(large, clip + Number(size));
-		const stopped = await container('large', 'large.mp4', { signal: 'SIGTERM', stop: (m) => (m.event.saved ?? 0) >= 1 });
-		assert.equal(stopped.last?.event.type, 'failed', stopped.log);
-		assert.ok(stopped.last.work.put.includes('source.json'));
+		// It is read beside the encode, which this short clip's is over before: what a stop after that leaves
+		const first = await container('large', 'large.mp4');
+		assert.equal(first.last?.event.type, 'ready', first.log);
+		assert.ok(first.last.work.put.includes('source.json'));
 		const resumed = await container('large', 'large.mp4');
 		assert.equal(resumed.last?.event.type, 'ready', resumed.log);
 		assert.ok(resumed.last.work.got.includes('source.json'));

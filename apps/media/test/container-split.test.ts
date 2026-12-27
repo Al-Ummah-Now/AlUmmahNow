@@ -200,7 +200,7 @@ describe('a long encode on several containers', { timeout: 240_000 }, () => {
 		const table = await new Table('other', 1, { TRANSCODER_WINDOW_SECONDS: '6' }).listen();
 		const start = table.before;
 		table.before = (op, by, body) => {
-			if (op === 'open') body.spec.sha256 = 'another';
+			if (op === 'open') body.spec.sourceId = 'another';
 			return start(op, by, body);
 		};
 		const main = await table.main();
