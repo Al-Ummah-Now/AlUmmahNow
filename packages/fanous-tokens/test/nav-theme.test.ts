@@ -82,7 +82,10 @@ test('every font a theme puts on the controls is shipped, from this package only
 });
 
 test('the fonts are the videos app\'s, byte for byte, and its admin serves the same copy', () => {
-  const webFaces = readFileSync(at('../../../apps/web/src/theme/font-faces.css'), 'utf8').split('\n').filter((l) => l.startsWith('@font-face'));
+  // The player's caption font is not one of the header's
+  const webFaces = readFileSync(at('../../../apps/web/src/theme/font-faces.css'), 'utf8')
+    .split('\n')
+    .filter((l) => l.startsWith('@font-face') && !l.includes('/tashkeel-captions-'));
   const navFaces = fontsCss.split('\n').filter((l) => l.startsWith('@font-face'));
   assert.deepEqual(navFaces, webFaces.map((l) => l.replace("url('/fonts/", "url('/aun-nav/fonts/")));
   for (const file of readdirSync(at('../nav/fonts'))) {
