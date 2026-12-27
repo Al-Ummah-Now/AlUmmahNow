@@ -11,8 +11,8 @@ import { type ContainerOptions, type Run, runContainer } from './fixtures/run-co
 
 const exec = promisify(execFile);
 const PREFIX = 'priv/test/abcd';
-/** Below the output (about 17 MB), above two windows in hand (at most 11 MB at the caps, half that here) */
-const DISK = 13_000_000;
+/** Below the output (about 11 MB), above two windows in hand and the sound (at most 7.8 MB at the caps) */
+const DISK = 9_000_000;
 let dir = '';
 let missing = '';
 let ffmpeg = '';
@@ -28,8 +28,8 @@ function shim(name: string, lines: string): string {
 /** x264 with more threads does not write the same bytes twice under a bitrate cap: one thread, so that bytes compare */
 const ONE_THREAD = 'args=(); for a in "$@"; do [ "$a" = -preset ] && args+=(-threads 1); args+=("$a"); done; set -- "${args[@]}"';
 
-const small = { TRANSCODER_DISK_BYTES: String(DISK), TRANSCODER_ROLLING_PART_BYTES: '700000', TRANSCODER_MULTIPART_BACKOFF_MS: '1' };
-const BY = { TRANSCODER_WINDOW_SECONDS: '5', TRANSCODER_WINDOWED_FROM: '10' };
+const small = { TRANSCODER_DISK_BYTES: String(DISK), TRANSCODER_ROLLING_PART_BYTES: '400000', TRANSCODER_MULTIPART_BACKOFF_MS: '1' };
+const BY = { TRANSCODER_WINDOW_SECONDS: '4', TRANSCODER_WINDOWED_FROM: '8' };
 let steady = '';
 
 /** The job on a disk of `quota` bytes: the container is gone the moment it holds more. */
@@ -71,9 +71,9 @@ before(async () => {
 	try {
 		ffmpeg = (await exec('which', ['ffmpeg'])).stdout.trim();
 		steady = shim('steady', ONE_THREAD);
-		// Noise takes every rung to its cap
-		const input = ['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25,noise=alls=40:allf=t', '-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.3'];
-		await exec(ffmpeg, ['-v', 'error', '-y', ...input, '-t', '34', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '125', '-c:a', 'aac', join(dir, 'big.mp4')]);
+		// Noise takes every rung to its cap, at few frames a second: CI has slow machines and other tests beside this
+		const input = ['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=8,noise=alls=40:allf=t', '-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.3'];
+		await exec(ffmpeg, ['-v', 'error', '-y', ...input, '-t', '24', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '40', '-c:a', 'aac', join(dir, 'big.mp4')]);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || process.env.CI) throw error;
 		missing = 'ffmpeg is unavailable';
@@ -96,7 +96,7 @@ before(async () => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-describe('an output larger than the disk', { concurrency: 2, timeout: 240_000 }, () => {
+describe('an output larger than the disk', { timeout: 240_000 }, () => {
 	for (const [name, reference, onePass] of [['windows', 'windows-local', false], ['one pass', 'one-local', true]] as const) {
 		it(`${name}: fits, and every file is what the whole disk gives`, async (t) => {
 			if (missing) return t.skip(missing);

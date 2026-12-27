@@ -17,7 +17,7 @@ export interface Run {
 	last: Message | null;
 	code: number | null;
 	log: string;
-	answer?: { status: number; body: any };
+	answer?: { status: number; body: { error: string; mp4: { bytes: number } } };
 }
 
 const PREFIX = 'priv/test/abcd';
@@ -89,7 +89,7 @@ export async function runContainer(dir: string, name: string, source: string, o:
 		});
 		if (o.request) {
 			const res = await fetch(`http://127.0.0.1:${port}${o.request.path}`, { method: 'POST', body: JSON.stringify(o.request.body) });
-			answer = { status: res.status, body: await res.json() };
+			answer = { status: res.status, body: (await res.json()) as NonNullable<Run['answer']>['body'] };
 			server.kill('SIGKILL');
 			await closed;
 			return { last, code: null, log, answer };

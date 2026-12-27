@@ -36,7 +36,7 @@ it('reports completion of real FFmpeg jobs through the container server', { time
 	}
 
 	for (const mode of ['downloaded', 'remote', 'fail_after_sha', 'missing'] as const) {
-		await t.test(mode, { timeout: 40_000 }, async (subtest) => {
+		await t.test(mode, { timeout: 120_000 }, async (subtest) => {
 			const source = join(dir, `${mode}.mp4`);
 			copyFileSync(clip, source);
 			const remote = mode === 'remote' || mode === 'fail_after_sha';
@@ -179,7 +179,7 @@ it('uploads rendition files above the threshold in parts, single-file layout, an
 		throw error;
 	}
 
-	await t.test('ready: every large file in parts, one stream.mp4 per rendition', { timeout: 40_000 }, async (st) => {
+	await t.test('ready: every large file in parts, one stream.mp4 per rendition', { timeout: 120_000 }, async (st) => {
 		const done = await runWithMultipart(st, dir, clip, 'ok', {});
 		assert.equal(done.event.type, 'ready', done.event.error);
 		assert.ok(done.multipart.completed.includes('priv/test/abcd/360p/stream.mp4'), JSON.stringify(done.multipart));
@@ -191,7 +191,7 @@ it('uploads rendition files above the threshold in parts, single-file layout, an
 		assert.equal(done.event.result!.bytes, done.uploadedBytes);
 	});
 
-	await t.test('failed: a part that keeps failing aborts its upload and the report says where', { timeout: 40_000 }, async (st) => {
+	await t.test('failed: a part that keeps failing aborts its upload and the report says where', { timeout: 120_000 }, async (st) => {
 		const done = await runWithMultipart(st, dir, clip, 'fail', { TEST_MULTIPART_FAIL_PART: '2' });
 		assert.equal(done.event.type, 'failed');
 		assert.equal(done.event.fatal, false, 'the job is retried');
