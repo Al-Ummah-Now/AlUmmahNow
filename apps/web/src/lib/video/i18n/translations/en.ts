@@ -131,6 +131,12 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
     audioKinds: { original: 'Original', dub: 'Dubbed', commentary: 'Commentary', description: 'Audio description' },
     shortcuts: 'Keyboard shortcuts',
     captionStyle: 'Caption style',
+    captionFonts: {
+      label: 'Font',
+      usual: 'Usual font',
+      vowelMarks: 'With vowel marks (tashkeel)',
+      vowelMarksHint: 'For Arabic captions. The marks are added automatically and can have mistakes.',
+    },
     downloadCaptions: 'Download captions',
     live: 'Live',
     goToLive: 'Go to live',

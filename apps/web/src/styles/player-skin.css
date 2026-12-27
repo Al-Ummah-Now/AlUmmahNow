@@ -877,6 +877,21 @@
   border-radius: 4px;
 }
 
+/* The caption font with vowel marks (lib/video/caption-font.ts): on Arabic words only, never on Quran
+   text. The face is in theme/font-faces.css, fetched when a caption first uses it; the captions keep
+   their usual font until then. */
+.video-js.vjs-fanous .vjs-fanous-vowel-marks {
+  font-family: 'Tashkeel Captions', sans-serif;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+/* Its lines are taller than the cue box's own font: a box around whole lines, or stacked marks would
+   stand above the caption's background. Set where Video.js measures the cue, not only where it ends */
+.video-js.vjs-fanous .vjs-text-track-display div:has(> .vjs-fanous-vowel-marks) {
+  display: inline-block !important;
+}
+
 /* ---------- In-player links (components/VideoPlayer/PlayerLinkOverlay.tsx) ----------
    caption-end: a compact link directly under the cue, at the cue's end side (the cue's direction,
    not the page's), one row under the captions (they move up a row while it shows), following the
@@ -970,6 +985,44 @@
   font-size: 13px;
 }
 
+/* Two columns that never outgrow the dialog on a phone, in either direction */
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  column-gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-modal-dialog-content {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog fieldset {
+  min-width: 0;
+  margin: 10px 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog fieldset > span {
+  padding-inline: 0 8px;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-setting > select {
+  max-width: 100%;
+  margin-inline: 0;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-bottom: 16px;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls button {
+  margin: 0;
+}
+
 .vjs-fanous-layer .vjs-fanous-caption-dialog legend {
   color: var(--fanous-player-icon);
   font-size: 14px;
@@ -983,6 +1036,13 @@
   background: var(--fanous-player-pill);
   color: var(--fanous-player-icon);
   font: inherit;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-fanous-caption-hint {
+  margin: 6px 0 0;
+  max-width: 30em;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-track-settings-controls button {
@@ -1000,6 +1060,28 @@
   border-color: transparent;
   background: var(--fanous-player-accent);
   color: var(--fanous-player-tip-text);
+}
+
+/* Outside `.video-js`, Video.js's own rules for these two no longer apply: the text for screen readers
+   stays off the screen, and the close button shows its X */
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-control-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-close-button::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+  transform: rotate(45deg);
 }
 
 .vjs-fanous-layer .vjs-fanous-caption-dialog .vjs-close-button {

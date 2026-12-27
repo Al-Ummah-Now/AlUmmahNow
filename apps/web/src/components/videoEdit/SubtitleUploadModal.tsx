@@ -403,6 +403,7 @@ export default function SubtitleUploadModal({
           {validation?.preview && validation.preview.length > 0 && (
             <SubtitlePreview
               cues={validation.preview}
+              language={language}
               warnings={validation.warnings}
             />
           )}

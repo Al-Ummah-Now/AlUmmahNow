@@ -19,3 +19,7 @@
 # Each theme's art (packages/theme-packages build-themes.ts): content-hashed names, so kept for good
 /fanous/art/*
   Cache-Control: public,max-age=31536000,immutable
+
+# The caption font with vowel marks: the name carries the file's hash (scripts/fonts), so kept for good
+/fonts/tashkeel-captions-*.woff2
+  Cache-Control: public,max-age=31536000,immutable

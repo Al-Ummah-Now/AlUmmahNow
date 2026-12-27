@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger-client';
 import type { QualityLevelList } from '@/lib/video/videojs';
 import { setupClickOnlyMenus } from '@/lib/video/menu-interaction';
 import { applyBuiltInIcons, layerCaptionSettings, registerFanousComponents, syncCustomCaptions, type ChromeCopy } from '@/lib/video/components';
+import { addVowelMarksFont } from '@/lib/video/caption-font';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 import { guardNativePipToggle } from '@/lib/video/native-pip-toggle';
 import { syncDurationWithPlaylist } from '@/lib/video/live-state';
@@ -35,6 +36,8 @@ export const VIDEO_JS_OPTIONS: Partial<PlayerOptions> = {
     // read). Browsers without native HLS play through VHS with the Quality menu; Safari plays
     // natively and adapts quality itself, so the menu hides its Quality row there.
   },
+  // Caption style is remembered on the device, as the volume is
+  persistTextTrackSettings: true,
   // Live streams with a DVR window get a seekable progress bar and the live badge
   liveui: true,
   // Control bar (docs/specs/VIDEO-PLAYER.md section 4): full-width progress on
@@ -160,6 +163,7 @@ export function createVideoPlayer(
       if (player) applyBuiltInIcons(player.el());
       if (player) trackQualityLevelAvailability(player);
       if (player) {
+        addVowelMarksFont(player as unknown as Parameters<typeof addVowelMarksFont>[0], (lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).chrome.captionFonts);
         syncCustomCaptions(player as unknown as Parameters<typeof syncCustomCaptions>[0]);
         layerCaptionSettings(player as unknown as Parameters<typeof layerCaptionSettings>[0]);
         // Firefox's own Picture-in-Picture toggle would take presses meant for the controls
