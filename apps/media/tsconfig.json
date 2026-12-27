@@ -10,5 +10,5 @@
     "noEmit": true
   },
   "include": ["src/**/*", "test/**/*", "container/colour.mjs", "container/ladder.mjs", "container/thumbnail-choices.mjs", "container/rungs.mjs", "container/review.mjs", "container/prebuilt.mjs", "container/errors.mjs", "container/audio.mjs", "container/source-facts.mjs", "container/request.mjs", "container/original-input.mjs", "container/server.mjs", "container/audio-profile.mjs"],
-  "exclude": ["node_modules", "dist"]
+  "exclude": ["node_modules", "dist", "test/fixtures/*.mjs"]
 }
