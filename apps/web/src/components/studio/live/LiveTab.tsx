@@ -178,7 +178,7 @@ export function LiveTab({ locale, channelId, role, offers = STREAMS_ONLY }: Prop
             <li key={row.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3" data-testid="studio-live-row" data-stream-id={row.id}>
               {/* Phones: the title and date take the full row, the status and actions go under them */}
               <div className="min-w-0 sm:flex-1">
-                <p className="truncate font-medium text-foreground" dir="auto">{row.title}</p>
+                <p className="own-dir truncate font-medium text-foreground" dir="auto" data-testid="studio-live-row-title">{row.title}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <Badge variant={row.status === 'live' ? 'destructive' : 'secondary'} data-testid="studio-live-status">{text.status[row.status] ?? row.status}</Badge>
                   <LiveKindBadges kind={row.kind} eventType={row.eventType} lang={lang === 'ar' ? 'ar' : 'en'} />

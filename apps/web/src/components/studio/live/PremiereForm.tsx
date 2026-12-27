@@ -60,7 +60,7 @@ export function PremiereForm({ locale, channelId, offers }: { locale: string; ch
           <>
             <span className="text-sm font-medium text-foreground">{text.video}</span>
             <div className="flex flex-wrap items-center gap-3">
-              <span className="min-w-0 break-words text-foreground" dir="auto" data-testid="studio-premiere-chosen">{video.title}</span>
+              <span className="own-dir min-w-0 break-words text-foreground" dir="auto" data-testid="studio-premiere-chosen">{video.title}</span>
               <Button type="button" variant="outline" size="sm" onClick={() => setVideo(null)} data-testid="studio-premiere-change">{text.videoChange}</Button>
             </div>
           </>
