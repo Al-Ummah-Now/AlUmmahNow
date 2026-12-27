@@ -64,6 +64,8 @@ it('each channel in the switcher has its own link beside the row that switches',
   openMenu('channels');
   const links = screen.getAllByTestId('nav-channel-view');
   expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('aria-label')])).toEqual([['/en/channels/ch1', 'View channel: Main'], ['/en/channels/ch2', 'View channel: Second']]);
+  // `data-channel-id` marks the row that switches, and only it
+  expect(document.querySelectorAll('[data-channel-id="ch2"]')).toHaveLength(1);
   links[1]!.addEventListener('click', (e) => e.preventDefault());
   fireEvent.click(links[1]!);
   // Looking at a channel does not change who you act as

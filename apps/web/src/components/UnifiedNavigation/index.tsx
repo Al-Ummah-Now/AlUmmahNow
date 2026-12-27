@@ -635,7 +635,6 @@ export function UnifiedNavigation() {
                           href={`/${lang}/channels/${ch.id}`}
                           onClick={() => setIsOpen(false)}
                           data-testid="nav-channel-view"
-                          data-channel-id={ch.id}
                           className="aun-acct-signout hover:!text-[var(--aun-menu-text)]"
                           role="menuitem"
                           aria-label={`${t.inlineEdit.viewChannel}: ${getChannelName(ch.name, ch.nameLocalized)}`}
