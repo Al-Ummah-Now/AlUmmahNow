@@ -19,6 +19,12 @@ const video = (i) => ({
   dateCreated: iso(i * 20), dateModified: iso(i * 20), createdAt: iso(i * 20), duration: 125 + i * 600, views: 1000 * i + 7,
   likesCount: 3, dislikesCount: 0, commentsCount: 2, isPublic: true, isLive: i === 3, width: 1920, height: 1080, status: 'ready',
 });
+// player-fits-screen.spec.ts: a ready video of each shape. The spec answers its playlist and segments.
+const SHAPES = { tall: [360, 640], square: [480, 480], wide: [640, 360] };
+const shapeVideo = (id) => {
+  const [width, height] = SHAPES[id.slice('shape-'.length)] ?? SHAPES.wide;
+  return { ...video(2), id, userId: USER, width, height, duration: 6, isShort: false, uploadStatus: 'ready', studioStatus: 'published', playUrl: `${base}/shapes/${id.slice('shape-'.length)}/master.m3u8` };
+};
 const VIDEOS = Array.from({ length: 12 }, (_, i) => video(i + 1));
 // Watch history across days (today, yesterday, this week, older): the Continue watching grid and the
 // day-grouped history list
@@ -185,6 +191,7 @@ function answer(path, params = new URLSearchParams()) {
   }
   if (path === '/api/channels/c1/content/summary') return { success: true, result: { counts: { all: 13, published: 9, scheduled: 1, drafts: 1, processing: 1, in_review: 0, not_approved: 1, failed: 0, needs_attention: ATTENTION_ROWS.length, duplicates: DUPLICATE_ROWS.length } } };
   if (/^\/api\/videos\/[^/]+\/comments$/.test(path)) return { success: true, result: { comments: COMMENTS, nextCursor: null, total: COMMENTS.length, sort: 'newest', commentSettings: 'on' } };
+  if (/^\/api\/videos\/shape-[a-z]+$/.test(path)) return shapeVideo(path.split('/').pop());
   if (/^\/api\/videos\/[^/]+$/.test(path)) return { ...VIDEOS[0], id: path.split('/').pop() };
   if (path === '/api/watch-history/settings') return { paused: false };
   if (path === '/api/watch-history') return { entries: HISTORY, total: HISTORY.length, hasMore: false };

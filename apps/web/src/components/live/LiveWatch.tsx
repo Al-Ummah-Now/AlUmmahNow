@@ -20,6 +20,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { channelPath } from '@/lib/channel-url';
 import { LiveApiError, getPublicChannel, getState, getStream, type LiveChannelView, type LiveStreamRow, type TimedState } from '@/lib/live/api';
 import { logger } from '@/lib/logger-client';
+import { learnShape } from '@/lib/video/stream-shape';
 import { LiveChatPanel, LiveChatReplay } from './LiveChatPanel';
 import { LiveKindBadges } from './LiveKindBadges';
 import { LivePlayer } from './LivePlayer';
@@ -34,6 +35,14 @@ export const WATCH_POLL_MS = 15_000;
 export const WATCH_LIVE_POLL_MS = 60_000;
 /** A premiere's time has come: it starts within the minute. */
 export const WATCH_DUE_POLL_MS = 5_000;
+
+/** The state, once the shape of what it plays is known: the page is laid out for it at once. */
+async function readState(streamId: string, signal?: AbortSignal): Promise<TimedState> {
+  const timed = await getState(streamId, signal);
+  const mode = watchMode(timed);
+  if (mode === 'live' || mode === 'recording') await learnShape(mode === 'live' ? timed.state.playbackUrl : timed.state.vodUrl);
+  return timed;
+}
 
 type View = 'loading' | 'missing' | 'failed' | 'ready';
 
@@ -66,7 +75,8 @@ export function LiveWatch({ streamId }: { streamId: string }) {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [row, state] = await Promise.all([getStream(streamId, signal), getState(streamId, signal)]);
+      const [row, state] = await Promise.all([getStream(streamId, signal), readState(streamId, signal)]);
+      if (signal?.aborted) return;
       setStream(row);
       setTimed(state);
       setView('ready');
@@ -96,7 +106,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
     if (view !== 'ready' || done) return;
     const every = mode === 'live' ? WATCH_LIVE_POLL_MS : due ? WATCH_DUE_POLL_MS : WATCH_POLL_MS;
     const timer = setInterval(() => {
-      getState(streamId).then(setTimed, (error) => logger.debug('[LiveWatch] State poll failed', { streamId, error }));
+      readState(streamId).then(setTimed, (error) => logger.debug('[LiveWatch] State poll failed', { streamId, error }));
     }, every);
     return () => clearInterval(timer);
   }, [view, mode, done, due, streamId]);
@@ -114,7 +124,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
 
   // The chat's settings changed, or it opened or closed: the state says what this viewer may do now
   const refreshState = useCallback(() => {
-    getState(streamId).then(setTimed, (error) => logger.debug('[LiveWatch] State read failed', { streamId, error }));
+    readState(streamId).then(setTimed, (error) => logger.debug('[LiveWatch] State read failed', { streamId, error }));
   }, [streamId]);
 
   const onPremierePlayer = useCallback((p: Player | null) => setPlayer({ player: p, attachedAt: null }), []);

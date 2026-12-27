@@ -5,11 +5,16 @@
  * (lib/video/videojs-setup.ts: VHS, the live badge, the Fanous skin). Both live
  * providers deliver HLS, so the same player serves Bunny and self-hosted.
  *
+ * The frame has the stream's shape and fits the screen (FitFrame): the shape its playlist
+ * names (lib/video/stream-shape.ts), then the one the video really has.
+ *
  * The <video> element is made here, not by React: video.js wraps and later
  * removes it, which React must not see.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Player } from 'video.js';
+import { FitFrame } from '@/components/VideoPlayer/FitFrame';
+import { knownShape, rememberShape } from '@/lib/video/stream-shape';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
 import { logger } from '@/lib/logger-client';
 import '@/theme/player-themes.css';
@@ -31,6 +36,8 @@ export interface LivePlayerProps {
 export function LivePlayer({ src, lang, label, poster, autoplay = false, muted = false, onPlayer, testId = 'live-player' }: LivePlayerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<Player | null>(null);
+  const [, setSeen] = useState(0);
+  const ratio = knownShape(src) ?? 16 / 9;
   const onPlayerRef = useRef(onPlayer);
   onPlayerRef.current = onPlayer;
 
@@ -42,12 +49,23 @@ export function LivePlayer({ src, lang, label, poster, autoplay = false, muted =
     video.setAttribute('playsinline', '');
     video.setAttribute('aria-label', label);
     if (muted) video.muted = true;
+    // Also when the encoder turns the picture during the stream
+    const look = () => {
+      if (!video.videoWidth || !video.videoHeight) return;
+      const shape = video.videoWidth / video.videoHeight;
+      rememberShape(src, shape);
+      setSeen(shape);
+    };
+    video.addEventListener('loadedmetadata', look);
+    video.addEventListener('resize', look);
     host.appendChild(video);
     const attachedAt = Date.now();
     let player: Player | null = null;
     try {
       player = createVideoPlayer(video, {
         controls: true,
+        fluid: false,
+        fill: true,
         autoplay: autoplay ? (muted ? 'muted' : 'any') : false,
         muted,
         poster: poster ?? undefined,
@@ -69,5 +87,5 @@ export function LivePlayer({ src, lang, label, poster, autoplay = false, muted =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, lang]);
 
-  return <div ref={hostRef} className="w-full overflow-hidden rounded-lg" data-testid={testId} data-src={src} />;
+  return <FitFrame ref={hostRef} ratio={ratio} className="overflow-hidden rounded-lg" data-testid={testId} data-src={src} />;
 }
