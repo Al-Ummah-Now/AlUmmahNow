@@ -140,7 +140,8 @@ export async function encodeInWindows(o) {
 	const { input, out, dir, rungs, info, windows, key, work, run, log } = o;
 	const ended = new globalThis.AbortController();
 	const joined = Object.fromEntries(rungs.map((r) => [r.name, new Joined(join(out, r.name), o.uploadOf?.(r.name))]));
-	const audio = new Joined(join(out, AUDIO_RENDITION), o.uploadOf?.(AUDIO_RENDITION));
+	// Only a source with sound has this rendition, and its upload
+	const audio = info.hasAudio ? new Joined(join(out, AUDIO_RENDITION), o.uploadOf?.(AUDIO_RENDITION)) : null;
 	let saved = 0;
 	let first = null;
 
@@ -259,7 +260,7 @@ export async function encodeInWindows(o) {
 
 		const rates = {};
 		for (const r of rungs) rates[r.name] = await joined[r.name].finish();
-		if (audioDone) {
+		if (audio) {
 			const { value, error } = await audioDone;
 			if (error) throw error;
 			const own = fragmentTimes(await readRange(value.file, value.playlist.segments[0].range));
@@ -272,7 +273,7 @@ export async function encodeInWindows(o) {
 	} finally {
 		ended.abort();
 		await Promise.allSettled([saving, audioDone]);
-		await Promise.all([...Object.values(joined), audio].map((rendition) => rendition.close()));
+		await Promise.all([...Object.values(joined), ...(audio ? [audio] : [])].map((rendition) => rendition.close()));
 		await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 	}
 }

@@ -30,6 +30,11 @@ const ONE_THREAD = 'args=(); for a in "$@"; do [ "$a" = -preset ] && args+=(-thr
 
 const small = { TRANSCODER_DISK_BYTES: String(DISK), TRANSCODER_ROLLING_PART_BYTES: '400000', TRANSCODER_MULTIPART_BACKOFF_MS: '1' };
 const BY = { TRANSCODER_WINDOW_SECONDS: '4', TRANSCODER_WINDOWED_FROM: '8' };
+/** The same for the short clip without sound */
+const SILENT_DISK = 3_800_000;
+const SHORT = { TRANSCODER_WINDOW_SECONDS: '2', TRANSCODER_WINDOWED_FROM: '4' };
+const silentSmall = { ...small, ...SHORT, TRANSCODER_DISK_BYTES: String(SILENT_DISK) };
+const silent = { source: 'silent.mp4', quota: SILENT_DISK };
 let steady = '';
 
 /** The job on a disk of `quota` bytes: the container is gone the moment it holds more. */
@@ -63,7 +68,18 @@ function sameFiles(name: string, reference: string) {
 	assert.deepEqual(files(uploaded(name)), files(uploaded(reference)));
 	for (const f of files(uploaded(name))) assert.ok(readFileSync(join(uploaded(name), f)).equals(readFileSync(join(uploaded(reference), f))), `${f} is the same, byte for byte`);
 }
-const ready = (run: Run) => assert.equal(run.last?.event.type, 'ready', run.log);
+/** Ready with all a video has: the MP4 and the thumbnail choices are optional to the job, so a loss of them is only in the log (the preview needs an FFmpeg with WebP: sameFiles compares it) */
+const ready = (run: Run, without: string[] = []) => {
+	assert.equal(run.last?.event.type, 'ready', run.log);
+	assert.deepEqual([...run.log.matchAll(/"msg":"(mp4 skipped|thumbnail choices skipped|review media failed)"/g)].map((m) => m[1]).sort(), without, run.log);
+};
+/** The result counts what is there */
+function counted(run: Run, name: string) {
+	const { bytes, objects } = run.last!.event.result!;
+	const all = files(uploaded(name));
+	assert.equal(objects, all.length);
+	assert.equal(bytes, all.reduce((n, f) => n + statSync(join(uploaded(name), f)).size, 0));
+}
 const noneOpen = (run: Run) => assert.equal(run.last!.multipart.open, 0, 'no upload is left open');
 
 before(async () => {
@@ -79,22 +95,31 @@ before(async () => {
 		missing = 'ffmpeg is unavailable';
 		return;
 	}
-	// A sparse MP4 free box takes it over the size from which originals are read in place
-	const big = join(dir, 'big.mp4');
-	copyFileSync(big, join(dir, 'clip.mp4'));
-	const clip = statSync(big).size;
-	const header = Buffer.alloc(16);
-	header.writeUInt32BE(1);
-	header.write('free', 4);
-	header.writeBigUInt64BE(5n * 1024n ** 3n, 8);
-	appendFileSync(big, header);
-	truncateSync(big, clip + 5 * 1024 ** 3);
+	copyFileSync(join(dir, 'big.mp4'), join(dir, 'clip.mp4'));
+	await exec(ffmpeg, ['-v', 'error', '-y', '-i', join(dir, 'clip.mp4'), '-t', '6', '-an', '-c', 'copy', join(dir, 'silent.mp4')]);
+	for (const name of ['big.mp4', 'silent.mp4']) inPlace(join(dir, name));
 	const [windows, one] = await Promise.all([onDisk('windows-local'), onDisk('one-local', { onePass: true })]);
 	ready(windows);
 	ready(one);
 	assert.ok(windows.peak > DISK && one.peak > DISK, `kept on the disk they take ${windows.peak} and ${one.peak} bytes`);
+	const quiet = await Promise.all([false, true].map((onePass) => onDisk(`silent-${onePass ? 'one' : 'windows'}-local`, { source: 'silent.mp4', onePass, env: SHORT })));
+	for (const run of quiet) {
+		ready(run);
+		assert.ok(run.peak > SILENT_DISK, `kept on the disk it takes ${run.peak} bytes`);
+	}
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
+
+/** A sparse MP4 free box takes a file over the size from which originals are read in place. */
+function inPlace(file: string) {
+	const clip = statSync(file).size;
+	const header = Buffer.alloc(16);
+	header.writeUInt32BE(1);
+	header.write('free', 4);
+	header.writeBigUInt64BE(5n * 1024n ** 3n, 8);
+	appendFileSync(file, header);
+	truncateSync(file, clip + 5 * 1024 ** 3);
+}
 
 describe('an output larger than the disk', { timeout: 240_000 }, () => {
 	for (const [name, reference, onePass] of [['windows', 'windows-local', false], ['one pass', 'one-local', true]] as const) {
@@ -108,10 +133,24 @@ describe('an output larger than the disk', { timeout: 240_000 }, () => {
 			const keys = run.last!.uploadedKeys;
 			assert.ok(keys.at(-1)!.endsWith('/master.m3u8'), 'the master comes last');
 			for (const rung of ['360p', '720p', 'audio']) assert.ok(keys.indexOf(`${PREFIX}/${rung}/stream.mp4`) < keys.indexOf(`${PREFIX}/${rung}/index.m3u8`), 'a playlist after its file');
-			const { bytes, objects } = run.last!.event.result!;
-			const all = files(uploaded(name.replace(' ', '-')));
-			assert.equal(objects, all.length);
-			assert.equal(bytes, all.reduce((n, f) => n + statSync(join(uploaded(name.replace(' ', '-')), f)).size, 0));
+			counted(run, name.replace(' ', '-'));
+		});
+	}
+
+	for (const onePass of [false, true]) {
+		it(`a source without sound (${onePass ? 'one pass' : 'windows'}): the same files, the MP4 and the thumbnail choices among them`, async (t) => {
+			if (missing) return t.skip(missing);
+			const id = `silent-${onePass ? 'one' : 'windows'}`;
+			const run = await onDisk(id, { ...silent, onePass, env: silentSmall });
+			ready(run);
+			assert.match(run.log, /"rolling":true/);
+			assert.equal(/"msg":"windows joined"/.test(run.log), !onePass);
+			noneOpen(run);
+			sameFiles(id, `${id}-local`);
+			const all = files(uploaded(id));
+			for (const f of ['video.mp4', 'choice_1.jpg', 'choice_5.jpg']) assert.ok(all.includes(f), f);
+			assert.ok(!all.some((f) => f.startsWith('audio')));
+			counted(run, id);
 		});
 	}
 
@@ -160,12 +199,12 @@ describe('an output larger than the disk', { timeout: 240_000 }, () => {
 	it('the MP4 is read back through storage that fails at times; when it cannot be, the video is ready without it', async (t) => {
 		if (missing) return t.skip(missing);
 		const [often, never] = await Promise.all([
-			onDisk('often', { quota: DISK, env: { ...small, TEST_RENDITION_FAILS: '3' } }),
-			onDisk('never', { quota: DISK, env: { ...small, TEST_RENDITION_FAILS: '9999' } }),
+			onDisk('often', { ...silent, env: { ...silentSmall, TEST_RENDITION_FAILS: '3' } }),
+			onDisk('never', { ...silent, env: { ...silentSmall, TEST_RENDITION_FAILS: '9999' } }),
 		]);
 		ready(often);
-		sameFiles('often', 'windows-local');
-		ready(never);
+		sameFiles('often', 'silent-windows-local');
+		ready(never, ['mp4 skipped', 'thumbnail choices skipped']);
 		assert.match(never.log, /"msg":"mp4 skipped","jobId":"resume-job","error":"rendition_read_failed/);
 		assert.ok(!existsSync(join(uploaded('never'), 'video.mp4')));
 	});
