@@ -1,7 +1,7 @@
 // What an encode puts on the container's disk, and the choice it leads to (unit-tested in
 // apps/media/test/disk.test.ts).
 //
-// The disk is 20 GB, the most a container can have, and the source, the output and FFmpeg share it. The output
+// The disk is 20 GB (standard-4), and the source, the output and FFmpeg share it. The output
 // of a long video at the ladder's bitrate caps is larger. So a job keeps its output on the disk only when the
 // caps say it takes at most LOCAL_SHARE of what is free; otherwise the output rolls: every rendition is uploaded
 // while it is written (multipart.mjs RollingUpload) and is never on the disk.

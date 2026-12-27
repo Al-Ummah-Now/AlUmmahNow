@@ -170,8 +170,8 @@ from R2 on every request, at Class B cost and with no edge cache.
     files one pass writes.
   - On SIGTERM the container finishes and saves the window it is in, reports `container_restarted` and
     ends; the next attempt starts 15 s later, takes the saved windows and encodes the rest. A container
-    killed without a word loses at most the window it was in. The original's hash is saved too, so it is
-    not read through again. Shorter or other sources, and every side job, run to their end in the 14 min
+    killed without a word loses at most the window it was in. The original's hash is saved too, so once it
+    was read through it is not again. Shorter or other sources, and every side job, run to their end in the 14 min
     the container allows itself.
   - An attempt that saved more than any before it uses up none of the job's 3 attempts, however often the
     job is interrupted. Without progress: a SIGTERM (exit 143), a lost launch or a restarted container
@@ -184,8 +184,38 @@ from R2 on every request, at Class B cost and with no edge cache.
   - Nothing serves `transcode-work/` (the edge reads `pub/` and `priv/` only). It is deleted when the job
     is ready, fails for good, is cancelled or superseded; a 7-day lifecycle rule
     (`scripts/release/ensure-resources.ts`) removes what that missed.
-- **Long videos and the 20 GB disk** (`apps/media/container/disk.mjs`): a container has 20 GB, the most
-  Cloudflare gives. At the ladder's bitrate caps the output of 1080p is 3.9 GB an hour, and kept on the disk
+- **Long videos on several containers** (`apps/media/src/split.ts` the table of windows, `split-run.ts` its
+  Durable Object side, `container/split-encode.mjs` the containers' side): what sets the time of a long video is
+  the encode, which keeps all four vCPU busy. So its windows are given to up to N containers, the job's own
+  included. The job's own container (`main`) encodes too, joins every window in order and does the rest of the
+  job; its helpers only encode.
+  - **Switch and maximum:** Media pipeline › Providers › Cloudflare R2 settings, **Long videos** (`media:manage`;
+    audited as `media:long-videos`; `global_settings/ops/media-long-videos.json`). On, at most 8 containers a
+    video (2 to 32). Off, or a setting that cannot be read: one container, as before. A change is read
+    within a minute: switched off, the helpers of running videos stop at once and their job goes on alone; a lower
+    maximum holds for helpers started from then on.
+  - **Short uploads first:** helpers take only places of the transcode range that nobody uses or waits for. When
+    a job needs a place, the newest helper is stopped at once and its place given to the job. So the range's `max`
+    is what limits the speed: at the default 4–4 a lone long video gets three helpers.
+  - **Who has which window:** the job's Durable Object. A window is taken under a new id each time and told of
+    every 5 s; three minutes of silence and it is given to another. What is saved under an id that is not the
+    window's any more is not used. A helper is bound to the job and the attempt, and is answered 409 once those
+    are over (ready, failed, cancelled, deleted, replaced).
+  - **Faults:** a stopped or failed helper loses the window it was in; five failures and the video gets no more
+    helpers. A window a helper cannot encode goes to `main`. If the table cannot be reached, `main` goes on alone
+    from what is saved (`one container` in its log says why); a fault of the windows themselves goes on as one
+    pass, as above. When `main` stops, its helpers go on and the next attempt takes what they saved.
+  - **To see it:** the job on the troubleshooting page shows windows done of all, containers at work and the time
+    left. The creator's progress is the same one number and never goes back.
+  - **Cost:** the same windows are encoded once, so the vCPU time is that of one container, plus each helper's
+    start and the 2 s before each window (3–4%). `containerSeconds` of the job counts its helpers.
+- **Review media** (frames and speech) come from the video's own smallest rendition of at least 1280 pixels on
+  its long side, not from a second decode of the original: a quarter less work for the whole job. If that cannot
+  be read, the original is used. The original is read through (its hash and facts) while it is encoded, when
+  the upload is pinned and no hash is expected; nothing is published before that has ended well
+  (`source_read_failed` when it has not).
+- **Long videos and the 20 GB disk** (`apps/media/container/disk.mjs`): a container of our type (`standard-4`)
+  has 20 GB. (Cloudflare allows up to 40 GB and 8 vCPU with a custom type since 17 December 2026.) At the ladder's bitrate caps the output of 1080p is 3.9 GB an hour, and kept on the disk
   a job takes 4.5 GB an hour with its MP4. So the output stays on the disk only when it takes at most half of
   what is free (about 1.7 h of 1080p with a small original). Any longer video, or one that does not say its
   length, **rolls** (`"rolling":true` in the container's `packaging` log line):
