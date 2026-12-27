@@ -3,6 +3,7 @@
 // Rungs are named by the short side, so a Short (portrait) gets 360x640 …
 // 1080x1920 and a landscape video 640x360 … 1920x1080. Never above the source.
 
+import { windowFilters, windowInputArgs } from './windows.mjs';
 import { SDR_END, toJpegFilters, toSdrFilters, toWebpFilters } from './colour.mjs';
 
 /** @typedef {import('./colour.mjs').SdrPlan} SdrPlan */
@@ -75,6 +76,17 @@ export function ladderFor(src) {
 	});
 }
 
+const sharedAudioArgs = ['-map', 'a:0', '-c:a:0', 'aac', '-b:a:0', String(SHARED_AUDIO_BITRATE), '-ac:a:0', '2'];
+const hlsArgs = (out) => [
+	'-f', 'hls',
+	'-hls_time', String(SEGMENT_SECONDS),
+	'-hls_playlist_type', 'vod',
+	'-hls_segment_type', 'fmp4',
+	'-hls_flags', 'single_file+independent_segments',
+	'-hls_segment_filename', `${out}/%v/${STREAM_FILE}`,
+	'-master_pl_name', 'master.m3u8',
+];
+
 /**
  * FFmpeg arguments for one pass: decode once, split, scale per rung, fMP4 HLS. Output:
  *   <out>/<rung>/index.m3u8 + stream.mp4     video only, byte ranges into one file
@@ -84,15 +96,18 @@ export function ladderFor(src) {
  * renditions with a file per segment (init_<n>.mp4 + seg_00000.m4s …) are still read and served.
  * Every rung is SDR BT.709 and tagged so (colour.mjs); `plan` says what the source needs for that, `cube`
  * is the tone-mapping table of an HDR one.
- * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string }} o
+ * With `window` (windows.mjs) only that stretch of the source, its times from 0; the picture is the one
+ * pass's, frame for frame, because the frames are numbered from the start of the whole source.
+ * @param {{ input: string, out: string, rungs: ReturnType<typeof ladderFor>, hasAudio: boolean, fps?: number, preset?: string, plan?: SdrPlan, cube?: string, window?: import('./windows.mjs').EncodeWindow }} o
  */
 export function ffmpegArgs(o) {
 	const n = o.rungs.length;
 	const top = o.rungs[n - 1];
 	const sdr = o.plan ? toSdrFilters(o.plan, { cube: o.cube, size: { width: top.width, height: top.height } }) : '';
-	const split = `[0:v]${sdr ? `${sdr},` : ''}split=${n}${o.rungs.map((_, i) => `[v${i}]`).join('')}`;
+	const cut = o.window ? `${windowFilters(o.window)},` : '';
+	const split = `[0:v]${cut}${sdr ? `${sdr},` : ''}split=${n}${o.rungs.map((_, i) => `[v${i}]`).join('')}`;
 	const scales = o.rungs.map((r, i) => `[v${i}]scale=w=${r.width}:h=${r.height}:flags=bicubic,format=yuv420p,${SDR_END}[v${i}o]`);
-	const args = ['-hide_banner', '-nostdin', '-y', '-i', o.input, '-filter_complex', [split, ...scales].join(';')];
+	const args = ['-hide_banner', '-nostdin', '-y', ...(o.window ? windowInputArgs(o.window) : []), '-i', o.input, '-filter_complex', [split, ...scales].join(';')];
 	// Cap at 30 fps above 30 (lectures; halves the work for 60 fps phone video)
 	const fps = o.fps && o.fps > 31 ? 30 : undefined;
 	o.rungs.forEach((r, i) => {
@@ -102,26 +117,33 @@ export function ffmpegArgs(o) {
 		if (fps) args.push(`-r:v:${i}`, String(fps));
 	});
 	// One audio encode for every rung (it used to be encoded once per rung, muxed into each)
-	if (o.hasAudio) args.push('-map', 'a:0', '-c:a:0', 'aac', '-b:a:0', String(SHARED_AUDIO_BITRATE), '-ac:a:0', '2');
+	if (o.hasAudio) args.push(...sharedAudioArgs);
 	const streams = o.rungs.map((r, i) => (o.hasAudio ? `v:${i},agroup:${AUDIO_GROUP},name:${r.name}` : `v:${i},name:${r.name}`));
 	if (o.hasAudio) streams.unshift(`a:0,agroup:${AUDIO_GROUP},name:${AUDIO_RENDITION}`);
 	args.push(
 		'-preset', o.preset || 'veryfast',
 		'-sc_threshold', '0',
 		'-force_key_frames', `expr:gte(t,n_forced*${GOP_SECONDS})`,
-		'-f', 'hls',
-		'-hls_time', String(SEGMENT_SECONDS),
-		'-hls_playlist_type', 'vod',
-		'-hls_segment_type', 'fmp4',
-		'-hls_flags', 'single_file+independent_segments',
-		'-hls_segment_filename', `${o.out}/%v/${STREAM_FILE}`,
-		'-master_pl_name', 'master.m3u8',
+		...hlsArgs(o.out),
 		'-var_stream_map', streams.join(' '),
 		'-progress', 'pipe:1',
 		'-stats_period', '5',
 		`${o.out}/%v/index.m3u8`,
 	);
 	return args;
+}
+
+/**
+ * The whole source's sound as the shared audio rendition, on its own: one AAC encode without a seam, run
+ * beside the windows. The same arguments as the one pass gives it (ffmpegArgs). The picture is read too
+ * and thrown away: without it FFmpeg would seek from one audio chunk to the next, a request each.
+ */
+export function wholeAudioArgs({ input, out }) {
+	return [
+		'-hide_banner', '-nostdin', '-y', '-i', input, ...sharedAudioArgs, ...hlsArgs(out),
+		'-var_stream_map', `a:0,name:${AUDIO_RENDITION}`, '-progress', 'pipe:1', '-stats_period', '5', `${out}/%v/index.m3u8`,
+		'-map', '0:v:0', '-c:v', 'copy', '-f', 'null', '-',
+	];
 }
 
 /**

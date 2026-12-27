@@ -161,9 +161,27 @@ from R2 on every request, at Class B cost and with no edge cache.
 - **Container logs:** the container's stdout and exits are Workers Observability events of type
   `cf-container` with `$container.applicationId` = the transcoder application's id (not the
   Worker's script name). `.github/workflows/media-diagnostics.yml` prints them, read-only.
-- **Deploys:** `rollout_active_grace_period` (1 h) lets running transcodes finish before a rollout
-  replaces their instance. One cut off after that (SIGTERM, exit 143), a lost launch or a
-  restarted container retries after 15 s without using up one of its 3 attempts (up to 6 in a row).
+- **Deploys and long encodes:** when the container really changes, Cloudflare sends SIGTERM to each
+  running container and kills it 15 min later. (`rollout_active_grace_period` only leaves alone the ones
+  that have run for *less* than that; it is no protection for a long encode.) So:
+  - A source of 10 min or more in MP4, MOV, MKV or WebM is encoded in windows of 5 min
+    (`apps/media/container/windows.mjs`), its sound beside them in one pass. A finished window is saved at
+    once under `transcode-work/<videoId>/<jobId>/` in the private bucket; the windows are joined on the
+    container's disk into the same files one pass writes.
+  - On SIGTERM the container finishes and saves the window it is in, reports `container_restarted` and
+    ends; the next attempt starts 15 s later, takes the saved windows and encodes the rest. A container
+    killed without a word loses at most the window it was in. The original's hash is saved too, so it is
+    not read through again. Shorter or other sources, and every side job, run to their end in the 14 min
+    the container allows itself.
+  - An attempt that saved more than any before it uses up none of the job's 3 attempts, however often the
+    job is interrupted. Without progress: a SIGTERM (exit 143), a lost launch or a restarted container
+    retries after 15 s, up to 6 in a row; anything else counts as an attempt.
+  - Saved work is used only for the same original, ladder, arguments and FFmpeg version. If a source does
+    not seek exactly, or its windows cannot be joined, it is encoded in one pass (`one pass` in the
+    container's log says why).
+  - Nothing serves `transcode-work/` (the edge reads `pub/` and `priv/` only). It is deleted when the job
+    is ready, fails for good, is cancelled or superseded; a 7-day lifecycle rule
+    (`scripts/release/ensure-resources.ts`) removes what that missed.
 - **Capacity: concurrent transcodes** is an autoscaling **min–max range**, a setting of the R2
   provider: videos admin → **Media pipeline › Providers → Cloudflare R2 settings** (`/media/providers#r2-settings`;
   admins change it, audited as `media:transcode-limit` in `site_settings_log` with old and new range,

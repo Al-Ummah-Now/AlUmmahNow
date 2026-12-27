@@ -40,7 +40,7 @@ export const INFRA_RETRY_LIMIT = 6;
 export const INFRA_RETRY_SECONDS = 15;
 export function isInfraFailure(error: string, exitCode?: number): boolean {
 	if (error === 'launch_lost' || error === 'container_restarted') return true;
-	if (/^launch: .*(new version rollout|exit code: (0|143)\b)/.test(error)) return true;
+	if (/^launch: .*(new version rollout|exit code: (0|143)\b|container_stopping)/.test(error)) return true;
 	return error === 'container_stopped' && (exitCode === 143 || exitCode === 0);
 }
 /**
@@ -119,6 +119,10 @@ export interface JobState {
 	priorSeconds: number;
 	/** Platform failures in a row (isInfraFailure); they do not count as attempts */
 	infraRetries?: number;
+	/** Encode windows saved for the next attempt (workPrefix), as the container last said */
+	savedWindows?: number;
+	/** The most there were when an attempt failed: more than that now is progress (savedMore) */
+	savedAtFailure?: number;
 	/** Starts in a row that found no container (CAPACITY_RETRY_LIMIT); a start that worked clears it */
 	capacityWaits?: number;
 	/** The pending retry was for a platform failure: it keeps the attempt number */
@@ -250,6 +254,12 @@ export const SOURCE_WAIT_ATTEMPTS = 24;
 /** An attempt that never got a container (Transcoder.retry's `launch: …`). */
 const isCapacityFailure = (error: string): boolean => error.startsWith('launch: ') && isContainerCapacityError(error);
 
+/**
+ * The attempt saved more of the encode than any before it. The next one goes on from there, so it does not
+ * use up an attempt however often that happens: the windows of a video are finite, so this ends.
+ */
+export const savedMore = (job: Pick<JobState, 'savedWindows' | 'savedAtFailure'>): boolean => (job.savedWindows ?? 0) > (job.savedAtFailure ?? 0);
+
 export function onFailure(job: JobState, error: string, fatal: boolean, infra = false): { retry: false } | { retry: true; delaySeconds: number; keepsAttempt?: boolean; cause?: 'capacity' | 'infra' } {
 	if (fatal) return { retry: false };
 	if (isCapacityFailure(error)) {
@@ -257,8 +267,9 @@ export function onFailure(job: JobState, error: string, fatal: boolean, infra = 
 		if (waits >= CAPACITY_RETRY_LIMIT) return { retry: false };
 		return { retry: true, delaySeconds: START_RETRY_DELAYS[Math.min(waits, START_RETRY_DELAYS.length - 1)]!, keepsAttempt: true, cause: 'capacity' };
 	}
-	if (infra && (job.infraRetries ?? 0) < INFRA_RETRY_LIMIT) return { retry: true, delaySeconds: INFRA_RETRY_SECONDS, keepsAttempt: true, cause: 'infra' };
+	if (infra && (savedMore(job) || (job.infraRetries ?? 0) < INFRA_RETRY_LIMIT)) return { retry: true, delaySeconds: INFRA_RETRY_SECONDS, keepsAttempt: true, cause: 'infra' };
 	if (error === 'source_unavailable') return job.attempt >= SOURCE_WAIT_ATTEMPTS ? { retry: false } : { retry: true, delaySeconds: 300 };
+	if (savedMore(job)) return { retry: true, delaySeconds: 60, keepsAttempt: true };
 	if (job.attempt >= MAX_ATTEMPTS) return { retry: false };
 	return { retry: true, delaySeconds: 60 * job.attempt * job.attempt };
 }
@@ -393,6 +404,18 @@ export function selfTestRuns(last: SelfTestResult | undefined, version: string |
 	};
 }
 
+/**
+ * A job's unfinished encode in MEDIA_PRIVATE (container/windowed-encode.mjs), kept from one attempt to
+ * the next. Never under `pub/` or `priv/`, the only keys the edge serves; deleted when the job ends, and
+ * by the bucket's 7-day rule (scripts/release/ensure-resources.ts) if that did not happen.
+ */
+export const workPrefix = (job: Pick<JobState, 'videoId' | 'jobId'>): string => `transcode-work/${job.videoId}/${job.jobId}/`;
+
+/** The files of windowed-encode.mjs under the job's workPrefix, and nothing else. */
+export function workKey(prefix: string, name: string): string | null {
+	return /^(?:(?:source|audio|w\d{1,4})\.json|(?:audio|w\d{1,4}-\d{2,4}p)\.mp4)$/.test(name) ? `${prefix}${name}` : null;
+}
+
 /** Keys an outbound PUT may write for this job (and nothing else). */
 export function keyAllowed(prefix: string, key: string): boolean {
 	if (!key.startsWith(`${prefix}/`)) return false;
@@ -440,19 +463,25 @@ export function progressReportDue(last: { at: number; states: string } | undefin
 	return now - last.at >= PROGRESS_REPORT_MS;
 }
 
+/** `saved` of a container event: how many encode windows the next attempt would find. */
+export function noteSaved(job: JobState, saved: unknown): void {
+	if (Number.isSafeInteger(saved) && (saved as number) > 0) job.savedWindows = saved as number;
+}
+
 /**
  * A container progress event: updates the job (progress, rung states) and says
  * what to report to api-videos now, if anything, and the new `last` to keep.
  */
 export function onProgressEvent(
 	job: JobState,
-	ev: { progress: number; rungs?: unknown },
+	ev: { progress: number; rungs?: unknown; saved?: unknown },
 	last: { at: number; states: string } | undefined,
 	now: number,
 ): { report: { type: 'progress'; progress: number; rungs?: R2RungProgress[] } | null; last?: { at: number; states: string } } {
 	const rungs = sanitizeRungs(ev.rungs);
 	if (typeof ev.progress === 'number' && Number.isFinite(ev.progress)) job.progress = ev.progress;
 	if (rungs) job.rungs = rungs;
+	noteSaved(job, ev.saved);
 	if (!progressReportDue(last, job.rungs, now)) return { report: null };
 	return {
 		report: { type: 'progress', progress: job.progress, ...(job.rungs ? { rungs: job.rungs } : {}) },
