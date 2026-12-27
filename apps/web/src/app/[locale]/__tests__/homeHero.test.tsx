@@ -71,9 +71,14 @@ describe('home featured hero', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('should never start a title line with a dash (it is glued to the word before it)', () => {
+  it('should never start a title line with a dash (it is glued to the word before it), nor end with one word alone', () => {
     const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Surah Al-Kahf — full recitation')], cursor: '' } as never} initialFeatured={video('v1', 'Surah Al-Kahf — full recitation')} />);
-    expect(container.querySelector('section.home-hero h2')!.textContent).toBe('Surah Al-Kahf\u00A0— full recitation');
+    expect(container.querySelector('section.home-hero h2')!.textContent).toBe('Surah Al-Kahf\u00A0— full\u00A0recitation');
+  });
+
+  it('should still break after a dash that has one word behind it, however long the words are', () => {
+    const { container } = render(<VideosPage initialPage={{ data: [video('v1', 'Notes on understanding — introduction')], cursor: '' } as never} initialFeatured={video('v1', 'Notes on understanding — introduction')} />);
+    expect(container.querySelector('section.home-hero h2')!.textContent).toBe('Notes on understanding\u00A0— introduction');
   });
 
   it('marks a long title so it gets the smaller size and more lines instead of an ellipsis', () => {

@@ -69,7 +69,8 @@ it('a one-line title stays aligned with its parent, and a card’s meta line cla
   // as the text, so the title and the line under it start together
   expect(css('system.css')).toMatch(/\.own-dir\[dir=auto\]:is\(\[class\*=line-clamp\],[^{]*\)\{text-align:start;inline-size:fit-content;max-inline-size:100%;text-wrap:wrap\}/);
   // …and only a title that is really cut does: the others start exactly at the page's side
-  expect(css('system.css')).toMatch(/@supports \(animation-timeline:scroll\(self\)\)\{\.own-dir\[dir=auto\]:is\([^{]*\{[^}]*text-align:match-parent;animation:own-dir-cut linear both;animation-timeline:scroll\(self\)\}\}/);
+  expect(css('system.css')).toMatch(/@supports \(animation-timeline:scroll\(self\)\)\{\.own-dir\[dir=auto\]:is\([^{]*\{[^}]*text-align:match-parent;inline-size:auto;animation:own-dir-cut linear both;animation-timeline:scroll\(self\)\}\}/);
+  expect(css('system.css')).toContain('@keyframes own-dir-cut{from,to{text-align:start;inline-size:fit-content}}');
   expect(css('playlist-card.css')).toMatch(/\.plc-meta-title\{[^}]*-webkit-line-clamp:2/);
 });
 

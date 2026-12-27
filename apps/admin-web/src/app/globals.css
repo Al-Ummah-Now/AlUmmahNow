@@ -273,17 +273,18 @@ html.dark .aun-menu {
   max-inline-size: 100%;
   text-wrap: wrap;
 }
-/* Only a text that is really cut keeps its own side: a scroll timeline runs only where there is more text than the box shows */
+/* Only a text that is really cut keeps its own side, in the narrow box: a scroll timeline runs only where there is more text than the box shows */
 @supports (animation-timeline: scroll(self)) {
   .own-dir[dir='auto'][class*='line-clamp'] {
     text-align: -webkit-match-parent;
     text-align: match-parent;
+    inline-size: auto;
     animation: own-dir-cut linear both;
     animation-timeline: scroll(self);
   }
 }
 @keyframes own-dir-cut {
-  from, to { text-align: start; }
+  from, to { text-align: start; inline-size: fit-content; }
 }
 /*
  * The first line of a card keeps clear of the card's "!" (aun-help.css), which sits at the page's end. A title in

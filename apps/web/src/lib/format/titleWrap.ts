@@ -19,6 +19,8 @@ export function keepLastWordsTogether(title: string, maxPair = ARABIC.test(title
   const pair = `${words[words.length - 2]} ${words[words.length - 1]}`;
   if (pair.length > maxPair) return title;
   const at = title.trimEnd().lastIndexOf(words[words.length - 1]);
+  // After a dash that is already glued to the word before it (glueDashes), all three would be one long piece
+  if (/\u00a0[—–]\s+$/u.test(title.slice(0, at))) return title;
   const space = title.slice(0, at).search(/\s+$/);
   return space < 0 ? title : `${title.slice(0, space)} ${title.slice(at)}`;
 }

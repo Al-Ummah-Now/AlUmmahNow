@@ -220,6 +220,12 @@ createServer((req, res) => {
     return;
   }
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  // The home hero's video, with a title long enough to wrap: English, or Arabic for home-hero.spec.ts's own token
+  if (path === '/api/discovery/featured') {
+    const title = token === 'hero-ar' ? 'شرح الأربعين النووية مع أسئلة الحاضرين وأجوبتها' : 'An explanation of the Forty Hadith with questions and answers';
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, data: { ...VIDEOS[1], title }, metadata: { source: 'pin' } }));
+  }
   const fixture = fixtureAnswer(path, token, req.method);
   if (fixture) {
     res.writeHead(fixture.status, { ...cors, 'content-type': 'application/json' });
