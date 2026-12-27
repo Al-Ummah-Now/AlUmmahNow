@@ -147,7 +147,7 @@ export function sampleDescription(init) {
 
 /**
  * Appends a playlist's fragments, moved by `shift`, to an open rendition.
- * @param {{ handle: import('node:fs/promises').FileHandle, bytes: number, segments: { file: string, seconds: number, range: { offset: number, length: number } }[] }} target
+ * @param {{ sink: { write(buf: Uint8Array): Promise<any> }, bytes: number, segments: { file: string, seconds: number, range: { offset: number, length: number } }[] }} target
  * @param {string} source the file the playlist's ranges are in
  * @param {string} file the rendition's own file name, for its playlist
  */
@@ -159,7 +159,7 @@ export async function appendFragments(target, source, playlist, shift, file) {
 			const { bytesRead } = await from.read(buf, 0, buf.length, segment.range.offset);
 			if (bytesRead !== buf.length) throw new Error('fMP4: fragment ended early');
 			moveFragment(buf, shift, target.segments.length + 1);
-			await target.handle.write(buf, 0, buf.length, target.bytes);
+			await target.sink.write(buf);
 			target.segments.push({ file, seconds: segment.seconds, range: { offset: target.bytes, length: buf.length } });
 			target.bytes += buf.length;
 		}

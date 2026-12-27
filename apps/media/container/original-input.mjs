@@ -6,16 +6,24 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout } from 'node:timers/promises';
 
 const originalUrl = 'http://source.internal/original';
+/** A Studio export: one object that never changes, no upload id to pin (server.mjs largeOriginal). */
+const exportUrl = 'http://source.internal/src';
 const rangeBytes = 64 * 1024 * 1024;
 
-/** Stream slices of a known, immutable original. If a slice drops, resume at the last byte yielded. */
-export async function* originalBytes({ size, uploadId }, start = 0, end = size - 1, { fetchRange = fetch, signal, backoffMs, onError } = {}) {
+/**
+ * Stream slices of a known, immutable original. If a slice drops, resume at the last byte yielded.
+ * @param {{ size: number, uploadId?: string, file?: string }} original
+ * @param {number} [start]
+ * @param {number} [end]
+ * @param {{ fetchRange?: typeof fetch, signal?: AbortSignal, backoffMs?: number, onError?: (error: any) => void }} [options]
+ */
+export async function* originalBytes({ size, uploadId, file }, start = 0, end = size - 1, { fetchRange = fetch, signal, backoffMs, onError } = {}) {
 	let offset = start;
 	let failures = 0;
 	while (offset <= end) {
 		const last = Math.min(offset + rangeBytes - 1, end);
 		try {
-			const res = await fetchRange(originalUrl, { headers: { range: `bytes=${offset}-${last}`, 'x-original-upload': uploadId }, signal });
+			const res = await fetchRange(file === 'studio' ? exportUrl : originalUrl, { headers: { range: `bytes=${offset}-${last}`, ...(uploadId ? { 'x-original-upload': uploadId } : {}) }, signal });
 			if (res.status !== 206 || res.headers.get('content-range') !== `bytes ${offset}-${last}/${size}` || !res.body) {
 				await res.body?.cancel();
 				throw new Error(`Original range unavailable (HTTP ${res.status})`);

@@ -136,6 +136,72 @@ describe('windows given up for one pass', () => {
 	});
 });
 
+describe('an output uploaded while it is encoded', () => {
+	const KEY = 'pub/00000000-0000-4000-8000-000000000001/abcdef012345/720p/stream.mp4';
+	/** The container sends the first part of a file it has not finished */
+	const half = async (host: Awaited<ReturnType<typeof running>>['host']) => {
+		const { Transcoder } = await import('../src/transcoder');
+		const media = (method: string, query: string, body?: string) =>
+			Transcoder.handlers.media(new Request(`http://media.internal/${KEY}?${query}`, { method, ...(body ? { body, headers: { 'content-length': String(body.length) } } : {}) }), host.env, { params: { prefix: KEY.split('/').slice(0, 3).join('/'), videoId: VIDEO } } as never);
+		const { uploadId } = (await (await media('POST', 'uploads')).json()) as { uploadId: string };
+		assert.equal((await media('PUT', `uploadId=${uploadId}&partNumber=1`, 'part')).status, 200);
+		return { complete: () => media('POST', `uploadId=${uploadId}`, JSON.stringify({ parts: [{ partNumber: 1, etag: 'e1' }], size: 4 })) };
+	};
+
+	it('leaves nothing open or readable when the container is gone, says it failed, or the job is cancelled or replaced', async () => {
+		for (const end of ['gone', 'failed', 'cancel', 'supersede']) {
+			const { host } = await running();
+			await half(host);
+			await half(host);
+			assert.equal(host.MEDIA.uploads.size, 2);
+			if (end === 'gone') {
+				host.container.end(ROLLOUT);
+				await new Promise((r) => setTimeout(r, 5));
+				const job = await host.job();
+				if (job.status === 'running') await host.object.finishFailed(job, 'container_restarted', false);
+			} else if (end === 'failed') await host.object.onContainerEvent({ type: 'failed', jobId: JOB, error: 'multipart part 3 HTTP 503' });
+			else if (end === 'cancel') await host.object.cancelJob(message);
+			else await host.object.startJob({ ...message, jobId: '10000000-0000-4000-8000-000000000002', rev: 'bbcdef012345' });
+			assert.equal(host.MEDIA.uploads.size, 0, end);
+			assert.equal(host.MEDIA.objects.size, 0, end);
+		}
+	});
+
+	it('the next attempt uploads the same file anew, whole', async () => {
+		const { host } = await running();
+		await half(host);
+		await host.object.onContainerEvent({ type: 'failed', jobId: JOB, error: 'container_restarted', saved: 1 });
+		await fastTimers(() => host.runNext('retry'));
+		const again = await half(host);
+		assert.equal((await again.complete()).status, 201);
+		await host.object.onContainerEvent({ type: 'ready', jobId: JOB, result: RESULT });
+		assert.equal(host.MEDIA.uploads.size, 0);
+		assert.deepEqual([...host.MEDIA.objects.keys()], [KEY]);
+	});
+
+	it('what an attempt completes until its container is gone is deleted with it', async () => {
+		const { host } = await running();
+		const upload = await half(host);
+		// Still running when the attempt is ended (a watchdog): its last request gets through
+		const destroy = host.container.destroy.bind(host.container);
+		host.container.destroy = async () => {
+			await upload.complete();
+			await destroy();
+		};
+		await host.object.finishFailed(await host.job(), 'stalled', false);
+		assert.deepEqual([...host.MEDIA.objects.keys()], []);
+	});
+
+	it('the container may read back what its job uploaded, and nothing else', async () => {
+		const { Transcoder } = await import('../src/transcoder');
+		const bound: Record<string, { method: string; params: { prefix: string } }>[] = [];
+		const set = mock.method(Transcoder.prototype, 'setOutboundByHosts', async (hosts: never) => void bound.push(hosts));
+		await running();
+		set.mock.restore();
+		assert.deepEqual(bound[0]['rendition.internal'], { method: 'rendition', params: { prefix: KEY.split('/').slice(0, 3).join('/') } });
+	});
+});
+
 describe('saved work', () => {
 	it('is written and read back only under its own job', async () => {
 		const { host, work } = await running();

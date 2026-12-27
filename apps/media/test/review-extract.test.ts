@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { AUDIO_CHUNK_SECONDS, audioArgs, frameInterval, frameTimes, framesArgs, manifestFor, thinFrames } from '../container/review.mjs';
+import { AUDIO_CHUNK_SECONDS, audioArgs, frameFilesOver, frameInterval, frameTimes, framesArgs, manifestFor, thinFrames } from '../container/review.mjs';
 
 describe('frame interval (VR4)', () => {
 	it('2 s for a normal video', () => assert.deepEqual(frameInterval(30 * 60, { frameIntervalSeconds: 2, maxFrames: 1200 }), { interval: 2, capped: false }));
@@ -56,6 +56,12 @@ describe('frame times and the manifest', () => {
 	it('parses showinfo pts_time', () => {
 		const lines = ['[Parsed_showinfo_3 @ 0x1] n:   0 pts:      0 pts_time:0       duration', 'noise', '[Parsed_showinfo_3 @ 0x1] n:   1 pts: 512 pts_time:2.04 duration'];
 		assert.deepEqual(frameTimes(lines), [0, 2040]);
+	});
+	it('drops every other frame file, again and again, while there are too many', () => {
+		const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+		assert.deepEqual(frameFilesOver(upTo(5), 1, 5), { step: 1, drop: [] });
+		assert.deepEqual(frameFilesOver(upTo(6), 1, 5), { step: 2, drop: [2, 4, 6] });
+		assert.deepEqual(frameFilesOver([1, 3, 5, 6, 7, 8, 9, 10, 11], 2, 5), { step: 4, drop: [3, 6, 7, 8, 10, 11] });
 	});
 	it('thins evenly to the cap', () => {
 		assert.equal(thinFrames(Array.from({ length: 1500 }, (_, i) => i), 1200).length, 1200);

@@ -50,6 +50,9 @@ describe('raw errors → plain reasons', () => {
 		}
 		assert.equal(transcodeErrorReason('container refused the job: HTTP 409 busy'), 'container_refused');
 		assert.equal(transcodeErrorReason('ffmpeg exited with code 1'), 'encode_failed');
+		assert.equal(transcodeErrorReason('disk_too_small: encoding this video needs 21.4 GB of disk and 9.0 GB is free'), 'encode_failed');
+		assert.equal(transcodeErrorReason('source_too_large: the file is 30.0 GB and 17.0 GB of disk is free'), 'encode_failed');
+		assert.equal(transcodeErrorReason('multipart part 3 HTTP 503 storage_busy'), 'upload_failed');
 		assert.equal(transcodeErrorReason('something odd'), 'unknown');
 		assert.equal(transcodeErrorReason(''), null);
 	});

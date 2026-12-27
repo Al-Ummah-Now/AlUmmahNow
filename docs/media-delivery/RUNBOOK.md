@@ -166,8 +166,8 @@ from R2 on every request, at Class B cost and with no edge cache.
   that have run for *less* than that; it is no protection for a long encode.) So:
   - A source of 10 min or more in MP4, MOV, MKV or WebM is encoded in windows of 5 min
     (`apps/media/container/windows.mjs`), its sound beside them in one pass. A finished window is saved at
-    once under `transcode-work/<videoId>/<jobId>/` in the private bucket; the windows are joined on the
-    container's disk into the same files one pass writes.
+    once under `transcode-work/<videoId>/<jobId>/` in the private bucket; the windows are joined into the same
+    files one pass writes.
   - On SIGTERM the container finishes and saves the window it is in, reports `container_restarted` and
     ends; the next attempt starts 15 s later, takes the saved windows and encodes the rest. A container
     killed without a word loses at most the window it was in. The original's hash is saved too, so it is
@@ -184,6 +184,25 @@ from R2 on every request, at Class B cost and with no edge cache.
   - Nothing serves `transcode-work/` (the edge reads `pub/` and `priv/` only). It is deleted when the job
     is ready, fails for good, is cancelled or superseded; a 7-day lifecycle rule
     (`scripts/release/ensure-resources.ts`) removes what that missed.
+- **Long videos and the 20 GB disk** (`apps/media/container/disk.mjs`): a container has 20 GB, the most
+  Cloudflare gives. At the ladder's bitrate caps the output of 1080p is 3.9 GB an hour, and kept on the disk
+  a job takes 4.5 GB an hour with its MP4. So the output stays on the disk only when it takes at most half of
+  what is free (about 1.7 h of 1080p with a small original). Any longer video, or one that does not say its
+  length, **rolls** (`"rolling":true` in the container's `packaging` log line):
+  - Every rendition's `stream.mp4` is one multipart upload that is open while the video is encoded, 64 MiB a
+    part, from memory: finished windows (or, in one pass, finished segments) are appended and deleted. The
+    object exists only when it is complete; playlists, then the master, then the ready state come after it.
+  - On the disk there is then at most: the original (when under 5 GiB; larger ones and large Studio exports
+    are read in place), two windows and the sound while it encodes; the review media; and at the end the MP4
+    alone, which is made from the uploaded 360p and sound (`rendition.internal`). Peak = max(original + 1.3 GB
+    + 0.06 GB/h, 0.43 GB/h): 10.2 GB for 24 h. If the MP4 has no room (from about 35 h) the video is ready
+    without it (`mp4 skipped`).
+  - An upload is aborted by the container when it fails or is told to stop, and by the Durable Object when the
+    attempt ends in any way. The next attempt starts new uploads and fills them from the saved windows.
+  - Storage that refuses parts for 4 min ends the attempt, not the job; the next one goes on from the saved
+    windows. It is not a reason for one pass.
+  - Refused before the encode, with the sizes in the error: `source_too_large` (a source that has to be
+    downloaded and has no room) and `disk_too_small` (not even two windows and the sound fit).
 - **Capacity: concurrent transcodes** is an autoscaling **min–max range**, a setting of the R2
   provider: videos admin → **Media pipeline › Providers → Cloudflare R2 settings** (`/media/providers#r2-settings`;
   admins change it, audited as `media:transcode-limit` in `site_settings_log` with old and new range,

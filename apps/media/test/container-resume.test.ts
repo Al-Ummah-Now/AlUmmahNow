@@ -1,82 +1,18 @@
 /** Real FFmpeg through the container server: a long encode that is stopped goes on from its saved windows. */
 import assert from 'node:assert/strict';
-import { execFile, fork } from 'node:child_process';
-import { once } from 'node:events';
+import { execFile } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { type ContainerOptions, type Message, type Run, runContainer } from './fixtures/run-container';
 
 const exec = promisify(execFile);
-interface Message {
-	event: { type: 'progress' | 'ready' | 'failed'; error?: string; fatal?: boolean; saved?: number; onePass?: boolean; result?: { bytes: number }; failure?: { stopReason?: string } };
-	uploadedKeys: string[];
-	work: { put: string[]; got: string[] };
-	remoteReads: number;
-}
-interface Run {
-	last: Message | null;
-	code: number | null;
-	log: string;
-}
-
 const PREFIX = 'priv/test/abcd';
 let dir = '';
 let missing = '';
-
-/** One container life: until its last event, or until `stop` ends it at the first progress it says yes to. */
-async function container(name: string, source: string, o: { env?: Record<string, string>; onePass?: boolean; signal?: NodeJS.Signals; stop?: (m: Message) => boolean } = {}): Promise<Run> {
-	const server = fork(fileURLToPath(new URL('../container/server.mjs', import.meta.url)), [], {
-		execArgv: ['--import', fileURLToPath(new URL('./fixtures/container-worker.mjs', import.meta.url))],
-		env: {
-			...process.env,
-			TEST_SOURCE: join(dir, source),
-			TEST_WORK: join(dir, `${name}-saved`),
-			TEST_OUT: join(dir, `${name}-out`),
-			TRANSCODER_PORT: '0',
-			TRANSCODER_WORK_DIR: join(dir, `${name}-disk`),
-			TRANSCODER_WINDOW_SECONDS: '6',
-			TRANSCODER_WINDOWED_FROM: '12',
-			...o.env,
-		},
-		silent: true,
-	});
-	let log = '';
-	let last: Message | null = null;
-	let stopped = false;
-	const closed = once(server, 'close') as Promise<[number | null]>;
-	server.stderr!.on('data', (data) => { log += String(data); });
-	server.on('message', (message: Message) => {
-		if (message.event.type !== 'progress') {
-			last = message;
-			// Its own container is stopped by the Worker once the job is over
-			if (!stopped) server.kill('SIGTERM');
-		} else if (!stopped && o.stop?.(message)) {
-			stopped = true;
-			server.kill(o.signal);
-		}
-	});
-	try {
-		const port = await new Promise<number>((resolve, reject) => {
-			server.stdout!.on('data', (data) => {
-				log += String(data);
-				const found = /"msg":"listening".*?"port":(\d+)/.exec(log)?.[1];
-				if (found) resolve(Number(found));
-			});
-			void closed.then(() => reject(new Error(log)));
-		});
-		const res = await fetch(`http://127.0.0.1:${port}/jobs`, { method: 'POST', body: JSON.stringify({ jobId: 'resume-job', prefix: PREFIX, ...(o.onePass ? { onePass: true } : {}) }) });
-		assert.equal(res.status, 202);
-		await res.body?.cancel();
-	} catch (error) {
-		server.kill('SIGKILL');
-		throw error;
-	}
-	const [code] = await closed;
-	return { last, code, log };
-}
+const container = (name: string, source: string, o?: ContainerOptions) => runContainer(dir, name, source, o);
 
 const saved = (name: string) => (existsSync(join(dir, `${name}-saved`)) ? readdirSync(join(dir, `${name}-saved`)).filter((f) => /^w\d+\.json$/.test(f)).map((f) => Number(/\d+/.exec(f)![0])).sort((a, b) => a - b) : []);
 const windowsEncoded = (run: Run) => run.last!.work.put.filter((n) => /^w\d+\.json$/.test(n));
