@@ -25,6 +25,16 @@ describe('windows on several containers', () => {
 		assert.deepEqual(got, { [MAIN]: [0], h1: [1, 3], h2: [2] });
 	});
 
+	it('has a helper begin a longer last window first, so that nobody waits for it at the end', () => {
+		const long = openSplit(undefined, { jobId: 'job-1', key: 'k', seconds: [300, 300, 300, 300, 504] }, T);
+		const first = claim(long, MAIN);
+		assert.equal(first.window, 0);
+		const second = claim(first.state, 'h1');
+		assert.equal(second.window, 4);
+		assert.equal(claim(second.state, 'h2').window, 1);
+		assert.equal(claim(windowFailed(second.state, 4, second.take), 'h2').window, 1, 'one that only the main container may take is not a helper\'s');
+	});
+
 	it('gives a silent container\'s window to another, and the late one changes nothing', () => {
 		const a = claim(claim(open(3), MAIN).state, 'h1');
 		const kept = renewWindow(a.state, a.window!, a.take, 20, T + SPLIT_LEASE_MS - 1);

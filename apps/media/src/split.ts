@@ -78,7 +78,10 @@ export function openSplit(prev: SplitState | undefined, o: { jobId: string; key:
 /** The next window for `by`; `wait` when there is none now (one that is being encoded may come free). */
 export function claimWindow(prev: SplitState, by: string, take: string, now: number): { state: SplitState; claim: Claim } {
 	const state = lapsed(prev, now);
-	const window = state.windows.findIndex((w, i) => w.state === 'free' && (by === MAIN || (i > 0 && !w.mainOnly)));
+	const can = (w: SplitWindow | undefined, i: number) => w?.state === 'free' && (by === MAIN || (i > 0 && !w.mainOnly));
+	// The last window is up to twice as long as the others: begun last, everyone would wait for it
+	const last = state.windows.length - 1;
+	const window = by !== MAIN && can(state.windows[last], last) && state.windows[last]!.seconds > state.windows[0]!.seconds ? last : state.windows.findIndex(can);
 	if (window < 0) return { state, claim: { wait: true } };
 	return {
 		state: each(state, (w, i) => (i === window ? { ...free(w), state: 'taken', by, take, until: now + SPLIT_LEASE_MS, at: 0 } : w)),
