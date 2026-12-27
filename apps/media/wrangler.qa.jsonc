@@ -23,8 +23,8 @@
       // Kept small: Cloudflare's account-wide Containers limit (15,000 vCPU, 10% kept free; production takes 3,371 standard-4) is shared
       // with production (apps/media/wrangler.jsonc). The admin's range is enforced by TranscodeSlots.
       "max_instances": 2,
-      // A deploy lets running transcodes finish (up to 1 h) before their instance is replaced;
-      // one cut off after that retries at once without using up an attempt (jobs.ts isInfraFailure)
+      // Only a changed image or container setting replaces instances (scripts/release/transcoder-image.ts). Then one
+      // connected for less than this is left alone for now; an older one gets SIGTERM and 15 minutes, whatever it runs
       "rollout_active_grace_period": 3600
     }
   ],
