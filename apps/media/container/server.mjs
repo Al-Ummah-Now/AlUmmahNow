@@ -9,6 +9,7 @@ import { renderStudioTitles } from './studio-export.mjs';
 //   PUT  http://media.internal/<key>       one object into R2
 //   GET|PUT http://work.internal/<name>    this job's finished work, for its next attempt (windowed-encode.mjs)
 //   POST http://control.internal/event     progress / ready / failed
+//   POST http://split.internal/<op>        which window of a long encode is whose (split-encode.mjs)
 //   PUT  http://review.internal/<key>      review media (frames, audio, manifest) under review/<videoId>/<rev>/
 //   GET  http://staging.internal/<rel>     renditions the creator pre-encoded in desktop Studio (D11; read only)
 //   GET  http://audioin.internal/src       an uploaded audio track's file (audio-track jobs)
@@ -17,7 +18,8 @@ import { renderStudioTitles } from './studio-export.mjs';
 //   GET|PUT http://pkg.internal/<key>      the demuxed package under <prefix>/a/ and its master_a<n>.m3u8
 //   GET  http://profilein.internal/<n>     the n-th review audio chunk of an audio profile job (read only)
 //
-// API (from the Worker): POST /jobs { jobId, prefix, attempt }, GET /status, GET /health.
+// API (from the Worker): POST /jobs { jobId, prefix, attempt }, GET /status, GET /health;
+// POST /windows { jobId, … } instead of a job of its own: windows of a long encode for the container that joins them.
 import { createServer } from 'node:http';
 import { readJobJson } from './request.mjs';
 import { tooLong } from './limits.mjs';
@@ -45,6 +47,8 @@ import { openRendition } from './rendition-input.mjs';
 import { rollingPass } from './rolling-pass.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
 import { diskFull, drained, encodeInWindows, encodeKey, onePassInstead, windowsFor } from './windowed-encode.mjs';
+import { helpEncode, splitTable } from './split-encode.mjs';
+import { encodeWindows } from './windows.mjs';
 import { audioArgs, captionAudioManifestFor, captionAudioWindow, FRAME_FILES_MAX, frameFilesOver, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
@@ -924,6 +928,9 @@ const windowLimits = {
 	...(process.env.TRANSCODER_WINDOWED_FROM ? { from: Number(process.env.TRANSCODER_WINDOWED_FROM) } : {}),
 };
 
+/** Tests hear from the split sooner (split-encode.mjs has the time) */
+const splitTickMs = Number(process.env.TRANSCODER_SPLIT_TICK_MS) || 0;
+
 /** Three tries: what is not saved or read back is encoded again, so nothing waits long for it. Tests skip the waits */
 const savedTries = { tries: 3, backoffMs: process.env.TRANSCODER_WORK_BACKOFF_MS ? Number(process.env.TRANSCODER_WORK_BACKOFF_MS) : null };
 
@@ -968,6 +975,40 @@ const savedWork = {
 		await rm(file, { force: true });
 	},
 };
+
+/**
+ * A helper of a long encode (split-encode.mjs): the windows the job's Durable Object gives it, encoded exactly as
+ * the job's own container would. `job.spec` is what that container said of the encode; the key made from it here
+ * must be the job's, or this container has another FFmpeg or another version of this code (a release is under way).
+ */
+async function runHelp({ key, spec }) {
+	const { source, sha256, rungs, limits } = spec;
+	const dir = join(WORK, 'windows');
+	await rm(WORK, { recursive: true, force: true });
+	await mkdir(dir, { recursive: true });
+	const info = { ...spec.info };
+	if (info.plan?.kind === 'hlg' || info.plan?.kind === 'pq') {
+		info.cube = join(WORK, `${info.plan.kind}.cube`);
+		await writeFile(info.cube, cubeText(info.plan.kind));
+	}
+	const windows = encodeWindows(info, limits);
+	const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
+	if (!windows || encodeKey({ rungs, info, windows, source: sha256, encoder }) !== key) throw new Error('this container would encode it differently');
+	const backoffMs = process.env.TRANSCODER_ORIGINAL_BACKOFF_MS ? Number(process.env.TRANSCODER_ORIGINAL_BACKOFF_MS) : undefined;
+	const input = await openOriginalInput(source, backoffMs !== undefined ? { backoffMs } : undefined);
+	try {
+		return await helpEncode({
+			input: input.url, dir, rungs, info, windows, key, work: savedWork, run, log,
+			split: splitTable((what, fn) => retrying(what, fn, 3, savedTries.backoffMs, { stopOnFatal: true })),
+			stopping: () => draining,
+			checkInput: () => { if (input.hadReadError()) throw new Error(`source_read_failed: ${errorReason(input.hadReadError())}`); },
+			...(splitTickMs ? { tickMs: splitTickMs } : {}),
+		});
+	} finally {
+		input.close();
+		await rm(WORK, { recursive: true, force: true }).catch(() => undefined);
+	}
+}
 
 /** Throws when a file of about `bytes` has no room beside what is there. */
 function mp4Fits(bytes, room) {
@@ -1062,7 +1103,8 @@ async function runTranscode(job, openRemote) {
 		};
 		const encoded = (seconds, saved = 0) => {
 			if (!(info.durationSeconds > 0)) return;
-			current.progress = Math.min(0.99, seconds / info.durationSeconds);
+			// Never backward: a window that is encoded again was counted already
+			current.progress = Math.max(current.progress ?? 0, Math.min(0.99, seconds / info.durationSeconds));
 			tracker.setAll('encoding', current.progress);
 			// Newly saved work is told at once: it decides what a stop costs the job (jobs.ts savedMore)
 			const more = saved > (current.saved ?? 0);
@@ -1092,8 +1134,22 @@ async function runTranscode(job, openRemote) {
 					key = encodeKey({ rungs, info, windows, source: sourceFacts.sha256, encoder });
 					const refused = await savedWork.json('one-pass.json');
 					if (refused?.key === key) throw new Error(`an earlier attempt: ${refused.reason}`);
-					await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded, ...(rolling ? { uploadOf } : {}) });
-					return;
+					const inWindows = (o) => encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded, ...(rolling ? { uploadOf } : {}), ...o });
+					const source = job.split ? remote ?? await keptOriginal() : null;
+					if (!source) return await inWindows();
+					try {
+						// What a helper needs to encode the same windows with the same arguments (runHelp)
+						const spec = { source: { size: source.size, ...(source.uploadId ? { uploadId: source.uploadId } : {}), ...(source.file ? { file: source.file } : {}) }, sha256: sourceFacts.sha256, rungs, info: { ...info, cube: undefined }, limits: windowLimits };
+						return await inWindows({ split: splitTable((what, fn) => retrying(what, fn, 3, savedTries.backoffMs, { stopOnFatal: true })), spec, ...(splitTickMs ? { tickMs: splitTickMs } : {}) });
+					} catch (error) {
+						if (!onePassInstead(error)) throw error;
+						// A fault of the split, or of joining: from here on this container works alone, from what is saved
+						log('one container', { reason: errorReason(error) });
+						if (draining) throw drained();
+						await startOver();
+						await mkdir(out, { recursive: true });
+						return await inWindows({ everySaved: true });
+					}
 				} catch (error) {
 					if (!onePassInstead(error)) throw error;
 					const reason = errorReason(error);
@@ -1467,7 +1523,7 @@ async function drain() {
 	const until = Date.now() + DRAIN_LIMIT_MS;
 	while (working() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 250));
 	// Out of time: the Worker hears it now and not from a container that is gone
-	if (transcoding()) await reportFailure(current.jobId, Object.assign(new Error('container_restarted'), { stopReason: 'the platform is replacing the container and the work did not end in time' }));
+	if (transcoding() && !current.helps) await reportFailure(current.jobId, Object.assign(new Error('container_restarted'), { stopReason: 'the platform is replacing the container and the work did not end in time' }));
 	log('stopped');
 	process.exit(143);
 }
@@ -1569,6 +1625,25 @@ const server = createServer(async (req, res) => {
 			current.result = result;
 			await reported({ type: 'ready', jobId: job.jobId, result });
 		}).catch((error) => reportFailure(job.jobId, error));
+		return;
+	}
+	if (req.url === '/windows' && req.method === 'POST') {
+		const job = await readJobJson(req);
+		if (!job || !SAFE_JOB.test(job.jobId || '') || !/^[0-9a-f]{32}$/.test(job.key || '') || !(job.spec?.source?.size > 0) || !Array.isArray(job.spec.rungs) || !job.spec.info) return send(400, { error: 'bad job' });
+		if (busy()) return send(409, { error: 'busy' });
+		const mine = { jobId: job.jobId, status: 'transcoding', progress: 0, startedAt: Date.now(), helps: true };
+		current = mine;
+		setStage('encode', 'windows');
+		stderr = '';
+		send(202, publicState(current));
+		void runHelp(job).then((windows) => {
+			log('helped', { windows });
+			mine.status = 'ready';
+		}, (error) => {
+			log('helping failed', { error: errorReason(error), stderrTail: error?.stderrTail });
+			mine.status = 'failed';
+			mine.error = errorReason(error);
+		}).then(() => fetch('http://split.internal/left', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(mine.error ? { error: mine.error } : {}) })).catch((error) => log('could not say that it is done', { error: errorReason(error) }));
 		return;
 	}
 	if (req.url === '/duplicate-frames' && req.method === 'POST') {

@@ -4,7 +4,7 @@
 // Saved under this job's own prefix in the private bucket (work.internal, transcode-work/<video>/<job>/),
 // which nothing serves and the Worker deletes when the job ends:
 //   source.json                    the original's hash and facts, so it is not read through again
-//   w<n>-<rung>.mp4, audio.mp4     encoded files, then
+//   w<n>-<rung>.mp4, audio.mp4     encoded files (w<n>-<rung>-<take>.mp4 of a split encode: split-encode.mjs), then
 //   one-pass.json                  the windows of this source could not be joined: the next attempt does not try
 //   w<n>.json, audio.json          what they are: a file without its .json was not finished and is ignored
 import { createHash } from 'node:crypto';
@@ -12,6 +12,7 @@ import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorReason } from './errors.mjs';
 import { AUDIO_RENDITION, ffmpegArgs, masterVariants, progressSeconds, publishedMaster, STREAM_FILE, wholeAudioArgs } from './ladder.mjs';
+import { encodeSplit } from './split-encode.mjs';
 import { mediaPlaylist, parseMediaPlaylist, renditionBitrates } from './prebuilt.mjs';
 import { appendFragments, encodeWindows, fragmentTimes, sampleDescription, seekCheckArgs, seeksExactly, timescale, windowStart } from './windows.mjs';
 
@@ -19,7 +20,7 @@ import { appendFragments, encodeWindows, fragmentTimes, sampleDescription, seekC
 export const drained = () => Object.assign(new Error('container_restarted'), { drained: true, stopReason: 'stopped after saving its work: the platform is replacing the container' });
 
 /** The windows cannot be joined as the one pass would be. */
-const unjoinable = (why) => new Error(`windows: ${why}`);
+export const unjoinable = (why) => new Error(`windows: ${why}`);
 
 /** The disk is full, as Node or FFmpeg says it. */
 export const diskFull = (error) => error?.code === 'ENOSPC' || !!error?.stderrTail?.some((line) => /No space left on device/i.test(line));
@@ -84,7 +85,7 @@ class Joined {
 	}
 }
 
-const readRange = async (file, { offset, length }) => {
+export const readRange = async (file, { offset, length }) => {
 	const handle = await open(file, 'r');
 	try {
 		const buf = Buffer.alloc(length);
@@ -105,7 +106,7 @@ async function ownPlaylist(dir) {
 }
 
 /** A stored playlist is what ownPlaylist returned; anything else is not used. */
-const soundPlaylist = (p) => p?.initRange?.length > 0 && Array.isArray(p.segments) && p.segments.length > 0 && p.segments.every((s) => s.seconds > 0 && s.range?.length > 0 && s.range.offset >= 0);
+export const soundPlaylist = (p) => p?.initRange?.length > 0 && Array.isArray(p.segments) && p.segments.length > 0 && p.segments.every((s) => s.seconds > 0 && s.range?.length > 0 && s.range.offset >= 0);
 
 /**
  * The windows of this source when it can be encoded so, else null (one pass). FFmpeg must land on a
@@ -123,7 +124,83 @@ export async function windowsFor(input, info, { run, log, limits }) {
 	return null;
 }
 
+/** The names a window's files are saved under. `take`: of a split encode, where two containers may encode the same window */
+export const windowNames = (index, rungs, take) => Object.fromEntries(rungs.map((r) => [r.name, `w${index}-${r.name}${take ? `-${take}` : ''}.mp4`]));
+
+const windowPaths = (at, rungs) => Object.fromEntries(rungs.map((r) => [r.name, join(at, r.name, STREAM_FILE)]));
+const windowFolders = async (at, folders) => { for (const folder of folders) await mkdir(join(at, folder), { recursive: true }); };
+
+/** A finished window as it was saved under `key`: `{ at, files, facts }` in the folder `at`, or null when there is none. */
+export async function savedWindow({ work, key, at, rungs, index }) {
+	const facts = await work.json(`w${index}.json`);
+	if (facts?.key !== key || !rungs.every((r) => soundPlaylist(facts.playlists?.[r.name]))) return null;
+	const files = windowPaths(at, rungs);
+	const names = windowNames(index, rungs, facts.take);
+	await windowFolders(at, rungs.map((r) => r.name));
+	const fetched = await Promise.all(rungs.map((r) => work.fetch(names[r.name], files[r.name])));
+	return fetched.every(Boolean) ? { at, files, facts } : null;
+}
+
 /**
+ * Encodes one window into the folder `at`: its files and what a joiner needs to know of them.
+ * @param {{ input: string, at: string, rungs: any[], info: any, window: import('./windows.mjs').EncodeWindow, run: Function, checkInput: () => void, onSeconds: (seconds: number) => void, signal?: AbortSignal }} o
+ */
+export async function encodeWindow({ input, at, rungs, info, window, run, checkInput, onSeconds, signal }) {
+	const sounds = info.hasAudio && window.index === 0;
+	await windowFolders(at, [...rungs.map((r) => r.name), ...(sounds ? [AUDIO_RENDITION] : [])]);
+	await run('ffmpeg', ffmpegArgs({ input, out: at, rungs, hasAudio: sounds, fps: info.fps, plan: info.plan, cube: info.cube, window }), (line) => {
+		const s = progressSeconds(line);
+		if (s !== null) onSeconds(s);
+	}, undefined, signal);
+	// A source that could not be read looks to FFmpeg like one that ended
+	checkInput();
+	const playlists = {};
+	for (const r of rungs) {
+		playlists[r.name] = await ownPlaylist(join(at, r.name));
+		if (!playlists[r.name]) throw unjoinable(`no picture in ${window.index}`);
+	}
+	const facts = { playlists };
+	if (window.index === 0) {
+		facts.master = await readFile(join(at, 'master.m3u8'), 'utf8');
+		if (info.hasAudio) {
+			const sound = await ownPlaylist(join(at, AUDIO_RENDITION));
+			if (!sound) throw unjoinable('no sound in the first');
+			const file = join(at, AUDIO_RENDITION, STREAM_FILE);
+			// How the one pass lines the sound up with the picture: its init and its first fragment's time
+			facts.sound = { init: (await readRange(file, sound.initRange)).toString('base64'), times: fragmentTimes(await readRange(file, sound.segments[0].range)) };
+		}
+	}
+	return { at, files: windowPaths(at, rungs), facts };
+}
+
+/**
+ * Adds a window to the renditions being joined; the frames it has.
+ * @param {Record<string, Joined>} joined
+ */
+async function joinWindow(joined, rungs, window, part) {
+	let frames = 0;
+	for (const r of rungs) {
+		const playlist = part.facts.playlists[r.name];
+		const init = await readRange(part.files[r.name], playlist.initRange);
+		const rendition = joined[r.name];
+		if (window.index === 0) await rendition.start(init);
+		else if (!sampleDescription(init).equals(sampleDescription(rendition.init)) || timescale(init) !== timescale(rendition.init)) throw unjoinable(`${window.index} has other codec settings (${r.name})`);
+		const ticks = (window.startFrame * timescale(init) * window.rate.den) / window.rate.num;
+		await rendition.add(part.files[r.name], playlist, { tfdt: Math.round(ticks), sidx: Math.round(ticks) });
+		frames = windowFrames(playlist, window);
+	}
+	// The picture ends minutes before the container says (only the last window has no count): the one pass
+	// decides what such a file shows, so that a short window can never cut a video off
+	if (window.frames !== null && frames !== window.frames) throw unjoinable(`${window.index} has ${frames} of ${window.frames} frames`);
+	return frames;
+}
+
+/** The frames a window's playlist says it has. */
+export const windowFrames = (playlist, window) => Math.round((playlist.segments.reduce((n, s) => n + s.seconds, 0) * window.rate.num) / window.rate.den);
+
+/**
+ * With `split` the windows are encoded here and by helpers at once (split-encode.mjs); without it one after the
+ * other here.
  * @param {{
  *   input: string, out: string, dir: string, rungs: any[], info: any, key: string,
  *   windows: import('./windows.mjs').EncodeWindow[],
@@ -134,7 +211,10 @@ export async function windowsFor(input, info, { run, log, limits }) {
  *   stopping: () => boolean,
  *   onProgress: (seconds: number, savedWindows: number) => void,
  *   uploadOf?: (rendition: string) => import('./multipart.mjs').RollingUpload,
- * }} o `uploadOf`: the renditions are uploaded as they are joined and are never on disk (disk.mjs)
+ *   split?: import('./split-encode.mjs').SplitTable,
+ *   everySaved?: boolean,
+ * }} o `everySaved`: windows after one that is not saved may be (helpers saved them)
+ * `uploadOf`: the renditions are uploaded as they are joined and are never on disk (disk.mjs)
  */
 export async function encodeInWindows(o) {
 	const { input, out, dir, rungs, info, windows, key, work, run, log } = o;
@@ -179,40 +259,12 @@ export async function encodeInWindows(o) {
 
 	/** A window's files and facts, from an earlier attempt or encoded now. */
 	const windowFiles = async (window, resuming) => {
-		const name = `w${window.index}`;
-		const at = join(dir, name);
-		const files = Object.fromEntries(rungs.map((r) => [r.name, join(at, r.name, STREAM_FILE)]));
-		for (const folder of [...rungs.map((r) => r.name), ...(window.index === 0 && info.hasAudio ? [AUDIO_RENDITION] : [])]) await mkdir(join(at, folder), { recursive: true });
-		const facts = resuming ? await savedFacts(name) : null;
-		if (facts && rungs.every((r) => soundPlaylist(facts.playlists?.[r.name]))) {
-			const fetched = await Promise.all(rungs.map((r) => work.fetch(`${name}-${r.name}.mp4`, files[r.name])));
-			if (fetched.every(Boolean)) return { at, files, facts, resumed: true };
-		}
+		const at = join(dir, `w${window.index}`);
+		const part = resuming ? await savedWindow({ work, key, at, rungs, index: window.index }) : null;
+		if (part) return { ...part, resumed: true };
 		// Between windows, never in one: what is being encoded is finished and saved
 		if (o.stopping()) return stopSaved();
-		await run('ffmpeg', ffmpegArgs({ input, out: at, rungs, hasAudio: info.hasAudio && window.index === 0, fps: info.fps, plan: info.plan, cube: info.cube, window }), (line) => {
-			const s = progressSeconds(line);
-			if (s !== null) o.onProgress(windowStart(window) + s, saved);
-		});
-		// A source that could not be read looks to FFmpeg like one that ended
-		o.checkInput();
-		const playlists = {};
-		for (const r of rungs) {
-			playlists[r.name] = await ownPlaylist(join(at, r.name));
-			if (!playlists[r.name]) throw unjoinable(`no picture in ${window.index}`);
-		}
-		const own = { playlists };
-		if (window.index === 0) {
-			own.master = await readFile(join(at, 'master.m3u8'), 'utf8');
-			if (info.hasAudio) {
-				const sound = await ownPlaylist(join(at, AUDIO_RENDITION));
-				if (!sound) throw unjoinable('no sound in the first');
-				const file = join(at, AUDIO_RENDITION, STREAM_FILE);
-				// How the one pass lines the sound up with the picture: its init and its first fragment's time
-				own.sound = { init: (await readRange(file, sound.initRange)).toString('base64'), times: fragmentTimes(await readRange(file, sound.segments[0].range)) };
-			}
-		}
-		return { at, files, facts: own, resumed: false };
+		return { ...await encodeWindow({ input, at, rungs, info, window, run, checkInput: o.checkInput, onSeconds: (s) => o.onProgress(windowStart(window) + s, saved) }), resumed: false };
 	};
 
 	let saving = Promise.resolve();
@@ -222,26 +274,13 @@ export async function encodeInWindows(o) {
 		await audioDone;
 		throw drained();
 	};
-	try {
+	const oneByOne = async () => {
 		let resuming = true;
 		for (const window of windows) {
-			const part = await windowFiles(window, resuming);
+			const part = await windowFiles(window, resuming || !!o.everySaved);
 			resuming &&= part.resumed;
 			first ??= part.facts;
-			let frames = 0;
-			for (const r of rungs) {
-				const playlist = part.facts.playlists[r.name];
-				const init = await readRange(part.files[r.name], playlist.initRange);
-				const rendition = joined[r.name];
-				if (window.index === 0) await rendition.start(init);
-				else if (!sampleDescription(init).equals(sampleDescription(rendition.init)) || timescale(init) !== timescale(rendition.init)) throw unjoinable(`${window.index} has other codec settings (${r.name})`);
-				const ticks = (window.startFrame * timescale(init) * window.rate.den) / window.rate.num;
-				await rendition.add(part.files[r.name], playlist, { tfdt: Math.round(ticks), sidx: Math.round(ticks) });
-				frames = Math.round((playlist.segments.reduce((n, s) => n + s.seconds, 0) * window.rate.num) / window.rate.den);
-			}
-			// The picture ends minutes before the container says (only the last window has no count): the one pass
-			// decides what such a file shows, so that a short window can never cut a video off
-			if (window.frames !== null && frames !== window.frames) throw unjoinable(`${window.index} has ${frames} of ${window.frames} frames`);
+			const frames = await joinWindow(joined, rungs, window, part);
 			// One save at a time; the next window is encoded meanwhile
 			await saving;
 			if (part.resumed) saved = window.index + 1;
@@ -256,6 +295,17 @@ export async function encodeInWindows(o) {
 			if (part.resumed) log('window resumed', { window: window.index, of: windows.length });
 		}
 		await saving;
+	};
+	try {
+		if (o.split) {
+			await encodeSplit({
+				...o, split: o.split, stopSaved,
+				join: async (window, part) => {
+					first ??= part.facts;
+					await joinWindow(joined, rungs, window, part);
+				},
+			});
+		} else await oneByOne();
 		if (o.stopping()) await stopSaved();
 
 		const rates = {};

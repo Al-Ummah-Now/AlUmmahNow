@@ -17,6 +17,9 @@ export interface Run {
 	last: Message | null;
 	code: number | null;
 	log: string;
+	/** A helper (`help`): what it said when it had no more to do, and what it saved */
+	left?: { error?: string };
+	helped?: string[];
 	answer?: { status: number; body: { error: string; mp4: { bytes: number } } };
 }
 
@@ -27,6 +30,10 @@ export interface ContainerOptions {
 	/** More of the job (POST /jobs), or another request than a job: its answer ends the container */
 	job?: Record<string, unknown>;
 	request?: { path: string; body: unknown };
+	/** A helper of a long encode: what POST /windows gets */
+	help?: { key: string; spec: unknown };
+	/** The folder of finished work, when it is another container's */
+	saved?: string;
 	signal?: NodeJS.Signals;
 	stop?: (m: Message) => boolean;
 	/** Stops it once this many parts of its uploads were taken */
@@ -42,7 +49,7 @@ export async function runContainer(dir: string, name: string, source: string, o:
 		env: {
 			...process.env,
 			TEST_SOURCE: join(dir, source),
-			TEST_WORK: join(dir, `${name}-saved`),
+			TEST_WORK: join(dir, `${o.saved ?? name}-saved`),
 			TEST_OUT: join(dir, `${name}-out`),
 			TEST_PREFIX: PREFIX,
 			...(o.stopAtPart ? { TEST_PARTS: '1' } : {}),
@@ -58,10 +65,18 @@ export async function runContainer(dir: string, name: string, source: string, o:
 	let answer: Run['answer'];
 	let last: Message | null = null;
 	let stopped = false;
+	let left: Run['left'];
+	let helped: string[] | undefined;
 	const closed = once(server, 'close') as Promise<[number | null]>;
 	server.stderr!.on('data', (data) => { log += String(data); });
 	o.onStart?.(server);
-	server.on('message', (message: Message & { part?: number }) => {
+	server.on('message', (message: Message & { part?: number; left?: Run['left'] }) => {
+		if (message.left) {
+			left = message.left;
+			helped = message.work.put;
+			server.kill('SIGTERM');
+			return;
+		}
 		if (message.part !== undefined) {
 			if (!stopped && message.part === o.stopAtPart) {
 				stopped = true;
@@ -94,7 +109,7 @@ export async function runContainer(dir: string, name: string, source: string, o:
 			await closed;
 			return { last, code: null, log, answer };
 		}
-		const res = await fetch(`http://127.0.0.1:${port}/jobs`, { method: 'POST', body: JSON.stringify({ jobId: 'resume-job', prefix: PREFIX, ...(o.onePass ? { onePass: true } : {}), ...o.job }) });
+		const res = await fetch(`http://127.0.0.1:${port}/${o.help ? 'windows' : 'jobs'}`, { method: 'POST', body: JSON.stringify(o.help ? { jobId: 'resume-job', ...o.help } : { jobId: 'resume-job', prefix: PREFIX, ...(o.onePass ? { onePass: true } : {}), ...o.job }) });
 		assert.equal(res.status, 202);
 		await res.body?.cancel();
 	} catch (error) {
@@ -102,5 +117,5 @@ export async function runContainer(dir: string, name: string, source: string, o:
 		throw error;
 	}
 	const [code] = await closed;
-	return { last, code, log };
+	return { last, code, log, ...(left ? { left, helped } : {}) };
 }

@@ -418,7 +418,7 @@ export const workPrefix = (job: Pick<JobState, 'videoId' | 'jobId'>): string => 
 
 /** The files of windowed-encode.mjs under the job's workPrefix, and nothing else. */
 export function workKey(prefix: string, name: string): string | null {
-	return /^(?:(?:source|audio|one-pass|w\d{1,4})\.json|(?:audio|w\d{1,4}-\d{2,4}p)\.mp4)$/.test(name) ? `${prefix}${name}` : null;
+	return /^(?:(?:source|audio|one-pass|w\d{1,4})\.json|(?:audio|w\d{1,4}-\d{2,4}p(?:-[a-z0-9]{6,16})?)\.mp4)$/.test(name) ? `${prefix}${name}` : null;
 }
 
 /** Keys an outbound PUT may write for this job (and nothing else). */

@@ -31,6 +31,8 @@ import { audioProfileRequest, reviewAudioKeys, serveProfileChunk } from './audio
 import { CAPTION_AUDIO_DELIVERY_MS, extractCaptionWindows, type CaptionAudioOutcome } from './caption-audio';
 import { isContainerCapacityError, startContainerWithRetry, type StartContainerRetryOptions } from './container-start';
 import { ContainerTurn } from './container-turn';
+import { helperObject, SplitHelper, SplitRun, type HelperOrder, type SplitAnswer, type SplitCaller } from './split-run';
+import { MAIN } from './split';
 
 /** Source URL that answered, per video (isolate memory; a miss just re-probes). */
 const chosenSource = tenantMap<string, string>();
@@ -195,6 +197,20 @@ export class Transcoder extends Container<Env> {
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
+		/** POST http://split.internal/<op> → the windows of a long encode, in its job's object (split-run.ts); `left`: a helper is done */
+		async split(req: Request, env: Env, ctx: OutboundHandlerContext<SplitCaller>): Promise<Response> {
+			if (req.method !== 'POST') return new Response('method', { status: 405 });
+			const { videoId, jobId, by, token } = ctx.params;
+			const op = new URL(req.url).pathname.slice(1);
+			const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+			if (!body) return new Response('bad request', { status: 400 });
+			if (op === 'left' && by !== MAIN) {
+				await env.TRANSCODER.get(helperObject(env, videoId, by)).helpDone(token, typeof body.error === 'string' ? body.error : undefined);
+				return Response.json({});
+			}
+			const answer = await env.TRANSCODER.get(env.TRANSCODER.idFromName(videoId)).splitAsk({ videoId, jobId, by, token }, op, body);
+			return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'application/json' } });
+		},
 		/** PUT http://review.internal/<key> → MEDIA_PRIVATE, only under this job's review/<videoId>/<rev>/ prefix */
 		async review(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
 			const key = decodeURIComponent(new URL(req.url).pathname.slice(1));
@@ -326,6 +342,75 @@ export class Transcoder extends Container<Env> {
 		await this.ctx.storage.put('job', job);
 	}
 
+	// -----------------------------------------------------------------------
+	// A long encode on several containers (split-run.ts): this object as the job's, and as a helper's
+	// -----------------------------------------------------------------------
+
+	private readonly split = new SplitRun(this.ctx.storage, this.env, () => this.job());
+
+	private readonly helper = new SplitHelper({
+		id: this.ctx.id.toString(),
+		storage: this.ctx.storage,
+		env: this.env,
+		running: () => !!this.ctx.container?.running,
+		launch: async ({ videoId, jobId, by, token, key, spec, workPrefix: prefix, source }) => {
+			await this.setOutboundByHosts<object>({
+				'source.internal': { method: 'source', params: source },
+				'work.internal': { method: 'work', params: { prefix } },
+				'split.internal': { method: 'split', params: { videoId, jobId, by, token } satisfies SplitCaller },
+			});
+			await this.startContainer('help', { maxAttempts: 2 });
+			const res = await this.containerFetch('http://container/windows', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jobId, key, spec: JSON.parse(spec) }) });
+			if (res.status !== 202) throw new Error(`container refused the work: HTTP ${res.status} ${await res.text()}`);
+		},
+		status: async () => {
+			const res = await this.containerFetch('http://container/status');
+			return res.ok ? res.json() : null;
+		},
+		destroy: () => this.destroy(),
+		later: (seconds, callback, token) => this.schedule(seconds, callback, token),
+	});
+
+	/** split.internal */
+	async splitAsk(who: SplitCaller, op: string, body: Record<string, unknown>): Promise<SplitAnswer> {
+		if (op === 'close' && who.by === MAIN) {
+			const job = await this.job();
+			if (job?.jobId === who.jobId && String(job.attemptStartedAt) === who.token) await this.split.end(who.videoId, 'the windows are done');
+			return { status: 200, body: '{}' };
+		}
+		const answer = await this.split.ask(who, op, body);
+		const job = op === 'open' && answer.status === 200 ? await this.job() : undefined;
+		if (job) this.ctx.waitUntil(this.split.tend(job));
+		return answer;
+	}
+
+	async helperLeft(by: string, token: string, failed: boolean): Promise<void> {
+		await this.split.left(by, token, failed);
+	}
+
+	async help(order: HelperOrder): Promise<void> {
+		await this.helper.help(order);
+	}
+
+	/** schedule() callbacks of a helper */
+	async helpStart(token: string): Promise<void> {
+		await this.helper.begin(token);
+	}
+
+	async helpWatch(token: string): Promise<void> {
+		await this.helper.watch(token);
+	}
+
+	/** Its container has no window left to take, or broke (it asks this itself, so it is not kept waiting for its own end). */
+	async helpDone(token: string, error?: string): Promise<void> {
+		this.ctx.waitUntil(this.helper.end(error ? `failed: ${error.slice(0, 300)}` : 'no window left', !!error, token));
+	}
+
+	/** From the job's object, or TranscodeSlots when a job needs its place. */
+	async stopHelping(reason: string, token?: string): Promise<void> {
+		await this.helper.end(reason, false, token);
+	}
+
 	/** Start the backing container with gentler polling and bounded backoff on transient capacity errors. */
 	private async startContainer(operation: string, opts: Pick<StartContainerRetryOptions, 'maxAttempts'> = {}): Promise<void> {
 		await startContainerWithRetry(
@@ -360,6 +445,7 @@ export class Transcoder extends Container<Env> {
 		}
 		if (action === 'supersede' && current) {
 			log.warn('[Transcoder] Newer job supersedes a running one', { videoId: msg.videoId, old: current.jobId, new: msg.jobId });
+			await this.split.end(current.videoId, 'a newer job of the video began');
 			await this.destroy().catch(() => undefined);
 			await this.abortOpenUploads(current.videoId).catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch(() => undefined);
@@ -391,6 +477,8 @@ export class Transcoder extends Container<Env> {
 		// Startup timing (TranscodeStartup): was the container already up (warm reuse) or booted for this attempt
 		const t0 = Date.now();
 		const cold = !this.ctx.container?.running;
+		const split = await this.split.wanted(job, lastAttempt(job));
+		if (!split) await this.split.end(job.videoId, 'this attempt works alone');
 		await this.setOutboundByHosts({
 			'source.internal': { method: 'source', params: { videoId: job.videoId, ...(job.studioSource ? { edit: job.studioSource } : {}) } },
 			'media.internal': { method: 'media', params: { prefix: job.prefix, videoId: job.videoId } },
@@ -398,6 +486,7 @@ export class Transcoder extends Container<Env> {
 			'rendition.internal': { method: 'rendition', params: { prefix: job.prefix } },
 			'control.internal': { method: 'control', params: { videoId: job.videoId, jobId: job.jobId } },
 			'work.internal': { method: 'work', params: { prefix: workPrefix(job) } },
+			...(split ? { 'split.internal': { method: 'split', params: { videoId: job.videoId, jobId: job.jobId, by: MAIN, token: String(job.attemptStartedAt) } satisfies SplitCaller } } : {}),
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
 			...(job.prebuilt ? { 'staging.internal': { method: 'staging', params: { prefix: job.prebuilt.prefix, rungs: job.prebuilt.rungs.join(',') } } } : {}),
 		});
@@ -406,7 +495,7 @@ export class Transcoder extends Container<Env> {
 		const res = await this.containerFetch('http://container/jobs', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ jobId: job.jobId, prefix: job.prefix, attempt: job.attempt, videoId: job.videoId, rev: job.rev, ...(lastAttempt(job) ? { onePass: true } : {}), ...(job.sha256 ? { sha256: job.sha256 } : {}), ...(job.maxDurationSeconds ? { maxDurationSeconds: job.maxDurationSeconds } : {}), ...(job.review ? { review: job.review, reviewPrefix: job.reviewPrefix } : {}), ...(job.prebuilt ? { prebuilt: { rungs: job.prebuilt.rungs } } : {}) }),
+			body: JSON.stringify({ jobId: job.jobId, prefix: job.prefix, attempt: job.attempt, videoId: job.videoId, rev: job.rev, ...(lastAttempt(job) ? { onePass: true } : {}), ...(split ? { split: true } : {}), ...(job.sha256 ? { sha256: job.sha256 } : {}), ...(job.maxDurationSeconds ? { maxDurationSeconds: job.maxDurationSeconds } : {}), ...(job.review ? { review: job.review, reviewPrefix: job.reviewPrefix } : {}), ...(job.prebuilt ? { prebuilt: { rungs: job.prebuilt.rungs } } : {}) }),
 		});
 		if (res.status !== 202 && res.status !== 200) throw new Error(`container refused the job: HTTP ${res.status} ${await res.text()}`);
 		job.launchedAt = Date.now();
@@ -477,6 +566,7 @@ export class Transcoder extends Container<Env> {
 		// Every file completed; an upload left open is a stray (a create whose answer was lost)
 		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		await this.dropStaging(job);
+		await this.split.end(job.videoId, 'the video is ready');
 		await this.dropWork(job);
 		await this.report(job, { type: 'ready', result });
 		await this.freeSlot(job);
@@ -533,6 +623,7 @@ export class Transcoder extends Container<Env> {
 		job.finishedAt = now;
 		await this.save(job);
 		await this.dropStaging(job);
+		await this.split.end(job.videoId, 'the job failed');
 		await this.dropWork(job);
 		log.error('[Transcoder] Job failed', { videoId: job.videoId, jobId: job.jobId, attempt: job.attempt, error });
 		await this.report(job, { type: 'failed', error, final: true, failure, ...(facts ? { sourceFacts: facts } : {}), ...(job.rungs ? { rungs: job.rungs } : {}) });
@@ -613,7 +704,10 @@ export class Transcoder extends Container<Env> {
 			this.watching = true;
 			log.warn('[Transcoder] Running job picked up after an object reset', resumeNote(job, verdict, now));
 		}
-		if (verdict.kind === 'ok') await this.holdSlot(job, now + LEASE_MS);
+		if (verdict.kind === 'ok') {
+			await this.holdSlot(job, now + LEASE_MS);
+			await this.split.tend(job);
+		}
 		if (verdict.kind === 'ready') return this.finishReady(job, verdict.result);
 		if (verdict.kind === 'failed') return this.finishFailed(job, verdict.error, verdict.fatal, {
 			stage: verdict.error === 'launch_lost' ? 'start' : 'container',
@@ -635,6 +729,8 @@ export class Transcoder extends Container<Env> {
 	}
 
 	override async onStop(params?: { exitCode?: number; reason?: string }): Promise<void> {
+		// A release's stop (143) is no fault of the helper
+		if (await this.helper.stopped(describeContainerStop(params?.exitCode, params?.reason), !!params?.exitCode && params.exitCode !== 143)) return;
 		const job = await this.job();
 		// Our own stop after ready/failed is expected; a running job means the container died
 		if (job?.status === 'running' && Date.now() - job.attemptStartedAt > 10_000) {
@@ -1125,7 +1221,8 @@ export class Transcoder extends Container<Env> {
 	async troubleshootState(): Promise<{ job: TranscoderJobView | null; startFailure: TranscodeStartFailure | null; durableObjectId: string }> {
 		const job = await this.job();
 		const startFailure = (await this.ctx.storage.get<TranscodeStartFailure>('startFailure')) ?? null;
-		return { job: job ? jobView(job) : null, startFailure, durableObjectId: this.ctx.id.toString() };
+		const split = job ? await this.split.view(job.jobId) : null;
+		return { job: job ? { ...jobView(job), ...(split ? { split: { done: split.done, total: split.total, machines: split.machines, secondsLeft: split.secondsLeft } } : {}) } : null, startFailure, durableObjectId: this.ctx.id.toString() };
 	}
 
 	/**
@@ -1146,6 +1243,7 @@ export class Transcoder extends Container<Env> {
 			current.finishedAt = now;
 			delete current.nextRetryAt;
 			await this.save(current);
+			await this.split.end(current.videoId, 'the job was cancelled');
 			await this.destroy().catch(() => undefined);
 			await this.abortOpenUploads(current.videoId).catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch((e) => log.warn('[Transcoder] Cancel cleanup failed', { videoId: current.videoId, error: errorText(e) }));
@@ -1198,7 +1296,7 @@ export class Transcoder extends Container<Env> {
 			jobId: job.jobId,
 			at: new Date().toISOString(),
 			attempt: job.attempt,
-			containerSeconds: containerSeconds(job, Date.now()),
+			containerSeconds: containerSeconds(job, Date.now()) + await this.split.seconds(job.jobId),
 			instanceType: this.env.TRANSCODER_INSTANCE ?? 'standard-4',
 			...ev,
 		};

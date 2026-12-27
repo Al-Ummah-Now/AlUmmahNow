@@ -103,6 +103,7 @@ export const PLATFORM_BINDINGS: Readonly<Record<string, string>> = {
 
 const SETTINGS_KEYS = {
   'ops/media-transcode-limit.json': 'encoding capacity is shared (spec 3.6)',
+  'ops/media-long-videos.json': 'encoding capacity is shared (spec 3.6)',
   'ops/cost-rates.json': "the platform's own provider rates (spec 3.6)",
   'credentials/': "tokens of the platform's one Cloudflare account",
 };

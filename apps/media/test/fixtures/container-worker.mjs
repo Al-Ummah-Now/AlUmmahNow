@@ -147,6 +147,13 @@ globalThis.fetch = async (input, init) => {
 			work.got.push(name);
 			return new Response(readFileSync(file));
 		}
+		case 'split.internal': {
+			// The job's Durable Object: the test serves the table to every container of the encode
+			if (!process.env.TEST_SPLIT) return new Response('no table', { status: 500 });
+			const answer = await fetchLoopback(`${process.env.TEST_SPLIT}${url.pathname}`, init);
+			if (url.pathname === '/left') process.send({ left: JSON.parse(init.body), work });
+			return answer;
+		}
 		case 'control.internal': {
 			const event = JSON.parse(init.body);
 			if (process.env.TEST_WORK && event.type === 'progress') process.send({ event });

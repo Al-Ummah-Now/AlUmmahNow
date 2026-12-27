@@ -59,7 +59,8 @@ describe('helpers of a long video', () => {
 	});
 
 	it('are there for a state stored before there were any', () => {
-		const { helpers: _none, ...old } = filled(1, 4);
+		const old: Partial<SlotState> = filled(1, 4);
+		delete old.helpers;
 		assert.deepEqual(acquireHelpers(old as SlotState, vid(1), job(1), names(1), R(4), T).granted, names(1));
 	});
 });
