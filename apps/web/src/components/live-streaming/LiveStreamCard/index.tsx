@@ -41,7 +41,7 @@ function formatRelativeTime(date: Date | undefined, prefix: string = ''): string
   if (minutes > 0) {
     return `${prefix}${minutes}m ago`;
   }
-  return `${prefix}Just now`;
+  return prefix ? `${prefix}just now` : 'Just now';
 }
 
 /**
