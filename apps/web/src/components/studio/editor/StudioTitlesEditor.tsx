@@ -6,6 +6,7 @@ import {
 } from '@al-ummah/shared-types';
 import Link from '@/components/common/AppLink';
 import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
+import { FitFrame } from '@/components/VideoPlayer/FitFrame';
 import { StudioTimeline } from './StudioTimeline';
 import { StudioTitleOverlay } from '@/components/studio/overlay/StudioTitleOverlay';
 import { PageSave } from '@/components/common/PageSave';
@@ -411,11 +412,11 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
                     lang={lang} onPlayerReady={(instance) => onPlayerReady(instance, clip)}
                   />
                 ) : (
-                  <div className="flex items-center justify-center bg-background" style={{ aspectRatio: `${project.settings.width} / ${project.settings.height}` }}>
+                  <FitFrame ratio={project.settings.width / project.settings.height} className="flex items-center justify-center bg-background">
                     {gap && <Button variant="outline" onClick={() => setPlaying((active) => !active)}>
                       {playing ? t.studio.timeline.pauseGap : t.studio.timeline.playGap}
                     </Button>}
-                  </div>
+                  </FitFrame>
                 )}
                 {placed.map((title) => (
                   <StudioTitleOverlay key={title.id} text={title.text} position={title.style.position} side={brand.lowerThird.position}

@@ -28,6 +28,7 @@ import { getCategorySuggestion } from '@/lib/api/category-suggestion-client';
 import { useCategorySuggestion } from '@/hooks/useCategorySuggestion';
 import { useFeatures } from '@/hooks/useFeatures';
 import { CustomVideoPlayer, type CustomVideoPlayerProps } from '@/components/VideoPlayer';
+import { startsPortrait } from '@/components/VideoPagePlayer/interface';
 import VideoPreview from '@/components/videoPreview/index';
 import VideoPreviewRTL from '@/components/videoPreview/rtl/index';
 import ThumbnailSelector from './ThumbnailSelector';
@@ -433,7 +434,7 @@ export default function VideoEdit({
               sources={studio.previewSources}
               poster={video.thumbnailUrl}
               lang={lang}
-              initialPortrait={video.isShort}
+              initialPortrait={startsPortrait(video)}
               enableAnalytics={false}
               enableWebSocket={false}
               enableWatchProgress={false}

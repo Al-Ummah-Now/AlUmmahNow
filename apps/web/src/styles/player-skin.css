@@ -2132,6 +2132,8 @@
     under 440px  theatre, and the buttons draw at 36px with 20px icons (on touch each keeps its
                  centred 44px ::after target, below)
     under 360px  the duration (the current time stays); the live badge keeps room for "Live"
+    under 290px  the current time, and under 240px the live badge: a vertical stream on a short
+                 screen (FitFrame). Its page says it is live; under 200px the buttons draw at 32px
   The hide rules name .vjs-control.vjs-button so they outrank the button rule's `display: grid`
   (they did not before, so picture in picture and theatre never hid). The release spec
   player-bar-row.player.spec.ts walks 320 to 1920px and fails on any second row.
@@ -2206,6 +2208,25 @@
 
   .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
     max-width: 68px;
+  }
+}
+
+@container fanous-player (max-width: 289px) {
+  .video-js.vjs-fanous .vjs-time-control.vjs-current-time {
+    display: none;
+  }
+}
+
+@container fanous-player (max-width: 239px) {
+  .video-js.vjs-fanous .vjs-control-bar .vjs-control.vjs-button.vjs-fanous-live {
+    display: none;
+  }
+}
+
+@container fanous-player (max-width: 199px) {
+  .video-js.vjs-fanous .vjs-control-bar {
+    --vjs-fanous-hit: 32px;
+    --vjs-fanous-fill: 28px;
   }
 }
 

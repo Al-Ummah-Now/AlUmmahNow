@@ -21,6 +21,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { LIVE_TIER_CODES, LiveApiError, endStream, getIngest, getState, getStream, isLiveOff, liveErrorCode, startStream, type LiveStreamRow } from '@/lib/live/api';
 import { useCreatorTermsPrompt } from '@/components/legal/useCreatorTermsPrompt';
 import { logger } from '@/lib/logger-client';
+import { learnShape } from '@/lib/video/stream-shape';
 import type { LiveOffers } from '@/lib/studio/nav';
 import { EncoderSettings } from './EncoderSettings';
 import { HeldReview } from './HeldReview';
@@ -41,6 +42,12 @@ export function goLivePhase(state: LiveStreamState | null, started: boolean): Go
   if (state.receiving) return 'live';
   if (state.status === 'live' || state.sessionStatus === 'live' || started) return 'waiting';
   return 'ready';
+}
+
+/** The state, once the shape of the preview is known: it opens at its own size. */
+async function withShape(state: LiveStreamState): Promise<LiveStreamState> {
+  if (state.receiving) await learnShape(state.playbackUrl);
+  return state;
 }
 
 type Load = 'loading' | 'ready' | 'missing' | 'forbidden' | 'failed';
@@ -79,6 +86,8 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
           throw err;
         }),
       ]);
+      if (settings) await withShape(settings.state);
+      if (signal?.aborted) return;
       setStream(row);
       if (!settings) {
         setLoad('ready');
@@ -131,7 +140,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
   useEffect(() => {
     if (load !== 'ready' || settled || premiere) return;
     const timer = setInterval(() => {
-      getState(streamId).then(({ state: next }) => setState(next), (err) => logger.debug('[StudioGoLive] State poll failed', { streamId, error: err }));
+      getState(streamId).then(({ state: next }) => withShape(next)).then(setState, (err) => logger.debug('[StudioGoLive] State poll failed', { streamId, error: err }));
     }, STUDIO_POLL_MS);
     return () => clearInterval(timer);
   }, [load, settled, premiere, streamId]);
@@ -145,7 +154,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
       const out = await startStream(streamId);
       // A provider that failed to start hands the stream to the other one: its settings replace these
       if (out.ingest) setIngest(out.ingest);
-      setState(out.state);
+      setState(await withShape(out.state));
       setStarted(true);
     } catch (err) {
       // Live was switched off meanwhile: the page re-renders without it (not found)
@@ -233,71 +242,72 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
       {back}
       <h1 className="own-dir mb-4 break-words text-xl font-semibold text-foreground" dir="auto">{stream?.title}</h1>
 
-      <section aria-labelledby={`${ids}-status`} className="mb-6 rounded-lg border border-border bg-card p-4">
-        <h2 id={`${ids}-status`} className="mb-2 text-base font-semibold text-foreground">{text.status}</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {phase === 'live' && <Badge variant="destructive">{t.studio.live.status.live}</Badge>}
-          <p role="status" aria-live="polite" className="text-foreground" data-testid="studio-golive-status">{statusLine}</p>
-        </div>
-        {phase === 'waiting' && ingest && <p className="mt-1 text-foreground" data-testid="studio-golive-next">{text.next[ingest.protocol]}</p>}
-        {phase === 'live' && (
-          <p className="mt-1 text-sm text-muted-foreground" data-testid="studio-golive-details">
-            {state?.startedAt ? text.startedAt.replace('{time}', timeFormat.format(new Date(state.startedAt))) : ''}
-            {state?.startedAt && state?.bitrateKbps ? metaSeparator(lang, '·') : ''}
-            {state?.bitrateKbps ? text.bitrate.replace('{kbps}', formatNumber(lang, Math.round(state.bitrateKbps), { useGrouping: false })) : ''}
-          </p>
+      {/* On air, the picture comes first, so it shows whole with its controls; on a wide screen the status is beside it */}
+      <div className={phase === 'live' && state?.playbackUrl ? 'xl:grid xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] xl:items-start xl:gap-6' : undefined}>
+        {phase === 'live' && state?.playbackUrl && (
+          <section aria-labelledby={`${ids}-preview`} className="mb-6">
+            <h2 id={`${ids}-preview`} className="mb-2 text-base font-semibold text-foreground max-sm:sr-only">{text.preview}</h2>
+            <LivePlayer src={state.playbackUrl} lang={lang} label={text.preview} autoplay muted testId="studio-golive-preview" />
+          </section>
         )}
-        {phase === 'live' && typeof state?.viewers === 'number' && (
-          <p className="mt-1 flex items-center gap-1 text-sm font-medium text-foreground" data-testid="studio-golive-viewers" data-count={state.viewers}>
-            <Eye aria-hidden="true" className="h-4 w-4" />
-            {text.watching.replace('{count}', numberFormat(locale === 'ar' ? 'ar' : 'en').format(state.viewers))}
-          </p>
-        )}
-        {error && (
-          <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="studio-golive-error" data-code={errorCode}>
-            <span>{error}</span>
-            {terms.reviewLink('studio-golive-review-terms')}
+
+        <section aria-labelledby={`${ids}-status`} className="mb-6 min-w-0 rounded-lg border border-border bg-card p-4">
+          <h2 id={`${ids}-status`} className="mb-2 text-base font-semibold text-foreground">{text.status}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {phase === 'live' && <Badge variant="destructive">{t.studio.live.status.live}</Badge>}
+            <p role="status" aria-live="polite" className="text-foreground" data-testid="studio-golive-status">{statusLine}</p>
           </div>
-        )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {phase === 'ready' && (
-            <Button onClick={() => void goLive()} disabled={busy !== null} className="min-h-11" data-testid="studio-golive-start">
-              {busy === 'start' ? text.starting : text.goLive}
-            </Button>
+          {phase === 'waiting' && ingest && <p className="mt-1 text-foreground" data-testid="studio-golive-next">{text.next[ingest.protocol]}</p>}
+          {phase === 'live' && (
+            <p className="mt-1 text-sm text-muted-foreground" data-testid="studio-golive-details">
+              {state?.startedAt ? text.startedAt.replace('{time}', timeFormat.format(new Date(state.startedAt))) : ''}
+              {state?.startedAt && state?.bitrateKbps ? metaSeparator(lang, '·') : ''}
+              {state?.bitrateKbps ? text.bitrate.replace('{kbps}', formatNumber(lang, Math.round(state.bitrateKbps), { useGrouping: false })) : ''}
+            </p>
           )}
-          {(phase === 'waiting' || phase === 'live') && (
-            <Button variant="destructive" onClick={() => setConfirmEnd(true)} disabled={busy !== null} className="min-h-11" data-testid="studio-golive-end">
-              {busy === 'end' ? text.ending : text.end}
-            </Button>
+          {phase === 'live' && typeof state?.viewers === 'number' && (
+            <p className="mt-1 flex items-center gap-1 text-sm font-medium text-foreground" data-testid="studio-golive-viewers" data-count={state.viewers}>
+              <Eye aria-hidden="true" className="h-4 w-4" />
+              {text.watching.replace('{count}', numberFormat(locale === 'ar' ? 'ar' : 'en').format(state.viewers))}
+            </p>
           )}
-          {phase !== 'ended' && (
-            <Button asChild variant="outline" className="min-h-11">
-              <Link href={watchHref}>{text.watchPage}</Link>
-            </Button>
+          {error && (
+            <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--fanous-color-error-text)]" data-testid="studio-golive-error" data-code={errorCode}>
+              <span>{error}</span>
+              {terms.reviewLink('studio-golive-review-terms')}
+            </div>
           )}
-        </div>
-        {phase === 'ended' && (
-          <div className="mt-3" data-testid="studio-golive-recording">
-            {state?.vodUrl ? (
-              <>
-                <p className="font-medium text-foreground">{text.recordingReady}</p>
-                <Link href={watchHref} className="text-sm underline" data-testid="studio-golive-recording-link">{text.watchRecording}</Link>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">{text.recordingPreparing}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {phase === 'ready' && (
+              <Button onClick={() => void goLive()} disabled={busy !== null} className="min-h-11" data-testid="studio-golive-start">
+                {busy === 'start' ? text.starting : text.goLive}
+              </Button>
+            )}
+            {(phase === 'waiting' || phase === 'live') && (
+              <Button variant="destructive" onClick={() => setConfirmEnd(true)} disabled={busy !== null} className="min-h-11" data-testid="studio-golive-end">
+                {busy === 'end' ? text.ending : text.end}
+              </Button>
+            )}
+            {phase !== 'ended' && (
+              <Button asChild variant="outline" className="min-h-11">
+                <Link href={watchHref}>{text.watchPage}</Link>
+              </Button>
             )}
           </div>
-        )}
-      </section>
-
-      {phase === 'live' && state?.playbackUrl && (
-        <section aria-labelledby={`${ids}-preview`} className="mb-6">
-          <h2 id={`${ids}-preview`} className="mb-2 text-base font-semibold text-foreground">{text.preview}</h2>
-          <div className="max-w-xl">
-            <LivePlayer src={state.playbackUrl} lang={lang} label={text.preview} autoplay muted testId="studio-golive-preview" />
-          </div>
+          {phase === 'ended' && (
+            <div className="mt-3" data-testid="studio-golive-recording">
+              {state?.vodUrl ? (
+                <>
+                  <p className="font-medium text-foreground">{text.recordingReady}</p>
+                  <Link href={watchHref} className="text-sm underline" data-testid="studio-golive-recording-link">{text.watchRecording}</Link>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">{text.recordingPreparing}</p>
+              )}
+            </div>
+          )}
         </section>
-      )}
+      </div>
 
       {phase !== 'ended' && ingest && <EncoderSettings ingest={ingest} />}
 
