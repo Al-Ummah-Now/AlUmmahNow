@@ -176,6 +176,14 @@ export const SETTING_IDS = [
   'features-shorts-extract',
   'features-shorts-suggest',
   'features-shorts-suggest-auto',
+  'features-create-channel',
+  'features-audio-tracks',
+  'features-live-premieres',
+  'features-live-events',
+  'features-viewer-translated-titles',
+  'features-jobs-dashboard-actions',
+  'caption-quran',
+  'operations-jobs-actions',
 ] as const;
 
 export type SettingId = (typeof SETTING_IDS)[number];
@@ -913,6 +921,72 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
     pageLabelKey: 'nav.features',
     access: 'any_admin',
   },
+  'features-create-channel': {
+    id: 'features-create-channel',
+    route: '/features',
+    anchor: 'createChannel',
+    labelKey: 'relatedSettings.items.featuresCreateChannel',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-audio-tracks': {
+    id: 'features-audio-tracks',
+    route: '/features',
+    anchor: 'audioTracks',
+    labelKey: 'relatedSettings.items.featuresAudioTracks',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-live-premieres': {
+    id: 'features-live-premieres',
+    route: '/features',
+    anchor: 'livePremieres',
+    labelKey: 'relatedSettings.items.featuresLivePremieres',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-live-events': {
+    id: 'features-live-events',
+    route: '/features',
+    anchor: 'liveEvents',
+    labelKey: 'relatedSettings.items.featuresLiveEvents',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-viewer-translated-titles': {
+    id: 'features-viewer-translated-titles',
+    route: '/features',
+    anchor: 'viewerTranslatedTitles',
+    labelKey: 'relatedSettings.items.featuresViewerTranslatedTitles',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'features-jobs-dashboard-actions': {
+    id: 'features-jobs-dashboard-actions',
+    route: '/features',
+    anchor: 'jobsDashboardActions',
+    labelKey: 'relatedSettings.items.featuresJobsDashboardActions',
+    pageLabelKey: 'nav.features',
+    access: 'any_admin',
+  },
+  'caption-quran': {
+    id: 'caption-quran',
+    route: '/captions-settings/quran',
+    anchor: 'quran',
+    labelKey: 'relatedSettings.items.captionQuran',
+    pageLabelKey: 'nav.captionSettings',
+    access: 'any_admin',
+    externalOwner: 'caption-settings',
+  },
+  // Which pipelines get Retry and Cancel: on the live dashboard only (the jobsDashboard switch), for super admins
+  'operations-jobs-actions': {
+    id: 'operations-jobs-actions',
+    route: '/operations/jobs',
+    anchor: 'jobs-action-settings',
+    labelKey: 'relatedSettings.items.operationsJobsActions',
+    pageLabelKey: 'nav.operations',
+    access: 'super_admin',
+  },
 });
 
 /**
@@ -938,7 +1012,6 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'platform-community-uploads', to: 'costs-bunny', kind: 'affects' },
 
   { from: 'platform-qaf', to: 'caption-translation', kind: 'affects' },
-  { from: 'platform-qaf', to: 'features-quran-editions', kind: 'affects' },
 
   { from: 'platform-youtube-import', to: 'features-youtube-import', kind: 'depends_on' },
   { from: 'platform-youtube-import', to: 'features-upload', kind: 'depends_on' },
@@ -967,12 +1040,15 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'caption-translation', to: 'features-captions-translate', kind: 'depends_on' },
   { from: 'caption-translation', to: 'features-inline-translate', kind: 'depends_on' },
   { from: 'caption-translation', to: 'features-quran-editions', kind: 'depends_on' },
+  { from: 'caption-quran', to: 'features-quran-editions', kind: 'depends_on' },
+  { from: 'caption-quran', to: 'caption-translation', kind: 'affects' },
   { from: 'caption-translation', to: 'caption-budget', kind: 'depends_on' },
   { from: 'caption-translation', to: 'caption-deepl', kind: 'depends_on' },
   { from: 'caption-translation', to: 'costs-workers-ai', kind: 'shared_budget' },
 
   { from: 'caption-translation', to: 'translations-languages', kind: 'affects' },
   { from: 'caption-inline', to: 'features-inline-translate', kind: 'depends_on' },
+  { from: 'caption-inline', to: 'features-viewer-translated-titles', kind: 'depends_on' },
   { from: 'caption-inline', to: 'caption-budget', kind: 'shared_budget' },
   { from: 'caption-inline', to: 'translations-languages', kind: 'affects' },
 
@@ -1105,6 +1181,17 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'features-shorts-suggest-auto', to: 'features-shorts-suggest', kind: 'depends_on' },
   { from: 'features-shorts-extract', to: 'tiers-limits', kind: 'shared_limit' },
   { from: 'features-shorts-suggest', to: 'costs-ai-spend', kind: 'affects' },
+  { from: 'features-shorts-suggest-auto', to: 'tiers-limits', kind: 'shared_limit' },
+
+  // Switches whose limits or permissions per creator are in the tier editor
+  { from: 'tiers-limits', to: 'features-create-channel', kind: 'depends_on' },
+  { from: 'tiers-limits', to: 'features-audio-tracks', kind: 'depends_on' },
+  { from: 'tiers-limits', to: 'features-live-chat', kind: 'depends_on' },
+  { from: 'tiers-limits', to: 'features-live-premieres', kind: 'depends_on' },
+  { from: 'tiers-limits', to: 'features-live-events', kind: 'depends_on' },
+  { from: 'tiers-limits', to: 'features-agent-access', kind: 'depends_on' },
+
+  { from: 'operations-jobs-actions', to: 'features-jobs-dashboard-actions', kind: 'depends_on' },
 ]);
 
 /** Invert a relation kind when traversing an edge in reverse (`to` → `from`). */

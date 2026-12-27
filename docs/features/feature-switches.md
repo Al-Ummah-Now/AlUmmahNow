@@ -7,12 +7,13 @@ servers (wiki `epics/AUN-FEATURES-feature-switches.md`, decision O39).
 
 | Piece | Where |
 |---|---|
-| Registry: keys, groups, en/ar names and help, defaults, who may toggle, requirements, setup notes | `packages/shared-types/src/feature-registry.ts` |
+| Registry: keys, groups (`FEATURE_GROUPS`, named in `FEATURE_GROUP_TEXT`), en/ar names, one-line descriptions and help, defaults, who may toggle, requirements, settings links, setup notes | `packages/shared-types/src/feature-registry.ts` |
 | Storage: `feature_switches`, `feature_switch_changes` (search D1, migration 0077), read/write/history | `packages/shared-types/src/feature-switch-store.ts` |
 | Old settings follow the switch (captions settings, YouTube import, social, categorize visibility, tier requests) | `apps/api-videos/src/lib/features/switches.ts` (`overlaySwitch`, `syncLegacySwitch`) |
 | `/api/me/features` ANDs the effective switches in; ETag + 304 | `apps/api-videos/src/lib/features/index.ts`, `endpoints/creator/features.ts` |
 | Old settings and set-up state for the page | api-videos `GET /internal/admin/features/state` |
 | Page API: list, change, history; permissions, super admin, preconditions, audit | `apps/admin-api/src/routers/features.router.ts` |
+| The Features page: overview, group bar, filters, rows | `apps/admin-web/src/components/features/`, model in `src/lib/features/page-model.ts` |
 | Conditions to turn a switch on | `apps/admin-api/src/lib/feature-preconditions.ts` |
 | `/public/features` (www) follows the newsletter switch | `apps/admin-api/src/lib/public-features.ts` |
 
@@ -51,8 +52,14 @@ Audit page area Settings).
 
 ## Adding a switch
 
-1. Add the key to `FEATURE_KEYS` and its entry to `FEATURE_REGISTRY` (en/ar text, default, toggle,
-   confirm, requires, `userFeatureKeys`); a setup note in `FEATURE_SETUP_NOTES` if it needs setup.
-2. If it has an old setting, name it in `legacy` and make that reader call `overlaySwitch`.
-3. If turning it on needs a condition, add a check to `FEATURE_PRECONDITIONS`.
-4. Gate its routes (FEAT-2) and its background work (FEAT-5).
+1. Add the key to `FEATURE_KEYS` and its entry to `FEATURE_REGISTRY` (group, en/ar text, default,
+   toggle, confirm, requires, `userFeatureKeys`); a setup note in `FEATURE_SETUP_NOTES` if it needs
+   setup. `line` says in a few words what the feature does; `help` says what people lose while it is
+   off (the page shows it under "While it’s off").
+2. If the feature has its own settings, set `settingsHref` to the page and #section that hold them,
+   and relate the two in admin-web `src/lib/settings-relations.ts`. Without settings, leave it out:
+   the row then has no "Open settings". `setupHref` is only for a place where an admin can fix what
+   the setup note says is missing.
+3. If it has an old setting, name it in `legacy` and make that reader call `overlaySwitch`.
+4. If turning it on needs a condition, add a check to `FEATURE_PRECONDITIONS`.
+5. Gate its routes (FEAT-2) and its background work (FEAT-5).

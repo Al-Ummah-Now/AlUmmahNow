@@ -1,11 +1,11 @@
 'use client';
 
 /** Super admins: which pipelines have Retry and Cancel. One pipeline at a time is how they are rolled out (docs/admin/JOBS-DASHBOARD.md, Actions). */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { JOB_PIPELINES, type JobActionSettings } from '@al-ummah/shared-types';
 import Link from '@/components/AppLink';
 import { HelpCard } from '@/components/help/HelpCard';
-import { PageSave } from '@/components/settings';
+import { PageSave, RelatedSettings, SETTING_SECTION_CLASS, focusSettingAnchor, readFocusAnchor, settingAnchorId } from '@/components/settings';
 import { linkClass, primaryButtonClass } from '@/components/ui';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { reportError } from '@/lib/errors/reporter';
@@ -20,6 +20,12 @@ export function ActionSettings({ settings, onSaved }: { settings: JobActionSetti
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [error, setError] = useState<string | null>(null);
   const changed = JOB_PIPELINES.some((p) => chosen.includes(p) !== settings.pipelines.includes(p));
+
+  // The card comes after the jobs are read, too late for the shell's own jump to a linked section
+  useEffect(() => {
+    const anchor = settingAnchorId('operations-jobs-actions');
+    if (readFocusAnchor(window.location.search, window.location.hash) === anchor) focusSettingAnchor(anchor);
+  }, []);
 
   const save = async () => {
     setState('saving');
@@ -37,11 +43,12 @@ export function ActionSettings({ settings, onSaved }: { settings: JobActionSetti
     }
   };
   return (
-    <HelpCard help="operations.jobs-actions" className={`${panelClass} space-y-3 p-4`} data-testid="jobs-action-settings">
+    <HelpCard help="operations.jobs-actions" id={settingAnchorId('operations-jobs-actions')} className={`${panelClass} ${SETTING_SECTION_CLASS} space-y-3 p-4`} data-testid="jobs-action-settings">
       <h3 className="text-lg font-semibold">{t('jobsDash.settings.title')}</h3>
-      <Link href="/features" className={linkClass}>
+      <Link href="/features#jobsDashboardActions" className={linkClass}>
         {t('jobsDash.settings.features')}
       </Link>
+      <RelatedSettings settingId="operations-jobs-actions" className="border-t border-border pt-3" />
       {settings.on ? (
         <>
           <p className="text-fg-muted">{t('jobsDash.settings.intro')}</p>
