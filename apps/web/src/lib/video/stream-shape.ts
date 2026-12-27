@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger-client';
 
 /** The page does not wait longer than this: the player finds the shape itself later */
 const LOOK_FOR_MS = 2_000;
+// tenant-safe: the browser's own, kept by the stream's address, which is one brand's
 const known = new Map<string, number>();
 
 /** Width over height of the largest rendition a master playlist names; null when it names none. */
