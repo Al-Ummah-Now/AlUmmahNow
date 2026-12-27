@@ -6,7 +6,7 @@
  */
 import { expect, type Browser, type Page } from '@playwright/test';
 import { ns, test } from './builders';
-import { clearStream, createLiveStream, endStream, goOnAir, ownEdgeFor, ownEdgeOff } from './live-push';
+import { clearStream, createLiveStream, endStream, goOnAir } from './live-push';
 import { settleSession } from './studio';
 import { target } from './targets';
 import { apiFetch, menuTrigger, openMenuUntil, type WebUser } from './web-session';
@@ -36,7 +36,8 @@ test.describe('Release: live streams on the channel page', () => {
 
   test('a visitor sees a stream start and end on the open channel page', async ({ page, browser, ownData }) => {
     const owner = await ownData.createUser(page, 'rel-channel-live');
-    await ownData.grantCreator(owner);
+    // Two on air at once, the private one and the public one
+    await ownData.grantCreator(owner, 'unlimited');
     const channelId = await ownData.createChannel(owner);
     const streams: string[] = [];
     const create = async (input: Parameters<typeof createLiveStream>[2]) => {
@@ -46,7 +47,6 @@ test.describe('Release: live streams on the channel page', () => {
     };
     const watcher = await visitor(browser);
     try {
-      await ownEdgeFor(channelId);
       // Neither is anything for a visitor: one is private, one never got a time
       const hidden = await create({ title: `Private ${ns()}`, isPrivate: true });
       const stream = await create({ title: `On air ${ns()}` });
@@ -102,7 +102,6 @@ test.describe('Release: live streams on the channel page', () => {
       await expect(cards.first()).toContainText('Sooner');
     } finally {
       for (const id of streams) await clearStream(owner, id);
-      await ownEdgeOff(channelId);
       await watcher.context().close();
     }
   });
