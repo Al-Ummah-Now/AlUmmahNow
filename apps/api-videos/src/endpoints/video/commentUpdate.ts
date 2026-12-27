@@ -5,7 +5,7 @@ import R2Repository from "../../lib/r2Repo";
 import { maySpeakAs } from "../../lib/channelAccess";
 import Queue, { MessageType } from "../../lib/queue";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, normalizeCommentText, withoutDislikes } from "../../lib/comments";
+import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, normalizeCommentText, publicComment } from "../../lib/comments";
 import { broadcastInBackground } from "../../lib/websocket-notify";
 import { scanInBackground } from '../../lib/moderation-scan';
 import { isRestrictedVideo } from '../../lib/visibility';
@@ -180,8 +180,8 @@ export class CommentUpdate extends AuthenticatedRoute {
 
 		return {
 			success: true,
-			// Comment dislikes are hidden (2026-11-12)
-			result: { comment: withoutDislikes(updatedComment) },
+			// As the public sees it: no dislikes (2026-11-12), no moderation notes
+			result: { comment: publicComment(updatedComment) },
 		};
 	}
 }
