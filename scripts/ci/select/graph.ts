@@ -244,6 +244,8 @@ export const NODES: NodeDef[] = [
       'scripts/media-cdn/**',
       'scripts/ops/**',
       'scripts/cf-move/**',
+      // Makes the caption font in apps/web/public/fonts, run by hand
+      'scripts/fonts/**',
       // The release manifest tool the app repos copy (AUN-APP-UPDATES APPUPD-4)
       'scripts/app-release/**',
       'scripts/check-committed-secrets.mjs',
