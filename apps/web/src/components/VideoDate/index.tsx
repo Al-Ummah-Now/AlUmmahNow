@@ -8,9 +8,10 @@ import { formatAbsoluteDate, formatAbsoluteDateTime, formatViews, formatViewsExa
 
 import { joinMeta, metaSeparator } from '@/lib/i18n/meta-separator';
 import { MetaSep } from '@/components/ui/MetaSep';
+import { optionalPart } from '@/lib/chunk-loading/optional';
 
 /** Loaded by the watch page's own line only: the cards that share this file never need it */
-const HijriSecondaryDate = dynamic(() => import('@/components/islamic/HijriSecondaryDate').then((m) => m.HijriSecondaryDate), { ssr: false });
+const HijriSecondaryDate = dynamic(() => optionalPart(import('@/components/islamic/HijriSecondaryDate').then((m) => m.HijriSecondaryDate), 'HijriSecondaryDate'), { ssr: false });
 
 export interface DatedVideo {
   isLive?: boolean | null;
