@@ -131,3 +131,22 @@ it('largeOriginal retries 5xx responses and returns large original metadata once
 	assert.equal(calls, 3);
 	assert.deepEqual(out, { size, uploadId: 'up-5g' });
 });
+
+it('a large Studio export is read in place too, by its own route and without an upload id; Bunny\'s files are not', async () => {
+	const size = 5 * 1024 ** 3;
+	const from = (file: string, bytes: number) => largeOriginal({ fetchFn: async () => new Response(null, { status: 206, headers: { 'content-range': `bytes 0-0/${bytes}`, 'x-media-source': file } }) });
+	assert.deepEqual(await from('studio', size), { size, file: 'studio' });
+	assert.equal(await from('studio', size - 1), null);
+	assert.equal(await from('play_1080p.mp4', size), null);
+	assert.equal(await from('original', size), null, 'an original without its upload id is not pinned');
+
+	const asked: [string, HeadersInit | undefined][] = [];
+	const bytes: number[] = [];
+	const fetchRange = (async (url: string, init: RequestInit) => {
+		asked.push([url, init.headers]);
+		return new Response(Uint8Array.of(1, 2, 3), { status: 206, headers: { 'content-range': 'bytes 0-2/3' } });
+	}) as unknown as typeof fetch;
+	for await (const part of originalBytes({ size: 3, file: 'studio' }, undefined, undefined, { fetchRange })) bytes.push(...part);
+	assert.deepEqual(bytes, [1, 2, 3]);
+	assert.deepEqual(asked, [['http://source.internal/src', { range: 'bytes=0-2' }]]);
+});
