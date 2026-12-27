@@ -33,7 +33,11 @@ import { ownPublicVideos } from './test-utils/own-public-video';
 // One worker runs this file's tests in order, so its own data (beforeAll) is made once
 test.describe.configure({ mode: 'default' });
 
-const own = ownPublicVideos(test, 'playlists', [{}, {}], { playlist: true });
+// The first video's title is longer than two lines of a phone row, in both languages
+const own = ownPublicVideos(test, 'playlists', [
+  { title: 'E2E An explanation of the Forty Hadith with questions from the audience', titleAr: 'شرح الأربعين النووية كاملة مع أسئلة الحاضرين وأجوبتها في مجلس واحد' },
+  {},
+], { playlist: true });
 /** The file's own playlist channel */
 const ownChannel = () => ({ id: own.channelId(), name: own.channelName() });
 
@@ -60,6 +64,44 @@ async function expectImageShown(image: Locator) {
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   const box = await image.boundingBox();
   expect(box?.height ?? 0).toBeGreaterThan(20);
+}
+
+/**
+ * The playlist page's rows on a phone, and on a tablet where the panel leaves the list as little room: the title has
+ * room for whole words, two lines of it show, and the owner's buttons are big enough to touch and clear of it.
+ */
+async function expectRoomyRows(page: Page, buttons: number) {
+  for (const width of [320, 360, 390, 430, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rows = page.getByTestId('playlist-videos').getByRole('listitem');
+    await expect(rows.first()).toBeVisible();
+    const seen = await rows.evaluateAll((items) => items.map((row) => {
+      const title = row.querySelector('h2')!;
+      const box = title.getBoundingClientRect();
+      const targets = [...row.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+      return {
+        room: title.parentElement!.getBoundingClientRect().width,
+        lines: Math.round(box.height / parseFloat(getComputedStyle(title).lineHeight)),
+        cutSideways: title.scrollWidth > title.clientWidth + 1,
+        buttons: targets.length,
+        smallest: Math.min(...targets.flatMap((b) => [b.width, b.height])),
+        outside: targets.some((b) => b.left < 0 || b.right > document.documentElement.clientWidth),
+        overTitle: targets.some((b) => b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top),
+      };
+    }));
+    for (const [i, row] of seen.entries()) {
+      const what = `row ${i + 1} at ${width}px`;
+      expect(row.room, `${what}: the title's room`).toBeGreaterThanOrEqual(140);
+      expect(row.cutSideways, `${what}: a title cut in the middle of a line`).toBe(false);
+      expect(row.buttons, `${what}: buttons`).toBe(buttons);
+      if (buttons === 0) continue;
+      expect(row.smallest, `${what}: the smallest side of a button`).toBeGreaterThanOrEqual(44);
+      expect(row.outside, `${what}: a button outside the page`).toBe(false);
+      expect(row.overTitle, `${what}: a button over the title`).toBe(false);
+    }
+    expect(seen[0].lines, `the long title at ${width}px: lines`).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+  }
 }
 
 function managedRow(page: Page, title: string): Locator {
@@ -230,6 +272,14 @@ test.describe('Playlist page - visitor', () => {
     await expect(page.getByText('عامة', { exact: true })).toBeVisible();
   });
 
+  for (const locale of ['en', 'ar'] as const) {
+    test(`PLAY-014 titles have room on a phone (${locale})`, async ({ page }) => {
+      const [playlist] = await listChannelPlaylists(ownChannel().id);
+      await page.goto(`/${locale}/playlist/${playlist.id}`);
+      await expectRoomyRows(page, 0);
+    });
+  }
+
   test('PLAY-012 unknown playlist is a real 404 page', async ({ page }) => {
     const response = await page.goto('/en/playlist/00000000-0000-0000-0000-000000000000');
     expect(response?.status()).toBe(404);
@@ -248,7 +298,8 @@ test.describe('Playlist page - owner', () => {
     try {
       await page.goto(`/en/playlist/${id}`);
       const list = page.getByRole('list').filter({ has: page.getByRole('heading', { level: 2 }) });
-      const titles = () => list.getByRole('heading', { level: 2 }).allInnerTexts();
+      // The last two words of a title are kept together with a no-break space
+      const titles = async () => (await list.getByRole('heading', { level: 2 }).allInnerTexts()).map((text) => text.replace(/\u00a0/g, ' '));
       await expect.poll(titles).toEqual([videos[0].title, videos[1].title]);
       await expect(list.getByRole('listitem').first().getByRole('button', { name: 'Move up' })).toBeDisabled();
 
@@ -268,6 +319,19 @@ test.describe('Playlist page - owner', () => {
       await deletePlaylistQuietly(owner, channelId(), id);
     }
   });
+
+  for (const locale of ['en', 'ar'] as const) {
+    test(`PLAY-022 titles have room on a phone and the owner's buttons can be touched (${locale})`, async ({ page }) => {
+      const { id } = await createPlaylist(owner, channelId(), { title: tempName('Phone rows'), videoIds: own.videos().slice(0, 2).map((v) => v.id) });
+      try {
+        await page.goto(`/${locale}/playlist/${id}`);
+        await expect(page.getByTestId('playlist-video-actions').first()).toBeVisible();
+        await expectRoomyRows(page, 3);
+      } finally {
+        await deletePlaylistQuietly(owner, channelId(), id);
+      }
+    });
+  }
 
   test('PLAY-021 a private playlist is visible to its owner only', async ({ page, browser }) => {
     const title = tempName('Private');

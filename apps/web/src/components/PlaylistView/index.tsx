@@ -17,6 +17,7 @@ import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import { getLocalizedValue, formatDate } from '@al-ummah/shared-types';
 import { ShareLinkButton } from '@/components/share/ShareLinkButton';
 import { formatVideoCount } from '@/lib/format/videoMeta';
+import { keepLastWordsTogether } from '@/lib/format/titleWrap';
 import { VideoMeta } from '@/components/VideoDate';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHydrated } from '@/hooks/useHydrated';
@@ -285,15 +286,18 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
               <p className="text-gray-600 dark:text-gray-400">{t.playlist.emptyPlaylist}</p>
             </div>
           ) : (
-            <ol className="space-y-3">
+            // The rows follow the list's own width, not the window's: beside the playlist's panel a tablet's list is as
+            // narrow as a phone's. Narrow: Watch later's phone row (theme/library-list.css), no number and the title
+            // beside the thumbnail, with the owner's buttons on a line of their own under it
+            <ol className="@container space-y-3" data-testid="playlist-videos">
               {videos.map((video, index) => {
                 const videoTitle = removeUnwantedChars(getLocalizedValue(video.titleLocalized, video.title, lang));
                 const duration = formatDuration(video.duration, lang);
                 return (
-                  <li key={video.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/60">
-                    <span className="w-6 text-center text-sm text-gray-500 flex-shrink-0">{index + 1}</span>
-                    <Link href={getWatchHref(lang, video.id, { id: playlist.id, index: storedIndexOf(playlist.videos, video.id, index) })} className="flex flex-1 min-w-0 items-center gap-3 group" data-testid="playlist-video-link">
-                      <div className="w-32 sm:w-40 flex-shrink-0 rounded overflow-hidden">
+                  <li key={video.id} className="flex flex-wrap items-center gap-x-3 py-1.5 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/60 @lg:flex-nowrap @lg:p-2">
+                    <span className="hidden w-6 text-center text-sm text-gray-500 flex-shrink-0 @lg:block">{index + 1}</span>
+                    <Link href={getWatchHref(lang, video.id, { id: playlist.id, index: storedIndexOf(playlist.videos, video.id, index) })} className="flex flex-1 min-w-0 items-start gap-2.5 group @lg:items-center @lg:gap-3" data-testid="playlist-video-link">
+                      <div className="w-34 flex-shrink-0 rounded overflow-hidden @lg:w-40">
                         <VideoThumbnail src={video.thumbnailUrl} alt={videoTitle} sizes="160px" style={THUMBNAIL_16_9} loading={index < LEADING_CARDS ? 'eager' : undefined}>
                           {duration && (
                             <span className={`absolute bottom-1 ${isRTL ? 'left-1' : 'right-1'} bg-black/80 text-white text-xs px-1 rounded`}>
@@ -302,9 +306,9 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           )}
                         </VideoThumbnail>
                       </div>
-                      <div className="min-w-0">
-                        <h2 dir="auto" className="own-dir text-sm sm:text-base font-medium text-gray-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                          {videoTitle}
+                      <div className="min-w-0 flex-1">
+                        <h2 dir="auto" className="own-dir text-sm @lg:text-base font-medium text-gray-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                          {keepLastWordsTogether(videoTitle)}
                         </h2>
                         {video.channelName && (
                           <p dir="auto" className="own-dir text-xs text-gray-600 dark:text-gray-400 truncate">{channelLabel(video, lang)}</p>
@@ -314,12 +318,12 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                     </Link>
 
                     {isOwner && (
-                      <div className="flex items-center gap-1 flex-shrink-0">
+                      <div className="flex basis-full items-center justify-end gap-1 flex-shrink-0 @lg:basis-auto" data-testid="playlist-video-actions">
                         <button
                           type="button"
                           onClick={() => handleMove(index, index - 1)}
                           disabled={busy || index === 0}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
+                          className="grid size-11 place-items-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon @lg:size-8"
                           aria-label={t.playlist.moveUp}
                           title={t.playlist.moveUp}
                         >
@@ -329,7 +333,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           type="button"
                           onClick={() => handleMove(index, index + 1)}
                           disabled={busy || index === videos.length - 1}
-                          className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon"
+                          className="grid size-11 place-items-center rounded hover:bg-gray-200 dark:hover:bg-gray-700 aun-disabled-icon @lg:size-8"
                           aria-label={t.playlist.moveDown}
                           title={t.playlist.moveDown}
                         >
@@ -339,7 +343,7 @@ export default function PlaylistView({ playlistId, initialPlaylist, initialParti
                           type="button"
                           onClick={() => handleRemove(video.id)}
                           disabled={busy}
-                          className="p-2 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 aun-disabled-icon"
+                          className="grid size-11 place-items-center rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 aun-disabled-icon @lg:size-8"
                           aria-label={t.playlist.removeFromPlaylist}
                           title={t.playlist.removeFromPlaylist}
                         >
