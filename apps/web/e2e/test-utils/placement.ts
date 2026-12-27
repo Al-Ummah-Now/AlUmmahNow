@@ -333,6 +333,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/account-menu.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (shared nav, docs/design/NAV.md)' },
   'apps/web/e2e/themes/notifications.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn' },
   'apps/web/e2e/themes/home-hero.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (the featured art has no light-mode fade, #1556)' },
+  'apps/web/e2e/themes/lost-chunk.spec.ts': { placement: 'local', reason: 'already local: next start + mock-server.mjs (a script file that does not arrive on the watch page: asked for again, no reload)' },
   'apps/web/e2e/themes/consent-phone.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs (the consent notice is never clamped on phones, #1587)' },
   'apps/web/e2e/themes/pages.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs' },
   'apps/web/e2e/themes/settings-nav.spec.ts': { placement: 'local', reason: 'already local: mock-server.mjs + cookie signIn (account settings tabs contrast in every theme)' },

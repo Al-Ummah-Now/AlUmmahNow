@@ -87,6 +87,12 @@ every action once, like the old behaviour did on every deploy, so rotate only wi
 - `ChunkLoadError`
 - a failed dynamic import
 
+On the web app a chunk that did not arrive is first asked for twice more (`src/lib/chunk-loading/retry.ts`, after 0.4 s
+and 1.2 s, started by `src/instrumentation-client.ts`), so one dropped request does not reload the page. Script tags in the page's HTML can fail before webpack is there to
+notice; `early-retry-script.ts`, first in `<head>`, takes the failed tag away and asks again. The recovery
+starts only when the last try fails. A small extra the page is complete without (`optionalPart`: the prayer reminder,
+the Hijri date) is then left out and reported, instead of replacing the page with the error screen.
+
 It reports the event through `reportVersionSkew` in `report.ts`. **The error-reporting pipeline hooks in there.** It then
 shows a small themed notice in English or Arabic, and reloads after about 1.5 s. The raw Next.js message is never shown.
 

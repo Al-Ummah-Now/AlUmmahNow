@@ -56,6 +56,7 @@ import { channelBackdrop, channelDesignForRoute, type ChannelDesignForPage } fro
 import { forcedModeScript } from "@/lib/channel-design/render";
 import { GUEST_BLOCKS_SYNC_SCRIPT } from "@/lib/viewer-blocks/guest-sync-script";
 import { STATIC_FILE_HEADER } from "@/lib/http/static-file";
+import { EARLY_SCRIPT_RETRY } from "@/lib/chunk-loading/early-retry-script";
 import { MODE_MIGRATE_SCRIPT } from "@/lib/theme/color-mode";
 // The lantern street's tile variant, picked per request on the server (shared street module)
 import { pickStreetVariant } from "../../../../packages/fanous-tokens/street/fanous-street.js";
@@ -179,6 +180,7 @@ function EmbedDocument({ locale, nonce, theme, themeCss, design, children }: { l
       data-aun-explicit-mode=""
       suppressHydrationWarning>
       <head>
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: EARLY_SCRIPT_RETRY }} />
         <ThemePackageStyle css={themeCss} nonce={nonce} />
         {design?.themeCss && <style nonce={nonce} data-channel-theme={design.themeId} dangerouslySetInnerHTML={{ __html: design.themeCss }} />}
         {design?.css && <style nonce={nonce} data-channel-design-style="" dangerouslySetInnerHTML={{ __html: design.css }} />}
@@ -237,6 +239,8 @@ export default async function RootLayout({ children, }: Readonly<{ children: Rea
       data-fanous-street-variant={streetVariant}
       suppressHydrationWarning>
       <head>
+        {/* First: a script of the page that did not arrive is asked for again (lib/chunk-loading/early-retry-script.ts) */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: EARLY_SCRIPT_RETRY }} />
         {/* Signed out: blocks only in localStorage reach the cookie before anything paints (lib/viewer-blocks/guest-sync-script.ts) */}
         {!user && <script nonce={nonce} dangerouslySetInnerHTML={{ __html: GUEST_BLOCKS_SYNC_SCRIPT }} />}
         {/* Light / Dark: an old saved "system" becomes the device's mode once (src/lib/theme/color-mode.ts) */}
