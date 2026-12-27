@@ -1,6 +1,6 @@
 import { can, channelRoleOf, localizedDisplayNames, resolveDisplayName, type Channel, type CommunityPost, type NameFields, type PostComment } from '@al-ummah/shared-types';
 import R2Repository from '../../lib/r2Repo';
-import { openPost } from '../../lib/community-posts';
+import { openPost, type OpenPostEnv } from '../../lib/community-posts';
 import { linkableUserHandle } from '../../lib/userHandles';
 import { channelNamesByIds } from '../../lib/channelNames';
 
@@ -111,7 +111,7 @@ export type PostOwnerCheck =
  * admin, moderator). Roles come from the channel record, never site roles.
  */
 export async function loadPostForModeration(
-  env: { community_posts: R2Bucket; channels: R2Bucket },
+  env: OpenPostEnv & { channels: R2Bucket },
   postChannelId: string,
   postId: string,
   userId: string

@@ -314,6 +314,7 @@ describe('aun posts, analytics, import, social and sites (group E part 2)', () =
 		assert.equal(await run(io, 'posts', 'delete', 'p1'), 2);
 		assert.equal(b.find('DELETE', '/api/v1/community/channels/ch1/posts/p1').length, 0);
 		assert.equal(await run(io, 'posts', 'create', '--question', 'Which day?', '--options', 'Friday'), 2);
+		assert.equal(await run(io, 'posts', 'create', '--text', 'Hello', '--visibility', 'members'), 2);
 		assert.equal(await run(io, 'posts', 'create', '--question', 'Which day?', '--options', 'Friday,Saturday'), 0);
 		const body = JSON.parse(b.find('POST', '/api/v1/community/channels/ch1/posts')[0]!.body);
 		assert.deepEqual(body, { type: 'poll', poll: { question: 'Which day?', options: [{ text: 'Friday' }, { text: 'Saturday' }] } });

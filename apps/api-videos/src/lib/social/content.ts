@@ -6,7 +6,6 @@
 import {
 	PostStatus,
 	PostType,
-	PostVisibility,
 	isPostLocale,
 	isShort,
 	isVideoPubliclyVisible,
@@ -210,7 +209,6 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	if (!obj) return null;
 	let post = (await obj.json()) as CommunityPost;
 	if (post.status !== PostStatus.PUBLISHED && post.status !== PostStatus.SCHEDULED) return null;
-	if (post.visibility && post.visibility !== PostVisibility.PUBLIC) return null;
 	if (!canOpenPost(post, ANY_READER)) return null;
 	// A Quran card keeps its verse in Content Sync: its text and the images of the current copy are filled in the way
 	// readers get them (feeds and previews skip it, like the playback lookup)

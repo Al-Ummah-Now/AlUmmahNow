@@ -1,5 +1,5 @@
 import { hydrateDesignedCard } from '../../lib/cards/publish';
-import { canOpenPost, postForViewer, postReader, withViewerState } from '../../lib/community-posts';
+import { openLoadedPosts, postForViewer, postReader, withViewerState } from '../../lib/community-posts';
 import { withPostViews } from '../../lib/post-views';
 import { z } from 'zod';
 import R2Repository from '../../lib/r2Repo';
@@ -94,7 +94,7 @@ export class ListCommunityPosts extends OptionalAuthRoute {
       const endIdx = startIdx + limit;
       const pagePostIds = index.postIds.slice(startIdx, endIdx);
 
-      const posts: CommunityPost[] = [];
+      const loaded: CommunityPost[] = [];
 
       for (const postId of pagePostIds) {
         const postKey = `posts/${postChannelId}/${postId}.json`;
@@ -102,10 +102,6 @@ export class ListCommunityPosts extends OptionalAuthRoute {
 
         if (postData) {
           const post = (await postData.json()) as CommunityPost;
-
-          if (!canOpenPost(post, reader)) {
-            continue;
-          }
 
           // Filter by status
           if (post.status !== status && status !== PostStatus.PUBLISHED) {
@@ -125,9 +121,12 @@ export class ListCommunityPosts extends OptionalAuthRoute {
             }
           }
 
-          posts.push(postForViewer(post, reader.manager));
+          loaded.push(post);
         }
       }
+      // What this reader may open (one subscription lookup for the page, only when a post needs it)
+      const opened = await openLoadedPosts(c.env.NOTIFICATIONS_DB, viewerId, loaded.map((post) => ({ channelId: postChannelId, post, reader })));
+      const posts = opened.flatMap((entry) => (entry ? [postForViewer(entry.post, reader.manager)] : []));
 
       // Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
       await withPostViews(c.env.NOTIFICATIONS_DB, posts);

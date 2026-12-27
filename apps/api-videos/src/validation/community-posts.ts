@@ -1,4 +1,20 @@
-import { PostType } from '@al-ummah/shared-types';
+import { POST_AUDIENCES, PostType, PostVisibility } from '@al-ummah/shared-types';
+import { z } from 'zod';
+
+/**
+ * Who a post is for, on create and update. The contract offers POST_AUDIENCES; `members` still parses,
+ * so that asking for it gets audienceProblem's answer and not a list of enum values.
+ */
+export const postAudience = () => z.nativeEnum(PostVisibility).openapi({ enum: [...POST_AUDIENCES], description: 'Who sees the post: everyone, or the channel’s subscribers (code visibility_unavailable for any other audience)' });
+
+/**
+ * Channels have no members, so no post can be made for them. A post stored as `members` may be sent back
+ * as it is (an edit of its text from an app that sends every field), which changes nothing.
+ */
+export function audienceProblem(visibility: unknown, stored?: unknown): { error: string; code: string; field: string } | null {
+  if (visibility !== PostVisibility.MEMBERS || stored === PostVisibility.MEMBERS) return null;
+  return { error: 'Posts for members are not available. Choose public or subscribers', code: 'visibility_unavailable', field: 'visibility' };
+}
 
 export async function validateCreatePost(data: any, user: any) {
   const errors = [];
@@ -157,7 +173,7 @@ export async function validateUpdatePost(data: any, existingPost: any, user: any
   }
 
   // Cannot update if voting has started
-  if (existingPost.poll?.totalVotes > 0 && (data.poll || data.content)) {
+  if (existingPost.poll?.totalVotes > 0 && (data.poll || (data.content && data.content !== existingPost.content))) {
     return { valid: false, error: 'Cannot modify post after voting has started' };
   }
 

@@ -13,7 +13,7 @@ import { hydrateDesignedCard } from '../lib/cards/publish';
  *        `complete` = the whole index fitted in `limit`. 404 when the channel is gone.
  */
 import { Hono } from 'hono';
-import { PostVisibility, type CommunityPost } from '@al-ummah/shared-types';
+import { type CommunityPost } from '@al-ummah/shared-types';
 import { logger } from '../lib/logger';
 import { ANY_READER, canOpenPost, isPostPublic } from '../lib/community-posts';
 import { rethrowBusy } from '../lib/r2Repo';
@@ -68,7 +68,7 @@ app.get('/:channelId/:postId', async (c) => {
 		const obj = await c.env.community_posts.get(`posts/${channelId}/${postId}.json`);
 		if (!obj) return c.json({ error: 'not_found' }, 404);
 		const post = (await obj.json()) as CommunityPost;
-		if (!canOpenPost(post, ANY_READER) || (post.visibility ?? PostVisibility.PUBLIC) !== PostVisibility.PUBLIC) {
+		if (!canOpenPost(post, ANY_READER)) {
 			return c.json({ error: 'not_found' }, 404);
 		}
 		const ch = await c.env.channels.get(channelId);

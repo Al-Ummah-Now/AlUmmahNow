@@ -19,7 +19,7 @@ import { isPostSaved, listLikedIds, listSavedPostIds, pruneLikes, savePost, toLi
 import { ResponseError } from "../../lib/types";
 import { videoViewer } from '../../lib/videoViewer';
 import { memoChannels } from '../../lib/channelAccess';
-import { openPost, postForViewer } from '../../lib/community-posts';
+import { openPost, openPosts, postForViewer } from '../../lib/community-posts';
 
 const OptionalChannelHeader = z.object({ channelId: Str({ description: "Active channel ID" }).optional().nullable() });
 const PageQuery = z.object({
@@ -92,13 +92,9 @@ export class SavedPostsList extends AuthenticatedRoute {
 		const page = await listSavedPostIds(db, userId, query);
 
 		const { channels } = memoChannels(c.env as never);
-		const posts = await Promise.all(
-			page.items.map(async (item) => {
-				if (!item.channelId) return null;
-				const opened = await openPost({ community_posts: c.env.community_posts, channels }, item.channelId, item.postId, userId);
-				return opened && postForViewer(opened.post, opened.reader.manager);
-			}),
-		);
+		const saved = page.items.map((item) => ({ postId: item.postId, channelId: item.channelId ?? '' }));
+		const opened = await openPosts({ community_posts: c.env.community_posts, channels, NOTIFICATIONS_DB: db }, saved, userId);
+		const posts = opened.map((entry) => entry && postForViewer(entry.post, entry.reader.manager));
 		const items = posts
 			.map((post, i) => (post ? { ...post, savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
 			.filter(Boolean);

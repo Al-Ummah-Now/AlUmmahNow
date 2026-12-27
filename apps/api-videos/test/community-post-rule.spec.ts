@@ -23,11 +23,15 @@ import { UnlikePostComment } from '../src/endpoints/community/post-comment-unlik
 import { PinPostComment, UnpinPostComment } from '../src/endpoints/community/post-comment-pin';
 import { HeartPostComment, UnheartPostComment } from '../src/endpoints/community/post-comment-heart';
 import { ApprovePostComment, HoldPostComment, RestorePostComment } from '../src/endpoints/community/post-comment-moderation';
+import { CreateCommunityPost } from '../src/endpoints/community/create-post';
 import { CardImage } from '../src/endpoints/community/cards';
 import { SavedPostAdd, SavedPostsList } from '../src/endpoints/library/liked';
 import { ReportCreate } from '../src/endpoints/moderation/reportCreate';
 import postsInternal from '../src/routers/posts-internal.router';
 import { listPosts } from '../src/lib/admin/service';
+import { canOpenPost, isPostPublic } from '../src/lib/community-posts';
+import { subscribe, unsubscribe } from '../src/lib/subscription-store';
+import { loadSocialContent } from '../src/lib/social/content';
 import { MemoryBucket, MemoryQueue, buildApp } from './helpers';
 import { createSqliteD1 } from './sqlite-d1';
 
@@ -38,10 +42,16 @@ const KEY = `posts/${CH}/${ID}.json`;
 const ROOT = `/channels/${CH}/posts/${ID}`;
 const COMMENT = `${ROOT}/comments/c1`;
 
-/** The author wrote the post and has since left the channel; the owner and the editor manage its posts; the moderator only its comments. */
-const READERS = { 'signed out': null, 'another viewer': 'other', 'the author': 'author', 'a comment moderator': 'mod', 'the channel owner': 'owner', 'an editor': 'editor' } as const;
+/** The author wrote the post and has since left the channel; the owner and the editor manage its posts; the moderators only its comments.
+ * The subscriber and one moderator subscribe to the channel; the former subscriber did until a moment ago.
+ */
+const READERS = {
+	'signed out': null, 'another viewer': 'other', 'the author': 'author', 'a former subscriber': 'former', 'a subscriber': 'sub',
+	'a comment moderator': 'mod', 'a subscribed comment moderator': 'submod', 'the channel owner': 'owner', 'an editor': 'editor',
+} as const;
 type Reader = keyof typeof READERS;
 const MANAGERS: Reader[] = ['the channel owner', 'an editor'];
+const SUBSCRIBERS: Reader[] = ['a subscriber', 'a subscribed comment moderator'];
 
 const PUBLISHED = {
 	id: ID, channelId: CH, userId: 'owner', authorId: 'author', type: 'poll', content: 'Words of the post', status: 'published', visibility: 'public',
@@ -62,10 +72,38 @@ const WAITING: Record<string, Record<string, unknown>> = {
 	'held by review': { review: { status: 'in_review' } },
 	'rejected by review': { review: { status: 'rejected' } },
 };
+/** Published, for some readers only */
+const AUDIENCES: Array<[state: string, post: Record<string, unknown>, open: Reader[]]> = [
+	['for subscribers', { visibility: 'subscribers' }, [...SUBSCRIBERS, ...MANAGERS]],
+	['stored for members', { visibility: 'members' }, MANAGERS],
+	['an audience we do not know', { visibility: 'friends' }, MANAGERS],
+	['hidden, for subscribers', { visibility: 'subscribers', isHidden: true }, []],
+	['scheduled, for subscribers', { visibility: 'subscribers', ...WAITING.scheduled }, MANAGERS],
+];
 
-function env(post: Record<string, unknown> | null, viewer: string | null, channel: Record<string, unknown> = {}) {
-	const comment = { id: 'c1', postId: ID, channelId: viewer ?? 'x', userId: viewer ?? 'x', content: 'A comment', userDisplayName: 'N', likes: 0, repliesCount: 0, createdAt: NOW };
+/** The subscriptions, and how many times an answer looked them up. */
+async function subscriptions() {
 	const db = createSqliteD1();
+	for (const userId of ['sub', 'submod', 'former']) await subscribe(db, { id: CH }, { userId, channelId: `${userId}-channel` });
+	// Another channel's subscriber is not this one's
+	await subscribe(db, { id: 'elsewhere' }, { userId: 'other' });
+	await unsubscribe(db, { id: CH }, { userId: 'former', channelId: 'former-channel' });
+	const lookups = { count: 0 };
+	return {
+		lookups,
+		db: new Proxy(db, {
+			get(target, key) {
+				if (key === 'prepare') return (sql: string) => { if (/FROM channel_subscriptions/.test(sql)) lookups.count++; return target.prepare(sql); };
+				const value = Reflect.get(target, key);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		}),
+	};
+}
+type Subscriptions = Awaited<ReturnType<typeof subscriptions>>;
+
+function env(post: Record<string, unknown> | null, viewer: string | null, channel: Record<string, unknown> = {}, subs?: Subscriptions) {
+	const comment = { id: 'c1', postId: ID, channelId: viewer ?? 'x', userId: viewer ?? 'x', content: 'A comment', userDisplayName: 'N', likes: 0, repliesCount: 0, createdAt: NOW };
 	return {
 		community_posts: new MemoryBucket({
 			...(post ? { [KEY]: { ...PUBLISHED, ...post } } : {}),
@@ -75,12 +113,12 @@ function env(post: Record<string, unknown> | null, viewer: string | null, channe
 			[`comments/${ID}/top-level/index.json`]: { postId: ID, commentIds: ['c1'] },
 		}),
 		channels: new MemoryBucket({
-			[CH]: { id: CH, userId: 'owner', name: 'Channel', members: [{ userId: 'editor', role: 'editor' }, { userId: 'mod', role: 'moderator' }], ...channel },
+			[CH]: { id: CH, userId: 'owner', name: 'Channel', members: [{ userId: 'editor', role: 'editor' }, { userId: 'mod', role: 'moderator' }, { userId: 'submod', role: 'moderator' }], ...channel },
 		}),
 		profiles: new MemoryBucket(),
 		reports: new MemoryBucket(),
 		queue: new MemoryQueue(),
-		NOTIFICATIONS_DB: db,
+		NOTIFICATIONS_DB: subs?.db ?? createSqliteD1(),
 		SEARCH_DB: undefined,
 	};
 }
@@ -88,6 +126,7 @@ function env(post: Record<string, unknown> | null, viewer: string | null, channe
 function app(viewer: string | null) {
 	return buildApp((r) => {
 		r.get('/channels/:channelId/posts', ListCommunityPosts);
+		r.post('/channels/:channelId/posts', CreateCommunityPost);
 		r.get('/channels/:channelId/posts/:postId', GetCommunityPost);
 		r.put('/channels/:channelId/posts/:postId', UpdateCommunityPost);
 		r.get('/posts/:postId', LocateCommunityPost);
@@ -152,15 +191,15 @@ const ENDPOINTS: Array<[name: string, access: Access, method: string, path: stri
 const ALLOWED: Record<Access, Reader[]> = {
 	anyone: Object.keys(READERS) as Reader[],
 	'signed in': (Object.keys(READERS) as Reader[]).filter((r) => r !== 'signed out'),
-	'comment moderators': ['a comment moderator', 'the channel owner'],
+	'comment moderators': ['a comment moderator', 'a subscribed comment moderator', 'the channel owner'],
 	'post managers': MANAGERS,
 };
 
 for (const [name, access, method, path, body] of ENDPOINTS) {
 	describe(`${name}: ${method} ${path.replace(ID, ':postId')}`, () => {
-		const refused = async (reader: Reader, state: string, post: Record<string, unknown>, channel: Record<string, unknown> = {}) => {
+		const refused = async (reader: Reader, state: string, post: Record<string, unknown>, channel: Record<string, unknown> = {}, subs?: Subscriptions) => {
 			const viewer = READERS[reader];
-			const e = env(post, viewer, channel);
+			const e = env(post, viewer, channel, subs);
 			const before = JSON.stringify([...e.community_posts.store]);
 			const got = await call(e, viewer, method, path, body);
 			assert.equal(got.status, 404, `${state}, ${reader}: ${got.text}`);
@@ -193,6 +232,32 @@ for (const [name, access, method, path, body] of ENDPOINTS) {
 						assert.notEqual(got.status, 404, `${state}, ${reader}: ${got.text}`);
 					}
 				}
+			}
+		});
+
+		it('a post for some readers only is not found for the rest, on one subscription lookup at most', async () => {
+			for (const [state, post, open] of AUDIENCES) {
+				for (const reader of ALLOWED[access]) {
+					const subs = await subscriptions();
+					subs.lookups.count = 0;
+					if (open.includes(reader)) {
+						const viewer = READERS[reader];
+						const got = await call(env(post, viewer, {}, subs), viewer, method, path, body);
+						assert.ok(got.status < 300 || (name === 'restore a comment' && got.status === 409) || (post.status && got.status !== 404), `${state}, ${reader}: ${got.status} ${got.text}`);
+					} else await refused(reader, state, post, {}, subs);
+					// Asked only of a signed-in reader who does not manage the posts, about a post that turns on it
+					const asked = state === 'for subscribers' && READERS[reader] !== null && !MANAGERS.includes(reader);
+					assert.equal(subs.lookups.count, asked ? 1 : 0, `${state}, ${reader}: lookups`);
+				}
+			}
+		});
+
+		it('a public post never asks about subscriptions', async () => {
+			for (const reader of ALLOWED[access]) {
+				const subs = await subscriptions();
+				subs.lookups.count = 0;
+				await call(env({}, READERS[reader], {}, subs), READERS[reader], method, path, body);
+				assert.equal(subs.lookups.count, 0, reader);
 			}
 		});
 	});
@@ -231,8 +296,111 @@ describe('reads of many posts', () => {
 	});
 });
 
+describe('reads of many posts, for subscribers', () => {
+	const at = (channelId: string, id: string) => `posts/${channelId}/${id}.json`;
+	const listed = (text: string) => (JSON.parse(text) as { posts: { id: string }[] }).posts.map((p) => p.id);
+
+	it("a page of the channel's posts leaves out those its reader may not open, on one lookup", async () => {
+		for (const [reader, viewer] of Object.entries(READERS)) {
+			const subs = await subscriptions();
+			const e = env({}, viewer, {}, subs);
+			for (const [id, visibility] of [['s1', 'subscribers'], ['s2', 'subscribers'], ['m1', 'members']]) e.community_posts.store.set(at(CH, id), JSON.stringify({ ...PUBLISHED, id, visibility }));
+			e.community_posts.store.set(`posts/${CH}/index.json`, JSON.stringify({ postIds: [ID, 's1', 's2', 'm1'], lastUpdated: NOW }));
+			subs.lookups.count = 0;
+			const got = await call(e, viewer, 'GET', `/channels/${CH}/posts`);
+			const manager = MANAGERS.includes(reader as Reader);
+			const expected = manager ? [ID, 's1', 's2', 'm1'] : SUBSCRIBERS.includes(reader as Reader) ? [ID, 's1', 's2'] : [ID];
+			assert.deepEqual(listed(got.text).sort(), expected.sort(), reader);
+			assert.equal(subs.lookups.count, viewer && !manager ? 1 : 0, reader);
+			if (viewer) assert.equal(got.cache, 'private, no-store');
+		}
+	});
+
+	it('saved posts of several channels take one lookup, and a subscription that ended closes its posts', async () => {
+		const subs = await subscriptions();
+		const e = env({ visibility: 'subscribers' }, 'sub', {}, subs);
+		await subscribe(subs.db, { id: 'ch2' }, { userId: 'sub' });
+		e.channels.store.set('ch2', JSON.stringify({ id: 'ch2', userId: 'owner2' }));
+		e.community_posts.store.set(at('ch2', 'p2'), JSON.stringify({ ...PUBLISHED, id: 'p2', channelId: 'ch2', visibility: 'subscribers' }));
+		for (const [postId, channelId] of [[ID, CH], ['p2', 'ch2']]) assert.equal((await call(e, 'sub', 'POST', '/library/saved-posts', { postId, channelId })).status, 200);
+		const saved = async () => {
+			subs.lookups.count = 0;
+			const { result } = JSON.parse((await call(e, 'sub', 'GET', '/library/saved-posts')).text) as { result: { items: { id: string }[] } };
+			assert.equal(subs.lookups.count, 1);
+			return result.items.map((p) => p.id).sort();
+		};
+		assert.deepEqual(await saved(), [ID, 'p2'].sort());
+		await unsubscribe(subs.db, { id: 'ch2' }, { userId: 'sub' });
+		assert.deepEqual(await saved(), [ID]);
+	});
+
+	it('without the subscriptions database a post for subscribers opens to those who manage it only', async () => {
+		for (const reader of ['a subscriber', 'the channel owner'] as const) {
+			const got = await call({ ...env({ visibility: 'subscribers' }, READERS[reader]), NOTIFICATIONS_DB: undefined } as never, READERS[reader], 'GET', ROOT);
+			assert.equal(got.status, reader === 'a subscriber' ? 404 : 200, reader);
+		}
+	});
+});
+
+describe('the audience of a post', () => {
+	const create = (body: Record<string, unknown>) => call(env(null, 'owner'), 'owner', 'POST', `/channels/${CH}/posts`, { type: 'text', content: 'Hello', ...body });
+	const refusal = { error: 'Posts for members are not available. Choose public or subscribers', code: 'visibility_unavailable', field: 'visibility' };
+	const stored = (e: ReturnType<typeof env>) => JSON.parse(String(e.community_posts.store.get(KEY))) as { visibility?: string; content: string };
+
+	it('members is refused on a new post, and nothing is stored', async () => {
+		const e = env(null, 'owner');
+		const before = JSON.stringify([...e.community_posts.store]);
+		const got = await call(e, 'owner', 'POST', `/channels/${CH}/posts`, { type: 'text', content: 'Hello', visibility: 'members' });
+		assert.equal(got.status, 400);
+		assert.deepEqual(JSON.parse(got.text), refusal);
+		assert.equal(JSON.stringify([...e.community_posts.store]), before);
+		assert.equal((await create({ visibility: 'friends' })).status, 400);
+	});
+
+	it('public, subscribers and no choice are stored', async () => {
+		for (const [visibility, expected] of [['public', 'public'], ['subscribers', 'subscribers'], [undefined, 'public']]) {
+			const got = await create({ visibility });
+			assert.equal(got.status, 200, got.text);
+			assert.equal((JSON.parse(got.text) as { post: { visibility: string } }).post.visibility, expected);
+		}
+	});
+
+	it('a post cannot be changed to members', async () => {
+		for (const visibility of ['public', 'subscribers']) {
+			const e = env({ visibility }, 'owner');
+			const got = await call(e, 'owner', 'PUT', ROOT, { visibility: 'members', content: 'Changed' });
+			assert.equal(got.status, 400);
+			assert.deepEqual(JSON.parse(got.text), refusal);
+			assert.deepEqual([stored(e).visibility, stored(e).content], [visibility, PUBLISHED.content]);
+		}
+	});
+
+	it('a stored members post can still be edited and given an audience, with votes in its poll too', async () => {
+		const poll = { ...PUBLISHED.poll, totalVotes: 3 };
+		for (const [body, visibility] of [
+			[{ commentsEnabled: false }, 'members'],
+			[{ commentsEnabled: false, visibility: 'members' }, 'members'],
+			// Studio sends the text it was given back with the new audience
+			[{ content: PUBLISHED.content, visibility: 'subscribers' }, 'subscribers'],
+			[{ content: PUBLISHED.content, visibility: 'public' }, 'public'],
+		] as const) {
+			const e = env({ visibility: 'members', poll }, 'owner');
+			const got = await call(e, 'owner', 'PUT', ROOT, body);
+			assert.equal(got.status, 200, got.text);
+			assert.equal(stored(e).visibility, visibility);
+		}
+		const changed = await call(env({ poll }, 'owner'), 'owner', 'PUT', ROOT, { content: 'Another question' });
+		assert.equal(changed.status, 400);
+	});
+
+	it('a post with no stored audience is public', () => {
+		for (const visibility of [undefined, null, '', 'public']) assert.equal(isPostPublic({ status: 'published', visibility } as never), true, String(visibility));
+		assert.equal(canOpenPost({ status: 'published', visibility: 'subscribers' } as never, { manager: false, channelDeleted: false }), false);
+	});
+});
+
 describe('shared answers: the same for every reader', () => {
-	const states = { ...CLOSED, ...WAITING };
+	const states = { ...CLOSED, ...WAITING, ...Object.fromEntries(AUDIENCES.map(([state, post]) => [state, post])) };
 
 	it('where a post lives (short links, the post page)', async () => {
 		for (const [reader, viewer] of Object.entries(READERS)) {
@@ -251,6 +419,12 @@ describe('shared answers: the same for every reader', () => {
 			assert.equal((await image({}, viewer)).status, 200);
 			for (const [state, post] of Object.entries(states)) assert.deepEqual(await image(post, viewer), await image(null, viewer), `${state}, ${reader}`);
 		}
+	});
+
+	it('a post announced on social networks', async () => {
+		const announced = async (post: Record<string, unknown>) => loadSocialContent(env(post, null) as never, CH, 'post', ID, { playable: false });
+		assert.ok(await announced({}));
+		for (const [state, post] of Object.entries(states)) if (!/^(scheduled|hidden and)/.test(state)) assert.equal(await announced(post), null, state);
 	});
 
 	it('the post for its www page, and its place in the channel digest', async () => {

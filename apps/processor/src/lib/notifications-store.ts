@@ -154,6 +154,7 @@ export async function fanoutNotificationPage(
          WHERE s.${reminders ? 'stream_id' : 'channel_id'} = ?
            AND s.user_id > ? AND s.user_id <= ?
            ${reminders ? '' : `AND s.bell IN (${placeholders})`}
+           ${payload.subscribersOnly && !reminders ? 'AND EXISTS (SELECT 1 FROM channel_subscriptions c WHERE c.channel_id = s.channel_id AND c.user_id = s.user_id)' : ''}
            AND s.user_id != ?
            AND NOT EXISTS (
              SELECT 1 FROM notification_settings ns

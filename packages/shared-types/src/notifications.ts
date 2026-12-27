@@ -255,6 +255,8 @@ export interface NotificationFanoutPayload {
    * stream (wiki E17). A live start reaches both, one after the other: they share a dedupe key.
    */
   audience?: 'subscribers' | 'reminders';
+  /** A post for subscribers: each page keeps to people whose subscription (channel_subscriptions) stands as it is stored */
+  subscribersOnly?: boolean;
   /** live_soon: the start it announces (epoch ms); a moved stream is announced again */
   startsAt?: number;
   /**
@@ -461,16 +463,19 @@ export type NewPostFanoutPost = PostLike & { id: string; channelId: string; user
  * The subscriber fan-out for a community post that went live (Story 29.4): built by the processor
  * when it handles CommunityPostCreated, whoever sent it (create, "Publish now", the scheduled-posts
  * cron, image review clearing a held post). Posts reach bell = all and highlights; the processor
- * de-duplicates on kind and post id, so a repeated event notifies nobody twice.
+ * de-duplicates on kind and post id, so a repeated event notifies nobody twice. A post for subscribers
+ * opens in the channel's community tab: its own page (/post/<id>) finds public posts only.
  */
 export function newPostFanout(post: NewPostFanoutPost, channelParams: Record<string, string>): NotificationFanoutPayload {
+  const subscribersOnly = post.visibility === 'subscribers';
   return {
     kind: 'new_post',
     channelId: post.channelId,
     entityId: post.id,
     isHighlight: true,
     params: { ...channelParams, postExcerpt: shortVideoTitle(postTitle(post), 120) },
-    actionUrl: `/post/${encodeURIComponent(post.id)}`,
+    actionUrl: subscribersOnly ? `/channels/${encodeURIComponent(post.channelId)}?tab=community` : `/post/${encodeURIComponent(post.id)}`,
+    ...(subscribersOnly ? { subscribersOnly } : {}),
     ...(post.userId ? { actorUserId: post.userId } : {}),
   };
 }

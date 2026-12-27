@@ -137,7 +137,7 @@ viewer's own subscriptions are never shown on someone else's channel.
 |---|---|---|---|---|---|---|
 | `community_posts` (**new**) | Community posts | Latest announcements, or the pinned one | `postMode`: `latest` \| `pinned`. `itemCount` 1–6, default 3 (`latest` only) | Channel post index. Published, public-visibility, not deleted or hidden posts. `pinned` shows pinned posts only, newest first. Each post is a compact card (text clamped to 4 lines, first image or video thumbnail, poll question with option count, like and comment counts). "See all" links to the Community tab | No matching post, **or the Community tab is hidden** in the channel's tab settings | 1 |
 
-Posts with `subscribers` or `members` visibility never appear on Home, because Home responses are
+Posts for `subscribers` (or stored as `members`, no longer offered) never appear on Home, because Home responses are
 shared and cached (§8.4). Voting, liking and commenting happen on the Community tab. The card links
 to the post there.
 

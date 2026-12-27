@@ -11,7 +11,7 @@ import {
 } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { validateUpdatePost } from '../../validation/community-posts';
+import { audienceProblem, postAudience, validateUpdatePost } from '../../validation/community-posts';
 import { withPostCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 import Queue, { MessageType } from '../../lib/queue';
@@ -36,7 +36,7 @@ const V2_KEYS = ['locale', 'translationKey', 'slug', 'title', 'article', 'slides
 
 const updatePostSchema = z.object({
   content: z.string().max(5000).optional(),
-  visibility: z.nativeEnum(PostVisibility).optional(),
+  visibility: postAudience().optional(),
   commentsEnabled: z.boolean().optional(),
   /** A scheduled post only: its new time, 5 minutes to a year ahead */
   scheduledAt: z.string().datetime().optional(),
@@ -102,7 +102,7 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         },
       },
       400: {
-        description: 'Invalid request (code not_scheduled: scheduledAt or publishNow on a post that is not scheduled; schedule_too_soon / schedule_too_far)',
+        description: 'Invalid request (code not_scheduled: scheduledAt or publishNow on a post that is not scheduled; schedule_too_soon / schedule_too_far; an audience that is not offered: visibility_unavailable)',
         content: {
           'application/json': {
             schema: z.object({
@@ -175,6 +175,9 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         return c.json({ error: 'Post not found' }, 404);
       }
 
+      const audience = audienceProblem(body.visibility, post.visibility);
+      if (audience) return c.json(audience, 400);
+
       // Validate update
       const validation = await validateUpdatePost(body, post, user);
       if (!validation.valid) {
@@ -223,7 +226,8 @@ export class UpdateCommunityPost extends AuthenticatedRoute {
         if (body.content !== undefined) {
           fresh.content = sanitizePostContent(body.content);
         }
-        if (body.visibility !== undefined) {
+        // `members` got here only as the post's own unchanged value
+        if (body.visibility !== undefined && body.visibility !== PostVisibility.MEMBERS) {
           fresh.visibility = body.visibility;
         }
         if (body.commentsEnabled !== undefined) {
