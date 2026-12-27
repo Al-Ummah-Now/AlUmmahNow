@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { checkLongVideosInput, checkRangeInput, R2_SETTINGS_ID } from '../src/app/(protected)/media/providers/limit-form';
+import { splitLines } from '../src/app/(protected)/media/troubleshoot-view';
+import { createTranslator } from '../src/i18n/translate';
 import { canManageMedia, canReadMedia } from '../src/lib/roles';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -80,5 +82,24 @@ describe('the long videos fields', () => {
     assert.deepEqual(checkLongVideosInput(false, '٨', current), { ok: true, value: { enabled: false, maxMachines: 8 } });
     for (const bad of ['', '1', '33', '2.5', 'x']) assert.deepEqual(checkLongVideosInput(true, bad, current), { ok: false, error: 'machines_range' }, bad);
     assert.deepEqual(checkLongVideosInput(true, '8', current), { ok: false, error: 'unchanged' });
+  });
+});
+
+describe('a long video on several machines in the job list', () => {
+  const split = { done: 21, total: 48, machines: 4, secondsLeft: 2_460 };
+  it('says the time left in words, never as a clock time', () => {
+    assert.deepEqual(splitLines(split, createTranslator('en'), 'en'), ['Parts done: 21 of 48', '4 machines', 'Encoding ends in about 41 min']);
+    assert.deepEqual(splitLines(split, createTranslator('ar'), 'ar'), ['الأجزاء المكتملة: ٢١ من ٤٨', 'الأجهزة: ٤', 'ينتهي الترميز خلال نحو ٤١ د']);
+  });
+  it('rounds to the minute, keeps seconds under a minute, and leaves an unknown time out', () => {
+    const last = (secondsLeft: number | null) => splitLines({ ...split, secondsLeft }, createTranslator('en'), 'en').slice(2);
+    assert.deepEqual(last(3_925), ['Encoding ends in about 1 hr 5 min']);
+    assert.deepEqual(last(89), ['Encoding ends in about 1 min']);
+    assert.deepEqual(last(40), ['Encoding ends in about 40 sec']);
+    assert.deepEqual(last(null), []);
+  });
+  it('gives the split its own line, with a mark between its facts', () => {
+    const src = readFileSync(new URL('../src/app/(protected)/media/TranscodeTroubleshooting.tsx', import.meta.url), 'utf8');
+    assert.match(src, /<p [^>]*data-testid="troubleshoot-job-split">\{splitLines\(job\.split, t, locale\)\.join\(t\('common\.sep'\)\)\}<\/p>/);
   });
 });
