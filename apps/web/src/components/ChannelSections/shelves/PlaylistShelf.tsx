@@ -36,9 +36,9 @@ export function PlaylistShelf({ playlists }: { playlists: SectionPlaylist[] }) {
               </span>
             </PlaylistCover>
             <div className="p-3">
-              <h3 className="line-clamp-2 font-semibold group-hover:text-brand" dir="auto">{name}</h3>
+              <h3 className="own-dir line-clamp-2 font-semibold group-hover:text-brand" dir="auto">{name}</h3>
               {playlist.description && (
-                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground" dir="auto">
+                <p className="own-dir mt-1 line-clamp-2 text-sm text-muted-foreground" dir="auto">
                   {pickLanguage(playlist.description, locale)}
                 </p>
               )}

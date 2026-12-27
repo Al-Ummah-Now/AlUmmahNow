@@ -624,12 +624,6 @@ html[data-rail=open] .nv-hub .nv-chev,.nv-panel[data-open=true] .nv-hub .nv-chev
 .tabbar{grid-auto-columns:auto}.tabbar .tb{padding-inline:2px}.tabbar .tb>span{text-align:center;line-height:1.2;white-space:nowrap}
 .tabbar .tb[aria-disabled=true],.tabbar .tb[aria-disabled=true] svg{color:var(--fanous-c-button-icon-disabled-text)!important;cursor:not-allowed}
 @media(max-width:639px){.ah .ah-menu,.ah-end .upload-action{display:none}.tabbar .tb-phone{display:flex}}
-/* Video titles on cards and in lists (grid, history, library, playlist-style cards, Up next) never leave one word
-   alone on their last line, in every theme (AUDIT-2 2026-11-22). Balanced, not "pretty": Chrome's pretty leaves a
-   two-line title's last word alone ("The migration to / Madinah"); balance evens the lines out.
-   Not the video card: balance left half of a wide card empty beside a two-line title. Its title fills the first line,
-   and keepLastWordsTogether keeps the last word from standing alone */
-.video-card :is(h2,strong),[data-testid=watch-history-page] a.line-clamp-2,[data-testid=library-list-item] p.line-clamp-2,.lbl-row-title,.hlib-next-title,.plc-title{text-wrap:balance}
 /* The home empty state's line (#1631): balanced, so the Arabic phone card doesn't end line 1 on «وإلى» and leave
    «في «استكشف».» short on line 3 (AUDIT-2 review), and held to a reading measure, so on a 1280 desktop it isn't one
    1,180px line across the card */
@@ -640,10 +634,18 @@ html[data-rail=open] .nv-hub .nv-chev,.nv-panel[data-open=true] .nv-hub .nv-chev
    (or its dir=auto parent) instead, and this wins over the article-wide [dir=auto]{text-align:start} */
 /* A title that clamps or truncates (dir=auto with .own-dir): its ellipsis lands at the end of the title's own
    direction, not the page's, so an English title in Arabic pages is cut at its last word. One line still starts
-   where its parent's does (or is centred with it); a clamp of several lines starts at the title's own side, as
-   Chrome pushes the ellipsis of a right-aligned English line out of the box */
+   where its parent's does (or is centred with it) */
 .own-dir[dir=auto]{text-align:-webkit-match-parent;text-align:match-parent}
-.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title){text-align:start}
+/* A clamp of several lines keeps its text at the title's own side, as Chrome pushes the ellipsis of a right-aligned
+   English line out of the box. Its box hugs the text instead, so the title starts at the page's side like the channel
+   line under it. Lines fill the box (no text-wrap:balance, which leaves a wrapped title's box far wider than its
+   lines, and the title away from that side); keepLastWordsTogether keeps the last word from standing alone */
+.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title,.plc-meta,.plc-title,.spotlight-desc,.hx-title,.hlib-next-title,.rv-title,.video-card h3,.home-hero-b h2){text-align:start;inline-size:fit-content;max-inline-size:100%;text-wrap:wrap}
+/* The hug can still leave the word or two that did not fit the first line. So only a title that is really cut keeps its
+   own side, and every other one takes the page's. A scroll timeline runs only where there is more text than the box
+   shows, which is the cut title. Browsers without it use the rule above */
+@supports (animation-timeline:scroll(self)){.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title,.plc-meta,.plc-title,.spotlight-desc,.hx-title,.hlib-next-title,.rv-title,.video-card h3,.home-hero-b h2){text-align:-webkit-match-parent;text-align:match-parent;animation:own-dir-cut linear both;animation-timeline:scroll(self)}}
+@keyframes own-dir-cut{from,to{text-align:start}}
 html[dir=rtl] .aun-start-text [dir=auto]:not(input,textarea){text-align:right}html[dir=ltr] .aun-start-text [dir=auto]:not(input,textarea){text-align:left}
 /* Buttons on a cover photo (EditableCover, #2079): the photo is any colour, so they wear the theme's media chrome
    (the player's pill, always dark with light text) in every mode instead of the page's outline button */

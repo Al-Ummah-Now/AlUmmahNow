@@ -65,8 +65,11 @@ it('every clamped title takes its own direction', () => {
 it('a one-line title stays aligned with its parent, and a card’s meta line clamps the title, not the line', () => {
   const css = (name: string) => readFileSync(join(SRC, 'theme', name), 'utf8');
   expect(css('system.css')).toContain('.own-dir[dir=auto]{text-align:-webkit-match-parent;text-align:match-parent}');
-  // Several lines: the title's own side, where Chrome keeps the ellipsis of an English line in the box
-  expect(css('system.css')).toContain('.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title){text-align:start}');
+  // Several lines: the title's own side, where Chrome keeps the ellipsis of an English line in the box, in a box as wide
+  // as the text, so the title and the line under it start together
+  expect(css('system.css')).toMatch(/\.own-dir\[dir=auto\]:is\(\[class\*=line-clamp\],[^{]*\)\{text-align:start;inline-size:fit-content;max-inline-size:100%;text-wrap:wrap\}/);
+  // …and only a title that is really cut does: the others start exactly at the page's side
+  expect(css('system.css')).toMatch(/@supports \(animation-timeline:scroll\(self\)\)\{\.own-dir\[dir=auto\]:is\([^{]*\{[^}]*text-align:match-parent;animation:own-dir-cut linear both;animation-timeline:scroll\(self\)\}\}/);
   expect(css('playlist-card.css')).toMatch(/\.plc-meta-title\{[^}]*-webkit-line-clamp:2/);
 });
 
@@ -76,6 +79,8 @@ it('a title, name or description on a line of its own starts at the page’s sid
     src: SRC,
     css: [...css, join(SRC, '../../../packages/fanous-tokens/nav/aun-nav.css')],
     ownSide: {
+      'components/ChannelTile/': 'the name is centred in its tile, over a centred line',
+      'components/studio/StudioFrame.tsx': 'the channel name and its handle are both put at the page’s side by hand (#2510)',
       'components/Community/types/': 'a post is read from its own side, with all that is in it (system.css, :where(article) [dir=auto])',
     },
   });
@@ -87,7 +92,7 @@ it('a title, name or description on a line of its own starts at the page’s sid
 it('the rule sees a title without .own-dir, and leaves the page’s sentences and form fields alone', () => {
   const src = mkdtempSync(join(tmpdir(), 'own-side-'));
   const css = join(src, 'x.css');
-  writeFileSync(css, '.video-card h3{-webkit-line-clamp:2}');
+  writeFileSync(css, '.video-card h3,.hx-title,.new-title{-webkit-line-clamp:2}.own-dir[dir=auto]:is([class*=line-clamp],.hx-title,.video-card h3){inline-size:fit-content}');
   const scan = (jsx: string) => {
     writeFileSync(join(src, 'x.tsx'), `export const X = () => <section>${jsx}</section>;`);
     const { ok, wrong } = ownSideTitles({ src, css: [css] });
@@ -98,9 +103,16 @@ it('the rule sees a title without .own-dir, and leaves the page’s sentences an
     expect(scan('<h1 dir={known ? "ltr" : \'auto\'} className="text-xl">{channelName}</h1>')).toEqual([0, 1]);
     expect(scan('<div className="flex gap-2"><Link dir="auto" href="/x">{ch.name}</Link></div>')).toEqual([0, 1]);
     expect(scan('<h1 className="own-dir text-xl" dir="auto">{video.title}</h1>')).toEqual([1, 0]);
-    // Several lines cut with an ellipsis keep the title's own side; a name inside a line has none
-    expect(scan('<p className="line-clamp-2" dir="auto">{video.title}</p>')).toEqual([1, 0]);
-    expect(scan('<div className="video-card"><h3 className="truncate" dir="auto">{video.title}</h3></div>')).toEqual([1, 0]);
+    // Several lines cut with an ellipsis: .own-dir too, so its box hugs the text, however the clamp is written
+    expect(scan('<p className="line-clamp-2" dir="auto">{video.title}</p>')).toEqual([0, 1]);
+    expect(scan('<p className="own-dir line-clamp-2" dir="auto">{video.title}</p>')).toEqual([1, 0]);
+    expect(scan('<p className="own-dir line-clamp-2 text-balance" dir="auto">{video.title}</p>')).toEqual([0, 1]);
+    expect(scan('<div className="video-card"><h3 className="truncate" dir="auto">{video.title}</h3></div>')).toEqual([0, 1]);
+    expect(scan('<div className="video-card"><h3 className="own-dir truncate" dir="auto">{video.title}</h3></div>')).toEqual([1, 0]);
+    expect(scan('<b className="own-dir hx-title" dir="auto">{video.title}</b>')).toEqual([1, 0]);
+    // A new class that clamps and is not in the .own-dir rule yet
+    expect(scan('<b className="own-dir new-title" dir="auto">{video.title}</b>')).toEqual([0, 1]);
+    // A name inside a line has no side
     expect(scan('<div className="other-card"><h3 className="truncate" dir="auto">{video.title}</h3></div>')).toEqual([0, 1]);
     expect(scan('<p>{by} <span dir="auto">{channelName}</span></p>')).toEqual([0, 0]);
     expect(scan('<p dir="auto">{t("by", { name })}</p>')).toEqual([0, 0]);

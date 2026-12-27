@@ -95,7 +95,7 @@ export function ContinueCard({ entry, lang, t, onRemove }: EntryProps) {
       <Link href={`/${lang}/video/${entry.videoId}`} className="video-card hx-link">
         <Thumb entry={entry} lang={lang} sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 320px" />
         <span className="hx-body">
-          <h3 className="hx-title" dir="auto">{keepLastWordsTogether(title)}</h3>
+          <h3 className="own-dir hx-title" dir="auto">{keepLastWordsTogether(title)}</h3>
           {entry.channelName && <span className="own-dir hx-channel" dir="auto">{channelLabel(entry, lang)}</span>}
           <p className="hx-meta">
             {/* Two-column phone cards: one part per line, so a separator never starts a line */}
@@ -125,7 +125,7 @@ export function HistoryRow({ entry, lang, t, onRemove }: EntryProps) {
         <Thumb entry={entry} lang={lang} sizes="(max-width: 639px) 144px, 200px" />
       </Link>
       <div className="hx-row-text">
-        <Link href={href} className="hx-row-title line-clamp-2" dir="auto">
+        <Link href={href} className="own-dir hx-row-title line-clamp-2" dir="auto">
           {keepLastWordsTogether(titleOf(entry, lang))}
         </Link>
         {entry.channelName && entry.channelId ? (

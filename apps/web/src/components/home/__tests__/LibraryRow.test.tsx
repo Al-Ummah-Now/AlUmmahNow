@@ -247,7 +247,7 @@ describe('LibraryRow: Your library row with Watch later and Liked videos (owner 
     mockLang = 'ar';
     render(<LibraryRow />);
     const card = await screen.findByTestId('home-library-liked-card');
-    expect(within(card).getByRole('heading', { name: 'المرئيات التي أعجبتك' })).toBeInTheDocument();
+    expect(within(card).getByRole('heading', { name: /^المرئيات التي\sأعجبتك$/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'مكتبتك' })).toBeInTheDocument();
     expect(card).toHaveAttribute('href', '/ar/library/liked');
     const lines = [...screen.getByTestId('home-library-liked-meta').querySelectorAll('[data-meta-part]')].map((e) => e.textContent);

@@ -568,9 +568,9 @@ export function VideosTab({ locale, channelId, role }: Props) {
                         </div>
                         <div className="min-w-0 flex-1">
                           {edit && actions.includes('edit') ? (
-                            <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
+                            <Link href={edit} onClick={() => rememberListUrl(channelId, edit)} onMouseEnter={() => router.prefetch(edit)} onFocus={() => router.prefetch(edit)} dir="auto" className="own-dir line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere] hover:underline" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</Link>
                           ) : (
-                            <span dir="auto" className="line-clamp-2 w-fit max-w-full font-medium text-foreground [overflow-wrap:anywhere]" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
+                            <span dir="auto" className="own-dir line-clamp-2 font-medium text-foreground [overflow-wrap:anywhere]" data-testid="studio-video-title">{studioVideoTitle(video, locale)}</span>
                           )}
                           <span className="mt-1 flex flex-wrap gap-1 text-xs text-muted-foreground">
                             {mixedView && <span className="rounded bg-muted px-1 font-medium text-foreground" data-testid="studio-video-status">{text.statuses[video.studioStatus]}</span>}

@@ -13,6 +13,7 @@ import { heroSrcSet, heroThumbFit, type HeroThumbnailSizes, type HeroVideo } fro
 import { channelLabel } from '@/lib/channel-name';
 import { thumbSrcSet } from '@/lib/embed/share-image';
 import { glueDashes } from '@/lib/format/glueDashes';
+import { heroTitleWrap, keepLastWordsTogether } from '@/lib/format/titleWrap';
 
 const heroCopy = (lang: string) => (lang === 'ar' ? { tag: 'مختارات', watch: 'شاهد الآن' } : { tag: 'Featured', watch: 'Watch now' });
 
@@ -111,7 +112,7 @@ export function HomeHero({ video }: { video: VideoObject }) {
       <div className="home-hero-b">
         <span className="home-hero-tag">{copy.tag}</span>
         {/* A long title (creators' series titles run to ~100 characters) gets a smaller size and more lines, never an ellipsis */}
-        <h2 dir="auto" data-long={title.length > LONG_TITLE ? '' : undefined}>{glueDashes(title)}</h2>
+        <h2 dir="auto" className="own-dir" style={heroTitleWrap(title, lang)} data-long={title.length > LONG_TITLE ? '' : undefined}>{keepLastWordsTogether(glueDashes(title))}</h2>
         <p>
           {channelLabel(video, lang)}
           <span className="block"><VideoMeta video={video} lang={lang} /></span>

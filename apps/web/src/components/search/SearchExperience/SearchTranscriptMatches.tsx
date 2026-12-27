@@ -71,7 +71,7 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
                   </span>
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p dir="auto" className="line-clamp-2 text-sm font-semibold text-foreground">{title}</p>
+                  <p dir="auto" className="own-dir line-clamp-2 text-sm font-semibold text-foreground">{title}</p>
                   <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                     <span className="shrink-0">{fill(t.search.saidAt, { time })}</span>
                     <MetaSep lang={lang} en="·" gap="0.25rem" />
