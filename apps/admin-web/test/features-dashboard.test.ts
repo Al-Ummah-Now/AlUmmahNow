@@ -12,6 +12,7 @@ import { FEATURE_GROUPS, FEATURE_REGISTRY, featureDefinition, type FeatureKey } 
 import type { FeatureItem } from '../src/lib/api/features';
 import { navAccessFor } from '../src/lib/nav-access-for';
 import { mount, openDom } from './support/dom';
+import { assertNoElement } from './support/elements';
 
 const item = (key: FeatureKey, patch: Partial<FeatureItem> = {}): FeatureItem => {
   const on = featureDefinition(key).default;
@@ -90,7 +91,7 @@ describe('Features dashboard', () => {
   it('a row switched on under Off stays with its new state until a filter is picked again', async () => {
     await open(async (page) => {
       await page.click('features-filter-off');
-      assert.equal(page.q('features-overview'), null, 'the overview makes room for the rows asked for');
+      assertNoElement(page.q('features-overview'), 'the overview makes room for the rows asked for');
       const shown = rows();
       assert.ok(shown.includes('qibla') && !shown.includes('live'));
       await press(page.q('feature-switch-qibla'));
@@ -122,7 +123,7 @@ describe('Features dashboard', () => {
       assert.equal(inRow('captionsTranscribe', 'feature-details')!.hidden, false);
       assert.equal(inRow('captionsTranslate', 'feature-details')!.hidden, true);
       await page.click('features-filter-attention');
-      assert.equal(row('qibla'), null);
+      assertNoElement(row('qibla'));
       await React.act(async () => {
         dom.window.location.hash = '#qibla';
         dom.window.dispatchEvent(new dom.window.Event('hashchange'));
@@ -137,7 +138,7 @@ describe('Features dashboard', () => {
   it('a waiting row links to the switch it needs, even when the filter hides that one', async () => {
     await open(async (page) => {
       await page.click('features-filter-attention');
-      assert.equal(row('upload'), null);
+      assertNoElement(row('upload'));
       await press(inRow('youtubeImport', 'feature-required-link'));
       await wait(10);
       assert.equal(document.activeElement?.id, 'upload');

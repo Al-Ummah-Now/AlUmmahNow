@@ -5,7 +5,7 @@ import { SYSTEM_CREDITS, type SystemCredit } from '../src/player-links.ts';
 
 test('the super-admin player credits switch defaults on and controls Quran text', () => {
   const entry = FEATURE_REGISTRY.find(({ key }) => key === 'playerCredits');
-  assert.equal(entry?.group, 'grow');
+  assert.equal(entry?.group, 'watching');
   assert.equal(entry?.toggle, 'superAdmin');
   assert.equal(entry?.default, true);
   const features = { playerCredits: true, quranText: true };
