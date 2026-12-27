@@ -99,6 +99,7 @@ describe('results', () => {
 		assert.equal(isPostHeldByReview(post), true);
 		const notice = e.queue.messages.find((m: any) => m.type === MessageType.NotificationCreate);
 		assert.equal(notice.payload.notificationKey, 'reviewRejected');
+		assert.equal(notice.payload.actionUrl, '/studio/ch1/content/posts');
 		assert.equal(e.queue.messages.filter((m: any) => m.type === MessageType.CommunityPostCreated).length, 0);
 	});
 });

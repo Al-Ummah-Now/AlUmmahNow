@@ -168,7 +168,7 @@ async function applyToPost(env: ImageReviewEnv, req: ImageReviewResultRequest): 
 			recipientUserId: p.userId,
 			notificationKey: req.result === 'approve' ? 'reviewApproved' : 'reviewRejected',
 			params: { videoTitle: String(p.title ?? p.content ?? '').slice(0, 80), ...(req.result === 'reject' ? { reason: req.reasonCode ?? 'other' } : {}) },
-			actionUrl: `/channel/${channelId}/community`,
+			actionUrl: `/studio/${channelId}/content/posts`,
 			entityId: postId,
 			dedupeKey: `review:${req.reviewId}:${req.result}`,
 			createdAt: Date.now(),

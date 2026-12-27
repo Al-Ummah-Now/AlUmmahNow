@@ -33,6 +33,9 @@ export const STUDIO_REDIRECTS: StudioRedirect[] = [
   { source: `/${L}/settings/channel/:id/community/:postId/edit`, destination: '/:locale/studio/:id/content/posts/:postId/edit', statusCode: 301 },
   { source: `/${L}/settings/channel/:id/team`, destination: '/:locale/studio/:id/settings/permissions', statusCode: 301 },
   { source: `/${L}/settings/channel/:id/members`, destination: '/:locale/studio/:id/settings/permissions', statusCode: 301 },
+  // Notifications stored before 2026-12-27 link here
+  { source: `/${L}/channel/:id`, destination: '/:locale/channels/:id', statusCode: 301 },
+  { source: `/${L}/channel/:id/community`, destination: '/:locale/studio/:id/content/posts', statusCode: 301 },
   { source: `/${L}/video/:id/edit`, destination: '/:locale/studio/video/:id/edit', statusCode: 301 },
   { source: `/${L}/analytics`, destination: '/:locale/studio/go/analytics', statusCode: 301 },
   { source: `/${L}/analytics/videos/:id`, destination: '/:locale/studio/video/:id/analytics', statusCode: 301 },
