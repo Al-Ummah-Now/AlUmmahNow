@@ -132,6 +132,12 @@ export const AR_TRANSLATIONS: VideoPlayerTranslations = {
     audioKinds: { original: 'الأصلي', dub: 'مدبلج', commentary: 'تعليق', description: 'وصف صوتي' },
     shortcuts: 'اختصارات لوحة المفاتيح',
     captionStyle: 'نمط الترجمة',
+    captionFonts: {
+      label: 'الخط',
+      usual: 'الخط المعتاد',
+      vowelMarks: 'بالتشكيل',
+      vowelMarksHint: 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.',
+    },
     downloadCaptions: 'تنزيل الترجمة',
     live: 'مباشر',
     goToLive: 'الانتقال إلى البث المباشر',

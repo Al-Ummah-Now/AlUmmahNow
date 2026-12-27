@@ -1,16 +1,38 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { SubtitleCue } from '@/lib/api/subtitles-types';
 import { formatSubtitleTime } from '@/lib/api/subtitle-utils';
 import { formatNumber, fillTemplate } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { VOWEL_MARKS_FAMILY, saveVowelMarks, vowelMarksSaved } from '@/lib/video/caption-font';
+import { isArabicCaption, vowelMarkRuns, type MarkedRun } from '@/lib/video/caption-vowel-marks';
+import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 
 interface SubtitlePreviewProps {
   cues: SubtitleCue[];
+  /** The file's language: Arabic captions can be shown with vowel marks, as in the player */
+  language?: string | null;
   warnings?: string[];
   className?: string;
+}
+
+/** A cue's text with the vowel marks font on the parts it may draw (never Quran text). */
+function MarkedText({ text, runs }: { text: string; runs: MarkedRun[] }) {
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  for (const run of runs) {
+    parts.push(text.slice(at, run.start));
+    parts.push(
+      <span key={run.start} data-vowel-marks style={{ fontFamily: `'${VOWEL_MARKS_FAMILY}', sans-serif` }}>
+        {text.slice(run.start, run.end)}
+      </span>,
+    );
+    at = run.end;
+  }
+  parts.push(text.slice(at));
+  return <>{parts}</>;
 }
 
 /**
@@ -23,10 +45,17 @@ interface SubtitlePreviewProps {
  */
 export default function SubtitlePreview({
   cues,
+  language,
   warnings = [],
   className = '',
 }: SubtitlePreviewProps) {
   const { t, lang } = useLanguage();
+  const fonts = (lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS).chrome.captionFonts;
+  const arabic = isArabicCaption(language);
+  const [vowelMarks, setVowelMarks] = useState(false);
+  useEffect(() => setVowelMarks(vowelMarksSaved()), []);
+  const fontId = useId();
+  const runs = useMemo(() => (arabic && vowelMarks ? vowelMarkRuns(cues) : []), [arabic, vowelMarks, cues]);
 
   if (cues.length === 0) {
     return null;
@@ -53,6 +82,30 @@ export default function SubtitlePreview({
           {t.subtitle?.showingFirst5 || 'Showing first 5 cues'}
         </span>
       </div>
+
+      {arabic && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-sm dark:text-white">
+            <label htmlFor={fontId}>{fonts.label}</label>
+            <select
+              id={fontId}
+              data-testid="subtitle-preview-font"
+              value={vowelMarks ? 'vowel-marks' : 'usual'}
+              aria-describedby={vowelMarks ? `${fontId}-hint` : undefined}
+              onChange={(e) => {
+                const on = e.target.value === 'vowel-marks';
+                setVowelMarks(on);
+                saveVowelMarks(on);
+              }}
+              className="min-h-11 rounded-md border border-border bg-card px-2 text-foreground"
+            >
+              <option value="usual">{fonts.usual}</option>
+              <option value="vowel-marks">{fonts.vowelMarks}</option>
+            </select>
+          </div>
+          {vowelMarks && <p id={`${fontId}-hint`} className="text-xs text-gray-600 dark:text-gray-400">{fonts.vowelMarksHint}</p>}
+        </div>
+      )}
 
       {/* Warnings (if any) */}
       {warnings.length > 0 && (
@@ -146,7 +199,7 @@ export default function SubtitlePreview({
             </div>
 
             {/* Subtitle Text */}
-            <p className="
+            <p lang={language ?? undefined} dir={arabic ? 'rtl' : undefined} className="
               text-sm
               md:text-base
               text-gray-900
@@ -154,7 +207,7 @@ export default function SubtitlePreview({
               leading-relaxed
               break-words
             ">
-              {cue.text}
+              <MarkedText text={cue.text} runs={runs[index] ?? []} />
             </p>
           </div>
         ))}

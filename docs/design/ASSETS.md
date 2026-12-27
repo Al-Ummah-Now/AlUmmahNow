@@ -16,3 +16,4 @@ Theme font pairs are named in the tokens. The files are not bundled yet.
 |---|---|---|
 | Inter, Noto Kufi Arabic | `zujaj` | SIL OFL 1.1 |
 | Source Serif 4, Amiri | `nahas` | SIL OFL 1.1 |
+| Tashkeel Captions (made from Tashkeel Kitab by iEasyBooks, `scripts/fonts/build-tashkeel-captions.py`) | captions "With vowel marks" | SIL OFL 1.1 (`apps/web/public/fonts/tashkeel-captions-OFL.txt`) |

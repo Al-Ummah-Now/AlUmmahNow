@@ -44,6 +44,9 @@ export function liftQuranCredits(track: CreditTrackLike): boolean {
   return changed;
 }
 
+/** The cue came with the credit line, which liftQuranCredits took off. */
+export const isCreditedCue = (cue: object): boolean => credited.has(cue);
+
 /** A cue on screen now carries QF text (its credit was lifted). */
 export function activeCueCredited(track: CreditTrackLike | null | undefined): boolean {
   const active = track?.activeCues;
