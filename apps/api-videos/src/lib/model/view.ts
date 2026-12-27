@@ -338,6 +338,8 @@ export const LiveStreamView = z.object({
     description: Str().optional(),
     userId: Str(),
     channelId: Str(),
+    channelName: Str().optional().describe("The channel's name"),
+    channelNameLocalized: z.record(z.string(), z.string()).optional().describe("Its names per language"),
     dateCreated: DateTime(),
     dateModified: DateTime(),
     scheduledStartTime: DateTime().optional(),

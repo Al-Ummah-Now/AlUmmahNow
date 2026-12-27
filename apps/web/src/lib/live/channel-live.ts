@@ -10,7 +10,6 @@ export type ChannelLiveItem = VideoObject & {
 
 /** A channel's stream as the live cards read it. `isPrivate`: only its team was given it */
 export interface ChannelLiveStream extends ApiLiveStream {
-  titleLocalized?: Partial<Record<string, string>>;
   isPrivate?: boolean;
 }
 

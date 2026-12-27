@@ -10,6 +10,7 @@ import { FEATURE_OFF_CODE, type LiveChatAction, type LiveChatAiHold, type LiveCh
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
 import { toChannelLiveStream, type ChannelLiveItem, type ChannelLiveStream } from './channel-live';
+import { onAirPath, parseOnAir, type OnAirQuery, type OnAirStream } from './on-air';
 
 export interface LiveStreamRow {
   id: string;
@@ -106,12 +107,12 @@ export class LiveApiError extends Error {
   }
 }
 
-type Auth = 'required' | 'optional';
+type Auth = 'required' | 'optional' | 'none';
 
 async function request(path: string, init: RequestInit & { auth: Auth; channelId?: string }): Promise<Response> {
   const { auth, channelId, ...rest } = init;
   const send = async (force: boolean) => {
-    const { accessToken } = await fetchClientAuthInfo(force);
+    const accessToken = auth === 'none' ? null : (await fetchClientAuthInfo(force)).accessToken;
     if (!accessToken && auth === 'required') throw new LiveApiError(401, null);
     const headers: Record<string, string> = { ...((rest.headers as Record<string, string>) ?? {}) };
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -120,7 +121,7 @@ async function request(path: string, init: RequestInit & { auth: Auth; channelId
   };
   let res = await send(false);
   // The cached token expired between the two calls: one retry with a fresh one
-  if (res.status === 401) res = await send(true);
+  if (res.status === 401 && auth !== 'none') res = await send(true);
   return res;
 }
 
@@ -151,6 +152,14 @@ export async function listChannelLiveNow(channelId: string, signal?: AbortSignal
   const body = (await res.json().catch(() => null)) as { data?: ChannelLiveItem[] } | null;
   if (!res.ok || !Array.isArray(body?.data)) throw new LiveApiError(res.status, null);
   return body.data.map(toChannelLiveStream);
+}
+
+/** Who is live (on-air.ts): as a visitor sees it, or of the member's subscriptions. */
+export async function listOnAir(query: OnAirQuery, signal?: AbortSignal): Promise<OnAirStream[]> {
+  const res = await request(onAirPath(query), { auth: query.subscribed ? 'required' : 'none', signal });
+  const streams = res.ok ? parseOnAir(await res.json().catch(() => null)) : null;
+  if (!streams) throw new LiveApiError(res.status, null);
+  return streams;
 }
 
 const sendJson = (body: object) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

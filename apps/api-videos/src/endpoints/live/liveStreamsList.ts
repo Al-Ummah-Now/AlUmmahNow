@@ -5,22 +5,43 @@ import { Num, Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { LiveStream as BusinessLiveStream, PaginationResponse, ResponseError } from "../../lib/types";
 import { LiveStreamView } from "../../lib/model/view";
-import { NonVideoRepository, rethrowBusy } from "../../lib/r2Repo";
+import R2Repository, { NonVideoRepository, rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { scanFill } from '../../lib/listFill';
 import { scheduleOwnershipHeal, streamListIds, waitUntilOf } from '../../lib/search/ownership';
 import { isIndexPageCursor, pageFromIndex } from '../../lib/search/indexPage';
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
-import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can } from "@al-ummah/shared-types";
-import { ownedChannelIds, ownsRecord, requestChannels, roleOnChannel } from "../../lib/channelAccess";
+import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, matchesSearchText } from "@al-ummah/shared-types";
+import { channelNameFields, type ChannelNameFields, type NamedChannel } from '../../lib/channelName';
+import { subscribedChannelIds } from '../../lib/subscription-store';
+import { loadChannelRecord, type ChannelAccessEnv, ownedChannelIds, ownsRecord, requestChannels, roleOnChannel } from "../../lib/channelAccess";
+import { apiError } from '../../lib/api-error';
 import { featureOff } from '../../lib/features/off';
 import { reminderCounts, shownEventType, switchOn } from '../../lib/live/events';
+
+type Named = { title?: string; titleLocalized?: Record<string, string | null>; description?: string; tags?: string[] };
+
+/** The names of a stream's channel, in every language it has; none when it cannot be read. */
+async function namesOf(channels: ChannelAccessEnv, channelId?: string | null): Promise<Partial<ChannelNameFields>> {
+	const channel = channelId ? await loadChannelRecord(channels, channelId).catch(() => null) : null;
+	return channel ? channelNameFields(channel as NamedChannel) : {};
+}
+
+function saysAll(q: string, stream: Named, channel: Partial<ChannelNameFields>): boolean {
+	return matchesSearchText(q, stream.title, ...Object.values(stream.titleLocalized ?? {}), stream.description, ...(stream.tags ?? []), channel.channelName, ...Object.values(channel.channelNameLocalized ?? {}));
+}
+
+/** The channels the member is subscribed to, as their subscription feed reads them. */
+async function followedChannels(c: AppContext, userId: string): Promise<string[]> {
+	const profile = await new R2Repository<{ subscribedTo?: string[] }>(c.env.profiles).getObject(userId);
+	return subscribedChannelIds(c.env.NOTIFICATIONS_DB, userId, profile?.subscribedTo);
+}
 
 export class LiveStreamsList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Live Streams"],
 		summary: "List Live Streams",
-		description: "Get a paginated list of live streams. Public endpoint that returns both scheduled and active streams.",
+		description: "Get a paginated list of live streams. Public endpoint that returns both scheduled and active streams. With `status=live`: `q` narrows them to those whose title, description, tags or channel say every word (the live part of a search), and `subscribed=true` to public ones of the channels the caller is subscribed to.",
 		request: {
 			headers: z.object({
 				channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -32,6 +53,8 @@ export class LiveStreamsList extends OptionalAuthRoute {
 				channelId: z.string().optional().describe("Filter by channel ID"),
 				kind: z.enum(LIVE_STREAM_KINDS).optional().describe("Live streams or premieres only"),
 				eventType: z.enum(LIVE_EVENT_TYPES).optional().describe("Streams with this event tag (404 feature_off while event tags are off)"),
+				q: Str({ description: "Search text, matched as in GET /api/search. Only with status=live" }).max(200).optional(),
+				subscribed: z.enum(['true', 'false']).optional().describe("true: only public streams of channels the caller is subscribed to. Only with status=live, signed in"),
 			}),
 		},
 		responses: {
@@ -56,6 +79,14 @@ export class LiveStreamsList extends OptionalAuthRoute {
 					},
 				},
 			},
+			"401": {
+				description: "`subscribed=true` without signing in",
+				content: {
+					"application/json": {
+						schema: ResponseError,
+					},
+				},
+			},
 			"500": {
 				description: "Internal server error",
 				content: {
@@ -70,6 +101,11 @@ export class LiveStreamsList extends OptionalAuthRoute {
 	async handle(c: AppContext) {
 		const request = await this.getValidatedData<typeof this.schema>();
 		const { cursor = "", limit = 9, status, channelId, kind, eventType } = request.query;
+		const q = request.query.q?.trim() || undefined;
+		const subscribed = request.query.subscribed === 'true';
+		// Few are on air at once, so their records are read to match them; every stream ever made is not
+		if ((q || subscribed) && status !== 'live') return apiError(c, 400, 'bad_request');
+		if (subscribed && !c.get('auth')?.userId) return apiError(c, 401, 'unauthorized');
 
 		const eventsOn = await switchOn(c, 'liveEvents');
 		if (eventType && !eventsOn) return featureOff(c, 'liveEvents');
@@ -97,9 +133,12 @@ export class LiveStreamsList extends OptionalAuthRoute {
 			const own = new Set<string>();
 			const channels = requestChannels(c);
 			const owned = await ownedChannelIds(c.env as never, auth?.userId);
+			const following = subscribed ? await followedChannels(c, auth!.userId) : null;
+			const channelNames = (stream: { channelId?: string | null }) => namesOf(channels, stream.channelId);
 			const loadStream = async (key: string): Promise<LiveStreamType | null> => {
 				try {
 					const stream = await repository.getObject(key);
+					if (stream && q && !saysAll(q, stream, await channelNames(stream))) return null;
 					if (stream && auth?.userId && (!owned || owned.has(stream.channelId) || stream.userId === auth.userId) && (await ownsRecord(channels, stream, auth.userId))) own.add(stream.id);
 					return stream;
 				} catch (error) {
@@ -115,6 +154,8 @@ export class LiveStreamsList extends OptionalAuthRoute {
 				if (!stream) return false;
 				if (status && stream.status !== status) return false;
 				if (channelId && stream.channelId !== channelId) return false;
+				// What a member follows is what the channel shows everyone, their own channels too
+				if (following && (stream.isPrivate || (stream as { isHidden?: boolean }).isHidden || !following.includes(stream.channelId))) return false;
 				if (kind && isPremiere(stream) !== (kind === 'premiere')) return false;
 				if (eventType && shownEventType(stream, true) !== eventType) return false;
 				const isOwner = managesStream(stream);
@@ -135,7 +176,8 @@ export class LiveStreamsList extends OptionalAuthRoute {
 				limit,
 				fetch: (after, pageLimit, offset) => streamListIds(c.env as never, {
 					channelId: channelId || null, status, kind, eventType, limit: pageLimit, after, offset,
-					viewerId: auth?.userId ?? null, manageChannel: channelManager,
+					viewerId: following ? null : auth?.userId ?? null, manageChannel: channelManager && !following,
+					...(following ? { channelIds: following } : {}),
 				}),
 				load: (id) => loadStream(`livestream:${id}`),
 				isListed,
@@ -165,6 +207,7 @@ export class LiveStreamsList extends OptionalAuthRoute {
 			// Transform to view models
 			const streamViews = await Promise.all(streams.map(async ({ review, reviewShadow: _rs, reviewSessionId: _ri, liveAgainSessionId: _la, createdBy, ...stream }: LiveStreamType & { review?: unknown; reviewShadow?: unknown; reviewSessionId?: unknown; liveAgainSessionId?: unknown; createdBy?: string }) => ({
 				...stream,
+				...(await channelNames(stream)),
 				eventType: shownEventType(stream, eventsOn),
 				reminderCount: reminders.get(stream.id) ?? 0,
 				// Which video a premiere shows is its team's unless it is on or over (wiki E17)

@@ -21,6 +21,7 @@ import { pickHomeFeatured } from "@/lib/video/hero";
 import type { PaginationResponse } from "@/lib/api/types";
 import { mergeFresh } from "@/lib/ssr/merge-fresh";
 import { SignInBanner } from "@/components/home/SignInBanner";
+import { HomeLiveNow } from "@/components/live/LiveNowRow";
 import { HomeRails } from "@/components/home/HomeRails";
 import { CategoryChips } from "@/components/home/CategoryChips";
 import { CategoryFeed } from "@/components/home/CategoryFeed";
@@ -31,6 +32,7 @@ import { RamadanRail } from "@/components/islamic/RamadanRail";
 import { getHomeRails } from "@/lib/api/discovery-home";
 import { getFeatured } from "@/lib/api/featured";
 import { useViewerBlocks } from "@/components/viewer-blocks/ViewerBlocksProvider";
+import type { OnAirStream } from "@/lib/live/on-air";
 import type { HomeRail } from "@/lib/discovery/home-rails";
 import Link from "@/components/common/AppLink";
 import { AlertCircle, Compass, Film } from "lucide-react";
@@ -50,6 +52,10 @@ interface HomePageClientProps {
   initialRails?: HomeRail[];
   /** The server dropped an image in the rails: reload them after hydration */
   initialRailsPartial?: boolean;
+  /** Who is live, as a visitor sees it, read on the server. Missing when the API was slow or down: the row asks itself */
+  initialOnAir?: OnAirStream[];
+  /** The server dropped an image of a live card: the row asks again after hydration */
+  initialOnAirPartial?: boolean;
   /**
    * The featured video (wiki AUN-FEED-RANKING §3: an admin's pin for this viewer, else the automatic
    * pick), read on the server. null: no public video qualifies. Missing when the API was slow or
@@ -78,6 +84,8 @@ const HomePage: React.FC<HomePageClientProps> = ({
   initialPartial = false,
   initialRails,
   initialRailsPartial = false,
+  initialOnAir,
+  initialOnAirPartial,
   initialFeatured,
   initialLibrary,
   initialLibraryPartial = false,
@@ -259,6 +267,7 @@ const HomePage: React.FC<HomePageClientProps> = ({
   />
 ) : (
 <>
+<HomeLiveNow initial={initialOnAir} initialPartial={initialOnAirPartial} />
 {serverLibraryReady && (
   <LibraryRow
     initialCards={initialLibrary}

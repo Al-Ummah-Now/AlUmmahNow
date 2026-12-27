@@ -4,6 +4,7 @@ import { originFromHost } from '@/lib/embed/request-origin';
 import type { Metadata } from 'next';
 import { homeMetadata, websiteLd } from '@/lib/seo/structured-data';
 import { fetchVideosWithPagination } from '@/lib/api/videos';
+import { getOnAir } from '@/lib/live/on-air-server';
 import { getHomeRails } from '@/lib/api/discovery-home';
 import { getHomeLibrary } from '@/lib/api/home-library';
 import { getFeatured } from '@/lib/api/featured';
@@ -23,7 +24,7 @@ import HomePageClient from './HomePageClient';
  * engines. The first page of videos is read here, as the viewer, so the HTML already has the hero
  * and the cards (wiki AUN-SEO, phase 4); the client goes on from it. The ranked rails (wiki E07
  * "Discovery ranking"), the featured video (AUN-FEED-RANKING §3: an admin's pin for this viewer, else
- * the automatic pick) and the signed-in viewer's "Your library" row are read here too, so their
+ * the automatic pick) and the signed-in viewer's "Your library" row are read here too, and who is live as a visitor sees it, so their
  * headings and cards are in the first HTML paint without a layout shift. Images are the stable
  * /thumb ones, never signed CDN URLs (lib/ssr/stable-images.ts).
  */
@@ -42,7 +43,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   const picked = (await searchParams)?.[HOME_CATEGORY_PARAM];
   const category = isCategorySlug(picked) ? picked : null;
   const language = locale === 'ar' ? 'ar' : 'en';
-  const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage] = await Promise.all([
+  const [requestHeaders, firstPage, rails, library, featured, categories, categoryPage, onAir] = await Promise.all([
     headers(),
     withinBudget(() => fetchVideosWithPagination(null)),
     withinBudget(() => getHomeRails(language)),
@@ -50,6 +51,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
     withinBudget(() => getFeatured('home', language)),
     withinBudget(() => getHomeCategories()),
     category ? withinBudget(() => getCategoryVideos(category, { limit: HOME_CATEGORY_LIMIT })) : undefined,
+    category ? undefined : withinBudget(() => getOnAir()),
   ]);
   const host = requestHeaders.get('host');
   const stable = firstPage ? stableImages(firstPage) : undefined;
@@ -57,6 +59,7 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
   // The featured video (wiki AUN-FEED-RANKING §3): null = none qualifies; undefined = not read, the client asks
   const stableFeatured = featured ? stableImages(featured.video) : undefined;
 
+  const stableOnAir = onAir ? stableImages(onAir) : undefined;
   // Not one the API could not read, or with an image only the viewer may see: the client asks for those
   const stableCategory = categoryPage && !categoryPage.metadata?.degraded ? stableImages(categoryPage) : undefined;
 
@@ -91,6 +94,8 @@ export default async function HomePage({ params, searchParams }: HomePageProps) 
         initialPartial={stable?.partial}
         initialRails={stableRails?.value}
         initialRailsPartial={stableRails?.partial}
+        initialOnAir={stableOnAir?.value}
+        initialOnAirPartial={stableOnAir?.partial}
         initialFeatured={stableFeatured && !stableFeatured.partial ? stableFeatured.value : undefined}
         initialLibrary={stableLibrary?.value}
         initialLibraryPartial={stableLibrary?.partial}

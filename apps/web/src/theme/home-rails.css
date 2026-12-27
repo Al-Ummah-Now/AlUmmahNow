@@ -5,6 +5,8 @@
 
 .hr-stack{display:flex;flex-direction:column;gap:clamp(22px,2.6vw,36px);margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-xl)}
 .hr{position:relative;min-width:0}
+/* Live now (components/live/LiveNowRow.tsx) stands on its own, not in the stack */
+.hr-live{margin-block:var(--fanous-spacing-sm) var(--fanous-spacing-lg)}
 
 /* Heading row: badge, title, a rule that fades from the theme's primary, "See all" */
 .hr-head{display:flex;align-items:center;gap:12px;margin-block-end:10px;min-width:0}

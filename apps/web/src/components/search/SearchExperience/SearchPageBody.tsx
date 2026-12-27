@@ -12,6 +12,8 @@ import { fillTemplate } from '@al-ummah/shared-types';
 import React, { useState } from 'react';
 import { AlertCircle, Search as SearchIcon } from 'lucide-react';
 import type { SearchPageModel } from '@/hooks/useSearchPage';
+import { useOnAir } from '@/hooks/useOnAir';
+import { LiveNowRow } from '@/components/live/LiveNowRow';
 import { useLanguage } from '@/hooks/useLanguage';
 import { SearchBar } from './SearchBar';
 import { ActiveFilterChips, SearchFilterButton, SearchFilterPanel, SearchTypeChips } from './SearchFilterPanel';
@@ -49,8 +51,12 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { state, status, results, transcripts } = model;
 
-  const empty = status === 'done' && results.length === 0 && transcripts.length === 0;
-  const resultCount = results.length || transcripts.length;
+  // Streams on air say it too: no filter of the panel fits one (none has a length, a date or a category to go by)
+  const liveSearched = !!state.q && (!state.type || state.type === 'video') && activeFilterKeys(state).every((key) => key === 'channelId');
+  const live = useOnAir({ q: state.q, channelId: state.channelId }, { enabled: liveSearched });
+
+  const empty = status === 'done' && results.length === 0 && transcripts.length === 0 && live.streams.length === 0 && !live.pending;
+  const resultCount = results.length + live.streams.length || transcripts.length;
   const announcement = resultCount === 1 ? t.search.foundOneResult : fillTemplate(lang, t.search.foundResults, { count: resultCount });
 
   return (
@@ -122,6 +128,7 @@ export function SearchPageBody({ model }: { model: SearchPageModel }) {
               {t.search.relaxedNotice}
             </p>
           )}
+          <LiveNowRow streams={live.streams} testId="search-live-now" />
           <SearchTranscriptMatches matches={transcripts} query={state.q} />
           {results.length > 0 ? (
             <>

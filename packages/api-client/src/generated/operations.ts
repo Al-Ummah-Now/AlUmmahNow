@@ -4544,6 +4544,8 @@ export interface Operations {
 			channelId?: string;
 			kind?: "live" | "premiere";
 			eventType?: "jumuah" | "taraweeh" | "conference" | "halqa";
+			q?: string;
+			subscribed?: "true" | "false";
 		};
 		headers: {
 			channelId?: string | null;
@@ -4560,6 +4562,8 @@ export interface Operations {
 					description?: string;
 					userId: string;
 					channelId: string;
+					channelName?: string;
+					channelNameLocalized?: Record<string, string>;
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;
@@ -7912,6 +7916,8 @@ export interface Operations {
 					description?: string;
 					userId: string;
 					channelId: string;
+					channelName?: string;
+					channelNameLocalized?: Record<string, string>;
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;
@@ -9928,6 +9934,8 @@ export interface Operations {
 					description?: string;
 					userId: string;
 					channelId: string;
+					channelName?: string;
+					channelNameLocalized?: Record<string, string>;
 					dateCreated: string;
 					dateModified: string;
 					scheduledStartTime?: string;

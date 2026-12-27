@@ -23,6 +23,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 }));
 jest.mock('nuqs', () => ({ useQueryState: () => [null, jest.fn()] }));
 jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+jest.mock('@/components/live/LiveNowRow', () => ({ HomeLiveNow: () => null }));
 jest.mock('@/components/home/SignInBanner', () => ({ SignInBanner: () => null }));
 jest.mock('@/components/home/LibraryRow', () => ({
   LibraryRow: ({ initialCards }: { initialCards?: HomeLibraryCard[] }) => (

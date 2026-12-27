@@ -35306,7 +35306,7 @@
           "Live Streams"
         ],
         "summary": "List Live Streams",
-        "description": "Get a paginated list of live streams. Public endpoint that returns both scheduled and active streams.",
+        "description": "Get a paginated list of live streams. Public endpoint that returns both scheduled and active streams. With `status=live`: `q` narrows them to those whose title, description, tags or channel say every word (the live part of a search), and `subscribed=true` to public ones of the channels the caller is subscribed to.",
         "operationId": "get_LiveStreamsList",
         "parameters": [
           {
@@ -35385,6 +35385,31 @@
           },
           {
             "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Search text, matched as in GET /api/search. Only with status=live"
+            },
+            "required": false,
+            "description": "Search text, matched as in GET /api/search. Only with status=live",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true: only public streams of channels the caller is subscribed to. Only with status=live, signed in"
+            },
+            "required": false,
+            "description": "true: only public streams of channels the caller is subscribed to. Only with status=live, signed in",
+            "name": "subscribed",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": [
                 "string",
                 "null"
@@ -35437,6 +35462,17 @@
                               },
                               "channelId": {
                                 "type": "string"
+                              },
+                              "channelName": {
+                                "type": "string",
+                                "description": "The channel's name"
+                              },
+                              "channelNameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "description": "Its names per language"
                               },
                               "dateCreated": {
                                 "type": "string",
@@ -35639,6 +35675,31 @@
               }
             }
           },
+          "401": {
+            "description": "`subscribed=true` without signing in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -35794,6 +35855,17 @@
                             },
                             "channelId": {
                               "type": "string"
+                            },
+                            "channelName": {
+                              "type": "string",
+                              "description": "The channel's name"
+                            },
+                            "channelNameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Its names per language"
                             },
                             "dateCreated": {
                               "type": "string",
@@ -36437,6 +36509,17 @@
                             },
                             "channelId": {
                               "type": "string"
+                            },
+                            "channelName": {
+                              "type": "string",
+                              "description": "The channel's name"
+                            },
+                            "channelNameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Its names per language"
                             },
                             "dateCreated": {
                               "type": "string",

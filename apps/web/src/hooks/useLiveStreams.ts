@@ -5,9 +5,9 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { LiveStream, PaginatedResponse, type LiveEventType } from '@al-ummah/shared-types';
 import { listLiveStreams } from '@/lib/api/livestreams';
 import { logger } from '@/lib/logger-client';
-import { brandLogoLarge } from '@/components/brand/BrandLogo';
 import { useOptionalWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
-import type { ApiLiveStream } from '@/components/ChannelSections/sectionData';
+import { useLanguage } from '@/hooks/useLanguage';
+import { toLiveStreamCardModel, type ApiLiveStream } from '@/components/ChannelSections/sectionData';
 
 type LiveStreamsPageBody = {
   data?: Array<LiveStream | ApiLiveStream>;
@@ -15,30 +15,6 @@ type LiveStreamsPageBody = {
   cursor?: string;
   limit?: number;
 };
-
-const toDate = (value?: string): Date | undefined => {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
-};
-
-/** API live stream -> LiveStreamCard model (same mapping as the channel Events section) */
-function toCardModel(stream: ApiLiveStream): LiveStream {
-  return {
-    id: stream.id,
-    title: stream.title,
-    thumbnailUrl: stream.thumbnailUrl || brandLogoLarge(),
-    status: stream.status === 'cancelled' ? 'ended' : stream.status,
-    viewerCount: stream.currentViewers,
-    channel: { id: stream.channelId, name: stream.channelName || '' },
-    startedAt: toDate(stream.actualStartTime),
-    scheduledStartTime: toDate(stream.scheduledStartTime),
-    endedAt: toDate(stream.actualEndTime),
-    duration: stream.duration,
-    kind: stream.kind,
-    eventType: stream.eventType ?? null,
-  };
-}
 
 /**
  * GET /api/live-streams responds with `{ success, result: { data, cursor, limit } }`
@@ -49,14 +25,15 @@ function toCardModel(stream: ApiLiveStream): LiveStream {
  */
 export function normalizeLiveStreamsPage(
   response: { data?: unknown; result?: unknown },
-  limit: number
+  limit: number,
+  lang = '',
 ): PaginatedResponse<LiveStream> | null {
   const body = (response.data ?? response.result) as LiveStreamsPageBody | undefined;
   if (!body || typeof body !== 'object') return null;
 
   const items = Array.isArray(body.data) ? body.data : [];
   const data = items.map((stream) =>
-    'channel' in stream && stream.channel ? (stream as LiveStream) : toCardModel(stream as ApiLiveStream)
+    'channel' in stream && stream.channel ? (stream as LiveStream) : toLiveStreamCardModel(stream as ApiLiveStream, '', lang)
   );
   const pagination = body.pagination ?? {
     limit: body.limit ?? limit,
@@ -212,8 +189,10 @@ export function useLiveStreams({
   enabled = true,
   refetchInterval
 }: UseLiveStreamsOptions = {}): UseLiveStreamsReturn {
+  // The cards name streams and channels in the page's language
+  const { lang } = useLanguage();
   // Build query key for React Query caching
-  const queryKey = ['live-streams', { status, channelId, eventType, limit }];
+  const queryKey = ['live-streams', { status, channelId, eventType, limit, lang }];
 
   // Realtime: the processor broadcasts `live_stream_updated` on `live-streams`
   // whenever a stream is created or changes status; refetch instead of waiting
@@ -268,7 +247,7 @@ export function useLiveStreams({
         throw new Error('Failed to fetch live streams');
       }
 
-      const page = normalizeLiveStreamsPage(response, limit);
+      const page = normalizeLiveStreamsPage(response, limit, lang);
       if (!page) {
         throw new Error('Failed to fetch live streams: Invalid response format');
       }

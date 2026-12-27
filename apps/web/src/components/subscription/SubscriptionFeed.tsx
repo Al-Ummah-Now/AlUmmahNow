@@ -14,6 +14,8 @@ import { useLanguage } from '@/hooks/useLanguage';
 import Link from '@/components/common/AppLink';
 import { getSubscriptionFeed } from '@/lib/api/channels';
 import { visitFeed } from '@/lib/subscriptions/visits';
+import { LiveNowRow } from '@/components/live/LiveNowRow';
+import { useOnAir } from '@/hooks/useOnAir';
 import { SignInPrompt } from '@/components/common/SignInPrompt';
 
 const FEED_PAGE_SIZE = 24;
@@ -41,6 +43,8 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
   // Set on the client after the first load: a server-rendered time would not
   // match the client's and break hydration (React error #418)
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+
+  const { streams: onAir } = useOnAir({ subscribed: true }, { enabled: !!userId, userId });
 
   const loadSubscriptionFeed = useCallback(async () => {
     setIsLoading(true);
@@ -141,6 +145,8 @@ export const SubscriptionFeed: React.FC<SubscriptionFeedProps> = ({
           </Button>
         </div>
       </div>
+
+      <LiveNowRow streams={onAir} testId="subscriptions-live-now" />
 
       {isLoading && videos.length === 0 ? (
         <div className="flex justify-center py-12">
