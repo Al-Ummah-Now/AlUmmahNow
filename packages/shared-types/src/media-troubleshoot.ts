@@ -158,6 +158,8 @@ export interface TroubleshootJob {
   nextRetryAt: string | null;
   lastSeenAt: string | null;
   progress: number | null;
+  /** A long video on several machines, while it is encoded (TranscoderJobView.split) */
+  split?: TranscoderJobView['split'];
   reason: TranscodeReason | null;
   /** The raw last error, scrubbed of URLs' query strings and credentials */
   error: string | null;

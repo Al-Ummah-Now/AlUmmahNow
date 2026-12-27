@@ -49,7 +49,7 @@ import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector
 import { diskFull, drained, encodeInWindows, encodeKey, onePassInstead, windowsFor } from './windowed-encode.mjs';
 import { helpEncode, splitTable } from './split-encode.mjs';
 import { encodeWindows } from './windows.mjs';
-import { audioArgs, captionAudioManifestFor, captionAudioWindow, FRAME_FILES_MAX, frameFilesOver, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
+import { audioArgs, captionAudioManifestFor, captionAudioWindow, FRAME_FILES_MAX, frameFilesOver, frameInterval, frameTimes, framesArgs, manifestFor, reviewRung, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
 const WORK = process.env.TRANSCODER_WORK_DIR ?? '/tmp/work';
@@ -67,6 +67,10 @@ let stage = { name: 'start', detail: undefined };
 let sourceBytesSoFar = 0;
 /** What the current job's source is (source-facts.mjs); null until it is downloaded */
 let sourceFacts = null;
+/** The read of the whole original that makes them, when it goes on beside the encode */
+let sourceReading = null;
+/** What ffprobe said of its streams: part of the facts */
+let probedStreams = {};
 /**
  * The multipart upload a failure report shows (TranscodeFailure.multipart): the one that failed, else
  * the last one to change. Null while no file of the job went up in parts.
@@ -442,9 +446,13 @@ async function probe(file, { remoteReadFailed } = {}) {
 	const readErr = remoteReadFailed?.();
 	if (readErr) throw new Error(`source_read_failed: ${errorReason(readErr)}`);
 	const json = JSON.parse(raw);
-	if (sourceFacts) sourceFacts = { ...sourceFacts, ...streamFacts(json) };
+	probedStreams = streamFacts(json);
+	if (sourceFacts) sourceFacts = { ...sourceFacts, ...probedStreams };
 	const v = (json.streams || []).find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
-	if (!v) throw noVideoStreamError(json, sourceFacts);
+	if (!v) {
+		await sourceReading;
+		throw noVideoStreamError(json, sourceFacts);
+	}
 	const rotation = Number(v.tags?.rotate ?? (v.side_data_list || []).find((d) => d.rotation !== undefined)?.rotation ?? 0);
 	const [num, den] = String(v.avg_frame_rate || v.r_frame_rate || '0/1').split('/').map(Number);
 	const size = displaySize({ width: v.width, height: v.height, rotation });
@@ -909,15 +917,17 @@ async function runRemux(job) {
 
 async function runJob(job) {
 	let remote;
+	const over = new globalThis.AbortController();
 	try {
 		return await runTranscode(job, async () => {
 			const original = await largeOriginal();
 			if (!original) return null;
 			const retryBackoffMs = process.env.TRANSCODER_ORIGINAL_BACKOFF_MS ? Number(process.env.TRANSCODER_ORIGINAL_BACKOFF_MS) : undefined;
 			remote = await openOriginalInput(original, retryBackoffMs !== undefined ? { backoffMs: retryBackoffMs } : undefined);
-			return { ...original, url: remote.url, hadReadError: remote.hadReadError };
+			return { ...original, url: remote.url, hadReadError: remote.hadReadError, signal: over.signal };
 		});
 	} finally {
+		over.abort();
 		remote?.close();
 	}
 }
@@ -982,7 +992,7 @@ const savedWork = {
  * must be the job's, or this container has another FFmpeg or another version of this code (a release is under way).
  */
 async function runHelp({ key, spec }) {
-	const { source, sha256, rungs, limits } = spec;
+	const { source, sourceId, rungs, limits } = spec;
 	const dir = join(WORK, 'windows');
 	await rm(WORK, { recursive: true, force: true });
 	await mkdir(dir, { recursive: true });
@@ -993,7 +1003,7 @@ async function runHelp({ key, spec }) {
 	}
 	const windows = encodeWindows(info, limits);
 	const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
-	if (!windows || encodeKey({ rungs, info, windows, source: sha256, encoder }) !== key) throw new Error('this container would encode it differently');
+	if (!windows || encodeKey({ rungs, info, windows, source: sourceId, encoder }) !== key) throw new Error('this container would encode it differently');
 	const backoffMs = process.env.TRANSCODER_ORIGINAL_BACKOFF_MS ? Number(process.env.TRANSCODER_ORIGINAL_BACKOFF_MS) : undefined;
 	const input = await openOriginalInput(source, backoffMs !== undefined ? { backoffMs } : undefined);
 	try {
@@ -1052,18 +1062,28 @@ async function runTranscode(job, openRemote) {
 			sourceFacts = known.facts;
 			sourceBytesSoFar = remote.size;
 		} else {
-			for await (const bytes of originalBytes(remote)) {
-				reader.update(bytes);
-				sourceBytesSoFar += bytes.byteLength;
-			}
-			sourceFacts = reader.finish(sourceBytes);
-			await savedWork.saveJson('source.json', { size: remote.size, uploadId: remote.uploadId, facts: sourceFacts }).catch((error) => log('could not save the source facts', { error: errorReason(error) }));
+			sourceReading = (async () => {
+				for await (const bytes of originalBytes(remote, 0, remote.size - 1, { signal: remote.signal })) {
+					reader.update(bytes);
+					sourceBytesSoFar += bytes.byteLength;
+				}
+				sourceFacts = { ...reader.finish(sourceBytes), ...probedStreams };
+				await savedWork.saveJson('source.json', { size: remote.size, uploadId: remote.uploadId, facts: sourceFacts }).catch((error) => log('could not save the source facts', { error: errorReason(error) }));
+			})();
+			sourceReading = sourceReading.catch((error) => { throw Object.assign(new Error(`source_read_failed: ${errorReason(error)}`), { sourceRead: true }); });
+			// Awaited below at the latest; until then a failure of it is not an unhandled one
+			sourceReading.catch(() => undefined);
+			// Tens of gigabytes take minutes to read through. The encode does not wait for that when this very upload
+			// is what every read asks for (`uploadId`), unless what it must hash to is known: then it is checked first
+			if (job.sha256 || !remote.uploadId) await sourceReading;
 		}
 	} else {
 		sourceBytes = await download(src, undefined, reader, { room: await roomOn(WORK, diskLimit) });
 		sourceFacts = reader.finish(sourceBytes);
 	}
-	if (sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
+	if (job.sha256 && sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
+	/** What is encoded: the pinned upload, else the file by its hash */
+	const sourceId = remote?.uploadId ? `${remote.uploadId}/${remote.size}` : sourceFacts.sha256;
 	const tDownload = Date.now();
 	setStage('probe');
 	const info = await probe(src, { remoteReadFailed: remote?.hadReadError });
@@ -1131,7 +1151,7 @@ async function runTranscode(job, openRemote) {
 				let key;
 				try {
 					const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
-					key = encodeKey({ rungs, info, windows, source: sourceFacts.sha256, encoder });
+					key = encodeKey({ rungs, info, windows, source: sourceId, encoder });
 					const refused = await savedWork.json('one-pass.json');
 					if (refused?.key === key) throw new Error(`an earlier attempt: ${refused.reason}`);
 					const inWindows = (o) => encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, key, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded, ...(rolling ? { uploadOf } : {}), ...o });
@@ -1139,7 +1159,7 @@ async function runTranscode(job, openRemote) {
 					if (!source) return await inWindows();
 					try {
 						// What a helper needs to encode the same windows with the same arguments (runHelp)
-						const spec = { source: { size: source.size, ...(source.uploadId ? { uploadId: source.uploadId } : {}), ...(source.file ? { file: source.file } : {}) }, sha256: sourceFacts.sha256, rungs, info: { ...info, cube: undefined }, limits: windowLimits };
+						const spec = { source: { size: source.size, ...(source.uploadId ? { uploadId: source.uploadId } : {}), ...(source.file ? { file: source.file } : {}) }, sourceId, rungs, info: { ...info, cube: undefined }, limits: windowLimits };
 						return await inWindows({ split: splitTable((what, fn) => retrying(what, fn, 3, savedTries.backoffMs, { stopOnFatal: true })), spec, ...(splitTickMs ? { tickMs: splitTickMs } : {}) });
 					} catch (error) {
 						if (!onePassInstead(error)) throw error;
@@ -1235,10 +1255,23 @@ async function runTranscode(job, openRemote) {
 	} catch (error) {
 		log('preview skipped', { error: String(error.message) }); // optional: never fails the job
 	}
-	// Review media from the published content (the source, or the creator's top rung), before the
+	// Review media from the published content (our rendition, or the creator's top rung), before the
 	// source is deleted (only when the job asks for it)
 	// (a creator's video-only rungs have their sound in the shared audio rendition)
-	const review = job.review && job.reviewPrefix ? await extractReview(job, published, shown, prebuilt?.used && sharedAudio ? join(out, AUDIO_RENDITION, 'index.m3u8') : published) : undefined;
+	const reviewMedia = async () => {
+		if (!prebuilt?.used) {
+			// What viewers get, and small: the original of a long video would be read and decoded a second time, a
+			// quarter of the work of the encode. The original is still there when this does not work
+			const from = reviewRung(rungs);
+			const made = await withRendition((base) => extractReview(job, `${base}/${from.name}/index.m3u8`, { ...info, plan: undefined, cube: undefined }, `${base}/${AUDIO_RENDITION}/index.m3u8`))
+				.catch((error) => { log('review media from the rendition failed', { error: errorReason(error) }); });
+			if (made && !made.failed) return made;
+		}
+		return extractReview(job, published, shown, prebuilt?.used && sharedAudio ? join(out, AUDIO_RENDITION, 'index.m3u8') : published);
+	};
+	const review = job.review && job.reviewPrefix ? await reviewMedia() : undefined;
+	// Read to its end before anything is published
+	await sourceReading;
 	await rm(localSource, { force: true });
 	// One progressive MP4 (D-SEO-11): a remux of one rung (mp4Rung) with its sound, never a second
 	// encode. Optional: a failure leaves the video without it and never fails the job. After the source
@@ -1613,6 +1646,8 @@ const server = createServer(async (req, res) => {
 		sourceFile = undefined;
 		sourceBytesSoFar = 0;
 		sourceFacts = null;
+		sourceReading = null;
+		probedStreams = {};
 		tracker = null;
 		multipartState = null;
 		send(202, publicState(current));

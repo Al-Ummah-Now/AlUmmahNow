@@ -57,6 +57,12 @@ async function ownerR2Field(env: unknown, video: unknown): Promise<{ r2?: z.infe
 	return r2 ? { r2 } : {};
 }
 
+/** A video that only our own encoder makes: 10 (it has arrived) to 99. It never goes backward (r2-delivery.ts setProgress). */
+export const processingPercent = (video: { r2?: { progress?: number } }): number => {
+	const done = video.r2?.progress;
+	return 10 + Math.floor(89 * (typeof done === 'number' && Number.isFinite(done) ? Math.min(1, Math.max(0, done)) : 0));
+};
+
 export class VideoUploadStatus extends OptionalAuthRoute {
 	schema = {
 		tags: ["Videos"],
@@ -210,7 +216,7 @@ export class VideoUploadStatus extends OptionalAuthRoute {
 			message = "Waiting for video upload";
 		} else if (video.uploadStatus === 'processing') {
 			status = "processing";
-			progress = 50;
+			progress = processingPercent(video as { r2?: { progress?: number } });
 			message = "Video is being processed";
 		} else if (video.uploadStatus === 'failed') {
 			status = "failed";

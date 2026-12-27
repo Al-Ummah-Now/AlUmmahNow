@@ -61,6 +61,7 @@ import { readMp4Missing, startMp4Missing } from '../../lib/media/mp4-missing';
 import { readStartTimes, type StartTimeStats } from '../../lib/media/start-times';
 import { STORAGE_BUSY_RETRY_AFTER_S, TransientStorageError, transcodeCeilingOf } from '@al-ummah/shared-types';
 import { effectiveTranscodes, readTranscodeLimitView, saveTranscodeLimit, TranscodeLimitError } from '../../lib/media/transcode-limit';
+import { LongVideosError, readLongVideosView, saveLongVideos } from '../../lib/media/long-videos';
 import { OriginalsRetentionError, readOriginalsRetentionView, saveOriginalsRetention } from '../../lib/media/originals-retention';
 import { applyJobEvent, applyMp4Event, enqueueTranscode, retryMp4, readDeliverySettings, sourceCandidates, writeDeliverySettings, type MediaEnv } from '../../lib/media/r2-delivery';
 import { isInternalVideoKey, VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
@@ -504,6 +505,19 @@ export function createMediaInternalRouter() {
 			return c.json({ success: true, result: await saveOriginalsRetention(c.env, parsed.data, parsed.data.actorId) });
 		} catch (error) {
 			if (error instanceof OriginalsRetentionError) return apiError(c, 400, 'invalid_request', { reason: error.problem, field: error.field, error: error.message });
+			throw error;
+		}
+	});
+
+	app.get('/long-videos', async (c) => c.json({ success: true, result: await readLongVideosView(c.env) }));
+	app.put('/long-videos', async (c) => {
+		const parsed = z.object({ enabled: z.unknown(), maxMachines: z.unknown(), actorId: RecordId.default('unknown') })
+			.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		try {
+			return c.json({ success: true, result: await saveLongVideos(c.env, parsed.data, parsed.data.actorId) });
+		} catch (error) {
+			if (error instanceof LongVideosError) return apiError(c, 400, 'invalid_request', { reason: error.problem, field: error.field, error: error.message });
 			throw error;
 		}
 	});

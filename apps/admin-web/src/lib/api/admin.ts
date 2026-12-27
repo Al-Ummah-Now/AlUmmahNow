@@ -1,7 +1,7 @@
 'use server';
 
 import type { AiRow } from '@/lib/moderation/evidence';
-import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
+import type { QafLimits, QafSettings, AdminJob, AdminJobStatus, AdminVideoMedia, AiFeedbackView, AiMissedCategory, AiQueuePage, AiQueueSummary, BackfillItem, BackfillItemState, BackfillOverview, BackfillRun, BackfillScope, BackfillSettings, BunnyLibrarySummary, BunnyRemoval, ErrorStatus, HdrCheckRun, LegacyRestorePlan, LongVideos, LongVideosView, Mp4MissingRun, MediaHealthSnapshot, MediaOverride, MediaSettings, OriginalsRetentionView, ReportStats, TranscodeLimitView, TroubleshootLogs, TroubleshootTokenView, ThumbnailChoicesStatus, VideoFailure, PlaybackFailureRecord, PlaybackFailureSplit } from '@al-ummah/shared-types';
 import { VIDEO_FAILURES_MAX } from '@al-ummah/shared-types';
 import { AdminApiError, type ActionResult } from './errors';
 import { fetchAdmin, requestAdmin, navigateForPasskey } from './request';
@@ -527,6 +527,16 @@ export async function getTranscodeLimit(): Promise<ActionResult<TranscodeLimitVi
 /** Change the range (admins; audited). `undo` marks the Undo of the previous change. */
 export async function setTranscodeLimit(range: { min: number; max: number }, undo = false): Promise<ActionResult<TranscodeLimitView>> {
   return mutate('/api/media/transcode-limit', 'PUT', { min: range.min, max: range.max, ...(undo ? { undo: true } : {}) });
+}
+
+/** Long videos on several machines: the switch and the most machines one video may have. */
+export async function getLongVideos(): Promise<ActionResult<LongVideosView>> {
+  return readResult<LongVideosView>('/api/media/long-videos');
+}
+
+/** Change it (admins; audited). `undo` marks the Undo of the previous change. */
+export async function setLongVideos(value: LongVideos, undo = false): Promise<ActionResult<LongVideosView>> {
+  return mutate('/api/media/long-videos', 'PUT', { enabled: value.enabled, maxMachines: value.maxMachines, ...(undo ? { undo: true } : {}) });
 }
 
 /** How long R2 keeps upload originals (every media reader sees it; canEdit for super admins). */

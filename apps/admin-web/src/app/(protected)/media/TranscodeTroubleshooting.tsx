@@ -25,7 +25,7 @@ import { ConfirmButton } from '@/components/content/actions';
 import { smallButtonClass } from '@/components/content/parts';
 import { logger } from '@/lib/logger-client';
 import { deliveryFormats } from './format';
-import { API_ERROR_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
+import { API_ERROR_LABEL, REASON_LABEL, STATE_CHIP, STATE_LABEL, TROUBLESHOOT_REFRESH_MS, filterProblem, jobActions, splitLines, orderJobs, sourceLines, statusNote } from './troubleshoot-view';
 import { useUrlState } from '@/hooks/useUrlState';
 import type { ListChanges, ListValues } from '@/lib/list/params';
 import { Select } from '@/components/select/Select';
@@ -314,6 +314,7 @@ function JobsList({ data, focusVideo, failures, failuresKnown, t, locale, onChan
                       {job.state === 'running' && typeof job.progress === 'number' && (
                         <span className="text-xs text-fg-muted">{t('transcodeTroubleshoot.progress', { progress: Math.round(Math.min(1, Math.max(0, job.progress)) * 100) })}</span>
                       )}
+                      {job.split && splitLines(job.split, t, locale).map((line) => <span key={line} className="text-xs text-fg-muted" data-testid="troubleshoot-job-split">{line}</span>)}
                     </div>
                     <h4 className="mt-2 text-base font-medium">
                       <Link href={`/videos/${encodeURIComponent(job.videoId)}`} className={linkClass}>{name}</Link>

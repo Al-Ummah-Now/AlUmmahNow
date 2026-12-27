@@ -6,7 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkRangeInput, R2_SETTINGS_ID } from '../src/app/(protected)/media/providers/limit-form';
+import { checkLongVideosInput, checkRangeInput, R2_SETTINGS_ID } from '../src/app/(protected)/media/providers/limit-form';
 import { canManageMedia, canReadMedia } from '../src/lib/roles';
 import en from '../src/i18n/messages/en';
 import ar from '../src/i18n/messages/ar';
@@ -70,5 +70,15 @@ describe('copy', () => {
     }
     const mp = (m: unknown) => (m as { mediaProviders: Record<string, string> }).mediaProviders;
     for (const k of ['r2SettingsTitle', 'r2SettingsIntro']) assert.ok(mp(en)[k] && mp(ar)[k], k);
+  });
+});
+
+describe('the long videos fields', () => {
+  const current = { enabled: true, maxMachines: 8 };
+  it('take 2 to 32 machines, typed in either digits', () => {
+    assert.deepEqual(checkLongVideosInput(true, '4', current), { ok: true, value: { enabled: true, maxMachines: 4 } });
+    assert.deepEqual(checkLongVideosInput(false, '٨', current), { ok: true, value: { enabled: false, maxMachines: 8 } });
+    for (const bad of ['', '1', '33', '2.5', 'x']) assert.deepEqual(checkLongVideosInput(true, bad, current), { ok: false, error: 'machines_range' }, bad);
+    assert.deepEqual(checkLongVideosInput(true, '8', current), { ok: false, error: 'unchanged' });
   });
 });

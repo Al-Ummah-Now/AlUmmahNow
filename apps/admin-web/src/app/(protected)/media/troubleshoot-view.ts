@@ -71,6 +71,15 @@ export function sourceLines(source: TroubleshootSource, reason: TroubleshootJob[
   };
 }
 
+/** A long video on several machines: its parts done, the machines at work, and how long the encode still takes. */
+export function splitLines(split: NonNullable<TroubleshootJob['split']>, t: Translator, locale: string): string[] {
+  return [
+    t('transcodeTroubleshoot.splitParts', { done: split.done, total: split.total }),
+    t('transcodeTroubleshoot.splitMachines', { n: split.machines }),
+    ...(split.secondsLeft === null ? [] : [t('transcodeTroubleshoot.splitLeft', { time: formatDuration(locale as never)(split.secondsLeft) })]),
+  ];
+}
+
 /** Retry now: anything not transcoding right now. Cancel: anything still going. */
 export function jobActions(job: Pick<TroubleshootJob, 'state'>): { retry: boolean; cancel: boolean } {
   return {

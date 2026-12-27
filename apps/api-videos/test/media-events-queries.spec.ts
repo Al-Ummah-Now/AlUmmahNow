@@ -122,6 +122,20 @@ describe('a job reporting its progress', () => {
 		assert.deepEqual(video, rest);
 	});
 
+	it('never goes backward, whatever an attempt begins again with', async () => {
+		const t = await transcoding(FIRST_COPY);
+		await t.event({ type: 'started' });
+		await t.event({ type: 'progress', progress: 0.6 });
+		await t.event({ type: 'failed', error: 'container_restarted', final: false });
+		await t.event({ type: 'started' });
+		const seen: number[] = [];
+		for (const progress of [0, 0.3, 0.61, 0.7]) {
+			await t.event({ type: 'progress', progress });
+			seen.push(JSON.parse(t.raw.videos.store.get(ID)!).r2.progress);
+		}
+		assert.deepEqual(seen, [0.6, 0.6, 0.61, 0.7]);
+	});
+
 	it('the first one after a wait is indexed, and one of another job changes nothing', async () => {
 		const t = await transcoding(FIRST_COPY);
 		const first = await t.event({ type: 'progress', progress: 0.1 });
