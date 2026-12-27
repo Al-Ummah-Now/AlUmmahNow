@@ -16,6 +16,8 @@ import { orderedPlaylist, refreshStoredOrder } from "../../lib/playlistOrder";
 import { waitUntilOf } from "../../lib/search/ownership";
 import { playlistSortOf } from "@al-ummah/shared-types";
 import { channelNameFields } from "../../lib/channelName";
+import { memoChannels } from "../../lib/channelAccess";
+import { visibleChannelNamesByIds } from "../../lib/channelNames";
 import { GONE_BODY, isPurged } from '../../lib/gone';
 import { privateAnswer } from '../../lib/private-answer';
 import { edgeCacheUrl, readEdgeCache, writeEdgeCache } from '../../lib/edge-cache';
@@ -171,7 +173,7 @@ export class PlaylistFetch extends OptionalAuthRoute {
         // EXPANDED_PLAYLIST_TTL_SECONDS old (the video list cache's window).
         // Its items' playUrls are signed for this request
         if (includeVideos) privateAnswer(c);
-        const cacheUrl = !userId && includeVideos ? edgeCacheUrl(c.req.url, `playlist-expanded-v3/${encodeURIComponent(id)}`) : null;
+        const cacheUrl = !userId && includeVideos ? edgeCacheUrl(c.req.url, `playlist-expanded-v4/${encodeURIComponent(id)}`) : null;
         const version = String(playlist.dateModified ?? playlist.dateCreated ?? '');
         if (cacheUrl) {
             const hit = await readEdgeCache<ExpandedEntry>(cacheUrl);
@@ -180,10 +182,13 @@ export class PlaylistFetch extends OptionalAuthRoute {
 
         const response: PlaylistBody = toPlaylistResponse(playlist);
 
+        // Each channel is read once for the whole answer: the playlist's own, its videos', the viewer's role
+        const channels = memoChannels(c.env as never).channels as R2Bucket;
+
         // A system playlist (Watch later) belongs to its user, not to a channel. Read alongside the
         // order and the videos below, not before them: it is one R2 round trip off the critical path.
         const channelRead = playlist.channelId && !isSystemPlaylist(playlist)
-            ? new R2Repository<z.infer<typeof BusinessChannel>>(c.env.channels).getObject(playlist.channelId).catch((error) => {
+            ? new R2Repository<z.infer<typeof BusinessChannel>>(channels).getObject(playlist.channelId).catch((error) => {
                 logger.warn("[PlaylistFetch] Failed to load channel", {
                     playlistId: id,
                     channelId: playlist.channelId,
@@ -211,9 +216,14 @@ export class PlaylistFetch extends OptionalAuthRoute {
             ]);
             // Every language's name (lib/channelName.ts)
             if (channel) Object.assign(response, channelNameFields(channel));
-            const sees = videoViewer({ channels: c.env.channels }, userId);
-            const visibleItems = (await visibleVideos(videos, (video) => video as never, sees))
-                .map((video) => ({ view: transformVideoToView(video), video: playbackFields(video) }));
+            const sees = videoViewer({ channels }, userId);
+            const shown = await visibleVideos(videos, (video) => video as never, sees);
+            // Each video's own channel, not the playlist's
+            const names = await visibleChannelNamesByIds(channels, shown.map((video) => video.channelId), userId);
+            const visibleItems = shown.map((video) => ({
+                view: { ...transformVideoToView(video), ...names.get(video.channelId) },
+                video: playbackFields(video),
+            }));
             const tailVisible = viewableTail ? tailIds.filter((vid) => viewableTail.has(vid)) : tailIds;
             const visibleIds = [...visibleItems.map(({ view }) => view.id), ...tailVisible];
             response.videos = visibleIds;
