@@ -20,6 +20,9 @@ What changes, and why:
 - The glyphs are renumbered so those the rules name sit together. Recent HarfBuzz (Chrome, Firefox)
   walks a rule's class table once per rule when a font is first used: with 302,656 rules over
   scattered glyphs that held the page for a third of a second; over neighbours it takes under half of that.
+- The TTF gives its space a second code, U+205F. Android shapes text one word at a time and cuts at the
+  ordinary space, so the rules would not see the words around («إن شاء» became «إنّ شاء»). It does not
+  cut at this one and still breaks a line there; its app draws with it.
 - A new name, as the license asks of changed versions with reserved names ("Scheherazade", "SIL";
   neither is used here) and so nobody takes this for the original. The copyright and the SIL Open
   Font License 1.1 notices stay in the file; OFL.txt ships next to it.
@@ -38,6 +41,7 @@ POSTSCRIPT = "TashkeelCaptions-Regular"
 VERSION = "Version 2.200; captions 1"
 UNITS_PER_EM = 1800
 ASCENT, DESCENT = 2560, 1080
+JOINING_SPACE = 0x205F
 
 
 def words_without_endings(gsub) -> None:
@@ -112,6 +116,11 @@ def main() -> None:
     packed = TTFont(ttf, recalcTimestamp=False)
     packed.flavor = "woff2"
     packed.save(woff2)
+    whole = TTFont(ttf, recalcTimestamp=False)
+    for table in whole["cmap"].tables:
+        if table.isUnicode():
+            table.cmap[JOINING_SPACE] = table.cmap[ord(" ")]
+    whole.save(ttf)
     for file in (ttf, woff2):
         print(hashlib.sha256(file.read_bytes()).hexdigest(), file.stat().st_size, file.name)
 

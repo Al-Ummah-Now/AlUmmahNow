@@ -51,7 +51,7 @@ async function openStyle(page: Page, player: Locator): Promise<Locator> {
 }
 
 const cueBox = (player: Locator) => player.locator('.vjs-text-track-display .vjs-text-track-cue > div').last();
-/** Each piece of the shown cue's text with the family it is drawn in */
+/** Each piece of the shown cue's text with the family it is drawn in; polled, as the player draws a cue again when the font or its file arrives */
 const pieces = (player: Locator) =>
   cueBox(player).evaluate((box, font) => {
     const out: [string, boolean][] = [];
@@ -97,13 +97,13 @@ for (const lang of ['en', 'ar'] as const) {
       await layer.locator('.vjs-done-button').click();
       await expect.poll(() => loaded(page)).toBe(true);
       expect(fonts).toHaveLength(1);
-      expect(await pieces(player)).toEqual([[usual[0]![0], true]]);
+      await expect.poll(() => pieces(player)).toEqual([[usual[0]![0], true]]);
       await shot('3-arabic-vowel-marks');
 
       // Quran text: the usual font, and exactly the served marks
       await pauseAt(page, player, 15);
       await expect(cueBox(player)).toContainText('الإخلاص');
-      expect(await pieces(player)).toEqual([['قال الله تعالى:', true], [' ﴿قُلْ هُوَ ٱللَّهُ أَحَدٌ﴾ (الإخلاص ١)', false]]);
+      await expect.poll(() => pieces(player)).toEqual([['قال الله تعالى:', true], [' ﴿قُلْ هُوَ ٱللَّهُ أَحَدٌ﴾ (الإخلاص ١)', false]]);
       await shot('4-quran');
 
       await pauseAt(page, player, 25);
@@ -122,7 +122,7 @@ for (const lang of ['en', 'ar'] as const) {
       // The other language keeps its font
       await showTrack(page, player, '0');
       await expect(cueBox(player)).toContainText('Welcome');
-      expect(await pieces(player)).toEqual([['Welcome, everyone. Today we talk about patience.', false]]);
+      await expect.poll(() => pieces(player)).toEqual([['Welcome, everyone. Today we talk about patience.', false]]);
       await shot('6-english');
 
       // Remembered on the device
@@ -131,14 +131,14 @@ for (const lang of ['en', 'ar'] as const) {
       await pauseAt(page, player, 5);
       await showTrack(page, player, '1');
       await expect(cueBox(player)).toContainText('السلام');
-      expect(await pieces(player)).toEqual([[usual[0]![0], true]]);
+      await expect.poll(() => pieces(player)).toEqual([[usual[0]![0], true]]);
 
       // Reset goes back to the usual font
       const again = await openStyle(page, player);
       await expect(again.locator('.vjs-font-family select')).toHaveValue('vowel-marks');
       await again.locator('.vjs-default-button').click();
       await again.locator('.vjs-done-button').click();
-      expect(await pieces(player)).toEqual(usual);
+      await expect.poll(() => pieces(player)).toEqual(usual);
       expect(errors).toEqual([]);
     });
   }
