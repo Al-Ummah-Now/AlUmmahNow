@@ -8,7 +8,7 @@ import { CommentLikeCreate } from '../src/endpoints/video/commentLikeCreate';
 import { CommentDislikeCreate } from '../src/endpoints/video/commentDislikeCreate';
 import { CommentDislikeDelete } from '../src/endpoints/video/commentDislikeDelete';
 import { CommentList } from '../src/endpoints/video/commentList';
-import { sortComments, toCommentListItem, withoutDislikes } from '../src/lib/comments';
+import { sortComments, toCommentListItem, publicComment } from '../src/lib/comments';
 import { MessageType } from '../src/lib/queue';
 import { publicVideoFields, transformVideoToView } from '../src/lib/transformations';
 import { MemoryBucket, MemoryQueue, buildApp, commentFixture, videoFixture } from './helpers';
@@ -191,7 +191,7 @@ describe('comment dislikes are turned off (2026-11-12)', () => {
 		const view = transformVideoToView(video as never, null) as any;
 		assert.deepEqual(view.comments[0].dislikes, []);
 		assert.deepEqual(view.comments[0].replies[0].dislikes, []);
-		assert.deepEqual(withoutDislikes(video.comments[0] as never).dislikes, []);
+		assert.deepEqual(publicComment(video.comments[0] as never).dislikes, []);
 		assert.equal(toCommentListItem(video.comments[0] as never, { userId: 'u1', channelId: 'ch1', displayName: '' }, 'my-ch').isDisliked, false);
 
 		// Two likes and three dislikes outranks one like and none: dislikes do not count

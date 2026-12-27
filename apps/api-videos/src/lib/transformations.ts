@@ -8,7 +8,7 @@ import { VideoView, ChannelView, ProfileView, PlaylistView, CommentView } from "
 import { audibleAudioTracks, can, isUploadIssueCode, type UploadIssueCode, channelRoleOf, creatorReviewView, hasKidsProtections, isShort, resolveDisplayName, type ChannelRoleSource } from "@al-ummah/shared-types";
 import { isVideoReady } from './visibility';
 import { withoutMoveMark } from './channelMoveData';
-import { getCommentSettings, isCommentVisible, StoredComment, withoutDislikes } from './comments';
+import { getCommentSettings, isCommentVisible, StoredComment, publicComment } from './comments';
 import { PUBLIC_DISLIKES_COUNT } from './reactions';
 import { countSubscribers } from './subscriptions';
 
@@ -91,10 +91,6 @@ export function uploaderProcessingIssue(
     };
 }
 
-const withPublicReplies = (comment: StoredComment): StoredComment => (Array.isArray(comment.replies)
-    ? { ...comment, replies: (comment.replies as StoredComment[]).filter((reply) => isCommentVisible(reply)) as never }
-    : comment);
-
 // Transform a business video to a view model
 export function transformVideoToView(
     video: z.infer<typeof BusinessVideo>,
@@ -104,7 +100,7 @@ export function transformVideoToView(
     // and comment dislikes are hidden (2026-11-12): they go out empty
     const publicComments = (video.comments || [])
         .filter((comment) => isCommentVisible(comment as unknown as StoredComment))
-        .map((comment) => withoutDislikes(withPublicReplies(comment as unknown as StoredComment)) as unknown as typeof comment);
+        .map((comment) => publicComment(comment as unknown as StoredComment) as unknown as typeof comment);
     return {
         ...publicVideoFields(video),
         // Stored comments as they are (minus hidden ones and dislikes), as before zod 4 typed them precisely

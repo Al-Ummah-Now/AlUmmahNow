@@ -263,17 +263,24 @@ export function resolveCommentAuthor(
 	};
 }
 
+/** Who held, removed or restored a comment is for the moderators' own views. */
+type CommentInternals = 'status' | 'heldBy' | 'removedBy' | 'removedAt' | 'removedByUserId' | 'moderation';
+
 /**
- * A stored comment as it may leave the API in a public payload: its dislikes
- * (and its replies' dislikes) go out empty. Comment dislikes are hidden
- * (owner decision 2026-11-12); the stored data is not changed.
+ * A stored comment as it may leave the API in a public payload: without its
+ * moderation notes, and with its dislikes (and its replies' dislikes) empty.
+ * Comment dislikes are hidden (owner decision 2026-11-12); the stored data
+ * is not changed. Who may see the comment is isCommentVisible's to say.
  */
-export function withoutDislikes<T extends StoredComment>(comment: T): T {
+export function publicComment<T extends StoredComment>(comment: T): Omit<T, CommentInternals> {
+	const { status: _status, heldBy: _held, removedBy: _by, removedAt: _at, removedByUserId: _user, moderation: _moderation, ...rest } = comment;
 	return {
-		...comment,
+		...rest,
 		...(Array.isArray(comment.dislikes) ? { dislikes: [] } : {}),
-		...(Array.isArray(comment.replies) ? { replies: (comment.replies as StoredComment[]).map(withoutDislikes) } : {}),
-	};
+		...(Array.isArray(comment.replies)
+			? { replies: (comment.replies as StoredComment[]).filter((reply) => isCommentVisible(reply)).map((reply) => publicComment(reply)) }
+			: {}),
+	} as Omit<T, CommentInternals>;
 }
 
 /** Build the API representation of a comment for a given viewer channel. */
