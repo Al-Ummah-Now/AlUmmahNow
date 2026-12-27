@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { currentVersion, isMissingWorker, parseVersionId, promote, releaseApps, ReleaseError, addressLine, UPLOAD_PAUSE_MS, UPLOAD_TRIES, type PromoteDeps, type ReleaseApp } from '../promote.ts';
+import { currentVersion, isMissingWorker, parseVersionId, promote, releaseApps, ReleaseError, addressLine, selectDiscoveryWriter, UPLOAD_PAUSE_MS, UPLOAD_TRIES, type PromoteDeps, type ReleaseApp } from '../promote.ts';
 import { migrationRollbackBlock, parseRollbackArgs, rollbackCommands, rollbackTarget } from '../rollback.ts';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -954,6 +954,39 @@ it('wranglerFailureDetail keeps the [ERROR] block that warnings would push out o
 	const detail = wranglerFailureDetail(out);
 	assert.match(detail, /Could not resolve "@al-ummah\/logger"/);
 	assert.match(detail, /Duplicate key/);
+});
+
+describe('the discovery writer marker', () => {
+	const r2Fault = 'wrangler r2 object failed: ✘ [ERROR] Failed to fetch /accounts/***/r2/buckets/b/objects/k - 500: Internal Server Error;\n  {"success":false,"errors":[{"code":10001,"message":"We encountered an internal error. Please try again."}]}';
+	const write = (failures: string[]) => {
+		const sent: string[] = [];
+		const pauses: number[] = [];
+		const left = [...failures];
+		const go = () => selectDiscoveryWriter((_cwd, _args, input) => {
+			sent.push(input!);
+			const fault = left.shift();
+			if (fault) throw new Error(fault);
+			return '';
+		}, 'qa', 'api-videos', '/x', V(1), (ms) => pauses.push(ms));
+		return { go, sent, pauses };
+	};
+
+	it('is sent again, unchanged, when Cloudflare failed it', () => {
+		const w = write([r2Fault, 'fetch failed']);
+		w.go();
+		assert.equal(w.sent.length, 3);
+		assert.equal(new Set(w.sent).size, 1);
+		assert.deepEqual(w.pauses, [UPLOAD_PAUSE_MS, UPLOAD_PAUSE_MS]);
+	});
+
+	it('gives up after the last try, and at once on any other error', () => {
+		const down = write(Array(UPLOAD_TRIES + 1).fill(r2Fault));
+		assert.throws(down.go, /Internal Server Error/);
+		assert.equal(down.sent.length, UPLOAD_TRIES);
+		const refused = write(['wrangler r2 object failed: 403: Forbidden']);
+		assert.throws(refused.go, /403/);
+		assert.equal(refused.sent.length, 1);
+	});
 });
 
 describe('where a Worker answers, in the release log', () => {
