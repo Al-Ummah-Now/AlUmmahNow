@@ -1,6 +1,7 @@
 import { RecordId } from '../../validation/identifiers';
 import { z } from 'zod';
 import { OptionalAuthRoute, AppContext } from '../../base';
+import { openPost } from '../../lib/community-posts';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import type {
   PostComment,
@@ -84,10 +85,9 @@ export class ListPostComments extends OptionalAuthRoute {
 
     const bucket = c.env.community_posts;
 
-    // 1. Verify post exists (O(1) lookup)
-    const postKey = `posts/${postChannelId}/${postId}.json`;
-    const postObj = await bucket.get(postKey);
-    if (!postObj) {
+    // 1. The post, if this viewer may open it
+    const viewerUserId = this.getUserId(c);
+    if (!(await openPost(c.env, postChannelId, postId, viewerUserId))) {
       return c.json(
         {
           success: false,
@@ -132,7 +132,6 @@ export class ListPostComments extends OptionalAuthRoute {
       idsToFetch.unshift(pinnedCommentId);
     }
 
-    const viewerUserId = this.getUserId(c);
     const comments: PostComment[] = [];
     const fetchedComments = await Promise.all(
       idsToFetch.map(async (commentId) => {

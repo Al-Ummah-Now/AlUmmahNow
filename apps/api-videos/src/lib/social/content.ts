@@ -7,7 +7,6 @@ import {
 	PostStatus,
 	PostType,
 	PostVisibility,
-	isPostHeldByReview,
 	isPostLocale,
 	isShort,
 	isVideoPubliclyVisible,
@@ -22,7 +21,7 @@ import {
 	trimTrailingSlashes,
 } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
-import { isUpcoming } from '../scheduled-posts';
+import { ANY_READER, canOpenPost } from '../community-posts';
 import { readStream, type StreamsEnv } from '../live/streams';
 import { loadPublicPlay, type PublicPlayEnv } from '../media/public-play';
 import { logger } from '../logger';
@@ -212,7 +211,7 @@ export async function loadSocialContent(env: SocialContentEnv, channelId: string
 	let post = (await obj.json()) as CommunityPost;
 	if (post.status !== PostStatus.PUBLISHED && post.status !== PostStatus.SCHEDULED) return null;
 	if (post.visibility && post.visibility !== PostVisibility.PUBLIC) return null;
-	if (isUpcoming(post) || isPostHeldByReview(post as never) || (post as { isDeleted?: boolean }).isDeleted || (post as { isHidden?: boolean }).isHidden) return null;
+	if (!canOpenPost(post, ANY_READER)) return null;
 	// A Quran card keeps its verse in Content Sync: its text and the images of the current copy are filled in the way
 	// readers get them (feeds and previews skip it, like the playback lookup)
 	let imagesPending = false;

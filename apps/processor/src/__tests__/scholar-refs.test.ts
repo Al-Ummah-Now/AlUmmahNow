@@ -49,8 +49,8 @@ describe('scholar post references', () => {
     expect(saved.article.url).toBe('https://www.test/en/articles/t/');
   });
 
-  it('DELETEs a deleted, members-only or missing post', async () => {
-    for (const stored of [post({ status: 'deleted' }), post({ visibility: 'members' }), null]) {
+  it('DELETEs a deleted, hidden, held, members-only or missing post', async () => {
+    for (const stored of [post({ status: 'deleted' }), post({ isHidden: true }), post({ review: { status: 'in_review' } }), post({ visibility: 'members' }), null]) {
       const s = setup({ status: 200, body: { status: 'ok' } }, stored);
       expect(await syncScholarRef(s.env, 'c1', 'p1', log, s.fetcher)).toBe('removed');
       expect(s.calls[0].init.method).toBe('DELETE');

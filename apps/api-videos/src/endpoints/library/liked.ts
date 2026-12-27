@@ -18,6 +18,8 @@ import type { VideoType } from "../../lib/playlists";
 import { isPostSaved, listLikedIds, listSavedPostIds, pruneLikes, savePost, toLibraryVideoViews, unsavePost } from "../../lib/library";
 import { ResponseError } from "../../lib/types";
 import { videoViewer } from '../../lib/videoViewer';
+import { memoChannels } from '../../lib/channelAccess';
+import { openPost, postForViewer } from '../../lib/community-posts';
 
 const OptionalChannelHeader = z.object({ channelId: Str({ description: "Active channel ID" }).optional().nullable() });
 const PageQuery = z.object({
@@ -74,13 +76,6 @@ export class LikedVideosList extends AuthenticatedRoute {
 	}
 }
 
-interface StoredPost {
-	id: string;
-	channelId: string;
-	status?: string;
-	[key: string]: unknown;
-}
-
 export class SavedPostsList extends AuthenticatedRoute {
 	schema = {
 		tags: ["Library"],
@@ -96,15 +91,16 @@ export class SavedPostsList extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		const page = await listSavedPostIds(db, userId, query);
 
+		const { channels } = memoChannels(c.env as never);
 		const posts = await Promise.all(
 			page.items.map(async (item) => {
 				if (!item.channelId) return null;
-				const obj = await c.env.community_posts.get(`posts/${item.channelId}/${item.postId}.json`);
-				return obj ? ((await obj.json()) as StoredPost) : null;
+				const opened = await openPost({ community_posts: c.env.community_posts, channels }, item.channelId, item.postId, userId);
+				return opened && postForViewer(opened.post, opened.reader.manager);
 			}),
 		);
 		const items = posts
-			.map((post, i) => (post && post.status !== "deleted" ? { ...post, savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
+			.map((post, i) => (post ? { ...post, savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
 			.filter(Boolean);
 		// Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
 		await withPostViews(c.env.NOTIFICATIONS_DB, items as Array<{ id: string; views?: number }>);
@@ -148,9 +144,7 @@ export class SavedPostAdd extends AuthenticatedRoute {
 		const db = c.env.NOTIFICATIONS_DB;
 		if (!db) return indexUnavailable(c);
 		const { body } = await this.getValidatedData<typeof this.schema>();
-		const obj = await c.env.community_posts.get(`posts/${body.channelId}/${body.postId}.json`);
-		const post = obj ? ((await obj.json()) as StoredPost) : null;
-		if (!post || post.status === "deleted") {
+		if (!(await openPost(c.env, body.channelId, body.postId, this.getUserId(c)))) {
 			return c.json({ success: false, error: "Post not found" }, 404);
 		}
 		const added = await savePost(db, this.getUserId(c), body.postId, body.channelId);

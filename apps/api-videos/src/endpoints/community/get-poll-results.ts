@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { CommunityPost, PostType, VoteResults } from '@al-ummah/shared-types';
+import { PostType, VoteResults } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
+import { openPost } from '../../lib/community-posts';
 import { readPostCounts, pollResultsFromCounts } from '../../lib/post-counters';
 import { logger } from '../../lib/logger';
 
@@ -60,17 +61,9 @@ export class GetPollResults extends OptionalAuthRoute {
     const { channelId: postChannelId, postId } = c.req.param();
 
     try {
-      // Direct key lookup (O(1))
-      const postKey = `posts/${postChannelId}/${postId}.json`;
-      const postData = await c.env.community_posts.get(postKey);
+      const post = (await openPost(c.env, postChannelId, postId, this.getUserId(c)))?.post;
 
-      if (!postData) {
-        return c.json({ error: 'Poll not found' }, 404);
-      }
-
-      const post: CommunityPost = await postData.json();
-
-      if (post.type !== PostType.POLL || !post.poll) {
+      if (!post || post.type !== PostType.POLL || !post.poll) {
         return c.json({ error: 'Poll not found' }, 404);
       }
 

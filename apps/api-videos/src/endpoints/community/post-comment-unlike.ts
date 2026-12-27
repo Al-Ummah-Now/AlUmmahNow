@@ -1,4 +1,5 @@
 import { findPostComment } from './post-comment-helpers';
+import { openPost } from '../../lib/community-posts';
 import { recountCommentLikes } from '../../lib/community-comments';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
@@ -60,8 +61,9 @@ export class UnlikePostComment extends AuthenticatedRoute {
 
     const bucket = c.env.community_posts;
 
-    // 1. Find comment
-    const { comment, commentKey } = await findPostComment(bucket, postId, commentId);
+    // 1. Find the comment, on a post this person may open
+    const opened = await openPost(c.env, postChannelId, postId, userId);
+    const { comment, commentKey } = opened ? await findPostComment(bucket, postId, commentId) : { comment: null, commentKey: '' };
 
     if (!comment) {
       return c.json(

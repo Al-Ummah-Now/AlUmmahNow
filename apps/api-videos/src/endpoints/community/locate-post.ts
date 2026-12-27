@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { CommunityPost, PostStatus } from '@al-ummah/shared-types';
+import { PostStatus } from '@al-ummah/shared-types';
 import { OptionalAuthRoute, AppContext } from '../../base';
-import { isChannelDeleted, postChannelId } from '../../lib/community-posts';
+import { openPost, postChannelId } from '../../lib/community-posts';
 import { logger } from '../../lib/logger';
 
 const NOT_FOUND = { error: 'Post not found' };
@@ -41,13 +41,9 @@ export class LocateCommunityPost extends OptionalAuthRoute {
     try {
       const channelId = await postChannelId({ community_posts: c.env.community_posts, SEARCH_DB: db }, postId);
       if (!channelId) return c.json(NOT_FOUND, 404);
-      const object = await c.env.community_posts.get(`posts/${channelId}/${postId}.json`);
-      if (!object) return c.json(NOT_FOUND, 404);
-      const post = (await object.json()) as CommunityPost & { isDeleted?: boolean; isHidden?: boolean };
-      const published = !post.status || post.status === PostStatus.PUBLISHED;
-      if (!published || post.isDeleted || post.isHidden || (await isChannelDeleted(c.env.channels, channelId))) {
-        return c.json(NOT_FOUND, 404);
-      }
+      // The answer is shared (cached below), so it is what anyone may open, whoever asks
+      const opened = await openPost(c.env, channelId, postId, null);
+      if (!opened || (opened.post.status && opened.post.status !== PostStatus.PUBLISHED)) return c.json(NOT_FOUND, 404);
       c.header('Cache-Control', 'public, max-age=60');
       return c.json({ id: postId, channelId });
     } catch (error) {
