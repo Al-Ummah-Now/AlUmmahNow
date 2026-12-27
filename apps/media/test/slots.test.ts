@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scaleStep, TRANSCODE_LIMIT_DEFAULT_MAX, TRANSCODE_LIMIT_DEFAULT_MIN, TRANSCODE_LIMIT_KEY } from '@al-ummah/shared-types';
-import { acquireSlot, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseSlot, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
+import { acquireHelpers, acquireSlot, clearTranscodeLimitCache, emptySlots, LEASE_MS, readTranscodeLimit, releaseHelper, releaseSlot, renewHelper, renewSlot, SLOT_WAIT_SECONDS, WAITER_MS, type SlotState } from '../src/slot-state';
 import { gateTranscode } from '../src/dispatch';
 
 const T = Date.parse('2026-11-15T12:00:00Z');
@@ -22,6 +22,47 @@ function filled(n: number, limit: number): SlotState {
 	for (let i = 1; i <= n; i++) s = acquireSlot(s, vid(i), job(i), R(limit), T).state;
 	return s;
 }
+
+describe('helpers of a long video', () => {
+	const names = (n: number, of = 1) => Array.from({ length: n }, (_, i) => `split:${vid(of)}:h${i + 1}`);
+
+	it('get what no job uses or waits for, below the max', () => {
+		const one = filled(1, 4);
+		assert.deepEqual(acquireHelpers(one, vid(1), job(1), names(7), R(4), T).granted, names(3));
+		assert.deepEqual(acquireHelpers(filled(4, 4), vid(1), job(1), names(7), R(4), T).granted, []);
+		const waiting = acquireSlot(filled(2, 2), vid(3), job(3), R(2), T).state;
+		assert.deepEqual(acquireHelpers(waiting, vid(1), job(1), names(1), R(8), T).granted, [], 'not while a job waits');
+		assert.deepEqual(acquireHelpers(one, vid(1), job(9), names(1), R(4), T).granted, [], 'not for a job that is over');
+	});
+
+	it('never make a short upload wait: it starts at once and the newest of them stop', () => {
+		let state = acquireHelpers(filled(1, 4), vid(1), job(1), names(2), R(4), T).state;
+		state = acquireHelpers(state, vid(1), job(1), names(3), R(4), T + 1000).state;
+		assert.equal(Object.keys(state.helpers).length, 3);
+		for (const [n, left] of [[2, names(2)], [3, names(2).slice(0, 1)], [4, []]] as const) {
+			const { answer, evicted, state: next } = acquireSlot(state, vid(n), job(n), R(4), T + 2000);
+			assert.ok(answer.granted, `job ${n}`);
+			assert.equal(evicted.length, 1);
+			assert.equal(Object.keys(next.helpers).length, left.length);
+			state = next;
+		}
+		assert.equal(renewHelper(state, names(1)[0]!, job(1), T).kept, false, 'an evicted one is told to stop');
+	});
+
+	it('are not evicted while there is room, and lapse when nobody renews them', () => {
+		const state = acquireHelpers(filled(1, 8), vid(1), job(1), names(2), R(8), T).state;
+		assert.deepEqual(acquireSlot(state, vid(2), job(2), R(8), T).evicted, []);
+		const kept = renewHelper(state, names(1)[0]!, job(1), T + LEASE_MS - 1);
+		assert.ok(kept.kept);
+		assert.deepEqual(Object.keys(renewHelper(kept.state, names(1)[0]!, job(1), T + LEASE_MS + 1).state.helpers), names(1));
+		assert.deepEqual(releaseHelper(kept.state, names(1)[0]!, job(2), T).helpers, kept.state.helpers, 'only its own job gives it back');
+	});
+
+	it('are there for a state stored before there were any', () => {
+		const { helpers: _none, ...old } = filled(1, 4);
+		assert.deepEqual(acquireHelpers(old as SlotState, vid(1), job(1), names(1), R(4), T).granted, names(1));
+	});
+});
 
 describe('slot rules', () => {
 	it('grants up to the limit, then makes the next job wait', () => {
