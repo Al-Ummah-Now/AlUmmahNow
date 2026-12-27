@@ -835,7 +835,7 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
   }
 
   return (
-    <HelpCard help="captions.quran" id="quran" className={`${cardClass} min-w-0`} aria-labelledby={`${ids}-quran`} data-testid="quran-editions">
+    <HelpCard help="captions.quran" id={settingAnchorId('caption-quran')} className={`${cardClass} ${SETTING_SECTION_CLASS} min-w-0`} aria-labelledby={`${ids}-quran`} data-testid="quran-editions">
       <h2 id={`${ids}-quran`} className="text-lg font-semibold text-fg mb-1">{t('captionSettings.quranTitle')}</h2>
       <p className="text-sm text-fg-muted mb-4">{t('captionSettings.quranHint')}</p>
       <ul className="divide-y divide-border mb-4">
@@ -852,6 +852,7 @@ function QuranEditions({ editions, canManage }: { editions: View['editions']; ca
           </li>
         ))}
       </ul>
+      <RelatedSettings settingId="caption-quran" className="mb-4 border-t border-border pt-4" />
       {canManage && (
         <div className="flex flex-wrap items-end gap-3" data-save-bar="">
           <div>

@@ -194,9 +194,10 @@ test('featureOffMessage names the feature in the asked language', () => {
   assert.equal(r.featureOffMessage(null, 'ar'), 'هذه الميزة غير متاحة الآن.');
 });
 
-test('setup links point at admin pages and confirm values are valid', () => {
+test('settings and setup links point at admin pages and confirm values are valid', () => {
   for (const d of r.FEATURE_REGISTRY) {
-    if (d.setupHref) assert.match(d.setupHref, /^(\/[a-z-]+)+(#[a-z-]+)?$/);
+    // A settings link always names its section, so it opens there
+    for (const href of [d.settingsHref, d.setupHref]) if (href) assert.match(href, /^(\/[a-z-]+)+#[a-z-]+$/);
     assert.ok(['never', 'off', 'on', 'both'].includes(d.confirm));
     assert.ok((r.FEATURE_GROUPS as readonly string[]).includes(d.group));
   }

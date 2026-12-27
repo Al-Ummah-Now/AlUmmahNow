@@ -149,12 +149,14 @@ describe('links to a section of the old one-page address', () => {
       assert.ok(rendered.get(tab!)!.has(def.anchor), `${def.id}: #${def.anchor} is on ${tab}`);
       assert.equal(settingHref(def.id), `${def.route}?focus=${def.anchor}#${def.anchor}`);
     }
-    // The feature registry's "set it up" links, and the in-page link to the DeepL key field
+    // The feature registry's settings and "set it up" links, and the in-page link to the DeepL key field
     for (const def of FEATURE_REGISTRY) {
-      if (!def.setupHref?.startsWith(CAPTIONS_AREA)) continue;
-      const [route, anchor] = def.setupHref.split('#');
-      const tab = tabForAnchor(anchor);
-      assert.ok(tab && route === captionTabHref(tab) && rendered.get(tab)!.has(anchor!), `${def.key}: ${def.setupHref}`);
+      for (const href of [def.settingsHref, def.setupHref]) {
+        if (!href?.startsWith(CAPTIONS_AREA)) continue;
+        const [route, anchor] = href.split('#');
+        const tab = tabForAnchor(anchor);
+        assert.ok(tab && route === captionTabHref(tab) && rendered.get(tab)!.has(anchor!), `${def.key}: ${href}`);
+      }
     }
     assert.match(await renderTab('translation'), /href="\/captions-settings\/deepl-key"[^>]*data-testid="deepl-no-key-link"/);
   });

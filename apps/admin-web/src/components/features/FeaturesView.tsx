@@ -1,55 +1,60 @@
 'use client';
 
 /**
- * The Features page (wiki AUN-FEATURES §3, decision O39): every switchable feature in registry
- * order, grouped, each with its help text always visible, a switch with its state in words, who
- * changed it last and when, notes, and its history.
+ * The Features page (wiki AUN-FEATURES §3, decision O39): a dashboard of feature groups. The overview
+ * has a card per group and a bar of groups stays in reach; search and the On, Off and Needs attention
+ * filters narrow the rows (FeatureRow.tsx).
  *
  * A direction the entry's `confirm` doesn't cover acts at once and offers Undo for 10 s; the other
  * direction asks first. Each write sends the version it saw: when someone else changed the feature
  * meanwhile, the switch snaps back to the server's value and says who.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { featureDefinition, formatCompact, formatList, type FeatureKey, type FeatureText } from '@al-ummah/shared-types';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { FEATURE_GROUP_TEXT, featureDefinition, type FeatureGroup, type FeatureKey } from '@al-ummah/shared-types';
 import type { FeatureHistoryPage, FeatureItem, FeatureWrite, FeatureWriteResult } from '@/lib/api/features';
 import {
+  FEATURE_FILTERS,
   applyConflict,
-  clearDecidedNotices,
   applyWrite,
+  clearDecidedNotices,
   confirmContent,
-  featureNotes,
+  filterCounts,
+  groupAnchor,
   groupFeatures,
-  lockReason,
+  groupOverview,
+  linkedFeature,
   needsConfirm,
   offCount,
-  preconditionText,
-  switchWords,
   type ConfirmContent,
-  type FeatureNote,
+  type FeatureFilter,
   type FeatureRow,
 } from '@/lib/features/page-model';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { formatNumber } from '@/i18n/translate';
-import type { Locale } from '@/i18n/config';
-import AppLink from '@/components/AppLink';
-import { LocalTime } from '@/components/LocalTime';
 import { Icon } from '@/components/shell/icons';
 import { linkClass } from '@/components/ui';
 import { useUndoableAction } from '@/components/undo/UndoToast';
 import { logger } from '@/lib/logger-client';
-import { FeatureSwitch } from './FeatureSwitch';
 import { FeatureConfirmDialog } from './FeatureConfirmDialog';
+import { AttentionChip, GroupCards, GroupNav } from './FeatureGroups';
 import { FeatureHistorySheet } from './FeatureHistorySheet';
+import { FeatureRowView, type RowMessage } from './FeatureRow';
 import { VersionReloadRequest } from '@/components/VersionReloadRequest';
-import { RelatedSettings, SETTING_SECTION_CLASS, readFocusAnchor, settingAnchorId } from '@/components/settings';
-import { featureSettingId } from '@/lib/settings-relations';
+import { RelatedSettings, SETTING_SECTION_CLASS, focusSettingAnchor, readFocusAnchor, settingAnchorId } from '@/components/settings';
 
 export const FEATURES_UNDO_MS = 10_000;
 /** How often a page with a change waiting for approval looks again */
 export const PENDING_REFRESH_MS = 30_000;
 
-type RowMessage = { kind: 'conflict' } | { kind: 'pending'; requestId: string; enabled: boolean } | { kind: 'precondition'; reason: FeatureText | null } | { kind: 'error'; message: string };
+const FILTER_LABEL = { all: 'features.filters.all', on: 'features.filters.on', off: 'features.filters.off', attention: 'features.filters.attention' } as const;
+const NONE_IN_FILTER = { all: 'features.none.all', on: 'features.none.on', off: 'features.none.off', attention: 'features.none.attention' } as const;
+
+const chipClass = (active: boolean) =>
+  `inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-9 ${
+    active ? 'border-transparent bg-accent text-on-accent' : 'border-border bg-surface text-fg hover:bg-surface-hover'
+  }`;
+const countClass = (active: boolean) => `min-w-6 rounded-full px-1.5 text-center text-xs tabular-nums ${active ? 'bg-on-accent/15' : 'bg-surface-2 text-fg-muted'}`;
 
 class WriteRefused extends Error {}
 
@@ -64,6 +69,10 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
   const router = useRouter();
   const [items, setItems] = useState(initial);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<FeatureFilter>('all');
+  /** The rows on the page when a switch was pressed: they stay until another filter or search (groupFeatures) */
+  const [held, setHeld] = useState<ReadonlySet<FeatureKey> | null>(null);
+  const [opened, setOpened] = useState<ReadonlySet<FeatureKey>>(new Set());
   const [busy, setBusy] = useState<FeatureKey | null>(null);
   const [messages, setMessages] = useState<Partial<Record<FeatureKey, RowMessage>>>({});
   // A refresh brings the server's rows (a waiting change approved or rejected elsewhere)
@@ -74,7 +83,9 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
   }, [initial]);
   const [confirm, setConfirm] = useState<ConfirmContent | null>(null);
   const [historyKey, setHistoryKey] = useState<FeatureKey | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
+  /** The row a link named; a new object each time, so the same link works again */
+  const [target, setTarget] = useState<{ key: FeatureKey } | null>(null);
+  const searchParams = useSearchParams().toString();
 
   // While a change waits for approval, look again every 30 s so the row clears once it is decided
   const waiting = items.some((i) => i.pending);
@@ -84,20 +95,78 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
     return () => window.clearInterval(timer);
   }, [waiting, router]);
 
-  const groups = useMemo(() => groupFeatures(items, query, locale), [items, query, locale]);
+  const groups = useMemo(() => groupFeatures(items, query, locale, filter, held), [items, query, locale, filter, held]);
+  const overview = useMemo(() => groupOverview(items), [items]);
+  const counts = useMemo(() => filterCounts(items, query, locale), [items, query, locale]);
   const off = offCount(items);
+  const narrowed = filter !== 'all' || query.trim() !== '';
 
-  // /features?focus=captionsTranscribe#captionsTranscribe (from related settings & status lines): bring that row into view
+  const search = (text: string) => {
+    setQuery(text);
+    setHeld(null);
+  };
+  const pick = (next: FeatureFilter) => {
+    setFilter(next);
+    setHeld(null);
+  };
+  const showAll = useCallback(() => {
+    setQuery('');
+    setFilter('all');
+    setHeld(null);
+  }, []);
+
+  /** Bring a feature's row into view, whatever the filter or search hides, with its details open. */
+  const reveal = useCallback(
+    (key: FeatureKey) => {
+      if (!document.getElementById(key)) showAll();
+      setOpened((keys) => new Set(keys).add(key));
+      setTarget({ key });
+    },
+    [showAll],
+  );
+
+  // /features?focus=captionsTranscribe#captionsTranscribe (from related settings & status lines), on load, when the hash
+  // changes and when a link on this page changes the query. The shell's SettingAnchorFocus focuses and highlights the row.
+  const known = items.map((i) => i.key).join(' ');
   useEffect(() => {
-    const read = () => setTarget(readFocusAnchor(window.location.search, window.location.hash));
+    const read = () => {
+      const anchor = readFocusAnchor(window.location.search, window.location.hash);
+      const key = linkedFeature(anchor, known.split(' ').map((k) => ({ key: k as FeatureKey })));
+      if (key) reveal(key);
+      else setTarget(null);
+    };
     read();
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
-  }, []);
+  }, [searchParams, known, reveal]);
   useEffect(() => {
-    if (!target) return;
-    document.getElementById(target)?.scrollIntoView({ block: 'center' });
+    if (target) document.getElementById(target.key)?.scrollIntoView({ block: 'center' });
   }, [target]);
+
+  /** The address names the place without a page load; a filter left in `?focus=` would win over it on a reload */
+  const setAddress = (anchor: string) => window.history.replaceState(null, '', `${window.location.pathname}#${anchor}`);
+
+  function goToFeature(key: FeatureKey) {
+    setAddress(key);
+    reveal(key);
+    window.requestAnimationFrame(() => focusSettingAnchor(key));
+  }
+
+  function goToGroup(id: FeatureGroup) {
+    const anchor = groupAnchor(id);
+    const linked = window.location.search !== '';
+    setAddress(anchor);
+    setTarget(null);
+    const jump = () => {
+      const heading = document.getElementById(anchor);
+      if (!heading) return;
+      const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      heading.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+      heading.focus({ preventScroll: true });
+    };
+    // After the bar's own focus (a group picked under More), and after the shell's jump when the query went away
+    window.requestAnimationFrame(() => (linked ? window.requestAnimationFrame(() => window.requestAnimationFrame(jump)) : jump()));
+  }
 
   const setMessage = (key: FeatureKey, message: RowMessage | null) =>
     setMessages((m) => {
@@ -167,6 +236,8 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
   }
 
   function toggle(row: FeatureRow, next: boolean) {
+    // Under a filter or a search the pressed row, its answer and Undo stay in view, and nothing moves around it
+    if (narrowed) setHeld(new Set(groups.flatMap((g) => g.rows.map((r) => r.item.key))));
     if (needsConfirm(row.def, next)) setConfirm(confirmContent(row.item.key, next));
     else void act(row.item.key, next);
   }
@@ -201,7 +272,7 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
             id="features-search"
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => search(e.target.value)}
             placeholder={t('features.searchPlaceholder')}
             autoComplete="off"
             dir="auto"
@@ -211,29 +282,63 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
         </div>
       </div>
 
+      <ul className="mb-6 flex flex-wrap gap-2" aria-label={t('features.filters.label')} data-testid="features-filters">
+        {FEATURE_FILTERS.map((id) => (
+          <li key={id}>
+            <button type="button" className={chipClass(filter === id)} aria-pressed={filter === id} onClick={() => pick(id)} data-testid={`features-filter-${id}`} data-count={counts[id]}>
+              {t(FILTER_LABEL[id])}
+              <span className={countClass(filter === id)}>{formatNumber(counts[id], locale)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p role="status" className="sr-only" data-testid="features-shown">
+        {narrowed ? t('features.shown', { count: groups.reduce((n, g) => n + g.rows.length, 0) }) : ''}
+      </p>
+
+      {!narrowed && <GroupCards groups={overview} onJump={goToGroup} />}
+
       {groups.length === 0 && (
         <div data-help-exempt="empty search result" className="rounded-lg border border-border bg-surface p-6 text-fg-muted" data-solid-surface data-testid="features-no-matches">
-          <p>{t('features.noMatches', { query: query.trim() })}</p>
-          <button type="button" className={`${linkClass} mt-2`} onClick={() => setQuery('')}>
-            {t('features.clearSearch')}
-          </button>
+          <p>
+            {query.trim() === ''
+              ? t(NONE_IN_FILTER[filter])
+              : filter === 'all'
+                ? t('features.noMatches', { query: query.trim() })
+                : t('features.noMatchesFiltered', { query: query.trim(), filter: t(FILTER_LABEL[filter]) })}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+            {query.trim() !== '' && (
+              <button type="button" className={linkClass} onClick={() => search('')} data-testid="features-clear-search">
+                {t('features.clearSearch')}
+              </button>
+            )}
+            {filter !== 'all' && (
+              <button type="button" className={linkClass} onClick={showAll} data-testid="features-show-all">
+                {t('features.showAll')}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      <div id={settingAnchorId('features-catalog')} className={`space-y-6 ${SETTING_SECTION_CLASS}`}>
-        <RelatedSettings settingId="features-catalog" className="rounded-lg border border-border bg-surface p-4" />
+      {groups.length > 0 && <GroupNav ids={groups.map((g) => g.id)} onJump={goToGroup} />}
+
+      <div className="space-y-5">
         {groups.map((group) => {
-          const all = items.filter((i) => featureDefinition(i.key).group === group.id);
-          const onInGroup = all.filter((i) => i.effective).length;
+          const own = overview.find((g) => g.id === group.id)!;
           return (
-            <section key={group.id} aria-labelledby={`features-group-${group.id}`} className="overflow-hidden rounded-xl border border-border bg-surface" data-solid-surface data-testid="features-group" data-group={group.id}>
-              <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border bg-surface-2 px-5 py-3">
-                <h2 id={`features-group-${group.id}`} className="text-base font-semibold text-fg">
-                  {t(`features.groups.${group.id}`)}
+            <section key={group.id} aria-labelledby={groupAnchor(group.id)} className="overflow-clip rounded-xl border border-border bg-surface shadow-sm" data-solid-surface data-testid="features-group" data-group={group.id}>
+              <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-surface-2 px-4 py-3 sm:px-5">
+                <h2 id={groupAnchor(group.id)} tabIndex={-1} className="scroll-mt-32 sm:scroll-mt-36 rounded text-lg font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                  {FEATURE_GROUP_TEXT[group.id].name[locale]}
                 </h2>
-                <p className="text-sm text-fg-muted" data-testid="features-group-count">
-                  {t('features.groupOn', { on: onInGroup, total: all.length })}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {own.attention > 0 && <AttentionChip count={own.attention} />}
+                  <p className="text-sm text-fg-muted" data-testid="features-group-count">
+                    {t('features.groupOn', { on: own.on, total: own.total })}
+                  </p>
+                </div>
               </header>
               <ul className="divide-y divide-border">
                 {group.rows.map((row) => (
@@ -244,15 +349,29 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
                     canManage={canManage}
                     busy={busy === row.item.key}
                     message={messages[row.item.key] ?? null}
-                    targeted={target === row.item.key}
+                    targeted={target?.key === row.item.key}
+                    open={opened.has(row.item.key)}
+                    onOpenChange={(open) =>
+                      setOpened((keys) => {
+                        const next = new Set(keys);
+                        if (open) next.add(row.item.key);
+                        else next.delete(row.item.key);
+                        return next;
+                      })
+                    }
                     onToggle={(next) => toggle(row, next)}
                     onHistory={() => setHistoryKey(row.item.key)}
+                    onGoTo={goToFeature}
                   />
                 ))}
               </ul>
             </section>
           );
         })}
+      </div>
+
+      <div id={settingAnchorId('features-catalog')} data-help-exempt="links to related settings" className={`mt-6 rounded-xl border border-border bg-surface p-4 ${SETTING_SECTION_CLASS}`} data-solid-surface>
+        <RelatedSettings settingId="features-catalog" className="" />
       </div>
 
       <FeatureConfirmDialog
@@ -266,209 +385,5 @@ export function FeaturesView({ initial, needsReload, canManage, me, actions, now
       />
       <FeatureHistorySheet featureKey={historyKey} load={actions.featureHistory} onClose={() => setHistoryKey(null)} />
     </div>
-  );
-}
-
-function FeatureRowView({
-  row,
-  locale,
-  canManage,
-  busy,
-  message,
-  targeted,
-  onToggle,
-  onHistory,
-}: {
-  row: FeatureRow;
-  locale: Locale;
-  canManage: boolean;
-  busy: boolean;
-  message: RowMessage | null;
-  targeted: boolean;
-  onToggle: (next: boolean) => void;
-  onHistory: () => void;
-}) {
-  const { t } = useLanguage();
-  const { item, def } = row;
-  const nameId = `feature-${item.key}-name`;
-  const helpId = `feature-${item.key}-help`;
-  const words = switchWords(item);
-  const lock = lockReason(item, canManage);
-  const notes = featureNotes(item, locale);
-  return (
-    <li
-      id={item.key}
-      className={`scroll-mt-28 px-5 pb-5 pt-3 ${targeted ? 'bg-chip-reviewing-bg' : ''}`}
-      data-testid="feature-row"
-      data-key={item.key}
-      data-enabled={String(item.enabled)}
-      data-effective={String(item.effective)}
-      data-words={words}
-      data-lock={lock ?? ''}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <h3 id={nameId} className="min-w-0 flex-1 pt-2.5 text-base font-semibold text-fg [text-wrap:balance]">
-          {def.name[locale]}
-        </h3>
-        <FeatureSwitch
-          checked={item.enabled && !item.envOverride}
-          words={words}
-          labelledBy={nameId}
-          describedBy={helpId}
-          // A change already waits for approval: one at a time (the server refuses a second)
-          locked={lock !== null || !!item.pending}
-          busy={busy}
-          onChange={onToggle}
-          testId={`feature-switch-${item.key}`}
-        />
-      </div>
-      <p id={helpId} className="max-w-3xl text-sm text-fg-muted [text-wrap:pretty]" data-testid="feature-help">
-        {def.help[locale]}
-      </p>
-
-      {(notes.length > 0 || lock === 'superAdminOnly') && (
-        <ul className="mt-3 space-y-1.5" data-testid="feature-notes">
-          {notes.map((note) => (
-            <NoteLine key={note.kind} note={note} locale={locale} />
-          ))}
-          {lock === 'superAdminOnly' && (
-            <li className="flex items-start gap-2 text-sm text-fg-muted" data-note="superAdminOnly">
-              <Icon name="lock" className="mt-0.5 size-4 shrink-0" />
-              <span>{t('features.lock.superAdminOnly')}</span>
-            </li>
-          )}
-        </ul>
-      )}
-
-      {item.pending && message?.kind !== 'pending' && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="feature-pending">
-          <span className="inline-flex items-center gap-1 rounded bg-chip-pending-bg px-2 py-0.5 font-medium text-chip-pending-fg">
-            <Icon name="clock" className="size-4" />
-            {t(item.pending.enabled ? 'features.pending.chipOn' : 'features.pending.chipOff')}
-          </span>
-          <AppLink href={`/approvals/${encodeURIComponent(item.pending.requestId)}`} className={linkClass} data-testid="feature-pending-link">
-            {t('features.pending.view')}
-          </AppLink>
-        </p>
-      )}
-      {message && <RowMessageView message={message} />}
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
-        <p data-testid="feature-status">
-          <StatusLine item={item} />
-        </p>
-        <button type="button" onClick={onHistory} className={`${linkClass} inline-flex min-h-11 items-center gap-1 sm:min-h-0`} aria-label={t('features.historyFor', { name: def.name[locale] })} data-testid="feature-history-link">
-          <Icon name="clock" className="size-4" />
-          {t('features.history')}
-        </button>
-      </div>
-      {(() => {
-        const settingId = featureSettingId(item.key);
-        return settingId ? <RelatedSettings settingId={settingId} compact /> : null;
-      })()}
-    </li>
-  );
-}
-
-function StatusLine({ item }: { item: FeatureItem }) {
-  const { t } = useLanguage();
-  const who = item.updatedBy?.name || t('features.someAdmin');
-  if (!item.updatedAt || !item.updatedBy) return <>{t('features.neverChanged')}</>;
-  const marker = '\u0000';
-  const [before, after = ''] = t('features.changedBy', { name: marker, time: '\u0001' }).split('\u0001');
-  const [lead, tail = ''] = before.split(marker);
-  return (
-    <>
-      {lead}
-      <bdi>{who}</bdi>
-      {tail}
-      <LocalTime value={item.updatedAt} testId="feature-changed-at" />
-      {after}
-    </>
-  );
-}
-
-function NoteLine({ note, locale }: { note: FeatureNote; locale: Locale }) {
-  const { t } = useLanguage();
-  switch (note.kind) {
-    case 'blocked': {
-      const names = formatList(locale, note.by.map((k) => featureDefinition(k).name[locale]));
-      return (
-        <li className="flex items-start gap-2 text-sm text-fg" data-note="blocked">
-          <Icon name="layers" className="mt-0.5 size-4 shrink-0 text-warning-fg" />
-          <span>{t('features.notes.blocked', { names })}</span>
-        </li>
-      );
-    }
-    case 'needsSetup':
-      return (
-        <li className="flex items-start gap-2 text-sm text-fg" data-note="needsSetup">
-          <Icon name="alert" className="mt-0.5 size-4 shrink-0 text-warning-fg" />
-          <span>
-            {note.note ? t('features.notes.needsSetup', { note: note.note }) : t('features.notes.needsSetupPlain')}
-            {note.href && (
-              <>
-                {' '}
-                <AppLink href={note.href} className={`${linkClass} whitespace-nowrap underline underline-offset-2`} data-testid="feature-setup-link">
-                  {t('features.notes.setUp')}
-                </AppLink>
-              </>
-            )}
-          </span>
-        </li>
-      );
-    case 'envOverride':
-      return (
-        <li className="flex items-start gap-2 text-sm text-fg" data-note="envOverride">
-          <Icon name="lock" className="mt-0.5 size-4 shrink-0 text-fg-muted" />
-          <span>{t('features.notes.envOverride')}</span>
-        </li>
-      );
-    case 'parked':
-      return (
-        <li className="flex items-start gap-2 text-sm text-fg" data-note="parked">
-          <Icon name="clock" className="mt-0.5 size-4 shrink-0 text-fg-muted" />
-          <span>{t('features.notes.parked', { count: note.count >= 1000 ? formatCompact(locale, note.count) : formatNumber(note.count, locale) })}</span>
-        </li>
-      );
-  }
-}
-
-function RowMessageView({ message }: { message: RowMessage }) {
-  const { t, locale } = useLanguage();
-  if (message.kind === 'conflict') {
-    return (
-      <p role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-chip-reviewing-bg px-3 py-2 text-sm text-fg" data-testid="feature-conflict">
-        <Icon name="people" className="mt-0.5 size-4 shrink-0" />
-        <span>{t('features.conflictNobody')}</span>
-      </p>
-    );
-  }
-  if (message.kind === 'pending') {
-    return (
-      <p role="status" className="mt-3 flex items-start gap-2 rounded-lg border border-border bg-chip-pending-bg px-3 py-2 text-sm text-fg" data-testid="feature-sent-for-approval">
-        <Icon name="clock" className="mt-0.5 size-4 shrink-0" />
-        <span>
-          {t(message.enabled ? 'features.pending.sentOn' : 'features.pending.sentOff')}{' '}
-          <AppLink href={`/approvals/${encodeURIComponent(message.requestId)}`} className={`${linkClass} underline underline-offset-2`} data-testid="feature-sent-link">
-            {t('features.pending.view')}
-          </AppLink>
-        </span>
-      </p>
-    );
-  }
-  if (message.kind === 'precondition') {
-    return (
-      <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-warning-fg/60 bg-chip-pending-bg px-3 py-2 text-sm text-fg" data-testid="feature-precondition">
-        <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
-        <span>{preconditionText(message.reason, locale, t('features.preconditionFallback'))}</span>
-      </p>
-    );
-  }
-  return (
-    <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg" data-testid="feature-write-error">
-      <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
-      <span>{message.message}</span>
-    </p>
   );
 }
