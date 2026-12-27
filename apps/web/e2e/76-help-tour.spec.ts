@@ -57,6 +57,26 @@ async function tourVersion(who: Creator): Promise<number> {
 
 const card = (page: Page) => page.getByTestId('tour-card');
 
+/**
+ * Help's "Take the tour", once the header's account button is there. It comes when the session has loaded, after
+ * the page: a tour started before it docks its card in the corner and moves it up when the button appears.
+ */
+async function takeTour(page: Page): Promise<void> {
+  await expect(page.getByTestId('nav-menu-trigger')).toBeVisible();
+  await page.getByTestId('help-take-tour').click();
+}
+
+/** The card stays where it is (placement runs every 200 ms): the same box twice, a placement apart */
+async function cardSettled(page: Page): Promise<void> {
+  let last = '';
+  await expect.poll(async () => {
+    const box = JSON.stringify(await card(page).boundingBox());
+    const same = box === last;
+    last = box;
+    return same;
+  }, { intervals: [300], message: 'the tour card stops moving' }).toBe(true);
+}
+
 test.describe('identity tour', () => {
   test('is offered once per account, walks the menu, and does not come back on another device', async ({ browser, baseURL, creators }) => {
     const { context, page } = await signedIn(browser, baseURL!, creators.first);
@@ -147,7 +167,7 @@ test.describe('identity tour', () => {
       await page.goto('/en/help');
       // Dismiss the first-run offer if this account still has it, then start from Help
       if (await card(page).isVisible({ timeout: 3000 }).catch(() => false)) await card(page).getByTestId('tour-later').click();
-      await page.getByTestId('help-take-tour').click();
+      await takeTour(page);
       await expect(card(page)).toHaveAttribute('data-step', 'account');
       // Focus is on the card's heading: Tab reaches its buttons, Enter goes on
       await expect(card(page).getByRole('heading')).toBeFocused();
@@ -177,7 +197,7 @@ test.describe('identity tour', () => {
     try {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/ar/help');
-      await page.getByTestId('help-take-tour').click();
+      await takeTour(page);
       await expect(card(page)).toHaveAttribute('dir', 'rtl');
       await expect(card(page)).toHaveAccessibleName(HELP_AR.tour.steps.account.title);
       await expect(card(page).getByTestId('tour-step-count')).toHaveText(/^الخطوة ١ من [٤٥]$/);
@@ -200,7 +220,7 @@ test.describe('identity tour', () => {
     const { context, page } = await signedIn(browser, baseURL!, creators.viewer, { reducedMotion: 'reduce' });
     try {
       await page.goto('/en/help');
-      await page.getByTestId('help-take-tour').click();
+      await takeTour(page);
       const spot = page.getByTestId('tour-spot');
       await expect(spot).toBeVisible();
       expect(await spot.evaluate((el) => getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0))).toBe(true);
@@ -342,14 +362,14 @@ test.describe('identity tour is not dimmed', () => {
             await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
             for (const theme of SITE_THEMES) {
               await page.evaluate((id) => { document.documentElement.dataset.theme = id; }, theme);
-              await page.getByTestId('help-take-tour').click();
+              await takeTour(page);
               await expect(card(page)).toHaveAttribute('data-step', 'account');
               // A scrolled page: the tour brings the header back into view and follows it
               await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
               for (let i = 0; i < 6; i++) {
                 const step = await card(page).getAttribute('data-step');
                 if (step && STEP_TARGETS[step]?.startsWith('[data-testid="nav-menu"]')) await expect(page.getByTestId('nav-menu')).toBeVisible();
-                await page.waitForTimeout(300); // the card settles (placement runs every 200 ms)
+                await cardSettled(page);
                 await expectNotDimmed(page, `${theme} ${colorScheme}`);
                 if (step === 'help') break;
                 await card(page).getByTestId('tour-next').click();
