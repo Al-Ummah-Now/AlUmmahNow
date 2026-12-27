@@ -63,3 +63,10 @@ it('a one-line title stays aligned with its parent, and a card’s meta line cla
   expect(css('system.css')).toContain('.own-dir[dir=auto]:is([class*=line-clamp],.plc-meta-title){text-align:start}');
   expect(css('playlist-card.css')).toMatch(/\.plc-meta-title\{[^}]*-webkit-line-clamp:2/);
 });
+
+it('live titles and descriptions start at the page’s side (.own-dir), whatever language they are in', () => {
+  const live = ['components/live', 'components/studio/live'].flatMap((dir) => files(join(SRC, dir)));
+  const own = live.flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/<(?:h\d|p|span)\b[^>]*dir="auto"[^>]*>\{(?:row|stream\??|video)\.(?:title|description)\}/g)].map(([tag]) => ({ where: relative(SRC, path), tag })));
+  expect(own).toHaveLength(6);
+  expect(own.filter(({ tag }) => !/className="own-dir\b/.test(tag))).toEqual([]);
+});

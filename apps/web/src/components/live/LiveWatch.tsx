@@ -197,7 +197,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
         {mode === 'soon' && !premiere && <Badge variant="secondary">{text.startingSoon}</Badge>}
         {mode === 'recording' && !premiere && <Badge variant="secondary">{text.recording}</Badge>}
         <LiveKindBadges kind={state?.kind} eventType={state?.eventType} lang={lang === 'ar' ? 'ar' : 'en'} />
-        <h1 className="break-words text-xl font-semibold text-foreground" dir="auto" data-testid="live-watch-title">{stream?.title}</h1>
+        <h1 className="own-dir break-words text-xl font-semibold text-foreground" dir="auto" data-testid="live-watch-title">{stream?.title}</h1>
       </div>
       {mode === 'live' && viewers !== null && (
         <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground" data-testid="live-watch-viewers" data-count={viewers}>
@@ -215,7 +215,7 @@ export function LiveWatch({ streamId }: { streamId: string }) {
       {premiere && mode === 'recording' && state.premiereVideoId && (
         <p className="mt-2 text-sm"><Link className="underline" href={`/${lang}/video/${state.premiereVideoId}`} data-testid="premiere-video-link">{text.premiereVideo}</Link></p>
       )}
-      {stream?.description && <p className="mt-3 whitespace-pre-line text-sm text-foreground" dir="auto">{stream.description}</p>}
+      {stream?.description && <p className="own-dir mt-3 whitespace-pre-line text-sm text-foreground" dir="auto" data-testid="live-watch-description">{stream.description}</p>}
       </div>
       {side && <div className="mt-4 lg:sticky lg:top-20 lg:mt-0 lg:h-[min(40rem,calc(100dvh-7rem))]">{side}</div>}
     </div>
