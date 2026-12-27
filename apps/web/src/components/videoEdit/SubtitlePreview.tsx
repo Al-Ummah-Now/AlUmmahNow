@@ -85,7 +85,7 @@ export default function SubtitlePreview({
 
       {arabic && (
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm dark:text-white">
+          <div className="flex items-center gap-2 text-sm text-foreground">
             <label htmlFor={fontId}>{fonts.label}</label>
             <select
               id={fontId}
@@ -103,7 +103,7 @@ export default function SubtitlePreview({
               <option value="vowel-marks">{fonts.vowelMarks}</option>
             </select>
           </div>
-          {vowelMarks && <p id={`${fontId}-hint`} className="text-xs text-gray-600 dark:text-gray-400">{fonts.vowelMarksHint}</p>}
+          {vowelMarks && <p id={`${fontId}-hint`} className="text-xs text-muted-foreground">{fonts.vowelMarksHint}</p>}
         </div>
       )}
 
