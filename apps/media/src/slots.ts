@@ -2,12 +2,17 @@
 import { DurableObject } from 'cloudflare:workers';
 import { acquireHelpers, acquireSlot, emptySlots, pruneSlots, releaseHelper, releaseSlot, renewHelper, renewSlot, type SlotAnswer, type SlotState } from './slot-state';
 import type { TranscodeRange } from '@al-ummah/shared-types';
+import { objectRunsForTenant, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { errorText, log, type Env } from './env';
 
 /** A job does not wait longer than this for a helper to give its container back. */
 const EVICT_WAIT_MS = 10_000;
 
 export class TranscodeSlots extends DurableObject<Env> {
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, tenantObjectEnv(ctx, env));
+	}
+
 	private async load(): Promise<SlotState> {
 		return (await this.ctx.storage.get<SlotState>('slots')) ?? emptySlots();
 	}
@@ -56,3 +61,4 @@ export class TranscodeSlots extends DurableObject<Env> {
 	}
 }
 
+objectRunsForTenant(TranscodeSlots);
