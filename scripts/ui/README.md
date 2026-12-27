@@ -7,3 +7,5 @@ When it fails:
 - **"renders below the Save"**: move that part above the Save or onto its own tab.
 - **"has a Save outside `<PageSave>`"**: put the page's Save in `PageSave` (admin: `SettingsPage` with a `SettingsForm` per section). A form for one item goes in a dialog. A filter, search or one-off action goes in the test's list with its reason.
 - **"repeats a Save in a list"**: edit each row in a dialog.
+
+`own-side.cjs`: a title, name or description with `dir="auto"` on a line of its own starts at the page's side. Run by `apps/admin-web/test/own-side.test.ts` and `apps/web/src/components/__tests__/title-direction.test.ts`. When it fails, add the `own-dir` class to the line it names.

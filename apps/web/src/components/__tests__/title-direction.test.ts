@@ -11,7 +11,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
-import { ownSideTitles } from './own-side';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- one rule for both apps, outside both projects
+const { ownSideTitles } = require('../../../../../scripts/ui/own-side.cjs') as {
+  ownSideTitles: (options: { src: string; css: string[]; ownSide?: Record<string, string> }) => { ok: string[]; wrong: string[] };
+};
 
 const SRC = join(__dirname, '../..');
 const CLAMPS = /\b(line-clamp-\d|truncate|clamp-\d|text-ellipsis)\b/;
