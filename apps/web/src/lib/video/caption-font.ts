@@ -57,7 +57,9 @@ interface TrackLike extends CreditTrackLike {
 }
 
 /** What was last written to each track's cues, and each wrapped cue's own text */
+// tenant-safe: the player's own cues in this page, kept by the cue itself
 const written = new WeakMap<object, { on: boolean; count: number; first?: CueLike; last?: CueLike }>();
+// tenant-safe: the player's own cues in this page, kept by the cue itself
 const ownText = new WeakMap<object, string>();
 
 /** Wraps (or unwraps) the parts of a track's cues that the font draws. A track can load more cues, or load again with new ones, so it looks at each draw. */
