@@ -90,6 +90,7 @@ import { logger } from '../logger';
 import { resolvePlatformCredential, transcodeCeilingOf, type CredentialEnv } from '@al-ummah/shared-types';
 import { effectiveTranscodes } from './transcode-limit';
 import R2Repository from '../r2Repo';
+import { unindexed } from '../privacy/footprints';
 import { initialMedia } from './refs';
 import { bunnyRef } from './providers';
 import { bunnyDirectoryToken, signedBunnyUrl, tokenExpiry } from '../bunny-signing';
@@ -302,6 +303,8 @@ function retirePrevious(video: MediaVideo): RetiredR2Rendition | undefined {
 // ---------------------------------------------------------------------------
 
 const repo = (env: MediaEnv) => new R2Repository<MediaVideo>(env.videos);
+/** For a job's progress only: writes that no index reads (applyProgress) */
+const progressRepo = (env: MediaEnv) => new R2Repository<MediaVideo>(unindexed(env.videos));
 
 /**
  * Dual write: queue an R2 transcode for a video whose upload just completed
@@ -845,11 +848,54 @@ export function withPrebuiltOutcome(result: TranscodeResult): TranscodeResult {
 	return { ...rest, prebuilt: { used: false, reason: reason ?? 'error', ...(rung ? { rung } : {}), ...(at ? { at } : {}), ...(detail ? { detail } : {}) } } as TranscodeResult;
 }
 
+/** What a progress event leaves on the record. */
+function setProgress(r2: VideoR2State, ev: TranscodeJobEvent): { touchJob: boolean } {
+	r2.progress = ev.progress;
+	// Word from the job (the sweep's stuck check); media_jobs is touched with it now and then
+	const at = Number.isFinite(Date.parse(ev.at)) ? ev.at : new Date().toISOString();
+	const touchJob = progressTouchDue(r2.progressAt, at);
+	r2.progressAt = at;
+	const rungs = sanitizeRungs(ev.rungs);
+	if (rungs) r2.rungs = rungs;
+	return { touchJob };
+}
+
+/**
+ * Progress of a job already transcoding: one every ten seconds per job, for hours. It changes only what the admin
+ * views read from the record itself, so the record is written without the index and privacy work a content change
+ * needs: about ten D1 round trips, around a second, which the transcoder waited for each time (production
+ * 2026-12-27: most of api-videos' slow requests). `dateModified` stays too: nothing about the video changed.
+ * Null: not such an event (another job, another status); the full path answers it.
+ */
+async function applyProgress(env: MediaEnv, ctx: ExecutionContextLike | undefined, ev: TranscodeJobEvent): Promise<{ applied: boolean } | null> {
+	let applied = false;
+	let touchJob = false;
+	const saved = await progressRepo(env).updateObject(ev.videoId, (video) => {
+		applied = false;
+		const r2 = video.r2;
+		if (!r2 || r2.jobId !== ev.jobId || r2.status !== 'transcoding') return false;
+		r2.attempts = Math.max(r2.attempts ?? 0, ev.attempt ?? 1);
+		if (ev.containerSeconds !== undefined) r2.containerSeconds = ev.containerSeconds;
+		if (ev.instanceType) r2.instanceType = ev.instanceType;
+		({ touchJob } = setProgress(r2, ev));
+		applied = true;
+		return true;
+	}, { retryTransientWrites: true });
+	if (!saved || !applied) return null;
+	pushMediaLive(env, ctx, saved);
+	if (touchJob) await recordJob(env, saved);
+	return { applied: true };
+}
+
 export async function applyJobEvent(
 	env: MediaEnv & ErrorReporterEnv,
 	ctx: ExecutionContextLike | undefined,
 	ev: TranscodeJobEvent,
 ): Promise<{ applied: boolean; why?: string }> {
+	if (ev.type === 'progress') {
+		const progress = await applyProgress(env, ctx, ev);
+		if (progress) return progress;
+	}
 	let why: string | undefined;
 	let retired: RetiredR2Rendition | undefined;
 	let transition: 'ready' | 'failed' | null = null;
@@ -884,12 +930,7 @@ export async function applyJobEvent(
 			delete r2.rungs;
 		} else if (ev.type === 'progress') {
 			r2.status = 'transcoding';
-			r2.progress = ev.progress;
-			// Word from the job (the sweep's stuck check); media_jobs is touched with it now and then (below)
-			const at = Number.isFinite(Date.parse(ev.at)) ? ev.at : new Date().toISOString();
-			touchJob = progressTouchDue(r2.progressAt, at);
-			r2.progressAt = at;
-			if (rungs) r2.rungs = rungs;
+			({ touchJob } = setProgress(r2, ev));
 		} else if (ev.type === 'ready') {
 			if (!ev.result) {
 				why = 'ready without result';

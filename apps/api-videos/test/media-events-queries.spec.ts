@@ -105,6 +105,45 @@ describe('D1 round trips of a transcoder event', () => {
 	});
 });
 
+describe('a job reporting its progress', () => {
+	it('costs no D1 round trip, and the record carries it', async () => {
+		const t = await transcoding(FIRST_COPY);
+		await t.event({ type: 'started' });
+		await t.event({ type: 'progress', progress: 0.1 });
+		const before = JSON.parse(t.raw.videos.store.get(ID)!);
+		const at = new Date(Date.now() + 10_000).toISOString();
+		// 8 before the answer until 2026-12-27, every ten seconds for as long as the encode runs
+		const step = await t.event({ type: 'progress', progress: 0.42, at, containerSeconds: 90, rungs: [{ name: '360p', state: 'encoding', progress: 0.42 }] });
+		assert.deepEqual([step.result, step.calls], [{ applied: true }, []]);
+		const { r2, ...video } = JSON.parse(t.raw.videos.store.get(ID)!);
+		assert.deepEqual([r2.progress, r2.progressAt, r2.containerSeconds, r2.rungs], [0.42, at, 90, [{ name: '360p', state: 'encoding', progress: 0.42 }]]);
+		// Nothing else about the video changed, so its index rows still say what it says
+		const { r2: _r2, ...rest } = before;
+		assert.deepEqual(video, rest);
+	});
+
+	it('the first one after a wait is indexed, and one of another job changes nothing', async () => {
+		const t = await transcoding(FIRST_COPY);
+		const first = await t.event({ type: 'progress', progress: 0.1 });
+		assert.ok(count(first.calls, /INTO content_ownership/) >= 1);
+		const stored = t.raw.videos.store.get(ID);
+		const other = await t.event({ type: 'progress', jobId: 'another-job-id', progress: 0.9 });
+		assert.deepEqual(other.result, { applied: false, why: 'stale job' });
+		assert.equal(t.raw.videos.store.get(ID), stored);
+	});
+
+	it('an edit made while it encodes is kept and indexed', async () => {
+		const t = await transcoding({ uploadStatus: 'ready' });
+		await t.event({ type: 'started' });
+		await t.event({ type: 'progress', progress: 0.1 });
+		await new R2Repository<Record<string, any>>(t.env.videos).updateObject(ID, (v) => void (v.title = 'Edited title'));
+		await t.settle();
+		await t.event({ type: 'progress', progress: 0.2 });
+		assert.equal(JSON.parse(t.raw.videos.store.get(ID)!).title, 'Edited title');
+		assert.match((await t.sqlite.prepare('SELECT payload FROM search_videos WHERE id = ?').bind(ID).first<{ payload: string }>())?.payload ?? '', /Edited title/);
+	});
+});
+
 describe('a video written again in one request', () => {
 	const titleIn = async (t: Awaited<ReturnType<typeof transcoding>>) => (await t.sqlite.prepare('SELECT payload FROM search_videos WHERE id = ?').bind(ID).first<{ payload: string }>())?.payload ?? '';
 
