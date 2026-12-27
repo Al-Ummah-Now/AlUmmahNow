@@ -13143,7 +13143,7 @@
           "Channels"
         ],
         "summary": "List Channel Live Streams",
-        "description": "🔓 **Authentication Optional**: Get all live streams from a specific channel. Returns additional private streams for channel roles with permission to view them.",
+        "description": "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams. Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
         "operationId": "get_ChannelLiveList",
         "parameters": [
           {
@@ -13697,6 +13697,53 @@
                                 "isPinned"
                               ]
                             }
+                          },
+                          "liveStream": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "scheduled",
+                                  "live",
+                                  "ended"
+                                ]
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "live",
+                                  "premiere"
+                                ]
+                              },
+                              "scheduledStartTime": {
+                                "type": "string"
+                              },
+                              "actualStartTime": {
+                                "type": "string"
+                              },
+                              "actualEndTime": {
+                                "type": "string"
+                              },
+                              "currentViewers": {
+                                "type": "number"
+                              },
+                              "eventType": {
+                                "type": "string",
+                                "enum": [
+                                  "jumuah",
+                                  "taraweeh",
+                                  "conference",
+                                  "halqa"
+                                ],
+                                "description": "Event tag, while event tags are on"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "kind",
+                              "currentViewers"
+                            ]
                           }
                         },
                         "required": [
@@ -13713,7 +13760,8 @@
                           "dislikesCount",
                           "commentsCount",
                           "isPublic",
-                          "isLive"
+                          "isLive",
+                          "liveStream"
                         ]
                       }
                     }
@@ -16584,7 +16632,7 @@
           "Channels"
         ],
         "summary": "Get channel tabs configuration",
-        "description": "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors. Returns ephemeral default if none exists (not persisted).",
+        "description": "Retrieves the tabs configuration for a channel including visibility, order, and default tab, plus `counts`: public items per content tab (indexed reads), so the page can hide empty tabs from visitors; `live` counts what the Live tab lists for the caller (their private streams too, for the owner and members who manage live). Returns ephemeral default if none exists (not persisted).",
         "operationId": "get_ChannelTabsFetch",
         "parameters": [
           {

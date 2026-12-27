@@ -1,6 +1,7 @@
 import type { VideoObject } from '@al-ummah/shared-types';
 import type { CursorPage } from '@/hooks/useCursorList';
 import type { ChannelHomeFallback, PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
+import type { ChannelLiveStream } from '@/lib/live/channel-live';
 import type { ChannelTab } from './index';
 
 /**
@@ -15,4 +16,6 @@ export interface ChannelTabInitial {
   fallback?: ChannelHomeFallback;
   page?: CursorPage<VideoObject>;
   partial?: boolean;
+  /** The channel's streams on air when the page was made (Home tab) */
+  liveNow?: ChannelLiveStream[];
 }

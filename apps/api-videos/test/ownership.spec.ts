@@ -533,13 +533,13 @@ describe('endpoints served from the ownership index', () => {
 		}
 	});
 
-	it('GET /api/channels/:id/live finds streams outside the first bucket slice', async () => {
-		const { scan, indexed } = await lateKeys();
-		const app = buildApp(r => r.get('/api/channels/:id/live', ChannelLiveList), null);
-		const scanned = await (await app.request('/api/channels/mine1/live', {}, scan)).json() as any;
-		assert.deepEqual(scanned.data, []);
+	it('a clip that carries the old isLive flag is on the Videos tab: the Live tab holds streams', async () => {
+		const { indexed } = await lateKeys();
+		const app = buildApp(r => { r.get('/api/channels/:id/live', ChannelLiveList); r.get('/api/channels/:id/videos', ChannelVideosList); }, null);
 		const body = await (await app.request('/api/channels/mine1/live', {}, indexed)).json() as any;
-		assert.deepEqual(body.data.map((v: any) => v.id), ['zz-short-live']);
+		assert.deepEqual(body.data, []);
+		const videos = await (await app.request('/api/channels/mine1/videos?limit=50', {}, indexed)).json() as any;
+		assert.ok(videos.data.some((v: any) => v.id === 'zz-short-live'));
 	});
 
 	it('GET /api/channels/:id counts videos from the index, not channel.videos', async () => {
@@ -638,9 +638,9 @@ describe('ownership upsert write cost', () => {
 
 
 describe('channel tab permissions', () => {
-	it('lists private items by current role on all four tabs, with and without the index', async () => {
+	it('lists private items by current role on the video and playlist tabs, with and without the index', async () => {
 		const members = [{ userId: 'admin', role: 'admin' }, { userId: 'editor', role: 'editor' }, { userId: 'moderator', role: 'moderator' }];
-		const kinds = { videos: { duration: 900 }, shorts: { format: 'short' }, live: { isLive: true } };
+		const kinds = { videos: { duration: 900 }, shorts: { format: 'short' } };
 		const videoStates = {
 			public: {}, private: { isPublic: false },
 			scheduled: { isPublic: false, scheduledPublishStatus: 'scheduled' }, processing: { uploadStatus: 'processing' },
@@ -665,10 +665,9 @@ describe('channel tab permissions', () => {
 			const app = buildApp(r => {
 				r.get('/api/channels/:id/videos', ChannelVideosList);
 				r.get('/api/channels/:id/shorts', ChannelShortsList);
-				r.get('/api/channels/:id/live', ChannelLiveList);
 				r.get('/api/channels/:id/playlists', ChannelPlaylistsList);
 			}, userId ? { userId } : null);
-			for (const tab of ['videos', 'shorts', 'live', 'playlists']) {
+			for (const tab of ['videos', 'shorts', 'playlists']) {
 				const states = !canViewPrivate ? ['public'] : tab === 'playlists' ? ['private', 'public'] : ['private', 'processing', 'public', 'scheduled'];
 				for (const env of [raw, scan]) {
 					const res = await app.request(`/api/channels/ch1/${tab}`, {}, env);

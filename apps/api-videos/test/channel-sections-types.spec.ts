@@ -60,7 +60,7 @@ function env() {
       'o-hidden-channel': videoFixture({ id: 'o-hidden-channel', channelId: 'ch-hid', userId: 'ch-hid-user' }),
       'livestream:l1': { id: 'livestream:l1', title: 'Live lesson', channelId: CH, userId: OWNER, status: 'live', actualStartTime: '2026-11-10T10:00:00.000Z', streamKey: 'SECRET', rtmpUrl: 'rtmp://x', dateCreated: '2026-11-10T00:00:00.000Z' },
       'livestream:l2': { id: 'livestream:l2', title: 'Next khutbah', channelId: CH, userId: OWNER, status: 'scheduled', scheduledStartTime: '2099-01-01T00:00:00.000Z', dateCreated: '2026-11-10T00:00:00.000Z' },
-      'livestream:l3': { id: 'livestream:l3', title: 'Last week', channelId: CH, userId: OWNER, status: 'ended', actualStartTime: '2026-11-01T10:00:00.000Z', actualEndTime: '2026-11-01T11:00:00.000Z', dateCreated: '2026-11-01T00:00:00.000Z' },
+      'livestream:l3': { id: 'livestream:l3', title: 'Last week', channelId: CH, userId: OWNER, status: 'ended', actualStartTime: '2026-11-01T10:00:00.000Z', actualEndTime: '2026-11-01T11:00:00.000Z', vodUrl: 'https://live.example.test/hls/l3/vod.m3u8', dateCreated: '2026-11-01T00:00:00.000Z' },
       'livestream:l4': { id: 'livestream:l4', title: 'Private', channelId: CH, userId: OWNER, status: 'live', isPrivate: true, dateCreated: '2026-11-10T00:00:00.000Z' },
     }),
     playlists: new MemoryBucket({

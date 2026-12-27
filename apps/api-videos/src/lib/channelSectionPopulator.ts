@@ -11,7 +11,7 @@
 import { FALLBACK_SCAN_OBJECTS } from './scanBudget';
 import { subscribedChannelIds } from './subscription-store';
 import { countSubscribers } from './subscriptions';
-import R2Repository, { NonVideoRepository } from './r2Repo';
+import R2Repository from './r2Repo';
 import {
   CHANNEL_SECTION_CONSTRAINTS,
   ChannelSection,
@@ -24,7 +24,8 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from './logger';
 import { channelVideosFromIndex } from './search/channelVideoIndex';
-import { playlistListIds, scheduleOwnershipHeal, streamListIds } from './search/ownership';
+import { playlistListIds, scheduleOwnershipHeal } from './search/ownership';
+import { LIVE_NOW, PAST, UPCOMING, channelLiveStreams, premieresAreOn } from './live/channelStreams';
 import { isSystemPlaylist, listLikedIds } from './library';
 import { toPlaylistResponse } from './playlists';
 import { withPlaylistCovers } from './playlistCovers';
@@ -437,47 +438,23 @@ async function getChannelPlaylists(channelId: string, limit: number, env: any): 
   return (await withPlaylistCovers(env, own.map((p) => toPlaylistResponse(p as never)))) as unknown as Record<string, unknown>[];
 }
 
-/** Streams of a channel looked at per status for a shelf (sorted in memory by their times). */
-const STREAM_SHELF_CANDIDATES = 50;
-
-type StoredLiveStream = SectionLiveStream & { userId?: string; isPrivate?: boolean; isHidden?: boolean; dateCreated?: string };
-
 const timeOf = (value?: string) => {
   const t = value ? new Date(value).getTime() : NaN;
   return Number.isNaN(t) ? 0 : t;
 };
 
 /**
- * Live and upcoming (live first, then scheduled soonest) or past streams
- * (most recent first). Public, not hidden streams of this channel.
+ * Live and upcoming, or past streams with a recording: what a visitor finds on the Live tab, in its order
+ * (lib/live/channelStreams.ts). The answer is shared, so nobody's private streams are in it.
  */
 async function getLiveStreams(channelId: string, limit: number, env: any, filter: 'live_and_upcoming' | 'past', channel?: StoredChannel | null): Promise<SectionLiveStream[]> {
-  const repo = new NonVideoRepository<StoredLiveStream>(env.videos);
-  const shown = (st: StoredLiveStream | null): st is StoredLiveStream => !!st && st.channelId === channelId && !st.isPrivate && !st.isHidden;
-  // The channel's streams of the statuses this shelf shows, from the ownership index (kind 'stream')
-  const statuses = filter === 'past' ? ['ended'] : ['live', 'scheduled'];
-  const pages = await Promise.all(statuses.map((status) => streamListIds(env, { channelId, status, limit: STREAM_SHELF_CANDIDATES, viewerId: null })));
-  let streams: StoredLiveStream[];
-  if (pages.every(Boolean)) {
-    if (pages.some((page) => page!.incomplete)) scheduleOwnershipHeal(env, null, 'stream');
-    const ids = pages.flatMap((page) => page!.ids);
-    streams = (await Promise.all(ids.map((id) => repo.getObject(`livestream:${id}`).catch(() => null)))).filter(shown);
-  } else {
-    const listed = await env.videos.list({ prefix: 'livestream:', limit: FALLBACK_SCAN_OBJECTS });
-    streams = (await Promise.all((listed.objects || []).map((o: { key: string }) => repo.getObject(o.key)))).filter(shown);
-  }
-  const now = Date.now();
-  const picked =
-    filter === 'past'
-      ? streams.filter((st) => st.status === 'ended').sort((a, b) => timeOf(b.actualEndTime || b.actualStartTime) - timeOf(a.actualEndTime || a.actualStartTime))
-      : [
-          ...streams.filter((st) => st.status === 'live').sort((a, b) => timeOf(b.actualStartTime) - timeOf(a.actualStartTime)),
-          // A scheduled stream whose time passed long ago (never started) is not "upcoming"
-          ...streams
-            .filter((st) => st.status === 'scheduled' && (!st.scheduledStartTime || timeOf(st.scheduledStartTime) > now - 6 * 3600_000))
-            .sort((a, b) => timeOf(a.scheduledStartTime) - timeOf(b.scheduledStartTime)),
-        ];
-  return picked.slice(0, limit).map((st) => ({
+  const { streams } = await channelLiveStreams(env, {
+    channelId,
+    viewer: { manages: false, premieresOn: await premieresAreOn(env) },
+    limit,
+    places: filter === 'past' ? [PAST] : [LIVE_NOW, UPCOMING],
+  });
+  return (streams as unknown as SectionLiveStream[]).map((st) => ({
     id: st.id,
     title: st.title,
     channelId: st.channelId,

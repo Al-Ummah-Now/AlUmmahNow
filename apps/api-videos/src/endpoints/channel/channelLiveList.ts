@@ -1,25 +1,94 @@
-import { can, channelRoleOf, isShort } from "@al-ummah/shared-types";
-import { isVideoPubliclyVisible } from "../../lib/visibility";
+import { LIVE_EVENT_TYPES, LIVE_STREAM_KINDS, can, channelRoleOf } from "@al-ummah/shared-types";
 import { Num, Str } from "../../lib/chanfana-params";
-import { publicVideoFields } from '../../lib/transformations';
 import { string, z } from "zod";
-import { Video as BusinessVideo, Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
+import { Channel as BusinessChannel, PaginationResponse, ResponseError } from "../../lib/types";
 import { VideoView } from "../../lib/model/view";
 import R2Repository, { rethrowBusy } from "../../lib/r2Repo";
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { waitUntilOf } from "../../lib/search/ownership";
-import { channelVideosFromIndex, isIndexCursor } from "../../lib/search/channelVideoIndex";
-import { scanFill } from "../../lib/listFill";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
-import { publicCommentsCount } from '../../lib/comments';
+import { LIVE_NOW, channelLiveStreams, premieresAreOn } from '../../lib/live/channelStreams';
+import { isPremiere } from '../../lib/live/premieres';
+import { shownEventType, switchOn } from '../../lib/live/events';
+import type { LiveStreamRecord } from '../../lib/live/streams';
+import { privateAnswer } from '../../lib/private-answer';
+
+/** What a stream has that a video has not. */
+const LiveStreamPart = z.object({
+	status: z.enum(['scheduled', 'live', 'ended']),
+	kind: z.enum(LIVE_STREAM_KINDS),
+	scheduledStartTime: z.string().optional(),
+	actualStartTime: z.string().optional(),
+	actualEndTime: z.string().optional(),
+	currentViewers: z.number(),
+	eventType: z.enum(LIVE_EVENT_TYPES).optional().describe("Event tag, while event tags are on"),
+});
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** A per-language text without the languages that have none (apps read the values as text). */
+function localized(value: unknown): Record<string, string> | undefined {
+	const texts = value && typeof value === 'object' ? Object.entries(value).filter((entry): entry is [string, string] => isText(entry[1])) : [];
+	return texts.length ? Object.fromEntries(texts) : undefined;
+}
+
+/**
+ * A stream in the shape this list always had, a video's: released apps read it so and open `id` as a live stream.
+ * Named fields only: encoder settings, the recording's address and a premiere's video stay out.
+ */
+function streamView(stream: LiveStreamRecord, eventsOn: boolean) {
+	const s = stream as LiveStreamRecord & {
+		description?: string; dateCreated: string; dateModified: string; scheduledStartTime?: string; thumbnailUrl?: string | null; thumbnailSizes?: Record<string, string>;
+		titleLocalized?: unknown; descriptionLocalized?: unknown; tags?: string[]; category?: string; language?: string; isPrivate?: boolean; madeForKids?: boolean;
+		views?: number; currentViewers?: number; likes?: unknown[]; comments?: unknown[];
+	};
+	const seconds = s.actualStartTime && s.actualEndTime ? Math.floor((Date.parse(s.actualEndTime) - Date.parse(s.actualStartTime)) / 1000) : NaN;
+	return {
+		id: s.id,
+		title: s.title,
+		titleLocalized: localized(s.titleLocalized),
+		description: s.description || undefined,
+		descriptionLocalized: localized(s.descriptionLocalized),
+		thumbnailUrl: s.thumbnailUrl || undefined,
+		thumbnailSizes: s.thumbnailSizes || undefined,
+		userId: s.userId,
+		channelId: s.channelId as string,
+		dateCreated: s.dateCreated,
+		dateModified: s.dateModified ?? s.dateCreated,
+		// The date an app shows: when it went on air
+		publishedAt: s.actualStartTime || undefined,
+		views: s.views ?? 0,
+		availableResolutions: [] as string[],
+		likesCount: s.likes?.length ?? 0,
+		dislikesCount: PUBLIC_DISLIKES_COUNT,
+		commentsCount: s.comments?.length ?? 0,
+		isPublic: !s.isPrivate,
+		isLive: true,
+		isShort: false,
+		...(s.madeForKids ? { madeForKids: true } : {}),
+		tags: s.tags ?? [],
+		category: s.category || undefined,
+		language: s.language || undefined,
+		duration: seconds >= 0 ? seconds : undefined,
+		liveStream: {
+			status: s.status as 'scheduled' | 'live' | 'ended',
+			kind: isPremiere(s) ? 'premiere' as const : 'live' as const,
+			scheduledStartTime: s.scheduledStartTime || undefined,
+			actualStartTime: s.actualStartTime || undefined,
+			actualEndTime: s.status === 'ended' ? s.actualEndTime || undefined : undefined,
+			currentViewers: s.status === 'live' ? s.currentViewers ?? 0 : 0,
+			eventType: shownEventType(s, eventsOn) ?? undefined,
+		},
+	};
+}
 
 export class ChannelLiveList extends OptionalAuthRoute {
 	schema = {
 		tags: ["Channels"],
 		summary: "List Channel Live Streams",
-		description: "🔓 **Authentication Optional**: Get all live streams from a specific channel. Returns additional private streams for channel roles with permission to view them.",
+		description: "🔓 **Authentication Optional**: A channel's live streams: live now first (newest start first), then upcoming (soonest first), then past ones with a recording (latest first). Cancelled streams, ones that never started and ones without a recording are left out. The owner and members who manage live also get private, hidden and held streams. Each item has a video's fields (`id` is the stream's: open it as a live stream) and `liveStream`, its live state. Page with `cursor` until it is empty.",
 		request: {
 			params: z.object({
 				id: Str({
@@ -44,7 +113,7 @@ export class ChannelLiveList extends OptionalAuthRoute {
 				description: "Returns a list of live streams for the channel",
 				content: {
 					"application/json": {
-						schema: PaginationResponse.extend({ data: z.array(VideoView) }),
+						schema: PaginationResponse.extend({ data: z.array(VideoView.extend({ liveStream: LiveStreamPart })) }),
 					},
 				},
 			},
@@ -118,78 +187,34 @@ export class ChannelLiveList extends OptionalAuthRoute {
 				}, 404);
 			}
 
-			const bucket = c.env.videos;
-			type VideoType = z.infer<typeof BusinessVideo>;
-			const repository = new R2Repository<VideoType>(bucket);
-			const canViewPrivate = can(role, 'video.view_private');
-
-			// `active` is accepted for compatibility: there is no live status field,
-			// so every isLive video counts as active.
-			const isListed = (video: VideoType | null): video is VideoType => {
-				if (!video) return false;
-				if (video.channelId !== channelId) return false;
-				if (video.isDeleted || video.isHidden) return false;
-				if (!video.isLive) return false;
-				return canViewPrivate || isVideoPubliclyVisible(video);
-			};
-
-			let limitedStreams: VideoType[];
-			let nextCursor: string;
-			let source: "index" | "scan" = "scan";
-
-			// Ownership index (D1) first; a bucket slice misses most streams (#296).
-			const page = await channelVideosFromIndex<VideoType>(c.env as never, {
+			const manages = can(role, 'live.manage');
+			// Theirs may hold private streams: no cache keeps it for anyone else
+			if (manages) privateAnswer(c);
+			const [premieresOn, eventsOn] = await Promise.all([premieresAreOn(c.env), switchOn(c, 'liveEvents')]);
+			const page = await channelLiveStreams(c.env as never, {
 				channelId,
-				cursor,
+				viewer: { manages, premieresOn },
 				limit,
-				query: { sort: "latest", privateFor: canViewPrivate, liveOnly: true },
-				load: id => repository.getObject(id),
-				isListed,
+				cursor,
+				...(active ? { places: [LIVE_NOW] } : {}),
 				waitUntil: waitUntilOf(c as never),
 			});
 
-			if (page) {
-				source = "index";
-				limitedStreams = page.videos;
-				nextCursor = page.cursor;
-			} else {
-				// Without an index (a local run): a bounded bucket scan that fills the page (lib/listFill.ts, #694)
-				const scan = await scanFill<VideoType>({
-					bucket: c.env.videos,
-					cursor: isIndexCursor(cursor) ? null : cursor,
-					limit,
-					load: key => repository.getObject(key),
-					isListed,
-					label: 'ChannelLiveList',
-				});
-				limitedStreams = scan.items.sort((a, b) =>
-					new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime());
-				nextCursor = scan.cursor;
-			}
-
-			// Transform business videos to view models
-			const transformToView = (video: VideoType) => ({
-				...publicVideoFields(video),
-				...channelNameFields(channel),
-				channelAvatarUrl: channel.avatarUrl || undefined,
-				likesCount: video.likes?.length || 0,
-				dislikesCount: PUBLIC_DISLIKES_COUNT,
-				isShort: isShort(video),
-				commentsCount: publicCommentsCount(video.comments),
-			});
-
-			const response: PaginationResponse<ReturnType<typeof transformToView>> = {
-				cursor: nextCursor || "",
+			const response = {
+				cursor: page.cursor,
 				limit,
-				data: limitedStreams.map(transformToView),
+				data: page.streams.map((stream) => ({
+					...streamView(stream, eventsOn),
+					...channelNameFields(channel),
+					channelAvatarUrl: channel.avatarUrl || undefined,
+				})),
 			};
 
 			const duration = Date.now() - startTime;
 			logger.debug('Successfully fetched channel live streams', {
 				channelId,
-				streamsCount: limitedStreams.length,
-				hasMore: Boolean(nextCursor),
-				source,
+				streamsCount: page.streams.length,
+				hasMore: Boolean(page.cursor),
 				duration
 			});
 

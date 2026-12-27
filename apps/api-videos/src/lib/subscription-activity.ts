@@ -3,7 +3,7 @@
  * is live, and whether that video is newer than the member's last visit. Two queries for all the
  * channels together, whatever their number: one on the search index, one on the member's own rows.
  */
-import type { SearchChannelPayload } from '@al-ummah/shared-types';
+import { LIVE_METADATA_TABLE, type SearchChannelPayload } from '@al-ummah/shared-types';
 import { logger } from './logger';
 
 /** A video older than this is no longer new, visited or not. */
@@ -48,7 +48,7 @@ export async function subscriptionActivity(
 					        json_extract(c.payload, '$.name') AS name, json_extract(c.payload, '$.nameLocalized') AS names,
 					        json_extract(c.payload, '$.avatarUrl') AS avatar, json_extract(c.payload, '$.handle') AS handle,
 					        (SELECT v.created_at FROM search_videos v WHERE v.channel_id = j.value AND v.visible = 1 ORDER BY v.created_at DESC LIMIT 1) AS latest,
-					        EXISTS (SELECT 1 FROM search_videos v INDEXED BY idx_search_videos_live WHERE v.channel_id = j.value AND v.is_live = 1 AND v.visible = 1) AS live
+					        EXISTS (SELECT 1 FROM ${LIVE_METADATA_TABLE} l WHERE l.channel_id = j.value AND l.status = 'live' AND l.visibility = 'public' AND l.recording_withheld = 0 AND l.purge_pending = 0) AS live
 					 FROM json_each(?1) AS j LEFT JOIN search_channels c ON c.id = j.value AND c.visible = 1`,
 				)
 				.bind(JSON.stringify(channelIds))

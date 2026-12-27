@@ -18,15 +18,17 @@ import { EVENTS_COPY, eventTypeLabel, formatEventSchedule } from '@/lib/events/e
 
 interface ChannelUpcomingEventsProps {
   channelId: string;
+  /** The page shows what is live now itself: the strip keeps what is still to come */
+  hideLive?: boolean;
 }
 
-export function ChannelUpcomingEvents({ channelId }: ChannelUpcomingEventsProps) {
+export function ChannelUpcomingEvents({ channelId, hideLive = false }: ChannelUpcomingEventsProps) {
   const { ready, features } = useFeatures();
   const { lang, dir } = useLanguage();
   const locale: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
   const c = EVENTS_COPY[locale];
 
-  const [items, setItems] = useState<CalendarEventItem[]>([]);
+  const [loaded, setItems] = useState<CalendarEventItem[]>([]);
 
   useEffect(() => {
     if (!ready || !features.eventCalendar) {
@@ -47,6 +49,7 @@ export function ChannelUpcomingEvents({ channelId }: ChannelUpcomingEventsProps)
     };
   }, [channelId, features.eventCalendar, ready]);
 
+  const items = hideLive ? loaded.filter((ev) => ev.status !== 'live') : loaded;
   if (!ready || !features.eventCalendar || items.length === 0) {
     return null;
   }

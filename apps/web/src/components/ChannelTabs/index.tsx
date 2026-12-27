@@ -6,6 +6,7 @@ import { ChannelSearch } from './ChannelSearch';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 import { getChannelTabConfig } from '@/lib/api/channel-tabs';
+import { useChannelLiveChanges } from '@/hooks/useChannelLiveNow';
 import type { ChannelTabConfig } from '@al-ummah/shared-types';
 import { emptyTabs } from './emptyTabs';
 import { PriorityStrip } from '@/components/ui/PriorityStrip';
@@ -51,13 +52,18 @@ export function ChannelTabBar({
   const [tabConfig, setTabConfig] = useState<ChannelTabConfig | null>(null);
   const [isLoadingConfig, setIsLoadingConfig] = useState(true);
 
-  // Fetch tab configuration from API on mount
+  const liveChanges = useChannelLiveChanges(channelId);
+
+  // Fetch tab configuration from API on mount, and again when a stream starts or ends (the Live tab comes or goes)
   useEffect(() => {
+    let cancelled = false;
     const fetchTabConfig = async () => {
       try {
         logger.debug('[ChannelTabBar] Fetching tab configuration', { channelId });
         const config = await getChannelTabConfig(channelId);
-        setTabConfig(config);
+        if (cancelled) return;
+        // A failed re-read keeps the tabs shown
+        setTabConfig((shown) => config ?? (liveChanges > 0 ? shown : null));
         logger.debug('[ChannelTabBar] Tab configuration loaded', {
           channelId,
           defaultTab: config?.defaultTab,
@@ -70,15 +76,18 @@ export function ChannelTabBar({
           channelId,
           error: error instanceof Error ? error.message : String(error)
         });
-        // Fall back to default configuration
-        setTabConfig(null);
+        // Fall back to default configuration; a failed re-read keeps the tabs shown
+        if (!cancelled && liveChanges === 0) setTabConfig(null);
       } finally {
-        setIsLoadingConfig(false);
+        if (!cancelled) setIsLoadingConfig(false);
       }
     };
 
     fetchTabConfig();
-  }, [channelId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId, liveChanges]);
 
   // Determine visible tabs from API config or fall back to props
   const visibleTabs: ChannelTab[] = React.useMemo(() => {

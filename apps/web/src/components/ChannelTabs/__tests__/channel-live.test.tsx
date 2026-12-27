@@ -1,0 +1,176 @@
+/**
+ * The channel page while the channel is live: the live-now card on Home, the Live tab and its list.
+ * The API's answers have the shape of GET /api/channels/{id}/live (a video's fields and `liveStream`).
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ChannelTabContent } from '../ChannelTabContent';
+import { ChannelTabBar } from '..';
+import { CHANNEL_LIVE_POLL_MS } from '@/hooks/useChannelLiveNow';
+import { getChannelTabConfig } from '@/lib/api/channel-tabs';
+import { getChannelLiveStreams } from '@/lib/api/channels';
+import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
+import type { PopulatedChannelSection } from '@/components/ChannelSections/sectionData';
+
+const push = jest.fn();
+let tab: string | null = null;
+let lang: 'en' | 'ar' = 'en';
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push, replace: jest.fn() }),
+  usePathname: () => '/en/channels/c1',
+  useSearchParams: () => new URLSearchParams(tab ? { tab } : {}),
+}));
+jest.mock('@/hooks/useLanguage', () => ({
+  useLanguage: () => {
+    const { EN_TRANSLATIONS } = jest.requireActual('@/lib/i18n/translations/en');
+    const { AR_TRANSLATIONS } = jest.requireActual('@/lib/i18n/translations/ar');
+    return { t: lang === 'ar' ? AR_TRANSLATIONS : EN_TRANSLATIONS, lang, locale: lang, dir: lang === 'ar' ? 'rtl' : 'ltr', isRTL: lang === 'ar' };
+  },
+}));
+jest.mock('@/hooks/useMultiAccount', () => ({ useOptionalMultiAccount: () => null }));
+jest.mock('@/components/AuthProvider/authContext', () => ({ useAuth: () => ({ user: null }), useOptionalAuth: () => null }));
+jest.mock('@/components/videoCard', () => ({ __esModule: true, default: () => null }));
+jest.mock('../CommunityTabContent', () => ({ CommunityTabContent: () => null }));
+jest.mock('../AboutTabContent', () => ({ AboutTabContent: () => null }));
+jest.mock('@/lib/auth/client-token', () => ({ fetchClientAuthInfo: jest.fn(async () => ({ accessToken: null })) }));
+jest.mock('@/lib/runtime-config', () => ({ getApiUrl: () => 'https://api.test' }));
+jest.mock('@/lib/api/channel-tabs', () => ({ getChannelTabConfig: jest.fn() }));
+jest.mock('@/lib/api/channels', () => ({ getChannelLiveStreams: jest.fn(), getChannelVideos: jest.fn(async () => ({ data: [] })), getChannelShorts: jest.fn(async () => ({ data: [] })), getChannelPlaylists: jest.fn(async () => ({ data: [] })) }));
+jest.mock('@/lib/api/channel-sections', () => ({ listChannelSectionsPopulated: jest.fn() }));
+jest.mock('@/components/events/ChannelUpcomingEvents', () => ({ ChannelUpcomingEvents: ({ hideLive }: { hideLive?: boolean }) => <i data-testid="strip" data-hide-live={String(!!hideLive)} /> }));
+jest.mock('../TabManageLink', () => ({ TabManageLink: () => null }));
+jest.mock('../ChannelSearch', () => ({ ChannelSearch: () => null }));
+jest.mock('@/components/ui/PriorityStrip', () => ({ PriorityStrip: ({ items, renderItem }: { items: unknown[]; renderItem: (i: unknown) => React.ReactNode }) => <div>{items.map(renderItem)}</div> }));
+jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
+
+const item = (id: string, status: 'live' | 'scheduled' | 'ended', over: Record<string, unknown> = {}) => ({
+  id, title: `Title ${id}`, titleLocalized: { ar: `عنوان ${id}` }, userId: 'u1', channelId: 'c1', channelName: 'Channel', isPublic: true, isLive: true, isShort: false,
+  views: 0, tags: [], dateCreated: '2026-12-01T00:00:00.000Z', dateModified: '2026-12-01T00:00:00.000Z',
+  liveStream: { status, kind: 'live', currentViewers: 0, actualStartTime: status === 'scheduled' ? undefined : '2026-12-01T10:00:00.000Z', scheduledStartTime: status === 'scheduled' ? '2099-01-01T10:00:00.000Z' : undefined, actualEndTime: status === 'ended' ? '2026-12-01T11:00:00.000Z' : undefined },
+  ...over,
+});
+const liveSection = (...streams: Array<[string, string]>) => ({
+  id: 's-live', channelId: 'c1', type: 'live_streams', title: 'Our streams', position: 0, visible: true,
+  populatedContent: { streams: streams.map(([id, status]) => ({ id, title: `Title ${id}`, channelId: 'c1', status })) },
+}) as unknown as PopulatedChannelSection;
+
+let onAir: ReturnType<typeof item>[] = [];
+let fails = false;
+const fetchMock = jest.fn(async (url: string) => ({ ok: !fails, status: fails ? 503 : 200, json: async () => ({ data: onAir, cursor: '', url }) }));
+const tabs = ['home', 'videos', 'live'].map((id, position) => ({ id, name: id, visible: true, position }));
+
+function open(props: Partial<React.ComponentProps<typeof ChannelTabContent>> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ChannelTabBar channelId="c1" />
+      <ChannelTabContent channelId="c1" {...props} />
+    </QueryClientProvider>,
+  );
+}
+const flush = () => act(async () => { await jest.advanceTimersByTimeAsync(50); });
+const nextPoll = () => act(async () => { await jest.advanceTimersByTimeAsync(CHANNEL_LIVE_POLL_MS + 50); });
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  tab = null;
+  lang = 'en';
+  onAir = [];
+  fails = false;
+  global.fetch = fetchMock as never;
+  (listChannelSectionsPopulated as jest.Mock).mockResolvedValue([]);
+  // As the server: the Live count follows what the tab lists
+  (getChannelTabConfig as jest.Mock).mockImplementation(async () => ({ channelId: 'c1', tabs, defaultTab: 'home', counts: { videos: 1, live: onAir.length } }));
+  (getChannelLiveStreams as jest.Mock).mockImplementation(async () => ({ data: onAir, cursor: '' }));
+});
+afterEach(() => jest.useRealTimers());
+
+it('shows nothing about live while nobody is live', async () => {
+  open();
+  await flush();
+  expect(screen.queryByTestId('channel-live-now')).toBeNull();
+  expect(screen.queryByTestId('tab-live')).toBeNull();
+});
+
+it('brings the card and the tab within one poll of a start, and takes both away within one of the end', async () => {
+  open();
+  await flush();
+  onAir = [item('s1', 'live')];
+  await nextPoll();
+  const card = screen.getByTestId('channel-live-now');
+  expect(within(card).getByRole('heading', { name: 'Live now' })).toBeInTheDocument();
+  expect(screen.getByTestId('tab-live')).toBeInTheDocument();
+  fireEvent.click(within(card).getByRole('button', { name: /Title s1/ }));
+  expect(push).toHaveBeenCalledWith('/en/live/s1');
+
+  onAir = [];
+  await nextPoll();
+  expect(screen.queryByTestId('channel-live-now')).toBeNull();
+  expect(screen.queryByTestId('tab-live')).toBeNull();
+});
+
+it('asks one time per poll for the whole page, as a visitor, for streams on air only', async () => {
+  open();
+  await flush();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith('https://api.test/api/channels/c1/live?active=true&limit=24', expect.objectContaining({ headers: {} }));
+});
+
+it('has the card in the server-rendered page, before any request', () => {
+  open({ initial: { tab: 'home', sections: [], liveNow: [{ id: 's1', title: 'From the server', channelId: 'c1', status: 'live' }] } });
+  expect(screen.getByTestId('channel-live-now')).toHaveTextContent('From the server');
+});
+
+it('does not show a stream twice, and drops one that is over from the older sections', async () => {
+  onAir = [item('s1', 'live')];
+  open({ initial: { tab: 'home', sections: [liveSection(['s1', 'live'], ['gone', 'live'], ['next', 'scheduled'])] } });
+  // Until it is known who is live the sections stay as they came
+  expect(screen.getByTestId('channel-section-live_streams')).toHaveTextContent('Title s1');
+  await flush();
+  expect(screen.getAllByText('Title s1')).toHaveLength(1);
+  const section = screen.getByTestId('channel-section-live_streams');
+  expect(section).toHaveTextContent('Title next');
+  expect(section).not.toHaveTextContent('Title gone');
+  expect(screen.getByTestId('strip')).toHaveAttribute('data-hide-live', 'true');
+});
+
+it('keeps the sections when who is live cannot be read', async () => {
+  fails = true;
+  open({ initial: { tab: 'home', sections: [liveSection(['s1', 'live'])] } });
+  await flush();
+  expect(screen.getByTestId('channel-section-live_streams')).toHaveTextContent('Title s1');
+  expect(screen.getByTestId('strip')).toHaveAttribute('data-hide-live', 'false');
+});
+
+it('keeps a private stream off the public Home card, for its team too', async () => {
+  onAir = [item('mine', 'live', { isPublic: false })];
+  open();
+  await flush();
+  expect(screen.queryByTestId('channel-live-now')).toBeNull();
+  // Its team has the tab
+  expect(screen.getByTestId('tab-live')).toBeInTheDocument();
+});
+
+it.each(['en', 'ar'] as const)('lists the streams as live cards in the server order, in the page language (%s)', async (l) => {
+  tab = 'live';
+  lang = l;
+  (getChannelLiveStreams as jest.Mock).mockResolvedValue({ data: [item('a', 'live'), item('b', 'scheduled'), item('c', 'ended')], cursor: '' });
+  open();
+  await flush();
+  const cards = within(screen.getByTestId('channel-live-grid')).getAllByRole('button');
+  expect(cards.map((c) => c.textContent?.match(l === 'ar' ? /عنوان [abc]/ : /Title [abc]/)?.[0])).toEqual(['a', 'b', 'c'].map((id) => (l === 'ar' ? `عنوان ${id}` : `Title ${id}`)));
+  fireEvent.click(cards[2]!);
+  expect(push).toHaveBeenCalledWith(`/${l}/live/c`);
+});
+
+it('reads the Live tab again when a stream starts, and says when there is nothing', async () => {
+  tab = 'live';
+  open();
+  await flush();
+  expect(screen.getByTestId('tabpanel-live')).toHaveTextContent('No one is live right now.');
+  onAir = [item('s1', 'live')];
+  await nextPoll();
+  await waitFor(() => expect(screen.getByTestId('channel-live-grid')).toHaveTextContent('Title s1'));
+});

@@ -226,7 +226,7 @@ export const LiveStreamCardRTL = React.memo<LiveStreamCardProps>(
           </div>
 
           {/* RTL: Viewer Count (top-LEFT, opposite of LTR top-right) */}
-          {stream.status === 'live' && showViewers && stream.viewerCount !== undefined && (
+          {stream.status === 'live' && showViewers && !!stream.viewerCount && (
             <div className="absolute top-2 left-2 z-10">
               <ViewerCountRTL count={stream.viewerCount} isLive className="rounded bg-[var(--fanous-c-badge-duration-bg)] px-2 py-0.5 text-[var(--fanous-c-badge-duration-text)] dark:text-[var(--fanous-c-badge-duration-text)]" />
             </div>

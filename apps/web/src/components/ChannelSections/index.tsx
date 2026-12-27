@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
 import { useChannelViewer } from '@/components/Channel/ChannelViewerContext';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -9,6 +9,7 @@ import { ChannelSectionRenderer } from './ChannelSectionRenderer';
 import { fallbackSections, sectionHasContent, type ChannelHomeFallback, type PopulatedChannelSection } from './sectionData';
 import { loadChannelHomeFallback, loadFallbackPlaylists } from './fallback';
 import type { ChannelHomeLayout } from '@/lib/channel-design/home-layout';
+import { withoutLiveNow, type ChannelLiveStream } from '@/lib/live/channel-live';
 
 interface ChannelSectionsProps {
   channelId: string;
@@ -27,6 +28,8 @@ interface ChannelSectionsProps {
    * follows, in its stored order. null: the sections as they are.
    */
   layout?: ChannelHomeLayout | null;
+  /** The channel's streams on air, which the page shows above the sections: not shown in them again */
+  liveNow?: ChannelLiveStream[];
 }
 
 type LoadState =
@@ -39,7 +42,7 @@ type LoadState =
  * one populated by a single API call. If that call fails, visitors see
  * nothing; people who can edit the channel get a retry.
  */
-export function ChannelSections({ channelId, initialSections, initialPartial = false, initialFallback, layout = null }: ChannelSectionsProps) {
+export function ChannelSections({ channelId, initialSections, initialPartial = false, initialFallback, layout = null, liveNow }: ChannelSectionsProps) {
   const { t } = useLanguage();
   const { canEditLayout } = useChannelViewer();
   const [state, setState] = useState<LoadState>(() => (initialSections ? { status: 'ready', sections: initialSections } : { status: 'loading' }));
@@ -74,10 +77,11 @@ export function ChannelSections({ channelId, initialSections, initialPartial = f
   }, [channelId, attempt, initialPartial]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const sections = useMemo(() => (state.status === 'ready' ? withoutLiveNow(state.sections, liveNow) : []), [state, liveNow]);
 
   // No section has anything to show (none made yet, or all empty): the latest uploads instead, YouTube style (#1206)
   const hasBlocks = !!layout?.entries.some((e) => e.kind === 'blocks');
-  const needsFallback = state.status === 'ready' && !hasBlocks && !state.sections.some(sectionHasContent);
+  const needsFallback = state.status === 'ready' && !hasBlocks && !sections.some(sectionHasContent);
   const [fallback, setFallback] = useState<{ channelId: string; data: ChannelHomeFallback } | null>(
     initialFallback ? { channelId, data: initialFallback } : null,
   );
@@ -129,22 +133,22 @@ export function ChannelSections({ channelId, initialSections, initialPartial = f
 
   if (needsFallback) {
     if (!shownFallback) return <ChannelSectionsSkeleton />;
-    const sections = fallbackSections(channelId, shownFallback);
-    if (sections.length === 0) return null;
+    const uploads = fallbackSections(channelId, shownFallback);
+    if (uploads.length === 0) return null;
     return (
       <div className="space-y-8" data-testid="channel-sections" data-fallback="uploads">
-        {sections.map((section, index) => (
+        {uploads.map((section, index) => (
           <ChannelSectionRenderer key={section.id} section={section} channelId={channelId} leading={index === 0} />
         ))}
       </div>
     );
   }
 
-  if (layout) return <LayoutSections channelId={channelId} layout={layout} sections={state.sections} />;
+  if (layout) return <LayoutSections channelId={channelId} layout={layout} sections={sections} />;
 
   return (
     <div className="space-y-8" data-testid="channel-sections">
-      {state.sections.map((section, index) => (
+      {sections.map((section, index) => (
         <ChannelSectionRenderer key={section.id} section={section} channelId={channelId} leading={index === 0} />
       ))}
     </div>

@@ -158,11 +158,8 @@ export class ChannelVideosList extends OptionalAuthRoute {
 					return false;
 				}
 
-				// Exclude Shorts (shared rule: ≤ 3 min and vertical/square, or the uploader's choice) and live streams
+				// Exclude Shorts (shared rule: ≤ 3 min and vertical/square, or the uploader's choice). Live streams are records of their own (the Live tab)
 				if (isShort(video)) {
-					return false;
-				}
-				if (video.isLive) {
 					return false;
 				}
 
@@ -183,7 +180,7 @@ export class ChannelVideosList extends OptionalAuthRoute {
 				query: {
 					sort: (sort || "latest") as "latest" | "popular" | "oldest",
 					privateFor: canViewPrivate,
-					longFormOnly: true,
+					notShort: true,
 				},
 				load: id => repository.getObject(id),
 				isListed,

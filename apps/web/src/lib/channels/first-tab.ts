@@ -4,8 +4,9 @@ import { sectionHasContent, type PopulatedChannelSection } from '@/components/Ch
 import { loadChannelHomeFallback } from '@/components/ChannelSections/fallback';
 import { stableImages } from '@/lib/ssr/stable-images';
 import { getChannelTabConfig } from '@/lib/api/channel-tabs';
-import { getChannelShorts, getChannelVideos } from '@/lib/api/channels';
+import { getChannelLiveStreams, getChannelShorts, getChannelVideos } from '@/lib/api/channels';
 import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
+import { toChannelLiveStream, withoutLiveNow } from '@/lib/live/channel-live';
 import { FIRST_DATA_BUDGET_MS, withinBudget } from '@/lib/ssr/first-data';
 
 /** The Videos and Shorts tabs' page size (VideosTabContent, ShortsTabContent) */
@@ -31,6 +32,9 @@ export async function loadChannelFirstTab(channelId: string, requestedTab: strin
   const homeLikely = !requestedTab || requestedTab === 'home' || !TABS.has(requestedTab);
   const readSections = () => withinBudget(() => listChannelSectionsPopulated(channelId)) as Promise<PopulatedChannelSection[] | undefined>;
   const early = homeLikely ? readSections() : null;
+  // Who is live now, for the card above the sections: beside them, on the same budget
+  const readLive = () => withinBudget(async () => (await getChannelLiveStreams(channelId, { limit: 24, active: true }))?.data?.map(toChannelLiveStream));
+  const earlyLive = homeLikely ? readLive() : null;
   const readPage = (tab: 'videos' | 'shorts') => withinBudget(() =>
     (tab === 'videos' ? getChannelVideos : getChannelShorts)(channelId, { limit: CHANNEL_TAB_PAGE_SIZE }));
   const requestedPage = requestedTab === 'videos' || requestedTab === 'shorts' ? readPage(requestedTab) : null;
@@ -38,11 +42,13 @@ export async function loadChannelFirstTab(channelId: string, requestedTab: strin
   const defaultTab = (config?.defaultTab as ChannelTab | undefined) || 'home';
   const tab = activeChannelTab(requestedTab, defaultTab);
   if (tab === 'home') {
-    const sections = await (early ?? readSections());
-    if (!sections) return { defaultTab };
+    const [sections, live] = await Promise.all([early ?? readSections(), earlyLive ?? readLive()]);
+    // Any signed picture is left out; the page's own read brings it
+    const liveNow = live ? { liveNow: stableImages(live).value } : {};
+    if (!sections) return { defaultTab, ...(live ? { initial: { tab, ...liveNow } } : {}) };
     // No section to show: the uploads fallback (#1206), each list bounded by the same budget of its own
-    const fallback = sections.some(sectionHasContent) ? undefined : (await loadChannelHomeFallback(channelId, FIRST_DATA_BUDGET_MS)) ?? undefined;
-    return { defaultTab, initial: stableInitial({ tab, sections, ...(fallback ? { fallback } : {}) }) };
+    const fallback = withoutLiveNow(sections, live).some(sectionHasContent) ? undefined : (await loadChannelHomeFallback(channelId, FIRST_DATA_BUDGET_MS)) ?? undefined;
+    return { defaultTab, initial: { ...stableInitial({ tab, sections, ...(fallback ? { fallback } : {}) }), ...liveNow } };
   }
   if (tab === 'videos' || tab === 'shorts') {
     const page = await (requestedPage ?? readPage(tab));

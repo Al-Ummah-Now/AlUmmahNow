@@ -1,5 +1,6 @@
 import type { ChannelTabCounts } from '@al-ummah/shared-types';
 import { channelFormatCountsFromIndex, type OwnershipEnv } from './search/ownership';
+import { channelLiveCount, type LiveTabViewer } from './live/channelStreams';
 import { readEdgeCache, writeEdgeCache } from './edge-cache';
 import { logger } from './logger';
 
@@ -60,19 +61,21 @@ async function featuredChannelCount(env: TabCountsEnv, channelId: string, cache?
 
 /**
  * What each channel tab holds for a visitor (#1669): the page hides empty Shorts, Live,
- * Playlists, Community and Channels tabs (no hollow pages). Indexed reads only (never a
+ * Playlists, Community and Channels tabs (no hollow pages). `live` is what the Live tab
+ * lists for this viewer, by the tab's own rule (lib/live/channelStreams.ts). Indexed reads only (never a
  * table or bucket scan). Null when any count cannot be read: the page then shows every tab.
  */
-export async function channelTabCounts(env: TabCountsEnv, channelId: string, cache?: SectionCountCache): Promise<ChannelTabCounts | null> {
+export async function channelTabCounts(env: TabCountsEnv, channelId: string, viewer: Promise<LiveTabViewer>, cache?: SectionCountCache): Promise<ChannelTabCounts | null> {
 	try {
-		const [formats, playlists, community, channels] = await Promise.all([
+		const [formats, live, playlists, community, channels] = await Promise.all([
 			channelFormatCountsFromIndex(env, channelId),
+			viewer.then((v) => channelLiveCount(env, channelId, v)),
 			indexedCount(env, 'search_playlists', channelId),
 			indexedCount(env, 'search_posts', channelId),
 			featuredChannelCount(env, channelId, cache),
 		]);
 		if (!formats) return null;
-		return { ...formats, playlists, community, channels };
+		return { ...formats, live, playlists, community, channels };
 	} catch (error) {
 		logger.warn('[channelTabCounts] counts unavailable; every tab shown', { channelId, error: error instanceof Error ? error.message : String(error) });
 		return null;

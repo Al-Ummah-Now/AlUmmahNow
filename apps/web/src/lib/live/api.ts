@@ -9,6 +9,7 @@
 import { FEATURE_OFF_CODE, type LiveChatAction, type LiveChatAiHold, type LiveChatMessage, type LiveEventType, type LiveStreamKind, type LiveChatSettings, type LiveIngest, type LiveProviderId, type LiveStreamState } from '@al-ummah/shared-types';
 import { fetchClientAuthInfo } from '@/lib/auth/client-token';
 import { getApiUrl } from '@/lib/runtime-config';
+import { toChannelLiveStream, type ChannelLiveItem, type ChannelLiveStream } from './channel-live';
 
 export interface LiveStreamRow {
   id: string;
@@ -141,6 +142,15 @@ export async function listChannelStreams(channelId: string, cursor?: string | nu
   if (cursor) q.set('cursor', cursor);
   const result = await json<{ data: LiveStreamRow[]; cursor?: string }>(await request(`/api/live-streams?${q}`, { auth: 'required', signal }));
   return { items: result.data ?? [], cursor: result.cursor || null };
+}
+
+/** The channel's streams on air, as this viewer may see them. */
+export async function listChannelLiveNow(channelId: string, signal?: AbortSignal): Promise<ChannelLiveStream[]> {
+  const res = await request(`/api/channels/${encodeURIComponent(channelId)}/live?active=true&limit=24`, { auth: 'optional', signal });
+  // This list answers without the `result` wrapper
+  const body = (await res.json().catch(() => null)) as { data?: ChannelLiveItem[] } | null;
+  if (!res.ok || !Array.isArray(body?.data)) throw new LiveApiError(res.status, null);
+  return body.data.map(toChannelLiveStream);
 }
 
 const sendJson = (body: object) => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
