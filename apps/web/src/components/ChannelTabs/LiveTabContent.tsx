@@ -8,7 +8,7 @@ import { LiveStreamCardRTL } from '@/components/live-streaming/LiveStreamCard/rt
 import { toLiveStreamCardModel } from '@/components/ChannelSections/sectionData';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useCursorList } from '@/hooks/useCursorList';
-import { useChannelLiveChanges } from '@/hooks/useChannelLiveNow';
+import { useChannelLiveChanges, useViewerId } from '@/hooks/useChannelLiveNow';
 import { getChannelLiveStreams } from '@/lib/api/channels';
 import { inLanguage, toChannelLiveStream, type ChannelLiveItem } from '@/lib/live/channel-live';
 import { LoadMore } from './LoadMore';
@@ -27,13 +27,14 @@ export function LiveTabContent({ channelId }: LiveTabContentProps) {
   const { t, locale, isRTL } = useLanguage();
   const router = useRouter();
   const changes = useChannelLiveChanges(channelId);
+  const viewer = useViewerId();
   const fetchPage = useCallback(async (cursor: string | undefined) => {
     const page = await getChannelLiveStreams(channelId, { limit: PAGE_SIZE, cursor });
     // The API helper answers null on any failure
     if (!page) throw new Error('channel live streams unavailable');
     return page;
   }, [channelId]);
-  const list = useCursorList<ChannelLiveItem>(`${channelId}:${changes}`, fetchPage, 'channel live streams');
+  const list = useCursorList<ChannelLiveItem>(`${channelId}:${viewer ?? ''}:${changes}`, fetchPage, 'channel live streams');
   const Card = isRTL ? LiveStreamCardRTL : LiveStreamCard;
 
   return (
