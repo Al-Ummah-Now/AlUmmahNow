@@ -17,6 +17,12 @@ registerHooks({
 
 // The runtime's own stream, which the container class uses to count open answers
 (globalThis as any).IdentityTransformStream ??= TransformStream;
+// The runtime's stream for a body of known length (uploads.ts)
+(globalThis as any).FixedLengthStream ??= class extends TransformStream {
+	constructor() {
+		super();
+	}
+};
 
 export const NO_INSTANCE = 'there is no container instance that can be provided to this durable object, try again later';
 

@@ -19,7 +19,7 @@ import type { TranscodeStartFailure, TranscoderJobView } from '@al-ummah/shared-
 import { brandOfEnv, DEFAULT_TENANT_ID } from '@al-ummah/tenancy';
 import { objectRunsForTenant, runWithTenant, tenantEnv, tenantIdOf, tenantObjectEnv } from '@al-ummah/tenancy/worker';
 import { bucketFor, errorText, log, type Env } from './env';
-import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, onFailure, onMessage, onProgressEvent, probedSourceSeconds, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject } from './jobs';
+import { startupTimes, describeContainerStop, cancelledJob, containerSeconds, hasWatchdogDue, jobView, startFailureNote, isInfraFailure, keyAllowed, selfTestDue, selfTestRuns, startFailureReason, type SelfTestResult, liveReviewPrefix, liveVodSource, fetchLiveVod, newJob, noteSaved, onFailure, onMessage, onProgressEvent, probedSourceSeconds, savedMore, stagedKey, watchdogVerdict, resumeNote, WATCHDOG_SECONDS, type JobState, renditionObject, workKey, workPrefix } from './jobs';
 import { reportAudioPackage, reportAudioProbe, reportAudioProfile, reportAudioTrack, reportCaptionAudio, reportEvent, reportLiveReviewMedia, reportMp4Event } from './videos-api';
 import { answerUpload } from './uploads';
 import { abortOpenUploads, answerMultipart, isMultipartRequest, type MultipartTracker, type OpenUpload } from './multipart';
@@ -37,9 +37,9 @@ const chosenSource = tenantMap<string, string>();
 
 type ContainerEvent =
 	| { type: 'started'; jobId: string; source?: { durationSeconds?: unknown } }
-	| { type: 'progress'; jobId: string; progress: number; rungs?: R2RungProgress[] }
+	| { type: 'progress'; jobId: string; progress: number; rungs?: R2RungProgress[]; saved?: number }
 	| { type: 'ready'; jobId: string; result: TranscodeResult }
-	| { type: 'failed'; jobId: string; error: string; fatal?: boolean; failure?: Partial<TranscodeFailure>; rungs?: R2RungProgress[]; sourceFacts?: unknown };
+	| { type: 'failed'; jobId: string; error: string; fatal?: boolean; failure?: Partial<TranscodeFailure>; rungs?: R2RungProgress[]; saved?: number; sourceFacts?: unknown };
 
 /** What finishFailed adds to the container's own report (attempt, timing, instance). */
 type FailureParts = Partial<TranscodeFailure>;
@@ -183,6 +183,17 @@ export class Transcoder extends Container<Env> {
 			if (isMultipartRequest(url)) return answerMultipart(bucketFor(env, key), key, req, multipartTracker(env, ctx.params.videoId));
 			if (req.method !== 'PUT') return new Response('method', { status: 405 });
 			return answerUpload(bucketFor(env, key), key, req);
+		},
+		/** GET|PUT http://work.internal/<name> → this job's unfinished encode, for its next attempt (jobs.ts workPrefix) */
+		async work(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
+			const key = workKey(ctx.params.prefix, decodeURIComponent(new URL(req.url).pathname.slice(1)));
+			if (!key) return new Response('key outside the job', { status: 403 });
+			if (req.method === 'GET') {
+				const object = await env.MEDIA_PRIVATE.get(key);
+				return object ? new Response(object.body, { headers: { 'content-length': String(object.size) } }) : new Response('missing', { status: 404 });
+			}
+			if (req.method !== 'PUT') return new Response('method', { status: 405 });
+			return answerUpload(env.MEDIA_PRIVATE, key, req);
 		},
 		/** PUT http://review.internal/<key> → MEDIA_PRIVATE, only under this job's review/<videoId>/<rev>/ prefix */
 		async review(req: Request, env: Env, ctx: OutboundHandlerContext<{ prefix: string }>): Promise<Response> {
@@ -351,6 +362,7 @@ export class Transcoder extends Container<Env> {
 			await this.destroy().catch(() => undefined);
 			await this.abortOpenUploads(current.videoId).catch(() => undefined);
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch(() => undefined);
+			await this.dropWork(current);
 			// The old job's staged renditions, unless the new job is handed the same ones
 			if (current.prebuilt && current.prebuilt.stagingId !== msg.prebuilt?.stagingId) await this.dropStaging(current);
 		}
@@ -382,6 +394,7 @@ export class Transcoder extends Container<Env> {
 			'source.internal': { method: 'source', params: { videoId: job.videoId, ...(job.studioSource ? { edit: job.studioSource } : {}) } },
 			'media.internal': { method: 'media', params: { prefix: job.prefix, videoId: job.videoId } },
 			'control.internal': { method: 'control', params: { videoId: job.videoId, jobId: job.jobId } },
+			'work.internal': { method: 'work', params: { prefix: workPrefix(job) } },
 			...(job.reviewPrefix ? { 'review.internal': { method: 'review', params: { prefix: job.reviewPrefix } } } : {}),
 			...(job.prebuilt ? { 'staging.internal': { method: 'staging', params: { prefix: job.prebuilt.prefix, rungs: job.prebuilt.rungs.join(',') } } } : {}),
 		});
@@ -399,6 +412,11 @@ export class Transcoder extends Container<Env> {
 		await this.save(job);
 		await this.armWatchdog();
 		await this.report(job, { type: 'started', startup: job.startup });
+	}
+
+	/** The unfinished encode a next attempt would go on from: there is none once the job ends. */
+	private async dropWork(job: JobState): Promise<void> {
+		await deletePrefix(this.env.MEDIA_PRIVATE, workPrefix(job)).catch((e) => log.warn('[Transcoder] Unfinished encode cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 	}
 
 	/** The creator's staged renditions are done with once the job ends (used or not). */
@@ -440,6 +458,7 @@ export class Transcoder extends Container<Env> {
 		if (ev.type === 'ready') return this.finishReady(job, ev.result);
 		const rungs = sanitizeRungs(ev.rungs);
 		if (rungs) job.rungs = rungs;
+		noteSaved(job, ev.saved);
 		return this.finishFailed(job, ev.error, !!ev.fatal, ev.failure ?? {}, sanitizeSourceFacts(ev.sourceFacts));
 	}
 
@@ -455,6 +474,7 @@ export class Transcoder extends Container<Env> {
 		// Every file completed; an upload left open is a stray (a create whose answer was lost)
 		await this.abortOpenUploads(job.videoId).catch((e) => log.warn('[Transcoder] Multipart cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		await this.dropStaging(job);
+		await this.dropWork(job);
 		await this.report(job, { type: 'ready', result });
 		await this.freeSlot(job);
 		await this.stop().catch(() => undefined);
@@ -482,6 +502,7 @@ export class Transcoder extends Container<Env> {
 		// a 'no source yet' wait gave up after 3 quick attempts instead of waiting for Bunny).
 		job.status = 'stopping';
 		await this.save(job);
+		// Only what viewers would get: the encode saved for the next attempt stays (dropWork below, when there is none)
 		await deletePrefix(bucketFor(this.env, job.prefix), `${job.prefix}/`).catch((e) => log.warn('[Transcoder] Cleanup failed', { videoId: job.videoId, error: errorText(e) }));
 		if (job.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, job.reviewPrefix).catch(() => undefined);
 		await this.destroy().catch(() => undefined);
@@ -493,7 +514,10 @@ export class Transcoder extends Container<Env> {
 			job.status = 'waiting_retry';
 			job.retryKeepsAttempt = !!next.keepsAttempt;
 			if (next.cause === 'capacity') job.capacityWaits = (job.capacityWaits ?? 0) + 1;
-			else job.infraRetries = next.cause === 'infra' ? (job.infraRetries ?? 0) + 1 : 0;
+			else {
+				job.infraRetries = next.cause === 'infra' ? (savedMore(job) ? 0 : (job.infraRetries ?? 0)) + 1 : 0;
+				job.savedAtFailure = Math.max(job.savedAtFailure ?? 0, job.savedWindows ?? 0);
+			}
 			job.nextRetryAt = now + next.delaySeconds * 1000;
 			await this.save(job);
 			await this.report(job, { type: 'failed', error, final: false, failure, ...(facts ? { sourceFacts: facts } : {}), ...(job.rungs ? { rungs: job.rungs } : {}) });
@@ -506,6 +530,7 @@ export class Transcoder extends Container<Env> {
 		job.finishedAt = now;
 		await this.save(job);
 		await this.dropStaging(job);
+		await this.dropWork(job);
 		log.error('[Transcoder] Job failed', { videoId: job.videoId, jobId: job.jobId, attempt: job.attempt, error });
 		await this.report(job, { type: 'failed', error, final: true, failure, ...(facts ? { sourceFacts: facts } : {}), ...(job.rungs ? { rungs: job.rungs } : {}) });
 		await this.freeSlot(job);
@@ -1122,6 +1147,7 @@ export class Transcoder extends Container<Env> {
 			await deletePrefix(bucketFor(this.env, current.prefix), `${current.prefix}/`).catch((e) => log.warn('[Transcoder] Cancel cleanup failed', { videoId: current.videoId, error: errorText(e) }));
 			if (current.reviewPrefix) await deletePrefix(this.env.MEDIA_PRIVATE, current.reviewPrefix).catch(() => undefined);
 			await this.dropStaging(current);
+			await this.dropWork(current);
 			await this.freeSlot(current);
 		} else {
 			// Never started here (or an older job is stored): a stand-in makes later deliveries duplicates

@@ -52,6 +52,8 @@ const SOURCEMAP_DAYS: Partial<Record<ResourceEnv, number>> = { qa: 14, stage: 30
 const DIAGNOSTICS_DAYS = 30;
 /** Days raw analytics lake events are kept (wiki AUN-ANALYTICS-LAKE, design T9: 13 months). */
 export const ANALYTICS_LAKE_DAYS = 395;
+/** Unfinished encodes (apps/media jobs.ts workPrefix): deleted when their job ends; this is the backstop. */
+export const TRANSCODE_WORK_RULE: PrefixExpiry = { id: 'al-ummah-transcode-work', prefix: 'transcode-work/', days: 7 };
 export const EXPIRY_RULE_ID = 'al-ummah-expire';
 /**
  * The lake's daily viewer keys (keys/viewer/<day>): the processor deletes each one hourly once its
@@ -127,7 +129,7 @@ export function resourcesFor(env: ResourceEnv): Resources {
 			[`al-ummah-now-diagnostics${s}`]: DIAGNOSTICS_DAYS,
 			[`al-ummah-now-analytics-lake${s}`]: ANALYTICS_LAKE_DAYS,
 		},
-		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE, LAKE_RAW_RULE] },
+		prefixExpiry: { [`al-ummah-now-analytics-lake${s}`]: [VIEWER_KEYS_RULE, LAKE_STATE_RULE, LAKE_QUARANTINE_RULE, LAKE_VIEWERS_RULE, LAKE_RAW_RULE], [`al-ummah-now-media-private${s}`]: [TRANSCODE_WORK_RULE] },
 		// Move from YouTube: the Google OAuth client secret (api-videos GOOGLE_OAUTH_CLIENT_SECRET, docs/features/youtube-import.md)
 		// Platform settings → Credentials: the Cloudflare token manager (admin-api CF_TOKEN_MANAGER), one for every env
 		// Agent connector (apps/mcp AGENT_MCP_CLIENT_SECRET): AlUmmahNowAuth rotate-client-secret.ts writes the real value

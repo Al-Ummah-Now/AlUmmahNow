@@ -2,8 +2,8 @@
 // original reader, FFmpeg and FFprobe all run as they do in the container.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { Readable } from 'node:stream';
 import { URL } from 'node:url';
@@ -20,6 +20,13 @@ let localDownloads = 0;
 const uploadedKeys = [];
 const stagedReads = [];
 const masters = {};
+/** TEST_WORK: a folder standing in for work.internal, kept from one container to the next; what this one wrote and read of it */
+const work = { put: [], got: [] };
+/** TEST_OUT: a folder that gets what the job uploads */
+const keep = (dir, key, body) => {
+	mkdirSync(dirname(join(dir, key)), { recursive: true });
+	writeFileSync(join(dir, key), body);
+};
 /** Multipart uploads (TRANSCODER_MULTIPART_ABOVE): keys completed in parts, parts sent, uploads aborted */
 const multipart = { completed: [], parts: 0, aborted: 0, open: new Map() };
 let nextUpload = 0;
@@ -93,6 +100,7 @@ globalThis.fetch = async (input, init) => {
 			uploadedBytes += body.byteLength;
 			const key = decodeURIComponent(url.pathname.slice(1));
 			uploadedKeys.push(key);
+			if (process.env.TEST_OUT) keep(process.env.TEST_OUT, key, Buffer.from(body));
 			if (key.endsWith('.m3u8')) masters[key] = Buffer.from(body).toString('utf8');
 			return new Response(null, { status: 201 });
 		}
@@ -105,10 +113,25 @@ globalThis.fetch = async (input, init) => {
 			if (!file || !existsSync(file)) return new Response('missing', { status: 404 });
 			return new Response(Readable.toWeb(createReadStream(file)), { headers: { 'content-length': String(statSync(file).size) } });
 		}
+		case 'work.internal': {
+			const name = url.pathname.slice(1);
+			assert.match(name, /^[\w.-]+$/);
+			if (!process.env.TEST_WORK || process.env.TEST_WORK_FAILS) return new Response('storage', { status: 500 });
+			if (init?.method === 'PUT') {
+				keep(process.env.TEST_WORK, name, Buffer.from(await new Response(init.body).arrayBuffer()));
+				work.put.push(name);
+				return new Response(null, { status: 201 });
+			}
+			const file = join(process.env.TEST_WORK, name);
+			if (!existsSync(file)) return new Response('missing', { status: 404 });
+			work.got.push(name);
+			return new Response(readFileSync(file));
+		}
 		case 'control.internal': {
 			const event = JSON.parse(init.body);
+			if (process.env.TEST_WORK && event.type === 'progress') process.send({ event });
 			if (event.type === 'ready' || event.type === 'failed') {
-				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
+				process.send({ event, uploadedBytes, remoteReads, localDownloads, uploadedKeys, stagedReads, work, playlists: masters, multipart: { completed: multipart.completed, parts: multipart.parts, aborted: multipart.aborted, open: multipart.open.size } });
 			}
 			return new Response(null, { status: 204 });
 		}

@@ -6,6 +6,7 @@ import { renderStudioTitles } from './studio-export.mjs';
 // handlers:
 //   GET  http://source.internal/src        the original upload (Range requests)
 //   PUT  http://media.internal/<key>       one object into R2
+//   GET|PUT http://work.internal/<name>    this job's finished work, for its next attempt (windowed-encode.mjs)
 //   POST http://control.internal/event     progress / ready / failed
 //   PUT  http://review.internal/<key>      review media (frames, audio, manifest) under review/<videoId>/<rev>/
 //   GET  http://staging.internal/<rel>     renditions the creator pre-encoded in desktop Studio (D11; read only)
@@ -39,6 +40,7 @@ import { audioFailure, audioStreams, folderUploadOrder, masterVariants, normalis
 import { writeThumbnailChoices } from './thumbnail-choices.mjs';
 import { MULTIPART_ABOVE, PART_BYTES, putMultipart, usesMultipart } from './multipart.mjs';
 import { audioProfileArgs, buildAudioProfile, concatList, createProfileCollector, profileDuration } from './audio-profile.mjs';
+import { encodeInWindows, windowsFor } from './windowed-encode.mjs';
 import { audioArgs, captionAudioManifestFor, captionAudioWindow, frameInterval, frameTimes, framesArgs, manifestFor, reviewVariant, thinFrames } from './review.mjs';
 
 const PORT = Number(process.env.TRANSCODER_PORT ?? 8080);
@@ -199,9 +201,9 @@ async function keptOriginal({ fetchFn = fetch, backoffMs = null, minBytes = 0 } 
 /** One poster attempt may run this long */
 const STILL_TIMEOUT_MS = 60_000;
 
-function run(cmd, args, onLine, timeoutMs) {
+function run(cmd, args, onLine, timeoutMs, signal) {
 	return new Promise((resolve, reject) => {
-		const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+		const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(signal ? { signal, killSignal: 'SIGKILL' } : {}) });
 		// A process that outlives timeoutMs is killed and fails with its own error (timedOut), never as "no frame"
 		let timedOut = false;
 		const timer = timeoutMs ? setTimeout(() => { timedOut = true; p.kill('SIGKILL'); }, timeoutMs) : null;
@@ -405,6 +407,9 @@ async function probe(file, { remoteReadFailed } = {}) {
 		codec: v.codec_name,
 		colour: colourOf(v),
 		fps: den ? num / den : 0,
+		rate: v.r_frame_rate,
+		format: json.format?.format_name,
+		startTime: Number(json.format?.start_time) || 0,
 		durationSeconds: Number(json.format?.duration) || Number(v.duration) || 0,
 		hasAudio: (json.streams || []).some((s) => s.codec_type === 'audio'),
 	};
@@ -435,7 +440,7 @@ const MULTIPART_HOSTS = new Set(['media.internal', 'mp4.internal']);
  * R2 PUT holds at most 5 GiB, and a single-file rendition of a long video is larger); each part is
  * retried on its own and a failed upload is aborted. Only MULTIPART_HOSTS take parts.
  */
-async function put(key, file, host = 'media.internal') {
+async function put(key, file, host = 'media.internal', { tries = 5, backoffMs = null } = {}) {
 	const size = (await stat(file)).size;
 	if (MULTIPART_HOSTS.has(host) && usesMultipart(size, { above: multipartAbove })) {
 		log('multipart upload', { key, size, partBytes: multipartPartBytes });
@@ -456,7 +461,7 @@ async function put(key, file, host = 'media.internal') {
 		const body = stream ? Readable.toWeb(createReadStream(file)) : await readFile(file);
 		const res = await fetch(`http://${host}/${key}`, { method: 'PUT', body, headers: { 'content-length': String(size) }, ...(stream ? { duplex: 'half' } : {}) });
 		if (!res.ok) throw new Error(`put ${key} HTTP ${res.status}`);
-	});
+	}, tries, backoffMs);
 	return size;
 }
 
@@ -799,6 +804,57 @@ async function runJob(job) {
 	}
 }
 
+/** Tests use short windows (windows.mjs has the lengths) */
+const windowLimits = {
+	...(process.env.TRANSCODER_WINDOW_SECONDS ? { windowSeconds: Number(process.env.TRANSCODER_WINDOW_SECONDS) } : {}),
+	...(process.env.TRANSCODER_WINDOWED_FROM ? { from: Number(process.env.TRANSCODER_WINDOWED_FROM) } : {}),
+};
+
+/** Three tries: what is not saved or read back is encoded again, so nothing waits long for it. Tests skip the waits */
+const savedTries = { tries: 3, backoffMs: process.env.TRANSCODER_WORK_BACKOFF_MS ? Number(process.env.TRANSCODER_WORK_BACKOFF_MS) : null };
+
+/** This job's finished work in R2 (work.internal). Reading it never fails the job: what cannot be read is done again. */
+const savedWork = {
+	async json(name) {
+		try {
+			return await retrying(`saved ${name}`, async () => {
+				const res = await fetch(`http://work.internal/${name}`);
+				if (res.status === 404) {
+					await res.body?.cancel();
+					return null;
+				}
+				if (!res.ok) throw new Error(`saved ${name} HTTP ${res.status}`);
+				return res.json();
+			}, savedTries.tries, savedTries.backoffMs);
+		} catch {
+			return null;
+		}
+	},
+	async fetch(name, dest) {
+		try {
+			return await retrying(`saved ${name}`, async () => {
+				const res = await fetch(`http://work.internal/${name}`);
+				if (res.status === 404) {
+					await res.body?.cancel();
+					return false;
+				}
+				if (!res.ok || !res.body) throw new Error(`saved ${name} HTTP ${res.status}`);
+				await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
+				return true;
+			}, savedTries.tries, savedTries.backoffMs);
+		} catch {
+			return false;
+		}
+	},
+	save: (name, file) => put(name, file, 'work.internal', savedTries),
+	async saveJson(name, value) {
+		const file = join(WORK, name);
+		await writeFile(file, JSON.stringify(value));
+		await put(name, file, 'work.internal', savedTries);
+		await rm(file, { force: true });
+	},
+};
+
 async function runTranscode(job, openRemote) {
 	const t0 = Date.now();
 	const localSource = join(WORK, 'source');
@@ -814,15 +870,24 @@ async function runTranscode(job, openRemote) {
 	let sourceBytes;
 	if (remote) {
 		sourceFile = 'original';
-		for await (const bytes of originalBytes(remote)) {
-			reader.update(bytes);
-			sourceBytesSoFar += bytes.byteLength;
-		}
 		sourceBytes = remote.size;
+		// The same upload was read through by an earlier attempt: tens of gigabytes not read again
+		const known = await savedWork.json('source.json');
+		if (known && known.size === remote.size && known.uploadId === remote.uploadId && known.facts?.sha256) {
+			sourceFacts = known.facts;
+			sourceBytesSoFar = remote.size;
+		} else {
+			for await (const bytes of originalBytes(remote)) {
+				reader.update(bytes);
+				sourceBytesSoFar += bytes.byteLength;
+			}
+			sourceFacts = reader.finish(sourceBytes);
+			await savedWork.saveJson('source.json', { size: remote.size, uploadId: remote.uploadId, facts: sourceFacts }).catch((error) => log('could not save the source facts', { error: errorReason(error) }));
+		}
 	} else {
 		sourceBytes = await download(src, undefined, reader);
+		sourceFacts = reader.finish(sourceBytes);
 	}
-	sourceFacts = reader.finish(sourceBytes);
 	if (sourceChanged(job.sha256, sourceFile, sourceFacts.sha256)) throw Object.assign(new Error('source_changed'), { fatal: true });
 	const tDownload = Date.now();
 	setStage('probe');
@@ -842,7 +907,7 @@ async function runTranscode(job, openRemote) {
 	await event({ type: 'started', jobId: job.jobId, rungs: rungs.map((r) => r.name), source: info });
 
 	tracker = new RungTracker(rungs);
-	const progressEvent = () => event({ type: 'progress', jobId: job.jobId, progress: current.progress, rungs: tracker.snapshot() });
+	const progressEvent = () => event({ type: 'progress', jobId: job.jobId, progress: current.progress, ...(current.saved ? { saved: current.saved } : {}), rungs: tracker.snapshot() });
 	// D11: the creator's own renditions, used only when they pass every check
 	let prebuilt;
 	if (job.prebuilt) {
@@ -853,23 +918,51 @@ async function runTranscode(job, openRemote) {
 	if (!prebuilt?.used) {
 		current.status = 'transcoding';
 		setStage('encode', rungs.map((r) => r.name).join(','));
-		for (const r of rungs) await mkdir(join(out, r.name), { recursive: true });
-		if (info.hasAudio) await mkdir(join(out, AUDIO_RENDITION), { recursive: true });
-		// One pass encodes every rung: all 'encoding' with the shared %
+		const checkInput = () => {
+			const error = remote?.hadReadError();
+			if (error) throw new Error(`source_read_failed: ${errorReason(error)}`);
+		};
+		const encoded = (seconds, saved = 0) => {
+			if (!(info.durationSeconds > 0)) return;
+			current.progress = Math.min(0.99, seconds / info.durationSeconds);
+			tracker.setAll('encoding', current.progress);
+			// Newly saved work is told at once: it decides what a stop costs the job (jobs.ts savedMore)
+			const more = saved > (current.saved ?? 0);
+			current.saved = saved || current.saved;
+			if (tracker.due(Date.now()) || more) void progressEvent();
+		};
+		// Every pass encodes every rung: all 'encoding' with the shared %
 		tracker.setAll('encoding', 0);
 		if (tracker.due(Date.now())) await progressEvent();
 		// One file per rendition whatever the length: a file above one R2 PUT goes up in parts (multipart.mjs)
 		log('packaging', { durationSeconds: info.durationSeconds });
-		await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
-			const s = progressSeconds(line);
-			if (s === null || !(info.durationSeconds > 0)) return;
-			current.progress = Math.min(0.99, s / info.durationSeconds);
-			tracker.setAll('encoding', current.progress);
-			if (tracker.due(Date.now())) progressEvent();
-		});
-		// Our own master over FFmpeg's: rungs only, each with the shared audio group
-		const master = join(out, 'master.m3u8');
-		await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: info.hasAudio }));
+		const windows = await windowsFor(src, info, { run, log, limits: windowLimits });
+		checkInput();
+		let done = false;
+		if (windows) {
+			const encoder = (await run('ffmpeg', ['-hide_banner', '-version'])).split('\n')[0];
+			try {
+				await encodeInWindows({ input: src, out, dir: join(WORK, 'windows'), rungs, info, source: sourceFacts.sha256, encoder, windows, work: savedWork, run, log, checkInput, stopping: () => draining, onProgress: encoded });
+				done = true;
+			} catch (error) {
+				if (!error?.unjoinable) throw error;
+				log('one pass', { reason: error.message });
+				await rm(out, { recursive: true, force: true });
+			}
+		}
+		if (!done) {
+			for (const r of rungs) await mkdir(join(out, r.name), { recursive: true });
+			if (info.hasAudio) await mkdir(join(out, AUDIO_RENDITION), { recursive: true });
+			await run('ffmpeg', ffmpegArgs({ input: src, out, rungs, hasAudio: info.hasAudio, fps: info.fps, plan: info.plan, cube: info.cube }), (line) => {
+				const s = progressSeconds(line);
+				if (s !== null) encoded(s);
+			});
+			// A source that could not be read looks to FFmpeg like one that ended
+			checkInput();
+			// Our own master over FFmpeg's: rungs only, each with the shared audio group
+			const master = join(out, 'master.m3u8');
+			await writeFile(master, publishedMaster(await readFile(master, 'utf8'), { hasAudio: info.hasAudio }));
+		}
 	}
 	// The server's own encode has video-only rungs and one shared audio rendition; so do a creator's
 	// pre-encoded renditions in that layout, while older ones carry their audio inside every rung
@@ -1163,7 +1256,75 @@ async function runStudioExport(spec, keepOriginal) {
 	}
 }
 
+/** POST requests not answered yet: every job but a transcode and a Studio export runs inside one. */
+let answering = 0;
+/**
+ * The platform asked the container to stop (SIGTERM: a release with a new image, or our own stop() after
+ * the work). It kills the container 15 minutes later, so what can end by then does: a windowed encode
+ * stops after the window it is in, with everything saved; anything else runs to its end.
+ */
+let draining = false;
+const DRAIN_LIMIT_MS = Number(process.env.TRANSCODER_DRAIN_LIMIT_MS) || 14 * 60_000;
+const transcoding = () => !!current && ['starting', 'downloading', 'transcoding', 'uploading'].includes(current.status);
+
+async function drain() {
+	if (draining) return;
+	draining = true;
+	const working = () => transcoding() || !!current?.reporting || answering > 0 || studioExport?.status === 'running';
+	if (working()) log('stopping: finishing the work in hand', { status: current?.status });
+	const until = Date.now() + DRAIN_LIMIT_MS;
+	while (working() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 250));
+	// Out of time: the Worker hears it now and not from a container that is gone
+	if (transcoding()) await reportFailure(current.jobId, Object.assign(new Error('container_restarted'), { stopReason: 'the platform is replacing the container and the work did not end in time' }));
+	log('stopped');
+	process.exit(143);
+}
+
+async function reportFailure(jobId, error) {
+	const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
+	const message = diskFull
+		? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
+		: errorReason(error);
+	tracker?.fail();
+	current.status = 'failed';
+	current.failedEvent = {
+		type: 'failed',
+		jobId,
+		error: message,
+		fatal: !!error?.fatal,
+		...(current.saved ? { saved: current.saved } : {}),
+		...(tracker ? { rungs: tracker.snapshot() } : {}),
+		...(sourceFacts ? { sourceFacts } : {}),
+		failure: {
+			...diagnostics(),
+			elapsedMs: Date.now() - current.startedAt,
+			...(Number.isInteger(error?.exitCode) ? { exitCode: error.exitCode } : {}),
+			...(error?.stopReason ? { stopReason: error.stopReason } : {}),
+			...(Array.isArray(error?.stderrTail) ? { stderrTail: error.stderrTail } : {}),
+		},
+	};
+	log('failed', { error: message, stage: stage.name });
+	await reported(current.failedEvent);
+}
+
+/** The job's last event; the process does not end before it is sent. */
+async function reported(body) {
+	const job = current;
+	job.reporting = true;
+	try {
+		await event(body);
+	} finally {
+		job.reporting = false;
+	}
+}
+
 const server = createServer(async (req, res) => {
+	if (req.method === 'POST') {
+		// It is about to end: what is asked now would be lost with it
+		if (draining) return void res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'container_stopping' }));
+		answering++;
+		res.once('close', () => { answering--; });
+	}
 	const send = (status, body) => {
 		res.writeHead(status, { 'content-type': 'application/json' });
 		res.end(JSON.stringify(body));
@@ -1212,32 +1373,8 @@ const server = createServer(async (req, res) => {
 			current.status = 'ready';
 			current.progress = 1;
 			current.result = result;
-			await event({ type: 'ready', jobId: job.jobId, result });
-		}).catch(async (error) => {
-			const diskFull = error?.code === 'ENOSPC' || error?.stderrTail?.some((line) => /No space left on device/i.test(line));
-			const message = diskFull
-				? 'The transcoder ran out of disk space. Use a smaller source or shorter clips and import again.'
-				: errorReason(error);
-			tracker?.fail();
-			current.status = 'failed';
-			current.failedEvent = {
-				type: 'failed',
-				jobId: job.jobId,
-				error: message,
-				fatal: !!error?.fatal,
-				...(tracker ? { rungs: tracker.snapshot() } : {}),
-				...(sourceFacts ? { sourceFacts } : {}),
-				failure: {
-					...diagnostics(),
-					elapsedMs: Date.now() - current.startedAt,
-					...(Number.isInteger(error?.exitCode) ? { exitCode: error.exitCode } : {}),
-					...(error?.stopReason ? { stopReason: error.stopReason } : {}),
-					...(Array.isArray(error?.stderrTail) ? { stderrTail: error.stderrTail } : {}),
-				},
-			};
-			log('failed', { error: message, stage: stage.name });
-			await event(current.failedEvent);
-		});
+			await reported({ type: 'ready', jobId: job.jobId, result });
+		}).catch((error) => reportFailure(job.jobId, error));
 		return;
 	}
 	if (req.url === '/duplicate-frames' && req.method === 'POST') {
@@ -1464,6 +1601,7 @@ const server = createServer(async (req, res) => {
 });
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	process.on('SIGTERM', () => void drain());
 	server.listen(PORT, () => log('listening', { port: server.address().port }));
 }
 
