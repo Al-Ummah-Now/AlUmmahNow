@@ -30,30 +30,19 @@ function put(url: URL, body: Buffer | string): Promise<number> {
   });
 }
 
-const LIVE_SQL = 'http://127.0.0.1:3190/__stack/d1/al-ummah-now-search';
-const sql = async (statement: string) => {
-  const res = await fetch(LIVE_SQL, { method: 'POST', body: statement });
-  expect(res.ok, `stack SQL: HTTP ${res.status}`).toBe(true);
-};
-const plainId = (id: string) => id.replace(/[^A-Za-z0-9-]/g, '');
-
-/** The channel's streams go to our own live edge (an admin's channel override), never to Bunny. */
-export const ownEdgeFor = (channelId: string) =>
-  sql(`INSERT OR REPLACE INTO live_channel_overrides (channel_id, provider, updated_by, updated_at) VALUES ('${plainId(channelId)}', 'selfhosted', 'e2e', '${new Date().toISOString()}')`);
-export const ownEdgeOff = (channelId: string) => sql(`DELETE FROM live_channel_overrides WHERE channel_id = '${plainId(channelId)}'`);
-
 export async function createLiveStream(owner: WebUser, channelId: string, input: { title: string; isPrivate?: boolean; scheduledStartTime?: string }): Promise<string> {
   const res = await apiFetch(owner, '/api/live-streams', { method: 'POST', headers: { ...JSON_HEADERS, channelId }, body: JSON.stringify({ isPrivate: false, ...input }) });
   return (await result<{ stream: { id: string } }>(res, 'POST /api/live-streams')).stream.id;
 }
 
-/** On air: started, then the first segments arrive. */
+/** On air as a Studio app's own camera goes: settings it can push to (our edge, HTTPS), started, then the first segments arrive. */
 export async function goOnAir(owner: WebUser, streamId: string): Promise<void> {
-  const { ingest } = await result<{ ingest: { url: string; streamKey: string } | null }>(
-    await apiFetch(owner, `/api/live-streams/${streamId}/start`, { method: 'POST', headers: JSON_HEADERS, body: '{}' }),
-    'POST start',
+  const { ingest } = await result<{ ingest: { protocol: string; url: string; streamKey: string } | null }>(
+    await apiFetch(owner, `/api/live-streams/${streamId}/ingest?protocol=https-hls`),
+    'GET ingest',
   );
-  expect(ingest, 'the started stream has ingest settings').toBeTruthy();
+  expect(ingest?.protocol, 'the stream is pushed to our own edge').toBe('https-hls');
+  await result(await apiFetch(owner, `/api/live-streams/${streamId}/start`, { method: 'POST', headers: JSON_HEADERS, body: '{}' }), 'POST start');
   const base = `${ingest!.url}/${ingest!.streamKey}`;
   expect(await put(new URL(`${base}/v0/init.mp4`), SEGMENT)).toBe(201);
   expect(await put(new URL(`${base}/v0/seg_0.m4s`), SEGMENT)).toBe(201);

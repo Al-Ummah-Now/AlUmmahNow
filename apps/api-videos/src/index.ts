@@ -1430,7 +1430,8 @@ async function routeFetch(request: Request, env: AppBindings, ctx: ExecutionCont
 	const liveEnv = env as unknown as LiveEnv;
 	if (isLiveHost(liveEnv, new URL(request.url).hostname)) {
 		try {
-			return await handleLiveEdge(request, liveEnv, ctx, { onLive: (e, session) => markStreamLive(e as unknown as StreamsEnv, session.stream_id) });
+			// The segments write no record; the start does, and like every write of one it goes through the index sync
+			return await handleLiveEdge(request, liveEnv, ctx, { onLive: (e, session) => markStreamLive(withSearchSync(e, ctx) as unknown as StreamsEnv, session.stream_id) });
 		} catch (error) {
 			logger.error('[LiveEdge] Request failed', { method: request.method, error: error instanceof Error ? error.message : String(error) });
 			return new Response('Live edge error', { status: 500, headers: { 'access-control-allow-origin': '*' } });
