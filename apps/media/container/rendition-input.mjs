@@ -61,14 +61,16 @@ export async function openRendition({ playlists, sizes, fetchFn = fetch, backoff
 		res.writeHead(match ? 206 : 200, { 'Accept-Ranges': 'bytes', 'Content-Type': 'video/mp4', 'Content-Length': end - start + 1, ...(match ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
 		if (req.method === 'HEAD') return void res.end();
 		let gone = false;
-		res.once('close', () => { gone = true; });
+		let next = () => {};
+		res.on('drain', () => next());
+		res.once('close', () => { gone = true; next(); });
 		try {
 			for (let at = start; at <= end && !gone; ) {
 				const index = Math.floor(at / blockBytes);
 				const from = index * blockBytes;
 				const piece = (await block(rel, index)).subarray(at - from, end + 1 - from);
 				at += piece.length;
-				if (!res.write(piece) && !gone) await new Promise((resolve) => { res.once('drain', resolve); res.once('close', resolve); });
+				if (!res.write(piece) && !gone) await new Promise((resolve) => { next = resolve; });
 			}
 			res.end();
 		} catch (error) {
