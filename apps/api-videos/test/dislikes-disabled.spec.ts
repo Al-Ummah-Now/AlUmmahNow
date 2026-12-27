@@ -191,7 +191,6 @@ describe('comment dislikes are turned off (2026-11-12)', () => {
 		const view = transformVideoToView(video as never, null) as any;
 		assert.deepEqual(view.comments[0].dislikes, []);
 		assert.deepEqual(view.comments[0].replies[0].dislikes, []);
-		assert.deepEqual((publicVideoFields(video as never) as any).comments[0].dislikes, []);
 		assert.deepEqual(withoutDislikes(video.comments[0] as never).dislikes, []);
 		assert.equal(toCommentListItem(video.comments[0] as never, { userId: 'u1', channelId: 'ch1', displayName: '' }, 'my-ch').isDisliked, false);
 

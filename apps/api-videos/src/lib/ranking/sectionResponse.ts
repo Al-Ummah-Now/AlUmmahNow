@@ -5,9 +5,10 @@
  * description per language, the channel's name per language, the upload
  * status and the play URL.
  */
-import { CATEGORY_SLUG_PATTERN, isShortOrFlag, type VideoObject } from '@al-ummah/shared-types';
+import { CATEGORY_SLUG_PATTERN, hasKidsProtections, isShortOrFlag, type VideoObject } from '@al-ummah/shared-types';
 import { z } from 'zod';
 import type { AppContext } from '../../base';
+import { publicCommentsCount } from '../comments';
 import { publicVideoFields } from '../transformations';
 import { PUBLIC_DISLIKES_COUNT } from '../reactions';
 import { railPage, type RailEntry, type RailPage } from './serve';
@@ -84,7 +85,7 @@ export function feedItem(video: VideoObject & Record<string, any>): Record<strin
 		likesCount: countOf(v.likes, v.likesCount),
 		dislikesCount: PUBLIC_DISLIKES_COUNT,
 		isShort: isShortOrFlag(v as never),
-		commentsCount: Array.isArray(v.comments) ? v.comments.filter((c: { isDeleted?: boolean }) => !c?.isDeleted).length : countOf(undefined, v.commentsCount),
+		commentsCount: hasKidsProtections(video) ? 0 : Array.isArray(video.comments) ? publicCommentsCount(video.comments) : countOf(undefined, v.commentsCount),
 		duration: v.duration,
 		category: v.category,
 		isPublic: v.isPublic !== false,
