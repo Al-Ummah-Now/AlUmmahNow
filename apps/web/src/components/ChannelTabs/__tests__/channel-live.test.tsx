@@ -178,6 +178,32 @@ it('leaves nothing of a private stream on the page for the next account', async 
   expect(screen.queryByTestId('channel-live-now')).toBeNull();
 });
 
+it('reads the Live tab and the tab bar again for the next account, and drops an answer for the last one', async () => {
+  tab = 'live';
+  mockUser = { id: 'owner' };
+  let late: (page: unknown) => void = () => undefined;
+  const waiting = item('mine', 'scheduled', { isPublic: false });
+  (getChannelLiveStreams as jest.Mock)
+    .mockResolvedValueOnce({ data: [waiting], cursor: 'more' })
+    .mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }))
+    .mockResolvedValue({ data: [], cursor: '' });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => <QueryClientProvider client={client}><ChannelTabBar channelId="c1" /><ChannelTabContent channelId="c1" /></QueryClientProvider>;
+  const { rerender } = render(page());
+  await flush();
+  expect(screen.getByTestId('channel-live-grid')).toHaveTextContent('Title mine');
+  fireEvent.click(within(screen.getByTestId('tabpanel-live')).getByRole('button', { name: /more/i }));
+  expect(getChannelLiveStreams).toHaveBeenCalledTimes(2);
+  const reads = (getChannelTabConfig as jest.Mock).mock.calls.length;
+  mockUser = { id: 'other' };
+  rerender(page());
+  // Asked for the last account, answered after the switch
+  late({ data: [item('mine-too', 'scheduled', { isPublic: false })], cursor: '' });
+  await flush();
+  expect(screen.getByTestId('tabpanel-live')).not.toHaveTextContent('Title mine');
+  expect((getChannelTabConfig as jest.Mock).mock.calls.length).toBe(reads + 1);
+});
+
 it.each([
   ['en', 'Not started', 'No recording, so visitors don’t see it.'],
   ['ar', 'لم يبدأ', 'بلا تسجيل، فلا يراه الزوّار.'],

@@ -6,7 +6,7 @@ import { ChannelSearch } from './ChannelSearch';
 import { useLanguage } from '@/hooks/useLanguage';
 import { logger } from '@/lib/logger-client';
 import { getChannelTabConfig } from '@/lib/api/channel-tabs';
-import { useChannelLiveChanges } from '@/hooks/useChannelLiveNow';
+import { useChannelLiveChanges, useViewerId } from '@/hooks/useChannelLiveNow';
 import type { ChannelTabConfig } from '@al-ummah/shared-types';
 import { emptyTabs } from './emptyTabs';
 import { PriorityStrip } from '@/components/ui/PriorityStrip';
@@ -53,8 +53,9 @@ export function ChannelTabBar({
   const [isLoadingConfig, setIsLoadingConfig] = useState(true);
 
   const liveChanges = useChannelLiveChanges(channelId);
+  const viewer = useViewerId();
 
-  // Fetch tab configuration from API on mount, and again when a stream starts or ends (the Live tab comes or goes)
+  // Fetch tab configuration from API on mount, and again when a stream starts or ends (the Live tab comes or goes) or the account changes
   useEffect(() => {
     let cancelled = false;
     const fetchTabConfig = async () => {
@@ -87,7 +88,7 @@ export function ChannelTabBar({
     return () => {
       cancelled = true;
     };
-  }, [channelId, liveChanges]);
+  }, [channelId, liveChanges, viewer]);
 
   // Determine visible tabs from API config or fall back to props
   const visibleTabs: ChannelTab[] = React.useMemo(() => {

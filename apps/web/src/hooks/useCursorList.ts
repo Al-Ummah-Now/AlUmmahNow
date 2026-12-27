@@ -77,6 +77,8 @@ export function useCursorList<T extends { id?: string }>(key: string, fetchPage:
     setItems([]);
     setCursor(null);
     setLoading(true);
+    // A page still on its way is for the old list: it does not hold the new one's back
+    setLoadingMore(false);
     setFailed(false);
     setMoreFailed(false);
     fetchRef
