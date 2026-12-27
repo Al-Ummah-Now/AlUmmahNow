@@ -26,6 +26,7 @@ export const ENV_MAKERS: Record<string, string> = {
   'apps/websocket-server/src/websocket.ts': 'Durable Object',
   'apps/api-videos/src/endpoints/video/tus/tusProxy.ts': 'Durable Object',
   'apps/media/src/transcoder.ts': "Durable Object; its container's requests arrive with the plain env",
+  'apps/media/src/slots.ts': 'a Durable Object: its name says the tenant',
 };
 
 /** Files that may read a platform-wide value out of a tenant's store (PLATFORM_PARTS), with which one. */
