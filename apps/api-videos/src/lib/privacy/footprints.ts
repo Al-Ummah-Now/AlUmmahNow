@@ -318,6 +318,17 @@ function decodeValue(value: unknown): unknown | undefined {
 	return undefined;
 }
 
+const UNINDEXED = Symbol('bucket without its write hooks');
+
+/**
+ * The bucket behind withFootprints and withSearchSync (lib/search/sync.ts), for a write that changes nothing any
+ * index, footprint or hook reads: a transcoder's progress. Everything else writes through the wrapped bucket. A
+ * bucket that is not wrapped is its own answer.
+ */
+export function unindexed<B extends object>(bucket: B): B {
+	return ((bucket as Record<symbol, unknown>)[UNINDEXED] as B | undefined) ?? bucket;
+}
+
 /**
  * Wrap an R2 binding so each successful put records the footprints it
  * creates, before the put resolves. A failed recording marks the bucket
@@ -328,6 +339,7 @@ export function withFootprints<B extends object>(bucket: B, name: FootprintBucke
 	const target = bucket as unknown as R2Bucket;
 	return new Proxy(bucket, {
 		get(obj, prop) {
+			if (prop === UNINDEXED) return unindexed(target);
 			if (prop === 'put') {
 				return async (key: string, value: unknown, options?: R2PutOptions) => {
 					const result = await target.put(key, value as Parameters<R2Bucket['put']>[1], options);
