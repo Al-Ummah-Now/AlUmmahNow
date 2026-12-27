@@ -152,6 +152,12 @@ from R2 on every request, at Class B cost and with no edge cache.
   deploy runs it, a pass is reused for that Worker version, a failure reruns up to 10 times per version;
   any two real starts are at least a minute apart and at most 30 a day; the answer carries only the plain reason, the raw error is in the log) and the
   stage E2E fails a transcode that does not start within 2 min.
+- **No container to give ("There is no container instance that can be provided…"):** the platform is
+  busy, not the job. A first start waits as above. A job that already ran and is starting its next
+  attempt waits the same steps, then every 5 min, about two hours in all (`CAPACITY_RETRY_LIMIT`), and
+  keeps its attempt; then it fails and raises the Errors page item with "Transcode again". The other
+  container jobs (MP4, captions, audio, reviews) use all 9 deliveries before they give up and are
+  reported. A Studio export waits two hours, then fails and is raised with the admin.
 - **Container logs:** the container's stdout and exits are Workers Observability events of type
   `cf-container` with `$container.applicationId` = the transcoder application's id (not the
   Worker's script name). `.github/workflows/media-diagnostics.yml` prints them, read-only.

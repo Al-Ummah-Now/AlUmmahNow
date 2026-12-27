@@ -3,6 +3,10 @@ import { errorText, log, type Env } from './env';
 import { readTranscodeLimit, SLOT_WAIT_SECONDS, slotsOf } from './slot-state';
 
 export const MAX_STUDIO_RENDER_STARTS = 4;
+/** An export that finds no container for this long is failed and raised with the admin. */
+export const STUDIO_CAPACITY_WAIT_MS = 2 * 60 * 60 * 1000;
+
+export type StudioRenderOutcome = 'running' | 'ready' | 'failed' | 'capacity_full' | 'capacity_gave_up';
 
 type RenderSource = NonNullable<StudioExportSpec['sources']>[number];
 
@@ -76,6 +80,8 @@ export async function handleStudioRender(msg: Message<StudioRenderJob>, env: Env
 		if (result === 'running' || result === 'capacity_full') return repeat(msg, env);
 		if (result === 'failed') {
 			await failStudioRender(msg, env, instance, failureKey, 'Render restart limit reached', ctx);
+		} else if (result === 'capacity_gave_up') {
+			await failStudioRender(msg, env, instance, failureKey, 'No container was free for two hours', ctx);
 		} else {
 			await slotsOf(env).release(instance, exportId);
 			msg.ack();

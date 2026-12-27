@@ -36,6 +36,14 @@ export const CONTAINER_CAPACITY_RETRY_JITTER_MS = 500;
 
 const CAPACITY_PATTERN = /no container instance|max_instances|capacity|not available at this time|too many containers per second|too many/i;
 
+const NO_INSTANCE_PATTERN = /no container instance|max_instances|container[^.]{0,80}not available at this time|too many containers/i;
+
+/**
+ * The same for the text of a whole job's failure, which may come from FFmpeg ("Too many packets
+ * buffered") as well as from a start: only the platform's own words count.
+ */
+export const foundNoContainer = (error: string | undefined): boolean => NO_INSTANCE_PATTERN.test(error ?? '');
+
 /** True when a container start error reflects temporary instance/capacity unavailability or start rate limiting. */
 export function isContainerCapacityError(error: unknown, depth = 0): boolean {
 	if (!error || depth > 3) return false;

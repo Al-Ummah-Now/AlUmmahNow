@@ -234,7 +234,7 @@ describe('platform failures do not use up attempts', () => {
 		assert.equal(isInfraFailure('container_stopped', 143), true);
 		assert.equal(isInfraFailure('launch_lost'), true);
 		assert.equal(isInfraFailure('container_restarted'), true);
-		assert.deepEqual(onFailure({ ...job, attempt: MAX_ATTEMPTS }, 'container_stopped', false, true), { retry: true, delaySeconds: 15, keepsAttempt: true });
+		assert.deepEqual(onFailure({ ...job, attempt: MAX_ATTEMPTS }, 'container_stopped', false, true), { retry: true, delaySeconds: 15, keepsAttempt: true, cause: 'infra' });
 	});
 	it('a real crash (OOM 137, ffmpeg) counts, and so do platform failures past the limit', () => {
 		assert.equal(isInfraFailure('container_stopped', 137), false);

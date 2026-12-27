@@ -16,7 +16,7 @@ test('live polls spend no starts and idle containers stop restarting once the du
 	assert.equal(studioRenderDecision('failed', MAX_STUDIO_RENDER_STARTS), 'failed');
 });
 
-test('a render that exhausted its starts is marked failed on a fresh queue delivery', async () => {
+for (const outcome of ['failed', 'capacity_gave_up']) test(`a render that ended as ${outcome} is marked failed on a fresh queue delivery`, async () => {
 	const body: StudioRenderJob = { kind: 'studio_export', videoId: 'video', exportId: crypto.randomUUID(), runId: crypto.randomUUID() };
 	let acked = 0;
 	let rendered = 0;
@@ -36,7 +36,7 @@ test('a render that exhausted its starts is marked failed on a fresh queue deliv
 		TRANSCODE_SLOTS: { idFromName: (name: string) => name, get: () => slots },
 		TRANSCODER: {
 			idFromName: (name: string) => name,
-			get: () => ({ async renderStudioExport() { rendered++; return 'failed'; } }),
+			get: () => ({ async renderStudioExport() { rendered++; return outcome; } }),
 		},
 	} as unknown as Env;
 	await handleStudioRender(message, env);
