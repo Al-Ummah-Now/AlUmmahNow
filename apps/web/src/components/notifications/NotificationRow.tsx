@@ -6,6 +6,7 @@ import { BadgeCheck, Bell, MessageCircle, MessageSquareText, Radio, UserPlus, Vi
 import { Trash2 } from '@/components/ui/lucide-legacy-icons';
 import type { NotificationItem } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
+import { leavesSite } from '@/lib/notifications/admin-review';
 import { localizeActionUrl, quotesTitle, relativeTime, renderNotification, withShortTitles } from '@/lib/notifications/render';
 
 /**
@@ -89,6 +90,7 @@ export function NotificationRow({ item, onOpen, onMarkRead, onMarkUnread, onDele
   const { title, message } = renderNotification(compact ? withShortTitles(item) : item, t, lang);
   const href = localizeActionUrl(item.actionUrl, lang);
   const texts = t.notificationCenter;
+  const Open = href && leavesSite(href) ? 'a' : Link;
 
   const body = (
     <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -114,9 +116,9 @@ export function NotificationRow({ item, onOpen, onMarkRead, onMarkUnread, onDele
       className={`flex items-start gap-2 border-s-4 px-3 py-3 ${item.isRead ? 'border-s-transparent' : 'border-s-[var(--fanous-color-primary)] bg-[color-mix(in_srgb,var(--fanous-color-primary)_8%,transparent)]'} hover:bg-[var(--m-hover)]`}
     >
       {href ? (
-        <Link href={href} onClick={() => onOpen?.(item)} className="flex min-w-0 flex-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-c-form-focus-ring)]">
+        <Open href={href} onClick={() => onOpen?.(item)} className="flex min-w-0 flex-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fanous-c-form-focus-ring)]">
           {body}
-        </Link>
+        </Open>
       ) : (
         body
       )}

@@ -63,3 +63,13 @@ it('returns the page routing response while the visit POST is still pending', as
     else process.env.API_URL = previous;
   }
 });
+
+it.each([
+  ['https://videos.qa.alummahnow.net/ar/moderation/review/r-1', 'https://admin.qa.alummahnow.net/moderation/review/r-1'],
+  ['https://videos.alummahnow.net/moderation/review/r-1', 'https://admin.alummahnow.net/moderation/review/r-1'],
+])('sends a reviewer’s notification to the held item on the admin site: %s', async (url, location) => {
+  const res = await middleware(new NextRequest(url, { headers: { host: new URL(url).host } }), event);
+  expect(res.status).toBe(307);
+  expect(res.headers.get('location')).toBe(location);
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+});
