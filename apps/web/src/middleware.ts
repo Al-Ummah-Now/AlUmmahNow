@@ -37,6 +37,7 @@ import { CHANNEL_ROUTE_HEADER, channelRouteOf, handleRewritePath, legacyHandlePa
 import { PROFILE_X_ROBOTS, legacyUserProfilePath, userProfileRewritePath } from '@/lib/user-url';
 import { refreshSessionCookie } from '@/lib/auth/middleware-refresh';
 import { applyCookieChanges, sessionCookieOptions } from '@/lib/auth/session-cookie';
+import { adminReviewUrl } from '@/lib/notifications/admin-review';
 import { isProductionDeployment, legacyWatchRedirect, robotsHeaderFor } from '@/lib/seo/robots';
 
 /**
@@ -150,6 +151,10 @@ function routeRequest(request: NextRequest): NextResponse {
       headers: unprefixedWatch ? LOCALE_REDIRECT_HEADERS : undefined,
     });
   }
+
+  // A reviewer's notification: the held item's page is on the admin site
+  const review = adminReviewUrl(pathname, request.headers.get('host'));
+  if (review) return NextResponse.redirect(review, { status: 307, headers: { 'Cache-Control': 'private, no-store' } });
 
   // oEmbed endpoint (route handler with its own CORS/caching headers): no locale redirect
   if (isOEmbedPath(pathname)) {

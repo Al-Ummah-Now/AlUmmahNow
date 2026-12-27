@@ -20,6 +20,7 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useAuth } from '@/components/AuthProvider/authContext';
 import { useWebSocketSubscription } from '@/lib/websocket/WebSocketProvider';
 import { resolveNotificationText } from '@/lib/websocket/notification-text';
+import { leavesSite } from '@/lib/notifications/admin-review';
 import { localizeActionUrl } from '@/lib/notifications/render';
 import { publishUploadResult, videoIdFromActionUrl } from '@/lib/notifications/upload-results';
 import {
@@ -233,6 +234,7 @@ export function NotificationCenter() {
             {visible.map((group) => {
               const text = groupText(group, texts, lang);
               const count = group.entries.length;
+              const Open = text.href && leavesSite(text.href) ? 'a' : Link;
               return (
                 <li
                   key={group.id}
@@ -253,14 +255,14 @@ export function NotificationCenter() {
                     <p className="rt-message" data-testid="realtime-toast-message">{text.message}</p>
                     <div className="rt-foot">
                       {text.href && (
-                        <Link
+                        <Open
                           href={text.href}
                           className="rt-action"
                           data-testid="realtime-toast-action"
                           onClick={() => dismiss(group.id, false)}
                         >
                           {text.action}
-                        </Link>
+                        </Open>
                       )}
                       <time className="rt-time" dateTime={new Date(group.lastAt).toISOString()}>
                         {timeFormat.format(group.lastAt)}
