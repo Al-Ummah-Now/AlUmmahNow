@@ -103,6 +103,13 @@ describe('Theme stylesheet regressions (#1548, #1566)', () => {
     expect(homeHero).toMatch(/<h2\s+dir="auto"/);
 
     const playlistFrame = readFileSync(join(process.cwd(), 'src/components/PlaylistCard/PlaylistCardFrame.tsx'), 'utf8');
-    expect(playlistFrame).toMatch(/<h3\s+dir="auto"\s+className="plc-title"/);
+    expect(playlistFrame).toMatch(/<h3\s+dir="auto"\s+className="(?:[^"]*\s)?plc-title(?:\s[^"]*)?"/);
+    const playlistCard = readFileSync(join(process.cwd(), 'src/theme/playlist-card.css'), 'utf8');
+    expect(playlistCard).toMatch(/html\[lang=ar\] \.plc-title,\.plc-title:dir\(rtl\)\{line-height:1\.65\}/);
+
+    // The rule that puts a clamped title at the page's side (.own-dir) leaves its line height alone
+    const ownDirRules = systemCss.match(/\.own-dir\[dir=auto\][^{]*\{[^}]*\}/g) ?? [];
+    expect(ownDirRules.length).toBeGreaterThan(1);
+    expect(ownDirRules.join('')).not.toMatch(/line-height|font:/);
   });
 });
