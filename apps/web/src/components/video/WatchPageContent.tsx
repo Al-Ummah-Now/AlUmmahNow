@@ -495,7 +495,7 @@ export default function WatchPageContent({ videoId, skeleton }: { videoId: strin
 function WatchDescription({ video, lang }: { video: { id: string; title: string; titleLocalized?: Record<string, string>; description?: string | null }; lang: string }) {
   const viewer = useViewerTranslation(video, lang);
   const translated = viewer.showing ? viewer.translation!.description : null;
-  if (translated) return <p lang={viewer.translation!.lang} dir="auto" data-machine-translation="true">{translated}</p>;
+  if (translated) return <p className="own-dir" lang={viewer.translation!.lang} dir="auto" data-machine-translation="true">{translated}</p>;
   // The creator’s own words take their own direction (an English description on the Arabic page ends on the right)
-  return video.description ? <p dir="auto">{video.description}</p> : null;
+  return video.description ? <p className="own-dir" dir="auto">{video.description}</p> : null;
 }

@@ -190,8 +190,8 @@ export function CategorySuggestionsReview({
                           <div className="w-24 aspect-video rounded bg-surface-2 shrink-0" aria-hidden="true" />
                         )}
                         <div className="min-w-0">
-                          <p className="font-medium text-fg" dir="auto"><CellValue value={title} /></p>
-                          {item.video?.channelName && <p className="text-fg-muted" dir="auto"><CellValue value={item.video.channelName} /></p>}
+                          <p className="own-dir font-medium text-fg" dir="auto"><CellValue value={title} /></p>
+                          {item.video?.channelName && <p className="own-dir text-fg-muted" dir="auto"><CellValue value={item.video.channelName} /></p>}
                           {item.video?.isPublic === false && <p className="text-fg-muted text-xs">{t('categorySuggestions.private')}</p>}
                         </div>
                       </div>

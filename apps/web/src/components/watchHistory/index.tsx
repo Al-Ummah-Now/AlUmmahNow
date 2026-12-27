@@ -96,7 +96,7 @@ export function ContinueCard({ entry, lang, t, onRemove }: EntryProps) {
         <Thumb entry={entry} lang={lang} sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 320px" />
         <span className="hx-body">
           <h3 className="hx-title" dir="auto">{keepLastWordsTogether(title)}</h3>
-          {entry.channelName && <span className="hx-channel" dir="auto">{channelLabel(entry, lang)}</span>}
+          {entry.channelName && <span className="own-dir hx-channel" dir="auto">{channelLabel(entry, lang)}</span>}
           <p className="hx-meta">
             {/* Two-column phone cards: one part per line, so a separator never starts a line */}
             <MetaParts

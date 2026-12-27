@@ -153,7 +153,7 @@ function FailureRow({ item, t }: { item: Mp4MissingFailure; t: Translator }) {
   const name = item.title || item.videoId;
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-3" data-video-id={item.videoId} data-error-status={item.errorStatus ?? 'pending'}>
-      <Link href={`/videos/${encodeURIComponent(item.videoId)}`} className={`${linkClass} min-w-0 flex-1 break-words text-sm`} dir="auto">{name}</Link>
+      <Link href={`/videos/${encodeURIComponent(item.videoId)}`} className={`own-dir ${linkClass} min-w-0 flex-1 break-words text-sm`} dir="auto">{name}</Link>
       <span className="text-sm text-fg-muted"><LocalTime value={item.at} withTime /></span>
       {item.errorGroupId ? (
         <Link href={`/errors/${encodeURIComponent(item.errorGroupId)}`} className={`${linkClass} text-sm`} data-testid="mp4-missing-open-error">

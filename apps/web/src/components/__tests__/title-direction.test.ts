@@ -7,9 +7,11 @@
  * it aligned with the lines around it. A <bdi> inside the clamped element does not do it: the ellipsis
  * belongs to the element that clamps.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
+import { ownSideTitles } from './own-side';
 
 const SRC = join(__dirname, '../..');
 const CLAMPS = /\b(line-clamp-\d|truncate|clamp-\d|text-ellipsis)\b/;
@@ -64,9 +66,42 @@ it('a one-line title stays aligned with its parent, and a card’s meta line cla
   expect(css('playlist-card.css')).toMatch(/\.plc-meta-title\{[^}]*-webkit-line-clamp:2/);
 });
 
-it('live titles and descriptions start at the page’s side (.own-dir), whatever language they are in', () => {
-  const live = ['components/live', 'components/studio/live'].flatMap((dir) => files(join(SRC, dir)));
-  const own = live.flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/<(?:h\d|p|span)\b[^>]*dir="auto"[^>]*>\{(?:row|stream\??|video)\.(?:title|description)\}/g)].map(([tag]) => ({ where: relative(SRC, path), tag })));
-  expect(own).toHaveLength(6);
-  expect(own.filter(({ tag }) => !/className="own-dir\b/.test(tag))).toEqual([]);
+it('a title, name or description on a line of its own starts at the page’s side, whatever language it is in', () => {
+  const css = readdirSync(join(SRC, 'theme')).filter((name) => name.endsWith('.css')).map((name) => join(SRC, 'theme', name));
+  const { ok, wrong } = ownSideTitles({
+    src: SRC,
+    css: [...css, join(SRC, '../../../packages/fanous-tokens/nav/aun-nav.css')],
+    ownSide: {
+      'components/Community/types/': 'a post is read from its own side, with all that is in it (system.css, :where(article) [dir=auto])',
+    },
+  });
+  // Add the own-dir class to these: dir="auto" alone moves them to the other side
+  expect(wrong).toEqual([]);
+  expect(ok.length).toBeGreaterThan(60);
+});
+
+it('the rule sees a title without .own-dir, and leaves the page’s sentences and form fields alone', () => {
+  const src = mkdtempSync(join(tmpdir(), 'own-side-'));
+  const css = join(src, 'x.css');
+  writeFileSync(css, '.video-card h3{-webkit-line-clamp:2}');
+  const scan = (jsx: string) => {
+    writeFileSync(join(src, 'x.tsx'), `export const X = () => <section>${jsx}</section>;`);
+    const { ok, wrong } = ownSideTitles({ src, css: [css] });
+    return [ok.length, wrong.length];
+  };
+  try {
+    expect(scan('<h1 dir="auto">{video.title}</h1>')).toEqual([0, 1]);
+    expect(scan('<h1 dir={known ? "ltr" : \'auto\'} className="text-xl">{channelName}</h1>')).toEqual([0, 1]);
+    expect(scan('<div className="flex gap-2"><Link dir="auto" href="/x">{ch.name}</Link></div>')).toEqual([0, 1]);
+    expect(scan('<h1 className="own-dir text-xl" dir="auto">{video.title}</h1>')).toEqual([1, 0]);
+    // Several lines cut with an ellipsis keep the title's own side; a name inside a line has none
+    expect(scan('<p className="line-clamp-2" dir="auto">{video.title}</p>')).toEqual([1, 0]);
+    expect(scan('<div className="video-card"><h3 className="truncate" dir="auto">{video.title}</h3></div>')).toEqual([1, 0]);
+    expect(scan('<div className="other-card"><h3 className="truncate" dir="auto">{video.title}</h3></div>')).toEqual([0, 1]);
+    expect(scan('<p>{by} <span dir="auto">{channelName}</span></p>')).toEqual([0, 0]);
+    expect(scan('<p dir="auto">{t("by", { name })}</p>')).toEqual([0, 0]);
+    expect(scan('<div className="flex"><input dir="auto" value={title} /></div>')).toEqual([0, 0]);
+  } finally {
+    rmSync(src, { recursive: true });
+  }
 });

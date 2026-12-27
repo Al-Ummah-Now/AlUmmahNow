@@ -178,7 +178,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
             {/* No aria-label: the visible name is the button's name (axe label-content-name-mismatch) */}
             <span className="aun-avatar" aria-hidden="true">{initial}</span>
             <span className="sr-only">{t('accounts.menu')}: </span>
-            <span className="aun-acct-name" dir="auto">{name}</span>
+            <span className="own-dir aun-acct-name" dir="auto">{name}</span>
             <Icon name="chevron" className="aun-caret rotate-90" />
           </button>
         )}
@@ -189,7 +189,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
           <div className="aun-menu-who" data-testid="account-menu-account" data-active="true" data-email={active?.email ?? ''}>
             <span className="aun-avatar aun-avatar--lg" aria-hidden="true">{initial}</span>
             <span className="aun-menu-who-text">
-              <span className="aun-menu-who-name" dir="auto">{name}</span>
+              <span className="own-dir aun-menu-who-name" dir="auto">{name}</span>
               {active?.email && active.email !== name && <EmailText email={active.email} className="aun-menu-who-sub" />}
             </span>
           </div>
@@ -222,7 +222,7 @@ export function AccountMenu({ issuer, currentEmail, currentName, roles }: Accoun
                       >
                         <span className="aun-avatar" aria-hidden="true">{(label[0] ?? '?').toUpperCase()}</span>
                         <span className="aun-acct-text">
-                          <span className="aun-acct-label" dir="auto">{label}</span>
+                          <span className="own-dir aun-acct-label" dir="auto">{label}</span>
                           {account.name && <EmailText email={account.email} className="aun-acct-email" />}
                         </span>
                       </button>

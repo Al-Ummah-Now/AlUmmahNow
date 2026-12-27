@@ -275,7 +275,7 @@ export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open,
                 {shownRun.items.map((item) => (
                   <li key={item.videoId} data-testid="studio-transcribe-item" data-state={item.state} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm">
                     <div className="min-w-0 flex-1 basis-40">
-                      <p dir="auto" className="text-start font-medium [overflow-wrap:anywhere]">{item.title === null ? text.untitled : studioVideoTitle({ title: item.title, titleLocalized: item.titleLocalized }, locale)}</p>
+                      <p dir="auto" className="own-dir text-start font-medium [overflow-wrap:anywhere]">{item.title === null ? text.untitled : studioVideoTitle({ title: item.title, titleLocalized: item.titleLocalized }, locale)}</p>
                       <p className={PROBLEM.has(item.state) ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}>
                         {item.state === 'failed' && item.error ? failures[item.error] : text.states[item.state]}
                         {item.language && item.state !== 'failed' ? ` (${languageName(item.language)})` : ''}
@@ -328,7 +328,7 @@ export function BulkTranscribeDialog({ locale, channelId, videoIds = null, open,
                       <ul className="divide-y divide-border">
                         {plan.skipped.slice(skippedFrom, skippedFrom + PAGE).map((item) => (
                           <li key={item.videoId} className="flex items-start justify-between gap-4 py-2 text-sm">
-                            <span dir="auto" className="min-w-0 text-start [overflow-wrap:anywhere]">{studioVideoTitle(item, locale)}</span>
+                            <span dir="auto" className="own-dir min-w-0 text-start [overflow-wrap:anywhere]">{studioVideoTitle(item, locale)}</span>
                             <span className="shrink-0 text-muted-foreground">{fill(text.minutes, { count: item.minutes })}</span>
                           </li>
                         ))}

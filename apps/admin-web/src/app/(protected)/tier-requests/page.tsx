@@ -181,13 +181,13 @@ function RequestCard({ row, t, locale, canDecide, pendingRequest }: { pendingReq
         {row.name !== row.displayName && (
           <div>
             <dt className="text-fg-muted">{t('tierRequests.nameGiven')}</dt>
-            <dd className="text-fg" dir="auto">{row.name}</dd>
+            <dd className="own-dir text-fg" dir="auto">{row.name}</dd>
           </div>
         )}
         <div>
           <dt className="text-fg-muted">{t('tierRequests.about')}</dt>
-          <dd className="mt-1 whitespace-pre-wrap break-words rounded border-s-2 border-border bg-surface-2 px-3 py-2 text-fg" dir="auto" data-testid="tier-request-about">
-            {row.about}
+          <dd className="mt-1 whitespace-pre-wrap break-words rounded border-s-2 border-border bg-surface-2 px-3 py-2 text-fg" data-testid="tier-request-about">
+            <span className="own-dir block" dir="auto">{row.about}</span>
           </dd>
         </div>
         {row.declineReason && (

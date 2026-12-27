@@ -160,7 +160,7 @@ export function DeletedVideos({ locale, channelId, onChanged }: Props) {
                 onChange={() => toggle(video.id)}
               />
               <div className="min-w-0 flex-1">
-                <span dir="auto" className="block truncate font-medium text-foreground">{video.title}</span>
+                <span dir="auto" className="own-dir block truncate font-medium text-foreground">{video.title}</span>
                 <span className="block text-xs text-muted-foreground">
                   {text.deletedOn.replace('{date}', dateFormat.format(new Date(video.deletedAt)))}{metaSeparator(locale, '·')}<span data-testid="studio-deleted-status">{statusText(video)}</span>
                 </span>

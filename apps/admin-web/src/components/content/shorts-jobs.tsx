@@ -758,7 +758,7 @@ export function ShortsJobDetailView({ detail, canManage }: { detail: AdminShorts
           <ul className="divide-y divide-border" data-testid="shorts-job-suggestion-list">
             {detail.suggestions.map((s) => (
               <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                <span className="min-w-0 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">{locale === 'ar' ? s.titleAr : s.titleEn}</span>
+                <span className="own-dir min-w-0 text-sm text-fg [overflow-wrap:anywhere]" dir="auto">{locale === 'ar' ? s.titleAr : s.titleEn}</span>
                 <MetaLine
                   locale={locale}
                   className="text-xs text-fg-muted tabular-nums"

@@ -366,7 +366,7 @@ export function UnifiedNavigation() {
   // tag saying whether it is you ("Personal") or a channel ("Channel"); never "no channel"
   const identityText = (name: string, tag: string) => (
     <span className="aun-acct-text">
-      <span className="aun-acct-label" dir="auto">{name}</span>
+      <span className="own-dir aun-acct-label" dir="auto">{name}</span>
       <span className="aun-identity-tag" data-testid="nav-identity-tag">{tag}</span>
     </span>
   );
@@ -425,7 +425,7 @@ export function UnifiedNavigation() {
               >
                 {avatar(getUserAvatar(), initial, 'aun-avatar--lg')}
                 <span className="aun-menu-who-text">
-                  <span className="aun-menu-who-name" dir="auto" data-testid="nav-user-name">{displayName || <span data-skeleton="" style={NAME_SKELETON} aria-hidden="true" />}</span>
+                  <span className="own-dir aun-menu-who-name" dir="auto" data-testid="nav-user-name">{displayName || <span data-skeleton="" style={NAME_SKELETON} aria-hidden="true" />}</span>
                   <EmailText email={user.email} className="aun-menu-who-sub" />
                 </span>
               </Link>
@@ -504,7 +504,7 @@ export function UnifiedNavigation() {
                       >
                         {avatar(accountAvatar, identityInitial(name))}
                         <span className="aun-acct-text">
-                          {name && <span className="aun-acct-label" dir="auto">{name}</span>}
+                          {name && <span className="own-dir aun-acct-label" dir="auto">{name}</span>}
                           <EmailText email={account.email} className="aun-acct-email" />
                         </span>
                       </button>

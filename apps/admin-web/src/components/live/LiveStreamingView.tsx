@@ -822,7 +822,7 @@ function SessionsSection({
                 return (
                   <tr key={s.id} className="border-t border-border align-top" data-testid="live-session-row" data-session-id={s.id} data-provider={s.provider}>
                     <td className="p-2"><CellValue value={providerName(s.provider)} /></td>
-                    <td className="p-2" dir="auto">
+                    <td className="own-dir p-2" dir="auto">
                       {s.channel_id ? <CellValue value={s.channel_name || s.channel_id} kind={s.channel_name ? 'text' : 'id'} className="aun-cell-wrap" href={`/channels/${encodeURIComponent(s.channel_id)}`} /> : t('live.sessions.unknownChannel')}
                       {s.is_test ? <Tip help="live-streaming.test" className="ms-2 rounded-full border border-border px-2 text-xs text-fg-muted">{t('live.sessions.test')}</Tip> : null}
                     </td>

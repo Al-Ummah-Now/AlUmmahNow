@@ -59,7 +59,7 @@ export function RecentlyDeleted({ kind, items }: { kind: TrashKind; items: Trash
               return (
                 <tr key={item.id} className="border-t border-border" data-testid="trash-row" data-id={item.id} data-queued={item.purgeRequestedAt ? 'true' : 'false'}>
                   <td className={tdClass}>
-                    <div className="font-medium text-fg" dir="auto">{name}</div>
+                    <div className="own-dir font-medium text-fg" dir="auto">{name}</div>
                     <CellValue value={item.id} kind="id" className="text-xs text-fg-subtle" />
                   </td>
                   <td className={tdClass}>{item.deletedBy ? <UserName id={item.deletedBy} showEmail={false} copy /> : '—'}</td>

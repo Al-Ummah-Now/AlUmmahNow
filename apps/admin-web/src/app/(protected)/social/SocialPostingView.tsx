@@ -418,7 +418,7 @@ export function SocialPostingView({ tab, view, history, canEdit, features = {} }
                       {view.recentFailures.map((f) => (
                         <tr key={f.id} className="border-t border-border align-top">
                           <td className={td}><CellValue value={net(f.network)} /></td>
-                          <td className={td} dir="auto"><CellValue value={f.entity_title || f.entity_id} kind={f.entity_title ? 'text' : 'id'} /></td>
+                          <td className={`own-dir ${td}`} dir="auto"><CellValue value={f.entity_title || f.entity_id} kind={f.entity_title ? 'text' : 'id'} /></td>
                           <td className={td}>{failureChannel(f)}</td>
                           <td className={`${td} break-words`}>{failureError(f)}</td>
                           <td className={`${td} whitespace-nowrap`}><CellTime value={f.updated_at} /></td>

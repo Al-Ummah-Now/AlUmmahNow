@@ -162,7 +162,7 @@ function Row({ item, t, picked, selectable, onToggle }: { item: HdrCheckItem; t:
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-3" data-video-id={item.id} data-now={item.now}>
       <input type="checkbox" className={checkClass} checked={picked && selectable} disabled={!selectable} onChange={onToggle} aria-label={t('hdrCheck.select', { video: name })} />
-      <Link href={`/videos/${encodeURIComponent(item.id)}`} className={`${linkClass} min-w-0 flex-1 break-words text-sm`} dir="auto">{name}</Link>
+      <Link href={`/videos/${encodeURIComponent(item.id)}`} className={`own-dir ${linkClass} min-w-0 flex-1 break-words text-sm`} dir="auto">{name}</Link>
       <span className="text-sm text-fg-muted">{t(HDR_KIND_LABEL[item.kind])}</span>
       {item.now && item.now !== 'same' && <Tip help="media.hdr-now" className="rounded bg-chip-reviewing-bg px-2 py-1 text-sm font-medium text-chip-reviewing-fg">{t(HDR_NOW_LABEL[item.now])}</Tip>}
     </li>

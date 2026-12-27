@@ -52,7 +52,7 @@ export function SelectedList({ items, onChange, testId }: SelectedListProps) {
           ) : (
             <span className={item.round ? 'h-8 w-8 shrink-0 rounded-full bg-muted' : 'h-8 w-14 shrink-0 rounded bg-muted'} />
           )}
-          <span className="min-w-0 flex-1 truncate text-sm text-foreground" dir="auto">{item.label}</span>
+          <span className="own-dir min-w-0 flex-1 truncate text-sm text-foreground" dir="auto">{item.label}</span>
           <div className="flex shrink-0 items-center">
             <IconButton label={`${f.moveUp}: ${item.label}`} disabled={index === 0} onClick={() => move(index, index - 1)}>
               <ChevronUp className="h-4 w-4" />

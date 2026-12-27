@@ -296,8 +296,8 @@ export function InviteForm({ tiers, defaultTierId, canPlan, canCreateChannels, c
                   <ul className="space-y-1" data-testid="invite-existing-channels">
                     {existing.map((ch) => (
                       <li key={ch.id} className="flex items-center gap-2 text-sm" data-channel-id={ch.id}>
-                        <span dir="auto" className="text-fg">{ch.label}</span>
-                        {ch.secondary && <span dir="auto" className="text-fg-muted">{ch.secondary}</span>}
+                        <span dir="auto" className="own-dir text-fg">{ch.label}</span>
+                        {ch.secondary && <span dir="auto" className="own-dir text-fg-muted">{ch.secondary}</span>}
                         <button type="button" className={smallButtonClass} onClick={() => setExisting((list) => list.filter((c) => c.id !== ch.id))}>
                           {t('invites.removeChannel')}
                         </button>

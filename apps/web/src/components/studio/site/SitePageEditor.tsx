@@ -248,7 +248,7 @@ export function SitePageEditor({ locale, channelId, siteLocales, initial }: Prop
         <Link className="underline" href={backHref}>{p.back}</Link>
       </p>
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold break-words" dir="auto">{page.title[lang] || page.title.en || page.title.ar}</h1>
+        <h1 className="own-dir text-2xl font-semibold break-words" dir="auto">{page.title[lang] || page.title.en || page.title.ar}</h1>
         <p className="text-sm">
           <bdi dir="ltr" className="font-mono">/{page.slug}/</bdi>{metaSeparator(lang, '·')}<span data-testid="studio-site-page-status">{page.status === 'published' ? p.published : p.draft}</span>
         </p>

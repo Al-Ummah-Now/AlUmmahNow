@@ -85,7 +85,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                   <tr key={inv.id} className="border-b border-border last:border-0 max-md:flex max-md:flex-col max-md:gap-2 max-md:p-4" data-testid="invite-row" data-invite-id={inv.id} data-user-id={inv.userId} data-status={inv.status}>
                     <td className={`${tdClass} max-md:p-0`}>
                       <CellValue value={inv.email} kind="email" className="aun-cell-wrap font-medium" href={`/users/${encodeURIComponent(inv.userId)}`} linkTestId="invite-user-link" />
-                      {inv.name && <span className="block text-sm text-fg-muted" dir="auto">{inv.name}</span>}
+                      {inv.name && <span className="own-dir block text-sm text-fg-muted" dir="auto">{inv.name}</span>}
                     </td>
                     <td className={`${tdClass} max-md:p-0`}>
                       <div className="flex flex-col items-start gap-1">
@@ -102,7 +102,7 @@ export default async function InvitesPage({ searchParams }: { searchParams: Prom
                       <div className="flex flex-col gap-1">
                         <span className="text-fg-muted" data-testid="invite-tier">{t('invites.tierLine', { tier: tierName(inv.tierId) })}{inv.authRoles.includes('Scholar') ? `${t('common.sep')}${t('invites.scholar')}` : ''}</span>
                         {inv.channels.map((ch) => (
-                          <Link key={ch.id} href={`/channels/${encodeURIComponent(ch.id)}`} className={linkClass} dir="auto" data-testid="invite-channel">
+                          <Link key={ch.id} href={`/channels/${encodeURIComponent(ch.id)}`} className={`own-dir ${linkClass}`} dir="auto" data-testid="invite-channel">
                             {ch.name}{ch.handle ? ` (@${ch.handle})` : ''}
                           </Link>
                         ))}

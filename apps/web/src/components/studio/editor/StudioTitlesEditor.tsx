@@ -386,7 +386,7 @@ export function StudioTitlesEditor({ channelId, locale, video, canPublish }: { c
       <header className="space-y-1">
         <Link href={`${base}/${encodeURIComponent(video.id)}/edit`} className="text-sm text-muted-foreground hover:underline">{copy.back}</Link>
         <h1 className="text-xl font-semibold">{t.studio.timeline.heading}</h1>
-        <p className="text-sm text-muted-foreground" dir="auto">{video.title}</p>
+        <p className="own-dir text-sm text-muted-foreground" dir="auto">{video.title}</p>
       </header>
       {saved?.captionTimingReview && (
         <div className="flex flex-wrap items-center gap-2">

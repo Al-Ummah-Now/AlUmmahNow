@@ -200,7 +200,7 @@ export function ReportsCard({ reports, t }: { reports: ContentReport[]; t: Trans
                 <p className="text-fg text-sm">
                   <TranslatedValue t={t} prefix="reason" value={r.reason} /><Sep /><TranslatedValue t={t} prefix="status" value={r.status} />
                 </p>
-                {r.description && <p className="text-fg-muted text-sm break-words" dir="auto">{r.description}</p>}
+                {r.description && <p className="own-dir text-fg-muted text-sm break-words" dir="auto">{r.description}</p>}
                 <p className="text-fg-subtle text-xs">
                   <LocalTime value={r.createdAt} withTime />
                 </p>

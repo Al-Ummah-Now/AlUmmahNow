@@ -49,7 +49,7 @@ export function ShortSuggestionCard({ locale, channelId, suggestion: s, canExtra
         )}
         <div className="min-w-0 flex-1 space-y-1">
           <h3 className="text-base font-semibold text-foreground" data-testid="short-suggestion-title">{title}</h3>
-          {other && other !== title && <p className="text-sm text-muted-foreground" lang={lang === 'ar' ? 'en' : 'ar'} dir="auto">{other}</p>}
+          {other && other !== title && <p className="own-dir text-sm text-muted-foreground" lang={lang === 'ar' ? 'en' : 'ar'} dir="auto">{other}</p>}
         </div>
         <div className="shrink-0 text-end" data-testid="short-suggestion-score">
           <span className="block text-lg font-semibold text-foreground" aria-label={fillTemplate(lang, text.card.score, { score: formatInteger(lang, score) })}>

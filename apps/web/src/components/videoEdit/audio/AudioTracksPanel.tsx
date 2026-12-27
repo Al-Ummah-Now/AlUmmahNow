@@ -274,7 +274,7 @@ export default function AudioTracksPanel({ videoId, spokenLanguage, channelId }:
               <div className="flex flex-col gap-3 md:flex-row md:items-center">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-semibold text-foreground" lang={track.language} dir={meta?.dir ?? 'auto'}>
+                    <span className="own-dir text-base font-semibold text-foreground" lang={track.language} dir={meta?.dir ?? 'auto'}>
                       {track.label}
                     </span>
                     <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{ta.kinds[track.kind]}</span>

@@ -321,7 +321,7 @@ export default function AddToPlaylistDialog({ open, onOpenChange, channelId, vid
                       const title = titleOf(playlist);
                       return (
                         <li key={playlist.id} className="pl-pill inline-flex max-w-full items-center gap-1 ps-3" data-playlist-id={playlist.id}>
-                          <span className={`max-w-[16rem] truncate text-sm ${TEXT}`} dir="auto">{title}</span>
+                          <span className={`own-dir max-w-[16rem] truncate text-sm ${TEXT}`} dir="auto">{title}</span>
                           <button type="button" className="pl-pill-x" onClick={() => toggle(playlist.id)} disabled={adding} aria-label={fill(p.removeChosen, { title }, lang)}>
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>

@@ -75,7 +75,7 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
                   <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                     <span className="shrink-0">{fill(t.search.saidAt, { time })}</span>
                     <MetaSep lang={lang} en="·" gap="0.25rem" />
-                    <span dir="auto" className="truncate">
+                    <span dir="auto" className="own-dir truncate">
                       {channelLabel({ channelName: m.channel?.name ?? m.video.channelName ?? '', channelNameLocalized: m.channel?.nameLocalized ?? m.video.channelNameLocalized }, lang)}
                     </span>
                   </p>

@@ -230,7 +230,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
         <HelpCard help="moderation.review-player" id="review-player" className={`${cardClass} scroll-mt-24`} data-testid="review-player">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-bold text-fg" dir="auto">{title}</h1>
+              <h1 className="own-dir text-xl font-bold text-fg" dir="auto">{title}</h1>
               {review.subject_type === 'audio_track' && subject?.track && (
                 <p className="mt-1 text-sm text-fg-muted" data-testid="review-audio-track">
                   <Tip help="moderation.review-audio-track" className="me-2 rounded border border-border px-1.5 py-0.5 text-xs font-medium text-fg">{t('review.audioTrack')}</Tip>
@@ -360,7 +360,7 @@ export function ReviewWorkspace({ detail, media, pictureHosts = NO_HOSTS, childS
         {(subject?.description || subject?.tags.length) ? (
           <HelpCard help="moderation.review-metadata" className={cardClass} data-testid="review-metadata">
             <h2 className="mb-2 font-semibold text-fg">{t('review.metadata')}</h2>
-            <p dir="auto" className="whitespace-pre-wrap break-words text-start text-fg [unicode-bidi:plaintext]">{subject.description}</p>
+            <p dir="auto" className="own-dir whitespace-pre-wrap break-words text-start text-fg [unicode-bidi:plaintext]">{subject.description}</p>
           </HelpCard>
         ) : null}
 

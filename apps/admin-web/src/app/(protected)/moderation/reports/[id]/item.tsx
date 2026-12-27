@@ -11,7 +11,7 @@ export function ReportedItem({ item, t }: { item: ReportedItemSummary; t: Transl
   return (
     <section className="mt-6 pt-6 border-t border-border" aria-labelledby="report-item-title" data-testid="report-item" data-found={item.found} data-taken-down={item.takenDown || undefined}>
       <h2 id="report-item-title" className="text-fg-muted text-sm mb-2">{t('report.item')}</h2>
-      {item.title && <p className="text-fg whitespace-pre-wrap break-words" dir="auto" data-testid="report-item-text">{item.title}</p>}
+      {item.title && <p className="own-dir text-fg whitespace-pre-wrap break-words" dir="auto" data-testid="report-item-text">{item.title}</p>}
       {state && <p className="text-fg-muted text-sm mt-1" data-testid="report-item-state">{state}</p>}
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
         {item.owner && (

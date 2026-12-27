@@ -258,6 +258,22 @@ html.dark .aun-menu {
 }
 
 /*
+ * A title, name or description in its own direction (dir="auto") that is a line of its own: it still starts at the
+ * page's side, where the lines around it do (or is centred with them). test/own-side.test.ts finds one without it.
+ * The same class as in apps/web (theme/system.css).
+ */
+.own-dir[dir='auto'] {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
+/*
+ * The first line of a card keeps clear of the card's "!" (aun-help.css), which sits at the page's end. A title in
+ * its own direction has its end at the other side, so its clear space is given by side here.
+ */
+:where([dir='ltr']) .aun-help-card > :where(.aun-card-help) + .own-dir[dir='auto'] { padding-right: 30px; padding-left: 0; }
+:where([dir='rtl']) .aun-help-card > :where(.aun-card-help) + .own-dir[dir='auto'] { padding-left: 30px; padding-right: 0; }
+
+/*
  * Two lines of a title, the end of the second fading out (lists' title cells). Wraps by words
  * (a long unbroken word may still break, never the min-content of its column); the fade follows
  * the text's own direction, set on the element as `dir` (valueDirection): the build rewrites

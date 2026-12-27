@@ -236,7 +236,7 @@ function LinkBackRow({ title, line }: { title: string; line: string }) {
     <li className="yt-linkback flex flex-col gap-2 rounded-md p-3 sm:flex-row sm:items-center" data-testid="yt-link-back-row">
       <div className="min-w-0 flex-1">
         <p dir="auto" className="own-dir truncate text-xs text-muted-foreground">{title}</p>
-        <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]" dir="auto">{line}</p>
+        <p className="own-dir text-sm font-medium text-foreground [overflow-wrap:anywhere]" dir="auto">{line}</p>
       </div>
       <Button variant="outline" size="sm" className="min-h-11 shrink-0 gap-1.5" onClick={() => void copy()} aria-label={fill(text.copyFor, { title })} data-testid="yt-copy-line">
         {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}

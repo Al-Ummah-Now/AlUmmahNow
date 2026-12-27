@@ -275,7 +275,7 @@ function EntryCard({ entry, index, total, name, open, onToggle, onMove, onDuplic
           <GripVertical aria-hidden="true" className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1 basis-40 px-1">
-          <p className="truncate text-sm font-medium text-foreground" dir="auto">{name}</p>
+          <p className="own-dir truncate text-sm font-medium text-foreground" dir="auto">{name}</p>
           <p className="truncate text-xs text-muted-foreground" dir="auto">
             {entry.kind === 'section' ? text.layoutSectionHelp : incomplete ? text.layoutIncomplete : snippetOf(block!)}
           </p>

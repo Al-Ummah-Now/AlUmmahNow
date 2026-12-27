@@ -121,7 +121,7 @@ function Webhooks({ items, deleted }: { items: Subs['webhooks']; deleted: NonNul
           {items.map((w) => (
             <li key={w.id} className="flex items-start justify-between gap-3 p-3" data-testid="status-webhook-row" data-id={w.id}>
               <div className="min-w-0 flex-1">
-                <p className="font-medium text-fg" dir="auto">{w.name}</p>
+                <p className="own-dir font-medium text-fg" dir="auto">{w.name}</p>
                 <p className="text-sm text-fg-muted break-all" dir="ltr">{w.url}</p>
                 <p className="text-sm text-fg-muted">
                   {t('statusPage.subs.lastDelivery')}:{' '}
@@ -196,7 +196,7 @@ function DeletedWebhooks({
         {items.map((w) => (
           <li key={w.id} className="flex flex-wrap items-start justify-between gap-3 p-3" data-testid="status-webhook-deleted-row" data-id={w.id}>
             <div className="min-w-0 flex-1">
-              <p className="font-medium text-fg" dir="auto">{w.name}</p>
+              <p className="own-dir font-medium text-fg" dir="auto">{w.name}</p>
               <p className="text-sm text-fg-muted break-all" dir="ltr">{w.url}</p>
               <p className="text-sm text-fg-muted">{fillNodes(t('statusPage.purgeAfter'), { date: <LocalTime value={w.purgeAfter} /> })}</p>
             </div>
@@ -282,7 +282,7 @@ function History({ items }: { items: Subs['notifications'] }) {
       <ul className="space-y-3 md:hidden" aria-label={t('statusPage.subs.historyTitle')}>
         {items.map((n) => (
           <li key={n.id} className="rounded-lg border border-border bg-surface-2 p-3 text-sm">
-            <p className="font-medium text-fg" dir="auto">{titleOf(n)}</p>
+            <p className="own-dir font-medium text-fg" dir="auto">{titleOf(n)}</p>
             <p className="text-fg-muted">{t(`statusPage.subs.events.${n.event}` as MessageKey)}<Sep /><LocalTime value={n.createdAt} withTime /></p>
             <dl className="mt-2 grid grid-cols-3 gap-2">
               <div><dt className="text-fg-muted">{t('statusPage.subs.recipients')}</dt><dd className="tabular-nums text-fg">{n.fannedOutAt ? formatNumber(n.recipients ?? 0, locale) : t('statusPage.subs.sending')}</dd></div>
@@ -313,7 +313,7 @@ function History({ items }: { items: Subs['notifications'] }) {
             return (
               <tr key={n.id} className="border-t border-border align-top" data-testid="status-notification-row" data-id={n.id} data-incident={n.incidentId} data-sent={n.sent} data-failed={n.failed}>
                 <th scope="row" className="p-2 text-start font-normal">
-                  <span className="block text-fg" dir="auto">{title}</span>
+                  <span className="own-dir block text-fg" dir="auto">{title}</span>
                   <span className="text-fg-muted">{t(`statusPage.subs.events.${n.event}` as MessageKey)}</span>
                 </th>
                 <td className="p-2 whitespace-nowrap text-fg-muted"><CellTime value={n.createdAt} /></td>

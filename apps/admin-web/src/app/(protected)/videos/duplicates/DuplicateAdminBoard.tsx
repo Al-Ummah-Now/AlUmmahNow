@@ -192,11 +192,11 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       <div className="grid gap-3 md:grid-cols-2">
         {group.members.map((video) => <article key={video.id} className={card}>
           <Thumbnail src={video.thumbnailUrl} />
-          <div className="min-h-6 text-sm text-fg-muted" dir="auto">
+          <div className="own-dir min-h-6 text-sm text-fg-muted" dir="auto">
             {(ar ? video.channelNameAr : video.channelNameEn) ?? video.channelName}
           </div>
-          <h2 className="break-words py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
-          {(ar ? video.titleEn : video.titleAr) && <p className="text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
+          <h2 className="own-dir break-words py-1 text-xl font-semibold" dir="auto">{titleFor(video, language)}</h2>
+          {(ar ? video.titleEn : video.titleAr) && <p className="own-dir text-fg-muted" dir="auto" lang={ar ? 'en' : 'ar'}>{ar ? video.titleEn : video.titleAr}</p>}
           <div className="min-h-6">{keeper === video.id && <p className="text-sm">{t.keeper}</p>}</div>
           <dl className="space-y-2">
             {[
@@ -210,7 +210,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
               <dt className="text-fg-muted">{label}</dt><dd>{value}</dd>
             </div>)}
             <div className="grid grid-cols-2 gap-2 border-t border-border pt-2"><dt className="text-fg-muted">{t.playlists}</dt>
-              <dd>{video.playlists.length ? video.playlists.map((playlist) => <span className="block" dir="auto" key={playlist.id}>{titleFor(playlist, language)}</span>) : t.no}</dd>
+              <dd>{video.playlists.length ? video.playlists.map((playlist) => <span className="own-dir block" dir="auto" key={playlist.id}>{titleFor(playlist, language)}</span>) : t.no}</dd>
             </div>
           </dl>
           {!group.crossChannel && keeper !== video.id && <div className="flex flex-wrap items-center gap-3">
@@ -258,7 +258,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
       {tab === 'groups' ? groups?.items.map((item) => <article key={item.id} className={`${card} grid grid-cols-[6rem_1fr] items-center gap-3 sm:grid-cols-[8rem_1fr_auto]`}>
         <Thumbnail src={item.keeper.thumbnailUrl} />
         <div><Chip help="videos.duplicate-confidence" tone={item.confidence === 'exact' ? 'good' : item.confidence === 'likely' ? 'warn' : 'neutral'}>{t[item.confidence]}</Chip>
-          <h2 className="mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
+          <h2 className="own-dir mt-2 break-words text-lg font-semibold" dir="auto">{titleFor(item.keeper, language)}</h2>
           <ul className="mt-2 flex flex-wrap gap-2 text-sm text-fg-muted">{item.channels.map((channel) => <li key={channel.id}
             className="rounded-full border border-border px-2 py-0.5"><bdi>
             {(ar ? channel.nameAr : channel.nameEn) ?? channel.name}
@@ -267,7 +267,7 @@ export function DuplicateAdminBoard({ canDelete }: { canDelete: boolean }) {
           show(await call<DuplicateGroup>('/groups/' + encodeURIComponent(item.id)));
         })}>{t.compare}</button>
       </article>) : trash?.items.map((item) => <article key={item.video.id} className={card}>
-        <h2 className="break-words text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>
+        <h2 className="own-dir break-words text-lg font-semibold" dir="auto">{titleFor(item.video, language)}</h2>
         <p className="text-sm text-fg-muted">{t.restoreBy} {formatDateTime(language, item.restorableUntil)}</p>
         {canDelete && item.canRestore && <button type="button" className={button} disabled={busy} onClick={() => void perform(async () => {
           setJob(await call<DuplicateJob>('/trash/' + encodeURIComponent(item.video.id) + '/restore', {}));

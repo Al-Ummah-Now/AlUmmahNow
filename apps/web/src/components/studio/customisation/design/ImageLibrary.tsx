@@ -197,7 +197,7 @@ export function ImageLibrary({ channelId, images, onImagesChange, inUse, confirm
             return (
               <li key={image.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-2" data-testid="design-image" data-status={image.status}>
                 <Thumb image={image} className="aspect-[4/3] w-full rounded-md" />
-                <p className="truncate text-xs text-foreground" dir="auto" title={name}>{name}</p>
+                <p className="own-dir truncate text-xs text-foreground" dir="auto" title={name}>{name}</p>
                 <div className="flex flex-wrap gap-1">
                   <StatusBadge image={image} text={text} />
                   {inUse.has(image.id) && <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs font-medium text-foreground" data-testid="design-image-in-use">{text.imagesInUse}</span>}

@@ -59,7 +59,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wide text-fg-subtle">{translateDynamic(t, 'workflows.domain', domainKey)}</p>
-          <h1 className="mt-1 text-2xl font-bold text-fg sm:text-3xl" dir="auto" data-testid="approval-heading">
+          <h1 className="own-dir mt-1 text-2xl font-bold text-fg sm:text-3xl" dir="auto" data-testid="approval-heading">
             {title}
           </h1>
           <p className="mt-2 text-sm text-fg-muted">

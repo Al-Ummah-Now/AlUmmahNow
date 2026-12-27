@@ -196,7 +196,7 @@ function ModePreview({ mode, draft, derived, channelName, text, lang, home, imag
           {home.length > 0 && (
             <ol className="m-0 list-none space-y-1.5 p-0" data-testid={`design-preview-home-${mode}`}>
               {home.slice(0, 6).map((name, i) => (
-                <li key={i} className="truncate border px-3 py-1.5 text-xs" dir="auto" style={{ background: c.card, borderColor: c.role('divider'), color: c.role('textSecondary'), borderRadius: c.cardRadius ?? '0.375rem' }}>{name}</li>
+                <li key={i} className="own-dir truncate border px-3 py-1.5 text-xs" dir="auto" style={{ background: c.card, borderColor: c.role('divider'), color: c.role('textSecondary'), borderRadius: c.cardRadius ?? '0.375rem' }}>{name}</li>
               ))}
             </ol>
           )}
