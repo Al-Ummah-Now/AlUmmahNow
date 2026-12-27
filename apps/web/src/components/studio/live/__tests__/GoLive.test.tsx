@@ -118,6 +118,13 @@ describe('GoLive', () => {
     await waitFor(() => expect(screen.getByTestId('studio-golive-copied')).toHaveTextContent(`${text.ffmpeg}: ${text.copied}`));
   });
 
+  it('opens without a state: the preview’s shape is never what keeps the page back', async () => {
+    getStream.mockResolvedValue({ id: 's1', title: 'Friday lecture', status: 'scheduled' });
+    getIngest.mockResolvedValue({ ingest: rtmp });
+    render(<GoLive locale="en" channelId="c1" streamId="s1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Friday lecture' })).toBeInTheDocument();
+  });
+
   it('over HTTPS: Start Recording, with what the Recording page of OBS asks for', async () => {
     setup(hls);
     expect(await screen.findByTestId('studio-golive-encoder')).toHaveAttribute('data-protocol', 'https-hls');

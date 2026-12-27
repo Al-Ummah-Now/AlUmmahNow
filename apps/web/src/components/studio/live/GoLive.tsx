@@ -44,9 +44,9 @@ export function goLivePhase(state: LiveStreamState | null, started: boolean): Go
   return 'ready';
 }
 
-/** The state, once the shape of the preview is known: it opens at its own size. */
+/** The state, once the shape of the preview is known: it opens at its own size. An answer without one passes as it is. */
 async function withShape(state: LiveStreamState): Promise<LiveStreamState> {
-  if (state.receiving) await learnShape(state.playbackUrl);
+  if (state?.receiving) await learnShape(state.playbackUrl);
   return state;
 }
 
