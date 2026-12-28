@@ -76,7 +76,12 @@ for (const lang of LANGS) {
       for (const item of await suggestions.locator('.tag-offer').all()) {
         if (await item.isVisible()) expect((await item.boundingBox())!.y).toBeLessThan(box.y + box.height);
       }
-      await suggestions.getByRole('button', { name: lang === 'ar' ? 'عرض المزيد' : 'Show more' }).click();
+      // "Show more" is there exactly while something waits behind it: on desktop the video's five tags fit the line
+      const inSight = (await Promise.all((await suggestions.locator('.tag-offer').all()).map((item) => item.isVisible()))).filter(Boolean).length;
+      const waits = inSight < answers.channel.length + answers.video.length;
+      const more = suggestions.getByRole('button', { name: lang === 'ar' ? 'عرض المزيد' : 'Show more' });
+      await expect(more).toHaveCount(waits ? 1 : 0);
+      if (waits) await more.click();
       if (answers.channel.length) await expect(channel).toHaveCount(CHANNEL.length);
       await expect(video).toHaveCount(VIDEO.length);
       for (const item of await suggestions.locator('.tag-offer').all()) await expect(item).toBeVisible();
