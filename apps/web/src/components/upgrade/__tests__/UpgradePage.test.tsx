@@ -181,6 +181,26 @@ describe('Upgrade page', () => {
     expect(screen.getByTestId('upgrade-notice')).not.toBeEmptyDOMElement();
   });
 
+  it('keeps what the form said when the profile loads after Send', async () => {
+    mockProfile = null;
+    mockUser = { id: 'u1' };
+    fetchUpgradeOverview.mockResolvedValue(overview());
+    const page = render(<UpgradePage locale="en" />);
+    fireEvent.click(await screen.findByTestId('tier-creator-request'));
+    fireEvent.change(screen.getByTestId('tier-request-about'), { target: { value: 'short' } });
+    fireEvent.click(screen.getByTestId('tier-request-submit'));
+    expect(screen.getByTestId('tier-request-about')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('tier-request-name')).toHaveAttribute('aria-invalid', 'true');
+
+    mockProfile = { id: 'u1', displayName: 'Yusuf Ali', email: 'yusuf@example.org' };
+    page.rerender(<UpgradePage locale="en" />);
+    // The name is now filled in, so only that complaint goes
+    expect(screen.getByTestId('tier-request-name')).toHaveValue('Yusuf Ali');
+    expect(screen.getByTestId('tier-request-name')).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByTestId('tier-request-about')).toHaveAttribute('aria-invalid', 'true');
+    expect(submitTierRequest).not.toHaveBeenCalled();
+  });
+
   it('runs the check when the server asks for it, and shows a refusal in the dialog', async () => {
     fetchUpgradeOverview.mockResolvedValue(overview());
     ensureHuman.mockResolvedValue({ ok: true, token: 'late' });

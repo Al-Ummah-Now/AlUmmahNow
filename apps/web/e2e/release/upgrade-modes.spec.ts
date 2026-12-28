@@ -96,9 +96,18 @@ test.describe('Release: the Upgrade page modes', () => {
       await expect(page.getByTestId('upgrade-beta-notice')).toHaveCount(0);
       await expect.poll(async () => (await ask()).status, SWITCH_LANDS).toBe(403);
     } finally {
-      await sql(`DELETE FROM billing_providers WHERE id = 'fake' AND updated_by = '${marker}'`);
-      await setRequests(true);
-      await release();
+      try {
+        await sql(`DELETE FROM billing_providers WHERE id = 'fake' AND updated_by = '${marker}'`);
+        await setRequests(true);
+        // The provider hid whether "requests allowed" had landed: a server may still hold the closed switch, and the
+        // next spec to get the lock would find /upgrade a 404
+        await expect.poll(async () => {
+          const res = await fetch(`${target().api}/api/tiers/upgrade`, { cache: 'no-store' });
+          return res.ok ? ((await res.json()) as { result: { mode: string } }).result.mode : res.status;
+        }, { message: 'request mode is back', ...SWITCH_LANDS }).toBe('request');
+      } finally {
+        await release();
+      }
     }
   });
 });
