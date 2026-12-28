@@ -254,7 +254,7 @@ export function GoLive({ locale, channelId, streamId, offers }: { locale: string
         <section aria-labelledby={`${ids}-status`} className="mb-6 min-w-0 rounded-lg border border-border bg-card p-4">
           <h2 id={`${ids}-status`} className="mb-2 text-base font-semibold text-foreground">{text.status}</h2>
           <div className="flex flex-wrap items-center gap-2">
-            {phase === 'live' && <Badge variant="destructive">{t.studio.live.status.live}</Badge>}
+            {phase === 'live' && <Badge variant="destructive" className="text-[var(--fanous-c-button-destructive-text)]">{t.studio.live.status.live}</Badge>}
             <p role="status" aria-live="polite" className="text-foreground" data-testid="studio-golive-status">{statusLine}</p>
           </div>
           {phase === 'waiting' && ingest && <p className="mt-1 text-foreground" data-testid="studio-golive-next">{text.next[ingest.protocol]}</p>}
