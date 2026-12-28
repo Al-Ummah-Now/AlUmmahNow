@@ -33,6 +33,8 @@ interface TagFieldProps {
   channelId?: string | null;
   /** What the tags are for: with it, tags found in its text and captions are offered */
   video?: TagSourceVideo;
+  /** The tags are for a live stream, which has no video to speak of yet */
+  isStream?: boolean;
   /** Look things up only once the field is used (a page with many of them) */
   lookWhenUsed?: boolean;
   /** Tags to choose from in place of the channel's (tags to remove): no other-language offers */
@@ -52,7 +54,7 @@ const MAX_SHOWN = 8;
 /** Tags from the video shown at a time; the next ones follow as these are added or dismissed */
 const FROM_VIDEO_SHOWN = 10;
 
-export function TagField({ value, onChange, channelId, video, lookWhenUsed, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
+export function TagField({ value, onChange, channelId, video, isStream, lookWhenUsed, choices, label, hideLabel, hint, disabled, inputId, testId }: TagFieldProps) {
   const { lang } = useLanguage();
   const t = tagFieldTranslations(lang);
   const ownId = useId().replace(/:/g, '');
@@ -264,7 +266,7 @@ export function TagField({ value, onChange, channelId, video, lookWhenUsed, choi
         <p id={`${id}-problem`} role="alert" className="mt-1 text-sm text-[var(--fanous-color-error-text)]" data-testid={`${testId}-problem`}>{tagProblemText(lang, problem)}</p>
       )}
       <p id={`${id}-hint`} className={hintClass}>{hint ?? t.hint}</p>
-      {!disabled && <TagOffers title={t.fromVideo} offers={fromVideo} addAll onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} pending={looking ? t.looking : undefined} testId={`${testId}-from-video`} />}
+      {!disabled && <TagOffers title={isStream ? t.fromStream : t.fromVideo} offers={fromVideo} addAll onAdd={(tags) => update(addTags(latest.current, tags, MAX_TAGS))} onDismiss={dismiss} pending={looking ? t.looking : undefined} testId={`${testId}-from-video`} />}
       {!disabled && <TagOffers title={t.otherLanguage} offers={offers} addAll onAdd={addOffers} onDismiss={dismiss} testId={`${testId}-other-language`} />}
       {!disabled && (choices
         ? <TagOffers title={t.choices} offers={own} addLabel={t.choose} onAdd={(tags) => update(addTags(latest.current, tags, Infinity))} testId={`${testId}-choices`} />

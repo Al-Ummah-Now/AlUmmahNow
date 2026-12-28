@@ -83,7 +83,7 @@ export function LiveSettings({ stream, offers, onSaved }: { stream: LiveStreamRo
       <h2 id={`${id}-title`} className="mb-3 text-base font-semibold text-foreground">{text.settings}</h2>
       <form className="grid gap-4" onSubmit={(e) => void submit(e)} noValidate>
         <ThumbnailField stream={stream} value={thumbnail} onChange={setThumbnail} disabled={busy} />
-        {!premiere && <TagField value={tags} onChange={setTags} channelId={stream.channelId} video={{ title: byLanguage(stream.title ?? ''), description: byLanguage(stream.description ?? '') }} disabled={busy} inputId={`${id}-tags`} testId="studio-live-settings-tags" />}
+        {!premiere && <TagField isStream value={tags} onChange={setTags} channelId={stream.channelId} video={{ title: byLanguage(stream.title ?? ''), description: byLanguage(stream.description ?? '') }} disabled={busy} inputId={`${id}-tags`} testId="studio-live-settings-tags" />}
         {!premiere && (
           <div className="flex items-center gap-3">
             <Switch id={`${id}-private`} checked={isPrivate} onCheckedChange={setIsPrivate} disabled={busy} aria-labelledby={`${id}-private-label`} aria-describedby={`${id}-private-hint`} data-testid="studio-live-settings-private" />
