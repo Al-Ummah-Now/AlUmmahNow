@@ -767,13 +767,7 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
     --aun-signin-ems: 3.8;
   }
   .aun-header-more:lang(ar) {
-    --aun-signin-ems: 7.2;
-  }
-  html:not([data-theme]) .aun-header-more:lang(ar),
-  html[data-theme='fawanees'] .aun-header-more:lang(ar),
-  html[data-theme='lantern'] .aun-header-more:lang(ar),
-  html[data-theme='nahas'] .aun-header-more:lang(ar) {
-    --aun-signin-ems: 6.4;
+    --aun-signin-ems: 7.4;
   }
   .aun-header-more .aun-signin.aun-signin {
     padding-inline: var(--fanous-spacing-sm, 8px);
