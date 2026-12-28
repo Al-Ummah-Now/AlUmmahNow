@@ -36,6 +36,20 @@ test.describe('menus stay inside the viewport', () => {
         await setPreferences(page, { locale });
         await page.goto('/moderation');
 
+        // The bar has no room for the QA / STAGE badge below 400px: it stands on the logo. Beside it, the logo was
+        // squeezed away, and with WebKit's scrollbar the page scrolled sideways
+        if (vp.width < 400) {
+          const header = page.locator('header.aun-header');
+          const logo = (await header.locator('.aun-brand').boundingBox())!;
+          expect.soft(logo.width, 'the logo is whole').toBeGreaterThanOrEqual(32);
+          const badge = header.locator('.aun-env');
+          if (await badge.count()) {
+            const mark = (await badge.boundingBox())!;
+            expect.soft(mark.x, 'the badge is on the logo').toBeGreaterThanOrEqual(logo.x - 1);
+            expect.soft(mark.x + mark.width, 'the badge is on the logo').toBeLessThanOrEqual(logo.x + logo.width + 1);
+          }
+        }
+
         // the account menu in the top bar
         const trigger = page.getByTestId('account-menu-trigger');
         await trigger.click();

@@ -139,7 +139,7 @@ Focus everywhere is a 2px outline in `--fanous-c-nav-active-text`, offset 2px.
 - **Environment badge.** 20px tall pill, 11px/700, letter-spacing 0.06em, `--fanous-c-nav-active-text`
   background with `--fanous-c-nav-bg` text. Its name is "QA environment" / "بيئة الاختبار QA".
   Below 400px it is 36 by 16px with 9px letters and sits on the logo's lower inline-end corner (ringed in
-  `--fanous-c-nav-bg`), so it takes no room of its own.
+  `--fanous-c-nav-bg`), so it takes no room of its own. The same in every app: no bar has room for it beside the logo at 320px.
 - **Language** (`.aun-lang`). Shows the other language's own name in its own `lang`
   (`<span lang="ar">العربية</span>`), `hreflang` on the link. Its name starts with the action in the
   page's language and contains the visible label: "Switch to Arabic: العربية" /
