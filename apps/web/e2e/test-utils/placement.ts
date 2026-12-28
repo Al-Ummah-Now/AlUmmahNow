@@ -346,6 +346,7 @@ export const SPEC_PLACEMENT: Record<string, SpecPlacement> = {
   'apps/web/e2e/themes/composer-shots.spec.ts': { placement: 'local', reason: 'owner review screenshots of the comment composer avatar (SHOTS=1 only): next dev + mock-server.mjs' },
   'apps/web/e2e/themes/channel-layer.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs per-token channel fixtures (docs/design/NAV.md context slot)' },
   'apps/web/e2e/themes/header-phone.spec.ts': { placement: 'local', reason: 'local: next dev + mock-server.mjs + cookie signIn (the shared header from 320 to 430px, docs/design/NAV.md)' },
+  'apps/web/e2e/themes/header-text.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the shared header on a phone with the browser text at 100 to 200%, docs/design/NAV.md "Larger text")' },
   'apps/web/e2e/themes/save-bar-phone.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (the Save bar on a phone page with and without the tab bar)' },
   'apps/web/e2e/themes/round-things.spec.ts': { placement: 'local', reason: 'local: next start + mock-server.mjs + cookie signIn (round pictures and pills are round in every theme; the cards of My channels)' },
   'apps/web/e2e/themes/account-menu.spec.ts': { placement: 'local', reason: 'already local: next dev + mock-server.mjs + cookie signIn (shared nav, docs/design/NAV.md)' },

@@ -100,6 +100,8 @@ jobs:
         env:
           # The round pictures on each page (round-things.spec.ts), for a person to look at
           ROUND_SHOTS: ${{ runner.temp }}/round-pictures
+          # The header with larger text (header-text.spec.ts), for a person to look at
+          HEADER_SHOTS: ${{ runner.temp }}/header-pictures
         run: pnpm exec playwright test -c playwright.themes.config.ts --project=${{ matrix.project }}
 
       - name: Upload the round pictures' screenshots
@@ -108,6 +110,15 @@ jobs:
         with:
           name: round-pictures-${{ matrix.project }}
           path: ${{ runner.temp }}/round-pictures/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Upload the header's pictures
+        if: ${{ !cancelled() && matrix.project != 'desktop' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: header-pictures-${{ matrix.project }}
+          path: ${{ runner.temp }}/header-pictures/
           if-no-files-found: ignore
           retention-days: 5
 

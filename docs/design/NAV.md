@@ -195,8 +195,7 @@ changes nothing at 100%. Controls leave the bar for the app's menu in this order
 - If the menu button, the logo and Sign in alone still do not fit («تسجيل الدخول» at 320px and 200%), Sign in's text,
   and nothing else, comes down as far as it must, never below 13px, its size at the normal text size. `--aun-row-kept`
   is the room the rest of the bar takes; an app whose bar differs sets its own. `--aun-signin-ems` is how many times
-  their size the words are wide: 3.8 in English; in Arabic 6.4 with the built-in themes' fonts, 7.2 with Zujaj's (and an
-  uploaded theme's, whose font is not known).
+  their size the words are wide, in the widest font a theme or a device gives them: 3.8 in English, 7.4 in Arabic.
 - `apps/web/e2e/themes/header-text.spec.ts` measures it: 320 to 600px, 100 to 200%, both languages, signed in and
   out, Studio and the video editor, every theme.
 
