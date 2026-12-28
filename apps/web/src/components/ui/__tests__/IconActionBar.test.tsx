@@ -14,6 +14,16 @@ describe('IconActionBar', () => {
     expect([iconsThatFit(4, 188), iconsThatFit(4, 187), iconsThatFit(7, 350), iconsThatFit(7, 210), iconsThatFit(3, 20)]).toEqual([4, 2, 7, 3, 0]);
   });
 
+  it('counts the buttons at the size they have with larger text', () => {
+    // 88px a button at twice the normal size: two fit in 200px, one of them More
+    expect(iconsThatFit(4, 200, 88)).toBe(1);
+    document.documentElement.style.fontSize = '32px';
+    jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    bar();
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Edit', 'More']);
+    document.documentElement.style.fontSize = '';
+  });
+
   it('a hovered icon shows its name after a moment; Escape and leaving hide it', () => {
     jest.useFakeTimers();
     bar();

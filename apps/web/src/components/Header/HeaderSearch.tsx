@@ -18,6 +18,16 @@ import {
 
 const SLOT_ID = 'header-search';
 
+/**
+ * Opens the search sheet from the menu, where larger text puts Search. The menu closes behind it, so the focus first goes
+ * to the button that opened the menu (More in the tab bar, or the bar's own): closing the sheet returns it there.
+ */
+export function openHeaderSearch() {
+  const openers = document.querySelectorAll<HTMLElement>('.aun-header .aun-menu-btn, [data-testid="nav-more-tab"]');
+  [...openers].find((el) => el.getClientRects().length > 0)?.focus();
+  document.getElementById(SLOT_ID)?.showPopover();
+}
+
 function HeaderSearchInner() {
   const router = useRouter();
   const pathname = usePathname();

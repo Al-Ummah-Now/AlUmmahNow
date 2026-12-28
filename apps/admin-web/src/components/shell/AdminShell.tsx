@@ -4,7 +4,7 @@ import Link from '@/components/AppLink';
 import { usePathname } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '@/i18n/I18nProvider';
-import { PreferencesControls } from '@/components/PreferencesControls';
+import { PreferencesControls, PreferencesRows } from '@/components/PreferencesControls';
 import { AccountMenu } from '@/components/AccountMenu';
 import { AdminNotifications } from './AdminNotifications';
 import { Icon } from './icons';
@@ -24,6 +24,7 @@ import {
 } from './nav-model';
 import { REVIEW_ONLY_HOME } from '@/lib/roles';
 import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton } from './HeaderParts';
+import { useBellOut } from './useBellOut';
 import { NavAccessContext } from './nav-access';
 import { SettingAnchorFocus } from '@/components/settings/SettingAnchorFocus';
 import { HelpButton, HelpHeaderButton, HelpPanel, toggleHelpForPage } from '@/components/help/HelpPanel';
@@ -61,6 +62,9 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   const [rail, setRail] = useState(initialRail);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [bellUnread, setBellUnread] = useState<string | null>(null);
+  // Larger text has the bell in the menu: the buttons that open the menu carry its unread dot
+  const menuUnread = useBellOut() ? bellUnread : null;
   const background = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -118,6 +122,8 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
   const railHide = rail ? 'md:sr-only' : '';
   const railGone = rail ? 'md:hidden' : '';
 
+  const moreRow = `flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-sm text-drawer-text hover:bg-surface-hover [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-drawer-icon ${focusRing}`;
+
   const navLink = (item: NavItem) => {
     const active = item === current;
     const count = item.badge ? liveBadges[item.badge] : null;
@@ -174,7 +180,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           packages/fanous-tokens/nav/header.js), full width over the sidebar and the page as on videos: drawer
           toggle, brand, env badge, breadcrumbs and the ⌘K search, then language, light/dark
           and the account; mirrored in RTL */}
-      <header className="shell-header aun-header text-nav-text">
+      <header className="shell-header aun-header aun-header-more text-nav-text">
         <HeaderMenuButton
           ref={menuButtonRef}
           lang={locale}
@@ -182,6 +188,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           expanded={drawerOpen}
           controls="admin-nav"
           testId="nav-open"
+          unread={menuUnread}
           className="admin-menu-btn"
         />
         <HeaderBrand lang={locale} href={home} app={t('common.admin')} link={Link} />
@@ -251,7 +258,7 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           >
             <HelpHeaderButton label={t('adminHelp.panel.open')} />
           </Suspense>
-          {!access.reviewOnly && <AdminNotifications />}
+          {!access.reviewOnly && <AdminNotifications onUnread={setBellUnread} />}
           <PreferencesControls />
           {/* The account button and menu (docs/design/NAV.md): avatar + name; sign-out lives in the menu */}
           {userEmail && authIssuer && (
@@ -296,6 +303,17 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
 
         {/* The list scrolls above the foot, never under it: no fade over the last items (AUDIT-2 2026-11-22: a dimmed item read as disabled) */}
         <div className="flex-1 overflow-y-auto px-2.5 pb-3 md:pt-3">
+          {/* Larger text on a phone (docs/design/NAV.md "Larger text"): the controls that left the bar lead the Menu.
+              Search is not one of them: on phones it is in the bottom bar at every text size */}
+          <div className="aun-more-menu border-b border-drawer-divider pb-2" data-testid="header-more">
+            <PreferencesRows className={moreRow} />
+            {!access.reviewOnly && (
+              <Link href="/notifications" className={`${moreRow} aun-more aun-more-bell`} data-testid="more-notifications">
+                <Icon name="bell" className="size-[18px]" />
+                <span>{bellUnread ?? t('notifications.title')}</span>
+              </Link>
+            )}
+          </div>
           {/* Phones: the header has no room for the help button, so Help for this page leads the Menu */}
           <div className="border-b border-drawer-divider pb-2 md:hidden">
             <button
@@ -378,8 +396,12 @@ export function AdminShell({ userEmail, userName, userRoles, authIssuer, environ
           {t('nav.search')}
         </button>
         <button type="button" onClick={() => setDrawerOpen(true)} aria-controls="admin-nav" aria-expanded={drawerOpen} className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${focusRing}`}>
-          <Icon name="menu" className="size-[22px] text-nav-icon" />
+          <span className="relative">
+            <Icon name="menu" className="size-[22px] text-nav-icon" />
+            {menuUnread && <span className="aun-menu-dot" aria-hidden="true" />}
+          </span>
           {t('nav.menu')}
+          {menuUnread && <span className="sr-only">{locale === 'ar' ? '،' : ','} {menuUnread}</span>}
         </button>
       </nav>
 

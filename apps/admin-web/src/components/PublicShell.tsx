@@ -1,10 +1,10 @@
 import { appLinks, appUrlsFromIssuer } from '@al-ummah/shared-types';
 import { getI18n } from '@/i18n/server';
 import { getAdminSession } from '@/lib/auth';
-import { PreferencesControls } from './PreferencesControls';
+import { PreferencesControls, PreferencesRows } from './PreferencesControls';
 import { AccountMenu } from './AccountMenu';
 import { HeaderAccount } from './HeaderAccount';
-import { HeaderBrand, HeaderEnvBadge, HeaderSignIn } from './shell/HeaderParts';
+import { HeaderBrand, HeaderEnvBadge, HeaderMenuButton, HeaderSignIn } from './shell/HeaderParts';
 
 /**
  * Layout for pages outside the authenticated area (login errors, access denied, passkey needed,
@@ -24,7 +24,9 @@ export async function PublicShell({ children, top = false }: { children: React.R
   const sites = appLinks({ current: 'admin', lang: locale, urls: appUrlsFromIssuer(issuer) }).filter((a) => a.id === 'www' || a.id === 'videos');
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="shell-header aun-header">
+      <header className="shell-header aun-header aun-header-more">
+        {/* This bar has no menu of its own: only with larger text, for the controls that left it */}
+        <HeaderMenuButton lang={locale} panel="public-more" className="aun-more-menu" />
         <HeaderBrand lang={locale} href="/" app={t('common.admin')} />
         <HeaderEnvBadge environment={process.env.NEXTJS_ENV} lang={locale} />
         <div className="aun-header-primary" />
@@ -39,6 +41,9 @@ export async function PublicShell({ children, top = false }: { children: React.R
             <HeaderSignIn lang={locale} href="/login" />
           )}
         </div>
+        <nav id="public-more" popover="auto" className="aun-header-panel aun-more-menu" aria-label={t('nav.menu')} data-testid="header-more">
+          <PreferencesRows />
+        </nav>
       </header>
       <main id="main-content" className={top ? 'flex-1 flex flex-col pb-12' : 'flex-1 flex items-center justify-center px-4 pb-12'}>
         {children}
