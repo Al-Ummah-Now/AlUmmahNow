@@ -200,6 +200,12 @@ export function checkPath(role: StudioRole, segments: readonly string[], feature
     if (!ok) return { status: 'unknown' };
   }
 
+  // Shared numbers of a video this channel is credited on: content/collaborations/{id}/analytics
+  if (item.id === 'content' && tab.id === 'collaborations' && segments.length > 2) {
+    if (segments.length !== 4 || action !== 'analytics') return { status: 'unknown' };
+    if (!can(role, 'analytics.view')) return { status: 'forbidden' };
+  }
+
   // Other tabs have no pages below them (Videos and Live are handled here and below)
   if (item.id !== 'content' && segments.length > 2) return { status: 'unknown' };
 

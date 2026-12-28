@@ -17291,6 +17291,20 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "false: only the channel's own, without the ones it is credited on"
+            },
+            "required": false,
+            "description": "false: only the channel's own, without the ones it is credited on",
+            "name": "collaborations",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": [
                 "string",
                 "null"
@@ -19037,6 +19051,20 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "false: only the channel's own, without the ones it is credited on"
+            },
+            "required": false,
+            "description": "false: only the channel's own, without the ones it is credited on",
+            "name": "collaborations",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": [
                 "string",
                 "null"
@@ -20191,6 +20219,323 @@
           },
           "503": {
             "description": "service_unavailable; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}/analytics": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Analytics of a video a channel is credited on",
+        "description": "🔒 The credited channel’s owner and admins, while it is credited and the video’s channel shares them. Totals of this video only.",
+        "operationId": "get_CollaborationAnalytics",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "ISO start date (default: 28 days ago)"
+            },
+            "required": false,
+            "description": "ISO start date (default: 28 days ago)",
+            "name": "dateFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "ISO end date (default: now)"
+            },
+            "required": false,
+            "description": "ISO end date (default: now)",
+            "name": "dateTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The viewer’s IANA time zone: the default end date, and the days likes and comments fall on, follow it"
+            },
+            "required": false,
+            "description": "The viewer’s IANA time zone: the default end date, and the days likes and comments fall on, follow it",
+            "name": "tz",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "videoId": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "titleLocalized": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "duration": {
+                          "type": "number",
+                          "description": "Seconds"
+                        },
+                        "dateCreated": {
+                          "type": "string"
+                        },
+                        "views": {
+                          "type": "number",
+                          "description": "Lifetime, as likes and comments"
+                        },
+                        "likes": {
+                          "type": "number"
+                        },
+                        "comments": {
+                          "type": "number"
+                        },
+                        "watchTime": {
+                          "type": "number",
+                          "description": "Seconds watched in the range"
+                        },
+                        "avgViewDuration": {
+                          "type": "number",
+                          "description": "Seconds"
+                        },
+                        "rangeViews": {
+                          "type": "number"
+                        },
+                        "rangeLikes": {
+                          "type": "number"
+                        },
+                        "rangeComments": {
+                          "type": "number"
+                        },
+                        "recentMetrics": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "views": {
+                                "type": "number"
+                              },
+                              "likes": {
+                                "type": "number"
+                              },
+                              "comments": {
+                                "type": "number"
+                              },
+                              "watchTime": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "views",
+                              "likes",
+                              "comments",
+                              "watchTime"
+                            ]
+                          },
+                          "description": "One entry per day of the range"
+                        },
+                        "traffic": {
+                          "type": "object",
+                          "properties": {
+                            "totalViews": {
+                              "type": "number"
+                            },
+                            "sources": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "surfaces": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              },
+                              "description": "Views per client (web, ios, android, embed, …). Groups under 10 views in the range are counted together as other"
+                            },
+                            "devices": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              },
+                              "description": "Views per device class. Groups under 10 views in the range are counted together as other"
+                            },
+                            "countries": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              },
+                              "description": "Views per country (ISO code). Groups under 10 views in the range are counted together as other"
+                            },
+                            "languages": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              },
+                              "description": "Views per interface language. Groups under 10 views in the range are counted together as other"
+                            }
+                          },
+                          "required": [
+                            "totalViews",
+                            "sources",
+                            "surfaces",
+                            "devices",
+                            "countries",
+                            "languages"
+                          ]
+                        },
+                        "retention": {
+                          "type": "object",
+                          "properties": {
+                            "starts": {
+                              "type": "number"
+                            },
+                            "points": {
+                              "type": [
+                                "array",
+                                "null"
+                              ],
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "bucket": {
+                                    "type": "number"
+                                  },
+                                  "share": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "bucket",
+                                  "share"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "starts",
+                            "points"
+                          ],
+                          "description": "The share still watching at each 5% of the video; no points below the minimum number of starts"
+                        },
+                        "totalsUpdatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "When the hourly rebuild last refreshed views and watch time"
+                        }
+                      },
+                      "required": [
+                        "videoId",
+                        "title",
+                        "dateCreated",
+                        "views",
+                        "likes",
+                        "comments",
+                        "watchTime",
+                        "avgViewDuration",
+                        "rangeViews",
+                        "rangeLikes",
+                        "rangeComments",
+                        "recentMetrics",
+                        "traffic",
+                        "retention",
+                        "totalsUpdatedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it, or the video’s channel does not share them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no role on the credited channel, it is not credited now, the video can’t be shown, or it is a recording",
             "content": {
               "application/json": {
                 "schema": {

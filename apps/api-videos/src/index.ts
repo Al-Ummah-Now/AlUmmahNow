@@ -401,7 +401,7 @@ for (const path of ['/api/move-offers/:id', '/api/move-offers/:id/accept', '/api
 	app.use(path, edgeRateLimit('REACTION_LIMITER', 'videos.move_offer_answer', ['POST', 'DELETE']));
 }
 // Collaborations: a save invites, and each read names channels and videos from their records
-for (const path of ['/api/collaborations/:id', '/api/collaborations/:id/preview', '/api/collaborations/:id/preview/captions/:language', '/api/channels/:id/collaborations', '/api/channels/:id/collaboration-settings', '/api/videos/:id/collaborators', '/api/live-streams/:id/collaborators']) {
+for (const path of ['/api/collaborations/:id', '/api/collaborations/:id/preview', '/api/collaborations/:id/preview/captions/:language', '/api/collaborations/:id/analytics', '/api/channels/:id/collaborations', '/api/channels/:id/collaboration-settings', '/api/videos/:id/collaborators', '/api/live-streams/:id/collaborators']) {
 	app.use(path, edgeRateLimit('SEARCH_LIMITER', 'videos.collaborations', ['GET']));
 	app.use(path, edgeRateLimit('REACTION_LIMITER', 'videos.collaboration_save', ['PUT']));
 }

@@ -20,6 +20,7 @@ import {
   formatNumber,
 } from '@al-ummah/shared-types';
 import { PageSave } from '@/components/common/PageSave';
+import { Switch } from '@/components/common/Switch';
 import { Button } from '@/components/ui/button';
 import Link from '@/components/common/AppLink';
 import { Input } from '@/components/ui/input';
@@ -39,9 +40,11 @@ interface Props {
   channelId: string;
   channelName: string;
   initial: StudioSite;
+  /** Collaborations are on: the site can show the videos this channel is named on */
+  collaborations?: boolean;
 }
 
-type Draft = Required<Pick<SiteSettingsUpdate, 'themeRef' | 'logoUrl' | 'faviconUrl' | 'locales' | 'navigation' | 'home' | 'seo' | 'redirects'>> & {
+type Draft = Required<Pick<SiteSettingsUpdate, 'themeRef' | 'logoUrl' | 'faviconUrl' | 'locales' | 'navigation' | 'home' | 'seo' | 'redirects' | 'showCollaborations'>> & {
   name: Partial<Record<SiteLocale, string>>;
   about: Partial<Record<SiteLocale, string>>;
 };
@@ -58,6 +61,7 @@ function draftOf(site: StudioSite['site']): Draft {
     home: { pageId: site.home?.pageId ?? null },
     seo: { titleTemplate: site.seo?.titleTemplate ?? null, description: { ...(site.seo?.description ?? {}) }, googleVerification: site.seo?.googleVerification ?? null, bingVerification: site.seo?.bingVerification ?? null },
     redirects: (site.redirects ?? []).map((r) => ({ ...r })),
+    showCollaborations: site.showCollaborations === true,
   };
 }
 
@@ -67,7 +71,7 @@ function newNavId(items: SiteNavItem[]): string {
   return `item-${i}`;
 }
 
-export function SiteSettingsEditor({ locale, channelId, channelName, initial, children }: Props) {
+export function SiteSettingsEditor({ locale, channelId, channelName, initial, collaborations = false, children }: Props) {
   const { t } = useLanguage();
   const s = t.studio.site;
   const [saved, setSaved] = useState(initial);
@@ -301,16 +305,28 @@ export function SiteSettingsEditor({ locale, channelId, channelName, initial, ch
         </div>
       </section>
 
+      {collaborations && (
+        <section aria-labelledby="site-collab-h" className="space-y-2">
+          <h2 id="site-collab-h" className="text-lg font-medium">{s.collaborations.title}</h2>
+          <label className="flex min-h-11 cursor-pointer items-center gap-4 rounded-md border border-border p-3">
+            <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{s.collaborations.show}</span><span id="site-collab-help" className="text-muted-foreground mt-0.5 block text-sm">{s.collaborations.help}</span></span>
+            <Switch checked={draft.showCollaborations} onCheckedChange={(on) => set('showCollaborations', on)} aria-label={s.collaborations.show} aria-describedby="site-collab-help" />
+          </label>
+        </section>
+      )}
+
       <section aria-labelledby="site-home-h" className="space-y-2">
         <h2 id="site-home-h" className="text-lg font-medium">{s.home.title}</h2>
         <p className="text-muted-foreground text-sm">{s.home.hint}</p>
-        <Label htmlFor="site-home-page">{s.home.page}</Label>
-        <ThemedSelectField id="site-home-page" value={draft.home.pageId ?? ''} onChange={(e) => set('home', { pageId: e.target.value || null })} data-testid="studio-site-home-page">
-          <option value="">{s.home.none}</option>
-          {pages.map((p) => (
-            <option key={p.id} value={p.id}>{pageTitle(p)}</option>
-          ))}
-        </ThemedSelectField>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Label htmlFor="site-home-page">{s.home.page}</Label>
+          <ThemedSelectField id="site-home-page" value={draft.home.pageId ?? ''} onChange={(e) => set('home', { pageId: e.target.value || null })} data-testid="studio-site-home-page">
+            <option value="">{s.home.none}</option>
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>{pageTitle(p)}</option>
+            ))}
+          </ThemedSelectField>
+        </div>
       </section>
 
       <section aria-labelledby="site-seo-h" className="space-y-3">

@@ -122,6 +122,7 @@ export const OPERATIONS = {
 	get_ChannelTranslationSettingsGet: { method: "GET", path: "/api/v1/channels/{channelId}/translation-settings" },
 	get_ChannelVideosList: { method: "GET", path: "/api/v1/channels/{id}/videos" },
 	get_ChannelsList: { method: "GET", path: "/api/v1/channels" },
+	get_CollaborationAnalytics: { method: "GET", path: "/api/v1/collaborations/{id}/analytics" },
 	get_CollaborationFetch: { method: "GET", path: "/api/v1/collaborations/{id}" },
 	get_CollaborationPreview: { method: "GET", path: "/api/v1/collaborations/{id}/preview" },
 	get_CollaborationPreviewCaptions: { method: "GET", path: "/api/v1/collaborations/{id}/preview/captions/{language}" },
@@ -3269,6 +3270,7 @@ export interface Operations {
 			limit?: number;
 			cursor?: string;
 			sort?: "latest" | "popular" | "oldest";
+			collaborations?: "true" | "false";
 		};
 		headers: {
 			channelId?: string | null;
@@ -3507,6 +3509,7 @@ export interface Operations {
 			limit?: number;
 			cursor?: string;
 			sort?: "latest" | "popular" | "oldest";
+			collaborations?: "true" | "false";
 		};
 		headers: {
 			channelId?: string | null;
@@ -3691,6 +3694,60 @@ export interface Operations {
 				subscriptionsCount: number;
 				likesCount: number;
 			})[];
+		};
+	};
+	/** GET /api/v1/collaborations/{id}/analytics — Analytics of a video a channel is credited on */
+	get_CollaborationAnalytics: {
+		path: {
+			id: string;
+		};
+		query: {
+			dateFrom?: string;
+			dateTo?: string;
+			tz?: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				videoId: string;
+				title: string;
+				titleLocalized?: Record<string, string>;
+				duration?: number;
+				dateCreated: string;
+				views: number;
+				likes: number;
+				comments: number;
+				watchTime: number;
+				avgViewDuration: number;
+				rangeViews: number;
+				rangeLikes: number;
+				rangeComments: number;
+				recentMetrics: ({
+					date: string;
+					views: number;
+					likes: number;
+					comments: number;
+					watchTime: number;
+				})[];
+				traffic: {
+					totalViews: number;
+					sources: Record<string, number>;
+					surfaces: Record<string, number>;
+					devices: Record<string, number>;
+					countries: Record<string, number>;
+					languages: Record<string, number>;
+				};
+				retention: {
+					starts: number;
+					points: (({
+						bucket: number;
+						share: number;
+					})[]) | null;
+				};
+				totalsUpdatedAt: string | null;
+			};
 		};
 	};
 	/** GET /api/v1/collaborations/{id} — One collaboration, for the invited channel */

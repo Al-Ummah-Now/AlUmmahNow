@@ -37,7 +37,7 @@ const rowNames = () => screen.getAllByTestId('collab-row').map((one) => within(o
 const openMenu = (name: string) => fireEvent.keyDown(screen.getByRole('button', { name: `Options for ${name}` }), { key: 'Enter' });
 
 describe('the Collaborators field', () => {
-  function Field({ rows: first, ...props }: { rows: CollaboratorRow[]; max?: number; disabled?: boolean; kids?: boolean }) {
+  function Field({ rows: first, ...props }: { rows: CollaboratorRow[]; max?: number; disabled?: boolean; kids?: boolean; sharesAnalytics?: boolean }) {
     const [rows, setRows] = useState(first);
     return <CollaboratorsField channelId="own" rows={rows} onChange={setRows} max={10} {...props} />;
   }
@@ -62,6 +62,12 @@ describe('the Collaborators field', () => {
     expect(await screen.findByTestId('collab-remove')).toHaveTextContent('Channel a');
     fireEvent.click(within(screen.getByTestId('collab-remove')).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(rowNames()).toEqual(['Channel b']));
+  });
+
+  it('offers no analytics to share on a recording, which has none', () => {
+    render(<Field sharesAnalytics={false} rows={[row('a', 'accepted')]} />);
+    expect(screen.getAllByTestId('collab-row-menu')).toHaveLength(1);
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 
   it('has no search at the limit, and does not invite again past it', () => {
@@ -157,6 +163,16 @@ describe('Content > Collaborations', () => {
     expect(dialog).toHaveTextContent('Your channel’s name comes off the video');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
     expect(await screen.findByText('Your channel is no longer on the video.')).toBeInTheDocument();
+  });
+
+  it('leads to the analytics of a video that shares them, for those who may see them', async () => {
+    const joined = (id: string, over: Partial<Collaboration>) => invite(id, { state: 'accepted', analytics: true, ...over });
+    api.getCollaborations.mockResolvedValue(page([joined('i1', {}), joined('i2', { analytics: false }), joined('i3', { canAnswer: false }), joined('i4', { item: undefined }), joined('i5', { item: { ...item, kind: 'stream' } })]));
+    render(<CollaborationsTab locale="en" channelId="own" view="joined" />);
+    await screen.findAllByTestId('collaboration');
+    const links = screen.getAllByTestId('collab-analytics');
+    expect(links.map((one) => one.getAttribute('href'))).toEqual(['/en/studio/own/content/collaborations/i1/analytics']);
+    expect(links[0]).toHaveAccessibleName(/Analytics.*Video i1/);
   });
 
   it('opens a recording on its live page, and only shows answers to those who may answer', async () => {

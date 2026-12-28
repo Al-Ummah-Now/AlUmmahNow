@@ -110,7 +110,7 @@ export function LiveSettings({ stream, offers, recorded = false, onSaved }: { st
         )}
         {timed && <StartFields value={start} onChange={setStart} required={premiere} />}
         {(offers.events || offers.chat) && <LiveOptionsFields value={options} onChange={setOptions} offers={offers} />}
-        {collabOn && <CollaboratorsField channelId={stream.channelId!} rows={collab.rows} onChange={collab.setRows} max={collab.max} status={collab.status} onRetry={() => void collab.retry()} kids={stream.madeForKids === true} disabled={busy} />}
+        {collabOn && <CollaboratorsField channelId={stream.channelId!} rows={collab.rows} onChange={collab.setRows} max={collab.max} status={collab.status} onRetry={() => void collab.retry()} kids={stream.madeForKids === true} sharesAnalytics={false} disabled={busy} />}
         <PageSave>
           <p role="status" className={`text-sm empty:hidden ${notice?.bad ? 'text-[var(--fanous-color-error-text)]' : 'text-muted-foreground'}`} data-testid="studio-live-settings-notice">{notice?.text ?? ''}</p>
           <Button type="submit" variant="outline" disabled={busy} className="min-h-11" data-testid="studio-live-save">{busy ? text.saving : text.save}</Button>

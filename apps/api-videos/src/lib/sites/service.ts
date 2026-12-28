@@ -389,6 +389,7 @@ export function pickUpdate(update: SiteSettingsUpdate | null | undefined): SiteS
 			bingVerification: typeof seo.bingVerification === 'string' && seo.bingVerification.trim() ? seo.bingVerification.trim() : null,
 		};
 	}
+	if (u.showCollaborations !== undefined) out.showCollaborations = u.showCollaborations === true;
 	if (u.redirects !== undefined) out.redirects = Array.isArray(u.redirects) ? u.redirects.map((r) => ({ from: String(r?.from ?? '').trim(), to: String(r?.to ?? '').trim() })) : (u.redirects as never);
 	return out;
 }
@@ -481,6 +482,7 @@ export async function publicSiteForHost(env: SitesEnv & { VIDEOS_WEB_URL?: strin
 				home: merged.home ?? { pageId: null },
 				seo: merged.seo ?? {},
 				redirects: merged.redirects ?? [],
+				showCollaborations: merged.showCollaborations === true,
 				platformMark: s.limits.platformMark,
 				primaryHost: primary.host,
 				primaryKind: primary.kind,

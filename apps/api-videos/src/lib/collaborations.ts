@@ -441,6 +441,18 @@ export async function collaborationPreviewItem(env: CollaborationsEnv, channels:
 	return item;
 }
 
+/**
+ * The video whose analytics this person may see through a collaboration (R22): the owner and admins of a channel
+ * that is credited on it now, while the video's channel shares them. A recording has none of its own.
+ */
+export async function collaborationAnalyticsItem(env: CollaborationsEnv, channels: ChannelAccessEnv, id: string, userId: string): Promise<CollaborationItem> {
+	const { row, invited, role } = await rowForInvited(env, channelReader(channels), id, userId);
+	const item = row.state === 'accepted' && row.item_kind === 'video' ? await loadCollaborationItem(env, row.item_kind, row.item_id) : null;
+	if (!isShownToInvited(item, row, invited)) throw new CollaborationError(404, 'not_found');
+	if (row.analytics !== 1 || !can(role, 'analytics.view')) throw new CollaborationError(403, 'forbidden');
+	return item;
+}
+
 export async function readCollaboration(env: CollaborationsEnv, channels: ChannelAccessEnv, id: string, userId: string, now = Date.now()): Promise<CollaborationView> {
 	const readChannel = channelReader(channels);
 	const { row, invited, role } = await rowForInvited(env, readChannel, id, userId);

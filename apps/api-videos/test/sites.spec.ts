@@ -146,6 +146,23 @@ describe('host lookup (sites Worker)', () => {
 		assert.equal((await publicSiteForHost(e, 'not a host', null)).kind, 'not_found');
 	});
 
+	it('shows videos the channel is credited on only when its owner turned that on (AUN-958)', async () => {
+		const e = env();
+		await grantSite(e, CH, { slug: 'mustafa-elbadry', tier: 'white-label', actor: 'a' });
+		await adminUpdateSite(e, CH, { status: 'live', actor: 'a' });
+		const shows = async () => {
+			const found = await publicSiteForHost(e, 'mustafa-elbadry.qa.alummahnow.org', null);
+			return found.kind === 'site' && found.site.site.showCollaborations;
+		};
+		assert.equal(await shows(), false);
+		await updateSiteSettings(e, CH, { showCollaborations: true }, 'u', null);
+		assert.equal(await shows(), true);
+		await updateSiteSettings(e, CH, { name: { en: 'Name' } }, 'u', null);
+		assert.equal(await shows(), true, 'another save leaves it');
+		await updateSiteSettings(e, CH, { showCollaborations: 'yes' as never }, 'u', null);
+		assert.equal(await shows(), false);
+	});
+
 	it('carries the channel design while the owner\'s tier includes it (wiki AUN-CHANNEL-DESIGN §11)', async () => {
 		const design = { v: 1, themeRef: 'nahas@1.0.0', modes: 'dark', accent: '#1f8a70', font: 'kufi', layout: null, version: 2, publishedAt: '2026-12-05T09:30:00.000Z', publishedBy: OWNER, derivedFor: 'nahas@1.0.0', vars: {}, varsMore: {}, tokens: {}, checks: {}, clamped: [] };
 		const lookup = async (tier: string | null) => {

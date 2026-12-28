@@ -35,6 +35,7 @@ export class ChannelVideosList extends OptionalAuthRoute {
 				}),
 				cursor: string().describe("The last cursor returned from the previous request for pagination").optional(),
 				sort: z.enum(["latest", "popular", "oldest"]).optional().default("latest").describe("Sort order for videos"),
+				collaborations: z.enum(["true", "false"]).optional().describe("false: only the channel's own, without the ones it is credited on"),
 			}),
 			headers: z.object({
 				channelId: Str({ description: "User's selected channel ID" }).optional().nullable(),
@@ -174,7 +175,7 @@ export class ChannelVideosList extends OptionalAuthRoute {
 
 			// Ownership index: filter, sort and page in D1, then load only this
 			// page's objects (the filter is re-applied to the loaded objects).
-			const withCredits = await showsCredits(c.env as never, channel);
+			const withCredits = request.query.collaborations !== 'false' && (await showsCredits(c.env as never, channel));
 			const page = await channelVideosFromIndex<VideoType>(c.env as never, {
 				channelId,
 				cursor,

@@ -62,6 +62,20 @@ that reads a video belongs in the table of `test/collaborations-preview.spec.ts`
 A video that is hidden or in the trash has no preview. One moved to another channel ends its invitations; a credit goes with
 it, and so does its preview.
 
+## Shared analytics
+
+`GET /api/collaborations/:id/analytics` gives the credited channel's owner and admins the numbers of that one video, while it
+is credited and the owner shares them (`collaborationAnalyticsItem`). They come from `videoAnalyticsInRange`, as on the
+video's own page, and the answer's schema leaves out linking sites, campaign names, dislikes and subscribers: add a field
+only when it says nothing about the video's channel or a person. Recordings have no analytics of their own, so nothing is
+offered for them.
+
+## Scholar sites
+
+A site lists its channel's own videos. `showCollaborations` in its settings (Studio > Site, off unless turned on) adds the ones
+it is credited on. The sites Worker (AlUmmahNowUI) sends `collaborations=false` to the channel lists while it is off. A
+credited video keeps its address on the videos site and is never in the site's sitemap.
+
 ## Names on every answer
 
 `apps/api-videos/src/lib/credits.ts` adds `collaborators` to the finished answer of every route that shows a video or a

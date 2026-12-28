@@ -287,6 +287,7 @@ export const STUDIO_EN = {
     aboutEn: 'About (English)',
     aboutAr: 'About (Arabic)',
     aboutHint: 'Leave empty to use the channel description.',
+    collaborations: { title: 'Collaborations', show: 'Show joined videos', help: 'Videos of other channels that name this one show on your site too, each under its own channel’s name.' },
     preview: 'Preview',
     previewTitle: 'Preview of your site',
     previewHint: 'Shows your unsaved changes for 10 minutes. Nobody else sees them.',
@@ -494,6 +495,7 @@ export const STUDIO_EN = {
     origin: {
       title: 'Where viewers watch',
       note: 'Views by app or site, device, country, interface language and campaign link (utm_source), counted from the day collection began. Small groups are shown together as Other. No viewer is identified.',
+      sharedNote: 'Views by app or site, device, country and interface language, counted from the day collection began. Small groups are shown together as Other. No viewer is identified.',
       surfacesTitle: 'App or site',
       devicesTitle: 'Device',
       countriesTitle: 'Country',
@@ -1315,6 +1317,7 @@ export const STUDIO_AR: StudioTranslations = {
     aboutEn: 'نبذة (بالإنجليزية)',
     aboutAr: 'نبذة (بالعربية)',
     aboutHint: 'اتركها فارغة لاستخدام وصف القناة.',
+    collaborations: { title: 'التعاون', show: 'عرض المرئيات المشتركة', help: 'تظهر في موقعك أيضًا مرئيات القنوات الأخرى التي تُذكر فيها هذه القناة، وكل منها باسم قناته.' },
     preview: 'معاينة',
     previewTitle: 'معاينة موقعك',
     previewHint: 'تعرض تغييراتك غير المحفوظة مدة ١٠ دقائق. لا يراها أحد غيرك.',
@@ -1522,6 +1525,7 @@ export const STUDIO_AR: StudioTranslations = {
     origin: {
       title: 'أين يشاهد المشاهدون',
       note: 'المشاهدات حسب التطبيق أو الموقع، والجهاز، والبلد، ولغة الواجهة، ورابط الحملة (utm_source)، تُحتسب منذ يوم بدء الجمع. تُجمع المجموعات الصغيرة معًا تحت «أخرى». لا يُعرَّف أي مشاهد.',
+      sharedNote: 'المشاهدات حسب التطبيق أو الموقع، والجهاز، والبلد، ولغة الواجهة، تُحتسب منذ يوم بدء الجمع. تُجمع المجموعات الصغيرة معًا تحت «أخرى». لا يُعرَّف أي مشاهد.',
       surfacesTitle: 'التطبيق أو الموقع',
       devicesTitle: 'الجهاز',
       countriesTitle: 'البلد',
