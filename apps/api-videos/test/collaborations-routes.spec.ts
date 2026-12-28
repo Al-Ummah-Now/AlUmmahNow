@@ -2,92 +2,16 @@
  * Channel collaborations through the mounted app (src/index.ts): sign-in, the feature switch, the active
  * channel's check and the handlers, as a request meets them (AUN-958).
  */
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import { API_ERROR_CATALOGUE, DEFAULT_MAX_COLLABORATORS, syncLiveMetadata, syncOwnership, type SearchDb } from '@al-ummah/shared-types';
-import worker from '../src/index';
-import { __resetClientForTests } from '../src/lib/openauth-client';
-import { clearRevocationCache } from '../src/lib/token-revocation';
+import { API_ERROR_CATALOGUE, DEFAULT_MAX_COLLABORATORS, syncLiveMetadata } from '@al-ummah/shared-types';
 import { transformChannelToView } from '../src/lib/transformations';
 import { writeBan } from '../src/lib/admin/bans';
 import { sendCollaborationNotices } from '../src/lib/collaborationNotices';
-import { MemoryBucket, MemoryQueue, videoFixture } from './helpers';
-import { SqliteD1 } from './search-sqlite-d1';
-import { createSqliteD1 } from './sqlite-d1';
+import { DAY, channel, code, setup, states, useCollaborationsApp } from './collaborations-app';
+import type { MemoryQueue } from './helpers';
 
-const ISSUER = 'https://auth.test.example';
-const DAY = 86_400_000;
-let sign: (userId: string) => Promise<string>;
-let realFetch: typeof fetch;
-
-before(async () => {
-	const { publicKey, privateKey } = await generateKeyPair('ES256');
-	const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' };
-	sign = (userId) =>
-		new SignJWT({ mode: 'access', type: 'user', properties: { id: userId, email: `${userId}@test.example` } })
-			.setProtectedHeader({ alg: 'ES256', kid: 'k1' }).setIssuer(ISSUER).setAudience('client-1').setSubject(`user:${userId}`).setIssuedAt().setExpirationTime('15m').sign(privateKey);
-	realFetch = globalThis.fetch;
-	globalThis.fetch = (async (input: RequestInfo | URL) => {
-		const { pathname } = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-		if (pathname === '/.well-known/oauth-authorization-server') return Response.json({ issuer: ISSUER, jwks_uri: `${ISSUER}/.well-known/jwks.json` });
-		if (pathname === '/.well-known/jwks.json') return Response.json({ keys: [jwk] });
-		return new Response('not found', { status: 404 });
-	}) as typeof fetch;
-});
-after(() => {
-	globalThis.fetch = realFetch;
-});
-beforeEach(() => {
-	__resetClientForTests();
-	clearRevocationCache();
-});
-
-const channel = (id: string, userId: string, extra: Record<string, unknown> = {}) => ({ id, userId, name: `Name ${id}`, handle: id, dateCreated: '2026-01-01T00:00:00Z', dateModified: '2026-01-01T00:00:00Z', subscriptions: [], members: [], ...extra });
-const TEAM = [{ userId: 'editor', role: 'editor' }, { userId: 'mod', role: 'moderator' }, { userId: 'boss', role: 'admin' }];
-
-async function setup(options: { on?: boolean } = {}) {
-	const sql = new SqliteD1();
-	const db = sql as unknown as SearchDb;
-	if (options.on !== false) sql.db.prepare("INSERT INTO feature_switches (key, enabled, version, updated_by, updated_at) VALUES ('collaborations', 1, 1, 'admin', 'now')").run();
-	const channels = new MemoryBucket({
-		a: channel('a', 'owner', { members: TEAM }),
-		b: channel('b', 'bee', { members: [{ userId: 'bee-admin', role: 'admin' }, { userId: 'bee-editor', role: 'editor' }] }),
-		c: channel('c', 'cee'),
-		d: channel('d', 'dee'),
-		mine: channel('mine', 'owner'),
-	});
-	const videos = new MemoryBucket();
-	const notifications = createSqliteD1();
-	const env = { SEARCH_DB: sql, NOTIFICATIONS_DB: notifications, channels, videos, profiles: new MemoryBucket(), global_settings: new MemoryBucket(), queue: new MemoryQueue(), Issuer: ISSUER, ClientId: 'client-1', ENVIRONMENT: 'qa', INTERNAL_API_KEY: 'k'.repeat(40), CORS_ORIGINS: '' } as Record<string, unknown>;
-	let version = 1;
-	const video = async (id: string, extra: Record<string, unknown> = {}, indexed = true) => {
-		const record = videoFixture({ id, channelId: 'a', userId: 'owner', title: `Video ${id}`, ...extra });
-		await videos.put(id, JSON.stringify(record));
-		if (indexed) await syncOwnership(db, 'video', id, record, Date.now(), version++);
-	};
-	await video('v1');
-	const pending: Promise<unknown>[] = [];
-	const call = async (userId: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
-		const res = await worker.fetch(
-			new Request(`https://videos.test${path}`, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(userId ? { Authorization: `Bearer ${await sign(userId)}` } : {}), ...headers } }),
-			env as never,
-			{ waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as never,
-		);
-		const text = await res.text();
-		await Promise.allSettled(pending.splice(0));
-		return { status: res.status, body: JSON.parse(text) as any, text };
-	};
-	const read = async (id = 'v1', user = 'owner', kind = 'videos') => (await call(user, 'GET', `/api/${kind}/${id}/collaborators`)).body.data;
-	const save = async (list: Array<string | { channelId: string; analytics?: boolean }>, options: { id?: string; user?: string; revision?: string; kind?: string; headers?: Record<string, string> } = {}) => {
-		const { id = 'v1', user = 'owner', kind = 'videos' } = options;
-		return call(user, 'PUT', `/api/${kind}/${id}/collaborators`, { revision: options.revision ?? (await read(id, 'owner', kind)).revision, collaborators: list.map((c) => (typeof c === 'string' ? { channelId: c } : c)) }, options.headers);
-	};
-	const rows = (where = '1') => sql.db.prepare(`SELECT id, channel_id, state, position, analytics FROM collaborations WHERE ${where} ORDER BY position, invited_at`).all() as Array<Record<string, any>>;
-	return { sql, notifications, db, env, channels, videos, video, call, read, save, rows };
-}
-const states = (data: any) => data.collaborators.map((c: any) => `${c.channel.id}:${c.state}`);
-const code = (res: { status: number; body: any }) => [res.status, res.body.code];
+useCollaborationsApp();
 
 describe('the switch and the sign-in', () => {
 	it('off: every route answers feature_off; signed out: 401', async () => {
@@ -95,7 +19,7 @@ describe('the switch and the sign-in', () => {
 		const on = await setup();
 		for (const [method, path] of [
 			['GET', '/api/videos/v1/collaborators'], ['PUT', '/api/videos/v1/collaborators'], ['GET', '/api/live-streams/s/collaborators'], ['PUT', '/api/live-streams/s/collaborators'], ['GET', '/api/channels/b/collaborations'],
-			['GET', '/api/channels/b/collaboration-settings'], ['PUT', '/api/channels/b/collaboration-settings'], ['GET', '/api/collaborations/x'], ['POST', '/api/collaborations/x/accept'], ['POST', '/api/collaborations/x/decline'], ['POST', '/api/collaborations/x/withdraw'],
+			['GET', '/api/channels/b/collaboration-settings'], ['PUT', '/api/channels/b/collaboration-settings'], ['GET', '/api/collaborations/x'], ['GET', '/api/collaborations/x/preview'], ['GET', '/api/collaborations/x/preview/captions/en'], ['POST', '/api/collaborations/x/accept'], ['POST', '/api/collaborations/x/decline'], ['POST', '/api/collaborations/x/withdraw'],
 		]) {
 			const body = method === 'GET' ? undefined : {};
 			assert.deepEqual(code(await off.call('owner', method, path, body)), [404, 'feature_off'], `${method} ${path}`);

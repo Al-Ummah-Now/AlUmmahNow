@@ -20316,6 +20316,257 @@
         }
       }
     },
+    "/api/v1/collaborations/{id}/preview": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Watch the video of an invitation",
+        "description": "🔒 Any role on the invited channel, while the invitation waits or is accepted, whatever the video’s visibility. Playback and captions only.",
+        "operationId": "get_CollaborationPreview",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "The video or recording"
+                        },
+                        "playUrl": {
+                          "type": "string",
+                          "description": "Left out while nothing can be played yet, e.g. the video is still processing"
+                        },
+                        "thumbnailUrl": {
+                          "type": "string"
+                        },
+                        "duration": {
+                          "type": "number",
+                          "description": "Seconds"
+                        },
+                        "delivery": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "bunny",
+                                "r2"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source"
+                          ]
+                        },
+                        "sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "provider": {
+                                "type": "string",
+                                "enum": [
+                                  "bunny",
+                                  "r2"
+                                ]
+                              },
+                              "src": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "application/x-mpegURL"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "provider",
+                              "src",
+                              "type"
+                            ]
+                          },
+                          "description": "In the order to try; empty for a recording, which has only playUrl"
+                        },
+                        "captions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "language": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "labelLocalized": {
+                                "type": "object",
+                                "properties": {
+                                  "en": {
+                                    "type": "string"
+                                  },
+                                  "ar": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "en",
+                                  "ar"
+                                ]
+                              },
+                              "isDefault": {
+                                "type": "boolean"
+                              },
+                              "url": {
+                                "type": "string",
+                                "description": "A path on this API, fetched with the caller’s token"
+                              }
+                            },
+                            "required": [
+                              "language",
+                              "label",
+                              "isDefault",
+                              "url"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "sources",
+                        "captions"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no role on the invited channel, the invitation is closed, or the video is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}/preview/captions/{language}": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "A caption track of an invitation’s video",
+        "description": "🔒 As the preview. WebVTT.",
+        "operationId": "get_CollaborationPreviewCaptions",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$"
+            },
+            "required": true,
+            "name": "language",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track",
+            "content": {
+              "text/vtt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no role on the invited channel, the invitation is closed, or the video is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/collaborations/{id}/withdraw": {
       "post": {
         "tags": [

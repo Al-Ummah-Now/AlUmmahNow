@@ -45,7 +45,7 @@ import {
 } from '@al-ummah/shared-types';
 import { transferLocks } from './admin/service';
 import type { AccessChannel, ChannelAccessEnv } from './channelAccess';
-import { streamKey } from './live/streams';
+import { streamIsRemoved, streamKey } from './live/streams';
 import { logger } from './logger';
 import { webOrigin } from './media/public-play';
 import R2Repository from './r2Repo';
@@ -195,7 +195,7 @@ export async function readItemRecord(env: CollaborationsEnv, kind: Collaboration
 export async function loadCollaborationItem(env: CollaborationsEnv, kind: CollaborationItemKind, id: string): Promise<CollaborationItem | null> {
 	const record = await readItemRecord(env, kind, id);
 	if (!record || typeof record.channelId !== 'string' || !record.channelId) return null;
-	if (kind === 'video' ? isVideoRemoved(record) : record.isDeleted || record.kind === 'premiere') return null;
+	if (kind === 'video' ? isVideoRemoved(record) : streamIsRemoved(record) || record.kind === 'premiere') return null;
 	return { kind, id, channelId: record.channelId, record };
 }
 
@@ -227,7 +227,7 @@ export interface CollaborationItemView {
 	scheduledFor?: string;
 }
 
-function itemView(item: CollaborationItem): CollaborationItemView {
+export function itemView(item: CollaborationItem): CollaborationItemView {
 	const { record, kind, id } = item;
 	const shown: Raw = kind === 'video' ? publicVideoFields(record) : record;
 	return {
@@ -515,6 +515,19 @@ async function rowForInvited(env: CollaborationsEnv, readChannel: ReadChannel, i
 	const role = invited && !invited.isDeleted ? channelRoleOf(invited, userId) : null;
 	if (!row || !invited || !role) throw new CollaborationError(404, 'not_found');
 	return { row, invited, role };
+}
+
+/**
+ * What the invited channel may watch before and after it answers (R6): the video, whatever its visibility,
+ * for any role on the channel, while the invitation waits or is accepted and the video may be shown to it
+ * (isShownToInvited). Watching and captions only: every other route keeps its own rule
+ * (lib/videoReadAccess.ts), which knows nothing of collaborations. Anything else is a 404.
+ */
+export async function collaborationPreviewItem(env: CollaborationsEnv, channels: ChannelAccessEnv, id: string, userId: string, now = Date.now()): Promise<CollaborationItem> {
+	const { row, invited } = await rowForInvited(env, channelReader(channels), id, userId);
+	const item = isOpenState(stateNow(row, now)) ? await loadCollaborationItem(env, row.item_kind, row.item_id) : null;
+	if (!isShownToInvited(item, row, invited)) throw new CollaborationError(404, 'not_found');
+	return item;
 }
 
 export async function readCollaboration(env: CollaborationsEnv, channels: ChannelAccessEnv, id: string, userId: string, now = Date.now()): Promise<CollaborationView> {

@@ -10,6 +10,9 @@
  */
 export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = Object.freeze({
 	'videos:read': [
+		// Another channel's video, played as one's own is
+		'GET /api/collaborations/{id}/preview',
+		'GET /api/collaborations/{id}/preview/captions/{language}',
 		'GET /api/videos/{id}/collaborators',
 		'GET /api/live-streams/{id}/collaborators',
 		'GET /api/videos',
