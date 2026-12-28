@@ -3477,7 +3477,7 @@ describe('videos bans (users)', () => {
 	it('which requests a banned user may still make', () => {
 		assert.equal(isBlockedForBannedUser('GET', '/api/videos/v1'), false);
 		assert.equal(isBlockedForBannedUser('GET', '/api/profile'), true);
-		for (const path of ['/api/move-offers', '/api/move-offers/x', '/api/channels/ch1/move-offers', '/api/channels/ch1/move-receivers']) {
+		for (const path of ['/api/move-offers', '/api/move-offers/x', '/api/channels/ch1/move-offers', '/api/channels/ch1/move-receivers', '/api/collaborations/x', '/api/collaborations/x/preview', '/api/collaborations/x/preview/captions/en', '/api/channels/ch1/collaborations']) {
 			assert.equal(isBlockedForBannedUser('GET', path), true, path);
 			assert.equal(isBlockedForPendingDeletion('GET', path), true, path);
 		}

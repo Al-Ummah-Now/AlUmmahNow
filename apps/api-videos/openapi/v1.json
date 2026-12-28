@@ -9822,6 +9822,636 @@
         }
       }
     },
+    "/api/v1/channels/{id}/collaboration-settings": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "A channel’s collaboration settings",
+        "description": "🔒 The channel’s owner and admins.",
+        "operationId": "get_CollaborationSettingsFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "refusedCursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "showInTabs": {
+                          "type": "boolean"
+                        },
+                        "whoCanInvite": {
+                          "type": "string",
+                          "enum": [
+                            "anyone",
+                            "subscribed",
+                            "nobody"
+                          ]
+                        },
+                        "refusedChannels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "Empty when the channel is gone or hidden"
+                              },
+                              "nameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "handle": {
+                                "type": "string"
+                              },
+                              "avatarUrl": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "description": "One page of the channels it takes no invitations from, the latest first"
+                        },
+                        "refusedCursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Sent as `refusedCursor` for the next page; null at the end"
+                        }
+                      },
+                      "required": [
+                        "showInTabs",
+                        "whoCanInvite",
+                        "refusedChannels",
+                        "refusedCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Change a channel’s collaboration settings",
+        "description": "🔒 The channel’s owner and admins. What is left out stays as it is.",
+        "operationId": "put_CollaborationSettingsUpdate",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "showInTabs": {
+                    "type": "boolean",
+                    "description": "Show videos it is credited on in its own tabs"
+                  },
+                  "whoCanInvite": {
+                    "type": "string",
+                    "enum": [
+                      "anyone",
+                      "subscribed",
+                      "nobody"
+                    ],
+                    "description": "subscribed: channels its owner subscribes to"
+                  },
+                  "refuseChannels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "maxItems": 50,
+                    "description": "Channels to take no more invitations from, added to the list"
+                  },
+                  "allowChannels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "maxItems": 50,
+                    "description": "Channels taken off the list"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as saved, with the first page of refused channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "showInTabs": {
+                          "type": "boolean"
+                        },
+                        "whoCanInvite": {
+                          "type": "string",
+                          "enum": [
+                            "anyone",
+                            "subscribed",
+                            "nobody"
+                          ]
+                        },
+                        "refusedChannels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "Empty when the channel is gone or hidden"
+                              },
+                              "nameLocalized": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "handle": {
+                                "type": "string"
+                              },
+                              "avatarUrl": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ]
+                          },
+                          "description": "One page of the channels it takes no invitations from, the latest first"
+                        },
+                        "refusedCursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Sent as `refusedCursor` for the next page; null at the end"
+                        }
+                      },
+                      "required": [
+                        "showInTabs",
+                        "whoCanInvite",
+                        "refusedChannels",
+                        "refusedCursor"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no role on the channel, or a channel to refuse that is not there; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/collaborations": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "A channel’s invitations and joined videos",
+        "description": "🔒 Any role on the channel. Newest first; `waiting` is the number of invitations waiting for an answer.",
+        "operationId": "get_ChannelCollaborationsList",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "invitations",
+                "joined"
+              ],
+              "default": "invitations"
+            },
+            "required": false,
+            "name": "view",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "accepted",
+                                  "declined",
+                                  "cancelled",
+                                  "expired",
+                                  "removed",
+                                  "withdrawn"
+                                ]
+                              },
+                              "channel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "ownerChannel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "item": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "video",
+                                      "stream"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "titleLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "thumbnailUrl": {
+                                    "type": "string"
+                                  },
+                                  "visibility": {
+                                    "type": "string",
+                                    "enum": [
+                                      "public",
+                                      "unlisted",
+                                      "private"
+                                    ]
+                                  },
+                                  "isShort": {
+                                    "type": "boolean"
+                                  },
+                                  "scheduledFor": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "id",
+                                  "title",
+                                  "visibility",
+                                  "isShort"
+                                ],
+                                "description": "While the invitation waits or is accepted"
+                              },
+                              "analytics": {
+                                "type": "boolean"
+                              },
+                              "canAnswer": {
+                                "type": "boolean",
+                                "description": "The caller may accept, decline and withdraw (the channel’s owner and admins)"
+                              },
+                              "invitedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "answeredAt": {
+                                "type": "string"
+                              },
+                              "endedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "state",
+                              "channel",
+                              "ownerChannel",
+                              "analytics",
+                              "canAnswer",
+                              "invitedAt"
+                            ]
+                          }
+                        },
+                        "cursor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "waiting": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "cursor",
+                        "waiting"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{id}/comments": {
       "get": {
         "tags": [
@@ -18809,6 +19439,1139 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "One collaboration, for the invited channel",
+        "description": "🔒 Any role on the invited channel. Where the invitation link lands.",
+        "operationId": "get_CollaborationFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collaboration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "accepted",
+                            "declined",
+                            "cancelled",
+                            "expired",
+                            "removed",
+                            "withdrawn"
+                          ]
+                        },
+                        "channel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "ownerChannel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "video",
+                                "stream"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "thumbnailUrl": {
+                              "type": "string"
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "public",
+                                "unlisted",
+                                "private"
+                              ]
+                            },
+                            "isShort": {
+                              "type": "boolean"
+                            },
+                            "scheduledFor": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "visibility",
+                            "isShort"
+                          ],
+                          "description": "While the invitation waits or is accepted"
+                        },
+                        "analytics": {
+                          "type": "boolean"
+                        },
+                        "canAnswer": {
+                          "type": "boolean",
+                          "description": "The caller may accept, decline and withdraw (the channel’s owner and admins)"
+                        },
+                        "invitedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "answeredAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state",
+                        "channel",
+                        "ownerChannel",
+                        "analytics",
+                        "canAnswer",
+                        "invitedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}/accept": {
+      "post": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Accept an invitation",
+        "description": "🔒 The invited channel’s owner and admins.",
+        "operationId": "post_CollaborationAccept",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collaboration as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "accepted",
+                            "declined",
+                            "cancelled",
+                            "expired",
+                            "removed",
+                            "withdrawn"
+                          ]
+                        },
+                        "channel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "ownerChannel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "video",
+                                "stream"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "thumbnailUrl": {
+                              "type": "string"
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "public",
+                                "unlisted",
+                                "private"
+                              ]
+                            },
+                            "isShort": {
+                              "type": "boolean"
+                            },
+                            "scheduledFor": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "visibility",
+                            "isShort"
+                          ],
+                          "description": "While the invitation waits or is accepted"
+                        },
+                        "analytics": {
+                          "type": "boolean"
+                        },
+                        "canAnswer": {
+                          "type": "boolean",
+                          "description": "The caller may accept, decline and withdraw (the channel’s owner and admins)"
+                        },
+                        "invitedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "answeredAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state",
+                        "channel",
+                        "ownerChannel",
+                        "analytics",
+                        "canAnswer",
+                        "invitedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; the invitation still waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}/decline": {
+      "post": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Decline an invitation",
+        "description": "🔒 The invited channel’s owner and admins.",
+        "operationId": "post_CollaborationDecline",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refuseChannel": {
+                    "type": "boolean",
+                    "description": "Take no more invitations from the channel that sent it"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The collaboration as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "accepted",
+                            "declined",
+                            "cancelled",
+                            "expired",
+                            "removed",
+                            "withdrawn"
+                          ]
+                        },
+                        "channel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "ownerChannel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "video",
+                                "stream"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "thumbnailUrl": {
+                              "type": "string"
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "public",
+                                "unlisted",
+                                "private"
+                              ]
+                            },
+                            "isShort": {
+                              "type": "boolean"
+                            },
+                            "scheduledFor": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "visibility",
+                            "isShort"
+                          ],
+                          "description": "While the invitation waits or is accepted"
+                        },
+                        "analytics": {
+                          "type": "boolean"
+                        },
+                        "canAnswer": {
+                          "type": "boolean",
+                          "description": "The caller may accept, decline and withdraw (the channel’s owner and admins)"
+                        },
+                        "invitedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "answeredAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state",
+                        "channel",
+                        "ownerChannel",
+                        "analytics",
+                        "canAnswer",
+                        "invitedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; the invitation still waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable; nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collaborations/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Leave a video",
+        "description": "🔒 The credited channel’s owner and admins, at any time.",
+        "operationId": "post_CollaborationWithdraw",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collaboration as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting",
+                            "accepted",
+                            "declined",
+                            "cancelled",
+                            "expired",
+                            "removed",
+                            "withdrawn"
+                          ]
+                        },
+                        "channel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "ownerChannel": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "Empty when the channel is gone or hidden"
+                            },
+                            "nameLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "avatarUrl": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ]
+                        },
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "video",
+                                "stream"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "titleLocalized": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "thumbnailUrl": {
+                              "type": "string"
+                            },
+                            "visibility": {
+                              "type": "string",
+                              "enum": [
+                                "public",
+                                "unlisted",
+                                "private"
+                              ]
+                            },
+                            "isShort": {
+                              "type": "boolean"
+                            },
+                            "scheduledFor": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "visibility",
+                            "isShort"
+                          ],
+                          "description": "While the invitation waits or is accepted"
+                        },
+                        "analytics": {
+                          "type": "boolean"
+                        },
+                        "canAnswer": {
+                          "type": "boolean",
+                          "description": "The caller may accept, decline and withdraw (the channel’s owner and admins)"
+                        },
+                        "invitedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "answeredAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state",
+                        "channel",
+                        "ownerChannel",
+                        "analytics",
+                        "canAnswer",
+                        "invitedAt"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "invitation_closed: answered, removed, expired, or the video was moved or deleted. accept_after_live, accepting only: the stream is on air again; the invitation still waits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable; nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -38970,6 +40733,542 @@
                   },
                   "required": [
                     "success",
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live-streams/{id}/collaborators": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Channels credited on a video, and invitations",
+        "description": "🔒 The video’s channel: owner, admins and editors.",
+        "operationId": "get_StreamCollaboratorsFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "string",
+                          "description": "Sent back with the next save"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "description": "Collaborators one video can have, waiting invitations included"
+                        },
+                        "collaborators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "accepted",
+                                  "declined",
+                                  "cancelled",
+                                  "expired",
+                                  "removed",
+                                  "withdrawn"
+                                ]
+                              },
+                              "analytics": {
+                                "type": "boolean"
+                              },
+                              "invitedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": "string",
+                                "description": "Waiting only: opens the invitation for the invited channel’s team, nobody else"
+                              },
+                              "endedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "channel",
+                              "state",
+                              "analytics",
+                              "invitedAt"
+                            ]
+                          },
+                          "description": "Open ones in the owner’s order, then the last declined, expired or withdrawn one of other channels"
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "limit",
+                        "collaborators"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Save the channels credited on a video",
+        "description": "🔒 The video’s channel: owner, admins and editors. The whole list, in order: new channels are invited, missing ones removed. Channels that can’t be invited come back in `refused`, always with the same code; the rest is saved. Someone who owns both channels is credited at once.",
+        "operationId": "put_StreamCollaboratorsUpdate",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "collaborators": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "channelId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "analytics": {
+                          "type": "boolean",
+                          "description": "May see this video’s analytics. New: off; left out for a saved one: unchanged"
+                        }
+                      },
+                      "required": [
+                        "channelId"
+                      ]
+                    },
+                    "maxItems": 40
+                  }
+                },
+                "required": [
+                  "revision",
+                  "collaborators"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "string",
+                          "description": "Sent back with the next save"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "description": "Collaborators one video can have, waiting invitations included"
+                        },
+                        "collaborators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "accepted",
+                                  "declined",
+                                  "cancelled",
+                                  "expired",
+                                  "removed",
+                                  "withdrawn"
+                                ]
+                              },
+                              "analytics": {
+                                "type": "boolean"
+                              },
+                              "invitedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": "string",
+                                "description": "Waiting only: opens the invitation for the invited channel’s team, nobody else"
+                              },
+                              "endedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "channel",
+                              "state",
+                              "analytics",
+                              "invitedAt"
+                            ]
+                          },
+                          "description": "Open ones in the owner’s order, then the last declined, expired or withdrawn one of other channels"
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "channelId": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "cannot_invite"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "channelId",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "limit",
+                        "collaborators",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "own_channel or duplicate_channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit or live_not_ended; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
                     "error"
                   ]
                 }
@@ -79074,6 +81373,542 @@
         }
       }
     },
+    "/api/v1/videos/{id}/collaborators": {
+      "get": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Channels credited on a video, and invitations",
+        "description": "🔒 The video’s channel: owner, admins and editors.",
+        "operationId": "get_VideoCollaboratorsFetch",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "string",
+                          "description": "Sent back with the next save"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "description": "Collaborators one video can have, waiting invitations included"
+                        },
+                        "collaborators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "accepted",
+                                  "declined",
+                                  "cancelled",
+                                  "expired",
+                                  "removed",
+                                  "withdrawn"
+                                ]
+                              },
+                              "analytics": {
+                                "type": "boolean"
+                              },
+                              "invitedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": "string",
+                                "description": "Waiting only: opens the invitation for the invited channel’s team, nobody else"
+                              },
+                              "endedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "channel",
+                              "state",
+                              "analytics",
+                              "invitedAt"
+                            ]
+                          },
+                          "description": "Open ones in the owner’s order, then the last declined, expired or withdrawn one of other channels"
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "limit",
+                        "collaborators"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Collaborations"
+        ],
+        "summary": "Save the channels credited on a video",
+        "description": "🔒 The video’s channel: owner, admins and editors. The whole list, in order: new channels are invited, missing ones removed. Channels that can’t be invited come back in `refused`, always with the same code; the rest is saved. Someone who owns both channels is credited at once.",
+        "operationId": "put_VideoCollaboratorsUpdate",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Record id"
+            },
+            "required": true,
+            "description": "Record id",
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "collaborators": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "channelId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "analytics": {
+                          "type": "boolean",
+                          "description": "May see this video’s analytics. New: off; left out for a saved one: unchanged"
+                        }
+                      },
+                      "required": [
+                        "channelId"
+                      ]
+                    },
+                    "maxItems": 40
+                  }
+                },
+                "required": [
+                  "revision",
+                  "collaborators"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "string",
+                          "description": "Sent back with the next save"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "description": "Collaborators one video can have, waiting invitations included"
+                        },
+                        "collaborators": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "channel": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Empty when the channel is gone or hidden"
+                                  },
+                                  "nameLocalized": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "handle": {
+                                    "type": "string"
+                                  },
+                                  "avatarUrl": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "accepted",
+                                  "declined",
+                                  "cancelled",
+                                  "expired",
+                                  "removed",
+                                  "withdrawn"
+                                ]
+                              },
+                              "analytics": {
+                                "type": "boolean"
+                              },
+                              "invitedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "link": {
+                                "type": "string",
+                                "description": "Waiting only: opens the invitation for the invited channel’s team, nobody else"
+                              },
+                              "endedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "channel",
+                              "state",
+                              "analytics",
+                              "invitedAt"
+                            ]
+                          },
+                          "description": "Open ones in the owner’s order, then the last declined, expired or withdrawn one of other channels"
+                        },
+                        "refused": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "channelId": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "cannot_invite"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "channelId",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "limit",
+                        "collaborators",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "own_channel or duplicate_channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: the caller’s role does not allow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: also without a role on the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "changed_elsewhere (`data` is the list as it is now), collaborator_limit or live_not_ended; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable; nothing was saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/videos/{id}/comments": {
       "get": {
         "tags": [
@@ -100312,6 +103147,7 @@
               "accountEvents",
               "parentsGuide",
               "channelMove",
+              "collaborations",
               "agentAccess",
               "jobsDashboard",
               "jobsDashboardActions"

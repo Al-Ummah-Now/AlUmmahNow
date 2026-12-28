@@ -140,6 +140,7 @@
 --   apps/api-videos/migrations/search/0188_video_suggestions.sql
 --   apps/api-videos/migrations/search/0189_caption_versions.sql
 --   apps/api-videos/migrations/search/0190_collaborations.sql
+--   apps/api-videos/migrations/search/0191_collaboration_refusals.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -483,7 +484,9 @@ CREATE INDEX idx_channel_quran_translations_edition ON channel_quran_translation
 CREATE INDEX idx_collaboration_events_actor ON collaboration_events (actor_id, at);
 CREATE INDEX idx_collaboration_events_row ON collaboration_events (collaboration_id, at);
 CREATE INDEX idx_collaboration_events_unsent ON collaboration_events (at) WHERE notified_at IS NULL;
+CREATE INDEX idx_collaboration_refusals_list ON collaboration_refusals (channel_id, created_at, refused_channel_id);
 CREATE INDEX idx_collaboration_refusals_person ON collaboration_refusals (created_by);
+CREATE INDEX idx_collaboration_refusals_refused ON collaboration_refusals (refused_channel_id);
 CREATE INDEX idx_collaborations_channel_at ON collaborations (channel_id, item_kind, item_short, item_at, item_id, owner_channel_id, answered_at) WHERE state = 'accepted' AND item_listed = 1;
 CREATE INDEX idx_collaborations_channel_state ON collaborations (channel_id, state, invited_at, id);
 CREATE INDEX idx_collaborations_channel_views ON collaborations (channel_id, item_kind, item_short, item_views, item_id) WHERE state = 'accepted' AND item_listed = 1;

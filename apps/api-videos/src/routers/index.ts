@@ -31,6 +31,7 @@ import { devicesRouter } from './devices.router';
 import { youtubeImportRouter } from './youtube-import.router';
 import { channelInvitesRouter } from './channel-invites.router';
 import { moveOffersRouter } from './move-offers.router';
+import { collaborationsRouter } from './collaborations.router';
 import { downloadsRouter } from './downloads.router';
 import eventsRouter from './events.router';
 import telemetryRouter from './telemetry.router';
@@ -75,6 +76,8 @@ export function registerAllRouters(openapi: any) {
   openapi.route('/api/channel-invites', channelInvitesRouter);
   // Channel offers from an owner to one of the channel's admins (wiki AUN-CHANNEL-CLAIM §5)
   openapi.route('/api/move-offers', moveOffersRouter);
+  // Channels credited on a video: the invited channel's answers (AUN-958)
+  openapi.route('/api/collaborations', collaborationsRouter);
 
   // Playlist domain - playlist CRUD, video management
   openapi.route('/api/playlists', playlistRouter);

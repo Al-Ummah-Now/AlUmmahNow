@@ -393,6 +393,12 @@ for (const path of ['/api/move-offers', '/api/move-offers/:id', '/api/channels/:
 for (const path of ['/api/move-offers/:id', '/api/move-offers/:id/accept', '/api/move-offers/:id/decline', '/api/channels/:id/move-offers']) {
 	app.use(path, edgeRateLimit('REACTION_LIMITER', 'videos.move_offer_answer', ['POST', 'DELETE']));
 }
+// Collaborations: a save invites, and each read names channels and videos from their records
+for (const path of ['/api/collaborations/:id', '/api/channels/:id/collaborations', '/api/channels/:id/collaboration-settings', '/api/videos/:id/collaborators', '/api/live-streams/:id/collaborators']) {
+	app.use(path, edgeRateLimit('SEARCH_LIMITER', 'videos.collaborations', ['GET']));
+	app.use(path, edgeRateLimit('REACTION_LIMITER', 'videos.collaboration_save', ['PUT']));
+}
+app.use('/api/collaborations/:id/:answer', edgeRateLimit('REACTION_LIMITER', 'videos.collaboration_answer', ['POST']));
 // Viewer-side translated titles (public): direct callers share the search budget per IP or user
 app.use('/api/videos/:id/translated-metadata', edgeRateLimit('SEARCH_LIMITER', 'videos.translated_metadata', ['GET']));
 

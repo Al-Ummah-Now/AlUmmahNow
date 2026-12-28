@@ -59,3 +59,6 @@ export const isCollaborationItemKind = (value: unknown): value is CollaborationI
   typeof value === 'string' && (COLLABORATION_ITEM_KINDS as readonly string[]).includes(value);
 export const isCollaborationAudience = (value: unknown): value is CollaborationAudience =>
   typeof value === 'string' && (COLLABORATION_AUDIENCES as readonly string[]).includes(value);
+
+/** What an invited channel reads of other channels' videos: not for a banned person or an account waiting for deletion. */
+export const COLLABORATION_READS: readonly RegExp[] = [/^\/api\/collaborations\//, /^\/api\/channels\/[^/]+\/collaborations\/?$/];

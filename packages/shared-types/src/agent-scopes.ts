@@ -10,6 +10,8 @@
  */
 export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = Object.freeze({
 	'videos:read': [
+		'GET /api/videos/{id}/collaborators',
+		'GET /api/live-streams/{id}/collaborators',
 		'GET /api/videos',
 		'GET /api/videos/search',
 		'GET /api/videos/scheduled',
@@ -95,6 +97,8 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'DELETE /api/library/notes/{id}',
 		'DELETE /api/library/notes',
 		'POST /api/channels/{id}/content/reprocess',
+		'PUT /api/videos/{id}/collaborators',
+		'PUT /api/live-streams/{id}/collaborators',
 	],
 	'videos:publish': [
 		'POST /api/videos/{id}/publish-now',
@@ -220,6 +224,9 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'GET /api/channel-invites',
 		'GET /api/move-offers',
 		'GET /api/move-offers/{id}',
+		'GET /api/channels/{id}/collaborations',
+		'GET /api/channels/{id}/collaboration-settings',
+		'GET /api/collaborations/{id}',
 		'GET /api/studio/brand-kit',
 		'GET /api/studio/assets',
 		'GET /api/studio/assets/{id}',
@@ -242,6 +249,10 @@ export const AGENT_SCOPE_ROUTES: Readonly<Record<string, readonly string[]>> = O
 		'DELETE /api/move-offers/{id}',
 		'POST /api/move-offers/{id}/accept',
 		'POST /api/move-offers/{id}/decline',
+		'PUT /api/channels/{id}/collaboration-settings',
+		'POST /api/collaborations/{id}/accept',
+		'POST /api/collaborations/{id}/decline',
+		'POST /api/collaborations/{id}/withdraw',
 		'PUT /api/studio/brand-kit',
 		'POST /api/studio/assets',
 		'DELETE /api/studio/assets/{id}',

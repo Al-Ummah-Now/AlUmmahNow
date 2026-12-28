@@ -293,6 +293,10 @@ const MEMBER_WRITE_ROUTES: ReadonlyArray<{ methods: ReadonlyArray<string>; path:
 	{ methods: ['POST'], path: /^\/api\/channels\/[^/]+\/move-offers\/?$/, capability: 'channel.speak' },
 	{ methods: ['POST'], path: /^\/api\/move-offers\/[^/]+\/(?:accept|decline)\/?$/, capability: 'channel.speak' },
 	{ methods: ['DELETE'], path: /^\/api\/move-offers\/[^/]+\/?$/, capability: 'channel.speak' },
+	// Collaborations (AUN-958): saving a video's collaborators; answers and settings are decided by the endpoints
+	{ methods: ['PUT'], path: /^\/api\/(?:videos|live-streams)\/[^/]+\/collaborators\/?$/, capability: 'video.edit' },
+	{ methods: ['POST'], path: /^\/api\/collaborations\/[^/]+\/(?:accept|decline|withdraw)\/?$/, capability: 'channel.speak' },
+	{ methods: ['PUT'], path: /^\/api\/channels\/[^/]+\/collaboration-settings\/?$/, capability: 'channel.speak' },
 	// Comment moderation (Studio Comments, #771): video and post comments, the channel's comment list and blocks
 	{ methods: ['POST'], path: /^\/api\/videos\/[^/]+\/comments\/[^/]+\/(?:approve|restore|hold|pin|heart)\/?$/, capability: 'comment.moderate' },
 	{ methods: ['POST', 'DELETE'], path: /^\/api\/community\/channels\/[^/]+\/posts\/[^/]+\/comments\/[^/]+\/(?:pin|heart)\/?$/, capability: 'comment.moderate' },

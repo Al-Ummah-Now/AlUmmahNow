@@ -20,6 +20,7 @@ import { ChannelUpdate } from '../endpoints/channel/channelUpdate';
 import { ChannelDelete } from '../endpoints/channel/channelDelete';
 import { ChannelAbout, ChannelByHandleFetch, ChannelHandleAvailability } from '../endpoints/channel/channelHandle';
 import { ChannelAuditList, ChannelInviteCancel, ChannelInviteCreate } from '../endpoints/channel/channelInvites';
+import { ChannelCollaborationsList, CollaborationSettingsFetch, CollaborationSettingsUpdate } from '../endpoints/collaboration/collaborations';
 import { ChannelMoveOfferCreate, ChannelMoveReceivers, ChannelMoveStateFetch } from '../endpoints/channel/channelMoveOffers';
 import { ChannelAccessList, ChannelMemberRemove, ChannelMemberUpdate, ChannelMembersList } from '../endpoints/channel/channelMembers';
 
@@ -160,6 +161,9 @@ channelRouter.get('/:id/move-receivers', ChannelMoveReceivers);
 channelRouter.get('/:id/move-offers', ChannelMoveStateFetch);
 channelRouter.post('/:id/move-offers', ChannelMoveOfferCreate);
 channelRouter.get('/:id/audit', ChannelAuditList);
+channelRouter.get('/:id/collaborations', ChannelCollaborationsList);
+channelRouter.get('/:id/collaboration-settings', CollaborationSettingsFetch);
+channelRouter.put('/:id/collaboration-settings', CollaborationSettingsUpdate);
 
 // ============================================================================
 // TABS
