@@ -383,9 +383,16 @@ function RequestDialog({ tier, lang, defaultName, siteKey, onClose, onSent }: { 
 
   useEffect(() => {
     if (!tier) return;
-    setName((n) => n || defaultName);
     setErrors({});
     setFailure(null);
+  }, [tier]);
+  // The profile can load after the visitor pressed Send: fill the name in, and keep what the form said about the rest
+  const nameless = !name;
+  useEffect(() => {
+    if (!tier || !defaultName) return;
+    setName((n) => n || defaultName);
+    if (nameless) setErrors((e) => ({ ...e, name: undefined }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the profile's name arrives: a name the visitor clears stays clear
   }, [tier, defaultName]);
 
   const submit = async (event: FormEvent) => {
