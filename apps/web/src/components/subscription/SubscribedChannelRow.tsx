@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import Image from 'next/image';
 import { X } from 'lucide-react';
 import { fillTemplate } from '@al-ummah/shared-types';
@@ -13,9 +14,11 @@ import type { SubscribedChannel } from '@/services/api/subscriptions';
 
 /** The channel's picture, or the first letter of its name (the side menu shows the same). */
 export function SubscribedAvatar({ avatarUrl, name, size }: { avatarUrl?: string; name: string; size: number }) {
+  /** The address that did not load; another one is tried */
+  const [failed, setFailed] = useState<string>();
   return (
     <span className="sub-av" style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }} data-testid="subscription-avatar" aria-hidden="true">
-      {avatarUrl ? <Image src={resolveUrl(avatarUrl)} alt="" width={size} height={size} className="h-full w-full object-cover" /> : avatarInitial(name)}
+      {avatarUrl && avatarUrl !== failed ? <Image src={resolveUrl(avatarUrl)} onError={() => setFailed(avatarUrl)} alt="" width={size} height={size} className="h-full w-full object-cover" /> : avatarInitial(name)}
     </span>
   );
 }
