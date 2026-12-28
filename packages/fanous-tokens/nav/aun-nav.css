@@ -595,10 +595,13 @@ html[data-theme='fawanees'],html:not([data-theme]){--aun-header-band:linear-grad
   .aun-header .aun-env {
     align-self: flex-end;
     margin-block-end: 0.625rem;
-    /* small enough to stand on the logo whole: "STAGE" at the full size took 25px of a bar with none to spare */
-    margin-inline-start: -2.375rem;
+    /* stands on the logo whole and takes no room, whatever the font: its width and the bar's gap, taken back
+       ("STAGE" at its own width took up to 25px of a bar with none to spare) */
+    justify-content: center;
+    width: 2.25rem;
+    margin-inline-start: calc(-2.25rem - var(--aun-header-gap));
     height: 1rem;
-    padding-inline: 3px;
+    padding-inline: 0;
     font-size: 0.5625rem;
     letter-spacing: 0.02em;
     box-shadow: 0 0 0 2px var(--fanous-c-nav-bg);
