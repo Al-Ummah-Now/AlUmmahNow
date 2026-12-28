@@ -94,20 +94,24 @@ test.describe('larger text on a phone: controls leave the bar for the menu', () 
           test(`HEADER-TEXT ${width} ${locale}`, async ({ page }) => {
             await page.setViewportSize({ width, height: 640 });
             await setPreferences(page, { locale });
-            await page.goto(signedIn ? '/moderation' : '/login');
+            await page.goto(signedIn ? '/moderation' : '/login?error=auth_failed');
             const header = page.locator('header.aun-header');
             await expect(header.locator(signedIn ? '.aun-acct-btn' : '.aun-signin').first()).toBeVisible();
             const bar = await header.evaluate((el) => {
               const boxes = [...el.querySelectorAll<HTMLElement>('button, a')].filter((b) => b.getClientRects().length && !b.closest('[popover]')).map((b) => ({ name: b.className, box: b.getBoundingClientRect() }));
+              const width = document.documentElement.clientWidth;
+              const wide = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && (r.right > width + 1 || r.left < -1) && getComputedStyle(e).position !== 'fixed'; });
               return {
+                width,
+                wide: wide.slice(-4).map((e) => `${e.tagName} ${String(e.className).slice(0, 80)} "${(e.textContent ?? '').slice(0, 30)}" ${Math.round(e.getBoundingClientRect().width)}px`),
                 sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
                 over: boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 0.5).map((b) => `${a.name} / ${b.name}`)),
-                out: boxes.filter((b) => b.box.left < 0 || b.box.right > innerWidth).map((b) => b.name),
+                out: boxes.filter((b) => b.box.left < 0 || b.box.right > width).map((b) => b.name),
                 small: boxes.filter((b) => b.box.height < 39.5).map((b) => b.name),
                 logo: el.querySelector('.aun-brand-mark')!.getBoundingClientRect().width,
               };
             });
-            expect.soft(bar.sideways, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
+            expect.soft(bar.sideways, `the page does not scroll sideways: ${bar.wide.join(' | ')}`).toBeLessThanOrEqual(0);
             expect.soft(bar.over, 'controls over each other').toEqual([]);
             expect.soft(bar.out, 'controls outside the screen').toEqual([]);
             expect.soft(bar.small, 'every control is 40px tall').toEqual([]);
@@ -122,7 +126,7 @@ test.describe('larger text on a phone: controls leave the bar for the menu', () 
               await expect(more).toBeVisible();
             }
             for (const [name, shown] of Object.entries(inBar)) await expect.soft(more.locator(`.aun-more-${name}`), `${name}: in the bar or in the menu, once`).toBeVisible({ visible: !shown });
-            if (width >= 320) expect(left, 'nothing leaves the bar at the normal text size').toBe(false);
+            if (bar.width >= 320) expect(left, 'nothing leaves the bar at the normal text size').toBe(false);
             if (left) {
               const before = await page.locator('html').getAttribute('class');
               await more.locator('.aun-more-mode').click();

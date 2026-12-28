@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { applyTheme, LANGS, mockApi, signIn, THEMES, waitForApp } from './harness';
+import { applyTheme, LANGS, mockApi, signIn, THEMES } from './harness';
 
 /**
  * The shared header with larger text on a phone (docs/design/NAV.md "Larger text"), on real pages and in every
@@ -9,7 +9,7 @@ import { applyTheme, LANGS, mockApi, signIn, THEMES, waitForApp } from './harnes
  *
  * Chrome takes the reader's text size as its own setting, which also moves the rem breakpoints. WebKit has no such
  * setting here, so it gets page zoom, which narrows the page by as much (down to 180 of its pixels).
- * HEADER_SHOTS=<folder> saves the pictures.
+ * HEADER_SHOTS=<folder> saves the pictures (CI keeps them as "header-pictures").
  */
 const WIDTHS = [320, 344, 360, 390, 430, 600];
 const TEXT = [100, 130, 150, 200];
@@ -65,7 +65,7 @@ for (const text of TEXT) {
     for (const at of PAGES) {
       test(`header with text at ${text}%: ${at.name} ${at.signedIn ? 'signed in' : 'signed out'} ${lang}`, async ({ playwright, baseURL }, info) => {
         test.skip(!info.project.name.startsWith('phone'), 'phone layout');
-        test.setTimeout(180_000);
+        test.setTimeout(100_000);
         const zoom = info.project.name.includes('webkit');
         const { defaultBrowserType: _type, ...device } = playwright.devices[zoom ? 'iPhone 14' : 'Pixel 7'];
         const browser = await playwright[zoom ? 'webkit' : 'chromium'].launch({ args: zoom || text === 100 ? [] : [`--blink-settings=defaultFontSize=${Math.round((16 * text) / 100)}`] });
@@ -73,16 +73,25 @@ for (const text of TEXT) {
           const context = await browser.newContext({ ...device, deviceScaleFactor: zoom ? text / 100 : 1, reducedMotion: 'reduce', colorScheme: 'dark', baseURL });
           if (at.signedIn) await signIn(context, baseURL!, { channel: true });
           const page = await context.newPage();
+          page.setDefaultTimeout(15_000);
           await mockApi(page);
           const size = (width: number) => ({ width: Math.round(zoom ? (width * 100) / text : width), height: Math.round(zoom ? (740 * 100) / text : 740) });
           const widths = WIDTHS.filter((w) => size(w).width >= 180);
           await page.setViewportSize(size(widths[0]));
+          // The page loads in each theme, as it does for a reader: the tab strips measure their labels in its font
+          await page.addInitScript(() => new MutationObserver((_, watch) => {
+            if (!document.body) return;
+            watch.disconnect();
+            document.documentElement.dataset.theme = localStorage.getItem('header-text-theme') ?? 'fawanees';
+          }).observe(document, { childList: true, subtree: true }));
           await page.goto(`/${lang}${at.path}`, { timeout: 90_000 });
-          await waitForApp(page);
-          if (at.signedIn) await expect(page.getByTestId('notification-badge'), 'the mock account has something new').toBeAttached();
           const problems = new Set<string>();
           for (const theme of THEMES) {
+            await page.setViewportSize(size(widths[0]));
+            await page.evaluate((t) => localStorage.setItem('header-text-theme', t), theme);
+            await page.reload({ timeout: 90_000 });
             await applyTheme(page, theme, 'dark');
+            if (at.signedIn) await expect(page.getByTestId('notification-badge'), 'the mock account has something new').toBeAttached();
             for (const width of widths) {
               await page.setViewportSize(size(width));
               const s = await measure(page);
@@ -110,12 +119,11 @@ for (const text of TEXT) {
                 if (b.height < 40 || (b.right - b.left < 40 && s.width >= 20 * rem ? b.right - b.left < 36 : b.right - b.left < 40)) say(`${b.name} is ${(b.right - b.left).toFixed(0)}x${b.height.toFixed(0)}`);
                 const full = s.width >= 20 * rem ? 13 : 0.9375 * rem;
                 if ((b.name === 'signIn' || b.name === 'lang') && b.font < full - 0.5) {
-                  // Only Sign in, alone with the logo (and the menu button), and only when its words at full size do not fit
-                  const room = lang === 'ar' ? b.left - 8 : s.width - 8 - b.right;
+                  // Only Sign in, alone with the logo (and the menu button), and only where the words at full size may not
+                  // fit: up to 7.4 times their size wide, by the theme's and the device's font (aun-nav.css)
                   const beside = s.bar.find((other) => other.name === 'logo')!;
-                  const free = room + (lang === 'ar' ? beside.left - b.right : b.left - beside.right) - 8;
-                  const more = (b.right - b.left - 18) * (full / b.font - 1);
-                  if (b.name !== 'signIn' || s.bar.length > 3 || b.font < 13 || more < free - 0.5) say(`${b.name} text is ${b.font}px, ${free.toFixed(0)}px free`);
+                  const room = (lang === 'ar' ? beside.left : s.width - beside.right) - 34;
+                  if (b.name !== 'signIn' || lang !== 'ar' || s.bar.length > 3 || b.font < 13 || 7.4 * full < room) say(`${b.name} text is ${b.font}px, ${room.toFixed(0)}px of room`);
                 }
                 const next = s.bar[i + 1];
                 if (next && next.left - b.right < 3) say(`${b.name} and ${next.name} are ${(next.left - b.right).toFixed(1)}px apart`);
@@ -160,7 +168,8 @@ for (const text of TEXT) {
           await page.locator('.aun-more-lang').click();
           await expect(page).toHaveURL(new RegExp(`/${lang === 'ar' ? 'en' : 'ar'}(/|$)`));
         } finally {
-          await browser.close();
+          // WebKit can hang here after a failure, and the failure would then read as a timeout
+          await Promise.race([browser.close(), new Promise((done) => { setTimeout(done, 5_000); })]);
         }
       });
     }

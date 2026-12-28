@@ -258,12 +258,9 @@ test('search: the videos header\'s pill, sizes and tokens, in the bar from 1024p
 
 test('larger text: a menu row for each control that leaves the bar, with its icon and its words', () => {
   const rows = moreRowsHtml({ lang: 'en', dark: true, href: '/ar/x?a=1&b=2', searchId: 'aun-search' });
-  const texts = [...rows.matchAll(/<(button|a) [^>]*class="aun-more (aun-more-[a-z]+)"[^>]*>([^]*?)<\/\1>/g)].map((m) => [m[1], m[2], m[3].replace(/<svg[^]*?<\/svg>|<[^>]+>/g, '')]);
-  assert.deepEqual(texts, [
-    ['button', 'aun-more-search', 'Search'],
-    ['button', 'aun-more-mode', 'Switch to light mode'],
-    ['a', 'aun-more-lang', 'Switch to Arabic: العربية'],
-  ]);
+  const names = [...rows.matchAll(/<(button|a) type="button" class="aun-more (aun-more-[a-z]+)"|<(a) class="aun-more (aun-more-[a-z]+)"/g)].map((m) => [m[1] ?? m[3], m[2] ?? m[4]]);
+  assert.deepEqual(names, [['button', 'aun-more-search'], ['button', 'aun-more-mode'], ['a', 'aun-more-lang']]);
+  for (const words of ['<span>Search</span></button>', '<span>Switch to light mode</span></button>', '<span>Switch to Arabic: <span lang="ar">العربية</span></span></a>']) assert.ok(rows.includes(words), words);
   assert.match(rows, /popovertarget="aun-search"/);
   assert.match(rows, /href="\/ar\/x\?a=1&amp;b=2" hreflang="ar"/);
   assert.ok(rows.includes(modeIconSvg('sun')));
