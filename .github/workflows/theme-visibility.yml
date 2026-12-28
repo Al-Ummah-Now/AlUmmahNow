@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [desktop, phone]
+        project: [desktop, phone, phone-webkit]
 
     env:
       CI: true
@@ -93,7 +93,7 @@ jobs:
         uses: ./.github/actions/playwright-install
         with:
           working-directory: apps/web
-          browsers: chromium
+          browsers: ${{ matrix.project == 'phone-webkit' && 'webkit' || 'chromium' }}
 
       - name: Run theme visibility specs
         working-directory: apps/web
