@@ -108,6 +108,8 @@ test.describe('Release: player on a touch device', () => {
   ] as const) {
     test(`the gesture hint shows once and can be dismissed (${locale})`, async ({ page }) => {
       await openPlayer(page, locale);
+      // On a phone held upright it waits for the big Play button to go
+      await playFor(page, 1);
       const hint = page.locator('.vjs-gesture-hint');
       await expect(hint).toContainText(text);
       await hint.getByRole('button').click();
