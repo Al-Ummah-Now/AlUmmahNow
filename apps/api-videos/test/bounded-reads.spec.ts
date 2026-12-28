@@ -82,7 +82,7 @@ describe('subscription feed (AV-16)', () => {
 		const expected = all.filter((v) => ['ch3', 'ch7', 'ch11'].includes(v.channelId)).sort(newestFirst).map((v) => v.id);
 		const first = await get('/api/feed?limit=10', e);
 		assert.deepEqual(first.data.map((v: any) => v.id), expected.slice(0, 10));
-		assert.equal(first.total, expected.length);
+		assert.equal('total' in first, false, 'counting the whole feed is a read of its own');
 		const second = await get(`/api/feed?limit=10&cursor=${first.cursor}`, e);
 		assert.deepEqual(second.data.map((v: any) => v.id), expected.slice(10, 20));
 		assert.deepEqual(bucket.ops, { get: 20, list: 0, put: 0 });

@@ -7037,7 +7037,7 @@ export interface Operations {
 			success: boolean;
 			data: unknown[];
 			cursor: string | null;
-			total: number;
+			total?: number;
 			lastVisitAt?: string | null;
 		};
 	};

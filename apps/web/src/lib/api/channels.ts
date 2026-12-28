@@ -260,7 +260,6 @@ export interface SubscriptionFeedResponse {
   success: boolean;
   data: VideoObject[];
   cursor: string | null;
-  total: number;
   /** When the member last opened this page (first page only; null: never) */
   lastVisitAt?: string | null;
 }

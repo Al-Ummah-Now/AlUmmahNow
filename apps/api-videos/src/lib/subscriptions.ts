@@ -2,6 +2,8 @@
  * Subscription helpers (pure functions)
  */
 
+import type { FeedPosition } from '@al-ummah/shared-types';
+import { feedCursor } from './feedIndex';
 import { isVideoPubliclyVisible, VisibilityFields } from './visibility';
 
 export interface StoredSubscription {
@@ -35,6 +37,8 @@ export interface FeedVideo extends VisibilityFields {
 	id?: string;
 	channelId?: string;
 	dateCreated?: string;
+	createdAt?: string;
+	publishedAt?: string;
 	scheduledPublishStatus?: string;
 }
 
@@ -43,6 +47,23 @@ export interface FeedPage<T> {
 	nextCursor: string | null;
 	total: number;
 }
+
+/** The date a feed is ordered by, as in the index, which lists no video without one. */
+const feedDate = (v: FeedVideo): number | undefined => [v.publishedAt, v.dateCreated, v.createdAt].map((date) => new Date(date ?? '').getTime()).find(Number.isFinite);
+
+function listedInFeed<T extends FeedVideo>(videos: T[], subscribedChannelIds: string[]): T[] {
+	const channelSet = new Set(subscribedChannelIds);
+	const seen = new Set<string>();
+	return videos.filter((v) => {
+		if (!v || seen.has(v.id)) return false;
+		seen.add(v.id);
+		if (!channelSet.has(v.channelId)) return false;
+		// The shared rule already leaves out scheduled, draft and processing videos
+		return isVideoPubliclyVisible(v);
+	});
+}
+
+const pageSizeOf = (limit: number): number => Math.min(Math.max(1, Math.floor(limit) || 20), 100);
 
 /**
  * Select videos from subscribed channels that are publicly visible and
@@ -54,27 +75,26 @@ export function buildSubscriptionFeed<T extends FeedVideo>(
 	limit: number,
 	cursor?: string | null,
 ): FeedPage<T> {
-	const channelSet = new Set(subscribedChannelIds);
-	const safeLimit = Math.min(Math.max(1, Math.floor(limit) || 20), 100);
 	const parsed = cursor ? parseInt(cursor, 10) : 0;
 	const offset = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-
-	const seen = new Set<string>();
-	const matching = videos
-		.filter((v) => {
-			if (!v || seen.has(v.id)) return false;
-			seen.add(v.id);
-			if (!channelSet.has(v.channelId)) return false;
-			// The shared rule already leaves out scheduled, draft and processing videos
-			return isVideoPubliclyVisible(v);
-		})
+	const matching = listedInFeed(videos, subscribedChannelIds)
 		.sort((a, b) => new Date(b.dateCreated || 0).getTime() - new Date(a.dateCreated || 0).getTime());
 
-	const items = matching.slice(offset, offset + safeLimit);
+	const items = matching.slice(offset, offset + pageSizeOf(limit));
 	const next = offset + items.length;
 	return {
 		items,
 		nextCursor: next < matching.length ? String(next) : null,
 		total: matching.length,
 	};
+}
+
+/** The same after a position, in the index's order: a feed begun there goes on here while the index can't be read, and back. */
+export function buildFeedAfter<T extends FeedVideo>(videos: T[], subscribedChannelIds: string[], limit: number, after: FeedPosition | null): Omit<FeedPage<T>, 'total'> {
+	const matching = listedInFeed(videos, subscribedChannelIds)
+		.flatMap((v) => { const at = feedDate(v); return at === undefined ? [] : [{ v, at, id: v.id ?? '' }]; })
+		.filter((x) => !after || x.at < after.at || (x.at === after.at && x.id > after.id))
+		.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+	const page = matching.slice(0, pageSizeOf(limit));
+	return { items: page.map((x) => x.v), nextCursor: matching.length > page.length ? feedCursor(page[page.length - 1]) : null };
 }
