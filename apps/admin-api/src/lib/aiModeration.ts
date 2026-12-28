@@ -141,6 +141,20 @@ function actionStatement(db: D1Like, input: ActionInput, now: string) {
     );
 }
 
+/**
+ * A hide or restore of a comment made from its report, not from a check of it: the AI moderation list tells how an item
+ * stands from these rows, and an appeal is not decided by who hid the item.
+ */
+export async function recordCommentVisibility(db: D1Like, p: { on: 'video' | 'post'; commentId: string; hidden: boolean; actorId: string; reason: string | null }, now = new Date()): Promise<void> {
+  await db.batch([
+    actionStatement(
+      db,
+      { subjectType: p.on === 'post' ? 'post_comment' : 'comment', subjectId: p.commentId, action: p.hidden ? 'hide' : 'restore', actorId: p.actorId, reason: p.reason ?? undefined, details: { source: 'report' } },
+      now.toISOString()
+    ),
+  ]);
+}
+
 /** The reviewer: an id, or the id and email (the email names them on the History tab when no profile does). */
 export type Reviewer = string | { id: string; email?: string | null | undefined };
 const reviewerOf = (r: Reviewer) => (typeof r === 'string' ? { id: r, email: null } : { id: r.id, email: r.email ?? null });
@@ -241,6 +255,7 @@ interface StoredComment {
   userId?: string;
   status?: string;
   heldBy?: string;
+  isDeleted?: boolean;
   replies?: StoredComment[];
 }
 
@@ -268,15 +283,34 @@ export interface SubjectContent {
   text: string | null;
   hidden: boolean;
   hiddenByModeration: boolean;
-  /** Whether hide/restore is supported for this subject type (video comments in Phase A). */
+  /** Whether hide/restore is supported for this subject (comments and live chat messages). */
   canHide: boolean;
+}
+
+interface StoredPostComment {
+  content?: string;
+  status?: string;
+  heldBy?: string;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+}
+
+/** A comment on a post, or a reply (found through its parent's pointer, as api-videos locatePostComment does). */
+async function readPostComment(posts: R2Like | undefined, postId: string, commentId: string): Promise<StoredPostComment | null> {
+  const top = await readJson<StoredPostComment>(posts, `comments/${postId}/top-level/${commentId}.json`);
+  if (top) return top;
+  const parent = (await readJson<{ parentCommentId?: string }>(posts, `comments/${postId}/reply-parents/${commentId}.json`))?.parentCommentId;
+  return parent ? readJson<StoredPostComment>(posts, `comments/${postId}/replies/${parent}/${commentId}.json`) : null;
 }
 
 /** The text of a comment on a post, from where it is stored; null when the comment is gone. */
 export async function postCommentText(posts: R2Like | undefined, postId: string, commentId: string): Promise<string | null> {
-  const comment = await readJson<{ content?: string }>(posts, `comments/${postId}/top-level/${commentId}.json`);
+  const comment = await readPostComment(posts, postId, commentId);
   return comment ? shownPostCommentText(comment.content) : null;
 }
+
+/** Hides or shows again a comment on a post, which api-videos owns; `hidden` false lifts only moderation's hold. */
+export type PostCommentVisibility = (postId: string, commentId: string, hidden: boolean) => Promise<{ found: boolean; changed: boolean }>;
 
 export async function getSubjectContent(
   buckets: { videos: R2Like; community_posts?: R2Like | undefined },
@@ -289,7 +323,7 @@ export async function getSubjectContent(
     const video = await readVideo<{ comments?: StoredComment[] }>(buckets.videos, signal.parent_id);
     const comment = video ? findComment(video.comments ?? [], signal.subject_id) : null;
     if (!comment) return { ...none, canHide: true };
-    return { available: true, text: comment.text ?? null, hidden: comment.status === 'held', hiddenByModeration: comment.heldBy === 'moderation', canHide: true };
+    return { available: true, text: comment.text ?? null, hidden: comment.status === 'held', hiddenByModeration: comment.isDeleted !== true && comment.heldBy === 'moderation', canHide: true };
   }
   if (signal.subject_type === 'live_chat') {
     const message = chat ? await chat(signal.subject_id) : null;
@@ -306,14 +340,16 @@ export async function getSubjectContent(
     return post ? { ...none, available: true, text: typeof post.content === 'string' ? shownPostContent(post.type, post.content) : null } : none;
   }
   if (signal.subject_type === 'post_comment' && signal.parent_id) {
-    const text = await postCommentText(buckets.community_posts, signal.parent_id, signal.subject_id);
-    return text === null ? none : { ...none, available: true, text };
+    const comment = await readPostComment(buckets.community_posts, signal.parent_id, signal.subject_id);
+    if (!comment) return none;
+    const deleted = comment.isDeleted === true || !!comment.deletedAt;
+    return { available: true, text: shownPostCommentText(comment.content), hidden: comment.status === 'held', hiddenByModeration: !deleted && comment.heldBy === 'moderation', canHide: !deleted };
   }
   return none;
 }
 
 /**
- * Reviewer hide/restore of a video comment. Reversible: hide sets status 'held' with
+ * Reviewer hide/restore of a comment. Reversible: hide sets status 'held' with
  * heldBy 'moderation'; restore clears it only when moderation set it (a creator's own
  * "hold for approval" is left alone).
  */
@@ -327,6 +363,8 @@ export async function setCommentHidden(
   now = new Date(),
   /** Hides or restores a live chat message through api-videos */
   chat?: (id: string, action: 'removed' | 'restored') => Promise<{ found: boolean; changed: boolean }>,
+  /** Hides or shows again a comment on a post through api-videos */
+  postComment?: PostCommentVisibility,
 ): Promise<{ ok: true; changed: boolean } | { ok: false; error: 'not_found' | 'unsupported' | 'subject_missing' }> {
   const row = await db
     .prepare('SELECT id, subject_type, subject_id, parent_id FROM moderation_signals WHERE id = ?')
@@ -334,14 +372,15 @@ export async function setCommentHidden(
     .first<{ id: string; subject_type: string; subject_id: string; parent_id: string | null }>();
   if (!row) return { ok: false, error: 'not_found' };
   const isChat = row.subject_type === 'live_chat' && !!chat;
-  if (!isChat && (row.subject_type !== 'comment' || !row.parent_id)) return { ok: false, error: 'unsupported' };
+  const onPost = row.subject_type === 'post_comment' && !!row.parent_id && !!postComment;
+  if (!isChat && !onPost && (row.subject_type !== 'comment' || !row.parent_id)) return { ok: false, error: 'unsupported' };
 
   // Conditional write on the current video (SCALABILITY-AUDIT AA-2): a comment
   // posted or an edit made meanwhile is kept, and cannot undo the hide.
   let missing = false;
   let changed = false;
-  if (isChat) {
-    const done = await chat!(row.subject_id, hidden ? 'removed' : 'restored');
+  if (isChat || onPost) {
+    const done = await (isChat ? chat!(row.subject_id, hidden ? 'removed' : 'restored') : postComment!(row.parent_id!, row.subject_id, hidden));
     if (!done.found) return { ok: false, error: 'subject_missing' };
     changed = done.changed;
   } else {

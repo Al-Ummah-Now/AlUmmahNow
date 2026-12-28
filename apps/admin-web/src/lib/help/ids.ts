@@ -163,6 +163,7 @@ export const HELP_REGISTRY = {
     'child-safety': card,
     'report-review': card,
     'report-actions': card,
+    'report-restore': card,
     'report-closed': card,
     'ai-usage': card,
     'ai-neurons': badge,

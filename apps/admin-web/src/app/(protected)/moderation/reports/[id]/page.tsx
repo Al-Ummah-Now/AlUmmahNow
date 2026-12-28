@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getReport, setReportReview } from '@/lib/api/admin';
+import { getReport, restoreReportedComment, setReportReview } from '@/lib/api/admin';
 import type { ReportDetail } from '@/lib/api/types';
 import { AdminApiError } from '@/lib/api/errors';
 import { getI18n } from '@/i18n/server';
@@ -12,6 +12,7 @@ import { GUEST_REPORTER_ID } from './outcomes';
 import { getAdminSession } from '@/lib/auth';
 import { isSuperAdmin } from '@/lib/roles';
 import { ReportReview } from './ReportReview';
+import { RestoreComment } from './RestoreComment';
 
 import { LocalTime } from '@/components/LocalTime';
 import { fillNodes } from '@/components/audit/fill';
@@ -148,6 +149,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
                 <p className="text-fg-muted">{t('report.closedDescription', { status: statusLabel })}</p>
               </HelpCard>
             )}
+            {data?.item?.type === 'comment' && !data.item.takenDown && <RestoreComment commentId={data.item.id} hidden={data.item.hiddenByModeration === true} restore={restoreReportedComment} />}
           </div>
         </div>
       )}

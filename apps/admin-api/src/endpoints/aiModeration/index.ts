@@ -9,6 +9,7 @@ import { AdminRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import { logger } from '../../lib/logger';
 import { callVideos } from '../../lib/content/videosClient';
+import { setPostCommentHidden } from '../../lib/moderation/reportDecision';
 import { itemKey, lookupMany } from '../../lib/moderation/reportMeta';
 import { apiError } from '../../lib/api-error';
 import {
@@ -43,6 +44,8 @@ const reviewerOf = (auth: { userId: string; email?: string }) => ({ id: auth.use
 /** Hides or restores a live chat message through api-videos */
 const chatVisibility = (c: AppContext, actorId: string) => (id: string, action: 'removed' | 'restored') =>
   callVideos<{ found: boolean; changed: boolean }>(c.env as never, '/live-moderation', { method: 'POST', json: { entityType: 'live_chat', entityId: id, action }, actorId });
+/** Hides or shows again a comment on a post through api-videos */
+const postCommentVisibility = (c: AppContext, actorId: string) => (postId: string, commentId: string, hidden: boolean) => setPostCommentHidden(c.env as never, { postId, commentId, hidden, actorId });
 
 export class AiSignalsList extends AdminRoute {
   schema = addAuthToSchema({
@@ -163,7 +166,7 @@ export class AiSignalReview extends AdminRoute {
     if (problem) return problem === 'not_found' ? apiError(c, 404, 'not_found') : apiError(c, 409, 'conflict');
     if (body.restore && body.verdict === 'disagree') {
       // First: an answer that is recorded while the item stays hidden would take it off the list unseen
-      const shown = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, false, reviewerOf(this.getAuth(c)), body.note, undefined, chatVisibility(c, this.getUserId(c)));
+      const shown = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, false, reviewerOf(this.getAuth(c)), body.note, undefined, chatVisibility(c, this.getUserId(c)), postCommentVisibility(c, this.getUserId(c)));
       if ('error' in shown) return shown.error === 'unsupported' ? apiError(c, 409, 'conflict') : apiError(c, 404, 'not_found');
     }
     const answered = await answerSignal(c.env.REPORTS_DB, params.id, body.verdict, { ...reviewerOf(this.getAuth(c)), roles: this.getRoles(c) }, { note: body.note });
@@ -247,7 +250,7 @@ export class AiFeedbackGet extends AdminRoute {
 export class AiSignalVisibility extends AdminRoute {
   schema = addAuthToSchema({
     tags: ['AI Moderation'],
-    summary: 'Hide or restore the subject (video comments and live chat messages; reversible)',
+    summary: 'Hide or restore the subject (comments and live chat messages; reversible)',
     request: {
       params: z.object({ id: Str() }),
       body: { content: { 'application/json': { schema: z.object({ hidden: z.boolean(), reason: z.string().max(500).optional() }) } } },
@@ -258,7 +261,7 @@ export class AiSignalVisibility extends AdminRoute {
   async handle(c: AppContext) {
     const { params, body } = await this.getValidatedData<typeof this.schema>();
     if (!(await mayTouch(c, isSuperAdmin(this.getRoles(c)), params.id))) return apiError(c, 404, 'not_found');
-    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, reviewerOf(this.getAuth(c)), body.reason, undefined, chatVisibility(c, this.getUserId(c)));
+    const result = await setCommentHidden(db(c), c.env.videos as unknown as R2Like, params.id, body.hidden, reviewerOf(this.getAuth(c)), body.reason, undefined, chatVisibility(c, this.getUserId(c)), postCommentVisibility(c, this.getUserId(c)));
     if ('error' in result) {
       const status = result.error === 'not_found' || result.error === 'subject_missing' ? 404 : 400;
       return c.json({ success: false, error: result.error }, status);

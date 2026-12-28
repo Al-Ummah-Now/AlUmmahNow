@@ -6,7 +6,7 @@ import { hasContentPermission, isSuperAdmin, reportOutcomeOptions, REPORT_OUTCOM
 import { ResponseError, ReportSchema, type Report } from "../../lib/types";
 import { knownOwner, type DecisionEnv } from '../../lib/moderation/reportDecision';
 import { reportIntakeUrl } from '../../lib/moderation/intakeUrl';
-import { itemSummary, type ItemCopy } from '../../lib/moderation/reportQueue';
+import { itemSummary, withCommentState, type ItemCopy } from '../../lib/moderation/reportQueue';
 import { DELETED_USER_ID, itemKey, lookupMany } from '../../lib/moderation/reportMeta';
 import { hiddenFrom, withheldSummary, withoutCopies } from '../../lib/moderation/takedown';
 import { videosWebOrigin } from '../../lib/invites';
@@ -92,7 +92,7 @@ export class ReportGet extends AdminRoute {
       const ownerId = live?.found ? live.ownerId : await knownOwner(c.env as DecisionEnv, type, report.entity_id);
       const withheld = (await hiddenFrom(db as never, this.getRoles(c), [{ type, id: report.entity_id }])).size > 0;
       const summary = itemSummary(report as unknown as ItemCopy, lookup);
-      const item = withheld ? withheldSummary(summary) : summary;
+      const item = withheld ? withheldSummary(summary) : await withCommentState(c.env, summary);
       let intake: { url: string | null; evidence: boolean } | null = null;
       if (report.reason === 'child_safety' && isSuperAdmin(this.getRoles(c))) {
         const alert = await db.prepare('SELECT evidence FROM child_safety_alerts WHERE entity_type = ? AND entity_id = ?').bind(type, report.entity_id).first<{ evidence: string | null }>();

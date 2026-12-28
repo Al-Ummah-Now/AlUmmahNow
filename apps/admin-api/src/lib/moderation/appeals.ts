@@ -5,7 +5,7 @@
  * An appeal about something under a takedown is in no list, count or answer of someone who is no super admin.
  */
 import type { AppealOutcome, AppealQueueItem } from '@al-ummah/shared-types';
-import { setCommentHidden, type D1Like, type R2Like, type Reviewer } from '../aiModeration';
+import { setCommentHidden, type D1Like, type PostCommentVisibility, type R2Like, type Reviewer } from '../aiModeration';
 import { noCaseAboutAppealSql } from '../csam';
 import { aiQueueItems, type PostCommentText } from '../queue/ai-queue';
 import { add, addDateRange, pageAndCounts, personOf, where, type QueueFilters, type Where } from '../queue/common';
@@ -119,6 +119,7 @@ export async function decideAppeal(
   videos: R2Like,
   d: AppealDecision,
   chat: Parameters<typeof setCommentHidden>[7],
+  onPost: PostCommentVisibility | undefined,
   now = new Date(),
 ): Promise<{ ok: true; restored: boolean } | { ok: false; error: AppealProblem }> {
   const like = db as unknown as D1Like;
@@ -127,7 +128,7 @@ export async function decideAppeal(
   if (row.status !== 'open') return { ok: false, error: 'already_decided' };
   if (row.user_id === d.reviewer.id || (await hidItself(db, row, d.reviewer.id))) return { ok: false, error: 'different_reviewer' };
 
-  const setHidden = (hidden: boolean) => setCommentHidden(like, videos, row.signal_id!, hidden, d.reviewer, d.note, now, chat);
+  const setHidden = (hidden: boolean) => setCommentHidden(like, videos, row.signal_id!, hidden, d.reviewer, d.note, now, chat, onPost);
   let restored = false;
   if (d.outcome === 'overturned') {
     if (!row.signal_id) return { ok: false, error: 'unsupported' };

@@ -310,7 +310,7 @@ async function toItems(search: D1Database | undefined, rows: Row[], postComment?
       reviewStatus: r.review_status,
       state,
       hiddenBy: state !== 'hidden' ? null : r.visibility_by === 'user' ? 'person' : 'ai',
-      canHide: r.subject_type === 'live_chat' || (r.subject_type === 'comment' && !!r.parent_id),
+      canHide: r.subject_type === 'live_chat' || ((r.subject_type === 'comment' || r.subject_type === 'post_comment') && !!r.parent_id),
       priority: r.priority,
       language: r.language,
       createdAt: r.created_at,
