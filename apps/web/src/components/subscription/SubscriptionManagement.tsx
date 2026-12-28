@@ -315,7 +315,7 @@ export const SubscriptionManagement: React.FC = () => {
             {filters.map((f) => (
               <button key={f.value} type="button" className="chip" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)} data-testid={`subscriptions-filter-${f.value}`}>
                 {f.label}
-                <span className="tabular-nums">{formatInteger(lang, f.count)}</span>
+                {f.count > 0 && <span className="tabular-nums">{formatInteger(lang, f.count)}</span>}
               </button>
             ))}
           </div>
