@@ -23,6 +23,7 @@ import {
   Clapperboard,
   Clock,
   Flame,
+  Handshake,
   History,
   Layers,
   Library,
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react';
 import { SectionForm, type SectionPreset } from './SectionForm';
 import { sectionLabelKey } from '../sectionData';
+import { useFeatures } from '@/hooks/useFeatures';
 import { useLanguage } from '@/hooks/useLanguage';
 
 /** A card in the dialog: a type, plus options for types that have two cards (live) */
@@ -62,6 +64,7 @@ export const SECTION_ICONS: Record<CardKey, LucideIcon> = {
   shorts_popular: Smartphone,
   live_streams: Radio,
   live_streams_past: History,
+  collaborations: Handshake,
   liked_videos: ThumbsUp,
   single_playlist: ListVideo,
   multiple_playlists: Library,
@@ -124,7 +127,10 @@ export function AddSectionDialog({ channelId, existing, canGrantConsent, onAdd, 
   const [isCreating, setIsCreating] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const allCards = SECTION_CARD_GROUPS.flatMap((group) => group.cards);
+  const { features } = useFeatures(channelId);
+  // Off: the card is not there at all
+  const groups = SECTION_CARD_GROUPS.map((group) => ({ ...group, cards: group.cards.filter((card) => card.type !== 'collaborations' || features.collaborations) }));
+  const allCards = groups.flatMap((group) => group.cards);
   const firstAvailable = () => cardKey(allCards.find((card) => cardAvailability(card, existing).available) ?? allCards[0]);
   // Roving focus: one option is in the tab order, the arrow keys move between them
   const [activeKey, setActiveKey] = useState<CardKey>(firstAvailable);
@@ -215,7 +221,7 @@ export function AddSectionDialog({ channelId, existing, canGrantConsent, onAdd, 
 
         {!selected ? (
           <div ref={optionsRef} className="opt-groups" data-testid="section-type-options">
-            {SECTION_CARD_GROUPS.map((group) => {
+            {groups.map((group) => {
               const headingId = `${idBase}-${group.id}`;
               return (
                 <div key={group.id} role="group" aria-labelledby={headingId} className="opt-group" data-section-group={group.id}>

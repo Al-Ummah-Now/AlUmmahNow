@@ -11,6 +11,8 @@ import { CHANNEL_SECTION_TYPES } from '@al-ummah/shared-types';
 import { AddSectionDialog, SECTION_CARD_GROUPS, cardKey } from '../management/AddSectionDialog';
 
 const mockLanguage = { isRTL: false };
+const mockFeatures = { collaborations: true };
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: mockFeatures }) }));
 
 jest.mock('@/hooks/useLanguage', () => ({
   useLanguage: () => {
@@ -55,7 +57,7 @@ describe('AddSectionDialog', () => {
 
     // Every type has a card; live streams have two (live and upcoming, past)
     const types = options(dialog).map((o) => o.dataset.sectionType);
-    expect(types).toHaveLength(14);
+    expect(types).toHaveLength(15);
     expect([...new Set(types)].sort()).toEqual([...CHANNEL_SECTION_TYPES].sort());
     expect(options(dialog).map((o) => o.dataset.sectionCard)).toEqual(SECTION_CARD_GROUPS.flatMap((g) => g.cards.map(cardKey)));
 
@@ -67,6 +69,17 @@ describe('AddSectionDialog', () => {
     expect(recent.querySelector('.opt-icon svg')).not.toBeNull();
     // Option cards are not primary buttons: no Tailwind colour classes for the theme bridge to catch
     for (const option of options(dialog)) expect(option.className).not.toMatch(/\bbg-/);
+  });
+
+  it('has no Collaborations card while the feature is off', () => {
+    mockFeatures.collaborations = false;
+    try {
+      const dialog = openDialog();
+      expect(options(dialog)).toHaveLength(14);
+      expect(within(dialog).queryByRole('button', { name: /^Collaborations/ })).toBeNull();
+    } finally {
+      mockFeatures.collaborations = true;
+    }
   });
 
   it('picking a type opens its form, and Cancel returns focus to that card', async () => {

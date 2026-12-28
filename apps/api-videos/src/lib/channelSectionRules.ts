@@ -8,6 +8,7 @@ import {
   CHANNEL_SECTION_CONSTRAINTS,
   CONSENT_REQUIRED_TYPES,
   SECTION_TYPE_LIMITS,
+  featureGate,
   sectionLimitKey,
   type ChannelSection,
   type ChannelSectionCreateInput,
@@ -81,6 +82,17 @@ export function isListablePlaylist(playlist: StoredPlaylist | null | undefined):
 /** Not deleted, not hidden by moderation or a ban, not suspended, not private */
 export function isListableChannel(channel: StoredChannelLite | null | undefined): channel is StoredChannelLite {
   return !!channel && !channel.isDeleted && !channel.isHidden && channel.isSuspended !== true && !channel.isPrivate;
+}
+
+/** Whether sections of this type exist now; `collaborations` only while its switch is on (off while it cannot be read). */
+export async function isSectionTypeOn(env: object, type: string): Promise<boolean> {
+  return type !== 'collaborations' || (await featureGate(env as never, 'collaborations').catch(() => ({ on: false as const }))).on;
+}
+
+/** Without the sections whose feature is off: hidden for the owner too, and back when it is on again. */
+export async function withoutOffSections<T extends { type: string }>(env: object, sections: T[]): Promise<T[]> {
+  const off = sections.find((s) => s.type === 'collaborations');
+  return !off || (await isSectionTypeOn(env, off.type)) ? sections : sections.filter((s) => s.type !== off.type);
 }
 
 const fail = (status: SectionRuleError['status'], code: SectionErrorCode, error: string, field?: string): SectionRuleError => ({

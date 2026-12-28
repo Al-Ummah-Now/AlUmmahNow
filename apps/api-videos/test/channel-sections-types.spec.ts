@@ -124,9 +124,9 @@ async function addAndRead(e: any, body: Record<string, unknown>) {
 }
 
 describe('channel section types: content per type', () => {
-  it('lists exactly 13 types, each in one dialog group', () => {
+  it('lists exactly 14 types, each in one dialog group', () => {
     const grouped = Object.values(SECTION_TYPE_GROUPS).flat();
-    assert.equal(CHANNEL_SECTION_TYPES.length, 13);
+    assert.equal(CHANNEL_SECTION_TYPES.length, 14);
     assert.deepEqual([...grouped].sort(), [...CHANNEL_SECTION_TYPES].sort());
   });
 

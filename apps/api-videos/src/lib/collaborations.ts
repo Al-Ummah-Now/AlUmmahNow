@@ -56,7 +56,10 @@ import { bumpVideoListGenerationNow } from './videoListCache';
 import { isVideoRemoved } from './visibility';
 
 /** The bindings read here; the worker's env has them all. */
-export type CollaborationsEnv = { SEARCH_DB?: unknown; NOTIFICATIONS_DB?: D1Database; videos: R2Bucket; channels: R2Bucket; CORS_ORIGINS?: string };
+export type CollaborationsEnv = { SEARCH_DB?: unknown; NOTIFICATIONS_DB?: D1Database; videos: R2Bucket; channels: R2Bucket; CORS_ORIGINS?: string;
+	/** Called with the channels that got or lost a credit, for what is kept of their pages */
+	creditsChanged?: (channelIds: string[]) => void;
+};
 
 type Raw = Record<string, any>;
 export type CollaborationChannelRecord = AccessChannel & {
@@ -413,11 +416,13 @@ export async function saveCollaborators(
 	const checks: SearchStatement[] = [assertNotMovingStatement(db, owner.id, locks.over), assertOpenRowsStatement(db, kind, id, owner.id, openRowsText(rows, now), now), expireItemCollaborationsStatement(db, kind, id, now)];
 	const statements = [...checks];
 	let visible = false;
+	const credits = new Set<string>();
 	for (const row of open.values()) {
 		if (keep.has(row.channel_id)) continue;
 		statements.push(removeCollaborationStatement(db, row.id, userId, now));
 		if (row.state === 'accepted' && isShownToInvited(item, row, await readChannel(row.channel_id))) statements.push(keepRemovedTitleStatement(db, row.id, JSON.stringify(titleOf(item.record))));
 		visible ||= row.state === 'accepted';
+		if (row.state === 'accepted') credits.add(row.channel_id);
 	}
 	const firstInvite = new Map<string, number>();
 	for (const [position, w] of wanted.entries()) {
@@ -435,6 +440,7 @@ export async function saveCollaborators(
 				inviteCollaboratorStatement(db, { id: crypto.randomUUID(), itemKind: kind, itemId: id, ownerChannelId: owner.id, channelId: w.channelId, position, analytics: w.analytics === true, invitedBy: userId, accepted, limit }, now, locks.over),
 			);
 			visible ||= accepted;
+			if (accepted) credits.add(w.channelId);
 		}
 	}
 	if (statements.length > checks.length) {
@@ -453,6 +459,7 @@ export async function saveCollaborators(
 		// The invited channel began a move, or the item was deleted, between the checks and the write: the rest is saved
 		for (const [channelId, index] of firstInvite) if (changesOf(results[index]) !== 1) refuse(channelId, 'changed_during_save');
 		if (visible) await bumpVideoListGenerationNow(env);
+		if (credits.size) env.creditsChanged?.([...credits]);
 	}
 	return { ...(await collaboratorsView(env, await itemRows(db, item), limit, readChannel, now)), refused };
 }
@@ -593,7 +600,10 @@ export async function answerCollaboration(env: CollaborationsEnv, channels: Chan
 		await check();
 		throw new CollaborationError(409, 'invitation_closed');
 	}
-	if (answer !== 'decline') await bumpVideoListGenerationNow(env);
+	if (answer !== 'decline') {
+		await bumpVideoListGenerationNow(env);
+		env.creditsChanged?.([row.channel_id]);
+	}
 	return readCollaboration(env, channels, id, userId, now);
 }
 

@@ -9,7 +9,7 @@ import { CHANNEL_SECTION_TYPES, type ChannelSectionType } from '@al-ummah/shared
 import { ChannelSectionRenderer } from '../ChannelSectionRenderer';
 import { ChannelSections } from '../index';
 import { pickSpotlightVideo } from '../shelves/SpotlightSection';
-import { resolveSectionTitle, sectionLabelKey, type PopulatedChannelSection, type SectionContent } from '../sectionData';
+import { resolveSectionTitle, sectionHasContent, sectionLabelKey, type PopulatedChannelSection, type SectionContent } from '../sectionData';
 import { EN_TRANSLATIONS } from '@/lib/i18n/translations/en';
 import { listChannelSectionsPopulated } from '@/lib/api/channel-sections';
 import { getChannelPlaylists, getChannelShorts, getChannelSubscriptionStatus, getChannelVideos } from '@/lib/api/channels';
@@ -35,7 +35,7 @@ jest.mock('@/components/videoCard', () => ({
   default: ({ id, title }: { id: string; title: string }) => <div data-testid="video-card">{`${id}:${title}`}</div>,
 }));
 jest.mock('@/components/live-streaming/LiveStreamCard', () => ({
-  LiveStreamCard: ({ stream }: { stream: { id: string; status: string } }) => <div data-testid="live-card">{`${stream.id}:${stream.status}`}</div>,
+  LiveStreamCard: ({ stream, showChannel }: { stream: { id: string; status: string; channel: { name: string } }; showChannel?: boolean }) => <div data-testid="live-card">{`${stream.id}:${stream.status}${showChannel ? `:${stream.channel.name}` : ''}`}</div>,
 }));
 jest.mock('@/components/live-streaming/LiveStreamCard/rtl', () => ({ LiveStreamCardRTL: () => null }));
 
@@ -73,6 +73,7 @@ const FILLED: Record<ChannelSectionType, SectionContent> = {
   popular_uploads: { videos: [video('v4')] },
   shorts: { videos: [video('sh1')] },
   live_streams: { streams: [{ id: 'l1', title: 'Live now', channelId: CHANNEL, status: 'live' }] },
+  collaborations: { videos: [video('v7')], streams: [{ id: 'l2', title: 'Joint lesson', channelId: 'c9', channelName: 'Stored', channelNameLocalized: { en: 'Other', ar: 'أخرى' }, status: 'ended' }] },
   liked_videos: { videos: [video('v5')] },
   single_playlist: { playlist: { id: 'p1', name: 'Tafsir course' }, videos: [video('v6')] },
   multiple_playlists: { playlists: [{ id: 'p2', name: 'Fiqh', videosCount: 4 }] },
@@ -86,7 +87,7 @@ const FILLED: Record<ChannelSectionType, SectionContent> = {
 
 const KIND: Record<ChannelSectionType, string> = {
   channel_spotlight: 'spotlight', featured_videos: 'featured', recent_uploads: 'videos', popular_uploads: 'videos',
-  shorts: 'shorts', live_streams: 'events', liked_videos: 'videos', single_playlist: 'playlist',
+  shorts: 'shorts', live_streams: 'events', collaborations: 'videos', liked_videos: 'videos', single_playlist: 'playlist',
   multiple_playlists: 'playlists', created_playlists: 'playlists', featured_channels: 'channels',
   subscribed_channels: 'channels', community_posts: 'community',
 };
@@ -131,6 +132,29 @@ describe('ChannelSectionRenderer: every type renders its populated content', () 
     expect(card).toHaveTextContent(EN_TRANSLATIONS.channelSections.render.pinned);
     expect(screen.getByText('3 likes')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /See all posts/ })).toHaveAttribute('href', '/en/channels/c1?tab=community');
+  });
+
+  it('Collaborations: videos and recordings, or either alone', () => {
+    const { videos, streams } = FILLED.collaborations;
+    const { rerender } = render(<ChannelSectionRenderer section={section('collaborations', { videos, streams })} channelId={CHANNEL} />);
+    expect([screen.getByTestId('video-card').textContent, screen.getByTestId('live-card').textContent]).toEqual(['v7:Video v7', 'l2:ended:Other']);
+    expect(sectionHasContent(section('collaborations', { videos: [], streams }))).toBe(true);
+    rerender(<ChannelSectionRenderer section={section('collaborations', { videos: [], streams })} channelId={CHANNEL} />);
+    expect(screen.getByTestId('live-card')).toBeInTheDocument();
+    expect(sectionHasContent(section('collaborations', { videos: [], streams: [] }))).toBe(false);
+  });
+
+  it('Collaborations: one row, the newest first, whatever each item is', () => {
+    const at = (id: string, dates: object) => ({ ...(video(id) as object), ...dates }) as never;
+    const recording = (id: string, dates: object) => ({ id, title: id, channelId: 'c9', status: 'ended' as const, ...dates });
+    const content = {
+      // Published late: its place is by that day, not by the upload
+      videos: [at('late', { dateCreated: '2026-01-01T00:00:00Z', publishedAt: '2026-12-20T00:00:00Z' }), at('short', { dateCreated: '2026-12-10T00:00:00Z', isShort: true }), at('old', { dateCreated: '2026-12-01T00:00:00Z' })],
+      streams: [recording('r-new', { actualStartTime: '2026-12-01T00:00:00Z', actualEndTime: '2026-12-21T00:00:00Z' }), recording('r-mid', { actualEndTime: '2026-12-15T00:00:00Z' }), recording('r-undated', {})],
+    };
+    const { container } = render(<ChannelSectionRenderer section={section('collaborations', content)} channelId={CHANNEL} />);
+    expect(screen.getAllByRole('list')).toHaveLength(1);
+    expect([...container.querySelectorAll('li')].map((li) => li.textContent!.split(':')[0])).toEqual(['r-new', 'late', 'r-mid', 'short', 'old', 'r-undated']);
   });
 
   it('uses the owner title and the order-specific default for Shorts and past streams', () => {

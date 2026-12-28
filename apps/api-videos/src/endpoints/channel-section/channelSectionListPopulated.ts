@@ -8,9 +8,11 @@ import { Channel, ChannelSection, CHANNEL_SECTION_CONSTRAINTS } from '@al-ummah/
 import { transformChannelSectionsToView } from '../../lib/transformations';
 import { transformChannelSectionWithContent } from '../../lib/channelSectionPopulator';
 import { canEditChannelLayout } from '../../lib/channelSectionAccess';
+import { withoutOffSections } from '../../lib/channelSectionRules';
 import { SECTIONS_CACHE_TTL_SECONDS, sectionsCacheUrl } from '../../lib/channelSectionCache';
 import { readEdgeCache, writeEdgeCache } from '../../lib/edge-cache';
 import { waitUntilOf } from '../../lib/search/ownership';
+import { withReadableTitles } from '../../lib/channelSectionTitles';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, AppContext } from '../../base';
 
@@ -177,14 +179,14 @@ export class ChannelSectionsListPopulated extends OptionalAuthRoute {
     const cacheable = !auth && populate && !type && !cursor && limit >= CHANNEL_SECTION_CONSTRAINTS.MAX_SECTIONS_PER_CHANNEL;
     const cacheUrl = sectionsCacheUrl(c.req.url, channelId);
     if (cacheable) {
-      const cached = await readEdgeCache<unknown>(cacheUrl);
-      if (cached) return c.json(cached as Record<string, unknown>);
+      const cached = await readEdgeCache<{ result: { sections: unknown[] } }>(cacheUrl);
+      if (cached) return c.json(withReadableTitles(cached, c.req.raw.headers));
     }
 
     // A channel has at most 12 sections: read them all, then order (AV-20)
     const sections = await listChannelSections<ChannelSection>(c.env.channel_sections, channelId);
     const ordered = applySectionOrder(sections, await readSectionOrder(c.env.channel_sections, channelId));
-    let filteredSections = ordered.filter((s) => !s.isDeleted && !s.isHidden);
+    let filteredSections = await withoutOffSections(c.env, ordered.filter((s) => !s.isDeleted && !s.isHidden));
     // Upload sections include Shorts unless a visible Shorts section lists them
     const hasShortsSection = filteredSections.some((s) => s.type === 'shorts');
     if (type) filteredSections = filteredSections.filter((s) => s.type === type);
@@ -215,6 +217,6 @@ export class ChannelSectionsListPopulated extends OptionalAuthRoute {
       },
     };
     if (cacheable) writeEdgeCache(cacheUrl, body, SECTIONS_CACHE_TTL_SECONDS, waitUntilOf(c as never));
-    return c.json(body);
+    return c.json(withReadableTitles(body, c.req.raw.headers));
   }
 }

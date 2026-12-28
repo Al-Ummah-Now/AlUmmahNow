@@ -24,6 +24,7 @@ jest.mock('@/hooks/useLanguage', () => ({
     isRTL: false,
   }),
 }));
+jest.mock('@/hooks/useFeatures', () => ({ useFeatures: () => ({ ready: true, features: { collaborations: true } }) }));
 jest.mock('@/lib/api/channels', () => ({ getChannelVideos: jest.fn(), getChannelPlaylists: jest.fn() }));
 jest.mock('@/lib/api/videos', () => ({ getVideoById: jest.fn() }));
 jest.mock('@/lib/search/suggest-client', () => ({ ...jest.requireActual('@/lib/search/suggest-client'), fetchSuggestions: jest.fn() }));
@@ -79,7 +80,7 @@ const submit = () => fireEvent.click(screen.getByTestId('section-form-submit'));
 describe('option cards', () => {
   it('groups every type under Videos, Playlists, Channels and Community', () => {
     expect(sectionCards('videos').map((c) => c.preset?.liveFilter ?? c.type)).toEqual([
-      'channel_spotlight', 'featured_videos', 'recent_uploads', 'popular_uploads', 'shorts', 'live_and_upcoming', 'past', 'liked_videos',
+      'channel_spotlight', 'featured_videos', 'recent_uploads', 'popular_uploads', 'shorts', 'live_and_upcoming', 'past', 'collaborations', 'liked_videos',
     ]);
     expect(sectionCards('playlists').map((c) => c.type)).toEqual(['single_playlist', 'multiple_playlists', 'created_playlists']);
     expect(sectionCards('channels').map((c) => c.type)).toEqual(['featured_channels', 'subscribed_channels']);
@@ -106,7 +107,7 @@ describe('option cards', () => {
     fireEvent.click(screen.getByTestId('add-section-button'));
     const options = screen.getByTestId('section-type-options');
     for (const group of Object.values(cs.groups)) expect(within(options).getByRole('heading', { name: group })).toBeInTheDocument();
-    expect(options.querySelectorAll('[data-section-card]')).toHaveLength(14);
+    expect(options.querySelectorAll('[data-section-card]')).toHaveLength(15);
 
     const recent = options.querySelector('[data-section-card="recent_uploads"]') as HTMLButtonElement;
     expect(recent).toBeDisabled();

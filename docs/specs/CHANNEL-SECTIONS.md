@@ -90,7 +90,9 @@ Keys are the API `type`. Existing keys keep their names so stored sections keep 
 Common to every type:
 
 - **Title:** optional (required where noted), 1–100 characters, no `<` or `>`. Empty or old
-  generated titles (`"recent_uploads section"`) render the localized default from §11.
+  generated titles (`"recent_uploads section"`) render the localized default from §11. An installed app does not know a
+  type added later, so for `collaborations` the API sends native apps that default as `title` and
+  `titleLocalized` (`lib/channelSectionTitles.ts`).
 - **Item count:** `itemCount`, 1–20, default 12, where the type shows a list. Clamped by the type's
   own limit.
 - **Empty state:** the API leaves out an empty section for everyone except people who can edit the
@@ -111,6 +113,7 @@ Common to every type:
 | `popular_uploads` | Popular videos | Most viewed | `itemCount` | Ownership index, `sort: popular`, long-form | No public videos | 1 |
 | `shorts` (**new**) | Shorts | Shorts shelf with 9:16 tiles | `sort`: `latest` \| `popular`, `itemCount` | Ownership index, `shortsOnly` (follows the Short rule from #591) | No public Shorts | 1 per sort |
 | `live_streams` (**new**) | Live and upcoming / Past live streams | What is on now and next, or recordings | `liveFilter`: `live_and_upcoming` \| `past`, `itemCount` | `livestream:` objects of this channel (bounded list, §8.3). `live_and_upcoming`: live first, then scheduled soonest. `past`: ended, most recent first | Nothing in the filter | 1 per filter |
+| `collaborations` | Collaborations | Videos, Shorts and recordings of other channels that credit this one (`docs/features/collaborations.md`) | `itemCount`, for all of them together | `SEARCH_DB.collaborations`, newest first; `videos` and `streams` in the content, drawn as one row, newest first. Not affected by the channel's "show in tabs" setting. Not listed and not addable (404 `feature_off`) while the switch is off | No public credit | 1 |
 | `liked_videos` (**opt-in**, §6) | Liked videos | Videos the channel owner liked | `itemCount`, `consent` | D1 `liked_videos` for `channel.userId`, newest like first, public videos only | No public liked videos, **or no valid consent** | 1 |
 
 ### 4.2 Playlists group
@@ -199,7 +202,7 @@ New optional fields, all ignored by types they don't belong to:
 ```ts
 type ChannelSectionType =
   | 'channel_spotlight' | 'featured_videos' | 'recent_uploads' | 'popular_uploads' | 'shorts'
-  | 'live_streams' | 'liked_videos' | 'single_playlist' | 'multiple_playlists'
+  | 'live_streams' | 'collaborations' | 'liked_videos' | 'single_playlist' | 'multiple_playlists'
   | 'created_playlists' | 'featured_channels' | 'subscribed_channels' | 'community_posts';
 
 interface ChannelSection {

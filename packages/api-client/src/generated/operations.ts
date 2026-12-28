@@ -3215,7 +3215,7 @@ export interface Operations {
 		query: {
 			limit?: number;
 			cursor?: string;
-			type?: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
+			type?: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "collaborations" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
 		};
 		headers: {
 			channelId?: string | null;
@@ -3242,7 +3242,7 @@ export interface Operations {
 			populate?: boolean;
 			limit?: number;
 			cursor?: string;
-			type?: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
+			type?: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "collaborations" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
 		};
 		headers: {
 			channelId?: string | null;
@@ -9779,7 +9779,7 @@ export interface Operations {
 			channelId?: string | null;
 		};
 		body: {
-			type: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
+			type: "channel_spotlight" | "featured_videos" | "recent_uploads" | "popular_uploads" | "shorts" | "live_streams" | "collaborations" | "liked_videos" | "single_playlist" | "multiple_playlists" | "created_playlists" | "featured_channels" | "subscribed_channels" | "community_posts";
 			title: string;
 			titleLocalized?: Record<string, string>;
 			style?: "horizontal_row" | "vertical_list";

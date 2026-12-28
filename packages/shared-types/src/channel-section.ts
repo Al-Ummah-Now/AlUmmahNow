@@ -145,6 +145,7 @@ export const CHANNEL_SECTION_TYPES = [
   'popular_uploads',
   'shorts',
   'live_streams',
+  'collaborations',
   'liked_videos',
   'single_playlist',
   'multiple_playlists',
@@ -177,6 +178,8 @@ export const SectionTypes = {
   POPULAR_UPLOADS: 'popular_uploads',
   SHORTS: 'shorts',
   LIVE_STREAMS: 'live_streams',
+  /** Videos and recordings of other channels that credit this one (AUN-958) */
+  COLLABORATIONS: 'collaborations',
   LIKED_VIDEOS: 'liked_videos',
   SINGLE_PLAYLIST: 'single_playlist',
   MULTIPLE_PLAYLISTS: 'multiple_playlists',
@@ -193,7 +196,7 @@ export const DisplayStyles = {
 
 /** Groups of the "Add channel section" dialog, in display order */
 export const SECTION_TYPE_GROUPS: Record<'videos' | 'playlists' | 'channels' | 'community', ChannelSectionType[]> = {
-  videos: ['channel_spotlight', 'featured_videos', 'recent_uploads', 'popular_uploads', 'shorts', 'live_streams', 'liked_videos'],
+  videos: ['channel_spotlight', 'featured_videos', 'recent_uploads', 'popular_uploads', 'shorts', 'live_streams', 'collaborations', 'liked_videos'],
   playlists: ['single_playlist', 'multiple_playlists', 'created_playlists'],
   channels: ['featured_channels', 'subscribed_channels'],
   community: ['community_posts'],
@@ -205,6 +208,7 @@ export const AUTO_POPULATED_TYPES: ChannelSectionType[] = [
   'popular_uploads',
   'shorts',
   'live_streams',
+  'collaborations',
   'created_playlists',
   'subscribed_channels',
   'liked_videos',
@@ -236,6 +240,7 @@ export const SECTION_TYPE_LIMITS: Partial<Record<ChannelSectionType, number>> = 
   popular_uploads: 1,
   shorts: 1,
   live_streams: 1,
+  collaborations: 1,
   liked_videos: 1,
   created_playlists: 1,
   subscribed_channels: 1,

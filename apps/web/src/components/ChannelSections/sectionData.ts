@@ -211,11 +211,21 @@ export function sectionHasContent(section: PopulatedChannelSection): boolean {
       return !!c.channels?.length;
     case 'live_streams':
       return !!c.streams?.length;
+    case 'collaborations':
+      return !!c.videos?.length || !!c.streams?.length;
     case 'community_posts':
       return !!c.posts?.length;
     default:
       return !!c.videos?.length;
   }
+}
+
+export type CollaborationItem = { video: VideoObject; stream?: undefined } | { video?: undefined; stream: ApiLiveStream };
+
+/** The `collaborations` section's videos and recordings as one list by the server's own dates: published, or ended */
+export function newestCollaborations({ videos = [], streams = [] }: SectionContent): CollaborationItem[] {
+  const at = ({ video, stream }: CollaborationItem) => Date.parse(String(video ? video.publishedAt ?? video.dateCreated : stream.actualEndTime ?? stream.actualStartTime)) || 0;
+  return [...videos.map((video) => ({ video })), ...streams.map((stream) => ({ stream }))].sort((a, b) => at(b) - at(a));
 }
 
 /** A channel's Home tab when it has no section to show (YouTube style, #1206): its latest uploads */
