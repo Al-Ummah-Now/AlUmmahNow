@@ -43,7 +43,7 @@ says which side each proposed element comes from.
 | Quality | Bare "Auto" text button with its own popup | Row in the settings menu | Row in the settings menu. **Behaviour is prod's:** Auto plus each height, highest first, "Auto (720p)" shows the playing rendition, hidden when the stream has no renditions (Safari native HLS) | Prod behaviour, prototype placement (owner) |
 | Settings menu | None (quality popup only) | Root list and submenus, visually weak | **Prototype's structure** (quality, speed, captions, audio track, shortcuts). **Visual rebuilt from prod's quality menu:** solid themed surface, hairline edge, selected row filled with a check mark. Panel above the gear, end-aligned, submenus slide in with a back row, 44px rows, never clipped | Prototype structure, prod visual, redesign (owner) |
 | Speed | Not in the bar (keyboard only) | Settings submenu | Settings submenu, 0.25× to 2×, "Normal" for 1× | Prototype (owner) |
-| Captions | Video.js captions menu button | Toggle in the bar and submenu in settings | Toggle in the bar (accent underline when on) and submenu in settings with "Caption style" | Prototype, plus Video.js caption settings |
+| Captions | Video.js captions menu button | Toggle in the bar and submenu in settings | Toggle in the bar (accent underline when on) and submenu in settings with "Caption style", our own window over Video.js's stored settings (Layers, Caption style) | Prototype; window redesigned (owner, 2026-12-28) |
 | Audio track | None | Submenu when the video has more than one | Same | Prototype (owner) |
 | Keyboard help | "?" glyph in the bar (renders as a box or "?") | Row in settings | Row in settings. `?` still opens it | Prototype (owner) |
 | Next | None | Button after play | Same, when a next video is known | Prototype (owner) |
@@ -57,7 +57,7 @@ says which side each proposed element comes from.
 | Live | No designed treatment | Live badge, "behind" time, go to live | Same, on Video.js's live tracker | Prototype |
 | Error | Default dialog style | Themed panel with retry, fallback, report | Themed panel on prod's error handling (retry, fallback, details in development) | Prod logic, prototype look |
 | Ended and up next | Nothing | Up-next card with play now and watch again | Same | Prototype |
-| Captions styling | Video.js default | Themed cue background | Themed cue background and text, viewer's caption settings still win | Prototype |
+| Captions styling | Video.js default | Themed cue background | White on solid black in every theme until the viewer chooses a Caption style | Readable over any picture, and the same as the "Usual" look the window shows |
 | Hover on controls | Scale 1.05, no fill | Square outlined boxes in Firefox | 38px fill in the theme's hover shape behind the icon only; nothing else moves or changes | Redesign |
 | Focus | 3px amber ring with black halo | Mixed | 2px accent ring on `:focus-visible` only | Design doc |
 | Frame | Square wrapper painted behind rounded corners | Uneven frame, thicker on top; video not clipped at corners | No frame. One element owns radius and clip; whole-pixel height; nothing painted behind | Design doc |
@@ -96,7 +96,7 @@ the prototype does.
 | | Video.js components (recommended) | React layer |
 |---|---|---|
 | Accessibility | Sliders, buttons, time displays and fullscreen come with tested roles, names, `aria-valuetext` and keyboard handling, already translated by the Arabic language pack | Every role, name, value text and key binding is ours to write and keep correct |
-| Captions | Text-track display, caption settings dialog and track switching stay Video.js's | Same renderer, but the switching UI is ours |
+| Captions | Text-track display, the stored caption settings and track switching stay Video.js's | Same renderer, but the switching UI and the Caption style window are ours |
 | Live | Live tracker and its seekable window drive the badge and go-to-live | Same API, but every state is ours to handle |
 | Existing code | `keyboard-shortcuts.ts`, `accessibility.ts`, `volume-control.ts`, chapter markers, touch feedback and their tests keep working, because they find Video.js elements | Each of these would be rewritten or removed |
 | Owner's choices | Prod's progress bar and quality behaviour are Video.js components already | Both would be rebuilt to look and act the same |
@@ -255,7 +255,8 @@ cue's end side (the cue's direction, not the page's: right for English, left for
 cue's colours (the viewer's Caption style included) and 70% of its text size, at least 11px (the
 player measures the cue box; wiki AUN-PLAYER-LINKS §6.2). While it shows, the player has
 `vjs-fanous-caption-credit` and the captions move up one credit row, so the two never overlap; it
-follows the caption band as the controls show and hide (88px over the bar, 16px when they hide), so
+follows the caption band as the controls show and hide (88px over the bar, 16px when they hide, and never
+in the black bars under the picture when the screen is taller than it: `lib/video/caption-area.ts`), so
 it never covers the control bar, the centre of the video or the big play button. Its hit area is the
 link text only (`pointer-events` are off around it), and a press on it never reaches the player (no
 play or pause, no seek gesture). Every link is an `<a href>` in the tab order with a visible focus
@@ -296,7 +297,9 @@ portalled out of the frame (`lib/video/player-layer.ts`):
   carry their own button reset, since Video.js's reset does not reach outside the player.
 - Focus and keys inside a layer count as the player's own: the player's shortcuts ignore them, and the
   settings menu's outside-press check treats the menu as inside.
-- Dialogs sit on a full-viewport scrim (the theme's `scrim`, 6px blur) and lock page scroll.
+- Dialogs sit on a full-viewport scrim (the theme's `scrim`, 6px blur) and lock page scroll. Caption
+  style is the exception: its scrim is light and has no blur, so the caption on the video stays readable
+  while it changes.
 
 Members:
 
@@ -305,7 +308,7 @@ Members:
 | Settings menu | As above |
 | Progress tooltip | Replaces Video.js's time tooltip and the chapter markers' tips. The chapter title (when the video has chapters) over the time, in the `tip` colours; centred on the pointer 10px above the progress bar, kept 4px inside the frame's width, following the pointer while scrubbing; live streams show the distance behind the edge (`-0:42`). It ignores the pointer |
 | Keyboard shortcuts | A centred card, at most 840 by 680px, in the menu surface with a 16px radius: title and description with a 40px close X; then the groups in two columns (one under 680px wide) that scroll inside the card. Each row is one compact line, at least 32px, of label and key chips: 24px chips with a hairline edge, one chip per key, `+` between the keys of a combination ("Shift + Tab"), alternatives side by side. It closes with the X or Escape only (no footer button, the scrim does not close it); focus starts on the X, is trapped, and returns to the opener |
-| Caption style | Video.js's text track settings dialog, moved into a layer on `beforemodalopen` and back on `modalclose`, restyled in the menu surface (at most 640px wide). Video.js only moves focus in when it was inside the player and listens for Escape on the dialog itself, so the layer focuses the dialog on open and returns focus to the gear on close. The choices are kept on the device, however the dialog closes. Font Family also has "With vowel marks (tashkeel)" / «بالتشكيل» (`lib/video/caption-font.ts`): a font that adds vowel marks to Arabic captions as it draws them, never the default, 1.9 MB fetched only when a caption uses it. The marks can be wrong, so Quran text never gets this font (`lib/video/caption-vowel-marks.ts`); it stays in the usual one with exactly the served marks |
+| Caption style | `CaptionStyleDialog.tsx`, opened from the captions menu wherever the settings menu is (watch, live, premiere, embed). Title and close X; a sample caption over a still picture, always in view, in the page's language and with exactly the CSS Video.js draws (`captionLook` in `lib/video/caption-style.ts`); then Look (Usual, High contrast, Soft background, No background, each shown as it looks), Size (nine steps, a slider with smaller and larger buttons) and Font (each name in its own font; on Arabic pages with a Latin sample too, since most of these fonts have no Arabic letters). "More options" opens text colour and strength, text edge, background and the band across the video. Colours are named swatches and strengths are segments, never dropdowns; picking a colour for a hidden background or band shows it. A choice shows at once on the sample and on the video and is kept on the device. "Reset" goes back to the usual style; Done, the X, Escape and a press outside close it, and focus returns to the gear. The values stay Video.js's own: its `TextTrackSettings` holds them in form fields that are never shown and stores them under `vjs-text-track-settings`, so older choices still load, and an unknown value reads as the usual one. Wide: a 420px panel at the end side, clear of the video's caption. Portrait tablet: bottom centre. Under 600px: a bottom sheet, the sample pinned. Short landscape: two columns, sample and buttons beside the choices. The font "With vowel marks" / «بالتشكيل» (`lib/video/caption-font.ts`) adds vowel marks to Arabic captions as it draws them: never the default, its hint shows once chosen, and its 1.9 MB are fetched only then or when a caption uses it. The marks can be wrong, so Quran text never gets this font (`lib/video/caption-vowel-marks.ts`); it stays in the usual one with exactly the served marks |
 
 Firefox draws its own Picture-in-Picture toggle on the video's edge and takes presses there before the
 page, unless what covers the video paints fully opaque. The bar, menus, dialogs and end screen are
@@ -348,7 +351,7 @@ and the shared scales. The values are the ones in `player-themes.md`.
 | `big`, `big-icon`, `big-edge` | Big play |
 | `spin` | Loading spinner |
 | `pill`, `pill-edge` | Start from beginning and other on-video pills |
-| `cue` | Caption background (text uses `icon`) |
+| `cue` | Background of the credit under a caption, until the viewer chooses a caption background |
 | `err` | Error panel background |
 | `live`, `live-text` | Live badge at the edge |
 | `layer` | Stacking level of the player layer (shared by every theme: 1100) |
@@ -458,6 +461,12 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   dialog, the end screen and the small Arabic player. Alignment, overlays and the end screen also run
   per theme (`PLAYER_THEME=fawanees` and so on), since themes change the bar's padding, inset, radius
   and the hover shape.
+- Caption style (`caption-style.spec.ts`), English and Arabic: every look, size, font, edge and colour
+  is drawn the same on the sample and on the video's caption, is kept after a reload, and Reset undoes
+  it; choices saved by the earlier window load; Done, X, Escape and a press outside close it with focus
+  back on the gear; keyboard and Tab; fullscreen. Layout at five sizes from 320px: rows on one grid,
+  tiles of a row equal, nothing cut, spilling or too small to press, no sideways scroll, and the sample
+  whole at the largest size in every font. `PLAYER_SHOTS=<folder>` saves the review pictures.
 - Layers (`overlays.spec.ts`), in Chrome, WebKit and the installed Firefox, left to right and right to
   left. For every overlay (settings menu and a submenu, progress tooltip with a chapter, shortcuts dialog
   at desktop and phone widths, caption style dialog, and the menu and dialog in fullscreen),
@@ -468,8 +477,8 @@ Arabic captions, chapters). It returns 404 in production builds. Specs:
   menu sits over the frame above the progress bar and keeps its place when the page scrolls; the root
   menu shows every row without scrolling; the shortcuts dialog is centred, two columns at desktop width
   and one on a phone, rows at most 40px with key chips on the label's line, none clipped or covered;
-  the X is its only button, the scrim does not close it and Escape does; the caption style dialog closes
-  with Escape and goes back into the player; in fullscreen the layers mount inside the fullscreen
+  the X is its only button, the scrim does not close it and Escape does; the caption style window closes
+  with Escape and returns focus to the gear; in fullscreen the layers mount inside the fullscreen
   element. In-frame overlays (end screen, start over) are checked against the frame only, since content
   laid over the player covers them along with it. Mounting the layers back inside the frame fails the
   dialog checks, which is the defect the owner reported. Clicks on the menu's last rows exercise the

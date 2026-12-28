@@ -6,7 +6,8 @@ import type { SubtitleCue } from '@/lib/api/subtitles-types';
 import { formatSubtitleTime } from '@/lib/api/subtitle-utils';
 import { formatNumber, fillTemplate } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
-import { VOWEL_MARKS_FAMILY, saveVowelMarks, vowelMarksSaved } from '@/lib/video/caption-font';
+import { saveVowelMarks, vowelMarksSaved } from '@/lib/video/caption-font';
+import { VOWEL_MARKS_FONT, captionFace } from '@/lib/video/caption-style';
 import { isArabicCaption, vowelMarkRuns, type MarkedRun } from '@/lib/video/caption-vowel-marks';
 import { AR_TRANSLATIONS, EN_TRANSLATIONS } from '@/lib/video/i18n/translations';
 
@@ -25,7 +26,7 @@ function MarkedText({ text, runs }: { text: string; runs: MarkedRun[] }) {
   for (const run of runs) {
     parts.push(text.slice(at, run.start));
     parts.push(
-      <span key={run.start} data-vowel-marks style={{ fontFamily: `'${VOWEL_MARKS_FAMILY}', sans-serif` }}>
+      <span key={run.start} data-vowel-marks style={captionFace(VOWEL_MARKS_FONT)}>
         {text.slice(run.start, run.end)}
       </span>,
     );
@@ -90,17 +91,17 @@ export default function SubtitlePreview({
             <select
               id={fontId}
               data-testid="subtitle-preview-font"
-              value={vowelMarks ? 'vowel-marks' : 'usual'}
+              value={vowelMarks ? VOWEL_MARKS_FONT : 'usual'}
               aria-describedby={vowelMarks ? `${fontId}-hint` : undefined}
               onChange={(e) => {
-                const on = e.target.value === 'vowel-marks';
+                const on = e.target.value === VOWEL_MARKS_FONT;
                 setVowelMarks(on);
                 saveVowelMarks(on);
               }}
               className="min-h-11 rounded-md border border-border bg-card px-2 text-foreground"
             >
               <option value="usual">{fonts.usual}</option>
-              <option value="vowel-marks">{fonts.vowelMarks}</option>
+              <option value={VOWEL_MARKS_FONT}>{fonts.vowelMarks}</option>
             </select>
           </div>
           {vowelMarks && <p id={`${fontId}-hint`} className="text-xs text-muted-foreground">{fonts.vowelMarksHint}</p>}

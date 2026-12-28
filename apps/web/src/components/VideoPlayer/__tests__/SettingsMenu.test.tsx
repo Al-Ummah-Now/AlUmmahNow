@@ -26,7 +26,8 @@ function fakePlayer({ live = false, tracked }: { live?: boolean; tracked?: boole
     { kind: 'subtitles', label: 'العربية', language: 'ar', mode: 'disabled' },
   ];
   const classes = new Set<string>();
-  const styleOpen = jest.fn();
+  let style: Record<string, unknown> = {};
+  const captionStyle = { getValues: () => style, setDefaults: () => { style = {}; }, setValues: (v: Record<string, unknown>) => { style = v; }, saveSettings: jest.fn(), updateDisplay: jest.fn() };
   const player = {
     el: () => el,
     on: (e: string, f: () => void) => { if (!handlers.has(e)) handlers.set(e, new Set()); handlers.get(e)!.add(f); },
@@ -40,12 +41,12 @@ function fakePlayer({ live = false, tracked }: { live?: boolean; tracked?: boole
     textTracks: () => text,
     audioTracks: () => [],
     playbackRate: (r?: number) => { if (r !== undefined) rate = r; return rate; },
-    getChild: (n: string) => (n === 'textTrackSettings' ? { open: styleOpen } : undefined),
+    getChild: (n: string) => (n === 'textTrackSettings' ? captionStyle : undefined),
     // A live window shorter than the tracker's threshold leaves the tracker off
     liveTracker: { isLive: () => live && (tracked ?? true) },
     duration: () => (live ? Infinity : 90),
   };
-  return { player, el, levels, text, classes, styleOpen, rate: () => rate };
+  return { player, el, levels, text, classes, captionStyle, rate: () => rate };
 }
 
 function openMenu(f: ReturnType<typeof fakePlayer>) {
@@ -148,8 +149,48 @@ describe('SettingsMenu', () => {
     expect(f.text.map((t) => t.mode)).toEqual(['disabled', 'showing']);
     fireEvent.click(document.querySelector('[data-row="captions"]')!);
     fireEvent.click(document.querySelector('[data-row="extra"]')!);
-    expect(f.styleOpen).toHaveBeenCalled();
     expect(screen.queryByTestId('player-settings-menu')).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'Caption style' });
+    // Outside the clipped frame; a choice is applied and kept at once
+    expect(f.el.contains(dialog)).toBe(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'High contrast' }));
+    expect(f.captionStyle.getValues()).toMatchObject({ color: '#FF0', backgroundOpacity: '1' });
+    expect(f.captionStyle.saveSettings).toHaveBeenCalledTimes(1);
+    expect(f.captionStyle.updateDisplay).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(f.el.querySelector('.vjs-fanous-settings'));
+  });
+
+  it('caption style names every choice in Arabic, and explains the vowel marks only once chosen', () => {
+    const f = fakePlayer();
+    render(<SettingsMenu player={f.player as unknown as Player} lang="ar" onShowShortcuts={jest.fn()} />);
+    openMenu(f);
+    fireEvent.click(document.querySelector('[data-row="captions"]')!);
+    fireEvent.click(document.querySelector('[data-row="extra"]')!);
+    const dialog = screen.getByRole('dialog', { name: 'نمط الترجمة' });
+    expect(dialog).toHaveAttribute('dir', 'rtl');
+    const names = screen.getAllByRole('radio', { hidden: true }).map((r) => r.closest('label')!.cloneNode(true) as HTMLElement).map((l) => { l.querySelectorAll('[aria-hidden]').forEach((x) => x.remove()); return l.textContent; });
+    expect(names.length).toBeGreaterThan(40);
+    for (const name of names) expect(name).toMatch(/^[\u0600-\u06FF ]+$/);
+    const hint = screen.getByTestId('caption-vowel-marks-hint');
+    expect(hint).not.toBeVisible();
+    fireEvent.click(screen.getByRole('radio', { name: 'بالتشكيل' }));
+    expect(hint).toBeVisible();
+    expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'vowel-marks' });
+    // A colour for a hidden band shows the band; Reset puts everything back
+    fireEvent.click(screen.getByTestId('caption-style-more'));
+    fireEvent.click(document.querySelector('[role="radiogroup"][aria-label="لون الشريط"] [data-value="#F00"] input')!);
+    expect(f.captionStyle.getValues()).toMatchObject({ windowColor: '#F00', windowOpacity: '1' });
+    fireEvent.click(screen.getByTestId('caption-style-reset'));
+    expect(f.captionStyle.getValues()).toMatchObject({ fontFamily: 'proportionalSansSerif', windowOpacity: '0', windowColor: '#000' });
+  });
+
+  it('has no shortcuts row where the player has none (the live page)', () => {
+    const f = fakePlayer();
+    render(<SettingsMenu player={f.player as unknown as Player} lang="en" />);
+    openMenu(f);
+    expect(rowIds()).toEqual(['quality', 'speed', 'captions']);
   });
 
   it('offers the shown caption track as a download (one language per file); none with captions off or no URL', () => {

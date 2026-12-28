@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { Player } from 'video.js';
+import { SettingsMenu } from '@/components/VideoPlayer/SettingsMenu';
 import { FitFrame } from '@/components/VideoPlayer/FitFrame';
 import { knownShape, rememberShape } from '@/lib/video/stream-shape';
 import { createVideoPlayer, disposeVideoPlayer } from '@/lib/video/videojs-setup';
@@ -37,6 +38,8 @@ export function LivePlayer({ src, lang, label, poster, autoplay = false, muted =
   const hostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<Player | null>(null);
   const [, setSeen] = useState(0);
+  // The gear's menu mounts once there is a player
+  const [ready, setReady] = useState<Player | null>(null);
   const ratio = knownShape(src) ?? 16 / 9;
   const onPlayerRef = useRef(onPlayer);
   onPlayerRef.current = onPlayer;
@@ -73,11 +76,15 @@ export function LivePlayer({ src, lang, label, poster, autoplay = false, muted =
         sources: [{ src, type: 'application/x-mpegURL' }],
       });
       playerRef.current = player;
-      player.ready(() => onPlayerRef.current?.(player, attachedAt));
+      player.ready(() => {
+        setReady(player);
+        onPlayerRef.current?.(player, attachedAt);
+      });
     } catch (error) {
       logger.error('[LivePlayer] Could not start the player', { error: error instanceof Error ? error.message : String(error) });
     }
     return () => {
+      setReady(null);
       onPlayerRef.current?.(null, attachedAt);
       disposeVideoPlayer(player);
       playerRef.current = null;
@@ -87,5 +94,10 @@ export function LivePlayer({ src, lang, label, poster, autoplay = false, muted =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, lang]);
 
-  return <FitFrame ref={hostRef} ratio={ratio} className="overflow-hidden rounded-lg" data-testid={testId} data-src={src} />;
+  return (
+    <>
+      <FitFrame ref={hostRef} ratio={ratio} className="overflow-hidden rounded-lg" data-testid={testId} data-src={src} />
+      {ready && <SettingsMenu player={ready} lang={lang} />}
+    </>
+  );
 }

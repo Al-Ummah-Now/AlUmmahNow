@@ -26,7 +26,7 @@ const EN = `WEBVTT
 Welcome, everyone. Today we talk about patience.
 `;
 const COPY = {
-  en: { option: 'With vowel marks (tashkeel)', hint: 'For Arabic captions. The marks are added automatically and can have mistakes.' },
+  en: { option: 'With vowel marks', hint: 'For Arabic captions. The marks are added automatically and can have mistakes.' },
   ar: { option: 'بالتشكيل', hint: 'للترجمة العربية. تُضاف الحركات تلقائيًا وقد يقع فيها خطأ.' },
 } as const;
 const FONT = 'Tashkeel Captions';
@@ -90,14 +90,18 @@ for (const lang of ['en', 'ar'] as const) {
       await shot('1-arabic-usual-font');
 
       const layer = await openStyle(page, player);
-      const select = layer.locator('.vjs-font-family select');
-      await expect(layer.locator('.vjs-fanous-caption-hint')).toBeHidden();
-      await select.selectOption({ label: COPY[lang].option });
-      await expect(layer.locator('.vjs-fanous-caption-hint')).toHaveText(COPY[lang].hint);
+      const hint = layer.getByTestId('caption-vowel-marks-hint');
+      await expect(hint).toBeHidden();
+      // Its tile shows marks without the 1.9 MB font
+      expect(fonts).toEqual([]);
+      await layer.getByRole('radio', { name: COPY[lang].option }).check();
+      await expect(hint).toHaveText(COPY[lang].hint);
+      // The font draws Arabic, so its sample is Arabic on every page
+      await expect(layer.getByTestId('caption-style-sample')).toHaveText('أهلا بكم');
       await animationsDone(layer);
-      await layer.locator('.vjs-fanous-caption-hint').scrollIntoViewIfNeeded();
+      await hint.scrollIntoViewIfNeeded();
       await shot('2-setting', true);
-      await layer.locator('.vjs-done-button').click();
+      await layer.getByTestId('caption-style-done').click();
       await expect.poll(() => loaded(page)).toBe(true);
       expect(fonts).toHaveLength(1);
       await expect.poll(() => pieces(player)).toEqual([[usual[0]![0], true]]);
@@ -138,9 +142,9 @@ for (const lang of ['en', 'ar'] as const) {
 
       // Reset goes back to the usual font
       const again = await openStyle(page, player);
-      await expect(again.locator('.vjs-font-family select')).toHaveValue('vowel-marks');
-      await again.locator('.vjs-default-button').click();
-      await again.locator('.vjs-done-button').click();
+      await expect(again.getByRole('radio', { name: COPY[lang].option })).toBeChecked();
+      await again.getByTestId('caption-style-reset').click();
+      await again.getByTestId('caption-style-done').click();
       await expect.poll(() => pieces(player)).toEqual(usual);
       expect(errors).toEqual([]);
     });

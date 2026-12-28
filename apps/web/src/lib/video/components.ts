@@ -11,7 +11,7 @@ import { isLivePlayback, isTrackingLive } from './live-state';
 import { captionTracks } from './settings-model';
 import { getPlayerUi, setAutoplayNext, setTheatre, subscribePlayerUi } from './player-ui';
 import { formatPlayerTime } from './player-time';
-import { FULLSCREEN_EVENTS, layerHostFor, PLAYER_LAYER_ATTR } from './player-layer';
+import { layerHostFor, PLAYER_LAYER_ATTR } from './player-layer';
 
 import { metaSeparator } from '@/lib/i18n/meta-separator';
 /** Copy the controls need, from the player's translations. */
@@ -349,88 +349,4 @@ export function applyBuiltInIcons(playerEl: Element | null | undefined): void {
   for (const [selector, icons] of BUILT_IN_ICONS) {
     playerEl.querySelectorAll(selector).forEach((el) => setControlIcons(el, ...icons));
   }
-}
-
-interface CaptionSettingsHost {
-  addClass(name: string): void;
-  removeClass(name: string): void;
-  getChild(name: string): { getValues?(): Record<string, unknown>; on?(event: string, fn: () => void): void } | undefined;
-}
-
-/**
- * The theme styles captions until the viewer picks their own in Caption style. Video.js's
- * getValues() returns only the options that differ from its defaults, so an empty object means
- * the viewer has not customised anything.
- */
-export function syncCustomCaptions(player: CaptionSettingsHost): void {
-  const settings = player.getChild('textTrackSettings') ?? player.getChild('TextTrackSettings');
-  if (!settings?.getValues) return;
-  const sync = () => {
-    const custom = Object.keys(settings.getValues?.() ?? {}).length > 0;
-    if (custom) player.addClass('vjs-fanous-custom-captions');
-    else player.removeClass('vjs-fanous-custom-captions');
-  };
-  sync();
-  settings.on?.('modalclose', sync);
-}
-
-interface CaptionDialogHost {
-  el(): HTMLElement;
-  getChild(name: string): { el?(): HTMLElement; on?(event: string, fn: () => void): void } | undefined;
-  on?(event: string, fn: () => void): void;
-}
-
-/**
- * Caption style (Video.js's text track settings) is a dialog, so like every player dialog it opens
- * in the player layer (lib/video/player-layer.ts) over a scrim instead of inside the clipped frame.
- * The dialog element moves to the layer just before it opens (before Video.js focuses it), follows
- * the player into and out of fullscreen while open, and goes back where it was when it closes.
- */
-export function layerCaptionSettings(player: CaptionDialogHost, doc: Document = document): void {
-  const settings = player.getChild('textTrackSettings') ?? player.getChild('TextTrackSettings');
-  const dialog = settings?.el?.();
-  if (!settings?.on || !dialog) return;
-  let layer: HTMLElement | null = null;
-  let home: { parent: Node; next: Node | null } | null = null;
-  // The page behind does not scroll while the dialog is open, as with the shortcuts dialog
-  let bodyOverflow = '';
-
-  const place = () => {
-    if (layer) layerHostFor(player.el(), doc).appendChild(layer);
-  };
-  const open = () => {
-    if (layer) return;
-    home = { parent: dialog.parentNode ?? player.el(), next: dialog.nextSibling };
-    layer = doc.createElement('div');
-    layer.className = 'vjs-fanous-layer vjs-fanous-dialog-layer vjs-fanous-caption-layer';
-    layer.setAttribute(PLAYER_LAYER_ATTR, '');
-    layer.setAttribute('data-testid', 'player-caption-style-layer');
-    layer.dir = player.el().closest('[dir]')?.getAttribute('dir') || doc.documentElement.dir || 'ltr';
-    dialog.classList.add('vjs-fanous-caption-dialog');
-    layer.appendChild(dialog);
-    place();
-    bodyOverflow = doc.body.style.overflow;
-    doc.body.style.overflow = 'hidden';
-    for (const name of FULLSCREEN_EVENTS) doc.addEventListener(name, place);
-  };
-  // Video.js moves focus in only when it was inside the player, and listens for Escape on the dialog
-  // itself; opened from the portalled menu, focus would stay outside and Escape would do nothing
-  const focusIn = () => {
-    if (!dialog.contains(doc.activeElement)) dialog.focus();
-  };
-  const close = () => {
-    if (!layer) return;
-    for (const name of FULLSCREEN_EVENTS) doc.removeEventListener(name, place);
-    const hadFocus = layer.contains(doc.activeElement) || doc.activeElement === doc.body;
-    if (home) home.parent.insertBefore(dialog, home.next && home.next.parentNode === home.parent ? home.next : null);
-    if (hadFocus) player.el().querySelector<HTMLElement>('.vjs-fanous-settings')?.focus();
-    layer.remove();
-    doc.body.style.overflow = bodyOverflow;
-    layer = null;
-    home = null;
-  };
-  settings.on('beforemodalopen', open);
-  settings.on('modalopen', focusIn);
-  settings.on('modalclose', close);
-  player.on?.('dispose', close);
 }

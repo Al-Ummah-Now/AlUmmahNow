@@ -5,7 +5,7 @@
  */
 jest.mock('video.js', () => ({ __esModule: true, default: jest.fn() }));
 jest.mock('video.js/dist/lang/ar.json', () => ({}));
-jest.mock('@/lib/video/components', () => ({ registerFanousComponents: jest.fn(), applyBuiltInIcons: jest.fn(), layerCaptionSettings: jest.fn(), syncCustomCaptions: jest.fn() }));
+jest.mock('@/lib/video/components', () => ({ registerFanousComponents: jest.fn(), applyBuiltInIcons: jest.fn() }));
 jest.mock('@/lib/logger-client', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
 import videojs from 'video.js';
