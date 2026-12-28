@@ -694,13 +694,14 @@
 /* First-run touch gesture hint */
 .vjs-gesture-hint {
   position: absolute;
-  top: 0.75rem;
-  inset-inline: 0.75rem;
+  /* px: with larger text the room goes to the words, not to the space around them */
+  top: 12px;
+  inset-inline: 12px;
   z-index: 6;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
+  gap: 8px;
+  padding: 4px 12px;
   border-radius: 0.5rem;
   background: var(--fanous-player-menu);
   color: var(--fanous-player-icon);

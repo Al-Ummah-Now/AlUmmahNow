@@ -68,6 +68,27 @@ describe('showGestureHintOnce', () => {
     expect(hintIn(el)).not.toBeNull();
   });
 
+  it('takes larger text down until it is above the controls, never below its normal size', () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    const bar = el.appendChild(document.createElement('div'));
+    bar.className = 'vjs-progress-holder';
+    place(bar, 100, 140);
+    // 4px of height for each 1px of text
+    const size = (hint: HTMLElement) => parseFloat(hint.style.fontSize || '28');
+    const style = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '28px', opacity: '1' } as CSSStyleDeclaration);
+    const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { left: 0, right: 300, width: 300, top: 0, bottom: size(this) * 4, height: size(this) * 4 } as DOMRect;
+    });
+    showGestureHintOnce(el, 'en');
+    expect((hintIn(el) as HTMLElement).style.fontSize).toBe('23px');
+    // No room even at the normal size: it is not there
+    place(bar, 50, 90);
+    jest.advanceTimersByTime(300);
+    expect(hintIn(el)).toBeNull();
+    rect.mockRestore();
+    style.mockRestore();
+  });
+
   it('can be dismissed with a named button', () => {
     const el = document.createElement('div');
     showGestureHintOnce(el, 'en');

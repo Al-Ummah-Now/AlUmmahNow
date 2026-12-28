@@ -1,5 +1,5 @@
 /**
- * The first-run "Double-tap the sides" hint (src/lib/video/gesture-hint.ts) shares the player with the
+ * The first-run "Double-tap a side" hint (src/lib/video/gesture-hint.ts) shares the player with the
  * captions and the "Current chapter" note. Watched on every painted frame from the first Play: it never
  * covers a caption or the Play button, the note never shows with it, and its words and close button are on top.
  */
@@ -157,6 +157,44 @@ for (const lang of ['en', 'ar'] as const) {
     await expect(hint).toBeVisible();
     if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-label-gone-${lang}-320.png`) });
   });
+
+  for (const text of [100, 130, 200]) {
+    test(`touch hint stays above the controls at every width, ${lang}, text ${text}%`, async ({ page }, info) => {
+      test.slow();
+      for (const [width, height, embed] of [[320, 640], [320, 640, true], [344, 844], [360, 740], [390, 844], [430, 932], [740, 360], [820, 1180]] as [number, number, boolean?][]) {
+        const name = `${width}${embed ? '-embed' : ''}`;
+        await page.setViewportSize({ width, height });
+        const player = await openHarness(page, { lang });
+        // Larger text as the browser setting does it; an embed starts the hint below its "Watch on" row (embed-frame.css)
+        await page.addStyleTag({ content: `html { font-size: ${text}% !important; } ${embed ? '.vjs-gesture-hint { top: 48px !important; }' : ''}` });
+        const p = (await player.locator('.vjs-big-play-button').boundingBox())!;
+        await page.touchscreen.tap(p.x + p.width / 2, p.y + p.height / 2);
+        await expect(player).toHaveClass(/vjs-has-started/);
+        const hint = player.locator('.vjs-gesture-hint');
+        // The smallest frames have no room for the words at a size to read: there it stays away
+        const shows = !embed && !(width === 320 && text === 200);
+        if (shows) await expect(hint, `${name}: it has room`).toBeVisible();
+        else await page.waitForTimeout(1000);
+        const at = await player.evaluate((el) => {
+          const h = el.querySelector('.vjs-gesture-hint');
+          if (!h) return null;
+          const words = h.querySelector('span')!;
+          const holder = el.querySelector('.vjs-progress-holder')!.getBoundingClientRect();
+          // The handle is drawn around the middle of the bar, taller than it
+          const handle = parseFloat(getComputedStyle(el.querySelector('.vjs-play-progress')!, '::before').height);
+          const top = Math.min(holder.top, holder.top + holder.height / 2 - handle / 2, el.querySelector('.vjs-play-control')!.getBoundingClientRect().top);
+          return { room: top - h.getBoundingClientRect().bottom, size: parseFloat(getComputedStyle(h).fontSize), cut: words.scrollWidth - words.clientWidth };
+        });
+        if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-controls-${lang}-${name}-text${text}.png`) });
+        if (at) {
+          expect(at.room, `${name}: above the controls ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(4);
+          expect(at.size, `${name}: never below the normal size`).toBeGreaterThanOrEqual(14);
+          expect(at.cut, `${name}: no word cut`).toBeLessThanOrEqual(0);
+        } else expect(shows, `${name}: it is there`).toBe(false);
+        await page.evaluate(() => localStorage.removeItem('playerGestureHintSeen'));
+      }
+    });
+  }
 
   test(`touch hint can be dismissed and stays away, ${lang}`, async ({ page }) => {
     const player = await openHarness(page, { lang });

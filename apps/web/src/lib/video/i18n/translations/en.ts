@@ -15,7 +15,7 @@ export const EN_TRANSLATIONS: VideoPlayerTranslations = {
   },
 
   gestures: {
-    hint: 'Double-tap the sides to seek 10 seconds. Swipe up or down to change the volume.',
+    hint: 'Double-tap a side: 10 seconds. Swipe up or down: volume.',
     dismiss: 'Dismiss',
   },
 

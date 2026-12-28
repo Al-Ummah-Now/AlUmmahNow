@@ -27,6 +27,15 @@ const CLEARANCE = 4;
 export const GESTURE_HINT_SELECTOR = '.vjs-gesture-hint';
 /** What it never covers: captions, and Play until the video starts */
 const KEEP_CLEAR = '.vjs-big-play-button, .vjs-text-track-display .vjs-text-track-cue > div';
+/**
+ * The controls as drawn, shown or not: it stays above them, with larger text too. Not the bar's own box or the
+ * progress bar's 44px touch area, which reach over empty picture: a tap goes through the hint.
+ */
+const CONTROLS = '.vjs-progress-holder, .vjs-play-control';
+/** Room above the controls: the progress bar's handle stands 3px over it, more while it is dragged */
+const CONTROLS_CLEARANCE = 8;
+/** The hint's normal size: larger text comes down to it when the frame has no room */
+const NORMAL_TEXT_PX = 14;
 /** The progress bar's label (ProgressTooltip): there only while the pointer is on the bar, drawn outside the player */
 const BAR_LABEL = '.vjs-fanous-tip';
 const CHAPTER_NOTE = '.vjs-fanous-chapter-toast';
@@ -48,12 +57,30 @@ function markSeen(): void {
   }
 }
 
-function coversSomething(player: HTMLElement, hint: HTMLElement): boolean {
+function touches(hint: HTMLElement, others: Element[], clearance = CLEARANCE): boolean {
   const h = hint.getBoundingClientRect();
-  return [...player.querySelectorAll(KEEP_CLEAR), ...document.querySelectorAll(BAR_LABEL)].some((el) => {
+  return others.some((el) => {
     const c = el.getBoundingClientRect();
-    return c.width > 0 && c.left < h.right + CLEARANCE && c.right > h.left - CLEARANCE && c.top < h.bottom + CLEARANCE && c.bottom > h.top - CLEARANCE;
+    return c.width > 0 && c.left < h.right + clearance && c.right > h.left - clearance && c.top < h.bottom + clearance && c.bottom > h.top - clearance;
   });
+}
+
+/** Text as large as the reader set it, or as large as fits above the controls. False: no room at all */
+function fitAboveControls(player: HTMLElement, hint: HTMLElement): boolean {
+  const controls = [...player.querySelectorAll(CONTROLS)];
+  if (!touches(hint, controls, CONTROLS_CLEARANCE)) return true;
+  hint.style.fontSize = '';
+  let size = parseFloat(getComputedStyle(hint).fontSize) || 0;
+  while (touches(hint, controls, CONTROLS_CLEARANCE)) {
+    size -= 1;
+    if (size < NORMAL_TEXT_PX) return false;
+    hint.style.fontSize = `${size}px`;
+  }
+  return true;
+}
+
+function coversSomething(player: HTMLElement, hint: HTMLElement): boolean {
+  return !fitAboveControls(player, hint) || touches(hint, [...player.querySelectorAll(KEEP_CLEAR), ...document.querySelectorAll(BAR_LABEL)]);
 }
 
 function noteShowing(player: HTMLElement): boolean {
@@ -113,6 +140,7 @@ export function showGestureHintOnce(player: HTMLElement, lang: SupportedLanguage
       return;
     }
     if (noteShowing(player)) return;
+    hint.style.fontSize = '';
     player.appendChild(hint);
     if (coversSomething(player, hint)) {
       hint.remove();
