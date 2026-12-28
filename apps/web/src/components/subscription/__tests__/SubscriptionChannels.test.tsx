@@ -32,6 +32,7 @@ jest.mock('@/hooks/useLanguage', () => ({
   }),
 }));
 
+import { SubscribedAvatar } from '../SubscribedChannelRow';
 import { SubscriptionFeed } from '../SubscriptionFeed';
 import { resetSubscriptionMenu, subscriptionsChanged } from '@/lib/subscriptions/menu-store';
 import { visitChannel } from '@/lib/subscriptions/visits';
@@ -277,4 +278,15 @@ it('an older server (eight, no pages): those, and All subscriptions', async () =
   await waitFor(() => expect(tiles()).toHaveLength(8));
   expect(intersect).toBeNull();
   expect(screen.getByTestId('subscription-channels-all')).toBeInTheDocument();
+});
+
+it('a picture that cannot be loaded gives way to the first letter', () => {
+  const { rerender } = render(<SubscribedAvatar avatarUrl="/gone.png" name="Quran Daily" size={56} />);
+  const avatar = screen.getByTestId('subscription-avatar');
+  fireEvent.error(avatar.querySelector('img')!);
+  expect(avatar.querySelector('img')).toBeNull();
+  expect(avatar).toHaveTextContent('Q');
+  // A new picture is tried
+  rerender(<SubscribedAvatar avatarUrl="/new.png" name="Quran Daily" size={56} />);
+  expect(avatar.querySelector('img')).not.toBeNull();
 });
