@@ -63,6 +63,7 @@ export interface CaptionDraft {
   cues: CaptionCue[];
   createdAt: string;
   updatedAt: string;
+  /** Empty on a caption version's file: its row says who */
   updatedBy: string;
   /** The draft version last published, and when */
   publishedVersion?: number;

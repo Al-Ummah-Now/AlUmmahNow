@@ -5,7 +5,7 @@
 import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { Enumeration } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import { captionMarkerRanges, captionVersionOriginalKey, featureGate, subtitleTrackSource } from '@al-ummah/shared-types';
+import { captionMarkerRanges, featureGate, subtitleTrackSource } from '@al-ummah/shared-types';
 import { fillServedTrack, quranCopyTag } from '../../lib/captions/drafts';
 import { editionFor } from '../../lib/quran/translations';
 import { readPublishedTrack } from '../../lib/subtitles/tracks';
@@ -89,15 +89,20 @@ export class SubtitlesGet extends OptionalAuthRoute {
       const subtitleBucket = c.env.subtitles;
 
       // The published track as WebVTT, or the file as the creator uploaded it: a machine track has none,
-      // nor has a version edited since
+      // nor has a version edited since. The WebVTT file viewers have now says which version it is, and
+      // so for every format: the list is written after it
       const isVtt = format === 'vtt' || !format;
       const contentType = isVtt ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8';
       const published = await readPublishedTrack(subtitleBucket, videoId, language);
       const original = () => {
-        const track = published?.track;
-        if (!published || (track && (subtitleTrackSource(track) !== 'creator' || track.format !== format))) return null;
-        if (!track?.versionId) return subtitleBucket.get(`${videoId}/original/${language}.${format}`);
-        return track.versionEdit === 1 ? subtitleBucket.get(captionVersionOriginalKey(videoId, track.language, track.versionId, format!)) : null;
+        if (!published) return null;
+        const { track, file } = published;
+        const is = (file.customMetadata ?? {}) as Record<string, string | undefined>;
+        if (is.versionId) return is.original && is.format === format ? subtitleBucket.get(is.original) : null;
+        // From before versions, or written this moment by a worker of that release: at its old place
+        const listed = track && !track.versionId ? track : undefined;
+        if ((is.track ?? (listed ? subtitleTrackSource(listed) : 'creator')) !== 'creator' || (listed && listed.format !== format)) return null;
+        return subtitleBucket.get(`${videoId}/original/${language}.${format}`);
       };
       const subtitleObject = isVtt ? (published?.file ?? null) : await original();
 

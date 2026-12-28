@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { addAuthToSchema } from '../../lib/openapi-auth';
 import R2Repository, { rethrowBusy } from '../../lib/r2Repo';
 import { ensureVersions } from '../../lib/captions/versionAdopt';
-import { syncPublished } from '../../lib/captions/versions';
+import { makeDefaultTrack } from '../../lib/captions/versions';
 import { captionsEnv } from '../captions/captionDrafts';
 import Queue, { MessageType } from '../../lib/queue';
 import type { VideoObject } from '@al-ummah/shared-types';
@@ -81,7 +81,7 @@ export class SubtitlesSetDefault extends AuthenticatedRoute {
       if (!live) {
         return c.json({ success: false, error: `No subtitle found for language: ${language}` }, 404);
       }
-      const tracks = await syncPublished(env, videoId, live.language, { makeDefault: true });
+      const tracks = await makeDefaultTrack(env, live);
 
       const queue = new Queue(c.env.queue);
       await queue.send(MessageType.VideoEdit, {

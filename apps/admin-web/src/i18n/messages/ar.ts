@@ -2387,6 +2387,7 @@ const ar: Messages = {
       searchRepairObjects: 'إصلاح عناصر الفهرس',
       searchReconcile: 'فحص فهرس البحث',
       livePurgeStreams: 'إزالة محادثات البث المحذوف',
+      captionsFinishChanges: 'إكمال تغييرات الترجمة النصية',
       mediaSweepOriginals: 'حذف أصول الرفع بعد انتهاء مدة الاحتفاظ',
       supportWebhook: 'حدث دفع للدعم',
       supportRelease: 'إتاحة الهدايا المحجوزة',

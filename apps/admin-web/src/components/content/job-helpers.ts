@@ -85,9 +85,9 @@ export function jobTargetHref(job: Pick<AdminJob, 'targetKind' | 'targetId'> & P
   if (job.kind === 'help.sync') return '/help';
   // The retention purge covers the whole site: its progress shows under Platform settings › Retention
   if (job.kind === 'retention.purge-deleted') return settingHref('platform-retention');
-  // The lake rebuild and the live purge cover the whole site: they stay on the jobs list
+  // The lake rebuild, the live purge and unfinished caption changes cover the whole site: they stay on the jobs list
   // So does "Retry all failed": it covers the failed jobs listed there
-  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed') return '/operations/jobs';
+  if (job.kind === 'analytics.lake-rebuild' || job.kind === 'live.purge-streams' || job.kind === 'captions.finish-changes' || job.kind === 'media.sweep-originals' || job.kind === 'jobs.retry-failed') return '/operations/jobs';
   if (job.targetKind === 'duplicates') return '/videos/duplicates';
   const base = job.targetKind === 'channel' ? '/channels' : job.targetKind === 'video' ? '/videos' : '/users';
   return `${base}/${encodeURIComponent(job.targetId)}`;

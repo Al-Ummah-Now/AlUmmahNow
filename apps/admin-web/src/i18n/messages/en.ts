@@ -2390,6 +2390,7 @@ const en = {
       searchRepairObjects: 'Repair index entries',
       searchReconcile: 'Check the search index',
       livePurgeStreams: 'Remove deleted live streams’ chat',
+      captionsFinishChanges: 'Finish caption changes',
       mediaSweepOriginals: 'Delete upload originals past their retention',
       supportWebhook: 'Support payment event',
       supportRelease: 'Release held gifts',

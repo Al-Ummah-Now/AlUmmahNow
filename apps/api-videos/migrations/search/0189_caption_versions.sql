@@ -61,14 +61,30 @@ CREATE INDEX IF NOT EXISTS idx_caption_versions_updated_by ON caption_versions (
 CREATE INDEX IF NOT EXISTS idx_caption_versions_published_by ON caption_versions (published_by) WHERE published_by IS NOT NULL;
 
 -- Per video and language: the last number given out (never again, also after a delete), and how many
--- times what viewers see was changed, which orders the writes of the published file.
+-- times what viewers see was changed, which orders the writes of the published file. synced_seq: the
+-- last change whose files and video record are all written; while it is behind, somebody finishes it
+-- (lib/captions/finish-changes.ts).
 CREATE TABLE IF NOT EXISTS caption_version_counters (
   video_id TEXT NOT NULL,
   language TEXT NOT NULL COLLATE NOCASE,
   last_number INTEGER NOT NULL DEFAULT 0,
   publish_seq INTEGER NOT NULL DEFAULT 0,
+  synced_seq INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (video_id, language)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_caption_version_counters_unsynced ON caption_version_counters (video_id, language) WHERE publish_seq > synced_seq;
+
+-- Deleted versions whose text is not removed yet: written in the step that deletes the row, gone when
+-- the files are. No person's id here.
+CREATE TABLE IF NOT EXISTS caption_version_deletions (
+  version_id TEXT PRIMARY KEY,
+  video_id TEXT NOT NULL,
+  language TEXT NOT NULL COLLATE NOCASE,
+  -- Made from an older draft, which goes with the last such version
+  legacy INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_caption_version_deletions_video ON caption_version_deletions (video_id);
 
 -- The version a job writes, the version a translation reads, and the press that started the job
 ALTER TABLE caption_jobs ADD COLUMN version_id TEXT;

@@ -99,6 +99,8 @@ import { runHelpSyncJob } from '../help/sync';
 import { runLakeRebuildJob, type LakeRebuildEnv } from '../analytics/lake-rebuild';
 import { runIndexRepairStep, type RepairJobEnv } from '../search/repairs';
 import { runLivePurgeStep, type LivePurgeEnv } from '../live/metadata';
+import { runCaptionChangesStep } from '../captions/finish-changes';
+import type { CaptionVersionsEnv } from '../captions/versions';
 import { runOriginalsSweepStep, type OriginalsSweepJobEnv } from '../media/originals-sweep-job';
 import { accessChangedFor } from '../websocket-notify';
 import { runSearchReconcileStep, type SearchReconcileEnv } from '../search/backfill';
@@ -3101,5 +3103,7 @@ export const ADMIN_JOB_HANDLERS: Record<Exclude<AdminJobKind, 'card.publish'>, J
 	'media.sweep-originals': (env, job) => runOriginalsSweepStep(env as OriginalsSweepJobEnv, job),
 	// Chat and reminders of deleted live streams (lib/live/metadata.ts, wiki E17)
 	'live.purge-streams': (env, job) => runLivePurgeStep(env as LivePurgeEnv, job),
+	// Caption changes a request could not finish: files, video record, texts of deleted versions (lib/captions/finish-changes.ts)
+	'captions.finish-changes': (env, job) => runCaptionChangesStep(env as CaptionVersionsEnv, job),
 };
 
