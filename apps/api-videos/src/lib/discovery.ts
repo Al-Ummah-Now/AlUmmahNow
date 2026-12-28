@@ -28,6 +28,8 @@ export interface DiscoveryVideo {
   description?: string;
   userId?: string;
   channelId?: string;
+  /** The channels credited on it, where a ranking asked for them (credits.ts withCreditedChannels) */
+  creditedChannels?: string[];
   channelName?: string;
   /** The channel's name per language (lib/channelName.ts) */
   channelNameLocalized?: Record<string, string>;
@@ -307,6 +309,11 @@ export interface RecommendationProfile {
   titleWords: Set<string>;
 }
 
+/** The video's own channel and the ones credited on it, each once. */
+export function channelsOf(video: Pick<DiscoveryVideo, 'channelId' | 'creditedChannels'>): string[] {
+  return [...new Set([video.channelId, ...(video.creditedChannels ?? [])].filter((id): id is string => !!id))];
+}
+
 /**
  * Build a weighted interest profile from seed videos (the video being watched
  * and/or the user's recent watch history). Earlier seeds weigh more.
@@ -324,7 +331,7 @@ export function buildProfile(seeds: DiscoveryVideo[]): RecommendationProfile {
       if (!key) return;
       map.set(key, (map.get(key) || 0) + weight);
     };
-    bump(profile.channelIds, seed.channelId);
+    for (const channelId of channelsOf(seed)) bump(profile.channelIds, channelId);
     bump(profile.categories, seed.category);
     for (const tag of seed.tags || []) {
       if (typeof tag === 'string' && tag.trim()) bump(profile.tags, normalize(tag));
@@ -346,7 +353,8 @@ export function buildProfile(seeds: DiscoveryVideo[]): RecommendationProfile {
 export function recommendationScore(candidate: DiscoveryVideo, profile: RecommendationProfile, now: number): number {
   let score = 0;
   if (candidate.category) score += (profile.categories.get(candidate.category) || 0) * 4;
-  if (candidate.channelId) score += (profile.channelIds.get(candidate.channelId) || 0) * 3;
+  // The best match of its channels, never their sum: a collaboration ranks no higher for having more of them (AUN-958, R16)
+  score += Math.max(0, ...channelsOf(candidate).map(id => profile.channelIds.get(id) || 0)) * 3;
 
   let tagScore = 0;
   let tagMatches = 0;

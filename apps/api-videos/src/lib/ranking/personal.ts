@@ -11,7 +11,8 @@
  * across channels. Nothing is stored: the list is computed per request.
  */
 import { ageRulesOn } from '../contentFlags';
-import { buildProfile, recommendationScore, type DiscoveryVideo } from '../discovery';
+import { collaborationsOn, withCreditedChannels } from '../credits';
+import { buildProfile, channelsOf, recommendationScore, type DiscoveryVideo } from '../discovery';
 import { indexedCandidates, indexedSeeds, loadRecentHistory } from '../recommendations';
 import { subscribedChannelIds } from '../subscription-store';
 import { subscriptionFeedIds } from '../feedIndex';
@@ -51,7 +52,7 @@ export function rankPersonal(inputs: PersonalInputs): Array<{ id: string; score:
 		.filter((v) => !inputs.watched.has(v.id))
 		.map((v) => {
 			const similarity = hasHistory ? recommendationScore(v, profile, inputs.now) : 0;
-			const subscribed = v.channelId && inputs.subscribed.has(v.channelId) ? SUBSCRIPTION_BOOST : 0;
+			const subscribed = channelsOf(v).some((id) => inputs.subscribed.has(id)) ? SUBSCRIPTION_BOOST : 0;
 			const position = inputs.sitePosition.get(v.id);
 			const site = position ? SITE_RANK_WEIGHT * (1 - (position - 1) / RAIL_LIMIT) : 0;
 			return { v: { id: v.id, channelId: v.channelId ?? null }, score: similarity + subscribed + site };
@@ -99,11 +100,13 @@ export async function personalOrder(env: PersonalEnv, userId: string, topIds: re
 	const seedMap = await indexed(db, history.seedIds);
 	// A video made for kids never shapes what is suggested, even one watched before it was marked (wiki E20 §5.5)
 	const kidsRules = await ageRulesOn(env).catch(() => true);
-	const seeds = history.seedIds.map((id) => seedMap.get(id)).filter((v): v is DiscoveryVideo => !!v && !(kidsRules && isMadeForKids(v)));
+	const credits = await collaborationsOn(env);
+	const own = history.seedIds.map((id) => seedMap.get(id)).filter((v): v is DiscoveryVideo => !!v && !(kidsRules && isMadeForKids(v)));
+	const seeds = credits ? await withCreditedChannels(db, own) : own;
 	const fromSubscriptions = subscribed.length ? ((await subscriptionFeedIds(env, subscribed, SUBSCRIPTION_CANDIDATES, 0))?.ids ?? []) : [];
 	const [similar, byId] = await Promise.all([
-		seeds.length ? indexedCandidates(db, seeds) : Promise.resolve([] as DiscoveryVideo[]),
-		indexed(db, [...new Set([...topIds, ...fromSubscriptions])]),
+		seeds.length ? indexedCandidates(db, seeds, false, credits) : Promise.resolve([] as DiscoveryVideo[]),
+		indexed(db, [...new Set([...topIds, ...fromSubscriptions])]).then(async (found) => (credits ? new Map((await withCreditedChannels(db, [...found.values()])).map((v) => [v.id, v])) : found)),
 	]);
 	for (const v of similar) byId.set(v.id, v);
 	return rankPersonal({
