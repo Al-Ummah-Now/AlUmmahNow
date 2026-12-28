@@ -283,6 +283,11 @@ test.describe('review pictures', () => {
     await page.mouse.move(0, 0);
     await animationsDone(dialogOf(page));
     await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => Promise.all(['caption-still', 'caption-still-tile'].map((name) => {
+      const img = new Image();
+      img.src = `/player/${name}.svg`;
+      return img.decode();
+    })));
     await page.screenshot({ path: path.join(dir!, `${name}.png`) });
   };
   for (const lang of ['en', 'ar'] as const) {

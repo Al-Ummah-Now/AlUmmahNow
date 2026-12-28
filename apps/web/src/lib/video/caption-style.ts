@@ -16,19 +16,25 @@ export const SAVED_STYLE_KEY = 'vjs-text-track-settings';
 export const VOWEL_MARKS_FONT = 'vowel-marks';
 export const VOWEL_MARKS_FAMILY = 'Tashkeel Captions';
 
-/** Light to dark. The values are Video.js's option values, letter for letter: it matches them exactly. */
-export const CAPTION_COLORS = [
-  ['#FFF', 'white'],
-  ['#FF0', 'yellow'],
-  ['#0FF', 'cyan'],
-  ['#0F0', 'green'],
-  ['#F0F', 'magenta'],
-  ['#F00', 'red'],
-  ['#00F', 'blue'],
-  ['#000', 'black'],
-] as const;
-export type CaptionColor = (typeof CAPTION_COLORS)[number][0];
-export type CaptionColorName = (typeof CAPTION_COLORS)[number][1];
+/** The eight colours Video.js offers, light to dark: each is red, green and blue fully on or off. */
+const CHANNELS = {
+  white: [1, 1, 1],
+  yellow: [1, 1, 0],
+  cyan: [0, 1, 1],
+  green: [0, 1, 0],
+  magenta: [1, 0, 1],
+  red: [1, 0, 0],
+  blue: [0, 0, 1],
+  black: [0, 0, 0],
+} as const;
+export type CaptionColorName = keyof typeof CHANNELS;
+type Digit<On> = On extends 1 ? 'F' : '0';
+type ValueOf<C> = C extends readonly [infer R, infer G, infer B] ? `#${Digit<R>}${Digit<G>}${Digit<B>}` : never;
+export type CaptionColor = ValueOf<(typeof CHANNELS)[CaptionColorName]>;
+
+/** Video.js's option value for a colour, letter for letter: it matches them exactly */
+const valueOf = <N extends CaptionColorName>(name: N) => `#${CHANNELS[name].map((on) => (on ? 'F' : '0')).join('')}` as ValueOf<(typeof CHANNELS)[N]>;
+export const CAPTION_COLORS: readonly (readonly [CaptionColor, CaptionColorName])[] = (Object.keys(CHANNELS) as CaptionColorName[]).map((name) => [valueOf(name), name] as const);
 
 export const CAPTION_SIZES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4] as const;
 export type CaptionSize = (typeof CAPTION_SIZES)[number];
@@ -70,12 +76,12 @@ export interface CaptionStyle {
 export const USUAL_STYLE: CaptionStyle = {
   fontPercent: 1,
   fontFamily: 'proportionalSansSerif',
-  color: '#FFF',
+  color: valueOf('white'),
   textOpacity: '1',
-  backgroundColor: '#000',
+  backgroundColor: valueOf('black'),
   backgroundOpacity: '1',
   edgeStyle: 'none',
-  windowColor: '#000',
+  windowColor: valueOf('black'),
   windowOpacity: '0',
 };
 
@@ -132,7 +138,7 @@ const usualLook: LookStyle = (({ fontPercent: _size, fontFamily: _font, ...look 
 
 export const CAPTION_LOOKS = {
   usual: usualLook,
-  contrast: { ...usualLook, color: '#FF0' },
+  contrast: { ...usualLook, color: valueOf('yellow') },
   soft: { ...usualLook, backgroundOpacity: '0.5' },
   // An outline keeps the words readable over a bright picture
   clear: { ...usualLook, backgroundOpacity: '0', edgeStyle: 'uniform' },
@@ -164,8 +170,10 @@ const FACES: Record<CaptionFont, CSSProperties> = {
 };
 export const captionFace = (font: CaptionFont): CSSProperties => FACES[font];
 
-const DARK = '#222';
-const LIGHT = '#ccc';
+/** Video.js's two greys for the edges */
+const grey = (level: number) => `rgb(${level}, ${level}, ${level})`;
+const DARK = grey(0x22);
+const LIGHT = grey(0xcc);
 const EDGE_SHADOWS: Record<CaptionEdge, string | undefined> = {
   none: undefined,
   dropshadow: `2px 2px 3px ${DARK}, 2px 2px 4px ${DARK}, 2px 2px 5px ${DARK}`,

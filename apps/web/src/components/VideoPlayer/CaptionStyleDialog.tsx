@@ -321,27 +321,7 @@ function Preview({ style, label, sample, lang }: { style: CaptionStyle; label: s
   );
 }
 
-/** A still with bright and dark parts, so a missing background or edge shows what it does */
+/** A still with bright and dark parts, so a missing background or edge shows what it does (public/player) */
 function Backdrop({ sun = false }: { sun?: boolean }) {
-  const id = useId();
-  return (
-    <svg className="vjs-fanous-cs-backdrop" viewBox="0 0 320 140" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2f6f9f" />
-          <stop offset=".55" stopColor="#9cc3cf" />
-          <stop offset="1" stopColor="#f6d9a8" />
-        </linearGradient>
-        <linearGradient id={`${id}-sand`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#e9bd7c" />
-          <stop offset="1" stopColor="#9a6234" />
-        </linearGradient>
-      </defs>
-      <rect width="320" height="140" fill={`url(#${id}-sky)`} />
-      {sun && <circle cx="190" cy="45" r="13" fill="#fff3d2" />}
-      <path d="M0 88 52 58l30 20 44-34 46 38 40-22 52 30 56-20v70H0z" fill="#5d7f92" />
-      <path d="M0 104c44-20 84-16 128-2s92 10 192-14v52H0z" fill={`url(#${id}-sand)`} />
-      <path d="M0 124c60-16 118-12 172-3s98 7 148-5v24H0z" fill="#6f4324" />
-    </svg>
-  );
+  return <span className="vjs-fanous-cs-backdrop" data-sun={sun || undefined} aria-hidden="true" />;
 }

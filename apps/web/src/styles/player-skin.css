@@ -1259,9 +1259,11 @@
 .vjs-fanous-layer .vjs-fanous-cs-backdrop {
   position: absolute;
   inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
+  background: url('/player/caption-still-tile.svg') 50% 100% / cover no-repeat;
+}
+
+.vjs-fanous-layer .vjs-fanous-cs-backdrop[data-sun] {
+  background-image: url('/player/caption-still.svg');
 }
 
 /* As Video.js lays a cue out: a band across the video, the words centred on their own background */
