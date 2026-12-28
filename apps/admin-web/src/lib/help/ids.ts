@@ -248,6 +248,7 @@ export const HELP_REGISTRY = {
     devices: card,
   },
   comments: {
+    approval: card,
     reply: badge,
     hidden: badge,
   },

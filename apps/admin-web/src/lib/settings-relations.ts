@@ -113,6 +113,7 @@ export const SETTING_IDS = [
   'live-streaming-routing',
 
   // Moderation, categorize, video review & alerts
+  'comment-approval',
   'ai-moderation-caps',
   'ai-moderation-policies',
   'ai-moderation-feedback',
@@ -452,6 +453,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<SettingId, SettingDefinition>> =
   },
 
   // --- Moderation, categorize, review & alerts ------------------------------
+  'comment-approval': {
+    id: 'comment-approval',
+    route: '/comments/settings',
+    anchor: 'comment-approval',
+    labelKey: 'relatedSettings.items.commentApproval',
+    pageLabelKey: 'nav.comments',
+    access: 'any_admin',
+  },
   'ai-moderation-caps': {
     id: 'ai-moderation-caps',
     route: '/moderation/ai/settings',
@@ -1078,6 +1087,10 @@ export const SETTINGS_RELATIONS: readonly SettingRelationEdge[] = Object.freeze(
   { from: 'live-streaming-routing', to: 'costs-fixed', kind: 'shared_budget' },
 
   // Moderation, categorize, video review & alerts
+  // Both decide what happens to a new comment; a video made for kids has none, whatever this says
+  { from: 'comment-approval', to: 'ai-moderation-policies', kind: 'affects' },
+  { from: 'comment-approval', to: 'age-rules-form', kind: 'depends_on' },
+  { from: 'comment-approval', to: 'platform-rate-limits', kind: 'affects' },
   { from: 'ai-moderation-caps', to: 'ai-moderation-policies', kind: 'affects' },
   { from: 'ai-moderation-caps', to: 'costs-workers-ai', kind: 'shared_budget' },
   { from: 'ai-moderation-caps', to: 'categorize-settings', kind: 'shared_budget' },

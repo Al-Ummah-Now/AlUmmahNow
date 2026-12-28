@@ -31,6 +31,7 @@ import { toPlaylistResponse } from './playlists';
 import { withPlaylistCovers } from './playlistCovers';
 import { isPostPublic } from './community-posts';
 import { withPostCounts } from './post-counters';
+import { withEffectiveComments } from './contentFlags';
 import { transformChannelSectionToView, transformVideoToView } from './transformations';
 import { hasValidSectionConsent } from './channelSectionAccess';
 import { clampItemCount, isListableChannel, isListablePlaylist, isListableVideo } from './channelSectionRules';
@@ -180,7 +181,7 @@ export async function populateSection(
     if (section.type === 'community_posts' && !(await isCommunityTabVisible(env, section.channelId))) {
       return { content: {}, isEmpty: true, emptyHint: 'communityTabHidden' };
     }
-    const content = await populateSectionContent(section, env, owner, options);
+    const content = await withViewerComments(await populateSectionContent(section, env, owner, options), env);
     const isEmpty = isSectionContentEmpty(section.type, content);
     return isEmpty ? { content, isEmpty, emptyHint: 'noContent' } : { content, isEmpty };
   } catch (error) {
@@ -192,6 +193,17 @@ export async function populateSection(
     });
     return { content: {}, isEmpty: true, emptyHint: 'loadFailed' };
   }
+}
+
+/** The videos of a section with the comment setting that applies to a viewer (lib/contentFlags) */
+async function withViewerComments(content: SectionContent, env: any): Promise<SectionContent> {
+  const videos = content.videos && (await withEffectiveComments(env, content.videos));
+  const { trailer, returning } = content.spotlight ?? {};
+  const spotlight = content.spotlight && {
+    ...(trailer ? { trailer: (await withEffectiveComments(env, [trailer]))[0] } : {}),
+    ...(returning ? { returning: (await withEffectiveComments(env, [returning]))[0] } : {}),
+  };
+  return { ...content, ...(videos ? { videos } : {}), ...(spotlight ? { spotlight } : {}) };
 }
 
 /** True when a section has nothing a visitor could see */

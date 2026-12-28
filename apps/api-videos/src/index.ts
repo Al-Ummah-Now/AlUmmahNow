@@ -35,7 +35,7 @@ import { sweepYoutubeImports } from './lib/youtube-import/sweep';
 import { createNotificationsInternalRouter } from './endpoints/notifications/notificationsInternal';
 import { createDownloadsInternalRouter } from './endpoints/downloads/downloadsInternal';
 import { createPlatformLimitsInternalRouter } from './endpoints/platform/platformLimitsInternal';
-import { readCommunityUploadLimitsView } from './lib/platform/limits';
+import { commentApprovalRequired, readCommunityUploadLimitsView } from './lib/platform/limits';
 import { sweepRunUsers } from './lib/e2e/runUserSweep';
 import { handlePlaylistAddBatch, isPlaylistAddMessage } from './lib/playlistUploadAdds';
 import { handleChannelCommentsBatch, isChannelCommentsMessage, startCommentPurge } from './lib/channelComments/jobs';
@@ -415,6 +415,13 @@ app.get('/api/community/upload-limits', async (c) => {
 	const view = await readCommunityUploadLimitsView(c.env);
 	c.header('Cache-Control', 'public, max-age=60');
 	return c.json({ success: true, result: { imageMb: view.imageMb, gifMb: view.gifMb } });
+});
+// Whether every new comment waits for its channel's approval (admin setting): public, for the notes beside
+// a channel's own comment settings, which keep showing the channel's choice
+app.get('/api/comments/policy', async (c) => {
+	const approvalRequired = await commentApprovalRequired(c.env);
+	c.header('Cache-Control', 'public, max-age=60');
+	return c.json({ success: true, result: { approvalRequired } });
 });
 app.post('/internal/categories/invalidate', handleInvalidateCategories);
 app.post('/internal/community/cards/retry', retryCardPublish);

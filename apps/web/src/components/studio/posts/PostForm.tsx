@@ -10,6 +10,7 @@ import { StudioBackLink } from '@/components/studio/StudioBackLink';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useHumanCheck } from '@/hooks/useHumanCheck';
 import { useMultiAccount } from '@/hooks/useMultiAccount';
+import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { ThemedSelectField } from '@/components/ui/ThemedSelectField';
 import { Switch } from '@/components/common/Switch';
@@ -602,6 +603,7 @@ export default function PostForm({ locale, channelId, post }: PostFormProps) {
                     data-testid="community-post-allow"
                   />
                 </div>
+                {commentsEnabled && <CommentApprovalNote about="queue" className="mt-3" />}
               </div>
             </section>
           </div>}

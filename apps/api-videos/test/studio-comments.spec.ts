@@ -108,6 +108,7 @@ async function setup(videoComments: unknown[] = []) {
 		community_posts: new MemoryBucket({ [`posts/${CH}/p1.json`]: post('p1'), [`posts/${CH}/index.json`]: { postIds: ['p1'], lastUpdated: '2026-11-01T00:00:00.000Z' } }),
 		playlists: new MemoryBucket(),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 		PROCESSING_CHECK_QUEUE: new RecordingQueue(),
 		ERRORS_INGEST_URL: 'https://admin.api.test/internal/errors',
 		INTERNAL_API_KEY: 'k',

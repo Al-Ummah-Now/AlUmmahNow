@@ -44,7 +44,8 @@ interface CommentProps {
   userId?: string;
   isPostOwner?: boolean;
   onCommentUpdated?: (comment: PostComment) => void;
-  onCommentDeleted?: (commentId: string) => void;
+  /** `wasHeld`: it still waited for approval, so no public count drops */
+  onCommentDeleted?: (commentId: string, wasHeld?: boolean) => void;
   onReplyCreated?: (reply: PostComment) => void;
   /** The identity the viewer acts as (its avatar and name), shown on the reply form */
   viewerAvatar?: string;
@@ -90,6 +91,8 @@ export default function Comment({
   const [hearted, setHearted] = useState(comment.isHeartedByCreator);
   const [pinned, setPinned] = useState(comment.isPinned);
   const [reportOpen, setReportOpen] = useState(false);
+  // The viewer just posted a reply that waits for the channel's approval
+  const [replyHeldNotice, setReplyHeldNotice] = useState(false);
 
   // Pinning another comment unpins this one in the parent list; keep local state in sync.
   useEffect(() => {
@@ -157,11 +160,23 @@ export default function Comment({
   const handleReplyCreated = (reply: PostComment) => {
     setReplies((prev) => [...prev, reply]);
     setRepliesCount((prev) => prev + 1);
+    setReplyHeldNotice(!!reply.isHeld);
     setShowReplyForm(false);
     setShowReplies(true);
     if (onReplyCreated) {
       onReplyCreated(reply);
     }
+  };
+
+  // A deleted reply leaves this thread; the post's total is the parent's
+  const handleReplyDeleted = (replyId: string, wasHeld?: boolean) => {
+    setReplies((prev) => prev.filter((reply) => reply.id !== replyId));
+    setRepliesCount((prev) => Math.max(0, prev - 1));
+    onCommentDeleted?.(replyId, wasHeld);
+  };
+
+  const handleReplyUpdated = (updated: PostComment) => {
+    setReplies((prev) => prev.map((reply) => (reply.id === updated.id ? updated : reply)));
   };
 
   const handleEdit = () => {
@@ -211,7 +226,7 @@ export default function Comment({
 
       if (result?.success) {
         if (onCommentDeleted) {
-          onCommentDeleted(comment.id);
+          onCommentDeleted(comment.id, !!comment.isHeld);
         }
       }
     } catch (error) {
@@ -322,6 +337,11 @@ export default function Comment({
                   ({isRTL ? 'معدل' : 'edited'})
                 </span>
               )}
+              {comment.isHeld && (
+                <span className="text-xs px-2 py-0.5 rounded bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink" data-testid="post-comment-held">
+                  {t.comments.heldBadge}
+                </span>
+              )}
             </div>
           </div>
 
@@ -397,8 +417,8 @@ export default function Comment({
           </p>
         )}
 
-        {/* Action Buttons */}
-        {!comment.deletedAt && (
+        {/* Action Buttons: none while the comment waits for approval, as on videos */}
+        {!comment.deletedAt && !comment.isHeld && (
           <div className={cn('flex items-center gap-4 mt-2')}>
             {/* Like Button. No "text-blue-" in the idle class, even under group-hover: the theme bridge paints any
                 class containing it in the link colour, so the idle icon was always amber (AUDIT-2 item 19) */}
@@ -475,6 +495,11 @@ export default function Comment({
           />
         )}
 
+        {/* A reply that waits for approval: the same notice as a new comment */}
+        {replyHeldNotice && (
+          <p className="mt-3 text-sm text-brand-ink dark:text-brand-ink" role="status" data-testid="post-reply-held-notice">{t.comments.heldNotice}</p>
+        )}
+
         {/* Replies List */}
         {showReplies && replies.length > 0 && (
           <div className={cn('mt-4 space-y-4', isRTL ? 'mr-4' : 'ml-4')}>
@@ -489,7 +514,8 @@ export default function Comment({
                 channelId={channelId}
                 userId={userId}
                 isPostOwner={isPostOwner}
-                onCommentDeleted={onCommentDeleted}
+                onCommentUpdated={handleReplyUpdated}
+                onCommentDeleted={handleReplyDeleted}
                 viewerAvatar={viewerAvatar}
                 viewerName={viewerName}
               />

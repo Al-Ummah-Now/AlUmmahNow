@@ -50,6 +50,7 @@ function env(stored = post()) {
 		community_posts: new SlowBucket({ [KEY]: stored, [`posts/${CH}/index.json`]: { postIds: ['p1'], lastUpdated: '2026-01-01T00:00:00.000Z' } }),
 		channels: new MemoryBucket(channels),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 		NOTIFICATIONS_DB: createSqliteD1(),
 	};
 }

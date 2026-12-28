@@ -6,6 +6,7 @@ import { Playlist, Channel as BusinessChannel, ResponseError } from "../../lib/t
 import R2Repository from "../../lib/r2Repo";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { transformVideoToView } from "../../lib/transformations";
+import { withEffectiveComments } from "../../lib/contentFlags";
 import { toPlaylistResponse, canOpenPlaylist, PlaylistType, VideoType } from "../../lib/playlists";
 import { resolvePlaylistCovers, resolveViewableVideoIds, type PlaylistCover, type VideoReadCache } from "../../lib/playlistCovers";
 import { logger } from "../../lib/logger";
@@ -89,7 +90,9 @@ function playbackFields(video: VideoType): ExpandedEntry['items'][number]['video
 async function finishExpanded(env: never, entry: ExpandedEntry): Promise<PlaylistBody> {
     const body: PlaylistBody = { ...entry.body };
     const inputs = entry.items.length ? await readPlaybackInputs(env) : undefined;
-    body.videoItems = await Promise.all(entry.items.map(({ view, video }) => withPlayback(env, video, { ...view }, 'playlist', inputs)));
+    // After the cache, so the site's comment switch applies at once
+    const views = await withEffectiveComments(env, entry.items.map(({ view }) => view));
+    body.videoItems = await Promise.all(entry.items.map(({ video }, i) => withPlayback(env, video, { ...views[i] }, 'playlist', inputs)));
     const first = entry.hasOwnThumbnail ? undefined : body.videoItems.find((video) => video.thumbnailUrl);
     if (first?.thumbnailUrl) body.cover = { videoId: first.id, thumbnailUrl: first.thumbnailUrl };
     return body;

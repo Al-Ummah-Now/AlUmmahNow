@@ -8,8 +8,13 @@
  * the default sizes) and the next one reads again. A fresh read (admin-api's GETs and the merge before a
  * save) throws PlatformLimitsReadError instead, so admin-api fails closed rather than saving a change on
  * top of the defaults and wiping the stored values.
+ *
+ * The comment approval switch has no safe default to fall back to: when it can't be read, comments wait
+ * for approval (commentApprovalRequired), so none is lost and none is shown that should have waited.
  */
 import {
+	COMMENT_APPROVAL_KEY,
+	commentApprovalView,
 	COMMUNITY_UPLOAD_LIMITS_KEY,
 	communityUploadLimitsOf,
 	communityUploadLimitsView,
@@ -18,8 +23,11 @@ import {
 	edgeRateLimitsProblem,
 	edgeRateLimitsView,
 	normaliseEdgeRateLimits,
+	parseCommentApprovalDoc,
 	parseCommunityUploadLimitsDoc,
 	PLATFORM_LIMITS_CACHE_MS,
+	type CommentApprovalDoc,
+	type CommentApprovalView,
 	type CommunityUploadLimits,
 	type CommunityUploadLimitsDoc,
 	type CommunityUploadLimitsView,
@@ -34,10 +42,12 @@ export type PlatformLimitsEnv = { global_settings?: R2Bucket };
 type Cached<T> = { at: number; value: T } | null;
 const rateCache = perTenant<Cached<EdgeRateLimitsDoc | null>>(() => null);
 const communityCache = perTenant<Cached<CommunityUploadLimitsDoc | null>>(() => null);
+const approvalCache = perTenant<Cached<CommentApprovalDoc | null>>(() => null);
 
 export function clearPlatformLimitsCache(): void {
 	rateCache.value = null;
 	communityCache.value = null;
+	approvalCache.value = null;
 }
 
 export class PlatformLimitsError extends Error {
@@ -128,4 +138,51 @@ export async function saveCommunityUploadLimits(env: PlatformLimitsEnv, value: {
 	communityCache.value = { at: now, value: doc };
 	logger.warn('[PlatformLimits] Community upload limits changed', { actorId, imageMb: doc.imageMb, gifMb: doc.gifMb });
 	return communityUploadLimitsView(doc);
+}
+
+/** The stored switch (null: never set). Throws when it can't be read or isn't one. */
+async function readApprovalDoc(env: PlatformLimitsEnv): Promise<CommentApprovalDoc | null> {
+	if (!env.global_settings) throw new Error('global_settings is not bound');
+	const object = await env.global_settings.get(COMMENT_APPROVAL_KEY);
+	if (!object) return null;
+	const doc = parseCommentApprovalDoc(await object.json());
+	if (!doc) throw new Error('The stored value is not a comment approval setting');
+	return doc;
+}
+
+/** For the admin page: always read again; throws PlatformLimitsReadError when it can't be. */
+export async function readCommentApprovalView(env: PlatformLimitsEnv, now = Date.now()): Promise<CommentApprovalView> {
+	try {
+		const doc = await readApprovalDoc(env);
+		approvalCache.value = { at: now, value: doc };
+		return commentApprovalView(doc);
+	} catch (error) {
+		throw new PlatformLimitsReadError(COMMENT_APPROVAL_KEY, error);
+	}
+}
+
+/**
+ * Whether every new comment waits for its channel's approval now. Never throws: a switch that can't be read
+ * counts as on (nothing is cached, so the next comment reads it again).
+ */
+export async function commentApprovalRequired(env: unknown, now = Date.now()): Promise<boolean> {
+	if (approvalCache.value && now - approvalCache.value.at < PLATFORM_LIMITS_CACHE_MS) return approvalCache.value.value?.required ?? false;
+	try {
+		const doc = await readApprovalDoc((env ?? {}) as PlatformLimitsEnv);
+		approvalCache.value = { at: now, value: doc };
+		return doc?.required ?? false;
+	} catch (error) {
+		logger.warn('[PlatformLimits] Could not read the comment approval switch; new comments wait for approval', { error: error instanceof Error ? error.message : String(error) });
+		return true;
+	}
+}
+
+export async function saveCommentApproval(env: PlatformLimitsEnv, required: unknown, actorId: string, now = Date.now()): Promise<CommentApprovalView> {
+	if (!env.global_settings) throw new Error('global_settings is not bound');
+	if (typeof required !== 'boolean') throw new PlatformLimitsError('not_a_boolean', 'required');
+	const doc: CommentApprovalDoc = { required, updatedAt: new Date(now).toISOString(), updatedBy: actorId };
+	await env.global_settings.put(COMMENT_APPROVAL_KEY, JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } });
+	approvalCache.value = { at: now, value: doc };
+	logger.warn('[PlatformLimits] Comment approval changed', { actorId, required });
+	return commentApprovalView(doc);
 }

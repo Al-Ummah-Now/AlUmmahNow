@@ -36,6 +36,7 @@ function env() {
 			member: { id: 'member', email: 'member@test.local', displayName: 'Member' },
 		}),
 		queue: new MemoryQueue(),
+		global_settings: new MemoryBucket(),
 	} as any;
 }
 

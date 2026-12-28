@@ -1,12 +1,13 @@
 /**
  * Content flags in api-videos (wiki E20 §5.4, §5.5). They act only while the `ageRules` switch is on.
  */
-import { applyContentFlags, featureGate, hasContentFlagInput, isMadeForKids, isMarkedForKids, loadVideoCategories, setKidsRulesOn, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem, type SearchDb } from '@al-ummah/shared-types';
+import { applyContentFlags, effectiveCommentSetting, featureGate, hasContentFlagInput, isMadeForKids, isMarkedForKids, loadVideoCategories, setKidsRulesOn, type ContentFlagFields, type ContentFlagInput, type ContentFlagProblem, type SearchDb } from '@al-ummah/shared-types';
 import type { Context } from 'hono';
 import { apiError } from './api-error';
 import { getCommentSettings, type CommentSettings } from './comments';
 import { featureOff } from './features/off';
 import { logger } from './logger';
+import { commentApprovalRequired } from './platform/limits';
 import R2Repository from './r2Repo';
 
 /**
@@ -60,9 +61,20 @@ export async function kidsVideo(env: { videos: R2Bucket } & object, videoId: str
 	return isMadeForKids(await new R2Repository<ContentFlagFields>(env.videos).getObject(videoId));
 }
 
-/** The video's comment setting as it applies: off on a video made for kids. */
+/** The video's comment setting as it applies: off on a video made for kids, held while the site has every comment wait. */
 export async function commentSettingsOf(env: unknown, video: (ContentFlagFields & { commentSettings?: unknown }) | null | undefined): Promise<CommentSettings> {
-	return (await kidsRulesApply(env, video)) ? 'off' : getCommentSettings(video);
+	if (await kidsRulesApply(env, video)) return 'off';
+	const own = getCommentSettings(video);
+	return own === 'on' ? effectiveCommentSetting(own, await commentApprovalRequired(env)) : own;
+}
+
+/**
+ * Video views as a viewer gets them: `commentSettings` is what applies while every comment waits for approval.
+ * Answers a creator edits from keep the channel's own setting and don't come through here.
+ */
+export async function withEffectiveComments<T extends { commentSettings?: string }>(env: unknown, views: T[]): Promise<T[]> {
+	if (!views.some((view) => view.commentSettings === 'on') || !(await commentApprovalRequired(env))) return views;
+	return views.map((view) => (view.commentSettings ? { ...view, commentSettings: effectiveCommentSetting(view.commentSettings, true) } : view));
 }
 
 /**

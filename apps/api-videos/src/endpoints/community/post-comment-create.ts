@@ -5,7 +5,9 @@ import { z } from 'zod';
 import sanitizeHtml from 'sanitize-html';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import Queue, { MessageType } from '../../lib/queue';
+import { ownsRecord } from '../../lib/channelAccess';
+import { commentApprovalRequired } from '../../lib/platform/limits';
+import { countPublishedReply, notifyReplied, sendPostCommentCreated } from '../../lib/postCommentPublish';
 import type {
   PostComment,
   PostCommentCreateRequest,
@@ -13,10 +15,9 @@ import type {
   PostCommentIndex,
   Channel,
 } from '@al-ummah/shared-types';
-import { findPostComment, getChannelObject, topLevelCommentKey, recordReplyParent } from './post-comment-helpers';
-import { notifyUserInBackground } from '../../lib/websocket-notify';
+import { findPostComment, getChannelObject, mayReplyTo, publicPostComment, topLevelCommentKey, recordReplyParent } from './post-comment-helpers';
 import { scanInBackground } from '../../lib/moderation-scan';
-import { can, channelParams, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields } from '@al-ummah/shared-types';
+import { can, channelRoleOf, localizedChannelNames, localizedDisplayNames, resolveDisplayName, type NameFields } from '@al-ummah/shared-types';
 import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 import { isBlocked } from '../../lib/channelComments/blocks';
 import { logger } from '../../lib/logger';
@@ -45,7 +46,7 @@ const createCommentSchema = {
   tags: ['Community Posts - Comments'],
   summary: 'Create a comment on a post',
   description:
-    'Create a new top-level comment or reply to an existing comment. Threading depth limited to 1 level.',
+    'Create a new top-level comment or reply to an existing comment. Threading depth limited to 1 level. While the site has every comment wait for approval, the comment is stored for the channel to review (`isHeld: true`) and only its author sees it until then.',
   request: {
     params: z.object({
       channelId: Str({ description: 'Channel ID that owns the post' }),
@@ -143,6 +144,8 @@ export class CreatePostComment extends AuthenticatedRoute {
     let parentComment: PostComment | null = null;
     // Author of the comment being replied to (notified, Story 29.10)
     let replyToUserId: string | undefined;
+    const replyToId = requestBody.parentCommentId;
+    const viewer = { userId, moderator: opened.reader.moderator === true };
     if (requestBody.parentCommentId) {
       const parentObj = await bucket.get(topLevelCommentKey(postId, requestBody.parentCommentId));
 
@@ -154,7 +157,7 @@ export class CreatePostComment extends AuthenticatedRoute {
         // top-level comment of that thread (YouTube-style) rather than rejected,
         // so the conversation stays together and clients need no special case.
         const { comment: replyTarget } = await findPostComment(bucket, postId, requestBody.parentCommentId);
-        if (replyTarget?.parentCommentId) {
+        if (replyTarget?.parentCommentId && mayReplyTo(replyTarget, viewer)) {
           replyToUserId = replyTarget.userId;
           const rootObj = await bucket.get(topLevelCommentKey(postId, replyTarget.parentCommentId));
           if (rootObj) {
@@ -164,7 +167,8 @@ export class CreatePostComment extends AuthenticatedRoute {
         }
       }
 
-      if (!parentComment) {
+      // One held from this person is not there for them
+      if (!parentComment || !mayReplyTo(parentComment, viewer)) {
         return c.json(
           {
             success: false,
@@ -222,6 +226,9 @@ export class CreatePostComment extends AuthenticatedRoute {
     // A member of the channel is never blocked (the block route refuses them).
     const blocked = await isBlocked(c.env.SEARCH_DB as never, postChannelId, userId);
 
+    // Site-wide: every comment waits for its channel, but its owner's own (as on a video that holds comments)
+    const waits = !blocked && (await commentApprovalRequired(c.env)) && !(await ownsRecord(c.env as never, { channelId: postChannelId }, userId));
+
     const comment: PostComment = {
       id: crypto.randomUUID(),
       postId,
@@ -239,6 +246,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       isHeartedByCreator: false,
       createdAt: new Date().toISOString(),
       ...(blocked ? { status: 'held' as const, heldBy: 'channel_block' as const } : {}),
+      ...(waits ? { status: 'held' as const, waiting: { replies: 0, ...(replyToId ? { replyToId } : {}) } } : {}),
     };
 
     // 4. Store comment
@@ -256,19 +264,13 @@ export class CreatePostComment extends AuthenticatedRoute {
         comment.id
       );
 
-      // Increment parent's repliesCount on the fresh parent (SCALABILITY-AUDIT
-      // AV-11): parallel replies all count, and a like / heart / edit of the
-      // parent at the same time is kept
-      if (parentComment) {
-        const parentKey = `comments/${postId}/top-level/${requestBody.parentCommentId}.json`;
-        const parent = (await patchComment<never>(bucket, parentKey, (fresh) => {
+      // Its thread counts it once it is public (parallel replies all count, SCALABILITY-AUDIT AV-11)
+      if (blocked) {
+        await patchComment<never>(bucket, topLevelCommentKey(postId, requestBody.parentCommentId), (fresh) => {
           fresh.repliesCount = (fresh.repliesCount || 0) + 1;
-        })).data;
-        // The parent was deleted while this reply was being added: keep the
-        // thread listed (the delete took it out of the index as reply-less)
-        if (parent?.deletedAt) {
-          await addToCommentIndex(bucket, `comments/${postId}/top-level/index.json`, postId, parent.id, 'start');
-        }
+        });
+      } else if (!waits) {
+        await countPublishedReply(bucket, postKey, postId, requestBody.parentCommentId);
       }
     } else {
       // Store as top-level comment
@@ -288,46 +290,28 @@ export class CreatePostComment extends AuthenticatedRoute {
       return c.json({ success: true, comment: { ...comment, status: undefined, heldBy: undefined } } as PostCommentCreateResponse, 201);
     }
 
-    // 5. Increment post's comments count
-    // Conditional write of the counter only (SCALABILITY-AUDIT AV-9)
-    await bumpPostComments(bucket, postKey, 1);
-
-    // 6. Send queue event for notification
-    const queue = new Queue(c.env.queue);
-    await queue.send(MessageType.PostCommentCreated, {
-      postId,
-      commentId: comment.id,
-      channelId: postChannelId,
-      actor: {
-        userId,
-        channelId: userChannelId,
-      },
-      parentCommentId: requestBody.parentCommentId,
-      timestamp: comment.createdAt,
-    });
-
     scanInBackground(c, { surface: 'post_comment', event: 'create', subjectId: comment.id, parentId: postId, authorId: userId, channelId: postChannelId, text: comment.content });
 
-    // Notify the author of the comment that was replied to (persisted in the notification center)
-    if (requestBody.parentCommentId && replyToUserId && replyToUserId !== userId) {
-      notifyUserInBackground(c, replyToUserId, {
-        notificationType: 'comment',
-        notificationKey: 'commentReply',
-        // Posted as a channel: its name per language (actorName_ar…), so an Arabic reader sees the Arabic name (#1610)
-        params: actorChannel?.name?.trim() ? channelParams('actorName', actorChannel) : { actorName: comment.userDisplayName || '' },
-        actionUrl: `/post/${encodeURIComponent(postId)}`,
-        actorUserId: userId,
-        entityId: comment.id,
-        dedupeKey: `reply:${comment.id}`,
-      });
+    if (waits) {
+      // Counted and announced when the channel approves it (lib/postCommentPublish)
+      logger.debug('[CreatePostComment] Waiting for approval', { postId, commentId: comment.id });
+    } else {
+      // 5. Count it: a top-level comment here, a reply with its thread above
+      // Conditional write of the counter only (SCALABILITY-AUDIT AV-9)
+      if (!requestBody.parentCommentId) await bumpPostComments(bucket, postKey, 1);
+
+      // 6. Tell the queue, and the author of the comment that was replied to
+      await sendPostCommentCreated(c.env, postChannelId, comment, userChannelId);
+      notifyReplied(c, comment, replyToUserId, actorChannel);
     }
 
+    const answer = publicPostComment(comment);
     const response: PostCommentCreateResponse = {
       success: true,
       // The channel's names per language on the answer only (never stored), as the lists add them (#1610)
       comment: actorChannel?.name?.trim()
-        ? (Object.keys(localizedChannelNames(actorChannel)).length ? { ...comment, userDisplayNameLocalized: localizedChannelNames(actorChannel) } : comment)
-        : (Object.keys(profileNames).length ? { ...comment, userDisplayNameLocalized: profileNames } : comment),
+        ? (Object.keys(localizedChannelNames(actorChannel)).length ? { ...answer, userDisplayNameLocalized: localizedChannelNames(actorChannel) } : answer)
+        : (Object.keys(profileNames).length ? { ...answer, userDisplayNameLocalized: profileNames } : answer),
     };
 
     return c.json(response, 201);

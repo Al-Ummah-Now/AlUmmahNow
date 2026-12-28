@@ -8,6 +8,7 @@
  * PUT    /api/library/watch-later/order        { videoIds } reorder (same set)
  */
 
+import { withEffectiveComments } from '../../lib/contentFlags';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
 import { AuthenticatedRoute, AppContext } from "../../base";
@@ -67,10 +68,10 @@ export class WatchLaterList extends AuthenticatedRoute {
 
 		const videoRepo = new R2Repository<VideoType>(c.env.videos);
 		const videos = await Promise.all(page.ids.map((id) => videoRepo.getObject(id)));
-		const items = await toLibraryVideoViews(
+		const items = await withEffectiveComments(c.env, await toLibraryVideoViews(
 			c.env.channels,
 			(await visibleVideos(videos, (v) => v as never, videoViewer({ channels: c.env.channels }, userId))) as VideoType[],
-		);
+		));
 
 		logger.debug("[WatchLater] Listed", { userId, total: ids.length, returned: items.length });
 		return {

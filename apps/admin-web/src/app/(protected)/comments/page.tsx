@@ -5,7 +5,7 @@ import { getI18n } from '@/i18n/server';
 import { ErrorAlert, linkClass } from '@/components/ui';
 import { FilterForm } from '@/components/content/FilterForm';
 import { DeleteRowButton } from '@/components/content/actions';
-import { Chip, EmptyState, MetaLine, PageHeader, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
+import { Chip, EmptyState, MetaLine, cardTable, tdClass, thClass, wideOnly } from '@/components/content/parts';
 import { pickParams, type SearchParams } from '@/components/content/query';
 import { TablePager } from '@/components/list/TablePager';
 import { LocalTime } from '@/components/LocalTime';
@@ -15,10 +15,13 @@ import { tablePageSize } from '@/lib/list/page-size-server';
 import { logger } from '@/lib/logger';
 import { adminUserName } from '@/lib/user-name';
 import { getNames } from '@/lib/api/audit';
+import { requireTab } from '@/lib/area-access';
+import { CommentsFrame } from './frame';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CommentsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  if (!(await requireTab('/comments', 'list'))) return null;
   const sp = await searchParams;
   const pageSize = await tablePageSize('comments', sp);
   const params = pickParams(sp, { q: 'text', videoId: 'text', userId: 'text', page: 'page' });
@@ -39,8 +42,7 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
   const userName = (id: string) => adminUserName({ displayName: names.users[id]?.name, email: names.users[id]?.email }, t('content.unnamedAccount'));
 
   return (
-    <div>
-      <PageHeader locale={locale} deletedKind="comment" title={t('comments.title')} subtitle={t('comments.subtitle')} total={data?.total} t={t} />
+    <CommentsFrame t={t} locale={locale} total={data?.total}>
       <FilterForm
         action="/comments"
         label={t('comments.title')}
@@ -108,6 +110,6 @@ export default async function CommentsPage({ searchParams }: { searchParams: Pro
           <TablePager table="comments" position={{ kind: 'page', page, total: data.total }} pageSize={pageSize} shown={data.items.length} />
         </>
       )}
-    </div>
+    </CommentsFrame>
   );
 }

@@ -33,7 +33,7 @@ const PAGES: [string, string][] = [
   ['sites', '/sites'], ['app-config', '/app-config'], ['mobile-apps', '/mobile-apps'], ['release-notes', '/release-notes'],
   ['newsletter', '/newsletter'], ['newsletter-issue', '/newsletter?issue=new'], ['invite', '/users/invites/new'], ['email-template', '/settings/emails/creator_invite'],
   ['payments-providers', '/payments'], ['payments-prices', '/payments?tab=prices'], ['payments-tax', '/payments?tab=tax'], ['payments-subscriptions', '/payments?tab=subscriptions'],
-  ['review-alerts', '/review-alerts'], ['moderation-review-settings', '/moderation/review/settings'], ['moderation-ai-settings', '/moderation/ai/settings'], ['moderation-csam', '/moderation/csam'],
+  ['review-alerts', '/review-alerts'], ['comments-settings', '/comments/settings'], ['moderation-review-settings', '/moderation/review/settings'], ['moderation-ai-settings', '/moderation/ai/settings'], ['moderation-csam', '/moderation/csam'],
   ['site-theme', '/site-theme'], ['approvals', '/approvals'], ['features', '/features'],
 ];
 

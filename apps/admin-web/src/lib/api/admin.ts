@@ -970,7 +970,16 @@ export async function saveCommunityUploadLimits(
   return mutate('/api/platform-limits/community-uploads', 'PUT', input);
 }
 
-export async function getPlatformLimitsHistory(key: 'rate-limits' | 'community-uploads'): Promise<{
+/** Whether every new comment waits for its channel's approval (Comments → Settings). */
+export async function getCommentApproval(): Promise<import('@al-ummah/shared-types').CommentApprovalView> {
+  return fetchAdmin('/api/platform-limits/comment-approval');
+}
+
+export async function saveCommentApproval(required: boolean): Promise<ActionResult<import('@al-ummah/shared-types').CommentApprovalView>> {
+  return mutate('/api/platform-limits/comment-approval', 'PUT', { required });
+}
+
+export async function getPlatformLimitsHistory(key: 'rate-limits' | 'community-uploads' | 'comment-approval'): Promise<{
   entries: { id: string; oldValue: string | null; newValue: string; actorId: string; createdAt: string }[];
 }> {
   return fetchAdmin(`/api/platform-limits/history?key=${key}&limit=10`);

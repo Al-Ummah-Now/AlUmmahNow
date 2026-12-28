@@ -16,6 +16,7 @@ import {
   withAuthorHandles,
   withViewerLikes,
   withAuthorNames,
+  withOwnWaitingReplies,
 } from './post-comment-helpers';
 
 const listCommentsSchema = {
@@ -168,7 +169,7 @@ export class ListPostComments extends OptionalAuthRoute {
 
     const response: PostCommentListResponse = {
       success: true,
-      comments: await withViewerLikes(bucket, postId, await withAuthorHandles(c.env.profiles, await withAuthorNames(c.env, comments)), viewerUserId),
+      comments: await withViewerLikes(bucket, postId, await withAuthorHandles(c.env.profiles, await withAuthorNames(c.env, await withOwnWaitingReplies(c.env, postId, comments, viewerUserId))), viewerUserId),
       pagination: {
         limit,
         cursor: paginatedIds.length > 0 ? paginatedIds[paginatedIds.length - 1] : undefined,

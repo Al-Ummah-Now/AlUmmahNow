@@ -1,5 +1,6 @@
 'use client';
 
+import { CommentApprovalNote } from '@/components/comments-shared/CommentApprovalNote';
 import { ComposerAvatar } from '@/components/comments-shared/ComposerAvatar';
 import { numberFormat as localeNumberFormat, fillTemplate, formatInteger } from '@al-ummah/shared-types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -225,6 +226,8 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
           </Link>
         ))}
       </nav>
+
+      <CommentApprovalNote about="queue" className="mt-4" />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Input
