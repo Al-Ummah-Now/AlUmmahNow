@@ -6,13 +6,16 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Hono } from 'hono';
 import type { SearchDb } from '@al-ummah/shared-types';
+import adminInternalRouter from '../src/routers/admin.router';
 import { ChannelTagCounterparts, ChannelTagSuggestions } from '../src/endpoints/channel/channelTags';
 import { InitiateBodySchema } from '../src/endpoints/video/uploadInitiate';
 import { PullBodySchema } from '../src/endpoints/video/uploadPull';
 import { VideoBulkUpdate } from '../src/endpoints/video/videoBulkUpdate';
 import { VideoUpdate } from '../src/endpoints/video/videoUpdate';
 import { LiveStreamInput, LiveStreamUpdateInput, VideoInput, VideoUpdateInput } from '../src/lib/model/input';
+import { withSearchSync } from '../src/lib/search/sync';
 import { machineTag } from '../src/lib/tags/counterparts';
 import { pickTagSuggestions, readChannelTags } from '../src/lib/tags/suggest';
 import { TemplateFieldsSchema } from '../src/lib/templates/validator';
@@ -268,5 +271,50 @@ describe('POST tag-counterparts', () => {
 		const owner = world().as('owner');
 		assert.equal((await owner.counterparts([])).status, 400);
 		assert.equal((await owner.counterparts(thirtyOne)).status, 400);
+	});
+});
+
+describe('the admin importer’s tags (internal routes; admin-api checks imports:manage)', () => {
+	const ADMIN = `usr_${'a'.repeat(32)}`;
+	const internal = (w: ReturnType<typeof world>, env: object = w.env) => {
+		const app = new Hono();
+		app.route('/internal/admin', adminInternalRouter as never);
+		return (path: string, method = 'GET', body?: unknown) => app.request(`/internal/admin${path}`, {
+			method, headers: { 'X-Admin-Actor': ADMIN, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+		}, env);
+	};
+	const result = async <T>(res: Response) => ((await res.json()) as { result: T }).result;
+
+	it('answers what the channel’s own editors get', async () => {
+		const w = world(translated({ patience: 'الصبر' }));
+		await w.video('a', ['Fiqh']);
+		const call = internal(w);
+		assert.deepEqual(
+			await result(await call('/import/channels/c1/tag-suggestions?q=f&limit=3')),
+			await data(await w.as('owner').suggest('?q=f&limit=3')),
+		);
+		assert.deepEqual(
+			await result(await call('/import/channels/c1/tag-counterparts', 'POST', { tags: ['patience', 'Prayer'] })),
+			await data(await w.as('owner').counterparts(['patience', 'Prayer'])),
+		);
+		assert.equal((await call('/import/channels/nope/tag-suggestions')).status, 404);
+		assert.equal((await call('/import/channels/nope/tag-counterparts', 'POST', { tags: ['a'] })).status, 404);
+		assert.equal((await call('/import/channels/c1/tag-counterparts', 'POST', { tags: [] })).status, 400);
+	});
+
+	it('an admin edit takes tags by the same rules, and the search index follows', async () => {
+		const w = world();
+		await w.env.videos.put('v1', JSON.stringify(videoFixture({ id: 'v1', userId: 'owner', channelId: 'c1', tags: ['old'] })));
+		const waits: Array<Promise<unknown>> = [];
+		// As src/index.ts wraps every request: a write to the videos bucket updates its search row
+		const call = internal(w, withSearchSync(w.env as never, { waitUntil: (p: Promise<unknown>) => void waits.push(p) } as never));
+		const res = await call('/videos/v1', 'PATCH', { tags: ['  fiqh ', '#Salah', 'FIQH', 'long word '.repeat(8)] });
+		assert.equal(res.status, 200, await res.clone().text());
+		const clean = ['fiqh', 'Salah', 'long word long word long word long word long word'];
+		assert.deepEqual((await (await w.env.videos.get('v1'))!.json() as { tags: string[] }).tags, clean);
+		while (waits.length) await waits.shift();
+		const row = await w.env.SEARCH_DB.prepare("SELECT json_extract(payload, '$.tags') AS tags FROM search_videos WHERE id = 'v1'").first<{ tags: string }>();
+		assert.deepEqual(JSON.parse(row!.tags), clean);
+		assert.equal((await call('/videos/v1', 'PATCH', { tags: thirtyOne })).status, 400);
 	});
 });

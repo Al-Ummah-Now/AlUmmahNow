@@ -6,14 +6,14 @@
  *   POST /api/channels/:channelId/tag-counterparts            { tags } → each one in the other language
  */
 import { z } from 'zod';
-import { can, channelRoleOf, MAX_TAGS, parseTagText, shortenTag } from '@al-ummah/shared-types';
+import { can, channelRoleOf } from '@al-ummah/shared-types';
 import { AuthenticatedRoute, type AppContext } from '../../base';
 import { apiError } from '../../lib/api-error';
 import { loadChannelRecord } from '../../lib/channelAccess';
 import { executionCtxOf } from '../../lib/channelComments';
 import { addAuthToSchema } from '../../lib/openapi-auth';
-import { tagCounterparts } from '../../lib/tags/counterparts';
-import { pickTagSuggestions, readChannelTags } from '../../lib/tags/suggest';
+import { CounterpartsBody, tagCounterparts } from '../../lib/tags/counterparts';
+import { suggestWhileTyping } from '../../lib/tags/suggest';
 
 const json = (schema: z.ZodType) => ({ content: { 'application/json': { schema } } });
 const answer = (data: z.ZodType) => ({ description: 'Success', ...json(z.object({ success: z.literal(true), data })) });
@@ -50,9 +50,8 @@ export class ChannelTagSuggestions extends AuthenticatedRoute {
 		const { params: { channelId }, query } = await this.getValidatedData<typeof this.schema>();
 		const refused = await refuseUnlessEditor(c, channelId, this.getUserId(c));
 		if (refused) return refused;
-		const db = (c.env as { SEARCH_DB?: D1Database }).SEARCH_DB;
-		const channelTags = db ? await readChannelTags(db as never, channelId) : [];
-		return c.json({ success: true, data: { suggestions: pickTagSuggestions(channelTags, query.q ?? '', query.limit) } }, 200, privateHeaders);
+		const suggestions = await suggestWhileTyping(c.env as never, channelId, query.q ?? '', query.limit);
+		return c.json({ success: true, data: { suggestions } }, 200, privateHeaders);
 	}
 }
 
@@ -62,7 +61,7 @@ export class ChannelTagCounterparts extends AuthenticatedRoute {
 			tags: ['Tags'],
 			summary: 'Tags in the other language',
 			description: "Each tag's Arabic or English counterpart, in the order asked: from the shared glossary, else machine translated. `counterpart` is null when there is none or translation is not available; that is never an error. For the channel's owner, admins and editors.",
-			request: { params, body: json(z.object({ tags: z.array(z.string().min(1).max(200)).min(1).max(MAX_TAGS) })) },
+			request: { params, body: json(CounterpartsBody) },
 			responses: {
 				'200': answer(z.object({
 					counterparts: z.array(z.object({
@@ -80,12 +79,7 @@ export class ChannelTagCounterparts extends AuthenticatedRoute {
 		const userId = this.getUserId(c);
 		const refused = await refuseUnlessEditor(c, channelId, userId);
 		if (refused) return refused;
-		// Matched as clean tags, answered under the text that was sent
-		const clean = body.tags.map((tag) => {
-			const { tags, tooLong } = parseTagText(tag);
-			return tags[0] ?? (tooLong[0] ? shortenTag(tooLong[0]) : tag);
-		});
-		const found = await tagCounterparts(c.env as never, userId, clean, executionCtxOf(c));
-		return c.json({ success: true, data: { counterparts: found.map((item, i) => ({ ...item, tag: body.tags[i] })) } }, 200, privateHeaders);
+		const counterparts = await tagCounterparts(c.env as never, userId, body.tags, executionCtxOf(c));
+		return c.json({ success: true, data: { counterparts } }, 200, privateHeaders);
 	}
 }

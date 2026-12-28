@@ -32,7 +32,7 @@ function setup(roles: string[], videos: { noProfile?: boolean; refuse?: { status
         }
         if (videos.refuse) return json(videos.refuse.status, { success: false, code: videos.refuse.code, error: 'refused' });
         if (!profileMade) return json(404, { success: false, code: 'user_not_found', error: 'The user has no videos profile' });
-        return json(200, { success: true, result: { channel: { id: 'ch_new', name: body.name, handle: body.handle ?? 'auto' } } });
+        return json(200, { success: true, result: { channel: { id: 'ch_new', name: body?.name, handle: body?.handle ?? 'auto' } } });
       },
     },
   };
@@ -58,6 +58,36 @@ describe('/api/admin/import', () => {
       assert.equal((await res.json()).code, 'forbidden');
     }
     assert.equal(calls.length, 0);
+  });
+
+  it('tags for a channel: api-videos answers, only with imports:manage, and a lookup that may use a model is audited', async () => {
+    const base = '/api/admin/import/channels/ch%201';
+    const refused = setup(['Moderator']);
+    for (const [path, init] of [[`${base}/tag-suggestions?q=a`], [`${base}/tag-counterparts`, post({ tags: ['Prayer'] })]] as const) {
+      assert.equal((await refused.req(path, init)).status, 403, path);
+    }
+    assert.equal(refused.calls.length, 0);
+    assert.equal((await refused.audit()).length, 0);
+
+    const { req, calls, audit } = setup(['Admin']);
+    const list = await req(`${base}/tag-suggestions?q=a&limit=5`);
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal((await list.json()).success, true);
+    assert.equal((await audit()).length, 0, 'typing is not audited');
+    assert.equal((await req(`${base}/tag-counterparts`, post({ tags: ['Prayer', 'Fiqh'] }))).status, 200);
+    assert.deepEqual(calls.map((x) => [x.method, x.path, x.actor, x.body]), [
+      ['GET', '/internal/admin/import/channels/ch%201/tag-suggestions', ADMIN, null],
+      ['POST', '/internal/admin/import/channels/ch%201/tag-counterparts', ADMIN, { tags: ['Prayer', 'Fiqh'] }],
+    ]);
+    const [row] = await audit();
+    assert.equal(row.key, 'content:import:ch 1');
+    assert.equal(row.actor_id, ADMIN);
+    assert.deepEqual(JSON.parse(row.new_value), { action: 'tags:counterparts', details: { tags: 2 } });
+
+    const missing = setup(['Admin'], { refuse: { status: 404, code: 'channel_not_found' } });
+    assert.equal((await missing.req(`${base}/tag-counterparts`, post({ tags: ['a'] }))).status, 404);
+    assert.equal((await missing.audit()).length, 0);
   });
 
   it('GET /me names the admin and what they may do', async () => {

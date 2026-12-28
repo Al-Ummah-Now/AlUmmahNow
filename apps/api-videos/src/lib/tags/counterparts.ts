@@ -4,8 +4,9 @@
  * short site texts (lib/translate/admin-fields.ts): its kill switch, budget, cache, Quran refusal
  * and wording rules. No answer is a normal answer: the tag field shows nothing.
  */
+import { z } from 'zod';
 import {
-	findGlossaryTerm, parseTagText, reportNeedsAction, tagKey, tagLanguage, type ErrorReporterEnv, type TagCounterpart, type TagLanguage,
+	findGlossaryTerm, MAX_TAGS, parseTagText, reportNeedsAction, shortenTag, tagKey, tagLanguage, type ErrorReporterEnv, type TagCounterpart, type TagLanguage,
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import { translateAdminFields, type AdminFieldPurpose } from '../translate/admin-fields';
@@ -14,12 +15,17 @@ import { languageOf } from './suggest';
 
 /** A creator's own daily allowance, apart from the Translate button's; cached answers are free */
 export const TAG_TRANSLATE_DAILY_ITEMS = 300;
+/** Staff importing whole folders (Admin Tools) */
+export const STAFF_TAG_TRANSLATE_DAILY_ITEMS = 5000;
 /** The offer is only useful while the creator is still at the field */
 const TRANSLATE_WAIT_MS = 12_000;
 /** Reasons for no answer that are not failures (the budget reports itself, in the processor) */
 const QUIET = new Set(['translation_paused', 'daily_limit', 'budget_spent']);
 
-const TAGS: AdminFieldPurpose = { usageKey: (userId) => `tags:${userId}`, dailyItems: TAG_TRANSLATE_DAILY_ITEMS, auditPrefix: 'tags' };
+const purpose = (dailyItems: number): AdminFieldPurpose => ({ usageKey: (userId) => `tags:${userId}`, dailyItems, auditPrefix: 'tags' });
+
+/** Body of `POST …/tag-counterparts`. */
+export const CounterpartsBody = z.object({ tags: z.array(z.string().min(1).max(200)).min(1).max(MAX_TAGS) });
 
 /** A machine answer as a tag, or null when it isn't one tag in the language asked for. */
 export function machineTag(text: string, language: TagLanguage, original: string): string | null {
@@ -29,13 +35,13 @@ export function machineTag(text: string, language: TagLanguage, original: string
 	return tagLanguage(tag) === language && tagKey(tag) !== tagKey(original) ? tag : null;
 }
 
-async function translate(env: InlineTranslateEnv, userId: string, from: TagLanguage, to: TagLanguage, texts: string[], ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Array<string | null>> {
+async function translate(env: InlineTranslateEnv, userId: string, from: TagLanguage, to: TagLanguage, texts: string[], dailyItems: number, ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<Array<string | null>> {
 	const none = texts.map(() => null);
 	if (!texts.length || !env.PROCESSOR) return none;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const answer = await Promise.race([
-			translateAdminFields(env, { userId, from, to, texts, field: 'tag' }, new Date(), TAGS),
+			translateAdminFields(env, { userId, from, to, texts, field: 'tag' }, new Date(), purpose(dailyItems)),
 			new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Tag translation took too long')), TRANSLATE_WAIT_MS); }),
 		]);
 		return texts.map((text, i) => {
@@ -59,7 +65,15 @@ async function translate(env: InlineTranslateEnv, userId: string, from: TagLangu
 	}
 }
 
-export async function tagCounterparts(env: InlineTranslateEnv, userId: string, tags: readonly string[], ctx?: { waitUntil(p: Promise<unknown>): void }): Promise<TagCounterpart[]> {
+/** Each tag's counterpart, in the order asked and under the text that was sent. */
+export async function tagCounterparts(
+	env: InlineTranslateEnv, userId: string, sent: readonly string[], ctx?: { waitUntil(p: Promise<unknown>): void }, dailyItems = TAG_TRANSLATE_DAILY_ITEMS,
+): Promise<TagCounterpart[]> {
+	// Matched as clean tags
+	const tags = sent.map((text) => {
+		const { tags: [tag], tooLong: [long] } = parseTagText(text);
+		return tag ?? (long ? shortenTag(long) : text);
+	});
 	const other = (language: TagLanguage): TagLanguage => (language === 'ar' ? 'en' : 'ar');
 	const answers = new Map<string, Pick<TagCounterpart, 'counterpart' | 'source'>>();
 	const ask: Record<TagLanguage, string[]> = { ar: [], en: [] };
@@ -72,12 +86,12 @@ export async function tagCounterparts(env: InlineTranslateEnv, userId: string, t
 		else ask[language].push(tag);
 	}
 	await Promise.all((['ar', 'en'] as const).map(async (from) => {
-		const found = await translate(env, userId, from, other(from), ask[from], ctx);
+		const found = await translate(env, userId, from, other(from), ask[from], dailyItems, ctx);
 		ask[from].forEach((tag, i) => { if (found[i]) answers.set(tag, { counterpart: found[i], source: 'machine' }); });
 	}));
-	return tags.map((tag) => {
+	return tags.map((tag, i) => {
 		const language = languageOf(tag);
 		const { counterpart, source } = answers.get(tag) ?? { counterpart: null, source: null };
-		return { tag, language, counterpart, counterpartLanguage: counterpart ? other(language) : null, source };
+		return { tag: sent[i]!, language, counterpart, counterpartLanguage: counterpart ? other(language) : null, source };
 	});
 }

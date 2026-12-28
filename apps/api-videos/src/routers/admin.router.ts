@@ -94,6 +94,9 @@ import { decideTierRequest, decisionNotificationPayload, listTierRequests, readR
 import { enqueueNotification, type NotificationsEnv } from '../lib/notifications';
 import { InitiateBodySchema, initiateUpload, type InitiateBody } from '../endpoints/video/uploadInitiate';
 import { loadChannelRecord } from '../lib/channelAccess';
+import { editedTags } from '../lib/tagInput';
+import { CounterpartsBody, STAFF_TAG_TRANSLATE_DAILY_ITEMS, tagCounterparts } from '../lib/tags/counterparts';
+import { suggestWhileTyping } from '../lib/tags/suggest';
 import { IMPORT_ATTACH_JOB_KIND, stageImportSidecars, validateSidecars, type AttachEnv } from '../lib/admin/importAttach';
 import { attachExistingSidecar, existingSidecarReply } from '../lib/admin/importExistingSidecar';
 import importSourcesRouter from './importSources.router';
@@ -246,6 +249,7 @@ const VideoEdit = z
 		description: z.string().max(10000).optional(),
 		descriptionLocalized: editedPair(10000).optional(),
 		isPublic: z.boolean().optional(),
+		tags: editedTags('The new tags').optional(),
 	})
 	.strict();
 
@@ -914,6 +918,24 @@ app.get('/import/quran-index', async (c) => {
 	const out = await readQuranIndex(c.env.MEDIA_PRIVATE as never);
 	if (!out) return c.json({ success: false, code: 'quran_index_unavailable', error: 'The Quran index is not available right now' }, 503);
 	return ok(c, out);
+});
+// Tags while an admin reviews an import: what the channel's own editors get from
+// /api/channels/:channelId/tag-… (lib/tags); admin-api checked imports:manage
+async function importChannel(c: Context<Env>): Promise<string> {
+	const channelId = c.req.param('channelId') ?? '';
+	const channel = await loadChannelRecord(c.env as never, channelId);
+	if (!channel || channel.isDeleted) throw new admin.AdminError(404, 'channel_not_found');
+	return channelId;
+}
+app.get('/import/channels/:channelId/tag-suggestions', async (c) => {
+	const { q, limit } = parse(z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(50).default(20) }), c.req.query());
+	return ok(c, { suggestions: await suggestWhileTyping(c.env as never, await importChannel(c), q, limit) });
+});
+app.post('/import/channels/:channelId/tag-counterparts', async (c) => {
+	const adminId = importingAdmin(c);
+	const { tags } = parse(CounterpartsBody, await body(c));
+	await importChannel(c);
+	return ok(c, { counterparts: await tagCounterparts(c.env as never, adminId, tags, executionCtxOf(c), STAFF_TAG_TRANSLATE_DAILY_ITEMS) });
 });
 app.get('/import/channels/:channelId/delivery', async (c) => ok(c, { takesRenditions: await channelTakesRenditions(c, c.req.param('channelId')) }));
 // What the server did with an imported video's renditions, for the app's queue and log: still staged,

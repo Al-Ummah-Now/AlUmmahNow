@@ -1910,6 +1910,8 @@ export interface VideoEdit {
 	descriptionLocalized?: Record<string, string | undefined>;
 	isPublic?: boolean;
 	thumbnailUrl?: string;
+	/** Clean tags (lib/tagInput.ts) */
+	tags?: string[];
 }
 
 export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoEdit, placeholder?: { channelId: string | null; expected: string; snapshot?: string }, lease?: DuplicateVideoLease): Promise<Row> {
@@ -1936,6 +1938,7 @@ export async function updateVideo(env: AdminServiceEnv, id: string, edit: VideoE
 			if (fresh.premiereHold && edit.isPublic !== fresh.isPublic) throw new AdminError(409, 'premiere_scheduled');
 			fresh.isPublic = edit.isPublic;
 		}
+		if (edit.tags !== undefined) fresh.tags = edit.tags;
 		if (edit.thumbnailUrl !== undefined) {
 			fresh.thumbnailUrl = edit.thumbnailUrl;
 			fresh.thumbnailType = 'custom';
