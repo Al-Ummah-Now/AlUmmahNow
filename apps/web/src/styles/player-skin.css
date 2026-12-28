@@ -2644,7 +2644,8 @@
 }
 
 /* Current-chapter toast (VideoPagePlayer/CurrentChapter.tsx): top end of the frame, clear of the
-   bar, the settings panel and the start-over pill */
+   bar, the settings panel and the start-over pill. It gives way to a caption that reaches it
+   (lib/video/chapter-note.ts) */
 .vjs-fanous-chapter-toast {
   position: absolute;
   z-index: 4;
@@ -2667,7 +2668,8 @@
   border: 1px solid var(--fanous-player-pill-edge);
   border-radius: 12px;
   background: var(--fanous-player-menu);
-  box-shadow: var(--fanous-player-menu-edge);
+  /* No shadow: a menu's reaches 40px down, over the captions, and dims their words */
+  box-shadow: none;
   color: var(--fanous-player-icon);
 }
 
@@ -2694,6 +2696,30 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* On a phone's frame the usual two lines of captions stand right under it: smaller, and a title on one
+   line, so both fit (longer or larger captions still take its place) */
+@media (max-width: 659px) {
+  .vjs-fanous-chapter-toast {
+    top: 8px;
+    inset-inline-end: 8px;
+    max-width: min(240px, calc(100% - 16px));
+  }
+
+  .vjs-fanous-chapter-toast-body {
+    padding: 4px 10px;
+    border-radius: 10px;
+  }
+
+  .vjs-fanous-chapter-toast-label {
+    font-size: 11px;
+  }
+
+  .vjs-fanous-chapter-toast-title {
+    font-size: 13px;
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* ---------- Error panel ---------- */
