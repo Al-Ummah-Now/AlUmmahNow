@@ -12,6 +12,7 @@ import { VideoFetch } from '../src/endpoints/video/videoFetch';
 import { SubtitlesGet } from '../src/endpoints/video/subtitlesGet';
 import { SubtitlesDownload } from '../src/endpoints/video/subtitlesDownload';
 import { readDraft } from '../src/lib/captions/drafts';
+import { runCaptionChangesStep } from '../src/lib/captions/finish-changes';
 import { ensureVersions } from '../src/lib/captions/versionAdopt';
 import { clearQuranCopyCache } from '../src/lib/quran/copy';
 import { MemoryBucket, MemoryQueue, buildApp, videoFixture } from './helpers';
@@ -356,7 +357,13 @@ describe('caption drafts', () => {
 
 		const other = env();
 		assert.equal((await app().request('/api/videos/v1/captions/drafts/ar', json('DELETE'), other as never)).status, 200);
-		assert.deepEqual([...other.subtitles.store.keys()], [], 'nothing of it is left');
+		assert.deepEqual([...other.subtitles.store.keys()], [captionDraftKey('v1', 'ar')], 'only the old draft file, which a worker of the release before may be writing');
+		assert.deepEqual(await ensureVersions(other as never, 'v1'), []);
+		await runCaptionChangesStep(other as never, { params: {} } as never);
+		assert.equal(other.subtitles.store.size, 1);
+		await (other.SEARCH_DB as unknown as D1Database).prepare("UPDATE caption_old_files SET due_at = '2026-01-01T00:00:00.000Z'").run();
+		await runCaptionChangesStep(other as never, { params: {} } as never);
+		assert.deepEqual([...other.subtitles.store.keys()], [], 'an hour later nothing of it is left');
 		assert.deepEqual(await ensureVersions(other as never, 'v1'), []);
 	});
 });
