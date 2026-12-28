@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { CommunityPost, formatPercent } from '@al-ummah/shared-types';
+import { CommunityPost, formatNumber, formatPercent } from '@al-ummah/shared-types';
 import { safeImageUrl } from '@/lib/security/safe-input';
 import { cn } from '@/lib/utils';
 
@@ -47,10 +47,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
       )}
 
       {/* Quiz Question */}
-      <div className={cn(
-        'font-semibold text-lg text-gray-900 dark:text-gray-100',
-        isRTL && 'text-right'
-      )}>
+      <div dir="auto" className="text-start font-semibold text-lg text-gray-900 dark:text-gray-100">
         {question}
       </div>
 
@@ -126,12 +123,12 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
                         />
                       </div>
                       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-                        {option.text}
+                        <bdi>{option.text}</bdi>
                       </p>
                     </div>
                   ) : (
                     <span className="flex-1 text-gray-900 dark:text-gray-100">
-                      {option.text}
+                      <bdi>{option.text}</bdi>
                     </span>
                   );
                 })()}
@@ -189,10 +186,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
             )}
           </div>
           {explanation && (
-            <p className={cn(
-              'text-gray-700 dark:text-gray-300',
-              isRTL && 'text-right'
-            )}>
+            <p dir="auto" className="text-start text-gray-700 dark:text-gray-300">
               {explanation}
             </p>
           )}
@@ -204,7 +198,7 @@ export default function QuizPost({ post, isRTL = false }: QuizPostProps) {
         'text-sm text-gray-500 dark:text-gray-400',
         isRTL && 'text-right'
       )}>
-        {totalAttempts} {isRTL ? 'محاولة' : totalAttempts === 1 ? 'attempt' : 'attempts'}{metaSeparator(isRTL ? 'ar' : 'en')}
+        {formatNumber(isRTL ? 'ar' : 'en', totalAttempts)} {isRTL ? 'محاولة' : totalAttempts === 1 ? 'attempt' : 'attempts'}{metaSeparator(isRTL ? 'ar' : 'en')}
         {formatPercent(isRTL ? 'ar' : 'en', successRate / 100)} {isRTL ? 'نسبة النجاح' : 'success rate'}
       </div>
     </div>
