@@ -1,31 +1,42 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { showGestureHintOnce, GESTURE_HINT_KEY, GESTURE_HINT_MS } from '../gesture-hint';
+import { showGestureHintOnce, GESTURE_HINT_KEY, GESTURE_HINT_MS, GESTURE_HINT_READ_MS } from '../gesture-hint';
 
 const hintIn = (el: HTMLElement) => el.querySelector('.vjs-gesture-hint');
 
 beforeEach(() => localStorage.clear());
 afterEach(() => jest.useRealTimers());
 
+/** A caption (or the note) where jsdom, which lays nothing out, would have none */
+const place = (el: Element, top: number, bottom: number) => {
+  el.getBoundingClientRect = () => ({ left: 0, right: 200, width: 200, top, bottom, height: bottom - top }) as DOMRect;
+};
+function playerWithCaption() {
+  const parent = document.body.appendChild(document.createElement('div'));
+  parent.innerHTML = '<div class="video-js"><div class="vjs-text-track-display"><div><div class="vjs-text-track-cue"><div>Words</div></div></div></div></div>';
+  const caption = parent.querySelector('.vjs-text-track-cue > div')!;
+  return { parent, player: parent.firstElementChild as HTMLElement, caption };
+}
+
 describe('showGestureHintOnce', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    document.body.replaceChildren();
+  });
+
   it('shows a localized hint the first time only', () => {
     const first = document.createElement('div');
     showGestureHintOnce(first, 'ar');
     expect(hintIn(first)?.textContent).toContain('انقر مرتين');
     expect(hintIn(first)?.getAttribute('dir')).toBe('rtl');
+    jest.advanceTimersByTime(GESTURE_HINT_MS + 500);
+    expect(hintIn(first)).toBeNull();
     expect(localStorage.getItem(GESTURE_HINT_KEY)).toBe('1');
 
     const second = document.createElement('div');
     showGestureHintOnce(second, 'ar');
+    jest.advanceTimersByTime(1000);
     expect(hintIn(second)).toBeNull();
-  });
-
-  it('removes itself after the timeout', () => {
-    jest.useFakeTimers();
-    const el = document.createElement('div');
-    showGestureHintOnce(el, 'en');
-    jest.advanceTimersByTime(GESTURE_HINT_MS);
-    expect(hintIn(el)).toBeNull();
   });
 
   it('can be dismissed with a named button', () => {
@@ -35,6 +46,59 @@ describe('showGestureHintOnce', () => {
     expect(close.getAttribute('aria-label')).toBe('Dismiss');
     close.click();
     expect(hintIn(el)).toBeNull();
+    expect(localStorage.getItem(GESTURE_HINT_KEY)).toBe('1');
+  });
+
+  it('never comes up over a caption, and shows once there is room', () => {
+    const { player, caption } = playerWithCaption();
+    place(caption, -10, 10);
+    showGestureHintOnce(player, 'en');
+    expect(hintIn(player)).toBeNull();
+    place(caption, 100, 120);
+    jest.advanceTimersByTime(300);
+    expect(hintIn(player)).not.toBeNull();
+  });
+
+  it('leaves at once when a caption reaches it, and counts as seen only when it could be read', () => {
+    const { player, caption } = playerWithCaption();
+    place(caption, 100, 120);
+    showGestureHintOnce(player, 'en');
+    jest.advanceTimersByTime(1000);
+    place(caption, -10, 10);
+    jest.advanceTimersByTime(20);
+    expect(hintIn(player)).toBeNull();
+    expect(localStorage.getItem(GESTURE_HINT_KEY)).toBeNull();
+
+    // Its second and last try on this video
+    place(caption, 100, 120);
+    jest.advanceTimersByTime(300);
+    expect(hintIn(player)).not.toBeNull();
+    jest.advanceTimersByTime(GESTURE_HINT_READ_MS);
+    place(caption, -10, 10);
+    jest.advanceTimersByTime(20);
+    expect(hintIn(player)).toBeNull();
+    expect(localStorage.getItem(GESTURE_HINT_KEY)).toBe('1');
+  });
+
+  it('waits for the chapter note to go', () => {
+    const { parent, player, caption } = playerWithCaption();
+    place(caption, 100, 120);
+    const note = parent.appendChild(document.createElement('div'));
+    note.className = 'vjs-fanous-chapter-toast';
+    showGestureHintOnce(player, 'en');
+    expect(hintIn(player)).toBeNull();
+    note.style.opacity = '0';
+    jest.advanceTimersByTime(300);
+    expect(hintIn(player)).not.toBeNull();
+  });
+
+  it('stops with the player, without counting as seen', () => {
+    const el = document.createElement('div');
+    showGestureHintOnce(el, 'en')();
+    expect(hintIn(el)).toBeNull();
+    jest.advanceTimersByTime(GESTURE_HINT_MS);
+    expect(hintIn(el)).toBeNull();
+    expect(localStorage.getItem(GESTURE_HINT_KEY)).toBeNull();
   });
 
   it('uses the player theme tokens instead of hard-coded colours (#1663)', () => {
@@ -42,7 +106,9 @@ describe('showGestureHintOnce', () => {
     const block = css.match(/\.vjs-gesture-hint\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(block).toContain('background: var(--fanous-player-menu)');
     expect(block).toContain('color: var(--fanous-player-icon)');
-    expect(block).toContain('box-shadow: var(--fanous-player-menu-edge)');
+    // An edge, not a menu's shadow: that dimmed the captions under it
+    expect(block).toContain('border: 1px solid var(--fanous-player-pill-edge)');
+    expect(block).not.toContain('box-shadow');
     expect(block).not.toMatch(/rgba\(|#[0-9a-f]{3,8}/i);
   });
 });

@@ -704,7 +704,8 @@
   border-radius: 0.5rem;
   background: var(--fanous-player-menu);
   color: var(--fanous-player-icon);
-  box-shadow: var(--fanous-player-menu-edge);
+  /* No shadow: a menu's reaches 40px down, over the captions, and dims their words */
+  border: 1px solid var(--fanous-player-pill-edge);
   font-size: 0.875rem;
   line-height: 1.4;
 }

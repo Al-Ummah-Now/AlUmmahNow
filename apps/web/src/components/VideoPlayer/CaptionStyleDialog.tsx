@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, X } from 'lucide-react';
+import { captionSize, usualSizeOn } from '@/lib/video/caption-size';
 import { trapFocus } from '@/lib/accessibility/focus-manager';
 import {
   applyCaptionStyle,
@@ -139,7 +140,7 @@ export function CaptionStyleDialog({ settings, playerElement, lang, onClose }: C
           </button>
         </div>
 
-        <Preview style={style} label={copy.preview} sample={copy.sample} lang={lang} />
+        <Preview usual={usualSizeOn(playerElement)} style={style} label={copy.preview} sample={copy.sample} lang={lang} />
 
         <div className="vjs-fanous-cs-body" data-testid="player-caption-style-body">
           <Section id={`${id}-look`} title={copy.look}>
@@ -317,7 +318,7 @@ function FontName({ font, name, lang }: { font: CaptionFont; name: string; lang:
 }
 
 /** The sample caption, drawn as Video.js draws a cue. Vowel marks are for Arabic, the font for the rest: with them on, a line of each. */
-function Preview({ style, label, sample, lang }: { style: CaptionStyle; label: string; sample: { en: string; ar: string }; lang: SupportedLanguage }) {
+function Preview({ usual, style, label, sample, lang }: { usual: number; style: CaptionStyle; label: string; sample: { en: string; ar: string }; lang: SupportedLanguage }) {
   const look = captionLook(style);
   const line = (words: SupportedLanguage, face: CSSProperties) => (
     <div lang={words} dir={words === 'ar' ? 'rtl' : 'ltr'} style={{ ...look.text, ...face }} data-testid={`caption-style-sample-${words}`}>{sample[words]}</div>
@@ -325,7 +326,7 @@ function Preview({ style, label, sample, lang }: { style: CaptionStyle; label: s
   return (
     <div className="vjs-fanous-cs-preview" role="group" aria-label={label} data-testid="caption-style-preview">
       <Backdrop sun />
-      <div className="vjs-fanous-cs-cue" data-marks={style.vowelMarks || undefined} style={{ ...look.band, '--cs-size': style.fontPercent } as CSSProperties}>
+      <div className="vjs-fanous-cs-cue" data-marks={style.vowelMarks || undefined} style={{ ...look.band, '--cs-usual': `${usual}px`, '--cs-size': captionSize(usual, style.fontPercent) / usual } as CSSProperties}>
         {/* A box around the whole line, as on the video: the marks stand higher than the letters */}
         {style.vowelMarks && <>{line('ar', { ...VOWEL_MARKS_FACE, display: 'inline-block' })}<br /></>}
         {line(style.vowelMarks ? 'en' : lang, captionFace(style.fontFamily))}

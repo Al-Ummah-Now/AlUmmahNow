@@ -7,7 +7,7 @@
  * - Mobile-first responsive design
  * - Fade in when chapter changes
  * - Auto-hide after 3 seconds
- * - Leaves at once when a caption reaches it, and stays away until the next chapter
+ * - Leaves at once when a caption reaches it, and stays away until the next chapter; so too while the touch hint is up
  * - Show on hover over progress bar
  * - Configurable in player settings
  */
@@ -19,7 +19,7 @@ import { flushSync } from 'react-dom';
 import type { VideoChapter } from '@al-ummah/shared-types';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getChapterTitle } from '@/lib/video/chapters';
-import { captionReachesNote, watchCaptions } from '@/lib/video/chapter-note';
+import { noteGivesWay, watchNote } from '@/lib/video/chapter-note';
 
 /** The fade in the class list below (duration-300) */
 const FADE_MS = 300;
@@ -40,7 +40,7 @@ export function CurrentChapter({
   const { t, isRTL, lang } = useLanguage();
   const [isVisible, setIsVisible] = useState(false);
   const note = useRef<HTMLDivElement>(null);
-  /** The chapter whose note gave way to a caption: gone at once, and not back when that caption goes, so it never blinks */
+  /** The chapter whose note gave way: gone at once, and not back when the caption goes, so it never blinks */
   const [yieldedTo, setYieldedTo] = useState<string | null>(null);
   const chapterId = chapter?.id ?? null;
   const yielded = chapterId !== null && yieldedTo === chapterId;
@@ -67,11 +67,11 @@ export function CurrentChapter({
     if (!enabled || !el || chapterId === null || yielded) return undefined;
     // Another chapter's: this one starts afresh, and so does that one when it comes round again
     setYieldedTo(null);
-    if (captionReachesNote(el)) {
+    if (noteGivesWay(el)) {
       setYieldedTo(chapterId);
       return undefined;
     }
-    const stop = watchCaptions(el, () => flushSync(() => setYieldedTo(chapterId)));
+    const stop = watchNote(el, () => flushSync(() => setYieldedTo(chapterId)));
     const faded = isVisible ? undefined : setTimeout(stop, FADE_MS);
     return () => {
       clearTimeout(faded);

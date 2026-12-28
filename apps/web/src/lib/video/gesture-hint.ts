@@ -1,6 +1,11 @@
 /**
- * First-run hint about the player's touch gestures (#87 item 10): shown once
- * per device, on touch devices only, and gone after a few seconds.
+ * First-run hint about the player's touch gestures (#87 item 10): once per device, on touch devices only,
+ * and gone after a few seconds.
+ *
+ * Captions come first, and the "Current chapter" note uses the same corner. So the hint comes up only
+ * where it covers no caption and no note is showing, leaves at once when a caption reaches it, and counts
+ * as seen when it could be read. Usually that is before the video starts. A small player with captions on
+ * may have no room for it: then it waits for the next video.
  */
 
 import { getTranslations } from './i18n/utils/getTranslations';
@@ -8,43 +13,113 @@ import type { SupportedLanguage } from './i18n/types';
 
 export const GESTURE_HINT_KEY = 'playerGestureHintSeen';
 export const GESTURE_HINT_MS = 6000;
+/** Up this long, it was read */
+export const GESTURE_HINT_READ_MS = 3000;
+/** Tries on one video: it never comes and goes with every caption */
+const TRIES = 2;
+const LOOK_EVERY_MS = 250;
+/** Room kept between the hint and the nearest caption */
+const CLEARANCE = 4;
+
+/** Also what the "Current chapter" note stays away for (chapter-note.ts) */
+export const GESTURE_HINT_SELECTOR = '.vjs-gesture-hint';
+const CAPTIONS = '.vjs-text-track-display .vjs-text-track-cue > div';
+const CHAPTER_NOTE = '.vjs-fanous-chapter-toast';
 
 function alreadySeen(): boolean {
   try {
-    if (localStorage.getItem(GESTURE_HINT_KEY)) return true;
-    localStorage.setItem(GESTURE_HINT_KEY, '1');
-    return false;
+    return localStorage.getItem(GESTURE_HINT_KEY) !== null;
   } catch {
     // Without storage the hint would return on every video, so stay quiet
     return true;
   }
 }
 
-/** Shows the hint unless this device has seen it. */
-export function showGestureHintOnce(playerElement: HTMLElement, lang: SupportedLanguage): void {
-  if (alreadySeen()) return;
+function markSeen(): void {
+  try {
+    localStorage.setItem(GESTURE_HINT_KEY, '1');
+  } catch {
+    // Storage blocked
+  }
+}
 
-  const { hint, dismiss } = getTranslations(lang).gestures;
-  const element = document.createElement('div');
-  element.className = 'vjs-gesture-hint';
-  element.setAttribute('role', 'status');
-  element.dir = lang === 'ar' ? 'rtl' : 'ltr';
+function overCaption(player: HTMLElement, hint: HTMLElement): boolean {
+  const h = hint.getBoundingClientRect();
+  return [...player.querySelectorAll(CAPTIONS)].some((caption) => {
+    const c = caption.getBoundingClientRect();
+    return c.width > 0 && c.left < h.right + CLEARANCE && c.right > h.left - CLEARANCE && c.top < h.bottom + CLEARANCE && c.bottom > h.top - CLEARANCE;
+  });
+}
+
+function noteShowing(player: HTMLElement): boolean {
+  const note = player.parentElement?.querySelector(CHAPTER_NOTE);
+  return !!note && getComputedStyle(note).opacity !== '0';
+}
+
+/** Shows the hint when there is room for it, unless this device has seen it. Returns the way to stop. */
+export function showGestureHintOnce(player: HTMLElement, lang: SupportedLanguage): () => void {
+  if (alreadySeen()) return () => undefined;
+
+  const { hint: words, dismiss } = getTranslations(lang).gestures;
+  const hint = document.createElement('div');
+  hint.className = GESTURE_HINT_SELECTOR.slice(1);
+  hint.setAttribute('role', 'status');
+  hint.dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   const text = document.createElement('span');
-  text.textContent = hint;
+  text.textContent = words;
 
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'vjs-gesture-hint-close';
   close.setAttribute('aria-label', dismiss);
   close.textContent = '×';
+  hint.append(text, close);
 
-  element.append(text, close);
-  playerElement.appendChild(element);
+  let tries = 0;
+  let upSince = 0;
+  let frame = 0;
 
-  const timer = setTimeout(() => element.remove(), GESTURE_HINT_MS);
-  close.addEventListener('click', () => {
-    clearTimeout(timer);
-    element.remove();
-  });
+  const takeDown = () => {
+    cancelAnimationFrame(frame);
+    hint.remove();
+  };
+  const stop = () => {
+    clearInterval(timer);
+    takeDown();
+  };
+  const done = () => {
+    markSeen();
+    stop();
+  };
+  // Before every paint: a caption moves with the time, its size, the controls and the frame
+  const watch = () => {
+    if (!overCaption(player, hint)) {
+      frame = requestAnimationFrame(watch);
+      return;
+    }
+    if (Date.now() - upSince >= GESTURE_HINT_READ_MS) done();
+    else if (tries >= TRIES) stop();
+    else takeDown();
+  };
+  const look = () => {
+    if (hint.parentNode) {
+      if (Date.now() - upSince >= GESTURE_HINT_MS) done();
+      return;
+    }
+    if (noteShowing(player)) return;
+    player.appendChild(hint);
+    if (overCaption(player, hint)) {
+      hint.remove();
+      return;
+    }
+    tries += 1;
+    upSince = Date.now();
+    frame = requestAnimationFrame(watch);
+  };
+
+  close.addEventListener('click', done);
+  look();
+  const timer = setInterval(look, LOOK_EVERY_MS);
+  return stop;
 }

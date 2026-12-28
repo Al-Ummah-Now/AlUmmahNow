@@ -854,22 +854,7 @@
   bottom: max(16px, var(--fanous-letterbox, 0px));
 }
 
-/* Video.js sizes cue text at 5% of the caption area's height, and the area stops above the control
-   bar: on a phone-width player that left about 6px text. 1em is Video.js's size (with the viewer's
-   Caption style size applied), so this only lifts text that would be under 13px. */
-.video-js.vjs-fanous .vjs-text-track-cue > div {
-  font-size: max(1em, 13px) !important;
-}
-
-/* Where the floor can apply (a 16:9 player under about 640px wide), the cue box Video.js measured at
-   its own size would leave the larger text hanging over the control bar: the box grows upward from
-   the bottom of the caption area instead, as Video.js does for a larger Caption style size. */
-@container fanous-player (max-width: 659px) {
-  .video-js.vjs-fanous .vjs-text-track-cue {
-    top: auto !important;
-    height: auto !important;
-  }
-}
+/* Their size, with the viewer's choice, and their places: lib/video/caption-size.ts */
 
 /* The vowel marks option's font (lib/video/caption-font.ts): on Arabic words only, never on Quran
    text. The face is in theme/font-faces.css, fetched when a caption first uses it; the captions keep
@@ -1272,13 +1257,14 @@
   position: absolute;
   inset-inline: 0;
   bottom: 10px;
-  font: calc(var(--cs-base) * var(--cs-size, 1)) / normal sans-serif;
+  /* The size on the video, or in the same proportion where that is larger than the sample's own */
+  font: calc(min(var(--cs-base), var(--cs-usual)) * var(--cs-size)) / normal sans-serif;
   text-align: center;
 }
 
 /* With vowel marks there are two lines, one more than twice the text's height: the size stops where both fit */
 .vjs-fanous-layer .vjs-fanous-cs-cue[data-marks] {
-  font-size: min(calc(var(--cs-base) * var(--cs-size, 1)), var(--cs-marks-most));
+  font-size: min(calc(min(var(--cs-base), var(--cs-usual)) * var(--cs-size)), var(--cs-marks-most));
 }
 
 .vjs-fanous-layer .vjs-fanous-cs-cue > div {

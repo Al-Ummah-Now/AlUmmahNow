@@ -806,7 +806,8 @@ export default function CustomVideoPlayer({
             enableLongPress: true,
             lang,
           });
-          showGestureHintOnce(player.el() as HTMLElement, lang);
+          const stopHint = showGestureHintOnce(player.el() as HTMLElement, lang);
+          player.on('dispose', stopHint);
         }
 
         // Phase 4.21: Setup accessibility enhancements
