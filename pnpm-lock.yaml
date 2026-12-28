@@ -79,7 +79,7 @@ importers:
         version: 5.9.3
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/admin-api:
     dependencies:
@@ -109,8 +109,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -128,7 +128,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/admin-web:
     dependencies:
@@ -149,7 +149,7 @@ importers:
         version: link:../../packages/theme-packages
       '@opennextjs/cloudflare':
         specifier: 1.21.2
-        version: 1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8))
+        version: 1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8))
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
@@ -201,7 +201,7 @@ importers:
         version: 5.9.3
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/api-videos:
     dependencies:
@@ -249,8 +249,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
@@ -268,7 +268,7 @@ importers:
         version: 5.9.3
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/cost-monitor:
     dependencies:
@@ -283,8 +283,8 @@ importers:
         version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -302,7 +302,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/log-service:
     dependencies:
@@ -363,8 +363,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -385,7 +385,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/media:
     dependencies:
@@ -400,8 +400,8 @@ importers:
         version: 0.3.7
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -419,7 +419,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/processor:
     dependencies:
@@ -434,8 +434,8 @@ importers:
         version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -465,7 +465,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/scheduler:
     dependencies:
@@ -480,8 +480,8 @@ importers:
         version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -499,7 +499,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/short-links:
     dependencies:
@@ -514,8 +514,8 @@ importers:
         version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -533,7 +533,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/status:
     dependencies:
@@ -548,8 +548,8 @@ importers:
         version: link:../../packages/tenancy
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@eslint/js':
         specifier: ^9.39.1
         version: 9.39.1
@@ -576,7 +576,7 @@ importers:
         version: 8.77.0(eslint@9.39.1(jiti@2.7.0))(typescript@5.9.3)
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/web:
     dependencies:
@@ -715,7 +715,7 @@ importers:
         version: 3.3.7
       '@opennextjs/cloudflare':
         specifier: 1.21.2
-        version: 1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8))
+        version: 1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8))
       '@playwright/test':
         specifier: ^1.66.1
         version: 1.66.1
@@ -793,7 +793,7 @@ importers:
         version: 5.9.3
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   apps/websocket-server:
     dependencies:
@@ -823,8 +823,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
-        specifier: ^5.20261217.1
-        version: 5.20261217.1
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
@@ -833,7 +833,7 @@ importers:
         version: 5.9.3
       wrangler:
         specifier: ^4.108.0
-        version: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+        version: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
 
   packages/admin-help: {}
 
@@ -1456,8 +1456,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@cloudflare/workers-types@5.20261217.1':
-    resolution: {integrity: sha512-0Mav2trcrOoKasQhMZ23WjvmwMMRGfM2obbKsn24dWEq6i/75pZHy/4qNLkqrPQZjNG1N02o3zZokwbw74Zdqg==}
+  '@cloudflare/workers-types@5.20261223.1':
+    resolution: {integrity: sha512-PEjuRkN/BvRDV2Wi56s2LQLjmQplNfApEa9eA27NLV+Nk5NGjSpoharpasnc16Dxs7TesTsu+fsN3FOqXdGiHA==}
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -3860,8 +3860,8 @@ packages:
   adhan@4.4.6:
     resolution: {integrity: sha512-cpLLcr6qxx+mLc6jgSXJwAAHxDFrhXhVLuzRbZPrpQKIEpJw+0LcfG6u9WEjq66kcTX/2sCkI3VztgRoUXBnFg==}
 
-  adm-zip@0.6.1:
-    resolution: {integrity: sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ==}
+  adm-zip@0.6.3:
+    resolution: {integrity: sha512-f3vcU7RXMwe4j+wyQuFDukdS7intYeaFXfvMf5SfnxjwCmCt3QafEGvrsQvOcyK9SWPyJGXlib4NzxMPKNa1Bg==}
     engines: {node: '>=14.0'}
 
   aes-decrypter@4.0.3:
@@ -7836,7 +7836,7 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20260706.1':
     optional: true
 
-  '@cloudflare/workers-types@5.20261217.1': {}
+  '@cloudflare/workers-types@5.20261223.1': {}
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
@@ -8753,7 +8753,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@opennextjs/cloudflare@1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8))':
+  '@opennextjs/cloudflare@1.21.2(next@16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rclone.js@0.6.6)(wrangler@4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8))':
     dependencies:
       '@ast-grep/napi': 0.45.3
       '@dotenvx/dotenvx': 2.38.2
@@ -8766,7 +8766,7 @@ snapshots:
       next: 16.4.6(patch_hash=rjcvrymyhc5zmkok6o556mivhe)(@babel/core@7.29.17)(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       resolve.exports: 2.0.4
       ts-tqdm: 0.8.6
-      wrangler: 4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8)
+      wrangler: 4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8)
       yargs: 18.2.1
     optionalDependencies:
       rclone.js: 0.6.6
@@ -10116,7 +10116,7 @@ snapshots:
 
   adhan@4.4.6: {}
 
-  adm-zip@0.6.1:
+  adm-zip@0.6.3:
     optional: true
 
   aes-decrypter@4.0.3:
@@ -12688,7 +12688,7 @@ snapshots:
 
   rclone.js@0.6.6:
     dependencies:
-      adm-zip: 0.6.1
+      adm-zip: 0.6.3
       mri: 1.2.0
     optional: true
 
@@ -13711,7 +13711,7 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20260706.1
       '@cloudflare/workerd-windows-64': 1.20260706.1
 
-  wrangler@4.108.0(@cloudflare/workers-types@5.20261217.1)(@types/node@22.20.8):
+  wrangler@4.108.0(@cloudflare/workers-types@5.20261223.1)(@types/node@22.20.8):
     dependencies:
       '@cloudflare/kv-asset-handler': 0.5.0
       '@cloudflare/unenv-preset': 2.16.1(unenv@2.0.0-rc.24)(workerd@1.20260706.1)
@@ -13722,7 +13722,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       workerd: 1.20260706.1
     optionalDependencies:
-      '@cloudflare/workers-types': 5.20261217.1
+      '@cloudflare/workers-types': 5.20261223.1
       fsevents: 2.3.3
     transitivePeerDependencies:
       - '@types/node'
