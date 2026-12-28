@@ -51,7 +51,7 @@ async function setSize(player: Locator, size: number): Promise<void> {
   }, size);
 }
 
-interface Drawn { size: number; usual: number; faults: string[] }
+interface Drawn { size: number; usual: number; /** The share of the caption area it takes, by width or height */ fills: number; faults: string[] }
 
 /** The caption's size as drawn, the usual size on this frame, and where the caption leaves its place */
 const drawn = (player: Locator): Promise<Drawn> => player.evaluate((el, floor) => {
@@ -67,7 +67,8 @@ const drawn = (player: Locator): Promise<Drawn> => player.evaluate((el, floor) =
     if (r.left < frame.left - 1 || r.right > frame.right + 1 || r.top < frame.top - 1 || r.bottom > frame.bottom + 1) faults.push(`outside the frame (${place})`);
     if (barUp && r.bottom > bar.getBoundingClientRect().top + 1) faults.push(`over the controls (${place}, controls from ${bar.getBoundingClientRect().top.toFixed(0)})`);
   }
-  return { size: parseFloat(getComputedStyle(text[text.length - 1]!).fontSize), usual: Math.max(floor, Math.round(area.height * 5) / 100), faults };
+  const last = text[text.length - 1]!.getBoundingClientRect();
+  return { size: parseFloat(getComputedStyle(text[text.length - 1]!).fontSize), fills: Math.max(last.width / area.width, last.height / area.height), usual: Math.max(floor, Math.round(area.height * 5) / 100), faults };
 }, USUAL_FLOOR);
 
 async function checkSteps(page: Page, player: Locator, shots: string): Promise<void> {
@@ -93,8 +94,13 @@ async function checkSteps(page: Page, player: Locator, shots: string): Promise<v
   for (let i = 1; i < STEPS.length; i++) {
     expect(sizes[i]! - sizes[i - 1]!, `${STEPS[i - 1]! * 100}% to ${STEPS[i]! * 100}% shows (${sizes.join(', ')})`).toBeGreaterThanOrEqual(1);
   }
-  // From the usual size up, the step is what it says
-  STEPS.forEach((step, i) => { if (step >= 1) expect(sizes[i]! / usual.size, `${step * 100}% of the usual size`).toBeCloseTo(step, 1); });
+  // From the usual size up, the step is what it says, or as large as its place allows
+  STEPS.forEach((step, i) => {
+    const times = sizes[i]! / usual.size;
+    if (step < 1) return;
+    expect(times, `${step * 100}% of the usual size`).toBeLessThan(step + 0.05);
+    if (times < step - 0.05) expect(short[i]!.fills, `${step * 100}% is ${times.toFixed(2)} times the usual size, so it must fill its place`).toBeGreaterThan(0.8);
+  });
   expect(faults).toEqual([]);
 }
 
@@ -169,6 +175,8 @@ export function captionSizeTests(layouts: SizeLayout[]): void {
 }
 
 async function openEmbed(page: Page, lang: 'en' | 'ar'): Promise<Locator> {
+  const { origin } = new URL(process.env.PLAYER_BASE_URL || `http://localhost:${process.env.PLAYER_PORT || 3101}`);
+  await page.context().addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: origin }]);
   await page.route('**/api/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"features":{}}' }));
   await routeFixtures(page, undefined, CAPTIONS);
   await page.goto(`/${lang}/dev/player?embed=1`);
