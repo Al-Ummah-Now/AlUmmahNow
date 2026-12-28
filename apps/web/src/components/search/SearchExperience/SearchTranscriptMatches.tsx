@@ -63,7 +63,7 @@ export function SearchTranscriptMatches({ matches, query }: { matches: SearchTra
                 href={`/${lang}/video/${encodeURIComponent(m.videoId)}?t=${Math.floor(m.startMs / 1000)}`}
                 className="group flex gap-3 rounded-lg p-2 hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="relative w-36 shrink-0 overflow-hidden rounded-md sm:w-44">
+                <div className="relative w-36 shrink-0 self-start overflow-hidden rounded-md sm:w-44">
                   <VideoThumbnail src={m.video.thumbnailUrl ?? ''} alt="" className="aspect-video h-auto w-full" />
                   <span dir="ltr" className="absolute bottom-1 end-1 inline-flex items-center gap-1 rounded bg-background/90 px-1.5 py-0.5 text-xs font-medium tabular-nums text-foreground">
                     <Play className="h-3 w-3" aria-hidden="true" />
