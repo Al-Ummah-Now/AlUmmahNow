@@ -100,7 +100,7 @@ export function TagField({ value, onChange, channelId, lookWhenUsed, choices, la
     const rest = draft.slice(0, draft.length - part.length).trimEnd();
     const next = addTags({ tags, draft: rest }, [tag], choices ? Infinity : MAX_TAGS);
     // No room: what was picked waits in the box with the reason
-    update(next.tags.length === tags.length && tags.length >= MAX_TAGS && !choices ? { tags, draft: tag } : next);
+    update(next.tags.length === tags.length && tags.length >= MAX_TAGS && !choices ? { tags, draft: `${rest}${rest && ' '}${tag}` } : next);
   };
 
   const remove = (tag: string) => {
