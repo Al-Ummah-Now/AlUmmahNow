@@ -25,6 +25,8 @@ export interface CommentProps {
   isEdited?: boolean;
   /** Held for the video owner's review (shown to the author and the owner) */
   isHeld?: boolean;
+  /** The viewer's own new text, which waits for approval: everyone else sees the earlier one */
+  isEditHeld?: boolean;
   likesCount?: number;
   isLiked?: boolean;
   /** Reactions are disabled for anonymous viewers / accounts without a channel */
@@ -91,6 +93,7 @@ export function CommentBody({
   avatar,
   isEdited,
   isHeld,
+  isEditHeld,
   likesCount,
   isLiked,
   canReact = false,
@@ -148,6 +151,11 @@ export function CommentBody({
               {t.comments.heldBadge}
             </span>
           )}
+          {isEditHeld && (
+            <span className="text-xs px-2 py-0.5 rounded bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink" data-testid="comment-edit-held">
+              {t.comments.editHeldBadge}
+            </span>
+          )}
         </div>
 
         {editing ? (
@@ -186,6 +194,9 @@ export function CommentBody({
           <p dir="auto" className="whitespace-pre-line break-words" data-testid="comment-text">
             <CommentText text={text} videoId={videoId} />
           </p>
+        )}
+        {isEditHeld && !editing && (
+          <p role="status" className="mt-1 text-sm text-muted-foreground" data-testid="comment-edit-held-notice">{t.comments.editHeldNotice}</p>
         )}
 
         {(showReactions || onDelete || onEdit || onReply || onApprove || actions) && !editing && (

@@ -62,6 +62,7 @@ describe('comment endpoints send ModerationScan', () => {
 			channels: new MemoryBucket(),
 			profiles: new MemoryBucket(),
 			queue: new MemoryQueue(),
+			global_settings: new MemoryBucket(),
 			MODERATION_QUEUE: moderation,
 		};
 	}

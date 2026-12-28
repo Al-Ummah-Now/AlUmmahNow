@@ -1,14 +1,12 @@
 import { Str } from "../../lib/chanfana-params";
-import { date, z } from "zod";
+import { z } from "zod";
 import { Video, ResponseError } from "../../lib/types";
 import R2Repository from "../../lib/r2Repo";
-import { maySpeakAs } from "../../lib/channelAccess";
-import Queue, { MessageType } from "../../lib/queue";
+import { maySpeakAs, ownsRecord } from "../../lib/channelAccess";
 import { AuthenticatedRoute, AppContext } from '../../base';
-import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, normalizeCommentText, publicComment } from "../../lib/comments";
-import { broadcastInBackground } from "../../lib/websocket-notify";
-import { scanInBackground } from '../../lib/moderation-scan';
-import { isRestrictedVideo } from '../../lib/visibility';
+import { MAX_COMMENT_LENGTH, StoredComment, findStoredComment, getCommentSettings, normalizeCommentText, publicComment } from "../../lib/comments";
+import { announceVideoCommentEdit, editComment, type EditOutcome } from "../../lib/commentEdits";
+import { commentApprovalRequired } from "../../lib/platform/limits";
 import { isClosedTo } from '../../lib/videoReadAccess';
 
 
@@ -16,6 +14,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 	schema = {
 		tags: ["Comments"],
 		summary: "Update a comment for a video",
+		description: "Only its author may. Where comments wait for approval (the video holds them, or the site has every comment wait), a new text for a public comment waits too: the answer has it with `isEditHeld: true`, and everyone else sees the earlier text until the channel approves it.",
 		request: {
 			params: z.object({
 				id: Str({ description: "Video id" }),
@@ -49,6 +48,7 @@ export class CommentUpdate extends AuthenticatedRoute {
 									id: z.string(),
 									text: z.string(),
 									videoId: z.string(),
+									isEditHeld: z.boolean().optional().describe("`text` waits for the channel's approval; others see the earlier text"),
 								}),
 							}),
 						}),
@@ -79,13 +79,12 @@ export class CommentUpdate extends AuthenticatedRoute {
 
 		const { id, cid } = request.params;
 		const userId = this.getUserId(c);
-		const channelId = request.headers.channelId || null;
 
 		// Get the video and find the comment
 		const bucket = c.env.videos;
 		type VideoType = z.infer<typeof Video>;
 		const repository = new R2Repository<VideoType>(bucket);
-		let video = await repository.getObject(id);
+		const video = await repository.getObject(id);
 
 		if (!video) {
 			return c.json({
@@ -127,21 +126,23 @@ export class CommentUpdate extends AuthenticatedRoute {
 			return c.json({ success: false, error: `Comment text must be at most ${MAX_COMMENT_LENGTH} characters` }, 400);
 		}
 
+		// The owner's own comments never wait, as when they are posted
+		const approvalRequired = await commentApprovalRequired(c.env);
+		const exempt = await ownsRecord(c.env as never, video, userId);
+
 		// Conditional write (SCALABILITY-AUDIT AV-2): the edit is applied to the
 		// fresh video, so concurrent comments, likes or edits are not overwritten.
 		let updatedComment = found.comment;
-		let changed = false;
+		let outcome = 'unchanged' as EditOutcome;
 		const { data: saved, rejected } = await repository.updateObjectOrReject<{ status: 403 | 404; error: string }>(id, (fresh) => {
 			const target = findStoredComment(fresh.comments as unknown as StoredComment[], cid);
 			if (!target || target.comment.isDeleted) return { reject: { status: 404, error: "Comment not found" } };
 			if (target.comment.userId !== userId) return { reject: { status: 403, error: "Forbidden" } };
-			changed = target.comment.text !== text;
 			updatedComment = target.comment;
-			if (!changed) return false;
-			target.comment.text = text;
-			target.comment.dateModified = new Date().toISOString();
-			target.comment.isEdited = true;
-			return true;
+			const at = new Date().toISOString();
+			outcome = editComment(target.comment, 'text', text, !exempt && (approvalRequired || getCommentSettings(fresh) === 'held'), at);
+			if (outcome === 'published') target.comment.dateModified = at;
+			return outcome !== 'unchanged';
 		});
 		if (!saved) {
 			return c.json({ success: false, error: "Video not found" }, 404);
@@ -150,38 +151,18 @@ export class CommentUpdate extends AuthenticatedRoute {
 			return c.json({ success: false, error: rejected.error }, rejected.status);
 		}
 
-		// Send queue message for comment edit
-		const queue = new Queue(c.env.queue);
-		await queue.send(MessageType.CommentEdit, {
-			commentId: cid,
-			videoId: id,
-			userId: userId,
-			...(channelId ? { channelId } : {}),
-			timestamp: new Date().toISOString(),
-		});
-
-		if (changed) {
-			scanInBackground(c, { surface: 'video_comment', event: 'edit', subjectId: cid, parentId: id, authorId: userId, channelId: channelId ?? undefined, text });
-		}
-
-		if (updatedComment.status !== 'held') {
-			broadcastInBackground(c, `video:${id}`, 'comment_updated', {
-				videoId: id,
-				commentId: cid,
-				parentCommentId: found.parent?.id || null,
-				comment: {
-					id: cid,
-					text: updatedComment.text,
-					isEdited: updatedComment.isEdited === true,
-					dateModified: updatedComment.dateModified || updatedComment.dateCreated,
-				},
-			});
-		}
+		// A text that waits is announced when the channel approves it
+		if (outcome === 'published') await announceVideoCommentEdit(c, id, found.parent?.id ?? null, updatedComment);
 
 		return {
 			success: true,
-			// As the public sees it: no dislikes (2026-11-12), no moderation notes
-			result: { comment: publicComment(updatedComment) },
+			// As its author sees it: no dislikes (2026-11-12), no moderation notes, their new text while it waits
+			result: {
+				comment: {
+					...publicComment(updatedComment),
+					...(updatedComment.pendingEdit ? { text: updatedComment.pendingEdit.text, isEditHeld: true } : {}),
+				},
+			},
 		};
 	}
 }

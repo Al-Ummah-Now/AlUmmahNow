@@ -14,7 +14,7 @@ import { addToCommentIndex, patchComment } from './community-comments';
 import { bumpPostComments } from './community-posts';
 import { logger } from './logger';
 import Queue, { MessageType } from './queue';
-import { notifyUserInBackground, type WaitUntilContext } from './websocket-notify';
+import { inBackground, notifyUser, notifyUserInBackground, type WaitUntilContext } from './websocket-notify';
 
 const topLevelKey = (postId: string, commentId: string) => `comments/${postId}/top-level/${commentId}.json`;
 
@@ -62,6 +62,24 @@ export function notifyReplied(c: WaitUntilContext, comment: PostComment, replyTo
 		actorUserId: comment.userId,
 		entityId: comment.id,
 		dedupeKey: `reply:${comment.id}`,
+	});
+}
+
+/** Tells the channel's owner that a comment on its post waits for approval (once per comment); it opens Studio's Held tab. */
+export function notifyWaitingForApproval(c: WaitUntilContext, postChannelId: string, comment: PostComment): void {
+	inBackground(c, `waiting comment ${comment.id}`, async () => {
+		const object = await (c.env as { channels?: R2Bucket }).channels?.get(postChannelId);
+		const channel = object ? await object.json<Channel>() : null;
+		if (!channel?.userId || channel.userId === comment.userId) return;
+		await notifyUser(c.env, channel.userId, {
+			notificationType: 'comment',
+			notificationKey: 'postCommentHeld',
+			params: channelParams('channel', channel),
+			actionUrl: `/studio/${encodeURIComponent(postChannelId)}/comments?tab=held`,
+			actorUserId: comment.userId,
+			entityId: comment.id,
+			dedupeKey: `post-comment-held:${comment.id}`,
+		});
 	});
 }
 

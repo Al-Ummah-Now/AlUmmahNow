@@ -584,6 +584,7 @@ async function eraseCommentText(env: ContainEnv, caseId: string, r: CsamResoluti
 		takeCommentDown(comment, caseId);
 		comment.text = '';
 		if (comment.content !== undefined) comment.content = '';
+		delete comment.pendingEdit;
 	};
 	if (r.commentOn === 'video') {
 		let found = false;

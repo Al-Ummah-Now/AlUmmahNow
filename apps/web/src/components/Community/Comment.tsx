@@ -342,6 +342,11 @@ export default function Comment({
                   {t.comments.heldBadge}
                 </span>
               )}
+              {comment.isEditHeld && (
+                <span className="text-xs px-2 py-0.5 rounded bg-brand-soft text-brand-ink dark:bg-brand-soft dark:text-brand-ink" data-testid="post-comment-edit-held">
+                  {t.comments.editHeldBadge}
+                </span>
+              )}
             </div>
           </div>
 
@@ -415,6 +420,10 @@ export default function Comment({
           <p className="mt-1 text-gray-900 dark:text-gray-100 whitespace-pre-wrap break-words text-left [text-wrap:balance] [html[dir=rtl]_&]:text-right" dir={comment.deletedAt ? undefined : 'auto'}>
             {comment.deletedAt ? (isRTL ? '[تم حذف هذا التعليق]' : '[This comment has been deleted]') : comment.content}
           </p>
+        )}
+
+        {comment.isEditHeld && !isEditing && (
+          <p role="status" className="mt-1 text-sm text-muted-foreground" data-testid="post-comment-edit-held-notice">{t.comments.editHeldNotice}</p>
         )}
 
         {/* Action Buttons: none while the comment waits for approval, as on videos */}

@@ -6,16 +6,14 @@ import R2Repository from "../../lib/r2Repo";
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { logger } from "../../lib/logger";
 import { isVideoRemoved } from "../../lib/visibility";
-import { findStoredComment, StoredComment } from "../../lib/comments";
-import { toCommentListItems } from "../../lib/commentAuthors";
-import { broadcastInBackground } from "../../lib/websocket-notify";
+import { moderateVideoComment, moderationStatus } from "../../lib/channelComments/moderation";
 
 /**
  * POST /api/videos/:id/comments/:cid/approve
  *
- * Publishes a comment that was held for review (video comment settings =
- * held). Only the video owner may approve. Approved comments are broadcast to
- * viewers like a new comment.
+ * Publishes a comment that was held for review, or the new text its writer gave
+ * a public one (lib/channelComments/moderation.ts). Only the channel's comment
+ * moderators may. Viewers with the page open get it at once.
  */
 export class CommentApprove extends AuthenticatedRoute {
 	schema = {
@@ -50,41 +48,11 @@ export class CommentApprove extends AuthenticatedRoute {
 			return c.json({ success: false, error: "Forbidden" }, 403);
 		}
 
-		const found = findStoredComment(video.comments as unknown as StoredComment[], cid);
-		if (!found || found.comment.isDeleted) {
-			return c.json({ success: false, error: "Comment not found" }, 404);
-		}
-
-		// A comment held by platform moderation is released by a moderator, not the video owner
-		if (found.comment.heldBy === 'moderation') {
-			return c.json({ success: false, error: "held_by_moderation" }, 403);
-		}
-
-		// Conditional write (SCALABILITY-AUDIT AV-2) on the fresh video
-		let released = undefined as StoredComment | undefined;
-		const { rejected } = await repository.updateObjectOrReject<{ status: 403 | 404; error: string }>(id, (fresh) => {
-			released = undefined;
-			const target = findStoredComment(fresh.comments as unknown as StoredComment[], cid);
-			if (!target || target.comment.isDeleted) return { reject: { status: 404, error: "Comment not found" } };
-			if (target.comment.heldBy === 'moderation') return { reject: { status: 403, error: "held_by_moderation" } };
-			if (target.comment.status !== 'held') return false;
-			target.comment.status = 'published';
-			delete target.comment.heldBy;
-			released = target.comment;
-			return true;
-		});
-		if (rejected) {
-			return c.json({ success: false, error: rejected.error }, rejected.status);
-		}
-
-		if (released) {
-			const [item] = await toCommentListItems(c.env, [released], null, undefined, { videoId: id });
-			broadcastInBackground(c, `video:${id}`, 'comment_added', {
-				videoId: id,
-				commentId: cid,
-				parentCommentId: found.parent?.id || null,
-				comment: item,
-			});
+		const outcome = await moderateVideoComment(c as never, id, cid, 'approve', userId);
+		if (outcome.ok === false) {
+			// One the channel removed is not there to approve: Studio restores it
+			if (outcome.error === 'not_found' || outcome.error === 'removed') return c.json({ success: false, error: "Comment not found" }, 404);
+			return c.json({ success: false, error: outcome.error }, moderationStatus(outcome.error));
 		}
 
 		logger.debug('[CommentApprove] Comment approved', { videoId: id, commentId: cid });

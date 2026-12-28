@@ -2,12 +2,12 @@ import { addToCommentIndex, patchComment } from '../../lib/community-comments';
 import { bumpPostComments, openPost } from '../../lib/community-posts';
 import { Str } from '../../lib/chanfana-params';
 import { z } from 'zod';
-import sanitizeHtml from 'sanitize-html';
 import { AuthenticatedRoute, AppContext } from '../../base';
 import { addAuthToSchema } from '../../lib/openapi-auth';
+import { cleanPostCommentText, postCommentTextSchema } from '../../lib/postCommentText';
 import { ownsRecord } from '../../lib/channelAccess';
 import { commentApprovalRequired } from '../../lib/platform/limits';
-import { countPublishedReply, notifyReplied, sendPostCommentCreated } from '../../lib/postCommentPublish';
+import { countPublishedReply, notifyReplied, notifyWaitingForApproval, sendPostCommentCreated } from '../../lib/postCommentPublish';
 import type {
   PostComment,
   PostCommentCreateRequest,
@@ -22,23 +22,8 @@ import { executionCtxOf, indexPostComment } from '../../lib/channelComments';
 import { isBlocked } from '../../lib/channelComments/blocks';
 import { logger } from '../../lib/logger';
 
-// Sanitization configuration for comments
-// Allows basic formatting while preventing XSS attacks
-const sanitizeOptions = {
-  allowedTags: ['b', 'i', 'em', 'strong', 'a', 'p', 'br'],
-  allowedAttributes: {
-    'a': ['href']
-  },
-  allowedSchemes: ['http', 'https'],
-  disallowedTagsMode: 'discard' as const
-};
-
 const createCommentRequestSchema = z.object({
-  content: z
-    .string()
-    .min(1, 'Comment cannot be empty')
-    .max(10000, 'Comment cannot exceed 10,000 characters')
-    .transform((val) => val.trim()),
+  content: postCommentTextSchema,
   parentCommentId: Str({ description: 'Parent comment ID for threaded replies' }).optional(),
 });
 
@@ -235,7 +220,7 @@ export class CreatePostComment extends AuthenticatedRoute {
       channelId: actorChannel?.id || userChannelId || userId,
       userId: userId,
       parentCommentId: requestBody.parentCommentId,
-      content: sanitizeHtml(requestBody.content, sanitizeOptions),
+      content: cleanPostCommentText(requestBody.content),
       userDisplayName: actorChannel?.name?.trim() || profileName || 'Anonymous',
       userAvatarUrl: actorChannel?.avatarUrl,
       channelVerified: Boolean(actorChannel?.isVerified),
@@ -293,7 +278,8 @@ export class CreatePostComment extends AuthenticatedRoute {
     scanInBackground(c, { surface: 'post_comment', event: 'create', subjectId: comment.id, parentId: postId, authorId: userId, channelId: postChannelId, text: comment.content });
 
     if (waits) {
-      // Counted and announced when the channel approves it (lib/postCommentPublish)
+      // The channel is told it waits; it is counted and announced when they approve it (lib/postCommentPublish)
+      notifyWaitingForApproval(c, postChannelId, comment);
       logger.debug('[CreatePostComment] Waiting for approval', { postId, commentId: comment.id });
     } else {
       // 5. Count it: a top-level comment here, a reply with its thread above

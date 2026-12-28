@@ -136,6 +136,7 @@
 --   apps/api-videos/migrations/search/0184_video_search_copies.sql
 --   apps/api-videos/migrations/search/0185_analytics_video_tallies.sql
 --   apps/api-videos/migrations/search/0186_live_has_recording.sql
+--   apps/api-videos/migrations/search/0187_comment_edit_waiting.sql
 
 CREATE TABLE account_event_status (id INTEGER PRIMARY KEY CHECK (id = 1), last_valid_at INTEGER NOT NULL);
 CREATE TABLE account_event_users (user_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, jti TEXT NOT NULL, type TEXT NOT NULL, purged INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL) WITHOUT ROWID;
@@ -179,7 +180,7 @@ CREATE TABLE channel_access (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, ro
 CREATE TABLE channel_audit (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, target_user_id TEXT, old_role TEXT, new_role TEXT, created_at TEXT NOT NULL, origin TEXT);
 CREATE TABLE channel_blocks (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, blocked_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (channel_id, user_id)) WITHOUT ROWID;
 CREATE TABLE channel_comment_sigs (target_kind TEXT NOT NULL, target_id TEXT NOT NULL, sig TEXT NOT NULL, PRIMARY KEY (target_kind, target_id)) WITHOUT ROWID;
-CREATE TABLE channel_comments (comment_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, target_kind TEXT NOT NULL CHECK (target_kind IN ('video', 'post')), target_id TEXT NOT NULL, parent_id TEXT, author_user_id TEXT NOT NULL, author_channel_id TEXT, status TEXT NOT NULL CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('moderation', 'channel_block')), removed_by_user_id TEXT, removed_at TEXT, has_link INTEGER NOT NULL DEFAULT 0, has_channel_reply INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE channel_comments (comment_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, target_kind TEXT NOT NULL CHECK (target_kind IN ('video', 'post')), target_id TEXT NOT NULL, parent_id TEXT, author_user_id TEXT NOT NULL, author_channel_id TEXT, status TEXT NOT NULL CHECK (status IN ('published', 'held', 'removed')), held_by TEXT CHECK (held_by IS NULL OR held_by IN ('moderation', 'channel_block')), removed_by_user_id TEXT, removed_at TEXT, has_link INTEGER NOT NULL DEFAULT 0, has_channel_reply INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, edit_waiting INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE TABLE channel_comments_index_state (channel_id TEXT PRIMARY KEY, indexed_at TEXT, status TEXT NOT NULL CHECK (status IN ('building', 'ready', 'stale', 'failed')), updated_at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE channel_invites (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin', 'editor', 'moderator')), invitee_user_id TEXT, invitee_email TEXT, by_email INTEGER NOT NULL DEFAULT 0, invited_by TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'claimed', 'accepted', 'declined', 'cancelled', 'expired')), created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT);
 CREATE TABLE channel_move_offers (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, from_user_id TEXT NOT NULL, to_user_id TEXT NOT NULL, options_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, job_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, responded_at TEXT, updated_at TEXT NOT NULL);
@@ -438,6 +439,7 @@ CREATE INDEX idx_channel_audit_target ON channel_audit (target_user_id);
 CREATE INDEX idx_channel_blocks_blocked_by ON channel_blocks (blocked_by);
 CREATE INDEX idx_channel_blocks_user ON channel_blocks (user_id);
 CREATE INDEX idx_channel_comments_author ON channel_comments (author_user_id);
+CREATE INDEX idx_channel_comments_edit_waiting ON channel_comments (channel_id, created_at DESC) WHERE edit_waiting > 0;
 CREATE INDEX idx_channel_comments_list ON channel_comments (channel_id, status, created_at DESC);
 CREATE INDEX idx_channel_comments_recent ON channel_comments (target_kind, created_at);
 CREATE INDEX idx_channel_comments_removed ON channel_comments (status, removed_at);

@@ -46,7 +46,7 @@ export default async function AiSignalPage({ params }: PageProps) {
             waits={detail.signal.review_status === 'pending' && !detail.signal.handled_action}
             canHide={!!detail.content?.canHide && !!detail.content.available}
             cannotHideType={!!detail.content && !detail.content.canHide}
-            hidden={!!detail.content?.hidden}
+            hidden={!!detail.content?.hiddenByModeration}
             hiddenByAi={detail.item?.hiddenBy === 'ai'}
             passed={detail.signal.decision === 'none'}
             missedCategory={detail.signal.missed_category ?? null}

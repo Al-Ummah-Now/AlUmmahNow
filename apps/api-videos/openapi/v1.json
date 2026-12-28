@@ -8897,7 +8897,7 @@
           "Channels"
         ],
         "summary": "List a channel's comments for Studio",
-        "description": "One tab of the channel's comments on its videos and posts, newest first: `inbox` (published), `held` (held for review; platform moderation holds are included and flagged `heldBy: 'moderation'`, channel blocks are never listed), `removed` (removed by the channel in the last 90 days, most recently removed first). Filters: a text search (`q`), one video or post (`target=video:<id>` or `post:<id>`), top-level comments without a channel reply (`noReply=1`), comments with a link (`hasLink=1`). With `q` the index is read in pages of up to 300 comments per request, so a page can hold fewer than `limit` items while `nextCursor` is set, and `total` counts the comments matching the other filters. `indexing: true` while the channel's index is still being built. Needs `comment.moderate` on the channel.",
+        "description": "One tab of the channel's comments on its videos and posts, newest first: `inbox` (published), `held` (held for review; platform moderation holds are included and flagged `heldBy: 'moderation'`, channel blocks are never listed; a public comment whose writer changed its text while comments wait for approval is listed with the new text as `text` and the one everyone sees as `publicText`), `removed` (removed by the channel in the last 90 days, most recently removed first). Filters: a text search (`q`), one video or post (`target=video:<id>` or `post:<id>`), top-level comments without a channel reply (`noReply=1`), comments with a link (`hasLink=1`). With `q` the index is read in pages of up to 300 comments per request, so a page can hold fewer than `limit` items while `nextCursor` is set, and `total` counts the comments matching the other filters. `indexing: true` while the channel's index is still being built. Needs `comment.moderate` on the channel.",
         "operationId": "get_ChannelCommentsList",
         "parameters": [
           {
@@ -9039,6 +9039,10 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "publicText": {
+                            "type": "string",
+                            "description": "Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"
                           },
                           "createdAt": {
                             "type": "string"
@@ -9270,7 +9274,7 @@
           "Channels"
         ],
         "summary": "Act on up to 50 of a channel's comments",
-        "description": "Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
+        "description": "Approve, remove, restore, hold, pin, unpin, heart or unheart comments on the channel's videos and posts. For a public comment with a new text waiting, `approve` shows the new text and `discard_edit` drops it, keeping the current one. Each item must be on this channel (`not_in_channel` otherwise) and gets its own result: approving a comment held by platform moderation answers `held_by_moderation`; pinning replaces the video's or post's pinned comment; removing another person's comment is a soft removal (restorable for 90 days), removing your own deletes it. Needs `comment.moderate` on the channel.",
         "operationId": "post_ChannelCommentsBulk",
         "parameters": [
           {
@@ -9300,7 +9304,8 @@
                       "pin",
                       "unpin",
                       "heart",
-                      "unheart"
+                      "unheart",
+                      "discard_edit"
                     ]
                   },
                   "items": {
@@ -9589,6 +9594,10 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "publicText": {
+                            "type": "string",
+                            "description": "Held tab: the comment is public with this text and `text` is its writer's new one, waiting for approval"
                           },
                           "createdAt": {
                             "type": "string"
@@ -20020,7 +20029,7 @@
           "Community Posts - Comments"
         ],
         "summary": "Update a comment",
-        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nUpdate comment content. Only the comment author can update their comment.",
+        "description": "🔒 **Authentication Required**: This endpoint requires a valid JWT token in the Authorization header (Bearer <token>).\n\nUpdate comment content. Only the comment author can update their comment. While the site has every comment wait for approval, a new text for a public comment waits too: the answer has it with `isEditHeld: true`, and everyone else sees the earlier text until the channel approves it.",
         "operationId": "put_UpdatePostComment",
         "parameters": [
           {
@@ -78202,6 +78211,10 @@
                                 "type": "boolean",
                                 "description": "Awaiting the video owner's review (visible to its author and the owner only)"
                               },
+                              "isEditHeld": {
+                                "type": "boolean",
+                                "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
+                              },
                               "parentCommentId": {
                                 "type": [
                                   "string",
@@ -78275,7 +78288,12 @@
                           ]
                         },
                         "total": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "Comments this viewer can page through: their own waiting ones too"
+                        },
+                        "publicTotal": {
+                          "type": "number",
+                          "description": "Comments everyone can see: the count to show"
                         },
                         "sort": {
                           "type": "string",
@@ -78297,6 +78315,7 @@
                         "comments",
                         "nextCursor",
                         "total",
+                        "publicTotal",
                         "sort",
                         "commentSettings"
                       ]
@@ -78462,6 +78481,10 @@
                               "type": "boolean",
                               "description": "Awaiting the video owner's review (visible to its author and the owner only)"
                             },
+                            "isEditHeld": {
+                              "type": "boolean",
+                              "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
+                            },
                             "parentCommentId": {
                               "type": [
                                 "string",
@@ -78625,6 +78648,7 @@
           "Comments"
         ],
         "summary": "Update a comment for a video",
+        "description": "Only its author may. Where comments wait for approval (the video holds them, or the site has every comment wait), a new text for a public comment waits too: the answer has it with `isEditHeld: true`, and everyone else sees the earlier text until the channel approves it.",
         "operationId": "put_CommentUpdate",
         "parameters": [
           {
@@ -78703,6 +78727,10 @@
                             },
                             "videoId": {
                               "type": "string"
+                            },
+                            "isEditHeld": {
+                              "type": "boolean",
+                              "description": "`text` waits for the channel's approval; others see the earlier text"
                             }
                           },
                           "required": [
@@ -80059,6 +80087,10 @@
                               "isHeld": {
                                 "type": "boolean",
                                 "description": "Awaiting the video owner's review (visible to its author and the owner only)"
+                              },
+                              "isEditHeld": {
+                                "type": "boolean",
+                                "description": "Only for its author: `text` is their new text, waiting for approval; others see the earlier one"
                               },
                               "parentCommentId": {
                                 "type": [

@@ -224,6 +224,7 @@ export interface Comments {
     isDisliked?: boolean;    // Always false: comment dislikes are hidden (2026-11-12)
     author?: CommentAuthor;  // Resolved author (channel name/avatar, falling back to profile)
     isHeld?: boolean;        // Awaiting the video owner's review (visible to author + owner only)
+    isEditHeld?: boolean;    // The viewer's own new text, awaiting approval: others see the earlier one
     parentCommentId?: string | null; // Set on replies (one level deep)
 }
 

@@ -334,7 +334,7 @@ export const moderateComments = defineTool({
 		text: z.string().min(1).max(5000).optional().describe('reply, edit'),
 		tab: z.enum(['inbox', 'held', 'removed']).optional().describe('inbox'),
 		q: z.string().max(200).optional().describe('inbox: search'),
-		bulk_action: z.enum(['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart']).optional(),
+		bulk_action: z.enum(['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart', 'discard_edit']).optional(),
 		items: z
 			.array(z.object({ kind: z.enum(['video', 'post']), target_id: z.string().max(120), comment_id: id }))
 			.min(1)

@@ -101,6 +101,22 @@ describe('CommentsTab', () => {
     expect(screen.getByTestId('studio-comments-notice')).toHaveTextContent(text.done.remove);
   });
 
+  it('a changed text waits with the one everyone sees; approving or keeping the current one ends it', async () => {
+    list.mockResolvedValue({ items: [c('e1', { status: 'held', text: 'New words', publicText: 'Approved words' }), c('e2', { status: 'held' })], nextCursor: null, total: 2 });
+    show('held');
+    const [edited, whole] = await rows();
+    expect(within(edited).getByTestId('studio-comment-edit-waiting')).toHaveTextContent(text.editWaiting);
+    expect(within(edited).getByTestId('studio-comment-text')).toHaveTextContent('New words');
+    expect(within(edited).getByTestId('studio-comment-public-text')).toHaveTextContent('Approved words');
+    expect(within(edited).getByTestId('studio-comment-approve')).toBeEnabled();
+    expect(within(whole).queryByTestId('studio-comment-keep-text')).toBeNull();
+    expect(within(whole).queryByTestId('studio-comment-public-text')).toBeNull();
+    await userEvent.click(within(edited).getByTestId('studio-comment-keep-text'));
+    await waitFor(() => expect(screen.getAllByTestId('studio-comment')).toHaveLength(1));
+    expect(act).toHaveBeenCalledWith('ch1', 'discard_edit', [{ kind: 'video', targetId: 'v1', commentId: 'e1' }]);
+    expect(screen.getByTestId('studio-comments-notice')).toHaveTextContent(text.done.discard_edit);
+  });
+
   it('approves held comments, but not ones site moderation held', async () => {
     list.mockResolvedValue({ items: [c('h1', { status: 'held' }), c('h2', { status: 'held', heldBy: 'moderation' })], nextCursor: null, total: 2 });
     show('held');

@@ -1734,6 +1734,8 @@ export interface AppTranslations {
     editComment: string;
     heldBadge: string;
     heldNotice: string;
+    editHeldBadge: string;
+    editHeldNotice: string;
     approve: string;
     commentsOff: string;
     heldForReviewInfo: string;
@@ -1998,6 +2000,8 @@ export interface AppTranslations {
     realtime: {
       newCommentTitle: string;
       newCommentMessage: string;
+      postCommentHeldTitle: string;
+      postCommentHeldMessage: string;
       newSubscriberTitle: string;
       newSubscriberMessage: string;
       uploadReadyTitle: string;

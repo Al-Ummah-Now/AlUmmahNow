@@ -1621,6 +1621,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
     editComment: 'تعديل التعليق',
     heldBadge: 'بانتظار المراجعة',
     heldNotice: 'سيظهر تعليقك بعد موافقة صاحب القناة عليه.',
+    editHeldBadge: 'التعديل بانتظار المراجعة',
+    editHeldNotice: 'لا يرى نصك الجديد غيرك حتى يوافق عليه صاحب القناة، ويرى الآخرون النص السابق.',
     approve: 'موافقة',
     commentsOff: 'التعليقات متوقفة لهذا المرئي.',
     heldForReviewInfo: 'تتم مراجعة التعليقات على هذا المرئي من قبل صاحب القناة قبل ظهورها.',
@@ -1855,6 +1857,8 @@ export const AR_TRANSLATIONS: AppTranslations = {
     realtime: {
       newCommentTitle: 'تعليق جديد',
       newCommentMessage: 'علّق شخص ما على مرئيك "{videoTitle}"',
+      postCommentHeldTitle: 'تعليق بانتظار موافقتك',
+      postCommentHeldMessage: 'تعليق على منشور من {channel} بانتظار موافقتك',
       newSubscriberTitle: 'مشترك جديد',
       newSubscriberMessage: 'لدى {channelName} مشترك جديد',
       uploadReadyTitle: 'المرئي جاهز',

@@ -7,6 +7,7 @@ type RealtimeTexts = AppTranslations['notifications']['realtime'];
 // accountWarning reads t.notificationCenter.accountWarning (its reason is translated too)
 const KEY_TO_TEXT: Record<Exclude<RealtimeNotificationKey, 'accountWarning'>, { title: keyof RealtimeTexts; message: keyof RealtimeTexts }> = {
   newComment: { title: 'newCommentTitle', message: 'newCommentMessage' },
+  postCommentHeld: { title: 'postCommentHeldTitle', message: 'postCommentHeldMessage' },
   newSubscriber: { title: 'newSubscriberTitle', message: 'newSubscriberMessage' },
   uploadReady: { title: 'uploadReadyTitle', message: 'uploadReadyMessage' },
   uploadFailed: { title: 'uploadFailedTitle', message: 'uploadFailedMessage' },

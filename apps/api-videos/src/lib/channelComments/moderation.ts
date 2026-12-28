@@ -11,6 +11,8 @@
  * - restore: undoes a channel removal (never a platform moderation one).
  * - approve / hold: publish a held comment, or hold a published one. A comment
  *   held by platform moderation is refused with `held_by_moderation`.
+ * - approve also publishes a new text its writer gave a public comment (lib/commentEdits.ts);
+ *   discard_edit drops that text and keeps the public one.
  * - pin / unpin: one pinned top-level comment per video or post.
  * - heart / unheart: the channel's heart.
  *
@@ -19,8 +21,10 @@
  */
 import { mayDeleteOwn } from '../channelAccess';
 import type { CommentModerationRecord, CommunityPost, PostComment, StudioCommentAction } from '@al-ummah/shared-types';
-import { STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
+import { placeModerationHold, STUDIO_REMOVED_RETENTION_DAYS } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
+import { toCommentListItems } from '../commentAuthors';
+import { announcePostCommentEdit, announceVideoCommentEdit, applyPendingEdit } from '../commentEdits';
 import { findStoredComment, removeStoredComment, type StoredComment } from '../comments';
 import { patchComment, removeFromCommentIndex, setCommentPinned, swapPinnedPointer } from '../community-comments';
 import { countPostComments, publishWaitingComment } from '../postCommentPublish';
@@ -83,14 +87,16 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 	let changed = false;
 	let hardDeleted = false;
 	let parentId: string | null = null;
-	let after: StoredComment | null = null;
+	let after = null as StoredComment | null;
 	let wasVisible = false;
+	let editApproved = false;
 	const stored = action === 'remove' ? findStoredComment(((await repository.getObject(videoId))?.comments ?? []) as StoredComment[], commentId)?.comment : undefined;
 	const own = stored?.userId === actorUserId && (await mayDeleteOwn(c.env as never, stored.channelId, actorUserId));
 
 	const { data, rejected } = await repository.updateObjectOrReject<ModerationError>(videoId, (fresh) => {
 		changed = false;
 		hardDeleted = false;
+		editApproved = false;
 		const comments = (fresh.comments ?? []) as StoredComment[];
 		const found = findStoredComment(comments, commentId);
 		if (!found) return { reject: 'not_found' };
@@ -105,18 +111,29 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 			case 'approve': {
 				if (removedByChannel) return { reject: 'removed' };
 				if (heldByPlatform(comment)) return { reject: 'held_by_moderation' };
-				if (comment.status !== 'held') return false;
-				comment.status = 'published';
+				editApproved = applyPendingEdit(comment, 'text');
+				if (editApproved) comment.dateModified = at;
+				else if (comment.status !== 'held') return false;
+				if (comment.status === 'held') comment.status = 'published';
 				delete comment.heldBy;
+				break;
+			}
+			case 'discard_edit': {
+				if (!comment.pendingEdit) return false;
+				delete comment.pendingEdit;
 				break;
 			}
 			case 'hold': {
 				if (removedByChannel) return { reject: 'removed' };
 				if (heldByPlatform(comment)) return { reject: 'held_by_moderation' };
-				if (comment.status === 'held' && !c.platform) return false;
-				comment.status = 'held';
-				delete comment.heldBy;
-				if (c.platform) comment.heldBy = 'moderation';
+				if (c.platform) placeModerationHold(comment);
+				else {
+					if (comment.status === 'held') return false;
+					comment.status = 'held';
+					delete comment.heldBy;
+					// The whole comment waits now, with the text its writer last gave it
+					applyPendingEdit(comment, 'text');
+				}
 				comment.isPinned = false;
 				break;
 			}
@@ -176,12 +193,15 @@ export async function moderateVideoComment(c: ModerationContext, videoId: string
 
 	// Realtime: viewers of the watch page see the change
 	if (changed) {
-		const nowVisible = !hardDeleted && !!after && (after as StoredComment).isDeleted !== true && (after as StoredComment).status !== 'held';
-		if (wasVisible && !nowVisible) {
+		const shown = !hardDeleted && after && after.isDeleted !== true && after.status !== 'held' ? after : null;
+		if (wasVisible && !shown) {
 			broadcastInBackground(c as never, `video:${videoId}`, 'comment_deleted', { videoId, commentId, parentCommentId: parentId });
-		} else if (!wasVisible && nowVisible) {
-			broadcastInBackground(c as never, `video:${videoId}`, 'comment_added', { videoId, commentId, parentCommentId: parentId });
+		} else if (!wasVisible && shown) {
+			// With its author, as a new comment: open pages show and count it
+			const [comment] = await toCommentListItems(c.env as never, [shown], null, undefined, { videoId });
+			broadcastInBackground(c as never, `video:${videoId}`, 'comment_added', { videoId, commentId, parentCommentId: parentId, comment });
 		}
+		if (editApproved && after) await announceVideoCommentEdit(c, videoId, parentId, after);
 	}
 	return { ok: true, changed, ...(hardDeleted ? { hardDeleted } : {}) };
 }
@@ -265,10 +285,12 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 	let wasPinned = false;
 	let wrote = false;
 	let waited: PostComment['waiting'];
+	let editApproved = false;
 
 	const { data, rejected } = await patchComment<ModerationError>(bucket, located.key, (fresh) => {
 		wrote = false;
 		waited = undefined;
+		editApproved = false;
 		countDelta = 0;
 		hardDeleted = false;
 		wasPinned = fresh.isPinned === true;
@@ -278,7 +300,12 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 			case 'approve':
 				if (removedByChannel) return { reject: 'removed' };
 				if (heldByPlatform(fresh)) return { reject: 'held_by_moderation' };
-				if (fresh.status !== 'held') return false;
+				editApproved = applyPendingEdit(fresh, 'content');
+				if (editApproved) fresh.updatedAt = at;
+				if (fresh.status !== 'held') {
+					if (!editApproved) return false;
+					break;
+				}
 				delete fresh.status;
 				delete fresh.heldBy;
 				// Its first approval counts and announces it below; taken off here, so only one approval does
@@ -291,9 +318,17 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 				if (heldByPlatform(fresh)) return { reject: 'held_by_moderation' };
 				if (fresh.status === 'held' && !c.platform) return false;
 				countDelta = fresh.status === 'held' ? 0 : -1;
-				fresh.status = 'held';
-				delete fresh.heldBy;
-				if (c.platform) fresh.heldBy = 'moderation';
+				if (c.platform) placeModerationHold(fresh);
+				else {
+					fresh.status = 'held';
+					delete fresh.heldBy;
+					// The whole comment waits now, with the text its writer last gave it
+					applyPendingEdit(fresh, 'content');
+				}
+				break;
+			case 'discard_edit':
+				if (!fresh.pendingEdit) return false;
+				delete fresh.pendingEdit;
 				break;
 			case 'remove': {
 				if (removedByChannel) return false;
@@ -302,6 +337,7 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 				if (own && fresh.userId === actorUserId) {
 					// The author's own comment: deleted as the DELETE route deletes it
 					fresh.deletedAt = at;
+					delete fresh.pendingEdit;
 					countDelta = -counted;
 					hardDeleted = true;
 					break;
@@ -355,5 +391,6 @@ export async function moderatePostComment(c: ModerationContext, postChannelId: s
 		await removeFromCommentIndex(bucket, indexKey, commentId);
 	}
 	await indexPostComment(c.env, executionCtxOf(c), postId, postChannelId, data);
+	if (editApproved) await announcePostCommentEdit(c, postChannelId, data);
 	return { ok: true, changed: true, ...(hardDeleted ? { hardDeleted } : {}) };
 }

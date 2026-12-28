@@ -142,7 +142,7 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
     return ok;
   };
 
-  // Approve, remove, restore and hold move a comment to another list
+  // Approve, remove, restore, hold and keeping the current text move a comment to another list
   const moveOut = async (action: StudioCommentAction, comments: StudioComment[]) => {
     const ok = await run(action, comments);
     if (ok.size === 0) return;
@@ -343,6 +343,7 @@ export function CommentsTab({ locale, channel, role, tab, target }: Props) {
                   onRemove={() => void remove([comment])}
                   onRestore={() => void moveOut('restore', [comment])}
                   onHold={() => void moveOut('hold', [comment])}
+                  onKeepText={() => void moveOut('discard_edit', [comment])}
                   onFlag={(action) => void toggleFlag(comment, action)}
                   onReport={() => setReportOf(comment)}
                   onBlock={() => void block(comment)}
@@ -392,12 +393,14 @@ interface RowProps {
   onRemove: () => void;
   onRestore: () => void;
   onHold: () => void;
+  /** Drops the writer's new text: the current one stays public */
+  onKeepText: () => void;
   onFlag: (action: 'pin' | 'unpin' | 'heart' | 'unheart') => void;
   onReport: () => void;
   onBlock: () => void;
 }
 
-function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onFlag, onReport, onBlock }: RowProps) {
+function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selected, onToggle, busy, replying, onReply, onReplied, onApprove, onRemove, onRestore, onHold, onKeepText, onFlag, onReport, onBlock }: RowProps) {
   const own = isOwnContent(useAccountContext()?.user, comment.author);
   const { t } = useLanguage();
   const text = t.studio.commentsPage;
@@ -446,7 +449,16 @@ function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selec
               <OnTitle template={text.on} title={comment.targetTitle} />
             </Link>
           </p>
+          {comment.publicText !== undefined && (
+            <p className="mt-2 text-sm font-medium text-foreground" data-testid="studio-comment-edit-waiting">{text.editWaiting}</p>
+          )}
           <p dir="auto" className="mt-2 whitespace-pre-wrap break-words text-sm text-foreground [text-wrap:balance] text-left [html[dir=rtl]_&]:text-right" data-testid="studio-comment-text">{comment.text}</p>
+          {comment.publicText !== undefined && (
+            <div className="mt-2 border-s-2 border-border ps-3 text-sm text-muted-foreground" data-testid="studio-comment-public-text">
+              <p className="text-xs">{text.editPublicText}</p>
+              <p dir="auto" className="mt-1 whitespace-pre-wrap break-words [text-wrap:balance] text-left [html[dir=rtl]_&]:text-right">{comment.publicText}</p>
+            </div>
+          )}
           {isTopLevel && comment.repliesCount > 0 && <p className="mt-1 text-xs text-muted-foreground">{replies}</p>}
           {heldByModeration && (
             <p className="mt-2 flex items-start gap-2 text-xs text-muted-foreground" data-testid="studio-comment-held-moderation">
@@ -472,6 +484,9 @@ function CommentRow({ locale, lang, comment, tab, base, channel, canSpeak, selec
           <Button size="sm" className="min-h-11" disabled={busy} onClick={onApprove} data-testid="studio-comment-approve">
             <Check aria-hidden="true" className="me-1.5 h-4 w-4" />{text.actions.approve}
           </Button>
+        )}
+        {comment.publicText !== undefined && (
+          <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={onKeepText} data-testid="studio-comment-keep-text">{text.actions.keepText}</Button>
         )}
         {tab !== 'removed' && !heldByModeration && (
           <Button size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={onRemove} data-testid="studio-comment-remove">

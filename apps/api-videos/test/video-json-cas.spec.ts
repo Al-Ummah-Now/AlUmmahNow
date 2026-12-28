@@ -37,6 +37,7 @@ function env(videos: MemoryBucket, extra: Record<string, unknown> = {}) {
 		watch_history: new MemoryBucket(),
 		'upload-defaults': new MemoryBucket(),
 		reports: new MemoryBucket(),
+		global_settings: new MemoryBucket(),
 		queue: new MemoryQueue(),
 		...extra,
 	};

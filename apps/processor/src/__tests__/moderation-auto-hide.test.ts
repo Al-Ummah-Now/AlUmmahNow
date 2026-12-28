@@ -235,6 +235,15 @@ describe('applyAutoHide and restore', () => {
     expect(applyModerationHold(comments, 'nope', true)).toBe('missing');
   });
 
+  it('a comment that waited for its channel waits again after hide and restore', () => {
+    const comments: Array<{ id: string; status?: string; heldBy?: string; heldFrom?: string }> = [{ id: 'c', status: 'held' }];
+    expect(applyModerationHold(comments, 'c', true)).toBe(true);
+    expect(comments[0]).toMatchObject({ status: 'held', heldBy: 'moderation' });
+    expect(applyModerationHold(comments, 'c', true)).toBe(false);
+    expect(applyModerationHold(comments, 'c', false)).toBe(true);
+    expect(comments[0]).toEqual({ id: 'c', status: 'held' });
+  });
+
   it('hides a reply too', async () => {
     const { env, videos, hide } = await scanned();
     expect(await applyAutoHide(env, { ...hide, subjectId: 'c-2' }, logger)).toBe('hidden');

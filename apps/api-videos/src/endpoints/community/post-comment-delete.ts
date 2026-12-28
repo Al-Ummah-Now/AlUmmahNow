@@ -154,6 +154,7 @@ export class DeletePostComment extends AuthenticatedRoute {
       if (fresh.deletedAt) return { reject: 'already' };
       wasCounted = fresh.status !== 'held' && fresh.removedBy !== 'channel';
       fresh.deletedAt = deletedAt;
+      delete fresh.pendingEdit;
       return true;
     });
     if (!deleted || rejected) {

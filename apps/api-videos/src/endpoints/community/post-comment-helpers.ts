@@ -143,9 +143,14 @@ export async function loadPostForModeration(
 /**
  * A stored comment as an answer carries it. Moderation bookkeeping stays server side: `isHeld` says it waits
  * for the channel's approval, and a comment held for any other reason looks like a normal one to its author.
+ * An edit that waits is the author's alone (`isEditHeld`); anyone else gets the approved text.
  */
-export function publicPostComment(comment: PostComment): PostComment {
-  const { status, heldBy, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, waiting, ...visible } = comment;
+export function publicPostComment(stored: PostComment, viewerUserId?: string): PostComment {
+  const { pendingEdit, ...comment } = stored;
+  if (pendingEdit && !stored.deletedAt && !stored.isDeleted && viewerUserId && viewerUserId === stored.userId) {
+    Object.assign(comment, { content: pendingEdit.text, isEditHeld: true });
+  }
+  const { status, heldBy, heldFrom: _heldFrom, removedBy: _removedBy, removedAt: _removedAt, removedByUserId: _removedByUserId, removedCount: _removedCount, moderation: _moderation, waiting, ...visible } = comment;
   return waiting && status === 'held' && !heldBy ? { ...visible, isHeld: true } : visible;
 }
 
@@ -183,7 +188,7 @@ export function presentComment(comment: PostComment, viewerUserId?: string): Pos
   }
 
   const normalised: PostComment = {
-    ...publicPostComment(comment),
+    ...publicPostComment(comment, viewerUserId),
     likes: comment.likes || 0,
     repliesCount: comment.repliesCount || 0,
     isPinned: Boolean(comment.isPinned),

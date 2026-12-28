@@ -18,7 +18,8 @@ export type CommentSettings = 'on' | 'held' | 'off';
 export interface CommentPageResult {
   comments: Comments[];
   nextCursor: string | null;
-  total: number;
+  /** Comments everyone can see: the count shown, without the viewer's own waiting ones */
+  publicTotal: number;
   sort: CommentSort;
   commentSettings: CommentSettings;
 }
@@ -58,7 +59,7 @@ export async function listComments(
   return {
     comments: response.result.comments,
     nextCursor: response.result.nextCursor ?? null,
-    total: response.result.total ?? response.result.comments.length,
+    publicTotal: response.result.publicTotal ?? response.result.comments.filter((c) => !c.isHeld).length,
     sort: response.result.sort ?? params.sort ?? 'newest',
     commentSettings: response.result.commentSettings ?? 'on',
   };

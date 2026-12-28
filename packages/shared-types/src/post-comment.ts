@@ -12,6 +12,16 @@ export interface CommentModerationRecord {
   at: string;
 }
 
+/**
+ * A new text for a public comment that waits for the channel's approval; the approved one stays public until
+ * then. Stored on the comment (video and post), never sent to clients: its author gets the new text with
+ * `isEditHeld`, everyone else the approved one.
+ */
+export interface PendingCommentEdit {
+  text: string;
+  at: string;
+}
+
 export interface PostComment extends SoftDelete, Moderation {
   id: string;                        // UUID
   postId: string;                    // Parent post ID
@@ -42,6 +52,8 @@ export interface PostComment extends SoftDelete, Moderation {
   isLikedByViewer?: boolean;         // Present when the request is authenticated
   /** Waiting for the channel's approval; only its author gets it (computed per request, never stored) */
   isHeld?: boolean;
+  /** `content` is the author's own new text, which waits for the channel's approval: others see the earlier one (computed per request, never stored) */
+  isEditHeld?: boolean;
   /** The member's public profile handle, on comments posted as the member (computed per request, never stored) */
   userHandle?: string;
 
@@ -50,6 +62,9 @@ export interface PostComment extends SoftDelete, Moderation {
   status?: 'published' | 'held';
   /** Who holds it: platform moderation or a channel block (silent); absent = the channel's review */
   heldBy?: 'moderation' | 'channel_block';
+  /** What held it when platform moderation took over ('channel': its own review): it goes back to that when released */
+  heldFrom?: 'channel' | 'channel_block';
+  pendingEdit?: PendingCommentEdit;
   /**
    * Set while the comment waits for its first approval (site-wide comment approval), and taken off by it:
    * the approval then counts and announces the comment, once. `replies`: public replies under it, left out

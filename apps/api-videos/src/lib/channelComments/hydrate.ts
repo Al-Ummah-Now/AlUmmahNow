@@ -21,15 +21,15 @@ export interface HydrateEnv {
 }
 
 /** Whether a row (fresh from R2) belongs in a tab. */
-export function rowInTab(row: Pick<ChannelCommentRow, 'status' | 'heldBy'>, tab: StudioCommentTab | null): boolean {
+export function rowInTab(row: Pick<ChannelCommentRow, 'status' | 'heldBy' | 'editWaiting'>, tab: StudioCommentTab | null): boolean {
 	if (!tab) return true;
 	if (tab === 'inbox') return row.status === 'published';
-	if (tab === 'held') return row.status === 'held' && row.heldBy !== 'channel_block';
+	if (tab === 'held') return (row.status === 'held' && row.heldBy !== 'channel_block') || !!row.editWaiting;
 	return row.status === 'removed';
 }
 
 function sameState(a: ChannelCommentRow | null, b: ChannelCommentRow): boolean {
-	return !!a && a.status === b.status && a.heldBy === b.heldBy && a.removedAt === b.removedAt && a.hasLink === b.hasLink;
+	return !!a && a.status === b.status && a.heldBy === b.heldBy && a.removedAt === b.removedAt && a.hasLink === b.hasLink && a.editWaiting === b.editWaiting;
 }
 
 /** Plain text of a post (title, else its text without markup) for the target column. */
@@ -47,6 +47,8 @@ interface Loaded {
 	row: ChannelCommentRow;
 	fresh: ChannelCommentRow | null;
 	text: string;
+	/** The writer's new text, which waits for approval */
+	newText?: string;
 	title: string;
 	titleLocalized?: Record<string, string>;
 	urlPath: string;
@@ -70,6 +72,7 @@ async function loadVideoTarget(env: HydrateEnv, videoId: string, rows: ChannelCo
 			row,
 			fresh: freshRows.get(row.commentId) ?? null,
 			text: typeof comment?.text === 'string' ? comment.text : '',
+			newText: comment?.pendingEdit?.text,
 			title: video?.title ?? '',
 			...(video?.titleLocalized && typeof video.titleLocalized === 'object' ? { titleLocalized: video.titleLocalized } : {}),
 			urlPath: `/video/${videoId}`,
@@ -95,6 +98,7 @@ async function loadPostTarget(env: HydrateEnv, channelId: string, postId: string
 			row,
 			fresh: comment ? projectPostComment(postId, channelId, comment) : null,
 			text: comment?.content ?? '',
+			newText: comment?.pendingEdit?.text,
 			title: post ? postTitle(post) : '',
 			urlPath: `/post/${postId}`,
 			isPinned: comment?.isPinned === true,
@@ -161,6 +165,8 @@ export async function hydrateRows(env: HydrateEnv, rows: ChannelCommentRow[], ta
 					...(resolved!.displayNameLocalized ? { displayNameLocalized: resolved!.displayNameLocalized } : {}),
 					...(resolved!.avatarUrl ? { avatarUrl: resolved!.avatarUrl } : {}),
 				};
+			// In the Held tab a public comment is there for its new text: that is what is approved
+			const edit = tab === 'held' && fresh.editWaiting ? l.newText : undefined;
 			const item: StudioComment = {
 				id: fresh.commentId,
 				kind: fresh.targetKind,
@@ -169,10 +175,11 @@ export async function hydrateRows(env: HydrateEnv, rows: ChannelCommentRow[], ta
 				...(l.titleLocalized ? { targetTitleLocalized: l.titleLocalized } : {}),
 				targetUrlPath: l.urlPath,
 				parentId: fresh.parentId,
-				text: l.text,
+				text: edit ?? l.text,
+				...(edit !== undefined ? { publicText: l.text } : {}),
 				createdAt: fresh.createdAt,
 				author,
-				status: fresh.status,
+				status: edit !== undefined ? 'held' : fresh.status,
 				...(fresh.heldBy ? { heldBy: fresh.heldBy } : {}),
 				isPinned: l.isPinned,
 				isHearted: l.isHearted,

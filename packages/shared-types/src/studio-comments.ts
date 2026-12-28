@@ -12,7 +12,8 @@ export type StudioCommentHeldBy = 'moderation' | 'channel_block';
 export const STUDIO_COMMENT_TABS = ['inbox', 'held', 'removed'] as const;
 export type StudioCommentTab = (typeof STUDIO_COMMENT_TABS)[number];
 
-export const STUDIO_COMMENT_ACTIONS = ['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart'] as const;
+/** `discard_edit` drops a new text that waits for approval; the approved one stays public. */
+export const STUDIO_COMMENT_ACTIONS = ['approve', 'remove', 'restore', 'hold', 'pin', 'unpin', 'heart', 'unheart', 'discard_edit'] as const;
 export type StudioCommentAction = (typeof STUDIO_COMMENT_ACTIONS)[number];
 
 /** Most comments one bulk request may act on, and the largest list page. */
@@ -42,6 +43,11 @@ export interface StudioComment {
   targetUrlPath: string;
   parentId: string | null;
   text: string;
+  /**
+   * Held tab only: this comment is public with this text, and `text` is its writer's new one, which waits.
+   * Approving it shows the new text; `discard_edit` keeps this one.
+   */
+  publicText?: string;
   createdAt: string;
   author: StudioCommentAuthor;
   status: StudioCommentStatus;

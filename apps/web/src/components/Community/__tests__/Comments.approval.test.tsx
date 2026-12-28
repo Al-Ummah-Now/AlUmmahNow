@@ -6,7 +6,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PostComment } from '@al-ummah/shared-types';
 import CommentsSection from '../CommentsSection';
-import { createPostComment, deletePostComment, listCommentReplies, listPostComments } from '@/lib/api/post-comments';
+import { createPostComment, deletePostComment, listCommentReplies, listPostComments, updatePostComment } from '@/lib/api/post-comments';
 
 let approval = true;
 let lang: 'en' | 'ar' = 'en';
@@ -21,7 +21,7 @@ jest.mock('@/hooks/useLanguage', () => ({
 jest.mock('@/hooks/useMultiAccount', () => ({ useMultiAccount: () => ({ user: null }) }));
 jest.mock('@/hooks/useHumanCheck', () => ({ useHumanCheck: () => ({ ensureHuman: async () => ({ ok: true }), checking: false }) }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => ({ confirm: async () => true, dialog: null }) }));
-jest.mock('@/lib/api/post-comments', () => ({ listPostComments: jest.fn(), createPostComment: jest.fn(), listCommentReplies: jest.fn(), deletePostComment: jest.fn() }));
+jest.mock('@/lib/api/post-comments', () => ({ listPostComments: jest.fn(), createPostComment: jest.fn(), listCommentReplies: jest.fn(), deletePostComment: jest.fn(), updatePostComment: jest.fn() }));
 jest.mock('@/lib/logger-client', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 
 const comment = (id: string, over: Partial<PostComment> = {}): PostComment => ({
@@ -29,7 +29,7 @@ const comment = (id: string, over: Partial<PostComment> = {}): PostComment => ({
   repliesCount: 0, isPinned: false, isEdited: false, isHeartedByCreator: false, createdAt: new Date().toISOString(), ...over,
 } as PostComment);
 const show = (userId = 'u2') =>
-  render(<CommentsSection postChannelId="c1" postId="p1" postOwnerId="u1" commentsCount={1} commentsEnabled userId={userId} userDisplayName="Hana Malik" />);
+  render(<CommentsSection postChannelId="c1" postId="p1" postOwnerId="u1" commentsCount={1} commentsEnabled isRTL={lang === 'ar'} userId={userId} userDisplayName="Hana Malik" />);
 const heading = () => screen.getByRole('heading', { level: 3 });
 
 beforeEach(() => {
@@ -76,6 +76,26 @@ describe('post comments that wait for approval', () => {
     fireEvent.click(screen.queryByTestId('comment-delete') ?? (fireEvent.click(screen.getAllByTestId('comment-actions')[0]!), await screen.findByTestId('comment-delete')));
     await waitFor(() => expect(screen.queryByText('Text mine')).toBeNull());
     expect(heading()).toHaveTextContent('1 comment');
+  });
+
+  it('a changed text that waits says so to its writer, in both languages', async () => {
+    for (const [locale, badge, notice] of [['en', 'Edit held for review', 'Only you see your new text'], ['ar', 'التعديل بانتظار المراجعة', 'لا يرى نصك الجديد غيرك']] as const) {
+      lang = locale;
+      (listPostComments as jest.Mock).mockResolvedValue({ success: true, comments: [comment('a', { userId: 'u2' })], pagination: { hasNext: false } });
+      (updatePostComment as jest.Mock).mockResolvedValue({ success: true, comment: comment('a', { userId: 'u2', content: 'New words', isEditHeld: true }) });
+      const { unmount } = show();
+      await screen.findByText('Text a');
+      expect(screen.queryByTestId('post-comment-edit-held')).toBeNull();
+      fireEvent.click(screen.getByTestId('comment-actions'));
+      fireEvent.click(await screen.findByTestId('comment-edit'));
+      fireEvent.change(screen.getByDisplayValue('Text a'), { target: { value: 'New words' } });
+      fireEvent.click(screen.getByRole('button', { name: locale === 'ar' ? 'حفظ' : 'Save' }));
+      expect(await screen.findByTestId('post-comment-edit-held')).toHaveTextContent(badge);
+      expect(screen.getByText('New words')).toBeInTheDocument();
+      expect(screen.getByTestId('post-comment-edit-held-notice')).toHaveTextContent(notice);
+      expect(screen.queryByTestId('post-comment-held')).toBeNull();
+      unmount();
+    }
   });
 
   it('a published comment still counts at once', async () => {

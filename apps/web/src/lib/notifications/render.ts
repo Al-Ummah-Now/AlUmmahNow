@@ -19,6 +19,7 @@ export const NOTIFICATION_CENTER_KEYS: readonly RealtimeNotificationKey[] = [
   'newPost',
   'commentReply',
   'newComment',
+  'postCommentHeld',
   'newSubscriber',
   'uploadReady',
   'uploadFailed',
