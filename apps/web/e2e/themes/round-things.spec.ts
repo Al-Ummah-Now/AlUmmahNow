@@ -18,9 +18,9 @@ const PAGES: Entry[] = [
   { id: 'profile-edit-letter', path: '/profile/edit', token: 'round-letter', ready: '[data-testid=profile-avatar-upload-change]' },
   { id: 'public-photo', path: '/u/sara', token: 'round-photo', ready: '.pp-avatar' },
   { id: 'public-letter', path: '/u/plain', token: 'round-photo', ready: '.pp-avatar' },
-  { id: 'channel', path: '/channels/c1', token: 'round-photo', ready: '[data-testid=channel-header]' },
+  { id: 'channel', path: '/channels/c7', token: 'round-photo', ready: '[data-testid=channel-header]' },
   { id: 'studio-customisation', path: '/studio/c1/customisation/profile', token: 'round-photo', ready: '[data-testid^=channel-avatar-upload]' },
-  { id: 'settings', path: '/settings', token: 'round-photo', ready: '#page-content' },
+  { id: 'settings', path: '/settings/privacy', token: 'round-photo', ready: '#page-content .rounded-full.overflow-hidden img' },
 ];
 
 /** What is not round, or stands in a box with corners, right now. */

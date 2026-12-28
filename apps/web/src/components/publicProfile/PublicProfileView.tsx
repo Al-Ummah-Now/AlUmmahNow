@@ -49,7 +49,7 @@ function Avatar({ src, alt, name, size }: { src?: string | null; alt: string; na
   // A picture that fails to load falls back to the initial (never the alt text spilling out)
   const [failed, setFailed] = useState(false);
   return (
-    <span className={`pp-avatar ${box} relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--fanous-color-surface-raised)] font-semibold text-[var(--fanous-color-text-secondary)]`}>
+    <span className={`pp-avatar ${box} relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--fanous-color-surface-raised)] font-semibold text-[var(--fanous-color-text-secondary)] ${size === 'sm' && (!src || failed) ? 'ring-1 ring-inset ring-[var(--fanous-color-outline)]' : ''}`}>
       {src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element -- signed CDN URLs; next/image is unoptimized here anyway
         <img src={src} alt={alt} onError={() => setFailed(true)} className="h-full w-full object-cover" loading={size === 'lg' ? 'eager' : 'lazy'} />
