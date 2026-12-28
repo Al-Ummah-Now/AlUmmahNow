@@ -15,7 +15,7 @@ import { collaborationsOn, withCreditedChannels } from '../credits';
 import { buildProfile, channelsOf, recommendationScore, type DiscoveryVideo } from '../discovery';
 import { indexedCandidates, indexedSeeds, loadRecentHistory } from '../recommendations';
 import { subscribedChannelIds } from '../subscription-store';
-import { subscriptionFeedIds } from '../feedIndex';
+import { subscriptionFeedPage } from '../feedIndex';
 import { logger } from '../logger';
 import { diversify } from './rank';
 import { RAIL_LIMIT } from './job';
@@ -23,7 +23,7 @@ import { isMadeForKids, type SearchDb } from '@al-ummah/shared-types';
 
 /** Most personal list kept (pages are read from it) */
 export const PERSONAL_LIMIT = 200;
-/** Newest videos read from subscribed channels */
+/** Newest videos of subscribed channels, their own and the ones they are credited on */
 const SUBSCRIPTION_CANDIDATES = 60;
 /** D1 allows 100 bound parameters per statement */
 const IDS_PER_QUERY = 90;
@@ -103,7 +103,7 @@ export async function personalOrder(env: PersonalEnv, userId: string, topIds: re
 	const credits = await collaborationsOn(env);
 	const own = history.seedIds.map((id) => seedMap.get(id)).filter((v): v is DiscoveryVideo => !!v && !(kidsRules && isMadeForKids(v)));
 	const seeds = credits ? await withCreditedChannels(db, own) : own;
-	const fromSubscriptions = subscribed.length ? ((await subscriptionFeedIds(env, subscribed, SUBSCRIPTION_CANDIDATES, 0))?.ids ?? []) : [];
+	const fromSubscriptions = subscribed.length ? ((await subscriptionFeedPage(env, subscribed, SUBSCRIPTION_CANDIDATES))?.ids ?? []) : [];
 	const [similar, byId] = await Promise.all([
 		seeds.length ? indexedCandidates(db, seeds, false, credits) : Promise.resolve([] as DiscoveryVideo[]),
 		indexed(db, [...new Set([...topIds, ...fromSubscriptions])]).then(async (found) => (credits ? new Map((await withCreditedChannels(db, [...found.values()])).map((v) => [v.id, v])) : found)),
