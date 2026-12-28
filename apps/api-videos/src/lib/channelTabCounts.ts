@@ -1,4 +1,4 @@
-import type { ChannelTabCounts } from '@al-ummah/shared-types';
+import { creditTabsQuery, type ChannelTabCounts } from '@al-ummah/shared-types';
 import { channelFormatCountsFromIndex, type OwnershipEnv } from './search/ownership';
 import { channelLiveCount, type LiveTabViewer } from './live/channelStreams';
 import { readEdgeCache, writeEdgeCache } from './edge-cache';
@@ -24,6 +24,16 @@ async function indexedCount(env: TabCountsEnv, table: 'search_playlists' | 'sear
 
 type SectionCountCache = { url: string; waitUntil: ((work: Promise<unknown>) => void) | null };
 type CountedSection = { type?: string; channelIds?: string[]; content?: { channelIds?: string[] }; consent?: unknown; isDeleted?: boolean };
+
+/** Which tabs hold something the channel is credited on; undefined where its tabs don't show credits. */
+async function creditTabs(env: TabCountsEnv, channelId: string, shown: Promise<boolean>): Promise<ChannelTabCounts['hasCollaborations']> {
+	if (!(await shown)) return undefined;
+	const db = env.SEARCH_DB;
+	if (!db) throw new Error('SEARCH_DB is not bound');
+	const { sql, params } = creditTabsQuery(channelId);
+	const row = await db.prepare(sql).bind(...params).first<{ videos: number; shorts: number; live: number }>();
+	return { videos: row?.videos === 1, shorts: row?.shorts === 1, live: row?.live === 1 };
+}
 
 /** Channels the channel shows on its Channels tab: featured ids, plus a public subscriptions section. */
 async function featuredChannelCount(env: TabCountsEnv, channelId: string, cache?: SectionCountCache): Promise<number> {
@@ -63,19 +73,21 @@ async function featuredChannelCount(env: TabCountsEnv, channelId: string, cache?
  * What each channel tab holds for a visitor (#1669): the page hides empty Shorts, Live,
  * Playlists, Community and Channels tabs (no hollow pages). `live` is what the Live tab
  * lists for this viewer, by the tab's own rule (lib/live/channelStreams.ts). Indexed reads only (never a
- * table or bucket scan). Null when any count cannot be read: the page then shows every tab.
+ * table or bucket scan). Every count is of the channel's own; `hasCollaborations` says which tabs also hold
+ * what it is credited on (R18). Null when any count cannot be read: the page then shows every tab.
  */
-export async function channelTabCounts(env: TabCountsEnv, channelId: string, viewer: Promise<LiveTabViewer>, cache?: SectionCountCache): Promise<ChannelTabCounts | null> {
+export async function channelTabCounts(env: TabCountsEnv, channelId: string, viewer: Promise<LiveTabViewer>, cache?: SectionCountCache, showsCredits: Promise<boolean> = Promise.resolve(false)): Promise<ChannelTabCounts | null> {
 	try {
-		const [formats, live, playlists, community, channels] = await Promise.all([
+		const [formats, live, playlists, community, channels, hasCollaborations] = await Promise.all([
 			channelFormatCountsFromIndex(env, channelId),
 			viewer.then((v) => channelLiveCount(env, channelId, v)),
 			indexedCount(env, 'search_playlists', channelId),
 			indexedCount(env, 'search_posts', channelId),
 			featuredChannelCount(env, channelId, cache),
+			creditTabs(env, channelId, showsCredits),
 		]);
 		if (!formats) return null;
-		return { ...formats, live, playlists, community, channels };
+		return { ...formats, live, playlists, community, channels, ...(hasCollaborations ? { hasCollaborations } : {}) };
 	} catch (error) {
 		logger.warn('[channelTabCounts] counts unavailable; every tab shown', { channelId, error: error instanceof Error ? error.message : String(error) });
 		return null;

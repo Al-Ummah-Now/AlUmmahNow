@@ -14,6 +14,7 @@ import { scanFill } from "../../lib/listFill";
 import { PUBLIC_DISLIKES_COUNT } from "../../lib/reactions";
 import { channelNameFields } from '../../lib/channelName';
 import { publicCommentsCount } from '../../lib/comments';
+import { showsCredits } from '../../lib/credits';
 
 export class ChannelShortsList extends OptionalAuthRoute {
 	schema = {
@@ -152,6 +153,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 
 			// Ownership index (D1): filter, sort and page by channel, then load only
 			// this page's objects. A bucket slice almost never contains a new short (#296).
+			const withCredits = await showsCredits(c.env as never, channel);
 			const page = await channelVideosFromIndex<VideoType>(c.env as never, {
 				channelId,
 				cursor,
@@ -163,6 +165,7 @@ export class ChannelShortsList extends OptionalAuthRoute {
 				},
 				load: id => repository.getObject(id),
 				isListed,
+				credits: withCredits ? { format: 'short', isListed: (video) => isShort(video) && !video.isLive && isVideoPubliclyVisible(video) } : null,
 				waitUntil: waitUntilOf(c as never),
 			});
 
@@ -185,16 +188,20 @@ export class ChannelShortsList extends OptionalAuthRoute {
 			}
 
 			// Transform business videos to view models
-			const transformToView = (video: VideoType) => ({
-				...publicVideoFields(video),
-				...uploaderProcessingIssue(video, channel, userId),
-				...channelNameFields(channel),
-				channelAvatarUrl: channel.avatarUrl || undefined,
-				likesCount: video.likes?.length || 0,
-				dislikesCount: PUBLIC_DISLIKES_COUNT,
-				isShort: isShort(video),
-				commentsCount: publicCommentsCount(video.comments),
-			});
+			const transformToView = (video: VideoType) => {
+				// A video this channel is credited on keeps its own channel's name and picture (R11)
+				const owner = page?.owners?.get(video.id);
+				return {
+					...publicVideoFields(video),
+					...(owner ? {} : uploaderProcessingIssue(video, channel, userId)),
+					...channelNameFields(owner ?? channel),
+					channelAvatarUrl: (owner ?? channel).avatarUrl || undefined,
+					likesCount: video.likes?.length || 0,
+					dislikesCount: PUBLIC_DISLIKES_COUNT,
+					isShort: isShort(video),
+					commentsCount: publicCommentsCount(video.comments),
+				};
+			};
 
 			const response: PaginationResponse<ReturnType<typeof transformToView>> = {
 				cursor: nextCursor || "",

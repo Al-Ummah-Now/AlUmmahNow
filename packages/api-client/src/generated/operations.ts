@@ -3429,6 +3429,11 @@ export interface Operations {
 				playlists: number;
 				community: number;
 				channels: number;
+				hasCollaborations?: {
+					videos: boolean;
+					shorts: boolean;
+					live: boolean;
+				};
 			};
 		};
 	};
@@ -13663,6 +13668,11 @@ export interface Operations {
 						playlists: number;
 						community: number;
 						channels: number;
+						hasCollaborations?: {
+							videos: boolean;
+							shorts: boolean;
+							live: boolean;
+						};
 					};
 				};
 			};

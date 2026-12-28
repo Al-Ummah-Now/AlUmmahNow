@@ -18,6 +18,7 @@ import { COLLABORATION_ITEM_KINDS, collaboratorsOfQuery, featureGate, hasKidsPro
 import { logger } from './logger';
 import { normalizeApiPath } from './viewer-block-filter';
 import { subscribedAmong } from './subscription-store';
+import { collaborationSettingsOf } from './collaborations';
 
 type Json = Record<string, unknown>;
 
@@ -43,6 +44,11 @@ export function carriesCredits(method: string, path: string): boolean {
 	const normalized = normalizeApiPath(path);
 	if (method === 'GET') return CREDITED_ROUTES.some((re) => re.test(normalized));
 	return (method === 'PUT' || method === 'PATCH') && ONE_ITEM.test(normalized);
+}
+
+/** Whether a channel's tabs hold what it is credited on: the switch (off while it cannot be read), and the channel's own choice (R18). */
+export async function showsCredits(env: object, channel: Parameters<typeof collaborationSettingsOf>[0]): Promise<boolean> {
+	return collaborationSettingsOf(channel).showInTabs && (await featureGate(env as never, 'collaborations').catch(() => ({ on: false as const }))).on;
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);

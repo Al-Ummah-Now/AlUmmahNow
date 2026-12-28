@@ -16,7 +16,10 @@
  * (lib/scanCursor.ts).
  */
 
+import { creditedVideoArms, type CreditFormat, type SearchChannelPayload, type SearchDb } from '@al-ummah/shared-types';
 import { logger } from '../logger';
+import { isOwnersRecord, mergeCredits, readCredits, type CreditOwners } from './creditedPage';
+import { IndexUnavailableError } from './index-unavailable';
 import {
 	ChannelVideoQuery,
 	ChannelVideoSort,
@@ -76,6 +79,8 @@ export interface ChannelVideoIndexOptions<T> {
 	load: (id: string) => Promise<T | null>;
 	/** Re-applied to loaded objects (also covers filters the index has no column for). */
 	isListed: (video: T | null) => video is T;
+	/** Also the videos the channel is credited on (creditedPage.ts), by SQL order only; `isListed`: what anyone may see on this tab. */
+	credits?: { format: CreditFormat; isListed: (video: T) => boolean } | null;
 	/** Order the index cannot express: load every match and sort in memory. */
 	compare?: (a: T, b: T) => number;
 	/** Background task registration, used to heal an incomplete index. */
@@ -87,6 +92,8 @@ export interface ChannelVideoIndexResult<T> {
 	cursor: string;
 	/** Index rows examined (each one R2 get) */
 	examined?: number;
+	/** The channel each credited video belongs to, by video id */
+	owners?: Map<string, SearchChannelPayload>;
 }
 
 function sortOf(sort: ChannelVideoSort | undefined): 'latest' | 'popular' | 'oldest' {
@@ -124,12 +131,30 @@ export async function channelVideosFromIndex<T>(
 		return listed;
 	};
 
+	/** One index page of the channel's own videos, with those it is credited on in their place. */
+	const ownAndCredited = async (channel: string, position: KeysetPosition | null, skip: number, size: number) => {
+		const reading = videoListIds(env, channel, { ...query, sort, after: position, offset: skip, limit: size });
+		// An offset of an older app counts own videos only: the credits join from the next page's position
+		if (!options.credits || !env.SEARCH_DB || skip) return reading;
+		const [value, id] = position?.values ?? [];
+		const arms = creditedVideoArms({ channelId: channel, sort, format: options.credits.format, limit: size + 1, after: position ? { value: Number(value), id: String(id) } : null });
+		const [own, credits] = await Promise.all([
+			reading,
+			readCredits(env.SEARCH_DB as SearchDb, arms).catch((error: unknown) => {
+				logger.error('[ChannelVideoIndex] The videos a channel is credited on cannot be read', { channelId, error: error instanceof Error ? error.message : String(error) });
+				throw new IndexUnavailableError();
+			}),
+		]);
+		return own && mergeCredits(own, credits, sort, size, (row) => [Number(row.k0), row.k1]);
+	};
+
 	// The index filters visibility in SQL, so `isListed` rarely drops a video
 	// (a stale row). Read ids in pages larger than a small `limit`, load them in
 	// small batches, and stop at the id that fills the page: the cursor is the
 	// position after the last id consumed, so nothing is skipped or repeated.
 	const filledPages = async (): Promise<ChannelVideoIndexResult<T> | null> => {
 		const videos: T[] = [];
+		const owners = new Map<string, SearchChannelPayload>();
 		const pageSize = Math.min(MAX_INDEX_PAGE, Math.max(limit, MIN_INDEX_PAGE));
 		// One channel: keyset (a legacy offset is used for the first read only). Every channel: offset.
 		let position: KeysetPosition | null = after;
@@ -138,31 +163,39 @@ export async function channelVideosFromIndex<T>(
 		for (let page = 0; page < MAX_FILL_PAGES && read < MAX_FILL_IDS; page++) {
 			const ids = channelId === null
 				? await channelVideoIds(env, null, { ...query, sort, offset: next, limit: pageSize })
-				: await videoListIds(env, channelId, { ...query, sort, after: position, offset: position ? 0 : next, limit: pageSize });
+				: await ownAndCredited(channelId, position, position ? 0 : next, pageSize);
 			if (!ids) return null;
 			incomplete ||= !!ids.incomplete;
 			let consumed = 0;
 			while (consumed < ids.ids.length && videos.length < limit) {
 				const batch = ids.ids.slice(consumed, consumed + Math.min(LOAD_CONCURRENCY, Math.max(limit - videos.length, 4)));
-				const loaded = await Promise.all(batch.map(id => load(id).catch(() => null)));
+				const credited = (ids as { owners?: CreditOwners }).owners;
+				// A credit whose owner is not shown needs no read
+				const loaded = await Promise.all(batch.map(id => (credited?.get(id) === null ? null : load(id).catch(() => null))));
 				read += batch.length;
-				for (const video of loaded) {
+				for (const [i, video] of loaded.entries()) {
 					consumed++;
-					if (isListed(video)) videos.push(video);
+					const owner = credited?.get(batch[i]);
+					if (owner) {
+						if (video && isOwnersRecord(video as { channelId?: string }, owner) && options.credits!.isListed(video)) {
+							videos.push(video);
+							owners.set(batch[i], owner);
+						}
+					} else if (isListed(video)) videos.push(video);
 					if (videos.length >= limit) break;
 				}
 			}
 			if (channelId === null) next += consumed;
 			else if (consumed && 'positions' in ids) position = ids.positions[consumed - 1];
 			const more = consumed < ids.ids.length || ids.hasMore;
-			if (!more) return { videos, cursor: '', examined: read };
+			if (!more) return { videos, cursor: '', examined: read, owners };
 			if (videos.length >= limit) break;
 		}
 		if (videos.length < limit) {
 			logger.warn('[ChannelVideoIndex] Page not filled within the read bound', { channelId, limit, returned: videos.length, read });
 		}
 		const cursor = channelId === null ? `${INDEX_CURSOR_PREFIX}${next}` : position ? encodeKeysetCursor(position) : `${INDEX_CURSOR_PREFIX}${next}`;
-		return { videos, cursor, examined: read };
+		return { videos, cursor, examined: read, owners };
 	};
 
 	const sortedInMemory = async (): Promise<ChannelVideoIndexResult<T> | null> => {

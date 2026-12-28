@@ -266,7 +266,7 @@ export function creditedVideoArms(query: {
 }): ListPart[] {
   const column = query.sort === 'popular' ? 'item_views' : 'item_at';
   const [direction, past] = query.sort === 'oldest' ? ['ASC', '>'] : ['DESC', '<'];
-  const base = `SELECT ${column} AS k0, item_id AS k1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'video' AND item_short = ? AND ${LISTED}`;
+  const base = `SELECT ${column} AS k0, item_id AS k1, owner_channel_id AS owner FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'video' AND item_short = ? AND ${LISTED}`;
   const order = `${column} ${direction}, item_id ${direction}`;
   return SHORT_VALUES[query.format].flatMap((short) => {
     const arm = (extra: string, params: unknown[]): ListPart => ({ sql: `SELECT * FROM (${base}${extra} ORDER BY ${order} LIMIT ?)`, params: [query.channelId, short, ...params, query.limit] });
@@ -277,6 +277,27 @@ export function creditedVideoArms(query: {
   });
 }
 
+export interface CreditPageRow {
+  /** The value the list is ordered by */
+  k0: number;
+  /** The video or recording */
+  k1: string;
+  owner: string | null;
+  /** The owner's public row (SearchChannelPayload); null when its channel is not shown to everyone */
+  payload: string | null;
+}
+
+/**
+ * The rows of these arms with the channel each item belongs to, whose name its card shows. In no order: an
+ * ORDER BY here makes D1 read the rows a second time.
+ */
+export function creditedPageQuery(arms: ListPart[]): ListPart {
+  return {
+    sql: `SELECT a.k0, a.k1, a.owner, c.payload FROM (${arms.map((arm) => `SELECT * FROM (${arm.sql})`).join(' UNION ALL ')}) a LEFT JOIN search_channels c ON c.id = a.owner AND c.visible = 1`,
+    params: arms.flatMap((arm) => arm.params),
+  };
+}
+
 /** Whether a channel has any credit on each of its tabs: three seeks, whatever the number of credits. */
 export function creditTabsQuery(channelId: string): ListPart {
   const any = (kind: CollaborationItemKind, short: number) => `EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ?1 AND item_kind = '${kind}' AND item_short = ${short} AND ${LISTED})`;
@@ -285,7 +306,7 @@ export function creditTabsQuery(channelId: string): ListPart {
 
 /** The recordings a channel is credited on, the latest end first. */
 export function creditedStreamsQuery(channelId: string, limit: number, after?: { value: number; id: string } | null): ListPart {
-  const base = `SELECT item_at AS k0, item_id AS k1 FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'stream' AND item_short = 0 AND ${LISTED}`;
+  const base = `SELECT item_at AS k0, item_id AS k1, owner_channel_id AS owner FROM ${COLLABORATIONS_TABLE} WHERE channel_id = ? AND item_kind = 'stream' AND item_short = 0 AND ${LISTED}`;
   if (!after) return { sql: `${base} ORDER BY item_at DESC, item_id LIMIT ?`, params: [channelId, limit] };
   return {
     sql: `SELECT * FROM (${base} AND item_at = ? AND item_id > ? ORDER BY item_id LIMIT ?) UNION ALL SELECT * FROM (${base} AND item_at < ? ORDER BY item_at DESC, item_id LIMIT ?)`,

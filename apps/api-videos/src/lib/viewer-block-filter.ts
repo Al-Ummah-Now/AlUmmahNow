@@ -1,8 +1,8 @@
 /**
  * Viewer blocks applied by the API (wiki AUN-VIEWER-BLOCKS): for a signed-in viewer with blocks, the public
  * lists they read (home, featured, feeds, Explore, search, recommendations and up next, Shorts, trending,
- * sections, live streams and chat, video and post comments, community posts, a channel's videos, Shorts and
- * the sections of its Home tab)
+ * sections, live streams and chat, video and post comments, community posts, a channel's videos, Shorts,
+ * streams and the sections of its Home tab)
  * leave out what the blocked channels published and what blocked people wrote, before the answer leaves the
  * API. Every client gets the same: the web's server rendering (it sends the viewer's token), the browser and
  * the native apps. One indexed D1 read per such request, read while the list is built.
@@ -39,7 +39,7 @@ const FILTERED_ROUTES: RegExp[] = [
 	/^\/api\/live-streams$/,
 	/^\/api\/live-streams\/[^/]+\/chat$/,
 	/^\/api\/profile\/subscriptions\/feed$/,
-	/^\/api\/channels\/[^/]+\/(videos|shorts|sections\/populated)$/,
+	/^\/api\/channels\/[^/]+\/(videos|shorts|live|sections\/populated)$/,
 ];
 
 /** The path without the version alias and a closing slash. */
