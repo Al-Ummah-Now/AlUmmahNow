@@ -364,6 +364,16 @@ export function collaboratorsOfQuery(kind: CollaborationItemKind, itemIds: strin
   };
 }
 
+/** Only the ids of the channels credited on these videos, in no order, for a ranking. Same rule as collaboratorsOfQuery, without the rows it shows. */
+export function creditedChannelIdsQuery(videoIds: string[]): ListPart {
+  return {
+    sql: `SELECT k.item_id, k.channel_id FROM json_each(?1) j
+      CROSS JOIN ${COLLABORATIONS_TABLE} k ON k.item_kind = 'video' AND k.item_id = j.value AND k.state = 'accepted'
+      WHERE EXISTS (SELECT 1 FROM search_channels c WHERE c.id = k.channel_id AND c.visible = 1)`,
+    params: [JSON.stringify(videoIds)],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Repair
 // ---------------------------------------------------------------------------
