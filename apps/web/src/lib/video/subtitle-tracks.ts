@@ -33,8 +33,8 @@ export function getSubtitleLabel(language: string, uiLocale: string, fallback?: 
  * - Only ready tracks with a URL are used.
  * - Relative URLs are resolved against the API base URL.
  * - At most one track is default: the API's default track, if any.
- * - A machine track says how it was made after its name: "French (auto-translated)". The API lists
- *   the creator's track of a language before its machine one, and this order is kept.
+ * - A machine track says how it was made after its name: "French (auto-translated)".
+ * - The API lists one track per language: its published version.
  */
 export function toPlayerTextTracks(
   tracks: ApiSubtitleTrack[],

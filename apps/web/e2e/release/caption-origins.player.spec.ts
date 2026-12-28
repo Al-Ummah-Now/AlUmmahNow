@@ -1,13 +1,12 @@
 /**
- * The creator's captions and the machine's, side by side (AUN-CAPTIONS, "Two tracks per language"), on
- * the local stack.
+ * An imported caption file beside machine captions (AUN-CAPTIONS, caption versions), on the local stack.
  *
- * For each language a new creator has a video with a machine-translated English track (a draft,
- * published through the API). The Tools import's own call then adds an English file that differs: both
- * tracks stay, the creator's serves the plain URL, the watch page's caption menu lists "English" and
- * "English (auto-translated)" and each shows its own text. A second, different import changes nothing
- * viewers see: Studio shows it waiting, the creator uses it, makes the machine track the default and
- * deletes it. Sending the creator's own text again reports it unchanged.
+ * For each language a new creator has a video with a machine-translated English version, published
+ * through the API. The Tools import's own call then adds an English file that differs: it is a version
+ * of its own and viewers keep what they see, until the creator publishes it in Studio. The watch page's
+ * caption menu always lists one English track, named after what it is. A second, different import
+ * changes nothing viewers see: Studio shows it waiting and the creator uses it, which is one more
+ * version. The machine's can be published again.
  * Everything is this spec's own, removed by the data scope afterwards.
  *
  * CAPTION_ORIGINS_REVIEW_SHOTS=<dir> also writes the dark review pictures (desktop and phone).
@@ -32,11 +31,11 @@ const DESKTOP = { width: 1280, height: 900 };
 const TEXT = {
   en: {
     creator: 'English', machine: 'English (auto-translated)',
-    uploaded: 'Uploaded', translated: 'Auto-translated', pending: 'Imported English captions differ from yours',
+    imported: 'Imported file', pending: 'Imported English captions differ from yours',
   },
   ar: {
     creator: 'الإنجليزية', machine: 'الإنجليزية (ترجمة آلية)',
-    uploaded: 'مرفوعة', translated: 'ترجمة آلية', pending: 'الإنجليزية',
+    imported: 'ملف مستورد', pending: 'الإنجليزية',
   },
 } as const;
 
@@ -73,9 +72,9 @@ async function playThenPause(page: Page): Promise<void> {
   await page.evaluate(() => document.querySelector<HTMLVideoElement>('.video-js video')!.pause());
 }
 
-test.describe('captions by origin', () => {
+test.describe('imported captions', () => {
   for (const locale of LOCALES) {
-    test(`an import is added beside the machine track; viewers and Studio see both (${locale})`, async ({ browser, ownData }) => {
+    test(`an import is a version beside the machine's; viewers see the published one (${locale})`, async ({ browser, ownData }) => {
       test.setTimeout(300000);
       if (SHOTS) await mkdir(SHOTS, { recursive: true });
       const text = TEXT[locale];
@@ -114,15 +113,10 @@ test.describe('captions by origin', () => {
         expect(res.status, `import: ${body}`).toBe(200);
         return (JSON.parse(body) as { result: { outcome: string } }).result;
       };
-      const served = async (query = '') => (await fetch(`${target().api}/api/videos/${video.id}/subtitles/en${query}`)).text();
+      const served = async () => (await fetch(`${target().api}/api/videos/${video.id}/subtitles/en`)).text();
 
       expect(await importCaptions(IMPORTED_LINE)).toMatchObject({ outcome: 'added', machineTrackKept: true });
-      expect(await served(), 'the plain URL serves the creator\'s').toContain(IMPORTED_LINE);
-      expect(await served('?track=machine')).toContain(MACHINE_LINE);
-      expect(await importCaptions(IMPORTED_LINE)).toMatchObject({ outcome: 'unchanged' });
-      // The creator's own file differs now: theirs stays until they decide
-      expect(await importCaptions(NEWER_LINE)).toMatchObject({ outcome: 'differs', pending: true });
-      expect(await served()).toContain(IMPORTED_LINE);
+      expect(await served(), 'viewers keep what they see').toContain(MACHINE_LINE);
 
       const context = await browser.newContext({ storageState: creator.state, colorScheme: 'dark', viewport: DESKTOP });
       const page = await context.newPage();
@@ -130,60 +124,57 @@ test.describe('captions by origin', () => {
         // Keeps the cookie notice out of the pictures and off the player
         await context.addCookies([{ name: 'aun_consent', value: `v1.a0.e0.p0.${Date.now()}`, url: target().web }]);
 
-        // The caption menu lists both; each shows its own text
-        await gotoSettled(page, `${target().web}/${locale}/video/${video.id}`);
-        await playThenPause(page);
-        let menu = await openCaptions(page);
-        await expect(option(menu, text.creator)).toBeVisible();
-        await expect(option(menu, text.machine)).toBeVisible();
-        await option(menu, text.machine).click();
-        const shownText = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.vjs-text-track-display, .vjs-text-track-cue')].map((el) => el.textContent).join(' '));
-        await expect.poll(shownText, { timeout: 20000 }).toContain(MACHINE_LINE);
-        menu = await openCaptions(page);
-        await expect(option(menu, text.machine)).toHaveAttribute('aria-checked', 'true');
-        await expect(option(menu, text.creator)).toHaveAttribute('aria-checked', 'false');
-        await shot(page, `player-captions-${locale}-desktop`);
-        await option(menu, text.creator).click();
-        await expect.poll(shownText, { timeout: 20000 }).toContain(IMPORTED_LINE);
-        await openCaptions(page);
-        await page.setViewportSize(PHONE);
-        await openCaptions(page);
-        await shot(page, `player-captions-${locale}-phone`);
-        await page.setViewportSize(DESKTOP);
-
-        // Studio: both tracks with their origin, and the import waiting
-        await gotoSettled(page, `${target().web}/${locale}/studio/video/${video.id}/edit`);
-        const track = (source: 'creator' | 'machine') => page.locator(`[data-testid="subtitle-track"][data-language="en"][data-source="${source}"]`);
+        const version = (number: number) => page.locator(`[data-testid="caption-language"][data-language="en"] [data-testid="caption-version"][data-number="${number}"]`);
         const pending = page.getByTestId('caption-import-pending');
-        await expect(track('creator').getByTestId('subtitle-origin')).toHaveText(text.uploaded, { timeout: 60000 });
-        await expect(track('machine').getByTestId('subtitle-origin')).toHaveText(text.translated);
-        // Added beside the default machine track, the creator's took the default over
-        await expect(track('creator')).toHaveAttribute('data-default', 'true');
-        await expect(pending).toContainText(text.pending);
+        const shownText = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.vjs-text-track-display, .vjs-text-track-cue')].map((el) => el.textContent).join(' '));
+        /** The watch page's menu has one English track, `label`, which shows `line`. */
+        const watch = async (label: string, line: string, name: string) => {
+          await gotoSettled(page, `${target().web}/${locale}/video/${video.id}`);
+          await playThenPause(page);
+          let menu = await openCaptions(page);
+          await expect(menu.locator('[role="menuitemradio"]').filter({ hasText: text.creator })).toHaveCount(1);
+          await option(menu, label).click();
+          await expect.poll(shownText, { timeout: 20000 }).toContain(line);
+          menu = await openCaptions(page);
+          await expect(option(menu, label)).toHaveAttribute('aria-checked', 'true');
+          await shot(page, `player-captions-${name}-${locale}-desktop`);
+        };
+        await watch(text.machine, MACHINE_LINE, 'machine');
+
+        // Studio: the import is Version 2, and publishing it is what changes viewers' captions
+        await gotoSettled(page, `${target().web}/${locale}/studio/video/${video.id}/edit`);
+        await expect(version(1)).toHaveAttribute('data-state', 'published', { timeout: 60000 });
+        await expect(version(2)).toHaveAttribute('data-state', 'unpublished');
+        await expect(version(2)).toContainText(text.imported);
+        await version(2).getByTestId('caption-version-publish').click();
+        await expect(version(2)).toHaveAttribute('data-state', 'published', { timeout: 30000 });
+        await expect(version(1)).toHaveAttribute('data-state', 'unpublished');
+        await expect.poll(() => served(), { timeout: 20000 }).toContain(IMPORTED_LINE);
+        expect(await importCaptions(IMPORTED_LINE)).toMatchObject({ outcome: 'unchanged' });
+        await watch(text.creator, IMPORTED_LINE, 'imported');
+
+        // The creator's own file differs now: theirs stays until they decide
+        expect(await importCaptions(NEWER_LINE)).toMatchObject({ outcome: 'differs', pending: true });
+        expect(await served()).toContain(IMPORTED_LINE);
+        await gotoSettled(page, `${target().web}/${locale}/studio/video/${video.id}/edit`);
+        await expect(pending).toContainText(text.pending, { timeout: 60000 });
         for (const [name, viewport] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
           await page.setViewportSize(viewport);
           await pending.evaluate((el) => el.scrollIntoView({ block: 'start' }));
           await page.evaluate(() => window.scrollBy(0, -140));
           await shot(page, `studio-captions-${locale}-${name}`);
         }
-
-        // Use the imported file: the creator's track changes, the machine's stays
         await pending.getByTestId('caption-import-use').click();
         await confirmInApp(page, webConfirm('confirm-dialog'));
         await expect(pending).toHaveCount(0);
+        await expect(version(3)).toHaveAttribute('data-state', 'published', { timeout: 30000 });
         await expect.poll(() => served(), { timeout: 20000 }).toContain(NEWER_LINE);
-        expect(await served('?track=machine')).toContain(MACHINE_LINE);
 
-        // Either can be the default, and either can go
-        await track('machine').getByTestId('subtitle-set-default').click();
-        await expect(track('machine')).toHaveAttribute('data-default', 'true');
-        await expect(track('creator')).toHaveAttribute('data-default', 'false');
-        await track('machine').getByTestId('subtitle-delete').click();
-        // Keyboard activation: the alert dialog's entry animation can keep a pointer click "unstable"
-        await page.getByTestId('subtitle-delete-confirm').press('Enter');
-        await expect(track('machine')).toHaveCount(0);
-        await expect(track('creator')).toHaveAttribute('data-default', 'true');
-        expect(await served()).toContain(NEWER_LINE);
+        // The machine's is still there to go back to
+        await version(1).getByTestId('caption-version-publish').click();
+        await expect(version(1)).toHaveAttribute('data-state', 'published', { timeout: 30000 });
+        await expect.poll(() => served(), { timeout: 20000 }).toContain(MACHINE_LINE);
+        await expect(version(3)).toHaveAttribute('data-state', 'unpublished');
       } finally {
         await context.close();
       }

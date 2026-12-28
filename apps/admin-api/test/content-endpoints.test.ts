@@ -104,6 +104,25 @@ function appFor(env: Record<string, unknown>) {
 
 const channelDetail = { id: 'ch_1', name: 'Old name', handle: 'old', description: 'd', ownerId: 'usr_owner', channels: [] };
 
+describe('a video’s caption versions', () => {
+  it('come with the video page; the page shows without them when they cannot be read', async () => {
+    const { db } = fakeDb();
+    const versions = [{ id: 'cv_01KCJ00000000000000000000A', number: 1, provider: 'workers-ai' }];
+    const read = async (status: number) => {
+      const { fetcher } = fakeVideos({
+        'GET /videos/v_1': () => ({ body: { success: true, result: { id: 'v_1', title: 'Talk' } } }),
+        'GET /videos/v_1/caption-versions': () => ({ status, body: status === 200 ? { success: true, result: { versions } } : { success: false } }),
+      });
+      const res = await appFor({ REPORTS_DB: db, VIDEOS: fetcher })('/api/content/videos/v_1', { roles: 'admin' });
+      assert.equal(res.status, 200);
+      return ((await res.json()) as { result: { title: string; captionVersions?: unknown } }).result;
+    };
+    assert.deepEqual((await read(200)).captionVersions, versions);
+    const without = await read(500);
+    assert.deepEqual([without.title, 'captionVersions' in without], ['Talk', false]);
+  });
+});
+
 describe('profile emails', () => {
   it('super admins only; a start is audited and passed on, the report is read by page', async () => {
     const { db, log } = fakeDb();

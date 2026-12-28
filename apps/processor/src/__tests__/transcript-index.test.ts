@@ -42,9 +42,10 @@ class FakeDb {
 
 class Bucket {
   store = new Map<string, string>();
+  metadata = new Map<string, Record<string, string>>();
   async get(key: string) {
     const v = this.store.get(key);
-    return v === undefined ? null : { text: async () => v, uploaded: new Date('2026-11-14T10:00:00.000Z') };
+    return v === undefined ? null : { text: async () => v, uploaded: new Date('2026-11-14T10:00:00.000Z'), customMetadata: this.metadata.get(key) };
   }
 }
 
@@ -105,6 +106,15 @@ describe('transcript index messages', () => {
     }
     await processTranscriptIndexMessages([message()], e, ctx(), logger);
     expect(e.SEARCH_DB.inserted().map((row) => row[3])).toEqual([text]);
+  });
+
+  it('captions taken down are gone from search, whatever older files still say', async () => {
+    const e = env();
+    e.subtitles.metadata.set('v1/en.vtt', { unpublished: '1' });
+    e.subtitles.store.set('v1/en.machine.vtt', 'WEBVTT\n\n00:00:05.000 --> 00:00:07.000\nAutomatic\n');
+    await processTranscriptIndexMessages([message()], e, ctx(), logger);
+    expect(e.SEARCH_DB.batches.flat().some((s) => s.sql.startsWith('DELETE FROM search_transcripts '))).toBe(true);
+    expect(e.SEARCH_DB.inserted()).toEqual([]);
   });
 
   it('a deleted track removes its passages', async () => {

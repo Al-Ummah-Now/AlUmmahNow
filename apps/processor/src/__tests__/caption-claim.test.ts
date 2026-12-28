@@ -8,7 +8,9 @@ import {
   QURAN_CURRENT_KEY,
   QuranIndex,
   captionClaimKey,
+  captionClaimStateKey,
   captionDraftKey,
+  captionVersionKey,
   quranIndexKey,
   type CaptionDraft,
 } from '@al-ummah/shared-types';
@@ -98,6 +100,22 @@ describe('the claimed draft', () => {
     expect(await runCaptionClaim(e, payload())).toEqual({ status: 'failed', error: 'draft_exists' });
     expect(await runCaptionClaim(e, payload({ replace: true }))).toEqual(expect.objectContaining({ status: 'drafted' }));
     expect(e.subtitles.read<CaptionDraft>(captionDraftKey('v1', 'ar'))!.version).toBe(5);
+  });
+
+  it('a claim with a version writes that version and leaves the language\'s others; its failure is marked on it alone', async () => {
+    const e = env();
+    const versionId = 'cv_01KCJ00000000000000000000A';
+    const older = JSON.stringify({ version: 4, cues: [] });
+    e.subtitles.store.set(captionDraftKey('v1', 'ar'), older);
+    await processCaptionClaimMessages([message(1, payload({ versionId }))] as never, e as never, undefined, logger);
+    expect(e.subtitles.read(captionVersionKey('v1', 'ar', versionId))).toMatchObject({ versionId, version: 1, origin: 'review_transcript' });
+    expect(e.subtitles.store.get(captionDraftKey('v1', 'ar'))).toBe(older);
+
+    const next = payload({ versionId: 'cv_01KCJ00000000000000000000B' }) as never;
+    e.REVIEW_MEDIA.store.delete(TRANSCRIPT);
+    await processCaptionClaimMessages([message(1, next)] as never, e as never, undefined, logger);
+    expect(e.subtitles.read(captionClaimStateKey(next))).toMatchObject({ status: 'failed', versionId: 'cv_01KCJ00000000000000000000B' });
+    expect(e.subtitles.store.has(captionClaimKey('v1', 'ar'))).toBe(false);
   });
 
   it('a transcript purged meanwhile fails for the creator, not the admin', async () => {

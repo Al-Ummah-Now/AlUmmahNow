@@ -128,44 +128,6 @@ export async function getSubtitle(
 }
 
 /**
- * Delete a subtitle track
- * DELETE /api/videos/:videoId/subtitles/:language
- */
-export async function deleteSubtitle(
-  videoId: string,
-  language: string,
-  source: SubtitleTrackSource,
-  headers: Required<Pick<ApiHeaders, 'channelId'>>
-): Promise<ApiResponse<{ success: boolean }> | null> {
-  const authContext = await getServerAuthContext();
-
-  const response = await fetch(
-    buildApiUrl(`/api/videos/${apiSegment(videoId)}/subtitles/${apiSegment(language)}?track=${source}`),
-    {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authContext?.accessToken || ''}`,
-        'channelId': headers.channelId,
-      },
-    }
-  );
-
-  if (!response.ok) {
-    logger.error('deleteSubtitle error:', response.statusText);
-    return {
-      success: false,
-      error: {
-        code: 'DELETE_ERROR',
-        message: `Error deleting subtitle: ${response.statusText}`
-      }
-    };
-  }
-
-  return response.json();
-}
-
-/**
  * Set a subtitle track as default
  * PUT /api/videos/:videoId/subtitles/:language/default
  */

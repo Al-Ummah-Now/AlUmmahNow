@@ -4,8 +4,8 @@
  *
  * For each language a new creator with caption minutes (an "until used" grant, the stack's D1 fast
  * path) has a ready video with an Arabic source draft: one speech cue and one accepted Quran span
- * (Al-Ikhlas 1-2). In Studio they press Translate on the Arabic draft, pick English, see the cost and
- * confirm; the English draft appears labelled "Machine translation from Arabic". Published, the
+ * (Al-Ikhlas 1-2). In Studio they press Translate on the Arabic version, pick English, see the cost and
+ * confirm; the English version appears, labelled as made from the Arabic one. Published, the
  * served English track gives the Quran span in the channel's Quran Foundation edition (the default,
  * Saheeh International) with its name, never machine-translated, and the watch page's caption menu
  * lists it as auto-translated. The title's Translate button fills the Arabic title with a
@@ -24,7 +24,7 @@ test.use({ trace: 'off' });
 
 const LOCALES: Locale[] = ['en', 'ar'];
 const LOCAL_CONTROL = process.env.LOCAL_STACK_CONTROL_URL || 'http://127.0.0.1:3190';
-const MACHINE_FROM: Record<Locale, string> = { en: 'Machine translation from Arabic', ar: 'ترجمة آلية من العربية' };
+const MADE_FROM: Record<Locale, string> = { en: 'From Version 1 · Arabic', ar: 'من النسخة ١، العربية' };
 const MACHINE_LABEL: Record<Locale, string> = { en: 'auto-translated', ar: 'ترجمة آلية' };
 const REVIEW_HINT: Record<Locale, string> = { en: 'Machine translation: review it before saving.', ar: 'ترجمة آلية: راجعها قبل الحفظ.' };
 
@@ -74,23 +74,24 @@ test.describe('caption and title translation', () => {
         await page.setViewportSize({ width: 1280, height: 900 });
         await gotoSettled(page, `${target().web}/${locale}/studio/video/${video.id}/edit`);
 
-        // Translate the Arabic draft into English: the cost is shown before it starts
-        const source = page.locator('[data-testid="caption-draft"][data-language="ar"]');
+        // Translate the Arabic version into English: the cost is shown before it starts
+        const version = (language: string) => page.locator(`[data-testid="caption-language"][data-language="${language}"]`).getByTestId('caption-version');
+        const source = version('ar');
         await expect(source).toBeVisible({ timeout: 60000 });
-        await source.getByTestId('caption-draft-translate').click();
+        await source.getByTestId('caption-version-translate').click();
         const form = page.getByTestId('caption-translate');
         await form.getByTestId('caption-translate-lang-en').check({ force: true });
         await expect(form.getByTestId('caption-translate-cost')).toContainText(locale === 'ar' ? 'دقيقتي تفريغ' : '2');
         await form.getByTestId('caption-translate-action').click();
         await confirmInApp(page, webConfirm('confirm-dialog'));
 
-        // The English draft arrives, labelled as a machine translation of the Arabic one
-        const english = page.locator('[data-testid="caption-draft"][data-language="en"]');
+        // The English version arrives and says which one it was made from
+        const english = version('en');
         await expect(async () => {
           await page.reload();
-          await expect(english).toBeVisible({ timeout: 5000 });
+          await expect(english).toHaveAttribute('data-state', 'unpublished', { timeout: 5000 });
         }).toPass({ timeout: 120000, intervals: [3000] });
-        await expect(english).toContainText(MACHINE_FROM[locale]);
+        await expect(english.getByTestId('caption-version-source')).toHaveText(MADE_FROM[locale]);
 
         // Publish it; the served track keeps Quran in the Quran Foundation edition, with its name
         const drafts = (await (await apiFetch(creator.user, `/api/videos/${video.id}/captions/drafts`)).json()) as { data?: { drafts?: Array<{ language: string; version: number; kind: string; sourceLanguage?: string }> } };

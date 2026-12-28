@@ -7,7 +7,7 @@
 jest.mock('../moderation/budget', () => ({ isBudgetSpent: jest.fn(async () => false), reserveBudget: jest.fn(async () => true), settleBudget: jest.fn(async () => undefined) }));
 jest.mock('../moderation/usage', () => ({ recordUsage: jest.fn(async () => 10) }));
 
-import { CAPTION_TURN_REPORT_MS, MessageType, QuranIndex, captionWorkTranscriptKey, captionDraftKey, kidsCheckJobModel, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
+import { CAPTION_TURN_REPORT_MS, MessageType, QuranIndex, captionWorkTranscriptKey, captionDraftKey, captionVersionKey, kidsCheckJobModel, kidsTranscriptKey, type CaptionDraft, type CaptionJobPayload, type KidsTranscriptFile } from '@al-ummah/shared-types';
 import { reserveBudget, settleBudget } from '../moderation/budget';
 import { recordUsage } from '../moderation/usage';
 import {
@@ -165,6 +165,28 @@ describe('caption job consumer', () => {
       { path: `/internal/captions/jobs/${JOB}/progress`, body: { status: 'postprocessing', done: 2, total: 2 } },
       { path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready', minutesUsed: 20 } },
     ]);
+  });
+
+  it('a run with a version writes that version only, once: a creator\'s changes stay when the message comes again', async () => {
+    const { env, calls, subtitles } = setup(1);
+    const versionId = 'cv_01KCJ00000000000000000000A';
+    const older = JSON.stringify({ version: 4, cues: [], updatedBy: 'owner' });
+    subtitles.set(captionDraftKey('v1', 'ar'), older);
+    const asr = speech(() => [{ offset: 0, text: RECITED }]);
+    await processCaptionJobMessages([message(payload({ versionId }))], env, undefined, logger, deps(asr));
+    const last = payload({ versionId, nextChunk: 1 });
+    await processCaptionJobMessages([message(last)], env, undefined, logger, deps(asr));
+    const key = captionVersionKey('v1', 'ar', versionId);
+    expect(subtitles.read(key)).toMatchObject({ versionId, version: 1, origin: 'transcription', machine: { jobId: JOB }, cues: [{ segments: [{ type: 'quran', range: '112:1:1-112:4:5' }] }] });
+    expect(subtitles.store.get(captionDraftKey('v1', 'ar'))!.value).toBe(older);
+    expect(calls.at(-1)).toMatchObject({ path: `/internal/captions/jobs/${JOB}/finish`, body: { outcome: 'ready' } });
+
+    subtitles.set(key, JSON.stringify({ versionId, version: 2, cues: [], edited: true }));
+    env.REVIEW_MEDIA = setup(1).REVIEW_MEDIA;
+    await processCaptionJobMessages([message(payload({ versionId }))], env, undefined, logger, deps(asr));
+    await processCaptionJobMessages([message(last)], env, undefined, logger, deps(asr));
+    expect(subtitles.read(key)).toMatchObject({ version: 2, edited: true });
+    expect(isCaptionJobPayload(payload({ versionId: '../other' }))).toBe(false);
   });
 
   it('reports each step\'s real spend to api-videos after settling the budget, and never fails the job when that report fails', async () => {

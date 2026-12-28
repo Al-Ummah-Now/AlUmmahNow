@@ -196,32 +196,40 @@ async function addSubtitle(page: Page, languageName: RegExp, opts: { makeDefault
 }
 
 test.describe('Subtitles', () => {
-  test('SUB-001 uploads tracks, switches the default and deletes a track', async ({ page }) => {
+  test('SUB-001 uploads captions, switches the default language, unpublishes and deletes', async ({ page }) => {
     await openEditor(page);
     await expect(page.getByTestId('subtitle-add-first')).toBeVisible();
+    const card = (language: string) => page.locator(`[data-testid="caption-language"][data-language="${language}"]`);
+    const version = (language: string) => card(language).getByTestId('caption-version');
 
     await addSubtitle(page, /English/, { makeDefault: true });
-    const en = page.locator('[data-testid="subtitle-track"][data-language="en"]');
-    await expect(en).toHaveAttribute('data-default', 'true');
+    await expect(card('en')).toHaveAttribute('data-default', 'true');
+    await expect(version('en')).toHaveAttribute('data-state', 'published');
 
     await addSubtitle(page, /Arabic/);
-    const ar = page.locator('[data-testid="subtitle-track"][data-language="ar"]');
-    await expect(ar).toHaveAttribute('data-default', 'false');
+    await expect(card('ar')).toHaveAttribute('data-default', 'false');
+    await card('ar').getByTestId('caption-language-default').click();
+    await expect(card('ar')).toHaveAttribute('data-default', 'true');
+    await expect(card('en')).toHaveAttribute('data-default', 'false');
 
-    await ar.getByTestId('subtitle-set-default').click();
-    await expect(ar).toHaveAttribute('data-default', 'true');
-    await expect(en).toHaveAttribute('data-default', 'false');
-
-    await en.getByTestId('subtitle-delete').click();
+    // What viewers see is unpublished first, then it can be deleted
+    await version('en').getByTestId('caption-version-more').click();
+    await expect(page.getByTestId('caption-version-delete')).toHaveAttribute('data-disabled', '');
+    await page.keyboard.press('Escape');
+    await version('en').getByTestId('caption-version-unpublish').click();
+    await expect(version('en')).toHaveAttribute('data-state', 'unpublished');
+    await version('en').getByTestId('caption-version-more').click();
+    await page.getByTestId('caption-version-delete').click();
     // Keyboard activation: the alert dialog's entry animation can keep a pointer click "unstable"
-    await page.getByTestId('subtitle-delete-confirm').press('Enter');
-    await expect(en).toHaveCount(0);
-    await expect(ar).toBeVisible();
+    await page.getByTestId('confirm-dialog-confirm').press('Enter');
+    await expect(card('en')).toHaveCount(0);
+    await expect(card('ar')).toBeVisible();
 
     // The stored state matches after a reload
     await openEditor(page);
-    await expect(page.locator('[data-testid="subtitle-track"][data-language="ar"]')).toHaveAttribute('data-default', 'true');
-    await expect(page.locator('[data-testid="subtitle-track"][data-language="en"]')).toHaveCount(0);
+    await expect(card('ar')).toHaveAttribute('data-default', 'true');
+    await expect(version('ar')).toHaveAttribute('data-state', 'published');
+    await expect(card('en')).toHaveCount(0);
   });
 
   test('SUB-002 rejects a file that is not a subtitle track', async ({ page }) => {
