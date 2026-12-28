@@ -78,3 +78,59 @@ test.describe('menus stay inside the viewport', () => {
     }
   }
 });
+
+/**
+ * Larger text (docs/design/NAV.md "Larger text"): the bar's breakpoints are in rem, so a phone with larger text lays out as
+ * a narrower one: 320px at 200% is 160px here, 390px at 200% 195px, 320px at 150% 213px, 320px at 130% 246px.
+ */
+test.describe('larger text on a phone: controls leave the bar for the menu', () => {
+  test.skip(({ isMobile }) => isMobile, 'viewports are set per test');
+
+  for (const signedIn of [true, false]) {
+    test.describe(signedIn ? 'signed in' : 'signed out', () => {
+      if (!signedIn) test.use({ storageState: { cookies: [], origins: [] } });
+      for (const width of [160, 195, 213, 246, 300, 320] as const) {
+        for (const locale of ['en', 'ar'] as const) {
+          test(`HEADER-TEXT ${width} ${locale}`, async ({ page }) => {
+            await page.setViewportSize({ width, height: 640 });
+            await setPreferences(page, { locale });
+            await page.goto(signedIn ? '/moderation' : '/login');
+            const header = page.locator('header.aun-header');
+            await expect(header.locator(signedIn ? '.aun-acct-btn' : '.aun-signin').first()).toBeVisible();
+            const bar = await header.evaluate((el) => {
+              const boxes = [...el.querySelectorAll<HTMLElement>('button, a')].filter((b) => b.getClientRects().length && !b.closest('[popover]')).map((b) => ({ name: b.className, box: b.getBoundingClientRect() }));
+              return {
+                sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                over: boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 0.5).map((b) => `${a.name} / ${b.name}`)),
+                out: boxes.filter((b) => b.box.left < 0 || b.box.right > innerWidth).map((b) => b.name),
+                small: boxes.filter((b) => b.box.height < 39.5).map((b) => b.name),
+                logo: el.querySelector('.aun-brand-mark')!.getBoundingClientRect().width,
+              };
+            });
+            expect.soft(bar.sideways, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
+            expect.soft(bar.over, 'controls over each other').toEqual([]);
+            expect.soft(bar.out, 'controls outside the screen').toEqual([]);
+            expect.soft(bar.small, 'every control is 40px tall').toEqual([]);
+            expect.soft(bar.logo, 'the logo keeps its size').toBeGreaterThanOrEqual(31.5);
+
+            const controls = { mode: '.aun-mode', lang: '.aun-lang', ...(signedIn ? { bell: '.aun-bell' } : {}) };
+            const inBar = Object.fromEntries(await Promise.all(Object.entries(controls).map(async ([name, sel]) => [name, await header.locator(sel).first().isVisible()] as const)));
+            const left = Object.values(inBar).includes(false);
+            const more = page.getByTestId('header-more');
+            if (left) {
+              await (signedIn ? page.getByTestId('nav-open') : header.locator('.aun-menu-btn')).click();
+              await expect(more).toBeVisible();
+            }
+            for (const [name, shown] of Object.entries(inBar)) await expect.soft(more.locator(`.aun-more-${name}`), `${name}: in the bar or in the menu, once`).toBeVisible({ visible: !shown });
+            if (width >= 320) expect(left, 'nothing leaves the bar at the normal text size').toBe(false);
+            if (left) {
+              const before = await page.locator('html').getAttribute('class');
+              await more.locator('.aun-more-mode').click();
+              await expect.poll(() => page.locator('html').getAttribute('class'), { message: 'light/dark works from the menu' }).not.toBe(before);
+            }
+          });
+        }
+      }
+    });
+  }
+});

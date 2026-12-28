@@ -643,7 +643,14 @@ html[data-rail=open] .nv-hub .nv-chev,.nv-panel[data-open=true] .nv-hub .nv-chev
    touching "Subscriptions" */
 .tabbar{grid-auto-columns:auto}.tabbar .tb{padding-inline:2px}.tabbar .tb>span{text-align:center;line-height:1.2;white-space:nowrap}
 .tabbar .tb[aria-disabled=true],.tabbar .tb[aria-disabled=true] svg{color:var(--fanous-c-button-icon-disabled-text)!important;cursor:not-allowed}
-@media(max-width:639px){.ah .ah-menu,.ah-end .upload-action{display:none}.tabbar .tb-phone{display:flex}}
+@media(max-width:39.99rem) and (max-width:1023px){.ah .ah-menu,.ah-end .upload-action{display:none}.tabbar .tb-phone{display:flex}}
+/* With larger text (below 20rem) controls leave the bar for the drawer (aun-nav.css "larger text"), which More in the tab
+   bar opens: no second menu button. So the bar has only the logo beside the bell and the account or Sign in. The widths
+   are in rem: they follow the reader's text size, as the shared bar's do */
+.ah.aun-header-more:not([data-focused-video-edit]){--aun-row-kept:calc(2rem + 54px)}
+/* The rows of those controls in the drawer: the drawer's own rows, buttons too */
+button.nv{border:0;background:transparent;font-family:inherit;cursor:pointer;inline-size:100%}
+@media(max-width:1023px){.nv-panel .nv.aun-more{height:auto;min-height:max(48px,2.5rem);padding-block:8px;font-size:0.9375rem}.nv-panel .nv.aun-more :is(span,span span){font-size:inherit;line-height:1.35;text-align:start}}
 /* The home empty state's line (#1631): balanced, so the Arabic phone card doesn't end line 1 on «وإلى» and leave
    «في «استكشف».» short on line 3 (AUDIT-2 review), and held to a reading measure, so on a 1280 desktop it isn't one
    1,180px line across the card */

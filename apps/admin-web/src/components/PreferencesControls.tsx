@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useLanguage } from '@/i18n/I18nProvider';
 import { applyColorMode, currentColorMode } from '@/lib/color-mode';
 import { LOCALE_COOKIE, PREFERENCE_COOKIE_MAX_AGE, THEME_COOKIE, getDirection, type Theme } from '@/i18n/config';
-import { HeaderLangButton, HeaderModeButton, selfHref } from '@/components/shell/HeaderParts';
+import { HeaderLangButton, HeaderModeButton, HeaderMoreRows, selfHref } from '@/components/shell/HeaderParts';
 
 function writeCookie(name: string, value: string) {
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
@@ -16,15 +16,8 @@ export function applyTheme(theme: Theme) {
   applyColorMode(theme);
 }
 
-/**
- * The header's language and light/dark buttons (docs/design/NAV.md "Header"), language first. The
- * choices are cookies (admin_locale, admin_theme), so the server renders the right lang/dir and
- * data-color-mode on the next request; a switch refreshes the current page, query and all.
- * Language: one button with the other language's name, never a select. Light / Dark: the videos
- * site's toggle (no "System", owner decision 2026-11-13); until the first click the device decides,
- * and the icon follows html.dark through CSS, so it is right at first paint.
- */
-export function PreferencesControls() {
+/** The two choices, for the bar's buttons and for their rows in the menu. */
+function usePreferences() {
   const { locale, theme } = useLanguage();
   const router = useRouter();
   const pathname = usePathname() ?? '/';
@@ -65,12 +58,30 @@ export function PreferencesControls() {
     applyTheme(value);
     startTransition(() => router.refresh());
   };
+  return { locale, here, dark: shown === 'dark', isPending, onLanguage, onTheme };
+}
 
+/**
+ * The header's language and light/dark buttons (docs/design/NAV.md "Header"), language first. The
+ * choices are cookies (admin_locale, admin_theme), so the server renders the right lang/dir and
+ * data-color-mode on the next request; a switch refreshes the current page, query and all.
+ * Language: one button with the other language's name, never a select. Light / Dark: the videos
+ * site's toggle (no "System", owner decision 2026-11-13); until the first click the device decides,
+ * and the icon follows html.dark through CSS, so it is right at first paint.
+ */
+export function PreferencesControls() {
+  const { locale, here, dark, isPending, onLanguage, onTheme } = usePreferences();
   // display: contents keeps both buttons in the header's tools row; aria-busy while the refresh runs
   return (
     <div className="contents" aria-busy={isPending} data-testid="header-preferences">
       <HeaderLangButton lang={locale} href={here} onClick={onLanguage} />
-      <HeaderModeButton lang={locale} dark={shown === 'dark'} onClick={onTheme} />
+      <HeaderModeButton lang={locale} dark={dark} onClick={onTheme} />
     </div>
   );
+}
+
+/** Their rows in the menu, for larger text on a phone (docs/design/NAV.md "Larger text"): shown while they are out of the bar. */
+export function PreferencesRows({ className }: { className?: string }) {
+  const { locale, here, dark, onLanguage, onTheme } = usePreferences();
+  return <HeaderMoreRows lang={locale} dark={dark} href={here} className={className} onLanguage={onLanguage} onMode={onTheme} />;
 }

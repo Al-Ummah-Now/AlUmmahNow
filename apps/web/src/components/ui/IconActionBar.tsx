@@ -8,8 +8,9 @@ import { Tooltip } from '@/components/ui/tooltip';
 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-/** Every icon button of a bar: 44px (the touch target), with 4px between them */
-const SIZE = 44;
+/** Every icon button of a bar: 2.75rem (44px, the touch target; more with larger text), with 4px between them */
+const SIZE_REM = 2.75;
+const SIZE = SIZE_REM * 16;
 const GAP = 4;
 /** theme/system.css gives buttons in main their own height (36px), so this one must win */
 const BOX = 'size-11 min-h-11!';
@@ -50,8 +51,8 @@ export function IconActionButton({ action }: { action: IconAction }) {
 }
 
 /** How many of `count` buttons fit in `width` (one slot goes to More when not all do). */
-export function iconsThatFit(count: number, width: number): number {
-  const slots = Math.floor((width + GAP) / (SIZE + GAP));
+export function iconsThatFit(count: number, width: number, size: number = SIZE): number {
+  const slots = Math.floor((width + GAP) / (size + GAP));
   return slots >= count ? count : Math.max(0, slots - 1);
 }
 
@@ -73,11 +74,16 @@ export function IconActionBar({ label, moreLabel, actions, children, testId }: P
   const room = useRef<HTMLDivElement>(null);
   const menuOpen = useRef(false);
   const [width, setWidth] = useState(0);
+  const [size, setSize] = useState(SIZE);
   useIsomorphicLayoutEffect(() => {
     const element = room.current;
     if (!element) return;
     // An open menu locks the page scroll: a refit for the scrollbar's width would unmount More under it
-    const measure = () => { if (!menuOpen.current) setWidth(element.clientWidth); };
+    const measure = () => {
+      if (menuOpen.current) return;
+      setWidth(element.clientWidth);
+      setSize(SIZE_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -85,7 +91,7 @@ export function IconActionBar({ label, moreLabel, actions, children, testId }: P
     return () => observer.disconnect();
   }, []);
   // Not measured yet: all of them
-  const fit = width ? iconsThatFit(actions.length, width) : actions.length;
+  const fit = width ? iconsThatFit(actions.length, width, size) : actions.length;
   const rest = actions.slice(fit);
 
   return (

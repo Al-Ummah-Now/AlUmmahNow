@@ -29,7 +29,7 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] } },
     // The header's controls are measured in Safari's engine too: its fonts and widths differ
-    { name: 'phone-webkit', testMatch: 'header-phone.spec.ts', use: { ...devices['iPhone 14'] } },
+    { name: 'phone-webkit', testMatch: /header-(phone|text)\.spec\.ts/, use: { ...devices['iPhone 14'] } },
   ],
   webServer: [
     {

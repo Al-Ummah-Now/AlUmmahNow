@@ -6,7 +6,7 @@
  * the logo's eager-load attributes, event handlers) are the only additions.
  */
 import type { ButtonHTMLAttributes, ElementType, ImgHTMLAttributes, MouseEventHandler } from 'react';
-import { HEADER_LABELS, MENU_ICON_BODY, samePath } from '../../../../../packages/fanous-tokens/nav/header.js';
+import { HEADER_LABELS, LANG_ICON_BODY, MENU_ICON_BODY, SEARCH_ICON_BODY, samePath } from '../../../../../packages/fanous-tokens/nav/header.js';
 import { MODE_ICON_ATTRS, modeIconSvg, modeToggleLabel } from '../../../../../packages/fanous-tokens/nav/mode-toggle.js';
 import { brandName } from '@al-ummah/tenancy';
 import { pageBrand } from '@/lib/brand';
@@ -96,10 +96,11 @@ const MENU_ICON_SVG = `<svg ${MODE_ICON_ATTRS} class="lucide lucide-menu" aria-h
 export function HeaderMenuButton({
   lang,
   label,
+  unread,
   className,
   ...rest
-}: { lang: string; label?: string } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'dangerouslySetInnerHTML' | 'type'>) {
-  const name = label ?? labels(lang).menu;
+}: { lang: string; label?: string; unread?: string | null } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'dangerouslySetInnerHTML' | 'type'>) {
+  const { name, html } = menuButton(label ?? labels(lang).menu, unread, lang);
   return (
     <button
       type="button"
@@ -107,7 +108,7 @@ export function HeaderMenuButton({
       aria-label={name}
       title={name}
       {...rest}
-      dangerouslySetInnerHTML={{ __html: MENU_ICON_SVG }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }
@@ -149,4 +150,53 @@ export function HeaderSignIn({ lang }: { lang: string }) {
       {labels(lang).signIn}
     </button>
   );
+}
+
+/** lucide `search` and `languages`, as moreRowsHtml draws them. */
+const rowIcon = (name: string, body: string) => ({ __html: `<svg ${MODE_ICON_ATTRS} class="lucide lucide-${name}" aria-hidden="true" focusable="false">${body}</svg>` });
+
+/**
+ * The menu's rows for the controls that leave the bar with larger text on a phone (docs/design/NAV.md "Larger
+ * text"): moreRowsHtml's elements, words and classes, with the menu's own row class. Each shows exactly while its
+ * control is out of the bar.
+ */
+export function HeaderMoreRows({ lang, dark, href, className = 'nv', onSearch, searchLabel, onMode, onLanguage, locked = null }: {
+  lang: string;
+  dark: boolean;
+  href: string;
+  className?: string;
+  onSearch?: () => void;
+  searchLabel?: string;
+  onMode: () => void;
+  onLanguage?: MouseEventHandler<HTMLAnchorElement>;
+  /** A channel shown in one mode only: the row says so, as the bar's button does */
+  locked?: 'light' | 'dark' | null;
+}) {
+  const l = labels(lang);
+  const to = otherLang(lang);
+  const row = (name: string) => `${className} aun-more aun-more-${name}`.trim();
+  const shownDark = locked ? locked === 'dark' : dark;
+  return (
+    <>
+      {onSearch && (
+        <button type="button" className={row('search')} onClick={onSearch} data-testid="more-search">
+          <span className="contents" dangerouslySetInnerHTML={rowIcon('search', SEARCH_ICON_BODY)} />
+          <span>{searchLabel ?? l.search}</span>
+        </button>
+      )}
+      <button type="button" className={row('mode')} onClick={locked ? undefined : onMode} data-testid="more-mode" aria-disabled={locked ? true : undefined}>
+        <span className="contents" dangerouslySetInnerHTML={{ __html: modeIconSvg(shownDark ? 'sun' : 'moon') }} />
+        <span>{locked ? CHANNEL_MODE_LABEL[lang === 'ar' ? 'ar' : 'en'][locked] : modeToggleLabel(lang === 'ar' ? 'ar' : 'en', dark)}</span>
+      </button>
+      <a className={row('lang')} href={href} hrefLang={to} onClick={onLanguage} data-testid="more-lang">
+        <span className="contents" dangerouslySetInnerHTML={rowIcon('languages', LANG_ICON_BODY)} />
+        <span>{l.switchLang}: <span lang={to}>{l.otherLang}</span></span>
+      </a>
+    </>
+  );
+}
+
+/** The menu button's name and content with the unread dot (`unread`: the bell's own words). */
+function menuButton(name: string, unread: string | null | undefined, lang: string) {
+  return { name: unread ? `${name}${lang === 'ar' ? '،' : ','} ${unread}` : name, html: unread ? `${MENU_ICON_SVG}<span class="aun-menu-dot" aria-hidden="true"></span>` : MENU_ICON_SVG };
 }

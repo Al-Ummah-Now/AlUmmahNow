@@ -166,10 +166,42 @@ Focus everywhere is a 2px outline in `--fanous-c-nav-active-text`, offset 2px.
 **Phone** (below 640px): 56px bar, the account name is hidden (from
 768px), the brand logo shrinks to 32px; below 400px only the logo shows. Apps with a long primary
 area (www links, search) move it to its own row or an icon that opens a sheet; the tools group never
-wraps or hides the language, light/dark or account controls.
+wraps or hides the language, light/dark or account controls at the normal text size.
+
+**Larger text** (a reader who set the browser's text larger, on a phone). Text is never capped to make the bar fit;
+the bar holds fewer things. A media query in rem follows the browser's text size (a 390px phone at 200% counts as
+195px, 12.2rem), and at the normal size every phone from 320px is 20rem or wider, so all of this sits below 20rem and
+changes nothing at 100%. Controls leave the bar for the app's menu in this order:
+
+| Leaves the bar | Arabic, below | English, below | Row in the menu |
+|---|---|---|---|
+| Search | 20rem | 20rem | `.aun-more-search` |
+| Light/dark | 20rem | 19rem | `.aun-more-mode` |
+| Language | 18rem | 16.5rem | `.aun-more-lang` |
+| Notifications bell | 12.5rem | 12.5rem | `.aun-more-bell` |
+
+- The menu button, the logo (never below its normal size) and the account button or Sign in always stay, at full text
+  size and at least 40px to touch. Only the padding and gaps inside the bar are in px.
+- An app opts in with `aun-header-more` on the bar and puts a row for each control its bar has, once, at the top of
+  its **one** menu: `moreRowsHtml({ lang, dark, href, searchId })` in `nav/header.js`, or the same markup in React
+  (`HeaderMoreRows`, checked against the builder). A row has the control's icon and its words, and shows exactly
+  while the control is out of the bar (the same width in both rules, one the negation of the other), so nothing is
+  in both or in neither, for the eye, the keyboard or a screen reader.
+- No second menu button: where the phone tab bar is on the page, its More opens the menu. `.aun-more-menu` is a menu
+  button only for a bar without one (the video editor, the admin's public pages), there only while something has
+  left the bar.
+- While the bell is in the menu and something is unread, the button that opens the menu has the dot (`.aun-menu-dot`)
+  and its name ends with the bell's words. On the videos site's tab-bar pages the bell always fits, and stays.
+- If the menu button, the logo and Sign in alone still do not fit («تسجيل الدخول» at 320px and 200%), Sign in's text,
+  and nothing else, comes down as far as it must, never below 13px, its size at the normal text size. `--aun-row-kept`
+  is the room the rest of the bar takes; an app whose bar differs sets its own. `--aun-signin-ems` is how many times
+  their size the words are wide: 3.8 in English; in Arabic 6.4 with the built-in themes' fonts, 7.2 with Zujaj's (and an
+  uploaded theme's, whose font is not known).
+- `apps/web/e2e/themes/header-text.spec.ts` measures it: 320 to 600px, 100 to 200%, both languages, signed in and
+  out, Studio and the video editor, every theme.
 
 **Per-app fit.** Where an app's bar holds more than the base, these keep it on one line at every
-width from 320px (the language, light/dark and account controls never move):
+width from 320px (at the normal text size the language, light/dark and account controls never move):
 - *Videos web.* Below 1024px the brand is the logo alone, the search is an icon that opens a sheet,
   and Upload is a 40px icon (its label stays its name). Below 640px the drawer toggle and Upload
   leave the bar for the bottom tab bar (Home, Explore, Upload, Subscriptions, You, More; More opens
