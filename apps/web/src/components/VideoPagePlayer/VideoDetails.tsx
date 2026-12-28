@@ -40,10 +40,12 @@ export function VideoDetails({ title, channelName, channelHref, options, avatarA
   const avatar = options.channelAvatar
     ? <Image src={options.channelAvatar} alt={avatarAlt} sizes="40px" className="bg-gray-500 object-cover" fill />
     : <span role={avatarAlt ? 'img' : undefined} aria-label={avatarAlt || undefined} data-testid="watch-avatar-letter" className="absolute inset-0 flex items-center justify-center bg-[var(--fanous-color-surface-raised)] text-lg font-semibold text-[var(--fanous-color-text-secondary)]"><span aria-hidden="true">{avatarInitial(name)}</span></span>;
-  const badge = options.channelVerified && <VerifiedBadge className="ms-1" />;
+  // The badge stands beside the name, and a name too long for the line is cut before it
+  const nameAndBadge = options.channelVerified ? <><span className="min-w-0 truncate">{name}</span><VerifiedBadge className="ms-1" /></> : name;
+  const nameClass = `watch-channel-name${options.channelVerified ? ' flex! items-center' : ''}`;
   const nameNode = channelHref
-    ? <Link href={channelHref} data-testid="watch-channel-link" className="watch-channel-name">{name}{badge}</Link>
-    : <span className="watch-channel-name">{name}{badge}</span>;
+    ? <Link href={channelHref} data-testid="watch-channel-link" className={nameClass}>{nameAndBadge}</Link>
+    : <span className={nameClass}>{nameAndBadge}</span>;
   return (
     <div className="watch-details">
       <h1 className="watch-title" {...(viewer.showing ? { lang: viewer.translation!.lang, dir: 'auto' } : {})} data-testid="watch-title" data-machine-translation={viewer.showing || undefined}>
