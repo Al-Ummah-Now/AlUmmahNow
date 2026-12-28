@@ -19,7 +19,7 @@ import {
   type ModerationCategoryPolicy,
   type ModerationSignal,
 } from '@al-ummah/shared-types';
-import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, policyInForce, REVIEW_LIMIT_SUGGESTED_MAX, shownPostCommentText, shownPostContent, storedNeuronCap } from '@al-ummah/shared-types';
+import { applyModerationHold, DEFAULT_MODERATION_DAILY_NEURON_CAP, isInternalVideoKey, neuronCapProblem, policyInForce, REVIEW_LIMIT_SUGGESTED_MAX, shownPostCommentText, shownPostText, storedNeuronCap } from '@al-ummah/shared-types';
 import { pageLimit } from '../middleware/page-limit';
 
 export interface D1StatementLike {
@@ -337,7 +337,7 @@ export async function getSubjectContent(
   }
   if (signal.subject_type === 'post' && signal.channel_id) {
     const post = await readJson<{ type?: string; content?: string }>(buckets.community_posts, `posts/${signal.channel_id}/${signal.subject_id}.json`);
-    return post ? { ...none, available: true, text: typeof post.content === 'string' ? shownPostContent(post.type, post.content) : null } : none;
+    return post ? { ...none, available: true, text: typeof post.content === 'string' ? shownPostText(post.content) : null } : none;
   }
   if (signal.subject_type === 'post_comment' && signal.parent_id) {
     const comment = await readPostComment(buckets.community_posts, signal.parent_id, signal.subject_id);

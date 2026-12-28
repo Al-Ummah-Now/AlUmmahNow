@@ -54,6 +54,11 @@ describe('Library cards on the shared surface (#1634)', () => {
     onSurface(screen.getByTestId('library-saved-post'));
   });
 
+  it('a saved post shows its text as typed', () => {
+    render(<SavedPostCard post={{ id: 'p3', channelId: 'ch2', channelName: 'Morning Adhkar', type: 'text', content: '1 < 2 & 3 > 2 &amp; <b>' } as never} />);
+    expect(screen.getByText('1 < 2 & 3 > 2 &amp; <b>')).toBeInTheDocument();
+  });
+
   it('a saved post takes its own text direction (an Arabic post on the English page)', () => {
     render(<SavedPostCard post={{ id: 'p2', channelId: 'ch2', channelName: 'Evening Adhkar Circle', content: 'تبدأ سلسلتنا الجديدة يوم الجمعة.' } as never} />);
     expect(screen.getByText('تبدأ سلسلتنا الجديدة يوم الجمعة.')).toHaveAttribute('dir', 'auto');

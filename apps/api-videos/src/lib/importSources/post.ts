@@ -14,6 +14,7 @@ import {
 	PostType,
 	PostVisibility,
 	slugify,
+	storedPostText,
 	type Channel,
 	type CommunityPost,
 	type PostImage,
@@ -47,20 +48,20 @@ function postBody(
 	item: FetchedItem,
 	media: { images?: PostImage[]; videoId?: string; linkImage?: PostImage | null; articleFields?: PostV2Fields; articleCover?: PostImage | null },
 ): Partial<CommunityPost> {
-	if (media.videoId) return { type: PostType.VIDEO, videoId: media.videoId, content: item.text || undefined };
+	if (media.videoId) return { type: PostType.VIDEO, videoId: media.videoId, content: item.text ? storedPostText(item.text) : undefined };
 	if (media.articleFields?.article) {
 		return {
 			type: PostType.ARTICLE,
 			...media.articleFields,
-			content: media.articleFields.article.title,
+			content: storedPostText(media.articleFields.article.title),
 		} as Partial<CommunityPost>;
 	}
-	if (media.images?.length) return { type: PostType.IMAGE, images: media.images, content: item.text || undefined };
+	if (media.images?.length) return { type: PostType.IMAGE, images: media.images, content: item.text ? storedPostText(item.text) : undefined };
 	// A link is only ever a web address (the fetchers check it; checked again here before it is published)
 	if (item.link && /^https?:\/\//i.test(item.link.url)) {
 		return {
 			type: PostType.LINK,
-			content: item.text || undefined,
+			content: item.text ? storedPostText(item.text) : undefined,
 			link: {
 				url: item.link.url,
 				title: linkTitle(item),
@@ -74,7 +75,7 @@ function postBody(
 	if (item.article && item.url && /^https?:\/\//i.test(item.url)) {
 		return {
 			type: PostType.LINK,
-			content: item.article.excerpt || undefined,
+			content: item.article.excerpt ? storedPostText(item.article.excerpt) : undefined,
 			link: {
 				url: item.url,
 				title: item.article.title,
@@ -84,7 +85,7 @@ function postBody(
 			},
 		} as Partial<CommunityPost>;
 	}
-	return { type: PostType.TEXT, content: item.text };
+	return { type: PostType.TEXT, content: storedPostText(item.text) };
 }
 
 /**

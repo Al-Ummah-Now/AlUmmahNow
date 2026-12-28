@@ -60,7 +60,7 @@ import type { ReportStatusEnv } from '../channelReportStatus';
 import { ResumeUnavailableError, openResume, sealResume, type ResumeEnv, type ResumeScope } from './resume-state';
 import { isOwnershipComplete } from '../search/ownership';
 import { logger } from '../logger';
-import { isInternalVideoKey, shownAskedPost, shownPostCommentText, type SearchDb } from '@al-ummah/shared-types';
+import { isInternalVideoKey, shownPost, shownPostCommentText, type SearchDb } from '@al-ummah/shared-types';
 import { eraseViewerBlocks, listViewerBlocks } from '../viewerBlocks';
 import { eraseNotInterested, listNotInterested } from '../notInterested';
 import { postLocationKey } from '../community-posts';
@@ -737,7 +737,7 @@ export async function collectUserData(
 
 	const isPost = (key: string) => !key.endsWith('/index.json');
 	const exportPost = async (post: Json, _key: string, c: PhaseContext) => {
-		if ((!c.checkpoint.r || post.userId !== userId) && (await own.isMine(c, post))) out.communityPosts.push(shownAskedPost(post));
+		if ((!c.checkpoint.r || post.userId !== userId) && (await own.isMine(c, post))) out.communityPosts.push(shownPost(post));
 	};
 	const isComment = (key: string) => !key.endsWith('/index.json') && !key.endsWith('/pinned.json') && !key.includes('/reply-parents/');
 	const exportComment = (comment: Json) => {

@@ -9,7 +9,7 @@
  */
 
 import { withEffectiveComments } from '../../lib/contentFlags';
-import { shownAskedPost } from '@al-ummah/shared-types';
+import { shownPost } from '@al-ummah/shared-types';
 import { withPostViews } from '../../lib/post-views';
 import { Str } from "../../lib/chanfana-params";
 import { z } from "zod";
@@ -98,7 +98,7 @@ export class SavedPostsList extends AuthenticatedRoute {
 		const opened = await openPosts({ community_posts: c.env.community_posts, channels, NOTIFICATIONS_DB: db }, saved, userId);
 		const posts = opened.map((entry) => entry && postForViewer(entry.post, entry.reader.manager));
 		const items = posts
-			.map((post, i) => (post ? { ...shownAskedPost(post), savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
+			.map((post, i) => (post ? { ...shownPost(post), savedAt: new Date(page.items[i].savedAt).toISOString() } : null))
 			.filter(Boolean);
 		// Views: legacy field + D1 count (SCALABILITY-AUDIT AV-8)
 		await withPostViews(c.env.NOTIFICATIONS_DB, items as Array<{ id: string; views?: number }>);

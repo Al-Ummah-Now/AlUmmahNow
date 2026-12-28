@@ -11,7 +11,7 @@ import {
 	ADMIN_LOOKUP_MAX_ITEMS,
 	ADMIN_LOOKUP_MAX_USERS,
 	LIVE_METADATA_TABLE,
-	shownPostContent,
+	shownPostText,
 	OWNERSHIP_TABLE,
 	localizedDisplayNames,
 	resolveDisplayName,
@@ -229,7 +229,7 @@ export async function lookup(env: AdminEnv, request: AdminLookupRequest): Promis
 		if (type === 'post') {
 			const post = posts.get(id);
 			return post
-				? { type, id, found: true, title: excerpt(typeof post.value.content === 'string' ? shownPostContent(post.value.type, post.value.content) : null), parentId: null, channelId: post.channelId, channelName: null, ownerId: str(post.value.userId), isHidden: post.value.isHidden === true, isDeleted: post.value.status === 'deleted' || post.value.isDeleted === true }
+				? { type, id, found: true, title: excerpt(typeof post.value.content === 'string' ? shownPostText(post.value.content) : null), parentId: null, channelId: post.channelId, channelName: null, ownerId: str(post.value.userId), isHidden: post.value.isHidden === true, isDeleted: post.value.status === 'deleted' || post.value.isDeleted === true }
 				: notFound(type, id);
 		}
 		if (type === 'live_chat') {

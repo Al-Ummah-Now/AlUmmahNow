@@ -5,7 +5,7 @@
  * (admin_posts_fts) by rowid, so its cost follows the matches. Used once the admin job has filled
  * the table (lib/admin/adminListIndexes.ts); the R2 scan in service.ts listPosts serves until then.
  */
-import { buildFtsQuery, shownPostContent } from '@al-ummah/shared-types';
+import { buildFtsQuery, shownPostText } from '@al-ummah/shared-types';
 import { mixedKeysetArms, unindexed } from './creatorIndex';
 
 type Row = Record<string, unknown>;
@@ -111,7 +111,7 @@ export async function adminPostsPage(
 			channelId: String(r.channel_id),
 			ownerId: (r.owner_id as string | null) ?? null,
 			type: (r.type as string | null) ?? null,
-			text: typeof r.text === 'string' ? shownPostContent(r.type, r.text) : '',
+			text: typeof r.text === 'string' ? shownPostText(r.text) : '',
 			likes: Number(r.likes) || 0,
 			comments: Number(r.comments) || 0,
 			createdAt: (r.created_at as string | null) ?? null,

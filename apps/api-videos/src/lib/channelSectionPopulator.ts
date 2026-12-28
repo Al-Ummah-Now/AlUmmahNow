@@ -36,7 +36,7 @@ import { isSystemPlaylist, listLikedIds } from './library';
 import { toPlaylistResponse } from './playlists';
 import { withPlaylistCovers } from './playlistCovers';
 import { isPostPublic } from './community-posts';
-import { shownAskedPost } from '@al-ummah/shared-types';
+import { shownPost } from '@al-ummah/shared-types';
 import { withPostCounts } from './post-counters';
 import { withEffectiveComments } from './contentFlags';
 import { transformChannelSectionToView, transformVideoToView } from './transformations';
@@ -572,7 +572,7 @@ async function getCommunityPosts(channelId: string, limit: number, mode: 'latest
   const page = visible.slice(0, Math.min(limit, CHANNEL_SECTION_CONSTRAINTS.MAX_POST_COUNT));
   await withPostCounts(env.NOTIFICATIONS_DB, page);
   return page.map((stored) => {
-    const p = shownAskedPost(stored);
+    const p = shownPost(stored);
     const image = p.images?.[0];
     const text = p.content ?? '';
     return {
