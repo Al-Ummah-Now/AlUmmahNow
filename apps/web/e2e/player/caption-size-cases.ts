@@ -5,7 +5,7 @@
  */
 import path from 'path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { animationsDone, openHarness, pauseAt, rect, routeFixtures, startPlayback, test } from './harness';
+import { animationsDone, openHarness, rect, routeFixtures, startPlayback, test } from './harness';
 
 const STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4];
 /** The usual size's floor and the smallest step's (src/lib/video/caption-size.ts) */
@@ -51,6 +51,24 @@ async function setSize(player: Locator, size: number): Promise<void> {
   }, size);
 }
 
+/**
+ * Plays into a caption and pauses there, controls up. Not a seek while paused: WebKit and Firefox then sometimes
+ * keep the old caption in fullscreen, whatever its size.
+ */
+async function pauseIn(page: Page, second: number): Promise<void> {
+  await page.evaluate(async (at) => {
+    const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
+    v.currentTime = at;
+    await v.play();
+  }, second);
+  await page.waitForFunction((at) => {
+    const v = document.querySelector<HTMLVideoElement>('.video-js video')!;
+    if (v.currentTime < at + 0.3 || v.currentTime > at + 20) return false;
+    v.pause();
+    return true;
+  }, second);
+}
+
 interface Drawn { size: number; usual: number; /** The share of the caption area it takes, by width or height */ fills: number; faults: string[] }
 
 /** The caption's size as drawn, the usual size on this frame, and where the caption leaves its place */
@@ -75,7 +93,7 @@ async function checkSteps(page: Page, player: Locator, shots: string): Promise<v
   const short: Drawn[] = [];
   const faults: string[] = [];
   for (const second of [5, 45]) {
-    await pauseAt(page, player, second);
+    await pauseIn(page, second);
     await expect(cue(player)).toContainText(second === 5 ? /^\s*\S+\s*$/ : /\s\S+\s/);
     // The area's own transition, as the controls come up
     await page.waitForTimeout(400);
@@ -92,7 +110,9 @@ async function checkSteps(page: Page, player: Locator, shots: string): Promise<v
   expect(usual.size, '100% is the usual size').toBeCloseTo(usual.usual, 1);
   expect(Math.min(...sizes), `the smallest step can be read (${sizes.join(', ')})`).toBeGreaterThanOrEqual(SMALLEST);
   for (let i = 1; i < STEPS.length; i++) {
-    expect(sizes[i]! - sizes[i - 1]!, `${STEPS[i - 1]! * 100}% to ${STEPS[i]! * 100}% shows (${sizes.join(', ')})`).toBeGreaterThanOrEqual(1);
+    // A caption that already fills its place can only stay as large
+    const capped = sizes[i]! < usual.size * STEPS[i]! - 0.5 && short[i]!.fills > 0.8;
+    expect(sizes[i]! - sizes[i - 1]!, `${STEPS[i - 1]! * 100}% to ${STEPS[i]! * 100}% shows (${sizes.join(', ')})`).toBeGreaterThanOrEqual(capped ? 0 : 1);
   }
   // From the usual size up, the step is what it says, or as large as its place allows
   STEPS.forEach((step, i) => {
@@ -106,7 +126,7 @@ async function checkSteps(page: Page, player: Locator, shots: string): Promise<v
 
 /** Each step chosen in the window: the sample against the caption on the video */
 async function checkSample(page: Page, player: Locator, lang: 'en' | 'ar', exact: boolean): Promise<void> {
-  await pauseAt(page, player, 5);
+  await pauseIn(page, 5);
   await setSize(player, 1);
   await player.locator('.vjs-fanous-settings').click();
   const menu = page.getByTestId('player-settings-menu');
@@ -126,7 +146,9 @@ async function checkSample(page: Page, player: Locator, lang: 'en' | 'ar', exact
   const usual = seen[STEPS.indexOf(1)]!;
   for (const { step, sample, video } of seen) {
     const what = `the sample at ${step * 100}% (${JSON.stringify(seen)})`;
-    if (exact) expect(sample, what).toBeCloseTo(video, 0);
+    // The sample's word is not the video's: only the video's can be too large for its place
+    if (video < usual.video * step - 0.5) expect(sample, what).toBeGreaterThan(video);
+    else if (exact) expect(sample, what).toBeCloseTo(video, 0);
     else expect(sample / usual.sample, what).toBeCloseTo(video / usual.video, 1);
   }
 }
