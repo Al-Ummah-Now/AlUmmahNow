@@ -75,7 +75,10 @@ for (const lang of ['en', 'ar'] as const) {
       const fonts: string[] = [];
       page.on('request', (r) => { if (/tashkeel-captions-.*\.woff2/.test(r.url())) fonts.push(r.url()); });
       const errors: string[] = [];
-      page.on('pageerror', (e) => errors.push(String(e)));
+      page.on('pageerror', (e) => {
+        // Stock Firefox reports the test server's own reload socket as a page error; the site has none
+        if (!/establish a connection to the server at ws:\/\/localhost:/.test(String(e))) errors.push(String(e));
+      });
       let player = await openHarness(page, { lang, src: 'dark', captions: { en: EN, ar: AR } });
       await startPlayback(page, player);
       await pauseAt(page, player, 5);
