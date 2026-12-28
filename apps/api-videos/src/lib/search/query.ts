@@ -66,13 +66,12 @@ export function searchTypesFor(query: SearchQuery): SearchEntityType[] {
   return types;
 }
 
-export function encodeCursor(offset: number): string {
-  return `o${offset}`;
-}
+/** `r` instead of `o`: the list holds results with any of the words, and its next page does too. */
+const ANY_WORD_CURSOR = /^r(?=\d)/;
 
 export function decodeCursor(cursor: string | undefined | null): number {
   if (!cursor) return 0;
-  const match = /^o(\d{1,4})$/.exec(cursor);
+  const match = /^[or](\d{1,4})$/.exec(cursor);
   return match ? Math.min(Number(match[1]), SEARCH_MAX_OFFSET) : 0;
 }
 
@@ -346,9 +345,9 @@ export async function searchIndex(
   if (types.length === 0) return { results: [], hasMore: false, nextCursor: null, relaxed: false };
 
   const hasText = !!query.q && tokenizeSearchText(query.q).length > 0;
-  const strict = hasText ? buildFtsQuery(query.q, { mode: 'all' }) : null;
-  let { items, hasMore } = await runQuery(db, types, query, strict, limit, offset, now);
-  let relaxed = false;
+  let relaxed = hasText && offset > 0 && ANY_WORD_CURSOR.test(query.cursor ?? '');
+  const first = hasText ? buildFtsQuery(query.q, { mode: relaxed ? 'any' : 'all' }) : null;
+  let { items, hasMore } = await runQuery(db, types, query, first, limit, offset, now);
 
   // No result contains every word: fall back to results containing any word.
   if (hasText && items.length === 0 && offset === 0 && tokenizeSearchText(query.q).length > 1) {
@@ -367,7 +366,7 @@ export async function searchIndex(
   return {
     results: items.map(r => r.item),
     hasMore,
-    nextCursor: hasMore && offset + limit <= SEARCH_MAX_OFFSET ? encodeCursor(offset + limit) : null,
+    nextCursor: hasMore && offset + limit <= SEARCH_MAX_OFFSET ? `${relaxed ? 'r' : 'o'}${offset + limit}` : null,
     relaxed,
     ...(transcripts ? { transcripts } : {}),
   };
