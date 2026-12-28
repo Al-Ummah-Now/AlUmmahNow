@@ -9,7 +9,7 @@
  * instead of the "create your profile" flow. The Auth account is not touched.
  */
 import type { Context, Next } from 'hono';
-import { VIDEOS_BANNED_CODE, type SearchDb } from '@al-ummah/shared-types';
+import { COLLABORATION_READS, VIDEOS_BANNED_CODE, type SearchDb } from '@al-ummah/shared-types';
 import { cachedBan } from '../lib/admin/bans';
 import { logger } from '../lib/logger';
 import { apiError } from '../lib/api-error';
@@ -19,7 +19,7 @@ import { brandName, brandOfEnv } from '@al-ummah/tenancy';
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const ALWAYS_ALLOWED = [/^\/api\/privacy(\/|$)/];
 /** Signed-in reads that only make sense for an active account. */
-const BLOCKED_READS = [/^\/api\/profile$/, ...CHANNEL_MOVE_READS];
+const BLOCKED_READS = [/^\/api\/profile$/, ...CHANNEL_MOVE_READS, ...COLLABORATION_READS];
 
 export function isBlockedForBannedUser(method: string, path: string): boolean {
 	if (ALWAYS_ALLOWED.some((re) => re.test(path))) return false;

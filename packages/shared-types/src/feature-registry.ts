@@ -175,6 +175,7 @@ export const FEATURE_KEYS = [
   'accountEvents',
   'parentsGuide',
   'channelMove',
+  'collaborations',
   'agentAccess',
   'jobsDashboard',
   'jobsDashboardActions',
@@ -1029,6 +1030,24 @@ export const FEATURE_REGISTRY: readonly FeatureDefinition[] = Object.freeze([
     confirm: 'off',
     requires: [],
     userFeatureKeys: ['channelMove'],
+    offline: 'lastKnownElseHidden',
+  },
+  {
+    // AUN-958 (docs/features/collaborations.md): other channels credited on a video, with their agreement
+    key: 'collaborations',
+    group: 'channels',
+    name: { en: 'Collaborations', ar: 'التعاون بين القنوات' },
+    line: { en: 'Let channels credit other channels on a video', ar: 'إضافة قنوات أخرى متعاونة على المرئي' },
+    help: {
+      en: 'Videos show only the channel that uploaded them, they leave the pages of the other channels, and nobody can invite a channel or answer an invitation. Collaborations already made are kept and come back when it’s on again.',
+      ar: 'تعرض المرئيات القناة التي رفعتها فقط، وتختفي من صفحات القنوات الأخرى، ولا يستطيع أحد دعوة قناة أو الرد على دعوة. تبقى حالات التعاون السابقة محفوظة وتعود عند التشغيل من جديد.',
+    },
+    offMessage: { en: 'Collaborations aren’t available right now.', ar: 'التعاون بين القنوات غير متاح الآن.' },
+    default: false,
+    toggle: 'admin',
+    confirm: 'off',
+    requires: [],
+    userFeatureKeys: [],
     offline: 'lastKnownElseHidden',
   },
   {

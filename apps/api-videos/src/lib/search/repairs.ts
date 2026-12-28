@@ -162,7 +162,7 @@ async function tombstoneVersion(db: SearchDb, entity: string, id: string): Promi
  * deleting worker and R2: the 2026-11-10 incident) is written just above the
  * tombstone: R2 says it exists, so it does.
  */
-async function repairOwnership(db: SearchDb, kind: OwnershipKind, id: string, value: Record<string, unknown> | null, version: number, now: number): Promise<void> {
+export async function repairOwnership(db: SearchDb, kind: OwnershipKind, id: string, value: Record<string, unknown> | null, version: number, now: number): Promise<void> {
 	await syncOwnership(db, kind, id, value, now, version);
 	if (kind === 'stream') await syncLiveMetadata(db, id, value, version);
 	if (!value || !projectOwnership(kind, id, value)) return;

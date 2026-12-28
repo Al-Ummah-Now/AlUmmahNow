@@ -91,6 +91,7 @@ export const OPERATIONS = {
 	get_ChannelBellGet: { method: "GET", path: "/api/v1/notifications/channels/{channelId}/bell" },
 	get_ChannelBlocksList: { method: "GET", path: "/api/v1/channels/{id}/blocks" },
 	get_ChannelByHandleFetch: { method: "GET", path: "/api/v1/channels/by-handle/{handle}" },
+	get_ChannelCollaborationsList: { method: "GET", path: "/api/v1/channels/{id}/collaborations" },
 	get_ChannelCommentsList: { method: "GET", path: "/api/v1/channels/{id}/comments" },
 	get_ChannelCommentsSummary: { method: "GET", path: "/api/v1/channels/{id}/comments/summary" },
 	get_ChannelContentList: { method: "GET", path: "/api/v1/channels/{id}/content" },
@@ -121,6 +122,8 @@ export const OPERATIONS = {
 	get_ChannelTranslationSettingsGet: { method: "GET", path: "/api/v1/channels/{channelId}/translation-settings" },
 	get_ChannelVideosList: { method: "GET", path: "/api/v1/channels/{id}/videos" },
 	get_ChannelsList: { method: "GET", path: "/api/v1/channels" },
+	get_CollaborationFetch: { method: "GET", path: "/api/v1/collaborations/{id}" },
+	get_CollaborationSettingsFetch: { method: "GET", path: "/api/v1/channels/{id}/collaboration-settings" },
 	get_CommentList: { method: "GET", path: "/api/v1/videos/{id}/comments" },
 	get_CommentRepliesList: { method: "GET", path: "/api/v1/videos/{id}/comments/{cid}/replies" },
 	get_ContinueWatchingList: { method: "GET", path: "/api/v1/continue-watching" },
@@ -212,6 +215,7 @@ export const OPERATIONS = {
 	get_ShortsPublicFeed: { method: "GET", path: "/api/v1/shorts" },
 	get_SitemapPageGet: { method: "GET", path: "/api/v1/sitemap/{kind}" },
 	get_SitemapSummaryGet: { method: "GET", path: "/api/v1/sitemap" },
+	get_StreamCollaboratorsFetch: { method: "GET", path: "/api/v1/live-streams/{id}/collaborators" },
 	get_StudioAssetGet: { method: "GET", path: "/api/v1/studio/assets/{assetId}" },
 	get_StudioAssetsList: { method: "GET", path: "/api/v1/studio/assets" },
 	get_StudioExportDownload: { method: "GET", path: "/api/v1/studio/projects/{videoId}/exports/{exportId}/download" },
@@ -241,6 +245,7 @@ export const OPERATIONS = {
 	get_UserSubscriptionsPublicList: { method: "GET", path: "/api/v1/users/by-handle/{handle}/subscriptions" },
 	get_VideoAudio: { method: "GET", path: "/api/v1/videos/{id}/audio" },
 	get_VideoChaptersGet: { method: "GET", path: "/api/v1/videos/{id}/chapters" },
+	get_VideoCollaboratorsFetch: { method: "GET", path: "/api/v1/videos/{id}/collaborators" },
 	get_VideoFetch: { method: "GET", path: "/api/v1/videos/{id}" },
 	get_VideoPlayback: { method: "GET", path: "/api/v1/videos/{id}/playback" },
 	get_VideoPublicPlay: { method: "GET", path: "/api/v1/videos/{id}/play" },
@@ -301,6 +306,9 @@ export const OPERATIONS = {
 	post_ChannelTagCounterparts: { method: "POST", path: "/api/v1/channels/{channelId}/tag-counterparts" },
 	post_ChannelTagsFromVideo: { method: "POST", path: "/api/v1/channels/{channelId}/tag-suggestions" },
 	post_ClientAnalyticsEventsCreate: { method: "POST", path: "/api/v1/analytics/events" },
+	post_CollaborationAccept: { method: "POST", path: "/api/v1/collaborations/{id}/accept" },
+	post_CollaborationDecline: { method: "POST", path: "/api/v1/collaborations/{id}/decline" },
+	post_CollaborationWithdraw: { method: "POST", path: "/api/v1/collaborations/{id}/withdraw" },
 	post_CommentApprove: { method: "POST", path: "/api/v1/videos/{id}/comments/{cid}/approve" },
 	post_CommentCreate: { method: "POST", path: "/api/v1/videos/{id}/comments" },
 	post_CommentDislikeCreate: { method: "POST", path: "/api/v1/videos/{id}/comments/{cid}/dislikes" },
@@ -435,6 +443,7 @@ export const OPERATIONS = {
 	put_ChannelTabsUpdate: { method: "PUT", path: "/api/v1/channels/{id}/tabs" },
 	put_ChannelTranslationSettingsSet: { method: "PUT", path: "/api/v1/channels/{channelId}/translation-settings" },
 	put_ChannelUpdate: { method: "PUT", path: "/api/v1/channels/{id}" },
+	put_CollaborationSettingsUpdate: { method: "PUT", path: "/api/v1/channels/{id}/collaboration-settings" },
 	put_CommentUpdate: { method: "PUT", path: "/api/v1/videos/{id}/comments/{cid}" },
 	put_DeviceRegister: { method: "PUT", path: "/api/v1/devices/{installId}" },
 	put_IntentionalPreferencesUpdate: { method: "PUT", path: "/api/v1/profile/intentional" },
@@ -451,6 +460,7 @@ export const OPERATIONS = {
 	put_RenditionFilePut: { method: "PUT", path: "/api/v1/videos/{videoId}/renditions/{stagingId}/files/{rung}/{file}" },
 	put_SetDefaultTemplateEndpoint: { method: "PUT", path: "/api/v1/upload-defaults/{id}/default" },
 	put_ShortSuggestSettingsPut: { method: "PUT", path: "/api/v1/studio/short-suggest-settings" },
+	put_StreamCollaboratorsUpdate: { method: "PUT", path: "/api/v1/live-streams/{id}/collaborators" },
 	put_StudioProjectPut: { method: "PUT", path: "/api/v1/studio/projects/{videoId}" },
 	put_SubtitlesSetDefault: { method: "PUT", path: "/api/v1/videos/{videoId}/subtitles/{language}/default" },
 	put_UpdateCommunityPost: { method: "PUT", path: "/api/v1/community/channels/{channelId}/posts/{postId}" },
@@ -458,6 +468,7 @@ export const OPERATIONS = {
 	put_UpdateUploadDefaultEndpoint: { method: "PUT", path: "/api/v1/upload-defaults/{id}" },
 	put_UpdateWatchHistorySettings: { method: "PUT", path: "/api/v1/watch-history/settings" },
 	put_VideoChaptersUpdate: { method: "PUT", path: "/api/v1/videos/{id}/chapters" },
+	put_VideoCollaboratorsUpdate: { method: "PUT", path: "/api/v1/videos/{id}/collaborators" },
 	put_VideoRecitationMetadataPut: { method: "PUT", path: "/api/v1/videos/{videoId}/recitation-metadata" },
 	put_VideoUpdate: { method: "PUT", path: "/api/v1/videos/{id}" },
 	put_WatchLaterReorder: { method: "PUT", path: "/api/v1/library/watch-later/order" },
@@ -2304,6 +2315,59 @@ export interface Operations {
 			likesCount: number;
 		};
 	};
+	/** GET /api/v1/channels/{id}/collaborations — A channel’s invitations and joined videos */
+	get_ChannelCollaborationsList: {
+		path: {
+			id: string;
+		};
+		query: {
+			view?: "invitations" | "joined";
+			cursor?: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				items: ({
+					id: string;
+					state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+					channel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					ownerChannel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					item?: {
+						kind: "video" | "stream";
+						id: string;
+						title: string;
+						titleLocalized?: Record<string, string>;
+						thumbnailUrl?: string;
+						visibility: "public" | "unlisted" | "private";
+						isShort: boolean;
+						scheduledFor?: string;
+					};
+					analytics: boolean;
+					canAnswer: boolean;
+					invitedAt: string;
+					expiresAt?: string;
+					answeredAt?: string;
+					endedAt?: string;
+				})[];
+				cursor: string | null;
+				waiting: number;
+			};
+		};
+	};
 	/** GET /api/v1/channels/{id}/comments — List a channel's comments for Studio */
 	get_ChannelCommentsList: {
 		path: {
@@ -3569,6 +3633,78 @@ export interface Operations {
 				subscriptionsCount: number;
 				likesCount: number;
 			})[];
+		};
+	};
+	/** GET /api/v1/collaborations/{id} — One collaboration, for the invited channel */
+	get_CollaborationFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				id: string;
+				state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+				channel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				ownerChannel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				item?: {
+					kind: "video" | "stream";
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					visibility: "public" | "unlisted" | "private";
+					isShort: boolean;
+					scheduledFor?: string;
+				};
+				analytics: boolean;
+				canAnswer: boolean;
+				invitedAt: string;
+				expiresAt?: string;
+				answeredAt?: string;
+				endedAt?: string;
+			};
+		};
+	};
+	/** GET /api/v1/channels/{id}/collaboration-settings — A channel’s collaboration settings */
+	get_CollaborationSettingsFetch: {
+		path: {
+			id: string;
+		};
+		query: {
+			refusedCursor?: string;
+		};
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				showInTabs: boolean;
+				whoCanInvite: "anyone" | "subscribed" | "nobody";
+				refusedChannels: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				})[];
+				refusedCursor: string | null;
+			};
 		};
 	};
 	/** GET /api/v1/videos/{id}/comments — List comments for a video */
@@ -6372,6 +6508,38 @@ export interface Operations {
 			}>;
 		};
 	};
+	/** GET /api/v1/live-streams/{id}/collaborators — Channels credited on a video, and invitations */
+	get_StreamCollaboratorsFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				revision: string;
+				limit: number;
+				collaborators: ({
+					id: string;
+					channel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+					analytics: boolean;
+					invitedAt: string;
+					expiresAt?: string;
+					link?: string;
+					endedAt?: string;
+				})[];
+			};
+		};
+	};
 	/** GET /api/v1/studio/assets/{assetId} — Download a shared asset */
 	get_StudioAssetGet: {
 		path: {
@@ -7237,6 +7405,38 @@ export interface Operations {
 				version?: number;
 			};
 			message?: string;
+		};
+	};
+	/** GET /api/v1/videos/{id}/collaborators — Channels credited on a video, and invitations */
+	get_VideoCollaboratorsFetch: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				revision: string;
+				limit: number;
+				collaborators: ({
+					id: string;
+					channel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+					analytics: boolean;
+					invitedAt: string;
+					expiresAt?: string;
+					link?: string;
+					endedAt?: string;
+				})[];
+			};
 		};
 	};
 	/** GET /api/v1/videos/{id} — Get a single video by id */
@@ -9410,6 +9610,146 @@ export interface Operations {
 		response: {
 			success: boolean;
 			accepted: number;
+		};
+	};
+	/** POST /api/v1/collaborations/{id}/accept — Accept an invitation */
+	post_CollaborationAccept: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				id: string;
+				state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+				channel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				ownerChannel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				item?: {
+					kind: "video" | "stream";
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					visibility: "public" | "unlisted" | "private";
+					isShort: boolean;
+					scheduledFor?: string;
+				};
+				analytics: boolean;
+				canAnswer: boolean;
+				invitedAt: string;
+				expiresAt?: string;
+				answeredAt?: string;
+				endedAt?: string;
+			};
+		};
+	};
+	/** POST /api/v1/collaborations/{id}/decline — Decline an invitation */
+	post_CollaborationDecline: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			refuseChannel?: boolean;
+		};
+		response: {
+			success: boolean;
+			data: {
+				id: string;
+				state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+				channel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				ownerChannel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				item?: {
+					kind: "video" | "stream";
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					visibility: "public" | "unlisted" | "private";
+					isShort: boolean;
+					scheduledFor?: string;
+				};
+				analytics: boolean;
+				canAnswer: boolean;
+				invitedAt: string;
+				expiresAt?: string;
+				answeredAt?: string;
+				endedAt?: string;
+			};
+		};
+	};
+	/** POST /api/v1/collaborations/{id}/withdraw — Leave a video */
+	post_CollaborationWithdraw: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				id: string;
+				state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+				channel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				ownerChannel: {
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				};
+				item?: {
+					kind: "video" | "stream";
+					id: string;
+					title: string;
+					titleLocalized?: Record<string, string>;
+					thumbnailUrl?: string;
+					visibility: "public" | "unlisted" | "private";
+					isShort: boolean;
+					scheduledFor?: string;
+				};
+				analytics: boolean;
+				canAnswer: boolean;
+				invitedAt: string;
+				expiresAt?: string;
+				answeredAt?: string;
+				endedAt?: string;
+			};
 		};
 	};
 	/** POST /api/v1/videos/{id}/comments/{cid}/approve — Approve a held comment (video owner only) */
@@ -13120,6 +13460,35 @@ export interface Operations {
 			};
 		};
 	};
+	/** PUT /api/v1/channels/{id}/collaboration-settings — Change a channel’s collaboration settings */
+	put_CollaborationSettingsUpdate: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			showInTabs?: boolean;
+			whoCanInvite?: "anyone" | "subscribed" | "nobody";
+			refuseChannels?: string[];
+			allowChannels?: string[];
+		};
+		response: {
+			success: boolean;
+			data: {
+				showInTabs: boolean;
+				whoCanInvite: "anyone" | "subscribed" | "nobody";
+				refusedChannels: ({
+					id: string;
+					name: string;
+					nameLocalized?: Record<string, string>;
+					handle?: string;
+					avatarUrl?: string;
+				})[];
+				refusedCursor: string | null;
+			};
+		};
+	};
 	/** PUT /api/v1/videos/{id}/comments/{cid} — Update a comment for a video */
 	put_CommentUpdate: {
 		path: {
@@ -13513,6 +13882,48 @@ export interface Operations {
 				includePrivate: boolean;
 				usedMinutes: number;
 				limitMinutes: number | null;
+			};
+		};
+	};
+	/** PUT /api/v1/live-streams/{id}/collaborators — Save the channels credited on a video */
+	put_StreamCollaboratorsUpdate: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			revision: string;
+			collaborators: ({
+				channelId: string;
+				analytics?: boolean;
+			})[];
+		};
+		response: {
+			success: boolean;
+			data: {
+				revision: string;
+				limit: number;
+				collaborators: ({
+					id: string;
+					channel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+					analytics: boolean;
+					invitedAt: string;
+					expiresAt?: string;
+					link?: string;
+					endedAt?: string;
+				})[];
+				refused: ({
+					channelId: string;
+					code: "cannot_invite";
+				})[];
 			};
 		};
 	};
@@ -13916,6 +14327,48 @@ export interface Operations {
 				source: "automatic" | "manual" | "imported";
 				parsedAt: string;
 				version?: number;
+			};
+		};
+	};
+	/** PUT /api/v1/videos/{id}/collaborators — Save the channels credited on a video */
+	put_VideoCollaboratorsUpdate: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: {
+			revision: string;
+			collaborators: ({
+				channelId: string;
+				analytics?: boolean;
+			})[];
+		};
+		response: {
+			success: boolean;
+			data: {
+				revision: string;
+				limit: number;
+				collaborators: ({
+					id: string;
+					channel: {
+						id: string;
+						name: string;
+						nameLocalized?: Record<string, string>;
+						handle?: string;
+						avatarUrl?: string;
+					};
+					state: "waiting" | "accepted" | "declined" | "cancelled" | "expired" | "removed" | "withdrawn";
+					analytics: boolean;
+					invitedAt: string;
+					expiresAt?: string;
+					link?: string;
+					endedAt?: string;
+				})[];
+				refused: ({
+					channelId: string;
+					code: "cannot_invite";
+				})[];
 			};
 		};
 	};
