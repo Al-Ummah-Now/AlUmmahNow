@@ -368,6 +368,26 @@ describe('the invited channel', () => {
 		}
 	});
 
+	it('a video that review holds or rejected takes no credit yet: the invitation waits as it was, and can be declined', async () => {
+		for (const status of ['in_review', 'rejected']) {
+			const t = await invited();
+			const review = (state: string | null) => t.video('v1', state ? { review: { status: state } } : {});
+			await review(status);
+			const [before] = t.rows();
+			// Not indexed either: nothing is written before the answer
+			t.sql.db.exec("DELETE FROM content_ownership WHERE id = 'v1'");
+			assert.deepEqual(code(await t.call('bee', 'POST', `/api/collaborations/${t.id}/accept`)), [409, 'item_not_ready'], status);
+			assert.deepEqual([t.rows(), t.sql.count('content_ownership')], [[before], 0]);
+			const { state, expiresAt, item } = (await t.call('bee', 'GET', `/api/collaborations/${t.id}`)).body.data;
+			assert.deepEqual([state, !!expiresAt, item], ['waiting', true, undefined]);
+			if (status === 'rejected') assert.equal((await t.call('bee', 'POST', `/api/collaborations/${t.id}/decline`)).body.data.state, 'declined');
+			else {
+				await review(null);
+				assert.equal((await t.call('bee', 'POST', `/api/collaborations/${t.id}/accept`)).body.data.state, 'accepted', 'cleared');
+			}
+		}
+	});
+
 	it('one person with both channels is not held up by a block', async () => {
 		const t = await invited();
 		await t.channels.put('b', JSON.stringify(channel('b', 'owner')));
@@ -471,7 +491,7 @@ describe('a channel’s settings', () => {
 });
 
 it('every code has its words in both languages', () => {
-	for (const c of ['own_channel', 'duplicate_channel', 'collaborator_limit', 'changed_elsewhere', 'live_not_ended', 'invitation_closed', 'accept_after_live', 'cannot_invite']) {
+	for (const c of ['own_channel', 'duplicate_channel', 'collaborator_limit', 'changed_elsewhere', 'live_not_ended', 'invitation_closed', 'accept_after_live', 'item_not_ready', 'cannot_invite']) {
 		assert.ok(API_ERROR_CATALOGUE[c]?.en && API_ERROR_CATALOGUE[c]?.ar, c);
 	}
 });
