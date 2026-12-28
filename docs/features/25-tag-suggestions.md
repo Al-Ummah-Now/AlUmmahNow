@@ -20,7 +20,8 @@ language of its own): change a rule there first.
 4. Tags that differ only in case, tashkeel or tatweel are one tag; the first spelling is kept.
 5. A tag has at most 50 characters (UTF-16 units), an item at most 30 tags.
 6. Nothing is cut or lost silently: text that is too long, or beyond 30 tags, stays in the box with
-   the reason, and the other tags are added.
+   the reason, and the other tags are added. The separator after such text stays too, so the next tag
+   typed never runs into it.
 7. Enter, a separator, picking a suggestion, leaving the field and Save all make tags of the text.
 8. Backspace in the empty box removes the last tag.
 

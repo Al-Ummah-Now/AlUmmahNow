@@ -27,7 +27,12 @@ export function tagProblem({ tags, draft }: TagFieldValue): TagProblem | null {
 export function commitTags(value: TagFieldValue): TagFieldValue {
   if (!value.draft) return value;
   const { tags, tooLong, overLimit } = parseTagText(value.draft, { existing: value.tags });
-  return { tags: [...value.tags, ...tags], draft: joinTagText([...tooLong, ...overLimit]) };
+  const next = [...value.tags, ...tags];
+  const draft = joinTagText([...tooLong, ...overLimit]);
+  if (!draft) return { tags: next, draft };
+  // The text ended with a separator or a tag that was added: what is typed next must not run into what stays
+  const stillOpen = tagProblem({ tags: next, draft: splitTagDraft(value.draft).draft });
+  return { tags: next, draft: stillOpen ? draft : `${draft}, ` };
 }
 
 /** The box's text while typing: finished tags are added, the one being written stays. */

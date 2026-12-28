@@ -79,11 +79,22 @@ describe('TagField', () => {
     const long = 'x'.repeat(60);
     paste(`fiqh, ${long}, salah`);
     expect(chips()).toEqual(['fiqh', 'salah']);
-    expect(input()).toHaveValue(long);
+    expect(input()).toHaveValue(`${long}, `);
     expect(input()).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByTestId('tags-problem')).toHaveTextContent('This is too long for a tag: 50 characters at most.');
     write('short');
     expect(screen.queryByTestId('tags-problem')).toBeNull();
+  });
+
+  it('a suggestion picked into a full list waits beside what was refused before', async () => {
+    mockSuggest.mockImplementation(async (_channel: string, q: string) => (q ? [{ tag: 'Salah', language: 'en', source: 'glossary' }] : []));
+    render(<Harness start={Array.from({ length: 30 }, (_, i) => `t${i}`)} />);
+    write('fiqh، sal');
+    const option = await screen.findByRole('option');
+    expect(option).toHaveTextContent('Salah');
+    fireEvent.click(option);
+    expect(input()).toHaveValue('fiqh، Salah');
+    expect(chips()).toHaveLength(30);
   });
 
   it('says so when no more tags fit, in Arabic too', () => {
