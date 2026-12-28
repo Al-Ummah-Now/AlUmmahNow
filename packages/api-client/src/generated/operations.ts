@@ -123,6 +123,8 @@ export const OPERATIONS = {
 	get_ChannelVideosList: { method: "GET", path: "/api/v1/channels/{id}/videos" },
 	get_ChannelsList: { method: "GET", path: "/api/v1/channels" },
 	get_CollaborationFetch: { method: "GET", path: "/api/v1/collaborations/{id}" },
+	get_CollaborationPreview: { method: "GET", path: "/api/v1/collaborations/{id}/preview" },
+	get_CollaborationPreviewCaptions: { method: "GET", path: "/api/v1/collaborations/{id}/preview/captions/{language}" },
 	get_CollaborationSettingsFetch: { method: "GET", path: "/api/v1/channels/{id}/collaboration-settings" },
 	get_CommentList: { method: "GET", path: "/api/v1/videos/{id}/comments" },
 	get_CommentRepliesList: { method: "GET", path: "/api/v1/videos/{id}/comments/{cid}/replies" },
@@ -3680,6 +3682,53 @@ export interface Operations {
 				endedAt?: string;
 			};
 		};
+	};
+	/** GET /api/v1/collaborations/{id}/preview — Watch the video of an invitation */
+	get_CollaborationPreview: {
+		path: {
+			id: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: {
+			success: boolean;
+			data: {
+				id: string;
+				playUrl?: string;
+				thumbnailUrl?: string;
+				duration?: number;
+				delivery?: {
+					source: "bunny" | "r2";
+				};
+				sources: ({
+					provider: "bunny" | "r2";
+					src: string;
+					type: "application/x-mpegURL";
+				})[];
+				captions: ({
+					language: string;
+					label: string;
+					labelLocalized?: {
+						en: string;
+						ar: string;
+					};
+					isDefault: boolean;
+					url: string;
+				})[];
+			};
+		};
+	};
+	/** GET /api/v1/collaborations/{id}/preview/captions/{language} — A caption track of an invitation’s video */
+	get_CollaborationPreviewCaptions: {
+		path: {
+			id: string;
+			language: string;
+		};
+		query: never;
+		headers: never;
+		body: never;
+		response: string;
 	};
 	/** GET /api/v1/channels/{id}/collaboration-settings — A channel’s collaboration settings */
 	get_CollaborationSettingsFetch: {

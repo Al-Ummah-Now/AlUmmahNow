@@ -51,6 +51,17 @@ video, live stream and channel routes.
   (`refuseChannels`) or takes off (`allowChannels`) single ones.
 - A record that can't be read throws. Never treat it as a video that is gone.
 
+## The preview
+
+`GET /api/collaborations/:id/preview` says what plays, `…/preview/captions/:language` gives one track: for any role on the
+invited channel, while the invitation waits or is accepted, whatever the video's visibility. The rule is one function,
+`collaborationPreviewItem` (`lib/collaborations.ts`). `lib/videoReadAccess.ts` knows nothing of collaborations, so the page,
+playback, captions, downloads, comments, share card, embed and playlists stay with the video's own visibility. A new route
+that reads a video belongs in the table of `test/collaborations-preview.spec.ts`.
+
+A video that is hidden or in the trash has no preview. One moved to another channel ends its invitations; a credit goes with
+it, and so does its preview.
+
 ## Notices
 
 `apps/api-videos/src/lib/collaborationNotices.ts`, in the app and as push, no email. The group is

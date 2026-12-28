@@ -13,12 +13,9 @@
  */
 import { RecordId, SubtitleLanguage, SubtitleTrackParam } from '../../validation/identifiers';
 import { z } from 'zod';
-import { captionMarkerRanges, featureGate } from '@al-ummah/shared-types';
 import { Enumeration } from '../../lib/chanfana-params';
-import { fillServedTrack } from '../../lib/captions/drafts';
+import { servedTrackVtt } from '../../lib/captions/served-track';
 import { subtitleDownload, type SubtitleDownloadFormat } from '../../lib/captions/download';
-import { editionFor } from '../../lib/quran/translations';
-import { readPublishedTrack } from '../../lib/subtitles/tracks';
 import { logger } from '../../lib/logger';
 import { OptionalAuthRoute, type AppContext } from '../../base';
 import { loadVideoRecord, videoReadAccess, VIDEO_NOT_FOUND } from '../../lib/videoReadAccess';
@@ -68,21 +65,9 @@ export class SubtitlesDownload extends OptionalAuthRoute {
 				const allowed = !!userId && (isAdminRole(roles) || (!!video && (await canOnVideo(c.env as never, video, userId, 'video.edit'))));
 				if (!allowed) return featureOff(c, 'viewerCaptionDownload');
 			}
-			const track = (await readPublishedTrack(c.env.subtitles, videoId, language))?.file;
+			const track = await servedTrackVtt(c.env, videoId, video?.channelId, language);
 			if (!track) return c.json({ success: false, error: `Subtitle not found for language: ${language}` }, 404);
-
-			const raw = await track.text();
-			const quranTrack = track.customMetadata?.quran === '1';
-			const quranOn = quranTrack && (await featureGate(c.env, 'quranText')).on;
-			const translatedTrack = quranTrack && track.customMetadata?.qtr === '1';
-			let edition: Awaited<ReturnType<typeof editionFor>> = null;
-			if (quranOn && translatedTrack) {
-				edition = await editionFor(c.env as never, video?.channelId ?? null, language);
-			}
-			const served = quranTrack
-				? await fillServedTrack(raw, language, c.env.MEDIA_PRIVATE, quranOn && translatedTrack && captionMarkerRanges(raw).translation.length ? { env: c.env as never, edition } : undefined, quranOn)
-				: raw;
-			const body = subtitleDownload(served, format, quranOn ? { edition: translatedTrack ? edition : null } : null);
+			const body = subtitleDownload(track.vtt, format, track.quran);
 			return new Response(body, {
 				status: 200,
 				headers: {

@@ -5,9 +5,12 @@
 import { Hono } from 'hono';
 import { fromHono } from 'chanfana';
 import { CollaborationAccept, CollaborationDecline, CollaborationFetch, CollaborationWithdraw } from '../endpoints/collaboration/collaborations';
+import { CollaborationPreview, CollaborationPreviewCaptions } from '../endpoints/collaboration/collaborationPreview';
 
 export const collaborationsRouter = fromHono(new Hono());
 collaborationsRouter.get('/:id', CollaborationFetch);
+collaborationsRouter.get('/:id/preview', CollaborationPreview);
+collaborationsRouter.get('/:id/preview/captions/:language', CollaborationPreviewCaptions);
 collaborationsRouter.post('/:id/accept', CollaborationAccept);
 collaborationsRouter.post('/:id/decline', CollaborationDecline);
 collaborationsRouter.post('/:id/withdraw', CollaborationWithdraw);
