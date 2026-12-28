@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SearchDb, SearchQuery } from "@al-ummah/shared-types";
 import { OptionalAuthRoute, AppContext } from "../../base";
 import { logger } from "../../lib/logger";
+import { collaborationsOn } from "../../lib/credits";
 import { SEARCH_MAX_LIMIT, searchIndex } from "../../lib/search/query";
 import { attachSearchPlaylistCovers } from "../../lib/search/playlistCovers";
 import { attachLiveChannelVideoCounts, channelCards } from "../../lib/search/channelCounts";
@@ -72,7 +73,7 @@ export class SearchGet extends OptionalAuthRoute {
   schema = {
     tags: ["Search"],
     summary: "Search (v2)",
-    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
+    description: "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
     request: { query: SearchQuerySchema },
     responses: {
       "200": {
@@ -114,7 +115,7 @@ export class SearchGet extends OptionalAuthRoute {
     }
 
     try {
-      const result = await searchIndex(db, search);
+      const result = await searchIndex(db, { ...search, credits: !!search.q && !!search.channelId && (await collaborationsOn(c.env)) });
       await attachSearchPlaylistCovers(c.env, result.results);
       await attachLiveChannelVideoCounts(c.env as never, channelCards(result.results));
       const searchTime = Date.now() - started;

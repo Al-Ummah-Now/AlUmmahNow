@@ -87,7 +87,7 @@ export function SearchBar({
 
   const load = useCallback(
     async (query: string, signal: AbortSignal) =>
-      suggestionOptions(await fetchSuggestions(query, { types: channelId ? CHANNEL_KINDS : ALL_KINDS, channelId, limit: 8, signal }), lang),
+      suggestionOptions(await fetchSuggestions(query, { types: channelId ? CHANNEL_KINDS : ALL_KINDS, channelId, collaborations: true, limit: 8, signal }), lang),
     [channelId, lang],
   );
 

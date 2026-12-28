@@ -57831,7 +57831,7 @@
           "Search"
         ],
         "summary": "Search (v2)",
-        "description": "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
+        "description": "🔓 Public. Ranked search across videos, channels, playlists and community posts using the search index. Filters: type, duration, format (short | video), date, language, category, verified, channelId (search within a channel; with `q` also the videos it is credited on). Without `q`, returns the newest items matching the filters. When no result contains every word, results containing any word are returned with `relaxed: true`. On the first page of a text search that includes videos, `transcripts` lists up to 6 videos whose published captions say every word, each with the best passage and where it starts (`startMs`; open the watch page at `?t=` seconds). Only visible videos of visible channels; Quran recitation is never indexed.",
         "operationId": "get_SearchGet",
         "parameters": [
           {
@@ -58443,6 +58443,22 @@
             "required": false,
             "description": "Only this channel's videos and playlists",
             "name": "channelId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ],
+              "description": "With `channelId` and `q`: also videos of other channels that credit this one. For the search inside a channel; a picker of the channel's own videos leaves it out"
+            },
+            "required": false,
+            "description": "With `channelId` and `q`: also videos of other channels that credit this one. For the search inside a channel; a picker of the channel's own videos leaves it out",
+            "name": "collaborations",
             "in": "query"
           }
         ],
@@ -70220,10 +70236,10 @@
                 "string",
                 "null"
               ],
-              "description": "Filter by specific channel ID"
+              "description": "Only this channel's videos. Visitors also get the public videos it is credited on (sorted by date or views, without `category`), unless the channel turned that off for its tabs; its team gets its own videos"
             },
             "required": false,
-            "description": "Filter by specific channel ID",
+            "description": "Only this channel's videos. Visitors also get the public videos it is credited on (sorted by date or views, without `category`), unless the channel turned that off for its tabs; its team gets its own videos",
             "name": "channelId",
             "in": "query"
           },
@@ -77044,10 +77060,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Filter by specific channel ID"
+              "description": "Only this channel's videos, with those it is credited on where its tabs hold them (not together with `category` or `excludeChannels`)"
             },
             "required": false,
-            "description": "Filter by specific channel ID",
+            "description": "Only this channel's videos, with those it is credited on where its tabs hold them (not together with `category` or `excludeChannels`)",
             "name": "channelId",
             "in": "query"
           },
@@ -77068,10 +77084,10 @@
               "items": {
                 "type": "string"
               },
-              "description": "Exclude specific channel IDs"
+              "description": "Exclude specific channel IDs, and the videos they are credited on"
             },
             "required": false,
-            "description": "Exclude specific channel IDs",
+            "description": "Exclude specific channel IDs, and the videos they are credited on",
             "name": "excludeChannels",
             "in": "query"
           }

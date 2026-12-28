@@ -46,9 +46,12 @@ export function carriesCredits(method: string, path: string): boolean {
 	return (method === 'PUT' || method === 'PATCH') && ONE_ITEM.test(normalized);
 }
 
+/** Whether collaborations are on; off while the switch cannot be read. */
+export const collaborationsOn = async (env: object): Promise<boolean> => (await featureGate(env as never, 'collaborations').catch(() => ({ on: false as const }))).on;
+
 /** Whether a channel's tabs hold what it is credited on: the switch (off while it cannot be read), and the channel's own choice (R18). */
 export async function showsCredits(env: object, channel: Parameters<typeof collaborationSettingsOf>[0]): Promise<boolean> {
-	return collaborationSettingsOf(channel).showInTabs && (await featureGate(env as never, 'collaborations').catch(() => ({ on: false as const }))).on;
+	return collaborationSettingsOf(channel).showInTabs && (await collaborationsOn(env));
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);

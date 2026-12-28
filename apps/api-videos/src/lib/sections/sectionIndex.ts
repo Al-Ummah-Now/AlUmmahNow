@@ -14,7 +14,7 @@
  * Returns null when SEARCH_DB is not bound or the query fails; callers then
  * serve their stored R2 index, stale or not, or a single bounded page.
  */
-import { kidsListedSql, type VideoObject } from '@al-ummah/shared-types';
+import { creditedToSql, kidsListedSql, type VideoObject } from '@al-ummah/shared-types';
 import R2Repository from '../r2Repo';
 import { isVideoPubliclyVisible } from '../visibility';
 import { calculateTrendingScore, calculateViewVelocity, calculateEngagementVelocity } from '../trendingAlgorithm';
@@ -31,6 +31,8 @@ export interface SectionQuery {
 	category?: string;
 	channelId?: string;
 	excludeChannels?: string[];
+	/** Also leave out the videos an excluded channel is credited on (AUN-958, R16) */
+	excludeCredited?: boolean;
 	/** Only videos created at or after this time (epoch ms) */
 	since?: number;
 	minViews?: number;
@@ -82,7 +84,7 @@ export function encodeOffset(offset: number): string {
 	return btoa(JSON.stringify({ offset }));
 }
 
-function filters(q: SectionQuery): { where: string; binds: unknown[] } {
+function filters(q: SectionQuery): { where: string; binds: unknown[]; excluded: string[] } {
 	const clauses = ['visible = 1'];
 	const binds: unknown[] = [];
 	if (q.category) {
@@ -109,16 +111,18 @@ function filters(q: SectionQuery): { where: string; binds: unknown[] } {
 		clauses.push('views >= ?');
 		binds.push(q.minViews);
 	}
-	return { where: clauses.join(' AND '), binds };
+	return { where: clauses.join(' AND '), binds, excluded };
 }
 
 /** Ids of the page, in order, and the number of matches. */
 async function pageIds(db: Db, q: SectionQuery): Promise<{ ids: string[]; total: number; trending?: Map<string, TrendingInfo> }> {
-	const { where, binds } = filters(q);
+	const { where, binds, excluded } = filters(q);
 	if (q.sort !== 'trending') {
+		// One seek for each video passed; the total is not asked, so it still counts the excluded channels' credits
+		const credited = q.excludeCredited && excluded.length ? { sql: ` AND NOT ${creditedToSql('search_videos.id', `IN (${excluded.map(() => '?').join(', ')})`)}`, binds: excluded } : { sql: '', binds: [] };
 		const order = q.sort === 'popular' ? 'views DESC, created_at DESC, id' : 'created_at DESC, id';
 		const [rows, count] = await Promise.all([
-			db.prepare(`SELECT id FROM search_videos WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, q.limit, q.offset).all<{ id: string }>(),
+			db.prepare(`SELECT id FROM search_videos WHERE ${where}${credited.sql} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...binds, ...credited.binds, q.limit, q.offset).all<{ id: string }>(),
 			db.prepare(`SELECT COUNT(*) AS n FROM search_videos WHERE ${where}`).bind(...binds).first<{ n: number }>(),
 		]);
 		return { ids: (rows.results ?? []).map((r) => r.id), total: Number(count?.n ?? 0) };
