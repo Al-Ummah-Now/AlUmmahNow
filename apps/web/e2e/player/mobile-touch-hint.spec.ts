@@ -1,7 +1,7 @@
 /**
  * The first-run "Double-tap the sides" hint (src/lib/video/gesture-hint.ts) shares the player with the
  * captions and the "Current chapter" note. Watched on every painted frame from the first Play: it never
- * covers a caption, the note never shows with it, and its words and close button are on top.
+ * covers a caption or the Play button, the note never shows with it, and its words and close button are on top.
  */
 import path from 'path';
 import { expect } from '@playwright/test';
@@ -29,8 +29,6 @@ for (const lang of ['en', 'ar'] as const) {
       test(`touch hint keeps off the captions and the chapter note, ${lang}, ${layout.name}, captions ${size * 100}%`, async ({ page }, info) => {
         await page.setViewportSize({ width: layout.width, height: layout.height });
         const player = await openHarness(page, { lang, captions: CAPTIONS, chapterTitles: lang === 'en' ? ['Opening', 'Patience in hardship and in ease', 'Closing'] : ['المقدمة', 'الصبر في الشدة والرخاء', 'الخاتمة'] });
-        const hint = page.locator('.vjs-gesture-hint');
-        await expect(hint, 'shows before the video plays').toBeVisible();
         await startPlayback(page, player);
         if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-${lang}-${layout.name}-${size * 100}-playing.png`) });
         const seen = await player.evaluate(async (el, { code, fontPercent }) => {
@@ -90,23 +88,38 @@ for (const lang of ['en', 'ar'] as const) {
     }
   }
 
-  for (const width of [320, 344, 390]) {
-    test(`touch hint never takes a tap meant for Play, ${lang}, ${width}`, async ({ page }) => {
+  for (const width of [320, 344, 390, 430]) {
+    test(`touch hint never covers Play, ${lang}, ${width}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       const player = await openHarness(page, { lang });
       const hint = page.locator('.vjs-gesture-hint');
-      await expect(hint).toBeVisible();
-      const h = (await hint.boundingBox())!;
-      const play = (await player.locator('.vjs-big-play-button').boundingBox())!;
-      // On a small player the hint reaches over the button: tap Play there, where only the hint could take it
-      const y = Math.max(play.y + 6, Math.min(h.y + h.height - 3, play.y + play.height / 2));
-      await page.touchscreen.tap(play.x + play.width / 2, y);
+      const play = player.locator('.vjs-big-play-button');
+      // Long enough for the hint to come up, where it has room
+      const over = await player.evaluate(async (el) => {
+        let frames = 0;
+        const until = performance.now() + 2000;
+        while (performance.now() < until) {
+          await new Promise(requestAnimationFrame);
+          const h = el.querySelector('.vjs-gesture-hint')?.getBoundingClientRect();
+          const p = el.querySelector('.vjs-big-play-button')!.getBoundingClientRect();
+          if (h && Math.min(h.right, p.right) > Math.max(h.left, p.left) && Math.min(h.bottom, p.bottom) > Math.max(h.top, p.top)) frames++;
+        }
+        return frames;
+      });
+      if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-play-${lang}-${width}.png`) });
+      expect(over, 'frames with the hint over Play').toBe(0);
+      const p = (await play.boundingBox())!;
+      await page.touchscreen.tap(p.x + p.width / 2, p.y + p.height / 2);
       await expect(player).toHaveClass(/vjs-has-started/);
+      // Play is gone: now there is room at every width
+      await expect(hint).toBeVisible();
+      if (process.env.PLAYER_SHOTS) await player.screenshot({ path: path.join(process.env.PLAYER_SHOTS, `${info.project.name}-hint-playing-${lang}-${width}.png`) });
     });
   }
 
   test(`touch hint can be dismissed and stays away, ${lang}`, async ({ page }) => {
-    await openHarness(page, { lang });
+    const player = await openHarness(page, { lang });
+    await startPlayback(page, player);
     const hint = page.locator('.vjs-gesture-hint');
     await expect(hint).toBeVisible();
     await hint.getByRole('button').click();
