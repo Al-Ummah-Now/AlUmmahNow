@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import {
-	captionCuesFromVtt, captionVersionsPrefix, claimVideoSuggestJob, currentCaptionKeys, decideVideoTagSuggestions, getVideoSuggestJob, isQuranText, loadVideoCategories, mergeVideoTags, MessageType, publishedSubtitleTracks, readVideoText, recordVideoSuggestJob,
+	captionCuesFromVtt, captionLanguageKey, captionVersionsPrefix, claimVideoSuggestJob, currentCaptionKeys, decideVideoTagSuggestions, getVideoSuggestJob, isQuranText, loadVideoCategories, mergeVideoTags, MessageType, publishedSubtitleTracks, readVideoText, recordVideoSuggestJob,
 	storeVideoSuggestions, subtitleTrackKey, subtitleTrackSource, suggestFromTranscript, tenantCacheKey, VIDEO_SUGGEST_RETRY_MS, videoSuggestHash, videoSuggestSections,
 	type CaptionCue, type CaptionDraft, type QuranIndex, type SearchDb, type VideoSuggestPayload, type VideoSuggestSection, type VideoTagSource, type VideoTagSuggestion,
 } from '@al-ummah/shared-types';
@@ -78,10 +78,10 @@ function speechOf(cues: readonly CaptionCue[]): string {
 async function readSpeech(bucket: R2Bucket, videoId: string): Promise<Array<{ source: VideoTagSource; text: string }>> {
 	const [current, tracks] = await Promise.all([currentCaptionKeys(bucket, videoId), readTracks(bucket, videoId)]);
 	const published = publishedSubtitleTracks(tracks.filter((track) => !track.status || track.status === 'ready'));
-	const languages = [...new Set([...current.keys(), ...published.map((t) => t.language)])];
+	const languages = [...new Set([...current.keys(), ...published.map((t) => captionLanguageKey(t.language))])];
 	const texts = await Promise.all(languages.map(async (language) => {
 		const key = current.get(language);
-		const track = published.find((t) => t.language === language);
+		const track = published.find((t) => captionLanguageKey(t.language) === language);
 		if (track && (!key || (!key.startsWith(captionVersionsPrefix(videoId)) && subtitleTrackSource(track) === 'creator'))) {
 			const object = await bucket.get(subtitleTrackKey(videoId, track));
 			return { source: track.machineTranslation ? 'translation' as const : 'transcript' as const, language, text: object ? speechOf(captionCuesFromVtt(await object.text())) : '' };

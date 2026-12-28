@@ -102,7 +102,7 @@ export class SubtitlesGet extends OptionalAuthRoute {
         // From before versions, or written this moment by a worker of that release: at its old place
         const listed = track && !track.versionId ? track : undefined;
         if ((is.track ?? (listed ? subtitleTrackSource(listed) : 'creator')) !== 'creator' || (listed && listed.format !== format)) return null;
-        return subtitleBucket.get(`${videoId}/original/${language}.${format}`);
+        return subtitleBucket.get(`${videoId}/original/${listed?.language ?? language}.${format}`);
       };
       const subtitleObject = isVtt ? (published?.file ?? null) : await original();
 

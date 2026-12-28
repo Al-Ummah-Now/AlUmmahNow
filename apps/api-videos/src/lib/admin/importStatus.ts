@@ -14,9 +14,10 @@
 import {
 	ADMIN_IMPORT_PAGE_SIZE,
 	CAPTION_JOB_TERMINAL,
-	captionDraftsPrefix,
+	captionLanguageKey,
 	IMPORT_SIDECAR_PARTS,
-	publishedSubtitleTrack,
+	publishedSubtitleTracks,
+	unadoptedDraftFiles,
 	type AdminImportItemStatus,
 	type AdminJob,
 	captionJobErrorOf,
@@ -56,16 +57,6 @@ const needsReupload = (video: object) => {
 
 interface CaptionRow { video_id: string; language: string; kind: string; status: CaptionJobStatus; error: string | null; created_at: string }
 
-/** The languages a video has drafts from before versions in (keys only: `<videoId>/drafts/<lang>.json`). */
-async function draftLanguages(bucket: Bucket, videoId: string): Promise<string[]> {
-	const prefix = captionDraftsPrefix(videoId);
-	const page = await bucket.list({ prefix, limit: 100 });
-	return (page.objects as { key: string }[])
-		.map((o) => o.key.slice(prefix.length))
-		.filter((rest) => /^[^/]+\.json$/.test(rest))
-		.map((rest) => rest.slice(0, -'.json'.length));
-}
-
 /**
  * One language's state. A job still working wins, then a failed last job, then a published track,
  * then a draft. A failed job with a published track already in that language shows the track: the
@@ -97,7 +88,7 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 	// The newest caption job per video and language
 	const latest = new Map<string, CaptionRow>();
 	for (const row of captionRows.results ?? []) {
-		const key = `${row.video_id}\u0000${row.language}`;
+		const key = `${row.video_id}\u0000${captionLanguageKey(row.language)}`;
 		if (!latest.has(key)) latest.set(key, row);
 	}
 
@@ -115,16 +106,19 @@ export async function importStatus(env: ImportStatusEnv, queries: ImportStatusQu
 						logger.warn('[ImportStatus] Could not read the subtitle tracks', { videoId, error: error instanceof Error ? error.message : String(error) });
 						return [] as SubtitleTrack[];
 					}),
-					draftLanguages(env.subtitles, videoId).catch(() => [] as string[]),
+					unadoptedDraftFiles(env.subtitles as never, videoId).then((files) => files.map((f) => f.language), () => [] as string[]),
 				]);
-				const trackBy = new Map<string, SubtitleTrack>(tracks.map((t) => [t.language, publishedSubtitleTrack(tracks, t.language) ?? t] as const));
+				const trackBy = new Map<string, SubtitleTrack>(publishedSubtitleTracks(tracks).map((t) => [captionLanguageKey(t.language), t] as const));
 				const drafts = [...legacyDrafts, ...(versionRows.results ?? []).filter((r) => r.video_id === videoId).map((r) => r.language)];
-				const languages = new Set<string>([...trackBy.keys(), ...drafts]);
-				for (const key of latest.keys()) if (key.startsWith(`${videoId}\u0000`)) languages.add(key.slice(videoId.length + 1));
-				const draftSet = new Set(drafts);
+				// One entry per language, however its code is spelled; shown as the track, the draft or the job has it
+				const languages = new Map<string, string>();
+				for (const language of [...[...trackBy.values()].map((t) => t.language), ...drafts, ...[...latest.values()].filter((r) => r.video_id === videoId).map((r) => r.language)]) {
+					if (!languages.has(captionLanguageKey(language))) languages.set(captionLanguageKey(language), language);
+				}
+				const draftSet = new Set(drafts.map(captionLanguageKey));
 				const captions = [...languages]
-					.sort()
-					.map((language) => captionState(language, latest.get(`${videoId}\u0000${language}`), trackBy.get(language), draftSet.has(language)))
+					.sort(([, a], [, b]) => (a < b ? -1 : 1))
+					.map(([key, language]) => captionState(language, latest.get(`${videoId}\u0000${key}`), trackBy.get(key), draftSet.has(key)))
 					.filter((c): c is ImportCaptionStatus => !!c);
 				return [videoId, { video, unreadable, captions }] as const;
 			}),

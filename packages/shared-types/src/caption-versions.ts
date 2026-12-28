@@ -9,7 +9,7 @@
  *   exactly as in a draft (captions.ts).
  * - Viewers' readers never open a version: they read the published track (publishedSubtitleTrack).
  */
-import { captionDraftKey, captionDraftsPrefix, type CaptionCue, type CaptionDraft } from './captions';
+import { captionDraftsPrefix, type CaptionCue, type CaptionDraft } from './captions';
 import { subtitleTrackKey, subtitleTrackKeysByPreference, type SubtitleMetadata, type SubtitleTrack } from './subtitle';
 
 export const CAPTION_VERSION_KINDS = ['transcribe', 'translate', 'upload', 'device', 'import', 'review'] as const;
@@ -105,51 +105,69 @@ const LEGACY_DRAFT = /^([^/]+)\.json$/;
 
 interface CaptionsBucket {
   get(key: string): Promise<{ text(): Promise<string> } | null>;
-  list(options: { prefix: string; cursor?: string; limit?: number; delimiter?: string }): Promise<{ objects: Array<{ key: string }>; truncated?: boolean; cursor?: string }>;
+  list(options: { prefix: string; cursor?: string; limit?: number; delimiter?: string; include?: Array<'customMetadata'> }): Promise<{ objects: Array<{ key: string; uploaded?: Date; customMetadata?: Record<string, string> }>; truncated?: boolean; cursor?: string }>;
 }
 
-async function listKeys(bucket: CaptionsBucket, prefix: string, delimiter?: string): Promise<string[]> {
-  const keys: string[] = [];
+/** On a draft file from before versions: its text is a version now. When it has none, that one was deleted. */
+export const CAPTION_DRAFT_ADOPTED = 'adopted';
+
+type Listed = Awaited<ReturnType<CaptionsBucket['list']>>['objects'];
+
+async function listAll(bucket: CaptionsBucket, options: { prefix: string; delimiter?: string; include?: Array<'customMetadata'> }): Promise<Listed> {
+  const objects: Listed = [];
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ prefix, ...(delimiter ? { delimiter } : {}), ...(cursor ? { cursor } : {}) });
-    keys.push(...page.objects.map((o) => o.key.slice(prefix.length)));
+    const page = await bucket.list({ ...options, ...(cursor ? { cursor } : {}) });
+    objects.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return keys;
+  return objects;
 }
 
-/** The version files of a video, newest first in each language. */
+/** The drafts from before versions that are no version yet, newest first. */
+export async function unadoptedDraftFiles(bucket: CaptionsBucket, videoId: string): Promise<Array<{ language: string; key: string }>> {
+  const prefix = captionDraftsPrefix(videoId);
+  const objects = await listAll(bucket, { prefix, delimiter: '/', include: ['customMetadata'] });
+  return objects
+    .filter((o) => o.customMetadata?.[CAPTION_DRAFT_ADOPTED] !== '1')
+    .sort((a, b) => (b.uploaded?.getTime() ?? 0) - (a.uploaded?.getTime() ?? 0))
+    .flatMap((o) => {
+      const language = LEGACY_DRAFT.exec(o.key.slice(prefix.length))?.[1];
+      return language ? [{ language, key: o.key }] : [];
+    });
+}
+
+/** Language codes are the same however they are spelled (`en-US`, `en-us`): what captions are grouped by. */
+export const captionLanguageKey = (language: string) => language.toLowerCase();
+
+/** The version files of a video, newest first in each language; `language` as it is in the file's place. */
 export async function captionVersionFiles(bucket: CaptionsBucket, videoId: string): Promise<Array<{ language: string; id: string; key: string }>> {
   const prefix = captionVersionsPrefix(videoId);
-  const files = (await listKeys(bucket, prefix)).flatMap((rest) => {
-    const m = VERSION_FILE.exec(rest);
-    return m ? [{ language: m[1]!, id: m[2]!, key: prefix + rest }] : [];
+  const files = (await listAll(bucket, { prefix })).flatMap(({ key }) => {
+    const m = VERSION_FILE.exec(key.slice(prefix.length));
+    return m ? [{ language: m[1]!, id: m[2]!, key }] : [];
   });
-  return files.sort((a, b) => a.language.localeCompare(b.language) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  return files.sort((a, b) => captionLanguageKey(a.language).localeCompare(captionLanguageKey(b.language)) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
 /**
- * Where a video's current captions are, per language: the version viewers see (with the channel's
- * corrections since), else the newest one. A language no version was made for yet (a video from
- * before versions that nobody opened since) has its draft.
+ * Where a video's current captions are, by captionLanguageKey: the version viewers see (with the
+ * channel's corrections since), else the newest one. A language no version was made for yet (a video
+ * from before versions that nobody opened since) has its draft.
  */
 export async function currentCaptionKeys(bucket: CaptionsBucket, videoId: string): Promise<Map<string, string>> {
   const [files, legacy, metadata] = await Promise.all([
     captionVersionFiles(bucket, videoId),
-    listKeys(bucket, captionDraftsPrefix(videoId), '/'),
+    unadoptedDraftFiles(bucket, videoId),
     bucket.get(`${videoId}/metadata.json`),
   ]);
   const tracks = metadata ? ((JSON.parse(await metadata.text()) as SubtitleMetadata).tracks ?? []) : [];
   const published = new Set(tracks.map((t) => t.versionId).filter(Boolean));
   const out = new Map<string, string>();
-  for (const language of new Set(files.map((f) => f.language))) {
-    const own = files.filter((f) => f.language === language);
-    out.set(language, (own.find((f) => published.has(f.id)) ?? own[0]!).key);
-  }
-  for (const rest of legacy) {
-    const language = LEGACY_DRAFT.exec(rest)?.[1];
-    if (language && !out.has(language)) out.set(language, captionDraftKey(videoId, language));
+  for (const file of files.filter((f) => published.has(f.id))) out.set(captionLanguageKey(file.language), file.key);
+  for (const file of [...files, ...legacy]) {
+    const language = captionLanguageKey(file.language);
+    if (!out.has(language)) out.set(language, file.key);
   }
   return out;
 }
@@ -160,7 +178,7 @@ export async function currentCaptionKeys(bucket: CaptionsBucket, videoId: string
  * Never for viewers: it may be unpublished.
  */
 export async function readCurrentCaptions(bucket: CaptionsBucket, videoId: string, language: string): Promise<{ key: string; draft: CaptionDraft } | null> {
-  const key = (await currentCaptionKeys(bucket, videoId)).get(language);
+  const key = (await currentCaptionKeys(bucket, videoId)).get(captionLanguageKey(language));
   const object = key ? await bucket.get(key) : null;
   return key && object ? { key, draft: JSON.parse(await object.text()) as CaptionDraft } : null;
 }
@@ -192,14 +210,19 @@ interface PublishedFile {
 export async function readPublishedCaptionFile<T extends PublishedFile>(bucket: { get(key: string): Promise<T | null> }, videoId: string, language: string): Promise<T | null> {
   const plainKey = subtitleTrackKey(videoId, { language });
   const plain = await bucket.get(plainKey);
-  if (plain?.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] === '1') return null;
   if (plain?.customMetadata?.versionId) return plain;
-  // From before versions: the metadata says which of the language's files it is
+  const served = (file: T | null) => (file?.customMetadata?.[CAPTION_UNPUBLISHED_FLAG] === '1' ? null : file);
+  const at = async (key: string) => (key === plainKey ? plain : bucket.get(key));
   const metadata = await bucket.get(`${videoId}/metadata.json`);
-  const track = metadata ? publishedSubtitleTrack((JSON.parse(await metadata.text()) as SubtitleMetadata).tracks ?? [], language) : undefined;
+  const stored = metadata ? (JSON.parse(await metadata.text()) as SubtitleMetadata) : undefined;
+  const track = publishedSubtitleTrack(stored?.tracks ?? [], language);
+  // Its versions say what viewers see. Files from before them may still be there for a while: nobody is to read those
+  if (stored?.publishSeq?.[captionLanguageKey(language)] !== undefined) return track ? served(await at(subtitleTrackKey(videoId, track))) : null;
+  if (plain && !served(plain)) return null;
+  // From before versions: the metadata says which of the language's files it is
   for (const key of new Set([...(track ? [subtitleTrackKey(videoId, track)] : []), ...subtitleTrackKeysByPreference(videoId, language)])) {
-    const file = key === plainKey ? plain : await bucket.get(key);
-    if (file) return file;
+    const file = await at(key);
+    if (file) return served(file);
   }
   return null;
 }

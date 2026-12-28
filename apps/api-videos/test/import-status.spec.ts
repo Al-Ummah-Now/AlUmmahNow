@@ -43,6 +43,16 @@ function captionJob(db: SqliteD1, id: string, videoId: string, language: string,
 }
 
 describe('import status (Imports view)', () => {
+	it('one entry a language, however its code is spelled, and none for the old draft of a deleted version', async () => {
+		const { db, env: e } = env();
+		await e.subtitles.put('v1/metadata.json', JSON.stringify({ tracks: [{ id: 't', language: 'en-US', label: 'English', kind: 'subtitles', origin: 'upload', uploadedBy: ADMIN, uploadedAt: '' }] }));
+		await e.subtitles.put('v1/drafts/en-us.json', JSON.stringify({ language: 'en-us' }));
+		await e.subtitles.put('v1/drafts/fr.json', JSON.stringify({ language: 'fr' }), { customMetadata: { adopted: '1' } });
+		captionJob(db, 'c1', 'v1', 'en-us', 'transcribe', 'ready', '2026-11-22T10:00:00Z');
+		const [one] = await importStatus(e as never, [{ videoId: 'v1' }]);
+		assert.deepEqual(one.captions, [{ language: 'en-US', state: 'published', origin: 'upload' }]);
+	});
+
 	it('reads the video, the attach job and each caption language for a page of files', async () => {
 		const { db, env: e } = env();
 		const job = await createJob(e as never, {

@@ -14,13 +14,15 @@
  * first writer gets to do, and only then the files viewers get. Until then those are the old ones.
  *
  * The old draft file stays, marked `adopted`, for a translation that is still reading it. Whoever
- * writes it again drops the mark, and that text becomes a version too.
+ * writes it again drops the mark, and that text becomes a version too. The other old files are removed
+ * by the queue an hour later (oldFiles.ts).
  */
 import {
 	captionClaimsPrefix,
 	captionCuesFromVtt,
 	captionDraftKey,
 	captionDraftVersionKey,
+	captionLanguageKey,
 	captionDraftsPrefix,
 	captionVersionId,
 	captionVersionKey,
@@ -31,6 +33,7 @@ import {
 	publishedSubtitleTrack,
 	subtitleTrackKey,
 	subtitleTrackSource,
+	unadoptedDraftFiles,
 	withStorageRetry,
 	type CaptionClaimState,
 	type CaptionDraft,
@@ -42,6 +45,7 @@ import {
 } from '@al-ummah/shared-types';
 import { logger } from '../logger';
 import R2Repository, { CREATE_ONLY } from '../r2Repo';
+import { fileMark, keptOldFile } from './oldFiles';
 import { SubtitleService } from '../subtitles';
 import {
 	DRAFT_ADOPTED,
@@ -101,6 +105,8 @@ interface Adopted {
 	published?: { version: number; at: string; by: string | null; file: CaptionDraft };
 	vtt?: string;
 	original?: { text: string; format: string };
+	/** The old files whose text this is, each with the write of it that was read */
+	old?: Array<{ key: string; mark: string }>;
 }
 
 async function fromDraft(draft: CaptionDraft, live: { track: SubtitleTrack; file: CaptionDraft } | undefined, rows: readonly VersionRow[]): Promise<Adopted> {
@@ -159,6 +165,7 @@ async function fromTrack(bucket: R2Bucket, videoId: string, track: SubtitleTrack
 		});
 	const kind: CaptionVersionKind = creator ? (object?.customMetadata?.importOperation ? 'import' : 'upload') : draftKind(file);
 	const original = creator && track.format ? await bucket.get(`${videoId}/original/${track.language}.${track.format}`) : null;
+	const old = [object, original].flatMap((o) => (o ? [{ key: o.key, mark: fileMark(o) }] : []));
 	return {
 		row: {
 			id,
@@ -182,6 +189,7 @@ async function fromTrack(bucket: R2Bucket, videoId: string, track: SubtitleTrack
 			edit_version: version,
 		},
 		file: { ...file, version },
+		old,
 		...(vtt ? { vtt } : {}),
 		...(original ? { original: { text: await original.text(), format: track.format } } : {}),
 		...(live ? { published: { version, at, by: versionAuthor(track.uploadedBy), file: { ...file, version } } } : {}),
@@ -195,7 +203,11 @@ async function store(env: CaptionVersionsEnv, adopted: Adopted[]): Promise<void>
 	const at = new Date().toISOString();
 	for (const a of adopted) {
 		const { id, video_id: videoId, language } = a.row;
-		const put = (key: string, text: string, contentType: string) => env.subtitles.put(key, text, { httpMetadata: { contentType }, onlyIf: CREATE_ONLY });
+		// Somebody may have made this version from an earlier write of the same file: then this one is not kept in it
+		const put = async (key: string, text: string, contentType: string) => {
+			if (await env.subtitles.put(key, text, { httpMetadata: { contentType }, onlyIf: CREATE_ONLY })) return;
+			if (contentType !== 'application/json' && (await (await env.subtitles.get(key))?.text()) !== text) a.old = [];
+		};
 		const stored = { ...a.file, versionId: id, updatedBy: '' };
 		// The older draft said itself what was published; here the row does
 		delete stored.publishedVersion;
@@ -215,6 +227,7 @@ async function store(env: CaptionVersionsEnv, adopted: Adopted[]): Promise<void>
 			...(a.published
 				? publishStatements(db, { videoId: a.row.video_id, language: a.row.language, id: a.row.id, version: a.published.version, by: a.published.by, at: a.published.at || at }, mine(a.row.id))
 				: []),
+			...(a.old ?? []).map((o) => keptOldFile(db, a.row.video_id, a.row.language, o.key, o.mark)),
 		]),
 	);
 }
@@ -357,18 +370,6 @@ function readLegacyDraft(text: string, videoId: string, key: string, storedAt: D
 	};
 }
 
-async function unadoptedDrafts(bucket: R2Bucket, videoId: string): Promise<string[]> {
-	const prefix = captionDraftsPrefix(videoId);
-	const keys: string[] = [];
-	let cursor: string | undefined;
-	do {
-		const page = await bucket.list({ prefix, delimiter: '/', include: ['customMetadata'], ...(cursor ? { cursor } : {}) } as R2ListOptions);
-		for (const o of page.objects) if (/^[^/]+\.json$/.test(o.key.slice(prefix.length)) && o.customMetadata?.[DRAFT_ADOPTED] !== '1') keys.push(o.key);
-		cursor = page.truncated ? page.cursor : undefined;
-	} while (cursor);
-	return keys;
-}
-
 /** The video's versions, newest first, after everything it had before is one. */
 export async function ensureVersions(given: CaptionVersionsEnv, videoId: string, now = Date.now()): Promise<VersionRow[]> {
 	const env = { ...given, subtitles: steadyReads(given.subtitles) };
@@ -387,7 +388,7 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 	]);
 	const [found, drafts, metadataObject] = await Promise.all([
 		read(),
-		unadoptedDrafts(bucket, videoId),
+		unadoptedDraftFiles(bucket as never, videoId),
 		bucket.get(`${videoId}/metadata.json`),
 	]);
 	let rows = found[0]!.results as VersionRow[];
@@ -422,7 +423,7 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 		if (!work.has(key)) work.set(key, { drafts: [], tracks: [] });
 		return work.get(key)!;
 	};
-	for (const key of drafts) {
+	for (const { key } of drafts) {
 		const object = await bucket.get(key);
 		if (!object) continue;
 		const text = await object.text();
@@ -447,15 +448,19 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 		for (const { draft } of w.drafts) {
 			// The draft whose published save is this track: one version
 			const track = w.tracks.find((t) => subtitleTrackSource(t) === 'machine' && !!t.version && t.version === draft.publishedVersion);
+			const publishedFiles: NonNullable<Adopted['old']> = [];
 			let liveOf: { track: SubtitleTrack; file: CaptionDraft } | undefined;
 			if (track) {
 				const kept = draft.version === track.version ? draft : ((await (await bucket.get(captionDraftVersionKey(videoId, draft.language, track.version!)))?.json()) as CaptionDraft | undefined);
 				if (kept) {
 					left.delete(track);
+					// Written from the save that is kept here
+					const written = await bucket.head(subtitleTrackKey(videoId, track));
+					if (written) publishedFiles.push({ key: written.key, mark: fileMark(written) });
 					if (track === live) liveOf = { track, file: kept };
 				}
 			}
-			adopted.push(await fromDraft(draft, liveOf, rows));
+			adopted.push({ ...(await fromDraft(draft, liveOf, rows)), old: publishedFiles });
 		}
 		for (const track of left) {
 			const made = await fromTrack(bucket, videoId, track, track === live);
@@ -473,14 +478,16 @@ export async function ensureVersions(given: CaptionVersionsEnv, videoId: string,
 
 	// A swap whose files or video record were not all written (its request died half way) is finished here. The
 	// versions are what they are while storage does not take it: the queue goes on with it (finish-changes.ts)
+	let mended = false;
 	for (const c of counters) {
 		if (Number(c.publish_seq) <= Number(c.synced_seq) || work.has(c.language.toLowerCase())) continue;
+		mended = true;
 		await syncPublished(env, videoId, c.language, { repair: true }).catch((error: unknown) =>
 			logger.warn('[CaptionVersions] A swap is still not finished', { videoId, language: c.language, error: error instanceof Error ? error.message : String(error) }),
 		);
 	}
 
-	if (await settleRuns(env, rows, new Map(jobs.map((j) => [j.id, j])), now)) await reread();
+	if (await settleRuns(env, rows, new Map(jobs.map((j) => [j.id, j])), now) || mended) await reread();
 	return rows;
 }
 
@@ -501,6 +508,6 @@ export async function hasCaptions(env: Pick<CaptionVersionsEnv, 'SEARCH_DB' | 's
 		const states = await Promise.all(legacy.map(async (o) => (await (await env.subtitles.get(o.key))?.json()) as CaptionClaimState | undefined));
 		if (states.some((s) => s?.status === 'queued' && Date.now() - Date.parse(s.requestedAt) < CLAIM_STALE_MS)) return true;
 	}
-	const drafts = await unadoptedDrafts(env.subtitles, videoId);
-	return language ? drafts.includes(captionDraftKey(videoId, language)) : drafts.length > 0;
+	const drafts = await unadoptedDraftFiles(env.subtitles as never, videoId);
+	return drafts.some((d) => !language || captionLanguageKey(d.language) === captionLanguageKey(language));
 }

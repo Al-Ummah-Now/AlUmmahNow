@@ -1,5 +1,5 @@
 import {
-	currentCaptionKeys, captionCuesFromVtt, captionTitleExcerpt, cleanTitleExcerpt, INLINE_TRANSLATE_MODELS,
+	currentCaptionKeys, captionCuesFromVtt, captionLanguageKey, captionTitleExcerpt, cleanTitleExcerpt, INLINE_TRANSLATE_MODELS,
 	publishedSubtitleTrack, parseCaptionTitleReviewPair, parseTitleSuggestion, subtitleTrackKey, TITLE_EXCERPT_MAX, titleExcerptIssue,
 	type CaptionCue, type CaptionTitleReviewPair, type SubtitleTrack, type TitleSuggestion,
 } from '@al-ummah/shared-types';
@@ -109,12 +109,12 @@ export async function hasTitleCaptions(bucket: Pick<R2Bucket, 'get' | 'list'>, v
 export async function titleCaptionSource(bucket: Pick<R2Bucket, 'get' | 'list'>, videoId: string): Promise<{ excerpt: string; hasCaptions: boolean }> {
 	const [drafts, tracks] = await Promise.all([listDrafts(bucket, videoId), readTracks(bucket, videoId)]);
 	const published = tracks.filter((track) => !track.status || track.status === 'ready');
-	const languages = [...new Set([...drafts.map((d) => d.language), ...published.map((t) => t.language)])]
+	const languages = [...new Set([...drafts.map((d) => captionLanguageKey(d.language)), ...published.map((t) => captionLanguageKey(t.language))])]
 		.sort((a, b) => languageRank(a) - languageRank(b));
 	let shortExcerpt = '';
 	for (const language of languages) {
 		// The current version (what viewers see, with the corrections since), then the published file itself
-		const draft = drafts.find((d) => d.language === language);
+		const draft = drafts.find((d) => captionLanguageKey(d.language) === language);
 		const trackExcerpt = async (track: SubtitleTrack | undefined) => {
 			const object = track ? await bucket.get(subtitleTrackKey(videoId, track)) : null;
 			return object ? speechExcerpt(captionCuesFromVtt(await object.text())) : '';

@@ -86,6 +86,20 @@ CREATE TABLE IF NOT EXISTS caption_version_deletions (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_caption_version_deletions_video ON caption_version_deletions (video_id);
 
+-- Caption files at the places only the release before versions uses, whose text is kept in a version.
+-- `mark`: which write of the file that is. It is removed from `due_at` on, if it is still that write;
+-- `seen_at`: the last cron tick of this release, so a release that ran in between is noticed
+-- (lib/captions/oldFiles.ts). No person's id here.
+CREATE TABLE IF NOT EXISTS caption_old_files (
+  object_key TEXT PRIMARY KEY,
+  video_id TEXT NOT NULL,
+  language TEXT NOT NULL COLLATE NOCASE,
+  mark TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  seen_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_caption_old_files_video ON caption_old_files (video_id);
+
 -- The version a job writes, the version a translation reads, and the press that started the job
 ALTER TABLE caption_jobs ADD COLUMN version_id TEXT;
 ALTER TABLE caption_jobs ADD COLUMN source_version_id TEXT;

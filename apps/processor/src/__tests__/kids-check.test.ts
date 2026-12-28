@@ -60,15 +60,15 @@ const reply = (levels: Record<string, unknown> = {}, over: Record<string, unknow
 });
 
 class Bucket {
-  files = new Map<string, { text: string; uploaded: Date }>();
-  put(key: string, value: unknown, version = 1) {
-    this.files.set(key, { text: typeof value === 'string' ? value : JSON.stringify(value), uploaded: new Date(version) });
+  files = new Map<string, { text: string; uploaded: Date; customMetadata?: Record<string, string> }>();
+  put(key: string, value: unknown, version = 1, customMetadata?: Record<string, string>) {
+    this.files.set(key, { text: typeof value === 'string' ? value : JSON.stringify(value), uploaded: new Date(version), ...(customMetadata ? { customMetadata } : {}) });
   }
   async list({ prefix, delimiter }: { prefix: string; delimiter?: string }) {
     const keys = [...this.files.keys()].filter((k) => k.startsWith(prefix));
     if (!delimiter) return { objects: keys.map((key) => ({ key })), truncated: false };
     const folders = keys.filter((k) => k.slice(prefix.length).includes('/')).map((k) => prefix + k.slice(prefix.length).split('/')[0] + '/');
-    return { objects: keys.filter((k) => !k.slice(prefix.length).includes('/')).map((key) => ({ key })), delimitedPrefixes: [...new Set(folders)], truncated: false };
+    return { objects: keys.filter((k) => !k.slice(prefix.length).includes('/')).map((key) => ({ key, ...this.files.get(key)! })), delimitedPrefixes: [...new Set(folders)], truncated: false };
   }
   async get(key: string) {
     const f = this.files.get(key);
@@ -334,6 +334,18 @@ describe('its own transcript', () => {
     const read = said(t.run);
     expect(read).toContain('one two three');
     for (const other of ['the older words', 'changed by the creator', 'a draft that became']) expect(read).not.toContain(other);
+  });
+
+  it('two spellings of a language are one, and a deleted version’s old draft is not read', async () => {
+    const t = await setup(base({ subtitles: [] }), { VIDEOS: waiting() as never });
+    const at = (language: string, last: string) => `k1/versions/${language}/cv_01KCJ0000000000000000000${last}.json`;
+    t.subtitles.put(at('en-US', '0A'), draft([[1, 88, 'the older words']]));
+    t.subtitles.put(at('en-us', '0B'), draft());
+    t.subtitles.put('k1/drafts/ar.json', draft([[1, 88, 'words of a deleted version']]), 1, { adopted: '1' });
+    expect((await t.check() as any).result).toBe('suitable');
+    const read = said(t.run);
+    expect(read).toContain('one two three');
+    for (const other of ['the older words', 'words of a deleted version']) expect(read).not.toContain(other);
   });
 
   it('after the media was replaced in Studio, what was heard in the old one no longer counts', async () => {
