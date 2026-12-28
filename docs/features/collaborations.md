@@ -51,6 +51,20 @@ video, live stream and channel routes.
   (`refuseChannels`) or takes off (`allowChannels`) single ones.
 - A record that can't be read throws. Never treat it as a video that is gone.
 
+## When something else ends
+
+`apps/api-videos/src/lib/collaborationsLifecycle.ts`:
+
+| What | Collaborations |
+|---|---|
+| An invitation past 14 days | closed as `expired` by the daily cron, while the switch is on; reads go by the date and don't wait for it |
+| The channel goes to another person | nothing is sent, accepted or declined while either channel's move lock is held (`channel_moving`, also in the statements); what waits, sent or received, is cancelled before the lock is released; credits stay. Leaving is always possible |
+| The video moves to another channel | the trigger cancels what waits and ends the new channel's own credit |
+| Video in the trash, channel banned or deleted but restorable | nothing is written; reads hide the credit until it returns |
+| Video, recording or channel deleted for good | rows and history go, a channel's refusals both ways, in the job that deletes it |
+| An account's export | what the person sent, answered or ended, and the channels they refused (`collaborations`) |
+| An account erased | its id leaves every row; the other channels' credits stay. Erasure and deletion run whatever the switch says |
+
 ## Order and visibility
 
 `collaborations` keeps copies of the video's date, views, format and whether it is public, for list order.

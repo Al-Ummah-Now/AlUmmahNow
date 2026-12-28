@@ -75,6 +75,7 @@ import { eraseImageOwners } from '../csam/imageOwners';
 import { eraseProfileEmailReports } from '../admin/profile-email-reports';
 import { ADMIN_BACKUPS_UNBOUND_ERROR, eraseLegacyRestoreBackups } from '../admin/legacy-restore';
 import { eraseChannelComments, eraseCommentsOfChannel } from '../channelComments';
+import { anonymizeCollaborations, exportCollaborations, purgeChannelCollaborations } from '../collaborationsLifecycle';
 import { purgePostComment } from '../channelComments/jobs';
 import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
 import { eraseMoveOffers, exportMoveOffers, RECEIVED_OFFERS_SQL, withoutMoveMark } from '../channelMoveData';
@@ -461,6 +462,8 @@ export interface UserDataExport {
 	videoNotes: Json[];
 	/** Channel move offers sent to or by the account (SEARCH_DB channel_move_offers, wiki AUN-CHANNEL-CLAIM). */
 	channelMoveOffers: Json[];
+	/** Invitations to credit a channel on a video that the account sent, answered or ended (SEARCH_DB collaboration_events). */
+	collaborations: Json[];
 	/** Channels and people the account blocked for itself (SEARCH_DB viewer_blocks, wiki AUN-VIEWER-BLOCKS). */
 	viewerBlocks: Json[];
 	/** Videos the account asked not to be suggested (SEARCH_DB viewer_not_interested, Epic 29.11). */
@@ -497,6 +500,7 @@ export const EXPORT_LIST_FIELDS = [
 	'liveReminders',
 	'videoNotes',
 	'channelMoveOffers',
+	'collaborations',
 	'viewerBlocks',
 	'notInterested',
 	'captionVersions',
@@ -988,6 +992,8 @@ export async function collectUserData(
 				ctx.budget.spend();
 				out.channelMoveOffers.push(...(await exportMoveOffers(sdb, userId)));
 			}),
+		// What the account did with collaborations (idx_collaboration_events_actor)
+		(ctx) => exportPages(ctx, env.SEARCH_DB as D1Database | undefined, (d, user, cursor) => exportCollaborations(d as unknown as SearchDb, user, cursor), out.collaborations),
 		// Creator Terms acceptance record (SEARCH_DB creator_terms_acceptances)
 		(ctx) =>
 			atomically(async () => {
@@ -1683,6 +1689,7 @@ export async function eraseUserData(
 					// Studio's comment index and channel blocks (#771)
 					ctx.budget.spend();
 					await eraseCommentsOfChannel(db, channelId);
+					await purgeChannelCollaborations(db, channelId, (n) => ctx.budget.spend(n));
 				}
 				// Free the channel's @handle (index entry in channel_tabs, see lib/channelHandles.ts)
 				// only if the entry is this channel's (a stale field must not free another channel's handle)
@@ -1756,6 +1763,8 @@ export async function eraseUserData(
 			bump(summary.deleted, 'viewerBlocks', await eraseViewerBlocks(db as unknown as SearchDb, userId));
 			ctx.budget.spend();
 			bump(summary.deleted, 'notInterested', await eraseNotInterested(db as unknown as SearchDb, userId));
+			ctx.budget.spend();
+			bump(summary.anonymized, 'collaborations', await anonymizeCollaborations(db, userId, DELETED_USER_ID));
 		},
 
 		// Subscriptions in D1 (SCALABILITY-AUDIT AV-4), the footprints, then the profile

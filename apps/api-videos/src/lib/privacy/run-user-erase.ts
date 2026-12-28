@@ -45,6 +45,7 @@ import { BudgetExhausted, OperationBudget, asBucket, deleteKeys, readJson, type 
 import { DELETED_USER_ID, eraseWorkflowText, type ErasureHooks, type PrivacyBuckets } from './user-data';
 import { anonymizeTeamActivity, cancelInvitesOfUser } from '../channelTeam';
 import { eraseMoveOffers } from '../channelMoveData';
+import { anonymizeCollaborations, purgeChannelCollaborations } from '../collaborationsLifecycle';
 import { eraseImageOwners } from '../csam/imageOwners';
 import { eraseProfileEmailReports } from '../admin/profile-email-reports';
 import { ADMIN_BACKUPS_UNBOUND_ERROR, eraseLegacyRestoreBackups } from '../admin/legacy-restore';
@@ -277,6 +278,7 @@ export async function eraseRunUserData(
 				}
 				// Its old handles (handle history) stop redirecting to it
 				await eraseChannelHandleHistory(tabs, channelId, budget);
+				await purgeChannelCollaborations(db as never, channelId, (n) => budget.spend(n));
 				// Its Bunny collections (lib/channelCollection.ts) go with the record
 				if (hooks.onChannelDeleted) await hooks.onChannelDeleted(channelId, channel);
 				bump('channels', await deleteKeys(channelsBucket, [channelId], budget));
@@ -295,6 +297,8 @@ export async function eraseRunUserData(
 			// Tier requests (name, about), tier changes, and creator Terms acceptance
 			await eraseTierHistory(db as unknown as D1Database, userId);
 			await eraseCreatorTermsAcceptance(db as unknown as D1Database, userId);
+			budget.spend();
+			await anonymizeCollaborations(db as never, userId, DELETED_USER_ID);
 			budget.spend();
 			await anonymizeStudioRetries(db as unknown as D1Database, userId);
 			// Move from YouTube: imports, snapshots, consents, staged captions (Google token revoked)

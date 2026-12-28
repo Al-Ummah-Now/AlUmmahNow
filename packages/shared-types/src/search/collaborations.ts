@@ -60,6 +60,17 @@ const ITEM_SOURCE: Record<CollaborationItemKind, { columns: string; from: string
   },
 };
 
+/**
+ * Neither channel is being given to another person: what waits is cancelled by that move, so nothing may be
+ * sent or answered while it runs. In the statement itself, for a move that starts after the check.
+ * `channels`: with their table's name, or they would be the lock's own columns and every lock would match.
+ * `over`: SQL for a JSON list of the locks found to be over (api-videos transferLocks).
+ */
+const NOT_MOVING = (channels: string, over: string) =>
+  `NOT EXISTS (SELECT 1 FROM channel_transfer_locks l WHERE l.channel_id IN (${channels}) AND l.channel_id || ':' || l.job_id || ':' || l.created_at NOT IN (SELECT value FROM json_each(${over})))`;
+
+const BOTH_CHANNELS = `${COLLABORATIONS_TABLE}.channel_id, ${COLLABORATIONS_TABLE}.owner_channel_id`;
+
 export interface CollaborationInvite {
   id: string;
   itemKind: CollaborationItemKind;
@@ -78,20 +89,20 @@ export interface CollaborationInvite {
  * Invites a channel. Writes nothing (`changes` 0) when the item is not on the owner channel, is full, or
  * the channel declined it too often; a second open row for the channel throws on the unique index.
  */
-export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationInvite, now: number): SearchStatement {
+export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationInvite, now: number, locksOver: string[] = []): SearchStatement {
   const { columns, from, where } = ITEM_SOURCE[invite.itemKind];
   return db
     .prepare(
       `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, owner_channel_id, channel_id, state, position, analytics, invited_by, invited_at, expires_at, answered_by, answered_at,
          item_at, item_views, item_short, item_listed)
        SELECT ?1, '${invite.itemKind}', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ${columns}
-       FROM ${from} WHERE ${where('?2', '?3')} AND ?3 <> ?4
+       FROM ${from} WHERE ${where('?2', '?3')} AND ?3 <> ?4 AND ${NOT_MOVING('?3, ?4', '?14')}
          AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} n WHERE n.item_kind = '${invite.itemKind}' AND n.item_id = ?2 AND (n.state = 'accepted' OR (n.state = 'waiting' AND n.expires_at > ?9))) < ?13
          AND (SELECT COUNT(*) FROM ${COLLABORATIONS_TABLE} d WHERE d.item_kind = '${invite.itemKind}' AND d.item_id = ?2 AND d.state = 'declined' AND d.channel_id = ?4) < ${MAX_COLLABORATION_DECLINES}`,
     )
     .bind(
       invite.id, invite.itemId, invite.ownerChannelId, invite.channelId, invite.accepted ? 'accepted' : 'waiting', invite.position, invite.analytics ? 1 : 0, invite.invitedBy, now,
-      now + COLLABORATION_INVITE_DAYS * 86_400_000, invite.accepted ? invite.invitedBy : null, invite.accepted ? now : null, invite.limit,
+      now + COLLABORATION_INVITE_DAYS * 86_400_000, invite.accepted ? invite.invitedBy : null, invite.accepted ? now : null, invite.limit, JSON.stringify(locksOver),
     );
 }
 
@@ -99,19 +110,19 @@ export function inviteCollaboratorStatement(db: SearchDb, invite: CollaborationI
  * Accepts an invitation still waiting, on an item it could be sent for now: still on the channel that sent
  * it, and a recording not on air again. `changes` 0: something of that changed a moment before.
  */
-export function acceptCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
+export function acceptCollaborationStatement(db: SearchDb, id: string, userId: string, now: number, locksOver: string[] = []): SearchStatement {
   const there = (Object.keys(ITEM_SOURCE) as CollaborationItemKind[])
     .map((kind) => `(item_kind = '${kind}' AND EXISTS (SELECT 1 FROM ${ITEM_SOURCE[kind].from} WHERE ${ITEM_SOURCE[kind].where(`${COLLABORATIONS_TABLE}.item_id`, `${COLLABORATIONS_TABLE}.owner_channel_id`)}))`)
     .join(' OR ');
   return db
-    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'accepted', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND (${there})`)
-    .bind(id, userId, now);
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'accepted', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND (${there}) AND ${NOT_MOVING(BOTH_CHANNELS, '?4')}`)
+    .bind(id, userId, now, JSON.stringify(locksOver));
 }
 
-export function declineCollaborationStatement(db: SearchDb, id: string, userId: string, now: number): SearchStatement {
+export function declineCollaborationStatement(db: SearchDb, id: string, userId: string, now: number, locksOver: string[] = []): SearchStatement {
   return db
-    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'declined', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3`)
-    .bind(id, userId, now);
+    .prepare(`UPDATE ${COLLABORATIONS_TABLE} SET state = 'declined', answered_by = ?2, answered_at = ?3 WHERE id = ?1 AND state = 'waiting' AND expires_at > ?3 AND ${NOT_MOVING(BOTH_CHANNELS, '?4')}`)
+    .bind(id, userId, now, JSON.stringify(locksOver));
 }
 
 /** The collaborator leaves. */
@@ -148,21 +159,35 @@ export function openRowsText(rows: Array<Pick<CollaborationRow, 'id' | 'state' |
     .join(',');
 }
 
-/** First in a save's batch: fails the whole batch (NOT NULL on `id`) when the open rows are not `expected` any more. */
-export function assertOpenRowsStatement(db: SearchDb, kind: CollaborationItemKind, itemId: string, expected: string, now: number): SearchStatement {
+/** In a save's batch before any change: fails the whole batch (NOT NULL on `id`) when the open rows are not `expected` any more, or the item went to another channel. */
+export function assertOpenRowsStatement(db: SearchDb, kind: CollaborationItemKind, itemId: string, ownerChannelId: string, expected: string, now: number): SearchStatement {
   return db
     .prepare(
       `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, channel_id, state, invited_by, invited_at, expires_at)
        SELECT NULL, '${kind}', ?1, '', 'cancelled', '', 0, 0
        WHERE COALESCE((SELECT group_concat(line, ',') FROM (
          SELECT id || ':' || state || ':' || position || ':' || analytics AS line FROM ${COLLABORATIONS_TABLE}
-         WHERE item_kind = '${kind}' AND item_id = ?1 AND (state = 'accepted' OR (state = 'waiting' AND expires_at > ?3)) ORDER BY id)), '') <> ?2`,
+         WHERE item_kind = '${kind}' AND item_id = ?1 AND (state = 'accepted' OR (state = 'waiting' AND expires_at > ?3)) ORDER BY id)), '') <> ?2
+         OR EXISTS (SELECT 1 FROM ${COLLABORATIONS_TABLE} WHERE item_kind = '${kind}' AND item_id = ?1 AND state IN ('waiting', 'accepted') AND owner_channel_id IS NOT ?4)`,
     )
-    .bind(itemId, expected, now);
+    .bind(itemId, expected, now, ownerChannelId);
 }
 
 /** Whether a batch failed because assertOpenRowsStatement found other rows. */
 export const isOpenRowsConflict = (error: unknown): boolean => /NOT NULL constraint failed: collaborations\.id/i.test(error instanceof Error ? error.message : String(error));
+
+/** In a save's batch before any change: fails the whole batch (NOT NULL on `item_kind`) while the channel is being given to another person. */
+export function assertNotMovingStatement(db: SearchDb, channelId: string, locksOver: string[]): SearchStatement {
+  return db
+    .prepare(
+      `INSERT INTO ${COLLABORATIONS_TABLE} (id, item_kind, item_id, channel_id, state, invited_by, invited_at, expires_at)
+       SELECT 'moving', NULL, '', '', 'cancelled', '', 0, 0 WHERE NOT (${NOT_MOVING('?1', '?2')})`,
+    )
+    .bind(channelId, JSON.stringify(locksOver));
+}
+
+/** Whether a batch failed because assertNotMovingStatement found a move. */
+export const isMovingConflict = (error: unknown): boolean => /NOT NULL constraint failed: collaborations\.item_kind/i.test(error instanceof Error ? error.message : String(error));
 
 /** Closes invitations that ran out, the oldest first; readers already treat them as closed. */
 export function expireCollaborationsStatement(db: SearchDb, now: number, limit = 500): SearchStatement {
