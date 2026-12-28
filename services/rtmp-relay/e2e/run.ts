@@ -67,12 +67,12 @@ async function whole(s: Made, count: number) {
 }
 
 /** Runs a program to its end. Never spawnSync: the edge it reads from lives in this process. */
-function run(cmd: string, args: string[]) {
+function run(cmd: string, args: string[], said: (err: string) => void = () => undefined) {
 	return new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
 		const p = spawn(cmd, args);
 		let out = '', err = '';
 		p.stdout.on('data', (d) => (out += d));
-		p.stderr.on('data', (d) => (err += d));
+		p.stderr.on('data', (d) => said((err += d)));
 		p.on('close', (code) => resolve({ code, out, err }));
 	});
 }
@@ -85,8 +85,8 @@ async function contents(url: string) {
 }
 
 /** Plays a playlist with the site's player library in headless Chrome and reports what the video element did. */
-async function play(url: string, seconds: number, from = 0) {
-	const r = await run('node', [join(import.meta.dirname, 'play.mjs'), url, String(seconds), String(from)]);
+async function play(url: string, seconds: number, from = 0, ready?: () => void) {
+	const r = await run('node', [join(import.meta.dirname, 'play.mjs'), url, String(seconds), String(from), ...(ready ? ['live'] : [])], (err) => err.includes('ready') && ready?.());
 	assert.equal(r.code, 0, r.err);
 	if (r.err) console.log(r.err.slice(0, 2000));
 	return JSON.parse(r.out) as { moved: number; at: number; duration: number; ended: boolean; sizes: string[]; frames: number; errors: string[] };
@@ -110,10 +110,14 @@ after(async () => {
 test('RTMPS: live, plays in a browser through a reconnect with other settings, and the recording holds both parts', async () => {
 	const s = await edge.create();
 	assert.equal(s.protocol, 'rtmp');
+	// Chrome is open before anything is sent: on a busy machine it took longer to start than the first part lasts
+	let open!: () => void;
+	const opened = new Promise<void>((resolve) => (open = resolve));
+	const watching = play(`${edge.origin}/hls/${s.sessionId}/master.m3u8`, 24, 0, open);
+	await Promise.race([opened, watching]);
 	const first = push(s, 14);
 	await until(() => segments(s).length >= 3, 'three segments');
 	assert.equal((await edge.session(s.sessionId))?.status, 'live');
-	const watching = play(`${edge.origin}/hls/${s.sessionId}/master.m3u8`, 24);
 	const a = await first.done;
 	assert.deepEqual([a.code, a.err], [0, '']);
 	await sleep(2000);

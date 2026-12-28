@@ -1,4 +1,7 @@
-/** `node play.mjs <playlist url> <seconds> [start at]`: plays it with the site's player library (video.js) in headless Chrome. */
+/**
+ * `node play.mjs <playlist url> <seconds> [start at] [live]`: plays it with the site's player library (video.js) in
+ * headless Chrome. `live`: says "ready" once Chrome is open, then waits until the stream lists three segments.
+ */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -17,6 +20,15 @@ try {
 	page.on('console', (m) => console.error(m.text()));
 	page.on('requestfailed', (q) => console.error(`${q.url()} ${q.failure()?.errorText}`));
 	await page.addScriptTag({ content: library });
+	if (process.argv[5] === 'live') {
+		console.error('ready');
+		const text = async (u) => fetch(u).then((r) => (r.ok ? r.text() : ''), () => '');
+		for (let listed = 0, until = Date.now() + 60_000; listed < 3; await new Promise((r) => setTimeout(r, 200))) {
+			const media = (await text(url)).split('\n').find((line) => line && !line.startsWith('#'));
+			if (Date.now() > until) throw new Error('the stream never listed three segments');
+			listed = media ? (await text(new URL(media, url))).split('#EXTINF').length - 1 : 0;
+		}
+	}
 	const seen = await page.evaluate(
 		async ([src, secs, start]) => {
 			const errors = [];
