@@ -4,7 +4,8 @@
  *
  * The big Play button and captions come first, and the "Current chapter" note uses the same corner. So the
  * hint comes up only where it covers neither and no note is showing, leaves at once when a caption reaches
- * it, and counts as seen when it could be read. Beside Play it has room on a wide player; on a phone held
+ * it, and counts as seen when it could be read. It gives way in the same manner to the progress bar's label
+ * (time and chapter) while a mouse is on the bar, which on a small frame reaches up to it. Beside Play it has room on a wide player; on a phone held
  * upright it usually waits until the video starts. A small player with captions on may have no room at all:
  * then it waits for the next video.
  */
@@ -19,13 +20,15 @@ export const GESTURE_HINT_READ_MS = 3000;
 /** Tries on one video: it never comes and goes with every caption */
 const TRIES = 2;
 const LOOK_EVERY_MS = 250;
-/** Room kept between the hint and the nearest caption or Play */
+/** Room kept between the hint and the nearest caption, Play or bar label */
 const CLEARANCE = 4;
 
 /** Also what the "Current chapter" note stays away for (chapter-note.ts) */
 export const GESTURE_HINT_SELECTOR = '.vjs-gesture-hint';
 /** What it never covers: captions, and Play until the video starts */
 const KEEP_CLEAR = '.vjs-big-play-button, .vjs-text-track-display .vjs-text-track-cue > div';
+/** The progress bar's label (ProgressTooltip): there only while the pointer is on the bar, drawn outside the player */
+const BAR_LABEL = '.vjs-fanous-tip';
 const CHAPTER_NOTE = '.vjs-fanous-chapter-toast';
 
 function alreadySeen(): boolean {
@@ -47,7 +50,7 @@ function markSeen(): void {
 
 function coversSomething(player: HTMLElement, hint: HTMLElement): boolean {
   const h = hint.getBoundingClientRect();
-  return [...player.querySelectorAll(KEEP_CLEAR)].some((el) => {
+  return [...player.querySelectorAll(KEEP_CLEAR), ...document.querySelectorAll(BAR_LABEL)].some((el) => {
     const c = el.getBoundingClientRect();
     return c.width > 0 && c.left < h.right + CLEARANCE && c.right > h.left - CLEARANCE && c.top < h.bottom + CLEARANCE && c.bottom > h.top - CLEARANCE;
   });
