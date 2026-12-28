@@ -10,7 +10,7 @@ const VIDEO = ['Fasting', 'Taqwa', 'الصبر', 'Night prayer', 'الصدقة']
 const list = (tags: string[], source: string) => tags.map((tag) => ({ tag, language: /[\u0600-\u06ff]/.test(tag) ? 'ar' : 'en', source }));
 const ANSWERS = [
   { name: 'fast', wait: 20, channel: CHANNEL, video: VIDEO },
-  { name: 'slow', wait: 1500, channel: CHANNEL, video: VIDEO },
+  { name: 'slow', wait: 2500, channel: CHANNEL, video: VIDEO },
   { name: 'video only', wait: 200, channel: [], video: VIDEO },
   { name: 'nothing', wait: 200, channel: [], video: [] },
 ];
@@ -26,6 +26,13 @@ async function answer(page: Page, { wait, channel, video }: (typeof ANSWERS)[num
   });
 }
 
+/** Dark pictures of each state for a person to look at, when TAG_SHOTS names a folder */
+async function picture(page: Page, name: string) {
+  if (!process.env.TAG_SHOTS) return;
+  const field = page.getByTestId('video-edit-tags-field');
+  await field.screenshot({ path: `${process.env.TAG_SHOTS}/${test.info().project.name}-${name.replaceAll(' ', '-')}.png` });
+}
+
 for (const lang of LANGS) {
   for (const answers of ANSWERS) {
     test(`tag suggestions never move the page: ${answers.name}, ${lang}`, async ({ context, page, baseURL }) => {
@@ -33,6 +40,7 @@ for (const lang of LANGS) {
       await mockApi(page);
       await answer(page, answers);
       await page.addInitScript(() => {
+        try { localStorage.setItem('theme', 'dark'); } catch { /* storage blocked */ }
         const seen: string[] = [];
         (window as unknown as { __tags: string[] }).__tags = seen;
         const look = () => {
@@ -48,13 +56,17 @@ for (const lang of LANGS) {
       const suggestions = page.getByTestId('video-edit-tags-suggestions');
       const channel = page.getByTestId('video-edit-tags-channel-tags-item');
       const video = page.getByTestId('video-edit-tags-from-video-item');
+      if (answers.name === 'slow') {
+        await expect(suggestions.getByText(lang === 'ar' ? 'جارٍ البحث عن المزيد…' : 'Looking for more…')).toBeVisible();
+        await picture(page, `${lang} waiting`);
+      }
       if (answers.channel.length) await expect(channel).toHaveCount(CHANNEL.length);
       else if (answers.video.length) await expect(video).toHaveCount(VIDEO.length);
       else await expect(page.getByTestId('video-edit-tags-later')).toBeVisible();
       // The video's answer comes after a pause of its own
       await page.waitForTimeout(1500 + 2 * answers.wait);
       expect(await page.evaluate(() => (window as unknown as { __tags: string[] }).__tags), 'one height and place, from the first paint on').toHaveLength(1);
-      if (process.env.TAG_SHOTS) await suggestions.locator('..').screenshot({ path: `${process.env.TAG_SHOTS}/${test.info().project.name}-${lang}-${answers.name.replace(' ', '-')}.png` });
+      await picture(page, `${lang} ${answers.name}`);
       if (!answers.video.length) return;
 
       // One line shows; the rest is out of the Tab order until it is opened
@@ -66,6 +78,7 @@ for (const lang of LANGS) {
       if (answers.channel.length) await expect(channel).toHaveCount(CHANNEL.length);
       await expect(video).toHaveCount(VIDEO.length);
       for (const item of await suggestions.locator('.tag-offer').all()) await expect(item).toBeVisible();
+      await picture(page, `${lang} ${answers.name} opened`);
     });
   }
 }
