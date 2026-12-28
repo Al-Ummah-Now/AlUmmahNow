@@ -32,6 +32,16 @@ export async function createVideosProfile(token: string, email: string, displayN
   return { id, email, userName, displayName: name };
 }
 
+/**
+ * The videos profile a shared account needs to own channels, made once: every spec that creates a channel asks for it,
+ * so none depends on another having run before it in the same job.
+ */
+export async function ensureVideosProfile(token: string, email: string, displayName: string): Promise<void> {
+  await createVideosProfile(token, email, displayName).catch((error: unknown) => {
+    if (!/ -> 409 /.test(String(error))) throw error;
+  });
+}
+
 let counter = 0;
 
 /**

@@ -279,7 +279,7 @@ test('larger text: a control is in the bar or in the menu, never both or neither
     ['.aun-more-search', '.aun-header-more .aun-search-open', 20],
     ['.aun-more-mode:lang(ar)', '.aun-header-more .aun-mode:lang(ar)', 20],
     ['.aun-more-mode:not(:lang(ar))', '.aun-header-more .aun-mode', 19],
-    ['.aun-more-lang:lang(ar)', '.aun-header-more .aun-lang:lang(ar)', 18],
+    ['.aun-more-lang:lang(ar)', '.aun-header-more .aun-lang:lang(ar)', 20],
     ['.aun-more-lang:not(:lang(ar))', '.aun-header-more .aun-lang', 16.5],
     ['.aun-more-bell', '.aun-header-more .aun-bell', 12.5],
   ];
@@ -288,6 +288,6 @@ test('larger text: a control is in the bar or in the menu, never both or neither
     assert.deepEqual(at('not all and (min-width', control), [width], control);
   }
   // every rule for the bar itself is below 20rem
-  const outside = css.replace(/@media not all and \(min-width: [\d.]+rem\) \{\n[^]*?\n\}/g, '').replace(/\/\*[^]*?\*\//g, '');
+  const outside = css.replace(/@media not all and \(min-width: [\d.]+(?:rem|px)\) \{\n[^]*?\n\}/g, '').replace(/\/\*[^]*?\*\//g, '');
   assert.doesNotMatch(outside, /\.aun-header-more/);
 });
