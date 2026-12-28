@@ -82,8 +82,9 @@ export class SubtitlesGet extends OptionalAuthRoute {
       const access = await videoReadAccess(c.env, video as never, this.getUserId(c));
       if (!access) return c.json(VIDEO_NOT_FOUND, 404);
       // Only a video open to anyone may be cached publicly or revalidated (304); the owner's or a
-      // channel member's read of a private, scheduled or held video is never stored anywhere
-      let cacheControl = access === 'anyone' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, no-store';
+      // channel member's read of a private, scheduled or held video is never stored anywhere.
+      // Each use asks again: publishing another version changes the text behind this same address
+      let cacheControl = access === 'anyone' ? 'public, no-cache' : 'private, no-store';
 
       const subtitleBucket = c.env.subtitles;
 
@@ -124,11 +125,12 @@ export class SubtitlesGet extends OptionalAuthRoute {
       }
       const etag = quranTrack
         ? `"${subtitleObject.etag.replace(/"/g, '')}-${quranOn ? await quranCopyTag(c.env.MEDIA_PRIVATE) : 'references'}${quranOn && translatedTrack ? `-e${edition?.id ?? 0}` : ''}"`
-        : subtitleObject.etag;
+        : `"${subtitleObject.etag.replace(/"/g, '')}"`;
 
       // Check If-None-Match header for conditional request
       const ifNoneMatch = c.req.header('If-None-Match');
-      if (access === 'anyone' && ifNoneMatch && ifNoneMatch === etag) {
+      // Compression on the way marks the tag weak (W/)
+      if (access === 'anyone' && ifNoneMatch?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) {
         // Content hasn't changed, return 304 Not Modified
         return new Response(null, {
           status: 304,

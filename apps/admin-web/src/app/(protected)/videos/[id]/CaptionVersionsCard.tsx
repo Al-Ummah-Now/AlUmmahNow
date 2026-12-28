@@ -48,7 +48,7 @@ export function CaptionVersionsCard({ versions }: { versions: AdminCaptionVersio
               <p className="text-xs text-fg-muted">
                 {fillNodes(t(v.createdBy ? 'captionVersions.createdBy' : 'captionVersions.created'), { when: <LocalTime key="when" value={v.createdAt} withTime />, who: <bdi key="who">{v.createdBy?.name}</bdi> })}
               </p>
-              <p className="text-xs text-fg-muted">
+              <p className="flex items-center gap-1 text-xs text-fg-muted">
                 {t('captionVersions.id')} <CellValue value={v.id} kind="id" className="text-xs" testId="caption-version-id" />
               </p>
             </li>

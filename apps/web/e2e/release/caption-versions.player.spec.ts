@@ -116,6 +116,7 @@ test.describe('caption versions', () => {
       const transcribe = async () => {
         await panel.getByTestId('caption-transcribe').getByRole('combobox').selectOption('ar');
         await panel.getByTestId('caption-transcribe-action').click();
+        await confirmInApp(page, webConfirm('confirm-dialog'));
       };
       try {
         // Keeps the cookie notice out of the pictures and off the player
@@ -162,24 +163,36 @@ test.describe('caption versions', () => {
         await transcribe();
         await expect(row('ar', 3)).toHaveAttribute('data-state', 'in_progress', { timeout: 30000 });
         const failing = await running('ar');
-        const failed = await internal(`jobs/${failing.jobId}/finish`, { outcome: 'failed', error: 'no_audio' });
+        const failed = await internal(`jobs/${failing.jobId}/finish`, { outcome: 'failed', error: 'no_speech' });
         expect(failed.status, await failed.clone().text()).toBe(200);
         await expect(row('ar', 3)).toHaveAttribute('data-state', 'failed', { timeout: 30000 });
         await expect(row('ar', 3).getByTestId('caption-version-reason')).toBeVisible();
         await row('ar', 3).getByTestId('caption-version-retry').click();
+        await confirmInApp(page, webConfirm('confirm-dialog'));
         await expect(row('ar', 4)).toHaveAttribute('data-state', 'in_progress', { timeout: 30000 });
         await expect(row('ar', 3)).toHaveAttribute('data-state', 'failed');
         await expect(row('ar', 2)).toHaveAttribute('data-state', 'published');
         expect(await served()).toContain(SECOND);
         const arabic = panel.locator('[data-testid="caption-language"][data-language="ar"]');
         await pictures(page, `${locale}-running-and-failed`, arabic);
-        // Older ones are behind "Show all"
+        await expect(row('ar', 1)).toBeVisible();
+        // With three newer good ones, the oldest is behind "Show all", as is the failed run
+        await finish(await running('ar'), SECOND);
+        await expect(row('ar', 4)).toHaveAttribute('data-state', 'unpublished', { timeout: 30000 });
+        await transcribe();
+        await expect(row('ar', 5)).toHaveAttribute('data-state', 'in_progress', { timeout: 30000 });
+        await finish(await running('ar'), SECOND);
+        await expect(row('ar', 5)).toHaveAttribute('data-state', 'unpublished', { timeout: 30000 });
         await expect(row('ar', 1)).toHaveCount(0);
+        await expect(row('ar', 3)).toHaveCount(0);
         await arabic.getByTestId('caption-language-all').click();
         await expect(row('ar', 1)).toBeVisible();
         await pictures(page, `${locale}-all-versions`, arabic);
-        await row('ar', 4).getByTestId('caption-version-cancel').click();
-        await expect(row('ar', 4)).toHaveCount(0, { timeout: 30000 });
+        await transcribe();
+        await expect(row('ar', 6)).toHaveAttribute('data-state', 'in_progress', { timeout: 30000 });
+        await row('ar', 6).getByTestId('caption-version-cancel').click();
+        await confirmInApp(page, webConfirm('confirm-dialog'));
+        await expect(row('ar', 6)).toHaveCount(0, { timeout: 30000 });
 
         // Deleting asks first; the published one can't be deleted
         const before = (await versions()).list;
