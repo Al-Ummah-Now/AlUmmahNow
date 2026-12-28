@@ -5,6 +5,7 @@
  * routers/staleUploads.router.ts). Not part of the public contract.
  *
  *   GET  /internal/uploads/stale?status=&limit=   items, reaper mode, last sweep, recent deletes, dead letters
+ *   GET|POST /internal/uploads/list?limit=&cursor=  every upload that goes on now or ended in the last 14 days (lib/uploads/upload-list.ts)
  *   POST /internal/uploads/scan                   run the sweep now (enqueues checks)
  *   POST /internal/uploads/delete  { ids, actor } Delete now: a forced check loop (still never touches ready videos)
  *   POST /internal/uploads/keep    { ids, actor } never pick these again (until Retry)
@@ -35,6 +36,7 @@ import {
 	sweepStaleUploads,
 	writeReaperConfig,
 } from '../../lib/uploads/reaper';
+import { listUploads } from '../../lib/uploads/upload-list';
 import { listPurgeAudit, purgeAllowed, readPurgeState, startPurge, stopPurge, type PurgeEnv } from '../../lib/uploads/testLibraryPurge';
 
 const MAX_IDS = 100;
@@ -48,6 +50,8 @@ const Mode = Actor.extend({ mode: z.enum(['dry-run', 'live']) });
 const Status = z.enum([...STATUSES, 'open', 'all']).optional();
 const StaleQuery = z.object({ status: Status, limit: IntegerQuery.optional() });
 const StaleBody = z.object({ status: Status, limit: z.number().int().nonnegative().or(IntegerQuery).nullish(), hide: z.array(RecordId) });
+const ListQuery = z.object({ limit: IntegerQuery.optional(), cursor: z.string().regex(/^[0-9T:.Z-]{20,30}~[A-Za-z0-9_-]{1,128}$/).optional() });
+const ListBody = z.object({ limit: z.number().int().nonnegative().or(IntegerQuery).optional(), cursor: ListQuery.shape.cursor, hide: z.array(RecordId) });
 const Purge = z.discriminatedUnion('action', [
 	Actor.extend({ action: z.literal('stop') }),
 	Actor.extend({
@@ -56,6 +60,8 @@ const Purge = z.discriminatedUnion('action', [
 		pageSize: z.number().int().positive().optional(), statuses: z.array(z.number().int().min(0).max(10)).max(32).optional(),
 	}),
 ]);
+
+const listLimit = (limit: number | undefined) => Math.min(Math.max(limit || 25, 1), 100);
 
 /** Most videos one list may leave out (POST /stale) */
 export const MAX_HIDE = 10_000;
@@ -127,6 +133,21 @@ export function createUploadsInternalRouter() {
 		const parsed = StaleBody.safeParse(body);
 		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'Invalid filters or video ids' });
 		return stale(c as never, { status: parsed.data.status, limit: parsed.data.limit ?? undefined }, new Set(parsed.data.hide));
+	});
+
+	/** GET for a reader who sees everything; POST with `hide` as above. */
+	app.get('/list', async (c) => {
+		const parsed = ListQuery.safeParse(c.req.query());
+		if (!parsed.success) return apiError(c, 400, 'bad_request');
+		return c.json({ success: true, result: await listUploads(c.env as never, { cursor: parsed.data.cursor, limit: listLimit(parsed.data.limit) }) });
+	});
+	app.post('/list', async (c) => {
+		const body: unknown = await c.req.json().catch(() => null);
+		const hide = (body as { hide?: unknown } | null)?.hide;
+		if (Array.isArray(hide) && hide.length > MAX_HIDE) return apiError(c, 413, 'too_many', { error: 'Too many video ids' });
+		const parsed = ListBody.safeParse(body);
+		if (!parsed.success) return apiError(c, 400, 'bad_request', { error: 'Invalid filters or video ids' });
+		return c.json({ success: true, result: await listUploads(c.env as never, { cursor: parsed.data.cursor, limit: listLimit(parsed.data.limit), hide: parsed.data.hide }) });
 	});
 
 	app.post('/scan', async (c) => {

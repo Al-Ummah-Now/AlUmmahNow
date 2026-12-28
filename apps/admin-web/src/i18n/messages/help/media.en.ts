@@ -90,6 +90,21 @@ const media = {
       tip: 'Every video a player gave up on in the last {#30} days, with how often real viewers and bots hit it and what the CDN answered.',
       body: 'A player that cannot load a video source reports it, with the request it made and the answer. Each report is classed as a real viewer (signed-in people always are), a bot or crawler, or an unknown client. Videos real viewers hit come first and raise an Errors item; videos only bots hit are listed here and raise nothing. Open a video for every kept attempt, newest {#20} of the last {#30} days.',
     },
+    uploads: {
+      label: 'Uploads',
+      tip: 'Every upload that goes on now or ended in the last {#14} days: how far it came, how fast it moves and why it stopped.',
+      body: 'The upload that moved last comes first. “Arrived” is what is saved here: after a break the upload goes on from there. “Interrupted” counts how often the upload was interrupted and its app came back to go on: a lost connection, a closed app, and also a pause its creator chose. A high number means a poor line or many pauses, not a fault here. An upload without data for {#14} days is removed only while automatic deletion is on in Stale uploads; only then do the details name a day, and its creator is told {#2} days before.',
+    },
+    'upload-state': {
+      label: 'Upload state',
+      tip: 'Uploading: data came in the last {#2} minutes. Waiting: the device is offline or closed. Stopped: it will not go on by itself. Uploaded: all of it is here.',
+      body: '“Uploading” moves and “Uploaded” is complete. “Waiting” waits for the creator’s device and needs nothing from you: the upload goes on when the device is back. “Stopped” has a reason in the details, the same sentence its creator reads.',
+    },
+    'bunny-send': {
+      label: 'Copy to Bunny',
+      tip: 'Bunny lost this upload, so it gets the whole file again from our own storage.',
+      body: 'Bunny sometimes drops an upload before it is complete. Nobody has to start again: the upload goes on into our storage, and Bunny gets the file from there afterwards. The creator sees normal processing meanwhile. Trouble at Bunny is tried again for about a day; after that it is on the Errors page too, and Retry goes on from what Bunny already has.',
+    },
     'playback-quiet': {
       label: 'Quiet',
       tip: 'Only bots and crawlers failed on this video: no Errors item was raised.',

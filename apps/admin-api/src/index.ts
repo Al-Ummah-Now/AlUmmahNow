@@ -81,6 +81,7 @@ import newsletterInternal from './endpoints/newsletter/NewsletterInternal';
 import { publicFeaturesRoute } from './lib/public-features';
 import reviewAlertsRouter from './routers/reviewAlerts.router';
 import staleUploadsRouter from './routers/staleUploads.router';
+import uploadsRouter from './routers/uploads.router';
 import trashRouter from './routers/trash.router';
 import csamRouter from './routers/csam.router';
 import billingRouter from './routers/billing.router';
@@ -409,6 +410,8 @@ app.route('/api/review-alerts', reviewAlertsRouter);
 
 // Stale uploads (abandoned placeholders, Bunny orphans): permission-checked, audited proxy to api-videos
 app.route('/api/uploads/stale', staleUploadsRouter as never);
+// Every upload that goes on now or ended in the last 14 days (Media pipeline, Uploads)
+app.route('/api/uploads', uploadsRouter as never);
 
 // Recently deleted (contact messages, themes, creator tiers): restore, delete permanently now
 app.route('/api/trash', trashRouter as never);
